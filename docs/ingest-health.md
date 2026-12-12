@@ -133,6 +133,19 @@ The folder has a limit of 64 MiB. After each write, the worker removes the oldes
 - If `events_dropped_total.db_refused` increases, the database refuses some events. Read the log lines of the worker for the project id, the reason and the SQLSTATE.
 - If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder.
 
+## The spool size lines in the log
+
+The ingest writes one log line when the spool crosses a mark. It does not write a line for each event.
+
+| Level | Line | When |
+|---|---|---|
+| `WARN` | `The spool is at 81 percent of its limit. At 100 percent the ingest answers 429. ...` | The size of the spool reaches 80 percent of `spool.max_bytes`. |
+| `INFO` | `The spool is below 70 percent of its limit again (65 percent).` | After the warning, the size goes below 70 percent. |
+
+The two marks are different, so a spool that stays near 80 percent writes one warning, not one line for each change. The ingest also checks the size when it starts, so a spool that is above 80 percent after a restart writes the warning again.
+
+If you see the warning, read `worker.last_error` and `worker.status`. The worker cannot write the events as fast as they arrive, or it waits for the database or for the schema.
+
 ## The abuse limits
 
 A DSN is public, so the ingest limits the cost of each request before it trusts the key.
