@@ -2,10 +2,12 @@
 
 namespace App\Mcp\Tools;
 
-use App\Actions\Issues\AssignIssue;
+use App\Actions\Issues\ChangeIssueState;
 use App\Models\User;
+use App\Support\IssueStateChange;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Arr;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -19,7 +21,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('assign-issue')]
 #[Title('Assign an issue')]
-#[Description('Assigns an issue to a member of the organization of its project, by email. Give an empty assignee_email to remove the assignee. The assignee must already be a member of the organization.')]
+#[Description('Assigns an issue to a member of the organization of its project. Give assignee_id (the user id) or assignee_email, not both. Give neither, or a null assignee_id, to remove the assignee. The assignee must already be a member of the organization.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -31,13 +33,13 @@ class AssignIssueTool extends ProductTool
         return TokenAbilities::ISSUES_WRITE;
     }
 
-    public function handle(Request $request, AssignIssue $assign): Response|ResponseFactory
+    public function handle(Request $request, ChangeIssueState $changeState): Response|ResponseFactory
     {
-        return $this->run($request, function (User $user) use ($request, $assign): Response|ResponseFactory {
+        return $this->run($request, function (User $user) use ($request, $changeState): Response|ResponseFactory {
             $input = $request->validate([
                 'issue_id' => ['required', 'integer'],
-                'assignee_email' => ['nullable', 'string', 'max:255'],
-            ]);
+                'assignee_email' => ['nullable', 'string', 'max:255', 'prohibits:assignee_id'],
+            ] + Arr::only(IssueStateChange::rules(), ['assignee_id']));
 
             $issue = self::findIssue($user, (int) $input['issue_id']);
 
@@ -46,17 +48,15 @@ class AssignIssueTool extends ProductTool
             }
 
             $email = trim((string) ($input['assignee_email'] ?? ''));
-            $assignee = null;
 
-            if ($email !== '') {
-                $assignee = $issue->project->organization->users()->where('email', $email)->first();
+            // An unknown email becomes the id 0, so ResolveAssignee gives the
+            // same error as for a user who is not a member.
+            $assigneeId = $email === ''
+                ? ($input['assignee_id'] ?? null)
+                : (int) User::query()->where('email', $email)->value('id');
+            $change = IssueStateChange::from(['assignee_id' => $assigneeId]);
 
-                if (! $assignee instanceof User) {
-                    return self::error('assignee_not_member', "No member of the organization of this project has the email `{$email}`.", 'Assign the issue to a member of the organization. An owner can invite a person on the dashboard.');
-                }
-            }
-
-            return self::ok(['issue' => self::summary($assign->handle($issue, $user, $assignee))]);
+            return self::ok(['issue' => self::summary($changeState->handle($issue, $user, $change))]);
         });
     }
 
@@ -67,7 +67,8 @@ class AssignIssueTool extends ProductTool
     {
         return [
             'issue_id' => $schema->integer()->description('The id from list-issues.')->required(),
-            'assignee_email' => $schema->string()->description('The email of the member. An empty value removes the assignee.'),
+            'assignee_id' => $schema->integer()->description('The user id of the member. Null removes the assignee.'),
+            'assignee_email' => $schema->string()->description('The email of the member. Do not send it with assignee_id.'),
         ];
     }
 }

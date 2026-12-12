@@ -2,11 +2,14 @@
 
 namespace App\Mcp\Tools;
 
-use App\Actions\Issues\MuteIssue;
+use App\Actions\Issues\ChangeIssueState;
+use App\Enums\IssueStatus;
 use App\Models\User;
+use App\Support\IssueStateChange;
 use App\Support\TokenAbilities;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Arr;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -20,7 +23,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('mute-issue')]
 #[Title('Mute an issue')]
-#[Description('Mutes an issue: its events still count, but it sends no alert. Use it for a known error that nobody can fix now. Give for_hours or until to mute it for a time. Without them, the issue stays muted until unresolve-issue.')]
+#[Description('Mutes an issue: its events still count, but it sends no alert. Use it for a known error that nobody can fix now. Give for_hours or muted_until to mute it for a time. Without them, the issue stays muted until unresolve-issue.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -32,14 +35,13 @@ class MuteIssueTool extends ProductTool
         return TokenAbilities::ISSUES_WRITE;
     }
 
-    public function handle(Request $request, MuteIssue $mute): Response|ResponseFactory
+    public function handle(Request $request, ChangeIssueState $changeState): Response|ResponseFactory
     {
-        return $this->run($request, function (User $user) use ($request, $mute): Response|ResponseFactory {
+        return $this->run($request, function (User $user) use ($request, $changeState): Response|ResponseFactory {
             $input = $request->validate([
                 'issue_id' => ['required', 'integer'],
-                'for_hours' => ['nullable', 'integer', 'min:1', 'max:8760'],
-                'until' => ['nullable', 'date', 'after:now'],
-            ]);
+                'for_hours' => ['nullable', 'integer', 'min:1', 'max:8760', 'prohibits:muted_until'],
+            ] + Arr::only(IssueStateChange::rules(), ['muted_until']));
 
             $issue = self::findIssue($user, (int) $input['issue_id']);
 
@@ -47,13 +49,12 @@ class MuteIssueTool extends ProductTool
                 return self::issueNotFound((int) $input['issue_id']);
             }
 
-            $until = match (true) {
-                isset($input['for_hours']) => CarbonImmutable::now()->addHours((int) $input['for_hours']),
-                isset($input['until']) => CarbonImmutable::parse($input['until']),
-                default => null,
-            };
+            $mutedUntil = isset($input['for_hours'])
+                ? CarbonImmutable::now()->addHours((int) $input['for_hours'])->toIso8601String()
+                : $input['muted_until'] ?? null;
+            $change = IssueStateChange::from(['status' => IssueStatus::Muted->value, 'muted_until' => $mutedUntil]);
 
-            return self::ok(['issue' => self::summary($mute->handle($issue, $user, $until))]);
+            return self::ok(['issue' => self::summary($changeState->handle($issue, $user, $change))]);
         });
     }
 
@@ -64,8 +65,8 @@ class MuteIssueTool extends ProductTool
     {
         return [
             'issue_id' => $schema->integer()->description('The id from list-issues.')->required(),
-            'for_hours' => $schema->integer()->description('Mute for this many hours (1 to 8760).'),
-            'until' => $schema->string()->description('Mute until this time, in ISO 8601, for example 2026-12-31T00:00:00Z.'),
+            'for_hours' => $schema->integer()->description('Mute for this many hours (1 to 8760). Do not send it with muted_until.'),
+            'muted_until' => $schema->string()->description('Mute until this time in the future, in ISO 8601, for example 2026-12-31T00:00:00Z.'),
         ];
     }
 }

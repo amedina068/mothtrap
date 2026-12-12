@@ -1104,8 +1104,12 @@ paths:
         Changes the status or the assignee. Send `status` with `resolved`,
         `unresolved` or `muted`. With `resolved`, send `in_release` to resolve
         the issue in a release, or `in_next_release: true` for the latest
-        release of the issue. With `muted`, `muted_until` is optional. Send
-        `assignee_id` (a user id, or null) to change the assignee.
+        release of the issue. Send only one of the two. `in_release` with
+        `in_next_release: false` gets a 422, so send `in_next_release` only
+        when it is true. With `muted`, `muted_until` is optional and must be in
+        the future. Send `assignee_id` (the id of a member of the organization,
+        or null) to change the assignee. The dashboard and the MCP tools use
+        the same rules.
       summary: 'Update an issue'
       tags:
         - Issues
@@ -1121,30 +1125,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                status:
-                  type: string
-                  enum:
-                    - resolved
-                    - unresolved
-                    - muted
-                in_release:
-                  type:
-                    - string
-                    - 'null'
-                  maxLength: 200.0
-                in_next_release:
-                  type: boolean
-                muted_until:
-                  type:
-                    - string
-                    - 'null'
-                  format: date-time
-                assignee_id:
-                  type:
-                    - integer
-                    - 'null'
+              $ref: '#/components/schemas/ChangeIssueStateRequest'
       responses:
         200:
           description: ''
@@ -1157,13 +1138,15 @@ paths:
                     type: object
                     properties:
                       id:
-                        type: string
+                        type: integer
                       project_id:
-                        type: string
+                        type: integer
                       title:
                         type: string
                       culprit:
-                        type: string
+                        type:
+                          - string
+                          - 'null'
                       level:
                         type: string
                         enum:
@@ -1173,7 +1156,9 @@ paths:
                           - info
                           - debug
                       platform:
-                        type: string
+                        type:
+                          - string
+                          - 'null'
                       status:
                         type: string
                         enum:
@@ -1181,7 +1166,7 @@ paths:
                           - resolved
                           - muted
                       is_regression:
-                        type: string
+                        type: boolean
                       regressed_at:
                         type:
                           - string
@@ -1191,7 +1176,9 @@ paths:
                           - string
                           - 'null'
                       resolved_in_release:
-                        type: string
+                        type:
+                          - string
+                          - 'null'
                       muted_until:
                         type:
                           - string
@@ -1205,13 +1192,17 @@ paths:
                           - string
                           - 'null'
                       times_seen:
-                        type: string
+                        type: integer
                       users_seen:
-                        type: string
+                        type: integer
                       first_release:
-                        type: string
+                        type:
+                          - string
+                          - 'null'
                       last_release:
-                        type: string
+                        type:
+                          - string
+                          - 'null'
                       assignee:
                         type:
                           - object
@@ -1266,12 +1257,12 @@ paths:
               description: 'The number of seconds to wait before you send the request again.'
               schema:
                 type: integer
-        422:
-          $ref: '#/components/responses/ValidationException'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         401:
           $ref: '#/components/responses/AuthenticationException'
+        422:
+          $ref: '#/components/responses/ValidationException'
         403:
           $ref: '#/components/responses/AuthorizationException'
   '/issues/{issue}/events':
@@ -2213,6 +2204,42 @@ components:
     http:
       type: http
       scheme: bearer
+  schemas:
+    ChangeIssueStateRequest:
+      type: object
+      description: |-
+        A change of the state of one issue. An issue that the user cannot see
+        answers 404 before validation, so the answer does not show that the
+        issue exists. The action checks the `update` ability.
+      properties:
+        status:
+          $ref: '#/components/schemas/IssueStatus'
+        in_release:
+          type:
+            - string
+            - 'null'
+          maxLength: 200.0
+        in_next_release:
+          type: boolean
+        muted_until:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        assignee_id:
+          type:
+            - integer
+            - 'null'
+      title: ChangeIssueStateRequest
+    IssueStatus:
+      type: string
+      description: |
+        The values of issues.status (docs/schema.md).
+      enum:
+        - unresolved
+        - resolved
+        - muted
+      title: IssueStatus
   responses:
     AuthenticationException:
       description: Unauthenticated

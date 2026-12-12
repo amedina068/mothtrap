@@ -161,6 +161,14 @@ class ApiTest extends TestCase
         $this->patchJson("/api/v1/issues/{$issue->id}", [])->assertUnprocessable();
         $this->patchJson("/api/v1/issues/{$issue->id}", ['status' => 'muted', 'muted_until' => '2001-01-01T00:00:00Z'])->assertUnprocessable();
 
+        // `prohibits` counts false as present. A client sends in_next_release only when it is true.
+        $this->patchJson("/api/v1/issues/{$issue->id}", ['status' => 'resolved', 'in_release' => '3.1.0', 'in_next_release' => false])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['in_release', 'in_next_release']);
+        $this->patchJson("/api/v1/issues/{$issue->id}", ['assignee_id' => $this->memberOf(Organization::factory()->create())->id])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('assignee_id');
+
         $this->assertSame(IssueStatus::Unresolved, $issue->fresh()->status);
         $this->assertSame(5, $issue->activity()->count());
     }
