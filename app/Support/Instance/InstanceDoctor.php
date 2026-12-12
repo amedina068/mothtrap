@@ -314,9 +314,7 @@ class InstanceDoctor
      */
     private function sqlitePhp(): array
     {
-        $connection = (string) config('database.default');
-
-        if (config("database.connections.{$connection}.driver") !== 'sqlite') {
+        if ($this->databaseDriver() !== 'sqlite') {
             return DoctorCheck::ok('sqlite_php', 'The database is not SQLite.');
         }
 
@@ -325,6 +323,14 @@ class InstanceDoctor
         return version_compare($php, '8.4.0', '>=')
             ? DoctorCheck::ok('sqlite_php', "PHP {$php} starts SQLite transactions in the IMMEDIATE mode.")
             : DoctorCheck::warn('sqlite_php', "PHP {$php} starts SQLite transactions in the DEFERRED mode, not IMMEDIATE. A write can then fail with \"database is locked\" when the ingest writes at the same time.", 'Use PHP 8.4 or later. The Docker image has PHP 8.4. For a high event rate, use PostgreSQL.');
+    }
+
+    /** The driver of the default database connection. A test can replace it. */
+    protected function databaseDriver(): string
+    {
+        $connection = (string) config('database.default');
+
+        return (string) config("database.connections.{$connection}.driver");
     }
 
     /** The PHP version. A test can replace it. */

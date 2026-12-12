@@ -251,7 +251,7 @@ class DoctorCommandTest extends TestCase
 
     public function test_sqlite_on_php_8_3_warns(): void
     {
-        $this->usePhpVersion('8.3.14');
+        $this->useSqliteOnPhp('8.3.14');
 
         [$exit, $json] = $this->runJson('rustybar:doctor');
 
@@ -266,14 +266,14 @@ class DoctorCommandTest extends TestCase
 
     public function test_sqlite_on_php_8_4_is_ok(): void
     {
-        $this->usePhpVersion('8.4.1');
+        $this->useSqliteOnPhp('8.4.1');
 
         [, $json] = $this->runJson('rustybar:doctor');
 
         $this->assertSame('ok', $this->checks($json)['sqlite_php']['status']);
     }
 
-    private function usePhpVersion(string $version): void
+    private function useSqliteOnPhp(string $version): void
     {
         $this->app->bind(InstanceDoctor::class, fn ($app) => new class($app->make(InstanceStatus::class), $app->make(IngestHealth::class), $app->make(Kernel::class), $version) extends InstanceDoctor
         {
@@ -285,6 +285,11 @@ class DoctorCommandTest extends TestCase
             protected function phpVersion(): string
             {
                 return $this->version;
+            }
+
+            protected function databaseDriver(): string
+            {
+                return 'sqlite';
             }
         });
     }
