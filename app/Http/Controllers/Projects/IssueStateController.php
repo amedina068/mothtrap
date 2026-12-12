@@ -72,7 +72,9 @@ class IssueStateController extends Controller
 
         $count = DB::transaction(function () use ($project, $ids, $request, $change, $changeState): int {
             // The lock takes the rows in the order of their id, so two bulk
-            // changes always lock in the same order.
+            // changes always lock in the same order. Postgres detects a
+            // deadlock with the ingest and stops one transaction. The
+            // transaction then runs again, up to 3 attempts.
             $issues = $project->issues()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
 
             $changeState->recordActivityInOneInsert(function () use ($issues, $project, $request, $change, $changeState): void {
@@ -82,7 +84,7 @@ class IssueStateController extends Controller
             });
 
             return $issues->count();
-        });
+        }, attempts: 3);
 
         $noun = $count === 1 ? 'issue' : 'issues';
 
