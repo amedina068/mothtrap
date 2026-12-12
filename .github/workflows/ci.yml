@@ -173,7 +173,7 @@ jobs:
           composer install --no-interaction --no-progress --prefer-dist
           npm ci
 
-      # The Vue code imports the route helpers that Wayfinder generates from
+      # The React code imports the route helpers that Wayfinder generates from
       # the PHP routes.
       - name: Generate the route helpers
         run: |
