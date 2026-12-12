@@ -74,52 +74,44 @@ impl Counter {
 /// reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dropped {
-    /// The database refused a value of the event (Postgres class 22).
-    RefusedData,
-    /// The event broke a constraint of the database (Postgres class 23).
-    RefusedConstraint,
-    /// The database returned an unknown error for the event many times.
-    /// The worker moved the event to the dead-letter folder.
-    DeadLetter,
-    /// The project already has an event with this `event_id`.
-    Duplicate,
-    /// The record or the event JSON is not valid.
-    Invalid,
+    /// The spool record cannot be read.
+    Damaged,
     /// The project was deleted after the handler accepted the event.
     NoProject,
+    /// The event is not valid JSON or not an object.
+    Invalid,
     /// The event stays larger than 1 MiB after the trim steps.
     TooLarge,
+    /// The database refused the event: a value that a column cannot hold,
+    /// or a constraint. The log line gives the reason.
+    DbRefused,
+    /// The database returned an unknown error for the event many times.
+    /// The worker moved the event to the dead-letter folder.
+    DbUnknown,
+    /// The project already has an event with this `event_id`.
+    Duplicate,
 }
 
 impl Dropped {
     pub const ALL: [Dropped; 7] = [
-        Dropped::RefusedData,
-        Dropped::RefusedConstraint,
-        Dropped::DeadLetter,
-        Dropped::Duplicate,
-        Dropped::Invalid,
+        Dropped::Damaged,
         Dropped::NoProject,
+        Dropped::Invalid,
         Dropped::TooLarge,
+        Dropped::DbRefused,
+        Dropped::DbUnknown,
+        Dropped::Duplicate,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Dropped::RefusedData => "refused_data",
-            Dropped::RefusedConstraint => "refused_constraint",
-            Dropped::DeadLetter => "dead_letter",
-            Dropped::Duplicate => "duplicate",
-            Dropped::Invalid => "invalid",
+            Dropped::Damaged => "damaged",
             Dropped::NoProject => "no_project",
+            Dropped::Invalid => "invalid",
             Dropped::TooLarge => "too_large",
-        }
-    }
-}
-
-impl From<ingest_db::RefusedReason> for Dropped {
-    fn from(reason: ingest_db::RefusedReason) -> Self {
-        match reason {
-            ingest_db::RefusedReason::Data => Dropped::RefusedData,
-            ingest_db::RefusedReason::Constraint => Dropped::RefusedConstraint,
+            Dropped::DbRefused => "db_refused",
+            Dropped::DbUnknown => "db_unknown",
+            Dropped::Duplicate => "duplicate",
         }
     }
 }
@@ -267,11 +259,11 @@ mod tests {
         let metrics = Metrics::default();
         let now = Utc.timestamp_opt(1_796_983_200, 0).unwrap();
         metrics.drop_events(Dropped::Duplicate, 2, &now);
-        metrics.drop_events(Dropped::RefusedData, 1, &now);
+        metrics.drop_events(Dropped::DbRefused, 1, &now);
         assert_eq!(metrics.dropped.total(), 3);
         assert_eq!(metrics.dropped_total(Dropped::Duplicate), 2);
-        assert_eq!(metrics.dropped_total(Dropped::RefusedData), 1);
-        assert_eq!(metrics.dropped_total(Dropped::DeadLetter), 0);
+        assert_eq!(metrics.dropped_total(Dropped::DbRefused), 1);
+        assert_eq!(metrics.dropped_total(Dropped::DbUnknown), 0);
         // The order of `ALL` is the order of the enum, so the index of a
         // reason is its place in `ALL`.
         for (index, reason) in Dropped::ALL.iter().enumerate() {

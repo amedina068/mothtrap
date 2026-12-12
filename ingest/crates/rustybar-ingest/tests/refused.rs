@@ -104,8 +104,8 @@ async fn a_refused_event_alone_is_dropped_and_counted() {
         app.process().await;
 
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
-        assert_eq!(dropped(&app, "refused_constraint"), 1);
-        assert_eq!(dropped(&app, "refused_data"), 0);
+        assert_eq!(dropped(&app, "db_refused"), 1);
+        assert_eq!(dropped(&app, "db_unknown"), 0);
         assert_eq!(report(&app)["totals"]["dropped"], 1);
         assert_eq!(report(&app)["totals"]["processed"], 1);
         assert_eq!(app.state.spool().pending(), 0);
@@ -132,7 +132,7 @@ async fn a_refused_event_in_a_batch_does_not_stop_the_next_events() {
             .await,
             0
         );
-        assert_eq!(dropped(&app, "refused_constraint"), 1);
+        assert_eq!(dropped(&app, "db_refused"), 1);
         assert_eq!(report(&app)["totals"]["processed"], 2);
         assert_eq!(report(&app)["worker"]["last_error"], Value::Null);
         assert_eq!(app.state.spool().pending(), 0);
@@ -198,7 +198,7 @@ async fn an_unknown_error_moves_the_event_to_the_dead_letter_folder() {
     app.worker.run_until_idle().await.expect("attempt 5 writes");
 
     assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
-    assert_eq!(dropped(&app, "dead_letter"), 1);
+    assert_eq!(dropped(&app, "db_unknown"), 1);
     assert_eq!(dropped(&app, "duplicate"), 0);
     assert_eq!(app.state.spool().pending(), 0);
 

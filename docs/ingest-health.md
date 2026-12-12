@@ -50,13 +50,13 @@ A full spool does not change the status code. The ingest answers `429` to the SD
       "client_discarded": 7
     },
     "events_dropped_total": {
-      "refused_data": 2,
-      "refused_constraint": 1,
-      "dead_letter": 0,
-      "duplicate": 30,
-      "invalid": 4,
+      "damaged": 0,
       "no_project": 1,
-      "too_large": 0
+      "invalid": 4,
+      "too_large": 0,
+      "db_refused": 3,
+      "db_unknown": 0,
+      "duplicate": 30
     },
     "worker": {
       "lag_seconds": 0.4,
@@ -97,21 +97,21 @@ Each dropped event counts one time, under one reason. The set of reasons is fixe
 
 | Reason | Meaning |
 |---|---|
-| `refused_data` | The database refused a value of the event: Postgres SQLSTATE class 22, SQLite `TOOBIG` or `MISMATCH`, or a value that the driver cannot encode. |
-| `refused_constraint` | The event broke a constraint of the database: Postgres SQLSTATE class 23, or SQLite `CONSTRAINT`. |
-| `dead_letter` | The database returned an unknown error for the event 5 times. The worker moved the event to the dead-letter folder. |
-| `duplicate` | The project already has an event with this `event_id`. |
-| `invalid` | The spool record or the event JSON is not valid. |
+| `damaged` | The spool record cannot be read. |
 | `no_project` | The project was deleted after the ingest accepted the event. |
+| `invalid` | The event is not valid JSON, or it is not a JSON object. |
 | `too_large` | The event stays larger than 1 MiB after the trim steps. |
+| `db_refused` | The database refused the event. The cause is a value that a column cannot hold (Postgres SQLSTATE class 22, SQLite `TOOBIG` or `MISMATCH`, or a value that the driver cannot encode), or a constraint (Postgres SQLSTATE class 23, SQLite `CONSTRAINT`). The log line gives the cause in the `reason` field: `Data` or `Constraint`. |
+| `db_unknown` | The database returned an unknown error for the event 5 times. The worker moved the event to the dead-letter folder. |
+| `duplicate` | The project already has an event with this `event_id`. |
 
 ## How the worker handles a write error
 
 The worker writes a batch of events in one transaction. If the batch fails, the worker writes the events again, one event in each transaction. Then it can find the event that the database refuses. The worker gives each error one of three classes:
 
 - **Unavailable.** The database does not answer, or the error can go away: a lost connection, a pool timeout, a lock, a deadlock (`40P01`), a serialization failure (`40001`), a full disk (`53100`, SQLite `FULL`), or a schema that does not match. The event stays in the spool. The worker tries again after a wait of 200 ms to 10 s.
-- **Refused.** The same event gets the same error on each write. The worker drops the event, and counts it under `refused_data` or `refused_constraint`.
-- **Unknown.** A database error that is not in a known class. The worker tries the same event 5 times. Then it writes the spool record to the dead-letter folder and counts it under `dead_letter`.
+- **Refused.** The same event gets the same error on each write. The worker drops the event, and counts it under `db_refused`.
+- **Unknown.** A database error that is not in a known class. The worker tries the same event 5 times. Then it writes the spool record to the dead-letter folder and counts it under `db_unknown`.
 
 The worker drops an event or moves it to the dead-letter folder only if the database also answers a ping within 2 seconds. If the ping fails or does not answer in time, the error is Unavailable. Thus the worker does not drop events during an outage.
 
@@ -130,8 +130,8 @@ The folder has a limit of 64 MiB. After each write, the worker removes the oldes
 - If `worker.lag_seconds` increases and `last_error` is null, the database is slower than the events. Use Postgres, or use faster hardware.
 - If `last_error` is set, the worker cannot write. The events stay in the spool, and the worker tries again.
 - If `spool.full` is true, the SDKs get `429` and send again later.
-- If `events_dropped_total.refused_data` or `refused_constraint` increases, the database refuses some events. Read the log lines of the worker for the project id and the SQLSTATE.
-- If `events_dropped_total.dead_letter` increases, read the files in the dead-letter folder.
+- If `events_dropped_total.db_refused` increases, the database refuses some events. Read the log lines of the worker for the project id, the reason and the SQLSTATE.
+- If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder.
 
 ## The abuse limits
 

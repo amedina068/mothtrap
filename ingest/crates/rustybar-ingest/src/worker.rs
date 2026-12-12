@@ -187,7 +187,8 @@ fn new_event(
 impl DropReason {
     fn metric(&self) -> Dropped {
         match self {
-            DropReason::Damaged | DropReason::Invalid(_) => Dropped::Invalid,
+            DropReason::Damaged => Dropped::Damaged,
+            DropReason::Invalid(_) => Dropped::Invalid,
             DropReason::NoProject => Dropped::NoProject,
             DropReason::TooLarge => Dropped::TooLarge,
         }
@@ -479,17 +480,17 @@ impl Worker {
         match &error {
             WriteError::Unavailable(_) => Some(error),
             WriteError::Refused { reason, .. } => {
-                let reason = Dropped::from(*reason);
+                let reason = *reason;
                 if !self.database_answers().await {
                     return Some(error);
                 }
                 log_context(&error, event).in_scope(|| {
                     tracing::warn!(
-                        reason = reason.as_str(),
+                        ?reason,
                         "The database refused an event. The worker dropped it."
                     );
                 });
-                self.state.metrics().drop_events(reason, 1, now);
+                self.state.metrics().drop_events(Dropped::DbRefused, 1, now);
                 None
             }
             WriteError::Unknown { .. } => {
@@ -535,9 +536,7 @@ impl Worker {
                         "The database returned an unknown error for an event many times. The worker moved the event to the dead-letter folder."
                     );
                 });
-                self.state
-                    .metrics()
-                    .drop_events(Dropped::DeadLetter, 1, now);
+                self.state.metrics().drop_events(Dropped::DbUnknown, 1, now);
                 None
             }
             Err(io_error) => {
