@@ -84,6 +84,17 @@ Format the PHP code with Pint before you commit:
 vendor/bin/pint --dirty
 ```
 
+Run the PHP checks before you push. `composer check` runs Pint in test mode (`composer test:lint`), PHPStan (`composer analyse`) and the PHP tests (`composer test`). CI runs the same three scripts.
+
+```bash
+composer check
+```
+
+PHPStan reads `phpstan-baseline.neon`, a list of the errors that were in the code before PHPStan ran in CI. The baseline only shrinks:
+
+- Do not add an error to the baseline. Correct the code.
+- If you correct an error that the baseline lists, remove its entry. PHPStan fails when a baseline entry matches no error.
+
 Check the frontend types, the lint and the format:
 
 ```bash
@@ -93,7 +104,14 @@ npm run lint:check
 npm run format:check
 ```
 
-CI runs Pint, the PHP tests on SQLite and on Postgres, the frontend checks and build, the Rust checks, the ingest on a migrated database, and the Docker build on each pull request.
+CI runs Pint and PHPStan, the PHP tests on SQLite and on Postgres, the frontend checks and build, the Rust checks, the ingest on a migrated database, and the Docker build on each pull request.
+
+## Coding agents
+
+[Laravel Boost](https://laravel.com/docs/boost) gives coding agents the Laravel guidelines and an MCP server. Boost writes `AGENTS.md`. `CLAUDE.md` imports `AGENTS.md`. Do not edit the Boost block of `AGENTS.md` by hand:
+
+1. Write the project rules for agents in `.ai/guidelines/rustybar.md`.
+2. Run `php artisan boost:update` to write `AGENTS.md` again.
 
 ## The database contract
 

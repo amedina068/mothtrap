@@ -69,9 +69,13 @@
             "phpstan analyse --memory-limit=2G"
         ],
         "test": [
-            "@php artisan config:clear --ansi",
+            "@php artisan config:clear --ansi @no_additional_args",
+            "@php artisan test @additional_args"
+        ],
+        "check": [
             "@test:lint",
-            "@php artisan test"
+            "@analyse",
+            "@test"
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",

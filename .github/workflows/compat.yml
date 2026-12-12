@@ -7,7 +7,15 @@ name: SDK compat
 on:
   push:
     branches: [main]
+  # A change to only the dashboard frontend, the e2e specs or the docs does
+  # not change what the SDKs see. Such a pull request skips the suite. The
+  # push to main and the weekly run (compat-weekly.yml) run it always.
   pull_request:
+    paths-ignore:
+      - "resources/js/**"
+      - "resources/css/**"
+      - "tests/e2e/**"
+      - "**/*.md"
   workflow_dispatch:
 
 permissions:
