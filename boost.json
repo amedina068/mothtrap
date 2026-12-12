@@ -14,6 +14,7 @@
         "testing-best-practices",
         "mcp-development",
         "wayfinder-development",
+        "inertia-react-development",
         "tailwindcss-development"
     ]
 }

@@ -54,6 +54,6 @@ class RegistrationTest extends TestCase
                 ->missing('canRegister'));
 
         $this->assertFileDoesNotExist(resource_path('js/pages/auth/Register.vue'));
-        $this->assertStringNotContainsString('Sign up', (string) file_get_contents(resource_path('js/pages/auth/Login.vue')));
+        $this->assertStringNotContainsString('Sign up', (string) file_get_contents(resource_path('js/pages/auth/Login.tsx')));
     }
 }
