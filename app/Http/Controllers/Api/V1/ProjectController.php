@@ -59,8 +59,8 @@ class ProjectController extends Controller
      * Create a project.
      *
      * Creates a project in the organization of the token user, with a Sentry
-     * key and a Rollbar server token. Only an admin or an owner can create a
-     * project.
+     * key, a Rollbar server token, a Rollbar browser token and a "New issues"
+     * alert rule. Only an admin or an owner can create a project.
      */
     public function store(Request $request, CreateProject $createProject): JsonResponse
     {

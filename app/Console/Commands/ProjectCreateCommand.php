@@ -8,8 +8,9 @@ use Illuminate\Console\Command;
 use InvalidArgumentException;
 
 /**
- * Creates a project with a Sentry key and a Rollbar server token. It returns
- * the DSN and the token, so an SDK can send events at once.
+ * Creates a project with a Sentry key, a Rollbar server token, a Rollbar
+ * browser token and a "New issues" alert rule. It returns the DSN and the
+ * server token, so an SDK can send events at once.
  */
 class ProjectCreateCommand extends Command
 {

@@ -40,13 +40,7 @@ class Projects
             throw new InvalidArgumentException("The platform \"{$platform}\" is not valid. Use a Sentry platform name, for example php, javascript, node or python.");
         }
 
-        $project = $this->createProject->handle($organization, $name);
-
-        if ($platform !== null) {
-            $project->update(['platform' => $platform]);
-        }
-
-        return $project;
+        return $this->createProject->handle($organization, $name, $platform);
     }
 
     /**

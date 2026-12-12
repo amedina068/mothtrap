@@ -58,7 +58,7 @@ rustybar accepts the other Sentry item types (transactions, sessions, replays, p
 
 ## Send your first error
 
-After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real DSN and token, and a **Copy** button for each one. When the first event arrives, the page shows "First event received" and a link to the issue.
+After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real DSN and browser token, and a **Copy** button for each one. The page does not show the server token. The server snippets show a placeholder, and the **Keys** page shows the token. When the first event arrives, the page shows "First event received" and a link to the issue.
 
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. To change it, edit the file and run: php scripts/sync-readme-snippets.php -->
@@ -382,7 +382,7 @@ printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","p
 
 rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Access-Token`). Keep your Rollbar SDK and your code. Change two settings:
 
-1. Create a project in rustybar. Copy its Rollbar access token from the first-run page.
+1. Create a project in rustybar. Copy its Rollbar server token from the **Keys** page. For a browser app, copy the browser token from the first-run page.
 2. In your app, set the access token to the rustybar token.
 3. Set the endpoint of the SDK to your rustybar server:
    - `rollbar/rollbar` and `rollbar/rollbar-laravel`: `endpoint` is `https://<your rustybar host>/api/1/`. The SDK adds `item/`.
@@ -390,7 +390,7 @@ rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Acces
    - `rollbar.js` in the browser and in Node: `endpoint` is `https://<your rustybar host>/api/1/item/`.
 4. Deploy the app. Then send an error and open the project in rustybar.
 
-The default token of a rustybar project has the `post_server_item` scope. In a browser, use a token with the `post_client_item` scope, because each visitor can read it. Make one on the **Keys** page of the project.
+A new rustybar project has two Rollbar tokens: a server token with the `post_server_item` scope and a browser token with the `post_client_item` scope. In a browser, use the browser token, because each visitor can read it. The **Keys** page makes more tokens. A project from v0.1 has no browser token: the first-run page has a **Create browser token** button.
 
 rustybar drops a repeated item `uuid`, like Rollbar. rustybar does not import your old Rollbar items.
 
