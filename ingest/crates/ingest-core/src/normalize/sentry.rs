@@ -23,6 +23,8 @@ use crate::time::{Time, parse_value, to_model};
 const AUTO_IP: [&str; 2] = ["{{auto}}", "{{ auto }}"];
 
 pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeError> {
+    let clean = super::without_nul(raw);
+    let raw: &Value = &clean;
     let Value::Object(input) = raw else {
         return Err(NormalizeError::NotAnObject);
     };

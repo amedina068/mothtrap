@@ -69,6 +69,53 @@ impl Counter {
     }
 }
 
+/// Why the worker dropped an event. `/healthz` reports each reason in
+/// `events_dropped_total`. Each dropped event counts one time, under one
+/// reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dropped {
+    /// The spool record cannot be read.
+    Damaged,
+    /// The project was deleted after the handler accepted the event.
+    NoProject,
+    /// The event is not valid JSON or not an object.
+    Invalid,
+    /// The event stays larger than 1 MiB after the trim steps.
+    TooLarge,
+    /// The database refused the event: a value that a column cannot hold,
+    /// or a constraint. The log line gives the reason.
+    DbRefused,
+    /// The database returned an unknown error for the event many times.
+    /// The worker moved the event to the dead-letter folder.
+    DbUnknown,
+    /// The project already has an event with this `event_id`.
+    Duplicate,
+}
+
+impl Dropped {
+    pub const ALL: [Dropped; 7] = [
+        Dropped::Damaged,
+        Dropped::NoProject,
+        Dropped::Invalid,
+        Dropped::TooLarge,
+        Dropped::DbRefused,
+        Dropped::DbUnknown,
+        Dropped::Duplicate,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Dropped::Damaged => "damaged",
+            Dropped::NoProject => "no_project",
+            Dropped::Invalid => "invalid",
+            Dropped::TooLarge => "too_large",
+            Dropped::DbRefused => "db_refused",
+            Dropped::DbUnknown => "db_unknown",
+            Dropped::Duplicate => "duplicate",
+        }
+    }
+}
+
 /// The state of the worker.
 #[derive(Default, Clone)]
 pub struct WorkerState {
@@ -85,11 +132,11 @@ pub struct Metrics {
     pub accepted: Counter,
     /// The events that the worker wrote to the database.
     pub processed: Counter,
-    /// The events that the worker dropped: a duplicate, a deleted project,
-    /// JSON that is not valid, or an event that stays too large.
+    /// The events that the worker dropped, for all the reasons. Add to it
+    /// with `drop_events`.
     pub dropped: Counter,
-    /// The duplicates. They are also in `dropped`.
-    pub duplicates: Counter,
+    /// The dropped events of each reason, in the order of `Dropped::ALL`.
+    dropped_by: [Counter; Dropped::ALL.len()],
     /// The requests that got 429.
     pub rate_limited: Counter,
     /// The envelope items that the ingest accepts and drops: attachments,
@@ -105,6 +152,17 @@ pub struct Metrics {
 }
 
 impl Metrics {
+    /// Counts dropped events one time, in `dropped` and under their reason.
+    pub fn drop_events(&self, reason: Dropped, count: u64, now: &DateTime<Utc>) {
+        self.dropped.add(count, now);
+        self.dropped_by[reason as usize].add(count, now);
+    }
+
+    /// The dropped events of one reason since the start.
+    pub fn dropped_total(&self, reason: Dropped) -> u64 {
+        self.dropped_by[reason as usize].total()
+    }
+
     pub fn set_worker(&self, change: impl FnOnce(&mut WorkerState)) {
         let mut state = self.worker.lock().unwrap_or_else(|p| p.into_inner());
         change(&mut state);
@@ -128,7 +186,7 @@ impl Metrics {
             ("accepted", &self.accepted),
             ("processed", &self.processed),
             ("dropped", &self.dropped),
-            ("duplicates", &self.duplicates),
+            ("duplicates", &self.dropped_by[Dropped::Duplicate as usize]),
             ("rate_limited", &self.rate_limited),
             ("items_dropped", &self.items_dropped),
             ("client_discarded", &self.client_discarded),
@@ -141,6 +199,15 @@ impl Metrics {
             .iter()
             .map(|(name, counter)| (name.to_string(), json!(counter.total())))
             .collect();
+        let dropped_by: serde_json::Map<String, Value> = Dropped::ALL
+            .iter()
+            .map(|reason| {
+                (
+                    reason.as_str().to_string(),
+                    json!(self.dropped_total(*reason)),
+                )
+            })
+            .collect();
         json!({
             "spool": {
                 "bytes": spool.size(),
@@ -150,6 +217,7 @@ impl Metrics {
             },
             "last_minute": last_minute,
             "totals": totals,
+            "events_dropped_total": dropped_by,
             "worker": {
                 "lag_seconds": lag,
                 "batches": worker.batches,
@@ -184,5 +252,22 @@ mod tests {
             0
         );
         assert_eq!(counter.total(), 5);
+    }
+
+    #[test]
+    fn a_dropped_event_counts_one_time_under_its_reason() {
+        let metrics = Metrics::default();
+        let now = Utc.timestamp_opt(1_796_983_200, 0).unwrap();
+        metrics.drop_events(Dropped::Duplicate, 2, &now);
+        metrics.drop_events(Dropped::DbRefused, 1, &now);
+        assert_eq!(metrics.dropped.total(), 3);
+        assert_eq!(metrics.dropped_total(Dropped::Duplicate), 2);
+        assert_eq!(metrics.dropped_total(Dropped::DbRefused), 1);
+        assert_eq!(metrics.dropped_total(Dropped::DbUnknown), 0);
+        // The order of `ALL` is the order of the enum, so the index of a
+        // reason is its place in `ALL`.
+        for (index, reason) in Dropped::ALL.iter().enumerate() {
+            assert_eq!(*reason as usize, index);
+        }
     }
 }

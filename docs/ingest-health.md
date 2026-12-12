@@ -49,6 +49,15 @@ A full spool does not change the status code. The ingest answers `429` to the SD
       "items_dropped": 4100,
       "client_discarded": 7
     },
+    "events_dropped_total": {
+      "damaged": 0,
+      "no_project": 1,
+      "invalid": 4,
+      "too_large": 0,
+      "db_refused": 3,
+      "db_unknown": 0,
+      "duplicate": 30
+    },
     "worker": {
       "lag_seconds": 0.4,
       "batches": 4211,
@@ -71,21 +80,58 @@ The counters start at 0 when the process starts. `last_minute` counts the last 6
 | `spool.full` | boolean | True when `bytes` is equal to or more than `max_bytes`. Then the routes answer `429`. |
 | `accepted` | integer | The events that a route wrote to the spool. |
 | `processed` | integer | The events that the worker wrote to the database. |
-| `dropped` | integer | The events that the worker did not write: duplicates, events of a deleted project, events that are not valid JSON, and events that stay larger than 1 MiB. |
-| `duplicates` | integer | The events with an `event_id` that the project already has. `dropped` includes them. |
+| `dropped` | integer | The events that the worker did not write, for all the reasons. It is the sum of `events_dropped_total`. Each dropped event counts one time. |
+| `duplicates` | integer | The events with an `event_id` that the project already has. It is the same counter as `events_dropped_total.duplicate`. `dropped` includes them. |
 | `rate_limited` | integer | The requests that got `429`: a key or a project over its limit, a full spool, a project over its share of the spool, an address with too many keys that are not valid, or no free decode slot. |
 | `items_dropped` | integer | The envelope items that the ingest accepts and drops: attachments, sessions, transactions, client reports, and the other types that v0.1 does not use. |
 | `client_discarded` | integer | The sum of `quantity` in the `discarded_events` of the `client_report` items. The SDKs dropped these events before they sent them. |
+| `events_dropped_total` | object | The dropped events since the start, for each reason. The table "The drop reasons" gives the reasons. |
 | `worker.lag_seconds` | number | The age of the oldest event that the worker did not write, in seconds. The value is `0` when the spool has no pending event. |
 | `worker.batches` | integer | The batches that the worker wrote. One batch is one transaction. |
 | `worker.last_batch_at` | string or null | The time of the last batch, RFC 3339 in UTC. |
 | `worker.last_error` | string or null | The last database error of the worker. It is null after the next good batch. |
+
+## The drop reasons
+
+Each dropped event counts one time, under one reason. The set of reasons is fixed.
+
+| Reason | Meaning |
+|---|---|
+| `damaged` | The spool record cannot be read. |
+| `no_project` | The project was deleted after the ingest accepted the event. |
+| `invalid` | The event is not valid JSON, or it is not a JSON object. |
+| `too_large` | The event stays larger than 1 MiB after the trim steps. |
+| `db_refused` | The database refused the event. The cause is a value that a column cannot hold (Postgres SQLSTATE class 22, SQLite `TOOBIG` or `MISMATCH`, or a value that the driver cannot encode), or a constraint (Postgres SQLSTATE class 23, SQLite `CONSTRAINT`). The log line gives the cause in the `reason` field: `Data` or `Constraint`. |
+| `db_unknown` | The database returned an unknown error for the event 5 times. The worker moved the event to the dead-letter folder. |
+| `duplicate` | The project already has an event with this `event_id`. |
+
+## How the worker handles a write error
+
+The worker writes a batch of events in one transaction. If the batch fails, the worker writes the events again, one event in each transaction. Then it can find the event that the database refuses. The worker gives each error one of three classes:
+
+- **Unavailable.** The database does not answer, or the error can go away: a lost connection, a pool timeout, a lock, a deadlock (`40P01`), a serialization failure (`40001`), a full disk (`53100`, SQLite `FULL`), or a schema that does not match. The event stays in the spool. The worker tries again after a wait of 200 ms to 10 s.
+- **Refused.** The same event gets the same error on each write. The worker drops the event, and counts it under `db_refused`.
+- **Unknown.** A database error that is not in a known class. The worker tries the same event 5 times. Then it writes the spool record to the dead-letter folder and counts it under `db_unknown`.
+
+The worker drops an event or moves it to the dead-letter folder only if the database also answers a ping within 2 seconds. If the ping fails or does not answer in time, the error is Unavailable. Thus the worker does not drop events during an outage.
+
+The worker writes one log line for each dropped event. The line has the project id, the `event_id`, the class and the error code (SQLSTATE on Postgres). The line never has the event data or the message of the database, because the message can contain a value of the event.
+
+If a write fails in the middle of a batch, the worker acknowledges the records before the failed event. The next read starts with the failed event, so the worker does not write the earlier events again.
+
+### The dead-letter folder
+
+The dead-letter folder is `dead-letter/` in the spool folder (`/data/spool/dead-letter` in the image). Each file is one spool record: one line of JSON with the project, the key, the `event_id` and the time, a newline, and the event as the SDK sent it. The name of a file starts with the time of the move, in microseconds.
+
+The folder has a limit of 64 MiB. After each write, the worker removes the oldest files until the folder is at or below the limit. The spool limit (`spool.max_bytes`) does not include this folder.
 
 ## How to read the values
 
 - If `worker.lag_seconds` increases and `last_error` is null, the database is slower than the events. Use Postgres, or use faster hardware.
 - If `last_error` is set, the worker cannot write. The events stay in the spool, and the worker tries again.
 - If `spool.full` is true, the SDKs get `429` and send again later.
+- If `events_dropped_total.db_refused` increases, the database refuses some events. Read the log lines of the worker for the project id, the reason and the SQLSTATE.
+- If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder.
 
 ## The abuse limits
 

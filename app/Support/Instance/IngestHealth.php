@@ -26,6 +26,12 @@ class IngestHealth
      */
     public const SCHEMA_MIGRATION = '2026_12_11_000900_ingest_schema_v1';
 
+    /**
+     * The name of a spool segment file. The ingest counts only these files
+     * toward the spool limit (ingest/crates/rustybar-ingest/src/spool.rs).
+     */
+    private const SEGMENT_FILE = '/^segment-\d+\.log$/';
+
     /** The spool is near its limit at this part of the limit. */
     public const SPOOL_WARN_RATIO = 0.8;
 
@@ -79,8 +85,10 @@ class IngestHealth
     }
 
     /**
-     * The size of the spool folder. The ingest refuses new events with 429
-     * when the spool is larger than its limit (RUSTYBAR_SPOOL_MAX_MB).
+     * The size of the spool. The ingest refuses new events with 429 when the
+     * spool is larger than its limit (RUSTYBAR_SPOOL_MAX_MB). Only the
+     * segment files count, as in the ingest. The cursor file and the
+     * dead-letter folder do not count.
      *
      * @return array{path: string, exists: bool, writable: bool, bytes: int, files: int, limit_bytes: int, used_ratio: float}
      */
@@ -111,10 +119,8 @@ class IngestHealth
         $files = 0;
 
         try {
-            $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS));
-
-            foreach ($iterator as $file) {
-                if ($file->isFile()) {
+            foreach (new \FilesystemIterator($path, \FilesystemIterator::SKIP_DOTS) as $file) {
+                if ($file->isFile() && preg_match(self::SEGMENT_FILE, $file->getFilename()) === 1) {
                     $bytes += $file->getSize();
                     $files++;
                 }

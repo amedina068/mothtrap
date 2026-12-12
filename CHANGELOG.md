@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ingest stall.** One event that the database refused (for example a NUL character on Postgres) stopped the worker, and the spool filled. Now the worker drops an event that the database refuses and writes the next events. It never drops an event when the database does not answer. The ingest also removes the NUL character from the event strings. `/healthz` reports the dropped events of each reason in `events_dropped_total`.
+- **Dead-letter folder.** The worker tries an event with an unknown database error 5 times. Then it moves the event to `dead-letter/` in the spool folder (limit 64 MiB, the oldest files go first).
+- **Spool size.** `rustybar:doctor`, `/up` and `get-ingest-health` count only the spool segment files, as the ingest does. Before, they also counted the cursor file and the other files in the spool folder.
+
 ## [0.1.0] - 2026-12-11
 
 The first public release. rustybar is a self-hosted error tracker. The official Sentry and Rollbar SDKs send errors to it with no code change.

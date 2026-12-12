@@ -6,6 +6,8 @@
 pub mod rollbar;
 pub mod sentry;
 
+use std::borrow::Cow;
+
 use serde_json::{Map, Value};
 
 use crate::limits::{
@@ -54,6 +56,50 @@ pub fn cut(text: &str, max: usize) -> String {
             let end = text.char_indices().nth(keep).map_or(text.len(), |(i, _)| i);
             format!("{}{CUT_MARK}", &text[..end])
         }
+    }
+}
+
+/// Returns the input with no NUL character in a string value or an object
+/// key. A Postgres text column refuses NUL, and one refused event stopped
+/// the worker. The body carries NUL as the JSON escape `\u0000`, so the
+/// strip runs on the parsed value. An input with no NUL is not copied.
+pub fn without_nul(raw: &Value) -> Cow<'_, Value> {
+    if has_nul(raw) {
+        let mut clean = raw.clone();
+        strip_nul(&mut clean);
+        Cow::Owned(clean)
+    } else {
+        Cow::Borrowed(raw)
+    }
+}
+
+fn has_nul(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.contains('\0'),
+        Value::Array(items) => items.iter().any(has_nul),
+        Value::Object(map) => map
+            .iter()
+            .any(|(key, value)| key.contains('\0') || has_nul(value)),
+        _ => false,
+    }
+}
+
+fn strip_nul(value: &mut Value) {
+    match value {
+        Value::String(text) => text.retain(|c| c != '\0'),
+        Value::Array(items) => items.iter_mut().for_each(strip_nul),
+        Value::Object(map) => {
+            if map.keys().any(|key| key.contains('\0')) {
+                let old = std::mem::take(map);
+                for (key, mut item) in old {
+                    strip_nul(&mut item);
+                    map.insert(key.replace('\0', ""), item);
+                }
+            } else {
+                map.values_mut().for_each(strip_nul);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -447,5 +493,82 @@ mod tests {
         assert_eq!(level(Some(&json!("warn"))), Some(Level::Warning));
         assert_eq!(level(Some(&json!("log"))), Some(Level::Info));
         assert_eq!(level(Some(&json!("loud"))), None);
+    }
+
+    fn received() -> Received {
+        Received {
+            event_id: "7c9e6679-7425-44de-944b-e07fc1f90ae7".into(),
+            received_at: crate::time::parse_text("2026-12-11T10:00:01Z").unwrap(),
+            client_ip: Some("203.0.113.9".into()),
+            endpoint: Endpoint::Store,
+        }
+    }
+
+    /// Each string of the serialized event, as one text.
+    fn all_text(event: &Event) -> String {
+        serde_json::to_string(event).unwrap()
+    }
+
+    #[test]
+    fn without_nul_removes_nul_from_keys_and_values() {
+        let raw: Value = serde_json::from_str(
+            r#"{"a\u0000b": ["x\u0000", {"k\u0000": "v\u0000v"}], "n": 1, "c": "clean"}"#,
+        )
+        .unwrap();
+        let clean = without_nul(&raw);
+        assert_eq!(
+            *clean,
+            json!({"ab": ["x", {"k": "vv"}], "n": 1, "c": "clean"})
+        );
+        // A value with no NUL is not copied.
+        let plain = json!({"a": "b"});
+        assert!(matches!(without_nul(&plain), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn the_sentry_normalize_removes_nul() {
+        let raw: Value = serde_json::from_str(
+            r#"{
+                "message": "Bad\u0000 input",
+                "release": "shop@1.0\u0000",
+                "environment": "prod\u0000",
+                "exception": {"values": [{"type": "Value\u0000Error", "value": "x\u0000y",
+                    "stacktrace": {"frames": [{"filename": "a\u0000.py", "function": "f\u0000", "in_app": true}]}}]},
+                "tags": {"te\u0000nant": "ac\u0000me"},
+                "user": {"id": "4\u00002", "email": "a\u0000@example.com", "username": "u\u0000", "extra\u0000key": "v\u0000"},
+                "extra": {"k\u0000": {"deep\u0000": ["\u0000"]}}
+            }"#,
+        )
+        .unwrap();
+        let event = sentry::normalize(&raw, &received()).unwrap();
+        let text = all_text(&event);
+        assert!(!text.contains('\0'), "{text}");
+        assert!(!text.contains("\\u0000"), "{text}");
+        assert_eq!(event.release.as_deref(), Some("shop@1.0"));
+        assert_eq!(event.environment.as_deref(), Some("prod"));
+        let tags = event.tags.unwrap();
+        assert_eq!(tags.get("tenant").map(String::as_str), Some("acme"));
+        let user = event.user.unwrap();
+        assert_eq!(user.id.as_deref(), Some("42"));
+        assert_eq!(user.email.as_deref(), Some("a@example.com"));
+    }
+
+    #[test]
+    fn the_rollbar_normalize_removes_nul() {
+        let raw: Value = serde_json::from_str(
+            r#"{"data": {
+                "environment": "prod\u0000",
+                "code_version": "1.0\u0000",
+                "body": {"message": {"body": "Bad\u0000 input", "ex\u0000tra": "v\u0000"}},
+                "person": {"id": "4\u00002", "email": "a\u0000@example.com"},
+                "custom": {"k\u0000": "v\u0000"}
+            }}"#,
+        )
+        .unwrap();
+        let event = rollbar::normalize(&raw, &received()).unwrap();
+        let text = all_text(&event);
+        assert!(!text.contains('\0'), "{text}");
+        assert_eq!(event.environment.as_deref(), Some("prod"));
+        assert_eq!(event.message.unwrap().formatted, "Bad input");
     }
 }

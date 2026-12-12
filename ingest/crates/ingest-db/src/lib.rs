@@ -5,11 +5,13 @@
 //! the schema has the migration that this binary expects.
 
 pub mod config;
+pub mod error;
 pub mod schema;
 pub mod sql;
 pub mod store;
 
 pub use config::{ConfigError, DbConfig};
+pub use error::{Backend, RefusedReason, WriteError};
 pub use store::{BatchResult, KeyRow, NewEvent, ProjectRow, Stamp, ThresholdRule};
 
 use std::time::Duration;
@@ -81,6 +83,13 @@ impl Db {
         match self {
             Self::Sqlite(_) => "sqlite",
             Self::Postgres(_) => "pgsql",
+        }
+    }
+
+    pub fn backend(&self) -> Backend {
+        match self {
+            Self::Sqlite(_) => Backend::Sqlite,
+            Self::Postgres(_) => Backend::Postgres,
         }
     }
 

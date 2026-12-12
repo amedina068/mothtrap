@@ -561,6 +561,17 @@ impl Reader {
         self.in_flight.retain(|(end, _, _)| *end <= position);
     }
 
+    /// Goes back to `end`, the end of a record of the last read. The worker
+    /// calls it after it acknowledged the records up to `end` and could not
+    /// write the next record. The next read starts with that record.
+    pub fn rewind_to(&mut self, end: Position) {
+        self.position = end;
+        self.skip_rest = false;
+        self.finished.retain(|done| done.segment < end.segment);
+        self.in_flight
+            .retain(|(record_end, _, _)| *record_end <= end);
+    }
+
     /// Waits until the writer commits new records, or until the timeout.
     pub async fn wait(&mut self, timeout: std::time::Duration) {
         let _ = tokio::time::timeout(timeout, self.committed.changed()).await;
@@ -709,6 +720,24 @@ mod tests {
         assert_eq!(reader.read(10).unwrap().len(), 2);
         reader.rewind();
         assert_eq!(records(&mut reader), vec![b"x".to_vec(), b"y".to_vec()]);
+    }
+
+    #[tokio::test]
+    async fn rewind_to_starts_after_the_acknowledged_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let (spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        spool
+            .append(1, vec![b"x".to_vec(), b"y".to_vec(), b"z".to_vec()])
+            .await
+            .unwrap();
+        let read = reader.read(10).unwrap();
+        assert_eq!(read.len(), 3);
+        // The worker wrote "x" and could not write "y".
+        reader.ack(read[0].end, 1).unwrap();
+        reader.rewind_to(read[0].end);
+        assert_eq!(spool.pending(), 2);
+        assert_eq!(records(&mut reader), vec![b"y".to_vec(), b"z".to_vec()]);
+        assert_eq!(spool.pending(), 0);
     }
 
     fn project_record(project: i64) -> Vec<u8> {
