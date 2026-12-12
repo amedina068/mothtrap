@@ -1,6 +1,8 @@
 //! The schema check against a real SQLite file, and against Postgres when the
 //! TEST_PG_HOST variable is set (the CI and the local Postgres run set it).
 
+use std::time::{Duration, Instant};
+
 use ingest_db::schema::{self, SchemaError};
 use ingest_db::{Db, DbConfig};
 
@@ -51,6 +53,51 @@ async fn assert_schema_states(db: &Db, create_table: &str) {
 async fn sqlite_schema_check_reports_each_state() {
     let (_dir, db) = sqlite_db().await;
     assert_schema_states(&db, LARAVEL_SQLITE_MIGRATIONS_TABLE).await;
+}
+
+/// The ingest waits while a long migration runs. The check returns when
+/// the expected row appears, and it reports the wait one time for each
+/// `log_every`, not for each check.
+#[tokio::test]
+async fn sqlite_wait_returns_when_the_migration_appears() {
+    let (_dir, db) = sqlite_db().await;
+    db.execute(LARAVEL_SQLITE_MIGRATIONS_TABLE)
+        .await
+        .expect("create migrations");
+
+    let writer = db.clone();
+    let insert = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        writer
+            .execute(
+                "insert into migrations (migration, batch) values ('2026_01_01_000000_example', 2)",
+            )
+            .await
+            .expect("insert the expected migration");
+    });
+
+    let started = Instant::now();
+    let mut reports = Vec::new();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        schema::wait(
+            &db,
+            "2026_01_01_000000_example",
+            Duration::from_millis(100),
+            Duration::from_secs(30),
+            |error| reports.push(error.to_string()),
+        ),
+    )
+    .await
+    .expect("the wait ends when the migration appears");
+    insert.await.expect("the insert task");
+
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(
+        reports[0].contains("2026_01_01_000000_example"),
+        "{reports:?}"
+    );
 }
 
 #[tokio::test]
