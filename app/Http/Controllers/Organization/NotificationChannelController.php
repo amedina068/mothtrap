@@ -4,27 +4,35 @@ namespace App\Http\Controllers\Organization;
 
 use App\Alerts\AlertMessage;
 use App\Alerts\ChannelSenders;
-use App\Alerts\WebhookUrl;
+use App\Alerts\ChannelSendFailed;
+use App\Alerts\Senders\EmailSender;
+use App\Alerts\WebhookUrlRefused;
 use App\Http\Controllers\Controller;
 use App\Models\NotificationChannel;
 use App\Models\Organization;
 use App\Support\CurrentOrganization;
 use App\Support\IssueDetail;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
- * The notification channels of the organization: email, Slack, Discord and
- * generic webhooks. The alert rules of each project send to them.
+ * The notification channels of the organization. The alert rules of each
+ * project send to them. The sender of each type (see ChannelSenders) owns
+ * the rules, the config and the form fields of that type.
  */
 class NotificationChannelController extends Controller
 {
+    public function __construct(private ChannelSenders $senders) {}
+
     public function index(Request $request): Response
     {
         $organization = CurrentOrganization::orFail($request->user());
@@ -37,14 +45,14 @@ class NotificationChannelController extends Controller
                     'type' => $channel->type,
                     'name' => $channel->name,
                     'is_active' => $channel->is_active,
-                    'target' => self::target($channel),
-                    'secret' => $canManage && $channel->type === NotificationChannel::TYPE_WEBHOOK ? ($channel->config['secret'] ?? null) : null,
-                    'config' => $canManage ? self::editableConfig($channel) : null,
+                    'target' => $this->senders->find($channel->type)?->target($channel) ?? '',
+                    'editable' => $canManage ? $this->senders->find($channel->type)?->editable($channel) : null,
                     'last_error' => $channel->last_error,
                     'last_error_at' => IssueDetail::time($channel->last_error_at),
                     'rules_count' => $channel->alert_rules_count,
                 ])->all(),
-            'types' => array_keys(ChannelSenders::TYPES),
+            'types' => $this->senders->types(),
+            'fields' => $this->senders->fields(),
             'can' => ['manage' => $canManage],
         ]);
     }
@@ -53,12 +61,7 @@ class NotificationChannelController extends Controller
     {
         $organization = $this->authorizeManage($request);
         $input = $this->validated($request, null);
-
-        $config = $this->config($input['type'], $input);
-
-        if ($input['type'] === NotificationChannel::TYPE_WEBHOOK) {
-            $config['secret'] = 'whsec_'.Str::random(40);
-        }
+        $config = $this->senders->for($input['type'])->config($input, null);
 
         $organization->notificationChannels()->create([
             'type' => $input['type'],
@@ -67,6 +70,7 @@ class NotificationChannelController extends Controller
             'is_active' => true,
         ]);
 
+        $this->flashNewSecret($config, []);
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Channel created. Send a test notification to check it.']);
 
         return back();
@@ -78,19 +82,16 @@ class NotificationChannelController extends Controller
         abort_unless($channel->organization_id === $organization->id, 404);
 
         $input = $this->validated($request, $channel);
-        $config = $this->config($channel->type, $input);
-
-        if ($channel->type === NotificationChannel::TYPE_WEBHOOK) {
-            $config['secret'] = $request->boolean('rotate_secret') || ! isset($channel->config['secret'])
-                ? 'whsec_'.Str::random(40)
-                : $channel->config['secret'];
-        }
+        $config = $this->senders->for($channel->type)->config($input, $channel);
+        $previous = $channel->config;
 
         $channel->forceFill([
             'name' => trim($input['name']),
             'config' => $config,
             'is_active' => $request->boolean('is_active', $channel->is_active),
         ])->save();
+
+        $this->flashNewSecret($config, $previous);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Channel saved.']);
 
@@ -110,7 +111,9 @@ class NotificationChannelController extends Controller
     }
 
     /**
-     * Sends a test notification now, with no queue, and shows the result.
+     * Sends a test notification now, with no queue, and shows the result:
+     * delivered, queued or logged. A failure shows a fixed sentence (see
+     * failure()). The log keeps the full error.
      */
     public function test(Request $request, NotificationChannel $channel): RedirectResponse
     {
@@ -118,16 +121,55 @@ class NotificationChannelController extends Controller
         abort_unless($channel->organization_id === $organization->id, 404);
 
         try {
-            ChannelSenders::deliver($channel, AlertMessage::test($channel));
-        } catch (Throwable $exception) {
-            Inertia::flash('toast', ['type' => 'error', 'message' => 'The test failed: '.Str::limit(ChannelSenders::safeMessage($exception), 300)]);
+            $this->senders->deliver($channel, AlertMessage::test($channel));
+        } catch (ChannelSendFailed $exception) {
+            Log::warning('The test notification of a channel failed.', ['channel_id' => $channel->id, 'exception' => $exception->getPrevious()]);
+            Inertia::flash('toast', ['type' => 'error', 'message' => $this->failure($channel, $exception->getPrevious() ?? $exception)]);
 
             return back();
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => "Test notification sent to {$channel->name}."]);
+        $sender = $this->senders->find($channel->type);
+
+        Inertia::flash('toast', match (true) {
+            ! $sender instanceof EmailSender => ['type' => 'success', 'message' => "Test notification delivered to {$channel->name}."],
+            $sender->localTransport() === 'log' => ['type' => 'warning', 'message' => 'Test email logged, not sent. '.EmailSender::FIX],
+            $sender->localTransport() !== null => ['type' => 'warning', 'message' => 'Test email kept in memory, not sent. '.EmailSender::FIX],
+            default => ['type' => 'success', 'message' => "Test email queued. The mail server accepted it for {$channel->name}."],
+        });
 
         return back();
+    }
+
+    /**
+     * A fixed sentence for a failed test. It holds only a status code from
+     * the destination. The answer and the text of the exception can hold a
+     * token or data of an internal service, so the toast never shows them.
+     */
+    private function failure(NotificationChannel $channel, Throwable $exception): string
+    {
+        $destination = match ($channel->type) {
+            NotificationChannel::TYPE_SLACK => 'Slack',
+            NotificationChannel::TYPE_DISCORD => 'Discord',
+            default => 'The webhook',
+        };
+
+        if ($exception instanceof RequestException) {
+            $status = $exception->response->status();
+
+            return match (true) {
+                $status === 429 => "{$destination} returned HTTP 429. It limits the rate of messages. Try again in a minute.",
+                $status >= 500 => "{$destination} returned HTTP {$status}. The destination has a problem. Try again later.",
+                default => "{$destination} returned HTTP {$status}. Check the webhook URL.",
+            };
+        }
+
+        return match (true) {
+            $exception instanceof WebhookUrlRefused => 'The test was not sent. '.$exception->getMessage(),
+            $exception instanceof ConnectionException => "{$destination} did not answer in 10 seconds, or rustybar could not connect to it.",
+            $exception instanceof TransportExceptionInterface => $this->senders->safeMessage($exception),
+            default => 'The test failed. The log of this instance has the error.',
+        };
     }
 
     private function authorizeManage(Request $request): Organization
@@ -143,64 +185,31 @@ class NotificationChannelController extends Controller
      */
     private function validated(Request $request, ?NotificationChannel $channel): array
     {
-        $type = $channel?->type ?? $request->input('type');
+        $type = $channel === null ? (string) $request->input('type') : $channel->type;
 
         $input = $request->validate([
-            'type' => $channel === null ? ['required', Rule::in(array_keys(ChannelSenders::TYPES))] : ['prohibited'],
+            'type' => $channel === null ? ['required', 'string', Rule::in($this->senders->types())] : ['prohibited'],
             'name' => ['required', 'string', 'max:255'],
-            'address' => [Rule::requiredIf($type === NotificationChannel::TYPE_EMAIL), 'nullable', 'email', 'max:255'],
-            'url' => [Rule::requiredIf($type !== NotificationChannel::TYPE_EMAIL), 'nullable', 'url', 'max:2000'],
             'is_active' => ['sometimes', 'boolean'],
-            'rotate_secret' => ['sometimes', 'boolean'],
+            ...($this->senders->find($type)?->rules($channel) ?? []),
         ]);
 
-        if ($type !== NotificationChannel::TYPE_EMAIL) {
-            WebhookUrl::check((string) $type, (string) $input['url']);
-        }
-
-        return $input + ['type' => $type];
+        return ['type' => $type] + $input;
     }
 
     /**
-     * @param  array<string, mixed>  $input
-     * @return array<string, string>
-     */
-    private function config(string $type, array $input): array
-    {
-        return $type === NotificationChannel::TYPE_EMAIL
-            ? ['address' => Str::lower(trim((string) $input['address']))]
-            : ['url' => trim((string) $input['url'])];
-    }
-
-    /**
-     * The destination without the secret part of a webhook URL.
-     */
-    public static function target(NotificationChannel $channel): string
-    {
-        if ($channel->type === NotificationChannel::TYPE_EMAIL) {
-            return (string) ($channel->config['address'] ?? '');
-        }
-
-        $url = (string) ($channel->config['url'] ?? '');
-        $parts = parse_url($url);
-        $path = (string) ($parts['path'] ?? '');
-
-        if (in_array($channel->type, [NotificationChannel::TYPE_SLACK, NotificationChannel::TYPE_DISCORD], true)) {
-            $path = Str::limit($path, 24, '…');
-        }
-
-        return ($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? '').(isset($parts['port']) ? ':'.$parts['port'] : '').$path;
-    }
-
-    /**
-     * The values of the edit form.
+     * The sender makes the signing secret (the config key `secret`). The
+     * page never gets it back, so a new secret shows one time, in the flash.
      *
-     * @return array<string, string>
+     * @param  array<string, string>  $config
+     * @param  array<string, mixed>  $previous  the config before the save
      */
-    private static function editableConfig(NotificationChannel $channel): array
+    private function flashNewSecret(array $config, array $previous): void
     {
-        return $channel->type === NotificationChannel::TYPE_EMAIL
-            ? ['address' => (string) ($channel->config['address'] ?? '')]
-            : ['url' => (string) ($channel->config['url'] ?? '')];
+        $secret = $config['secret'] ?? null;
+
+        if ($secret !== null && $secret !== ($previous['secret'] ?? null)) {
+            Inertia::flash('channel_secret', $secret);
+        }
     }
 }

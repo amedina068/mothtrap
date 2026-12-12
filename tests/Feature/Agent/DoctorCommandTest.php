@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Agent;
 
+use App\Alerts\Senders\EmailSender;
 use App\Models\IssueSignal;
 use App\Models\ProjectKey;
 use App\Support\Instance\Heartbeats;
@@ -109,9 +110,53 @@ class DoctorCommandTest extends TestCase
         $this->assertSame(1, $exit);
     }
 
+    /**
+     * Loads config/rustybar.php with RUSTYBAR_SPOOL_DIR set to a value, or
+     * not set for null. The .env file of the run has no effect on the result.
+     *
+     * @return array<string, mixed>
+     */
+    private function configWithSpoolDir(?string $value): array
+    {
+        $saved = [$_SERVER['RUSTYBAR_SPOOL_DIR'] ?? null, $_ENV['RUSTYBAR_SPOOL_DIR'] ?? null, getenv('RUSTYBAR_SPOOL_DIR') ?: null];
+        self::setSpoolDir($value, $value, $value);
+
+        try {
+            return require base_path('config/rustybar.php');
+        } finally {
+            self::setSpoolDir(...$saved);
+        }
+    }
+
+    /**
+     * Sets or removes RUSTYBAR_SPOOL_DIR in the three sources that env() reads.
+     */
+    private static function setSpoolDir(?string $server, ?string $env, ?string $process): void
+    {
+        if ($server === null) {
+            unset($_SERVER['RUSTYBAR_SPOOL_DIR']);
+        } else {
+            $_SERVER['RUSTYBAR_SPOOL_DIR'] = $server;
+        }
+
+        if ($env === null) {
+            unset($_ENV['RUSTYBAR_SPOOL_DIR']);
+        } else {
+            $_ENV['RUSTYBAR_SPOOL_DIR'] = $env;
+        }
+
+        putenv($process === null ? 'RUSTYBAR_SPOOL_DIR' : "RUSTYBAR_SPOOL_DIR={$process}");
+    }
+
+    public function test_a_relative_spool_folder_starts_at_the_project_folder(): void
+    {
+        $this->assertSame(base_path('storage/app/spool'), $this->configWithSpoolDir('storage/app/spool')['ingest']['spool_path']);
+        $this->assertSame('/srv/rustybar/spool', $this->configWithSpoolDir('/srv/rustybar/spool')['ingest']['spool_path']);
+    }
+
     public function test_the_spool_limit_comes_from_the_variable_of_the_ingest(): void
     {
-        $config = require base_path('config/rustybar.php');
+        $config = $this->configWithSpoolDir(null);
         $this->assertSame(512, $config['ingest']['spool_max_mb']);
         $this->assertSame('/data/spool', $config['ingest']['spool_path']);
         $this->assertStringContainsString("env('RUSTYBAR_SPOOL_MAX_MB', 512)", (string) file_get_contents(base_path('config/rustybar.php')));
@@ -292,6 +337,24 @@ class DoctorCommandTest extends TestCase
                 return 'sqlite';
             }
         });
+    }
+
+    public function test_the_mail_check_shows_the_mail_health_of_the_channels_page(): void
+    {
+        config(['mail.default' => 'failover', 'mail.mailers.failover.mailers' => ['log']]);
+
+        [, $json] = $this->runJson('rustybar:doctor');
+
+        $check = $this->checks($json)['mail'];
+        $this->assertSame('warn', $check['status']);
+        $this->assertStringStartsWith((string) app(EmailSender::class)->health(), $check['message']);
+        $this->assertStringContainsString('written to the log, not sent', $check['message']);
+
+        config(['mail.mailers.failover.mailers' => ['smtp', 'log']]);
+
+        [, $json] = $this->runJson('rustybar:doctor');
+
+        $this->assertSame('ok', $this->checks($json)['mail']['status']);
     }
 
     public function test_the_text_output_has_a_fix_line_for_each_problem(): void

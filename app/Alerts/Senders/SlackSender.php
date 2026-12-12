@@ -3,7 +3,6 @@
 namespace App\Alerts\Senders;
 
 use App\Alerts\AlertMessage;
-use App\Alerts\WebhookUrl;
 use App\Models\NotificationChannel;
 
 /**
@@ -14,9 +13,14 @@ use App\Models\NotificationChannel;
  * (<https://x|y>). A fact in a code span has no backtick, so it cannot close
  * the span. `verbatim` stops the automatic links and mentions of Slack.
  */
-class SlackSender implements ChannelSender
+class SlackSender extends UrlSender
 {
-    public function send(NotificationChannel $channel, AlertMessage $message): void
+    public function type(): string
+    {
+        return NotificationChannel::TYPE_SLACK;
+    }
+
+    protected function payload(AlertMessage $message): array
     {
         $lines = ['*'.self::escape($message->headline()).'*', self::escape($message->summary())];
 
@@ -28,17 +32,14 @@ class SlackSender implements ChannelSender
             $lines[] = '<'.self::escape($message->url()).'|Open the issue>';
         }
 
-        WebhookUrl::client(NotificationChannel::TYPE_SLACK, (string) ($channel->config['url'] ?? ''))
-            ->asJson()
-            ->post((string) ($channel->config['url'] ?? ''), [
-                'text' => self::escape($message->headline().': '.$message->summary()),
-                'unfurl_links' => false,
-                'unfurl_media' => false,
-                'blocks' => [
-                    ['type' => 'section', 'text' => ['type' => 'mrkdwn', 'text' => implode("\n", $lines), 'verbatim' => true]],
-                ],
-            ])
-            ->throw();
+        return [
+            'text' => self::escape($message->headline().': '.$message->summary()),
+            'unfurl_links' => false,
+            'unfurl_media' => false,
+            'blocks' => [
+                ['type' => 'section', 'text' => ['type' => 'mrkdwn', 'text' => implode("\n", $lines), 'verbatim' => true]],
+            ],
+        ];
     }
 
     /**
