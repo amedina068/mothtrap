@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{DateTime, Duration, Utc};
 
 use crate::Db;
+use crate::error::WriteError;
 
 /// The format of a time column (`docs/schema.md`, "Value formats").
 pub fn db_time(time: &DateTime<Utc>) -> String {
@@ -729,17 +730,20 @@ impl Db {
 
     /// Writes a batch of events in one transaction: the events and their
     /// tags, the issues and their counters, the hourly counts, the new
-    /// releases and environments, and the signals.
+    /// releases and environments, and the signals. The error has a class
+    /// (`WriteError`), so the worker can drop an event that the database
+    /// refuses.
     pub async fn write_batch(
         &self,
         events: &[NewEvent],
         rules: &[ThresholdRule],
         now: &DateTime<Utc>,
-    ) -> Result<BatchResult, sqlx::Error> {
+    ) -> Result<BatchResult, WriteError> {
         match self {
             Db::Sqlite(pool) => sqlite::write_batch(pool, events, rules, now).await,
             Db::Postgres(pool) => postgres::write_batch(pool, events, rules, now).await,
         }
+        .map_err(|error| WriteError::classify(self.backend(), error))
     }
 }
 

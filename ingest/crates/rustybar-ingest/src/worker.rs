@@ -304,7 +304,11 @@ impl Worker {
 
         let db = self.state.db();
         let rules = &snapshot.rules;
-        let result = match db.write_batch(&events, rules, &now).await {
+        let result = match db
+            .write_batch(&events, rules, &now)
+            .await
+            .map_err(ingest_db::WriteError::into_inner)
+        {
             Ok(result) => result,
             Err(error) => {
                 // When the database answers, one event of the batch is bad.
@@ -318,6 +322,7 @@ impl Worker {
                     match db
                         .write_batch(std::slice::from_ref(event), rules, &now)
                         .await
+                        .map_err(ingest_db::WriteError::into_inner)
                     {
                         Ok(one) => {
                             total.inserted += one.inserted;
