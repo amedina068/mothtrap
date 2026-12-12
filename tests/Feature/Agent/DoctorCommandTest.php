@@ -92,12 +92,12 @@ class DoctorCommandTest extends TestCase
 
     public function test_the_spool_check_reads_the_size_and_the_limit(): void
     {
-        File::put($this->spool.'/a.json', str_repeat('x', 870_000));
+        File::put($this->spool.'/segment-00000000000000000001.log', str_repeat('x', 870_000));
 
         [, $json] = $this->runJson('rustybar:doctor');
         $this->assertSame('warn', $this->checks($json)['spool']['status']);
 
-        File::put($this->spool.'/b.json', str_repeat('x', 200_000));
+        File::put($this->spool.'/segment-00000000000000000002.log', str_repeat('x', 200_000));
 
         [$exit, $json] = $this->runJson('rustybar:doctor');
         $this->assertSame('fail', $this->checks($json)['spool']['status']);
