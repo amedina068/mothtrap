@@ -6,11 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
 ### Fixed
 
 - **Ingest stall.** One event that the database refused (for example a NUL character on Postgres) stopped the worker, and the spool filled. Now the worker drops an event that the database refuses and writes the next events. It never drops an event when the database does not answer. The ingest also removes the NUL character from the event strings. `/healthz` reports the dropped events of each reason in `events_dropped_total`.
 - **Dead-letter folder.** The worker tries an event with an unknown database error 5 times. Then it moves the event to `dead-letter/` in the spool folder (limit 64 MiB, the oldest files go first).
 - **Spool size.** `rustybar:doctor`, `/up` and `get-ingest-health` count only the spool segment files, as the ingest does. Before, they also counted the cursor file and the other files in the spool folder.
+
+### Security
+
+- **No secrets in the access log.** The NGINX access log no longer keeps the setup token, the one-time login link or an invitation token. The request line and the `Referer` show `/setup`, `/login/link/<user>/[redacted]` and `/invitations/[redacted]`. (#16)
+
+### Upgrade
+
+- Pull the new image and start it with the same `/data` volume. No settings change.
+- The `/healthz` key `ingest.events_dropped_total` is new. Its reasons are `damaged`, `no_project`, `invalid`, `too_large`, `db_refused`, `db_unknown` and `duplicate`.
 
 ## [0.1.0] - 2026-12-11
 
@@ -44,5 +55,6 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/amedina068/rustybar/releases/tag/v0.1.1
 [0.1.0]: https://github.com/amedina068/rustybar/releases/tag/v0.1.0
