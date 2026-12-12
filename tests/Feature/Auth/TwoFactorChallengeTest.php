@@ -46,4 +46,49 @@ class TwoFactorChallengeTest extends TestCase
                 ->component('auth/TwoFactorChallenge'),
             );
     }
+
+    public function test_the_two_factor_challenge_is_throttled(): void
+    {
+        $this->startChallenge();
+
+        foreach (range(1, 5) as $attempt) {
+            $this->post(route('two-factor.login.store'), ['code' => '000000'])
+                ->assertSessionHasErrors('code');
+        }
+
+        $this->post(route('two-factor.login.store'), ['code' => '000000'])
+            ->assertTooManyRequests();
+        $this->assertGuest();
+    }
+
+    public function test_the_recovery_code_challenge_is_throttled(): void
+    {
+        $this->startChallenge();
+
+        foreach (range(1, 5) as $attempt) {
+            $this->post(route('two-factor.login.store'), ['recovery_code' => 'wrong-code'])
+                ->assertSessionHasErrors('recovery_code');
+        }
+
+        $this->post(route('two-factor.login.store'), ['recovery_code' => 'recovery-code-1'])
+            ->assertTooManyRequests();
+        $this->assertGuest();
+    }
+
+    /**
+     * Sign in with the password of a user with two-factor authentication, so
+     * that the session waits for the challenge.
+     */
+    private function startChallenge(): void
+    {
+        $user = User::factory()->withTwoFactor()->create([
+            // A valid base32 secret, so that a wrong code fails the check.
+            'two_factor_secret' => encrypt('JBSWY3DPEHPK3PXP'),
+        ]);
+
+        $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertRedirect(route('two-factor.login'));
+    }
 }
