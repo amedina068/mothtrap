@@ -2,24 +2,19 @@
 
 namespace App\Http\Controllers\Projects;
 
-use App\Actions\Issues\AssignIssue;
 use App\Actions\Issues\ChangeIssueState;
 use App\Actions\Issues\CommentOnIssue;
-use App\Actions\Issues\MuteIssue;
-use App\Actions\Issues\ResolveIssue;
-use App\Actions\Issues\UnresolveIssue;
 use App\Enums\IssueStatus;
 use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ChangeIssueStateRequest;
 use App\Models\Issue;
 use App\Models\Project;
-use App\Models\User;
+use App\Support\IssueStateChange;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 /**
@@ -57,41 +52,45 @@ class IssueStateController extends Controller
     }
 
     /**
-     * Resolves, mutes, opens or assigns many issues of the project.
+     * Applies one IssueStateChange to at most 100 issues of the current page
+     * in one transaction. Ids of another project are ignored. The toast
+     * gives the number of issues of the project that the change applies to.
      */
-    public function bulk(Request $request, Project $project, AssignIssue $assign): RedirectResponse
+    public function bulk(Request $request, Project $project, ChangeIssueState $changeState): RedirectResponse
     {
         $this->ensureCanView($request, $project);
 
         $input = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:'.self::BULK_LIMIT],
             'ids.*' => ['integer'],
-            'action' => ['required', Rule::in(['resolve', 'unresolve', 'mute', 'assign'])],
-            'assignee_id' => ['nullable', 'integer'],
+            ...IssueStateChange::rules(),
         ]);
+        $change = IssueStateChange::from(Arr::except($input, 'ids'));
 
-        $issues = $project->issues()->whereIn('id', $input['ids'])->get();
-        $assignee = $input['action'] === 'assign' ? $this->assignee($input['assignee_id'] ?? null) : null;
+        $ids = array_values(array_unique(array_map(intval(...), $input['ids'])));
+        sort($ids);
 
-        DB::transaction(function () use ($issues, $input, $request, $assign, $assignee): void {
-            foreach ($issues as $issue) {
-                match ($input['action']) {
-                    'resolve' => app(ResolveIssue::class)->handle($issue, $request->user()),
-                    'unresolve' => app(UnresolveIssue::class)->handle($issue, $request->user()),
-                    'mute' => app(MuteIssue::class)->handle($issue, $request->user()),
-                    'assign' => $assign->handle($issue, $request->user(), $assignee),
-                };
-            }
+        $count = DB::transaction(function () use ($project, $ids, $request, $change, $changeState): int {
+            // The lock takes the rows in the order of their id, so two bulk
+            // changes always lock in the same order.
+            $issues = $project->issues()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
+
+            $changeState->recordActivityInOneInsert(function () use ($issues, $project, $request, $change, $changeState): void {
+                foreach ($issues as $issue) {
+                    $changeState->handle($issue->setRelation('project', $project), $request->user(), $change);
+                }
+            });
+
+            return $issues->count();
         });
 
-        $count = $issues->count();
         $noun = $count === 1 ? 'issue' : 'issues';
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => match ($input['action']) {
-            'resolve' => "{$count} {$noun} resolved.",
-            'unresolve' => "{$count} {$noun} unresolved.",
-            'mute' => "{$count} {$noun} muted.",
-            'assign' => "{$count} {$noun} assigned.",
+        Inertia::flash('toast', ['type' => 'success', 'message' => match ($change->status) {
+            IssueStatus::Resolved => "{$count} {$noun} resolved.",
+            IssueStatus::Unresolved => "{$count} {$noun} unresolved.",
+            IssueStatus::Muted => "{$count} {$noun} muted.",
+            null => $change->assigneeId === null ? "Assignee removed from {$count} {$noun}." : "{$count} {$noun} assigned.",
         }]);
 
         return back();
@@ -110,16 +109,5 @@ class IssueStateController extends Controller
         }]);
 
         return back();
-    }
-
-    private function assignee(?int $id): ?User
-    {
-        if ($id === null) {
-            return null;
-        }
-
-        return User::query()->find($id) ?? throw ValidationException::withMessages([
-            'assignee_id' => 'The assignee must be a member of the organization of the project.',
-        ]);
     }
 }

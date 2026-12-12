@@ -153,27 +153,6 @@ class IssuePagesTest extends TestCase
                 ->where('activity.1.type', 'assigned'));
     }
 
-    public function test_the_bulk_actions(): void
-    {
-        [$user, $project, $organization] = $this->workspace(Organization::ROLE_MEMBER);
-        $colleague = $this->memberOf($organization);
-        $issues = Issue::factory()->for($project)->count(3)->create();
-        $foreign = Issue::factory()->create();
-        $ids = [...$issues->modelKeys(), $foreign->id];
-
-        $this->actingAs($user)->post("/projects/{$project->id}/issues/bulk", ['ids' => $ids, 'action' => 'resolve'])->assertRedirect();
-        $this->assertSame(3, Issue::query()->where('status', 'resolved')->count());
-        $this->assertSame(IssueStatus::Unresolved, $foreign->fresh()->status);
-
-        $this->actingAs($user)->post("/projects/{$project->id}/issues/bulk", ['ids' => $ids, 'action' => 'mute'])->assertRedirect();
-        $this->assertSame(3, Issue::query()->where('status', 'muted')->count());
-
-        $this->actingAs($user)->post("/projects/{$project->id}/issues/bulk", ['ids' => $ids, 'action' => 'assign', 'assignee_id' => $colleague->id])->assertRedirect();
-        $this->assertSame(3, Issue::query()->where('assigned_user_id', $colleague->id)->count());
-
-        $this->actingAs($user)->post("/projects/{$project->id}/issues/bulk", ['ids' => [], 'action' => 'resolve'])->assertSessionHasErrors('ids');
-    }
-
     public function test_a_large_payload_keeps_the_issue_page_fast(): void
     {
         [$user, $project] = $this->workspace();

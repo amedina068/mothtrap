@@ -43,12 +43,6 @@ parameters:
 			path: app/Http/Controllers/Projects/IssueController.php
 
 		-
-			message: '#^Match expression does not handle remaining value\: mixed$#'
-			identifier: match.unhandled
-			count: 2
-			path: app/Http/Controllers/Projects/IssueStateController.php
-
-		-
 			message: '#^Method App\\Http\\Controllers\\Projects\\ProjectController\:\:sparklines\(\) should return array\<int, list\<int\>\> but returns array\<int, non\-empty\-array\{0\?\: int, 1\?\: int, 2\?\: int, 3\?\: int, 4\?\: int, 5\?\: int, 6\?\: int, 7\?\: int, \.\.\.\}\>\.$#'
 			identifier: return.type
 			count: 1
