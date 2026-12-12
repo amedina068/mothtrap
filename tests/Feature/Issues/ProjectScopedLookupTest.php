@@ -112,12 +112,16 @@ class ProjectScopedLookupTest extends TestCase
         $this->assertSame($missingBody, $hiddenBody);
     }
 
-    public function test_the_api_has_no_issue_of_project_b_under_project_a(): void
+    public function test_the_web_answers_a_hidden_project_like_a_missing_project(): void
     {
-        Sanctum::actingAs($this->user, ['*']);
-        $other = Issue::factory()->for(Project::factory()->for($this->organization))->create();
+        $hidden = Issue::factory()->create();
+        $url = "/projects/{$hidden->project_id}/issues/{$hidden->id}";
 
-        $this->getJson("/api/v1/projects/{$this->project->id}/issues/{$other->id}")->assertNotFound();
+        $hiddenBody = $this->actingAs($this->user)->getJson($url)->assertNotFound()->getContent();
+
+        $hidden->project->delete();
+
+        $this->assertSame($this->getJson($url)->assertNotFound()->getContent(), $hiddenBody);
     }
 
     /**
