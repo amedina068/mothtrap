@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\Route;
 /*
  * The REST API. Each request needs a Sanctum token as a bearer token. A
  * token with a list of abilities can call only the routes of those
- * abilities. docs/api/openapi.yaml describes each route.
+ * abilities. docs/api/openapi.yaml describes each route. A route with a
+ * project and a child record finds the child only in that project.
  *
  * The ingest routes /api/{id}/envelope/, /api/{id}/store/ and /api/1/item/
  * go to the Rust ingest. NGINX sends them there, so Laravel never sees them.
@@ -21,6 +22,7 @@ Route::pattern('issue', '[0-9]+');
 Route::middleware(['auth:sanctum', 'throttle:api'])
     ->prefix('v1')
     ->name('api.v1.')
+    ->scopeBindings()
     ->group(function (): void {
         $can = fn (string $ability): string => EnsureTokenAbility::class.':'.$ability;
 

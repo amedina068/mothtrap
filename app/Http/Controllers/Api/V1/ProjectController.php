@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Projects\CreateProject;
 use App\Http\Controllers\Api\V1\Concerns\ApiHelpers;
+use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Support\CurrentOrganization;
@@ -19,7 +20,7 @@ use Illuminate\Validation\Rule;
 #[Group('Projects', 'A project receives the errors of one app. Each project has a Sentry DSN and Rollbar access tokens.', weight: 1)]
 class ProjectController extends Controller
 {
-    use ApiHelpers;
+    use ApiHelpers, AuthorizesProjects;
 
     /**
      * List projects.
@@ -50,7 +51,7 @@ class ProjectController extends Controller
      */
     public function show(Request $request, Project $project): JsonResponse
     {
-        $this->viewableProject($request, $project);
+        $this->ensureCanView($request, $project);
 
         return response()->json(['data' => self::project($project) + ['connection' => ServerTokens::connection($project, $request->user())]]);
     }
@@ -85,7 +86,7 @@ class ProjectController extends Controller
      */
     public function update(Request $request, Project $project): JsonResponse
     {
-        $this->viewableProject($request, $project);
+        $this->ensureCanView($request, $project);
         Gate::forUser($request->user())->authorize('update', $project);
 
         $input = $request->validate([

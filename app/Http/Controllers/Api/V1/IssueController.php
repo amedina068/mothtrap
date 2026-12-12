@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\Issues\ChangeIssueState;
 use App\Actions\Issues\CommentOnIssue;
 use App\Http\Controllers\Api\V1\Concerns\ApiHelpers;
+use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ChangeIssueStateRequest;
 use App\Models\Event;
@@ -21,7 +22,7 @@ use Illuminate\Http\Request;
 #[Group('Issues', 'An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues.', weight: 2)]
 class IssueController extends Controller
 {
-    use ApiHelpers;
+    use ApiHelpers, AuthorizesProjects;
 
     /**
      * List issues.
@@ -40,7 +41,7 @@ class IssueController extends Controller
     #[QueryParameter('cursor', 'The `meta.next_cursor` value of the previous page.', type: 'string')]
     public function index(Request $request, Project $project): JsonResponse
     {
-        $this->viewableProject($request, $project);
+        $this->ensureCanView($request, $project);
 
         $issues = IssueSearch::make($project, $request->only(['status', 'level', 'environment', 'release', 'query', 'sort']))
             ->with('assignee:id,name,email')
@@ -64,7 +65,7 @@ class IssueController extends Controller
     #[QueryParameter('event', 'The event id (a UUID) of another event of this issue.', type: 'string')]
     public function show(Request $request, Issue $issue): JsonResponse
     {
-        $this->viewableIssue($request, $issue);
+        $this->ensureCanView($request, $issue);
 
         $event = null;
 
@@ -104,7 +105,7 @@ class IssueController extends Controller
      */
     public function comments(Request $request, Issue $issue): JsonResponse
     {
-        $this->viewableIssue($request, $issue);
+        $this->ensureCanView($request, $issue);
 
         return response()->json([
             'data' => $issue->comments()->with('user:id,name,email')->orderBy('id')->get()
@@ -119,7 +120,7 @@ class IssueController extends Controller
      */
     public function comment(Request $request, Issue $issue, CommentOnIssue $commentOnIssue): JsonResponse
     {
-        $this->viewableIssue($request, $issue);
+        $this->ensureCanView($request, $issue);
 
         $input = $request->validate(['body' => ['required', 'string', 'max:'.CommentOnIssue::MAX_LENGTH]]);
         $comment = $commentOnIssue->handle($issue, $request->user(), $input['body']);
@@ -138,7 +139,7 @@ class IssueController extends Controller
     #[QueryParameter('cursor', 'The `meta.next_cursor` value of the previous page.', type: 'string')]
     public function events(Request $request, Issue $issue): JsonResponse
     {
-        $this->viewableIssue($request, $issue);
+        $this->ensureCanView($request, $issue);
 
         $events = $issue->events()
             ->select(['id', 'project_id', 'issue_id', 'event_id', 'received_at', 'occurred_at', 'environment', 'release', 'level', 'platform', 'user_id', 'payload_size'])

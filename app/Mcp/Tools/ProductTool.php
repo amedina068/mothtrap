@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Models\Event;
 use App\Models\Issue;
 use App\Models\Project;
@@ -28,6 +29,8 @@ use Throwable;
  */
 abstract class ProductTool extends Tool
 {
+    use AuthorizesProjects;
+
     /**
      * The token ability that this tool needs.
      */
@@ -105,9 +108,15 @@ abstract class ProductTool extends Tool
         return $query->where('slug', $reference)->first();
     }
 
+    /**
+     * The issue when the user can see it. An issue of another organization
+     * gets the same `issue_not_found` error as an id that does not exist.
+     */
     protected static function findIssue(User $user, int $id): ?Issue
     {
-        return Issue::query()->whereIn('project_id', self::projects($user)->select('id'))->find($id);
+        $issue = Issue::query()->find($id);
+
+        return $issue !== null && self::canView($user, $issue) ? $issue : null;
     }
 
     protected static function projectNotFound(string $reference): Response
