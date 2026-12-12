@@ -31,7 +31,7 @@ class UrlSenderArchitectureTest extends TestCase
         foreach ($senders as $class) {
             $source = $this->source($class);
             $inputs = array_column(app($class)->fields(), 'input');
-            $usesUrl = in_array('url', $inputs, true) || preg_match('/\bHttp::|PendingRequest|curl_|Guzzle/', $source) === 1;
+            $usesUrl = in_array('url', $inputs, true) || preg_match('/\bHttp::|PendingRequest|Client\\\\Factory|curl_|Guzzle|file_get_contents|fopen|fsockopen|stream_socket/', $source) === 1;
 
             if ($usesUrl) {
                 $this->assertTrue(is_subclass_of($class, UrlSender::class), "{$class} sends to a URL, so it must extend UrlSender.");

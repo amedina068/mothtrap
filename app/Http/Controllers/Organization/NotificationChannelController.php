@@ -64,7 +64,7 @@ class NotificationChannelController extends Controller
             'is_active' => true,
         ]);
 
-        $this->flashNewSecret($config, null);
+        $this->flashNewSecret($config, []);
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Channel created. Send a test notification to check it.']);
 
         return back();
@@ -77,13 +77,15 @@ class NotificationChannelController extends Controller
 
         $input = $this->validated($request, $channel);
         $config = $this->senders->for($channel->type)->config($input, $channel);
-        $this->flashNewSecret($config, $channel);
+        $previous = $channel->config;
 
         $channel->forceFill([
             'name' => trim($input['name']),
             'config' => $config,
             'is_active' => $request->boolean('is_active', $channel->is_active),
         ])->save();
+
+        $this->flashNewSecret($config, $previous);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Channel saved.']);
 
@@ -153,12 +155,13 @@ class NotificationChannelController extends Controller
      * page never gets it back, so a new secret shows one time, in the flash.
      *
      * @param  array<string, string>  $config
+     * @param  array<string, mixed>  $previous  the config before the save
      */
-    private function flashNewSecret(array $config, ?NotificationChannel $channel): void
+    private function flashNewSecret(array $config, array $previous): void
     {
         $secret = $config['secret'] ?? null;
 
-        if ($secret !== null && $secret !== ($channel?->config['secret'] ?? null)) {
+        if ($secret !== null && $secret !== ($previous['secret'] ?? null)) {
             Inertia::flash('channel_secret', $secret);
         }
     }
