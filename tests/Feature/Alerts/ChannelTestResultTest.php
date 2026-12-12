@@ -184,7 +184,7 @@ class ChannelTestResultTest extends TestCase
             ->assertInertiaFlash('toast.message', "{$label} did not answer in 10 seconds, or rustybar could not connect to it.");
     }
 
-    public function test_a_mail_server_error_shows_the_code_and_not_the_text(): void
+    public function test_a_mail_server_error_shows_and_keeps_the_code_and_not_the_text(): void
     {
         Mail::extend('refusing', fn () => new class extends AbstractTransport
         {
@@ -201,9 +201,12 @@ class ChannelTestResultTest extends TestCase
         config(['mail.default' => 'refusing', 'mail.mailers.refusing' => ['transport' => 'refusing']]);
         $channel = $this->channel('email', ['address' => 'alerts@example.com']);
 
+        $message = 'The mail server refused the email (code 535). Check the MAIL_* settings of this instance.';
+
         $this->sendTest($channel)
             ->assertInertiaFlash('toast.type', 'error')
-            ->assertInertiaFlash('toast.message', 'The mail server refused the test email (code 535). Check the MAIL_* settings of this instance.');
+            ->assertInertiaFlash('toast.message', $message);
+        $this->assertSame($message, $channel->fresh()->last_error);
     }
 
     private function sendTest(NotificationChannel $channel): TestResponse

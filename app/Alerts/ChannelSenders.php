@@ -6,7 +6,6 @@ use App\Alerts\Senders\ChannelSender;
 use App\Models\NotificationChannel;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
@@ -93,8 +92,8 @@ final class ChannelSenders
 
     /**
      * The text of a failure for the channel list and the toast. The body of
-     * an HTTP answer can hold data of an internal service, so the text holds
-     * only the status code.
+     * an HTTP answer and the text of a mail server can hold data of an
+     * internal service or a user name, so the text holds only the code.
      */
     public function safeMessage(Throwable $exception): string
     {
@@ -102,7 +101,7 @@ final class ChannelSenders
             $exception instanceof WebhookUrlRefused, $exception instanceof ChannelSendFailed => $exception->getMessage(),
             $exception instanceof RequestException => "The destination answered with HTTP {$exception->response->status()}.",
             $exception instanceof ConnectionException => 'rustybar could not connect to the destination, or the destination did not answer in 10 seconds.',
-            $exception instanceof TransportExceptionInterface => 'The mail server refused the email: '.Str::limit($exception->getMessage(), 300),
+            $exception instanceof TransportExceptionInterface => 'The mail server refused the email'.($exception->getCode() > 0 ? " (code {$exception->getCode()})" : '').'. Check the MAIL_* settings of this instance.',
             default => 'The send failed ('.class_basename($exception).').',
         };
     }

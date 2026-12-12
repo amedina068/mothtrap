@@ -167,7 +167,7 @@ class NotificationChannelController extends Controller
         return match (true) {
             $exception instanceof WebhookUrlRefused => 'The test was not sent. '.$exception->getMessage(),
             $exception instanceof ConnectionException => "{$destination} did not answer in 10 seconds, or rustybar could not connect to it.",
-            $exception instanceof TransportExceptionInterface => 'The mail server refused the test email'.($exception->getCode() > 0 ? " (code {$exception->getCode()})" : '').'. Check the MAIL_* settings of this instance.',
+            $exception instanceof TransportExceptionInterface => $this->senders->safeMessage($exception),
             default => 'The test failed. The log of this instance has the error.',
         };
     }
