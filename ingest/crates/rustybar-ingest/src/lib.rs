@@ -14,6 +14,7 @@
 //! decodes that run at the same time (`AppState::decode`).
 
 pub mod body;
+pub mod dead_letter;
 pub mod keys;
 pub mod metrics;
 pub mod ratelimit;
