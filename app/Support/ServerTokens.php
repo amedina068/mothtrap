@@ -20,6 +20,14 @@ final class ServerTokens
 {
     private const VISIBLE_CHARACTERS = 4;
 
+    /**
+     * A token in a text: a run of 32 or more letters and digits with at least
+     * one digit. This matches the project keys, the setup token, the secret
+     * part of a Sanctum token and of a webhook secret. It also matches a long
+     * hash with a digit, for example a SHA-256 value.
+     */
+    private const TOKEN_PATTERN = '/(?<![A-Za-z0-9])(?=[A-Za-z]*[0-9])[A-Za-z0-9]{32,}(?![A-Za-z0-9])/';
+
     public static function visibleTo(?User $user, Project $project): bool
     {
         if ($user === null || ! Gate::forUser($user)->allows('manageKeys', $project)) {
@@ -63,10 +71,20 @@ final class ServerTokens
 
     public static function mask(?string $token): ?string
     {
-        if ($token === null) {
-            return null;
-        }
+        return $token === null ? null : self::maskValue($token);
+    }
 
+    /**
+     * Masks each token in the text. Use it for output that must not show a
+     * secret, for example a URL or an error from the environment.
+     */
+    public static function maskIn(string $text): string
+    {
+        return preg_replace_callback(self::TOKEN_PATTERN, fn (array $match): string => self::maskValue($match[0]), $text) ?? $text;
+    }
+
+    private static function maskValue(string $token): string
+    {
         return substr($token, 0, self::VISIBLE_CHARACTERS).str_repeat('•', max(0, strlen($token) - self::VISIBLE_CHARACTERS));
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Concerns;
 
+use App\Support\ServerTokens;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -116,5 +117,25 @@ trait WritesJsonOutput
         $output = $this->output->getOutput();
 
         return $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : new NullOutput;
+    }
+
+    /**
+     * Masks each token in each string of the array, at each level, with
+     * `ServerTokens::maskIn`. A token keeps its first 4 characters.
+     *
+     * @template T of array<array-key, mixed>
+     *
+     * @param  T  $value
+     * @return T
+     */
+    protected static function maskTokensIn(array $value): array
+    {
+        array_walk_recursive($value, function (mixed &$item): void {
+            if (is_string($item)) {
+                $item = ServerTokens::maskIn($item);
+            }
+        });
+
+        return $value;
     }
 }
