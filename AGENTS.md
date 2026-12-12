@@ -8,7 +8,9 @@ The dashboard uses React 19, `@inertiajs/react` v3, TypeScript strict, shadcn/ui
 ## Files
 
 - Pages are in `resources/js/pages/**/*.tsx`. `resources/js/app.tsx` loads each page lazily with `import.meta.glob`.
-- The shadcn components are in `resources/js/components/ui/*.tsx`. Add them with `npx shadcn add`. Do not change them for one page.
+- The shadcn components are in `resources/js/components/ui/*.tsx`. Slice B1a installed every component that the plan needs. Do not change them for one page.
+- After slice B2, `components/ui/*` is frozen. Do not run `npx shadcn add` in a later slice.
+- Do not overwrite `components/ui/sonner.tsx` or `hooks/use-mobile.ts` with the shadcn version. Both files have intentional changes.
 - The `.vue` files are old code that the build does not use. Port a Vue file in its Track B slice, then delete it. Do not import a `.vue` file.
 
 ## State

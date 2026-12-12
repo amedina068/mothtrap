@@ -1,4 +1,3 @@
-// organize-imports-ignore: its import order is not the order of import-x/order.
 import { defineConfig } from 'eslint/config';
 import prettier from 'eslint-config-prettier';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
