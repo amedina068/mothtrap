@@ -6,7 +6,6 @@ use App\Alerts\AlertMessage;
 use App\Alerts\WebhookUrl;
 use App\Models\NotificationChannel;
 use Closure;
-use Illuminate\Support\Str;
 
 /**
  * A sender that posts JSON to the URL of the channel. The URL holds a token,
@@ -19,11 +18,6 @@ use Illuminate\Support\Str;
  */
 abstract class UrlSender implements ChannelSender
 {
-    /**
-     * The length of the URL path in the channel list. Null shows the full path.
-     */
-    protected ?int $targetPathLimit = 24;
-
     /**
      * @return array<string, mixed>
      */
@@ -69,14 +63,16 @@ abstract class UrlSender implements ChannelSender
         return ['url' => $url !== '' ? $url : $this->storedUrl($channel)];
     }
 
+    /**
+     * The scheme, the host and the path with "…" for the last path segment.
+     * The token of a Slack or Discord URL is the last segment, so no part of
+     * it shows. The query is never shown.
+     */
     public function target(NotificationChannel $channel): string
     {
         $parts = parse_url($this->storedUrl($channel));
-        $path = (string) ($parts['path'] ?? '');
-
-        if ($this->targetPathLimit !== null) {
-            $path = Str::limit($path, $this->targetPathLimit, '…');
-        }
+        $path = rtrim((string) ($parts['path'] ?? ''), '/');
+        $path = $path === '' ? '' : substr($path, 0, (int) strrpos($path, '/')).'/…';
 
         return ($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? '').(isset($parts['port']) ? ':'.$parts['port'] : '').$path;
     }

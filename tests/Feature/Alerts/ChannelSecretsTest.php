@@ -67,9 +67,40 @@ class ChannelSecretsTest extends TestCase
             ->where('channels.1.editable', ['url' => ['value' => null, 'set' => true]])
             ->where('channels.2.editable', ['url' => ['value' => null, 'set' => true]])
             ->where('channels.3.editable', ['url' => ['value' => null, 'set' => true], 'secret' => ['value' => null, 'set' => true]])
-            ->where('channels.1.target', 'https://hooks.slack.com/services/T01ABCDEFGH/B0…')
             ->where('fields.slack.0.name', 'url')
             ->where('fields.slack.0.secret', true));
+    }
+
+    /**
+     * The list target drops the last path segment, so no part of a token
+     * shows. A fixed character cut shows the token when the ids are short.
+     */
+    public function test_the_target_hides_the_last_path_segment(): void
+    {
+        [$user, , $organization] = $this->workspace(Organization::ROLE_MEMBER);
+        $urls = [
+            'slack' => 'https://hooks.slack.com/services/T0/B0/short-id-token',
+            'discord' => 'https://discord.com/api/webhooks/1/short-id-token',
+            'webhook' => 'https://hooks.example.com:8443/a/short-id-token/?token=query-token',
+        ];
+
+        foreach ($urls as $type => $url) {
+            NotificationChannel::factory()->for($organization)->create(['name' => "Short {$type}", 'type' => $type, 'config' => ['url' => $url]]);
+        }
+
+        $this->channels($organization);
+
+        $this->actingAs($user)->get('/channels')->assertInertia(fn (Assert $page) => $page
+            ->where('channels.1.target', 'https://hooks.slack.com/services/T01ABCDEFGH/B01ABCDEFGH/…')
+            ->where('channels.2.target', 'https://discord.com/api/webhooks/1/…')
+            ->where('channels.3.target', 'https://hooks.example.com/…')
+            ->where('channels.4.target', 'https://discord.com/api/webhooks/1/…')
+            ->where('channels.5.target', 'https://hooks.slack.com/services/T0/B0/…')
+            ->where('channels.6.target', 'https://hooks.example.com:8443/a/…'));
+
+        $props = json_encode($this->actingAs($user)->get('/channels')->inertiaProps(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $this->assertStringNotContainsString('short', $props);
+        $this->assertStringNotContainsString('query-token', $props);
     }
 
     public function test_a_member_gets_no_editable_values(): void

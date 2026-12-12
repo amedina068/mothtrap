@@ -20,8 +20,6 @@ class WebhookSender extends UrlSender
 {
     public const USER_AGENT = 'rustybar-webhook/1.0';
 
-    protected ?int $targetPathLimit = null;
-
     public function type(): string
     {
         return NotificationChannel::TYPE_WEBHOOK;
