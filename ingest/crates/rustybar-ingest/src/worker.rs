@@ -9,13 +9,15 @@ use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::{self, NormalizeError, Received};
 use ingest_core::{grouping, payload, time, trim};
-use ingest_db::NewEvent;
+use ingest_db::{NewEvent, WriteError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::AppState;
+use crate::dead_letter::{self, DeadLetter};
 use crate::keys::Snapshot;
-use crate::spool::{Reader, Record};
+use crate::metrics::Dropped;
+use crate::spool::{Position, Reader, Record};
 
 /// The version of the spool record format.
 const RECORD_VERSION: u8 = 1;
@@ -24,6 +26,12 @@ const IDLE_WAIT: Duration = Duration::from_secs(1);
 /// The first wait after a database error. It doubles up to `MAX_BACKOFF`.
 const FIRST_BACKOFF: Duration = Duration::from_millis(200);
 const MAX_BACKOFF: Duration = Duration::from_secs(10);
+/// The time that the worker waits for a ping before it drops an event that
+/// the database refused. A ping that does not answer in time is an outage.
+const PING_TIMEOUT: Duration = Duration::from_secs(2);
+/// The attempts of one record with an unknown database error. Then the
+/// worker moves the record to the dead-letter folder.
+const MAX_UNKNOWN_ATTEMPTS: u32 = 5;
 
 /// The facts that the HTTP handler writes in front of each spooled event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -176,18 +184,51 @@ fn new_event(
     }
 }
 
+impl DropReason {
+    fn metric(&self) -> Dropped {
+        match self {
+            DropReason::Damaged | DropReason::Invalid(_) => Dropped::Invalid,
+            DropReason::NoProject => Dropped::NoProject,
+            DropReason::TooLarge => Dropped::TooLarge,
+        }
+    }
+}
+
+/// Returns true when `ping` succeeds before `limit`. A ping that fails or
+/// does not end in time is false.
+async fn answers_in_time<E>(ping: impl Future<Output = Result<(), E>>, limit: Duration) -> bool {
+    matches!(tokio::time::timeout(limit, ping).await, Ok(Ok(())))
+}
+
+/// What one call of `Worker::write` did.
+struct Progress {
+    /// The records at the start of the batch that the worker finished:
+    /// written, or dropped.
+    done: usize,
+    /// The error that stopped the batch. The records after `done` stay in
+    /// the spool.
+    error: Option<WriteError>,
+}
+
 pub struct Worker {
     state: AppState,
     reader: Reader,
     batch_size: usize,
+    dead_letter: DeadLetter,
+    /// The record with an `Unknown` error (the end of the record) and its
+    /// failed attempts.
+    unknown: Option<(Position, u32)>,
 }
 
 impl Worker {
     pub fn new(state: AppState, reader: Reader, batch_size: usize) -> Self {
+        let dead_letter = DeadLetter::new(state.spool().dir(), dead_letter::DEFAULT_MAX_BYTES);
         Self {
             state,
             reader,
             batch_size: batch_size.max(1),
+            dead_letter,
+            unknown: None,
         }
     }
 
@@ -224,7 +265,7 @@ impl Worker {
 
     /// Processes the records until the spool has no committed record. The
     /// tests use it. Returns the number of records.
-    pub async fn run_until_idle(&mut self) -> Result<usize, sqlx::Error> {
+    pub async fn run_until_idle(&mut self) -> Result<usize, WriteError> {
         let mut total = 0;
         loop {
             let count = self.step().await?;
@@ -236,10 +277,11 @@ impl Worker {
     }
 
     /// Reads one batch and writes it. Returns the number of records. When
-    /// the database fails, the records stay in the spool, and the next call
+    /// the database fails, the worker acknowledges the records that it
+    /// finished. The other records stay in the spool, and the next call
     /// reads them again.
-    async fn step(&mut self) -> Result<usize, sqlx::Error> {
-        let records = self.reader.read(self.batch_size).map_err(sqlx::Error::Io)?;
+    async fn step(&mut self) -> Result<usize, WriteError> {
+        let records = self.reader.read(self.batch_size)?;
         if records.is_empty() {
             return Ok(0);
         }
@@ -250,12 +292,11 @@ impl Worker {
                 .set_worker(|w| w.oldest_pending = oldest);
         }
         let count = records.len();
-        let end = records[count - 1].end;
-        match self.write(records).await {
-            Ok(()) => {
-                self.reader
-                    .ack(end, count as u64)
-                    .map_err(sqlx::Error::Io)?;
+        let ends: Vec<Position> = records.iter().map(|record| record.end).collect();
+        let progress = self.write(records).await;
+        match progress.error {
+            None => {
+                self.reader.ack(ends[count - 1], count as u64)?;
                 let now = self.state.now();
                 self.state.metrics().set_worker(|w| {
                     w.batches += 1;
@@ -265,84 +306,243 @@ impl Worker {
                 });
                 Ok(count)
             }
-            Err(error) => {
+            Some(error) if progress.done == 0 => {
                 self.reader.rewind();
+                Err(error)
+            }
+            Some(error) => {
+                let end = ends[progress.done - 1];
+                let acked = self.reader.ack(end, progress.done as u64);
+                self.reader.rewind_to(end);
+                acked?;
                 Err(error)
             }
         }
     }
 
-    async fn write(&self, records: Vec<Record>) -> Result<(), sqlx::Error> {
+    async fn write(&mut self, records: Vec<Record>) -> Progress {
         let snapshot = self.state.keys().snapshot();
         let prepared = {
             let snapshot = Arc::clone(&snapshot);
             tokio::task::spawn_blocking(move || {
-                records
+                let prepared = records
                     .iter()
                     .map(|record| prepare(&record.bytes, &snapshot))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                (records, prepared)
             })
             .await
-            .map_err(|error| sqlx::Error::Protocol(format!("the worker task failed: {error}")))?
         };
-
-        let now = self.state.now();
-        let metrics = self.state.metrics();
-        let mut events = Vec::with_capacity(prepared.len());
-        for result in prepared {
-            match result {
-                Ok(event) => events.push(event),
-                Err(reason) => {
-                    tracing::warn!(?reason, "The worker dropped an event.");
-                    metrics.dropped.add(1, &now);
-                }
-            }
-        }
-        if events.is_empty() {
-            return Ok(());
-        }
-
-        let db = self.state.db();
-        let rules = &snapshot.rules;
-        let result = match db
-            .write_batch(&events, rules, &now)
-            .await
-            .map_err(ingest_db::WriteError::into_inner)
-        {
+        let (records, prepared) = match prepared {
             Ok(result) => result,
             Err(error) => {
-                // When the database answers, one event of the batch is bad.
-                // Write the events one by one and drop the bad event.
-                if events.len() == 1 || db.ping().await.is_err() {
-                    return Err(error);
-                }
-                tracing::warn!(%error, "A batch failed. The worker writes its events one by one.");
-                let mut total = ingest_db::BatchResult::default();
-                for event in &events {
-                    match db
-                        .write_batch(std::slice::from_ref(event), rules, &now)
-                        .await
-                        .map_err(ingest_db::WriteError::into_inner)
-                    {
-                        Ok(one) => {
-                            total.inserted += one.inserted;
-                            total.duplicates += one.duplicates;
-                        }
-                        Err(error) => {
-                            if db.ping().await.is_err() {
-                                return Err(error);
-                            }
-                            tracing::error!(%error, event_id = %event.event_id, "The database refused an event. The worker dropped it.");
-                            metrics.dropped.add(1, &now);
-                        }
-                    }
-                }
-                total
+                return Progress {
+                    done: 0,
+                    error: Some(WriteError::Unavailable(sqlx::Error::Protocol(format!(
+                        "the worker task failed: {error}"
+                    )))),
+                };
             }
         };
-        metrics.processed.add(result.inserted as u64, &now);
-        metrics.dropped.add(result.duplicates as u64, &now);
-        metrics.duplicates.add(result.duplicates as u64, &now);
-        Ok(())
+
+        // The record index of each event, and the drops of the prepare step.
+        let mut indexes = Vec::with_capacity(prepared.len());
+        let mut events = Vec::with_capacity(prepared.len());
+        let mut drops = Vec::new();
+        for (index, result) in prepared.into_iter().enumerate() {
+            match result {
+                Ok(event) => {
+                    indexes.push(index);
+                    events.push(event);
+                }
+                Err(reason) => drops.push((index, reason)),
+            }
+        }
+
+        let now = self.state.now();
+        let done = self.write_events(&records, &indexes, &events, &now).await;
+        // Count only the drops of the finished records. The other records
+        // come back in the next read.
+        let metrics = self.state.metrics();
+        for (_, reason) in drops.iter().filter(|(index, _)| *index < done.done) {
+            tracing::warn!(?reason, "The worker dropped an event.");
+            metrics.drop_events(reason.metric(), 1, &now);
+        }
+        done
+    }
+
+    /// Writes the events of a batch. `indexes[i]` is the record of
+    /// `events[i]`. When the batch fails, the worker writes the events one
+    /// by one, so it can find and drop the event that the database refuses.
+    async fn write_events(
+        &mut self,
+        records: &[Record],
+        indexes: &[usize],
+        events: &[NewEvent],
+        now: &DateTime<Utc>,
+    ) -> Progress {
+        let all = Progress {
+            done: records.len(),
+            error: None,
+        };
+        if events.is_empty() {
+            return all;
+        }
+        let snapshot = self.state.keys().snapshot();
+        let rules = &snapshot.rules;
+        let db = self.state.db().clone();
+
+        let batch_error = match db.write_batch(events, rules, now).await {
+            Ok(result) => {
+                self.count_written(&result, now);
+                return all;
+            }
+            Err(error @ WriteError::Unavailable(_)) => {
+                return Progress {
+                    done: indexes[0],
+                    error: Some(error),
+                };
+            }
+            Err(error) => error,
+        };
+
+        // A batch of one event has its error. A larger batch is written
+        // again, one event in each transaction.
+        let mut single_error = if events.len() == 1 {
+            Some(batch_error)
+        } else {
+            tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
+            None
+        };
+        let mut total = ingest_db::BatchResult::default();
+        for (event, &index) in events.iter().zip(indexes) {
+            let result = match single_error.take() {
+                Some(error) => Err(error),
+                None => {
+                    db.write_batch(std::slice::from_ref(event), rules, now)
+                        .await
+                }
+            };
+            match result {
+                Ok(one) => {
+                    total.inserted += one.inserted;
+                    total.duplicates += one.duplicates;
+                }
+                Err(error) => {
+                    if let Some(error) = self.drop_refused(error, &records[index], event, now).await
+                    {
+                        self.count_written(&total, now);
+                        return Progress {
+                            done: index,
+                            error: Some(error),
+                        };
+                    }
+                }
+            }
+        }
+        self.count_written(&total, now);
+        all
+    }
+
+    fn count_written(&self, result: &ingest_db::BatchResult, now: &DateTime<Utc>) {
+        let metrics = self.state.metrics();
+        metrics.processed.add(result.inserted as u64, now);
+        metrics.drop_events(Dropped::Duplicate, result.duplicates as u64, now);
+    }
+
+    /// Decides what to do with the error of one event. Returns None when
+    /// the worker dropped the event, or moved it to the dead-letter folder.
+    /// Returns the error when the event must stay in the spool.
+    ///
+    /// The worker drops an event only when the database also answers a
+    /// ping in time. During an outage, it never drops an event.
+    async fn drop_refused(
+        &mut self,
+        error: WriteError,
+        record: &Record,
+        event: &NewEvent,
+        now: &DateTime<Utc>,
+    ) -> Option<WriteError> {
+        if matches!(error, WriteError::Unavailable(_)) {
+            return Some(error);
+        }
+        if !answers_in_time(self.state.db().ping(), PING_TIMEOUT).await {
+            return Some(error);
+        }
+        let project_id = event.project_id;
+        let class = error.class();
+        let code = error.code().unwrap_or("none").to_string();
+        match &error {
+            WriteError::Refused { reason, .. } => {
+                tracing::warn!(
+                    project_id,
+                    event_id = %event.event_id,
+                    class,
+                    code,
+                    "The database refused an event. The worker dropped it."
+                );
+                self.state
+                    .metrics()
+                    .drop_events(Dropped::from(*reason), 1, now);
+                None
+            }
+            _ => {
+                let attempts = match self.unknown {
+                    Some((end, attempts)) if end == record.end => attempts + 1,
+                    _ => 1,
+                };
+                if attempts < MAX_UNKNOWN_ATTEMPTS {
+                    self.unknown = Some((record.end, attempts));
+                    tracing::warn!(
+                        project_id,
+                        event_id = %event.event_id,
+                        class,
+                        code,
+                        attempts,
+                        "The database returned an unknown error for an event. The worker tries the event again."
+                    );
+                    return Some(error);
+                }
+                match self.dead_letter.write(now, &event.event_id, &record.bytes) {
+                    Ok(_) => {
+                        self.unknown = None;
+                        tracing::warn!(
+                            project_id,
+                            event_id = %event.event_id,
+                            class,
+                            code,
+                            attempts,
+                            "The database returned an unknown error for an event many times. The worker moved the event to the dead-letter folder."
+                        );
+                        self.state
+                            .metrics()
+                            .drop_events(Dropped::DeadLetter, 1, now);
+                        None
+                    }
+                    Err(io_error) => {
+                        tracing::error!(
+                            project_id,
+                            error = %io_error,
+                            "The worker cannot write to the dead-letter folder. The event stays in the spool."
+                        );
+                        Some(error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_ping_that_does_not_end_in_time_is_not_an_answer() {
+        let limit = Duration::from_millis(50);
+        assert!(answers_in_time(async { Ok::<(), ()>(()) }, limit).await);
+        assert!(!answers_in_time(async { Err::<(), ()>(()) }, limit).await);
+        let hung = std::future::pending::<Result<(), ()>>();
+        assert!(!answers_in_time(hung, limit).await);
     }
 }
