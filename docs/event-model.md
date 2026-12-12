@@ -35,6 +35,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 - The worker converts an RFC 3339 time with an offset to UTC. It rounds the fraction to 6 digits.
 - `event_id` is a lowercase UUID with hyphens, 36 characters. It is the same value as `events.event_id`.
 - A length limit counts characters, not bytes.
+- No string and no object key contains the NUL character (`U+0000`). The worker removes it from the input before it reads the fields. A Postgres text column refuses NUL.
 - The order of the keys in an object has no meaning.
 
 ## The fields

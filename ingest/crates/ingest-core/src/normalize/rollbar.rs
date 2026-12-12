@@ -20,6 +20,8 @@ use crate::time::{Time, from_unix_millis, parse_value, to_model};
 const REMOTE_IP: &str = "$remote_ip";
 
 pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeError> {
+    let clean = super::without_nul(raw);
+    let raw: &Value = &clean;
     let Some(Value::Object(data)) = raw.get("data") else {
         return Err(NormalizeError::NoData);
     };
