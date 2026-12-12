@@ -10,6 +10,7 @@ use Illuminate\Console\Command;
 /**
  * Runs the health checks of `InstanceDoctor`. It exits 1 when a check fails.
  * A warning does not change the exit code. `--fix` runs only the safe fixes.
+ * The output masks each token, because a check can show a URL or an error.
  */
 class DoctorCommand extends Command
 {
@@ -24,6 +25,12 @@ class DoctorCommand extends Command
     public function handle(InstanceDoctor $doctor): int
     {
         $checks = $doctor->run((bool) $this->option('fix'));
+
+        foreach ($checks as $index => $check) {
+            $checks[$index]['message'] = self::maskTokens($check['message']);
+            $checks[$index]['fix'] = self::maskTokens($check['fix']);
+        }
+
         $summary = InstanceDoctor::summary($checks);
         $failed = array_values(array_filter($checks, fn (array $check): bool => $check['status'] === DoctorCheck::FAIL));
 

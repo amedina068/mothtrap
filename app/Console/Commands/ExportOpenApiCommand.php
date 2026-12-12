@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\WritesJsonOutput;
 use Dedoc\Scramble\Generator;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Console\Command;
@@ -17,26 +18,36 @@ use Symfony\Component\Yaml\Yaml;
  * The output must be the same on each computer, because a test compares
  * the file with a new export. So the command uses a placeholder host and a
  * fixed title, not APP_URL and APP_NAME.
+ *
+ * With `--json`, the command writes no file. The `data` of the JSON object is
+ * the document. The output masks each token.
  */
 class ExportOpenApiCommand extends Command
 {
+    use WritesJsonOutput;
+
     public const PLACEHOLDER_URL = 'https://rustybar.example.com';
 
     protected $signature = 'rustybar:openapi
         {--yaml=docs/api/openapi.yaml : The path of the YAML file}
-        {--stdout : Write the YAML to stdout and write no file}';
+        {--stdout : Write the YAML to stdout and write no file}
+        {--json : Write the document as one JSON object to stdout and write no file}';
 
     protected $description = 'Write the OpenAPI document of the REST API as YAML';
 
     public function handle(Generator $generator): int
     {
+        if ($this->wantsJson()) {
+            return $this->respond(self::EXIT_OK, self::maskTokensIn(self::document($generator)));
+        }
+
         if (! class_exists(Yaml::class)) {
             $this->components->error('symfony/yaml is not installed. Run composer install with the dev packages.');
 
             return self::FAILURE;
         }
 
-        $yaml = self::toYaml(self::document($generator));
+        $yaml = self::maskTokens(self::toYaml(self::document($generator)));
 
         if ($this->option('stdout')) {
             $this->output->write($yaml);

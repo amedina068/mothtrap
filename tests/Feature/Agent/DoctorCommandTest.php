@@ -3,6 +3,7 @@
 namespace Tests\Feature\Agent;
 
 use App\Models\IssueSignal;
+use App\Models\ProjectKey;
 use App\Support\Instance\Heartbeats;
 use App\Support\Instance\IngestHealth;
 use App\Support\Instance\InstanceDoctor;
@@ -184,6 +185,23 @@ class DoctorCommandTest extends TestCase
 
         $this->assertIsArray(json_decode(Artisan::output(), true));
         $this->assertContains($exit, [0, 1]);
+    }
+
+    public function test_the_output_masks_a_token(): void
+    {
+        $token = ProjectKey::factory()->create()->public_key;
+        $url = "http://127.0.0.1:8081/healthz?key={$token}";
+        config(['rustybar.ingest.health_url' => $url]);
+        Http::fake([$url => Http::failedConnection()]);
+
+        [, $json, $raw] = $this->runJson('rustybar:doctor');
+        Artisan::call('rustybar:doctor');
+        $text = Artisan::output();
+
+        $masked = substr($token, 0, 4).str_repeat('•', strlen($token) - 4);
+        $this->assertStringContainsString($masked, $this->checks($json)['ingest']['message']);
+        $this->assertStringNotContainsString($token, $raw);
+        $this->assertStringNotContainsString($token, $text);
     }
 
     public function test_the_text_output_has_a_fix_line_for_each_problem(): void
