@@ -3,11 +3,13 @@
 namespace App\Mcp\Tools;
 
 use App\Actions\Issues\ChangeIssueState;
+use App\Actions\Issues\ResolveAssignee;
 use App\Models\User;
 use App\Support\IssueStateChange;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
+use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -48,12 +50,10 @@ class AssignIssueTool extends ProductTool
             }
 
             $email = trim((string) ($input['assignee_email'] ?? ''));
-
-            // An unknown email becomes the id 0, so ResolveAssignee gives the
-            // same error as for a user who is not a member.
             $assigneeId = $email === ''
                 ? ($input['assignee_id'] ?? null)
-                : (int) User::query()->where('email', $email)->value('id');
+                : ($issue->project->organization->users()->where('email', $email)->value('users.id')
+                    ?? throw ValidationException::withMessages(['assignee_id' => ResolveAssignee::NOT_A_MEMBER]));
             $change = IssueStateChange::from(['assignee_id' => $assigneeId]);
 
             return self::ok(['issue' => self::summary($changeState->handle($issue, $user, $change))]);

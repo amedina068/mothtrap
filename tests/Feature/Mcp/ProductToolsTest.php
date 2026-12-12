@@ -376,6 +376,16 @@ class ProductToolsTest extends TestCase
         $response->assertSee('invalid_arguments');
     }
 
+    public function test_mute_issue_refuses_the_old_until_argument(): void
+    {
+        $response = RustybarServer::actingAs($this->actingWith())->tool(MuteIssueTool::class, ['issue_id' => $this->issue->id, 'until' => '2099-01-01T00:00:00Z']);
+
+        $this->assertTrue($this->isError($response));
+        $response->assertSee('invalid_arguments')->assertSee('Use muted_until.');
+        $this->assertSame(IssueStatus::Unresolved, $this->issue->fresh()->status);
+        $this->assertSame(0, $this->issue->activity()->count());
+    }
+
     public function test_assign_issue_finds_a_member_of_the_organization_and_can_unassign(): void
     {
         $member = User::factory()->create(['email' => 'dev@example.com']);
