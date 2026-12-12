@@ -36,7 +36,7 @@ class SendAlertNotification implements ShouldQueue
         return [10, 60, 300];
     }
 
-    public function handle(): void
+    public function handle(ChannelSenders $senders): void
     {
         $channel = NotificationChannel::query()->find($this->channelId);
 
@@ -44,6 +44,6 @@ class SendAlertNotification implements ShouldQueue
             return;
         }
 
-        ChannelSenders::deliver($channel, AlertMessage::fromArray($this->message));
+        $senders->deliver($channel, AlertMessage::fromArray($this->message));
     }
 }
