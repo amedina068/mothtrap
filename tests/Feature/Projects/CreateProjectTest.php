@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Projects;
 
+use App\Enums\SignalKind;
 use App\Mcp\Admin\Tools\CreateProjectTool;
 use App\Mcp\Servers\InstanceAdminServer;
 use App\Models\Organization;
@@ -17,7 +18,7 @@ use Tests\TestCase;
 /**
  * Each entry point that creates a project goes through CreateProject. A new
  * project gets a browser token, so the browser snippet never needs the
- * server token.
+ * server token, and a "New issues" alert rule.
  */
 class CreateProjectTest extends TestCase
 {
@@ -36,6 +37,10 @@ class CreateProjectTest extends TestCase
         // The browser token is a different key than the server token.
         $server = $project->keys()->where('scope', ProjectKey::SCOPE_POST_SERVER_ITEM)->sole();
         $this->assertNotSame($server->public_key, $client[0]->public_key);
+
+        $rule = $project->alertRules()->sole();
+        $this->assertSame('New issues', $rule->name);
+        $this->assertSame(SignalKind::NewIssue, $rule->trigger);
     }
 
     public function test_the_setup_page_creates_the_first_project_with_the_defaults(): void
@@ -92,12 +97,13 @@ class CreateProjectTest extends TestCase
         $this->assertNewProjectDefaults('Jobs');
     }
 
-    public function test_an_existing_project_gets_no_browser_token_after_migrate(): void
+    public function test_an_existing_project_gets_no_browser_token_and_no_rule_after_migrate(): void
     {
         [, $project] = $this->workspace();
 
         $this->artisan('migrate')->assertExitCode(0);
 
         $this->assertSame(0, $project->keys()->count());
+        $this->assertSame(0, $project->alertRules()->count());
     }
 }
