@@ -62,8 +62,8 @@ pub struct SizeAlarm {
 impl SizeAlarm {
     /// Returns `Some(true)` when the size reaches 80 percent, `Some(false)`
     /// when it goes below 70 percent after that, and None for no crossing.
-    pub fn update(&mut self, size: u64, max: u64) -> Option<bool> {
-        let percent = size.saturating_mul(100) / max.max(1);
+    /// `percent` is the size of the spool as a percent of the limit.
+    pub fn update(&mut self, percent: u64) -> Option<bool> {
         let high = if self.high {
             percent >= NORMAL_PERCENT
         } else {
@@ -111,7 +111,7 @@ impl Inner {
         let size = self.size.load(Ordering::Relaxed);
         let max = self.max_bytes;
         let percent = size.saturating_mul(100) / max.max(1);
-        match alarm.update(size, max) {
+        match alarm.update(percent) {
             Some(true) => tracing::warn!(
                 size,
                 max,
@@ -326,7 +326,8 @@ impl Spool {
 
     /// True after the size reached 80 percent of the limit, until it goes
     /// below 70 percent.
-    pub fn is_high(&self) -> bool {
+    #[cfg(test)]
+    fn is_high(&self) -> bool {
         self.inner
             .alarm
             .lock()
@@ -853,10 +854,9 @@ mod tests {
     #[test]
     fn the_size_alarm_fires_one_time_for_each_crossing() {
         let mut alarm = SizeAlarm::default();
-        let max = 1000;
-        let changes: Vec<Option<bool>> = [790, 800, 810, 800, 810, 750, 700, 690, 810, 820]
+        let changes: Vec<Option<bool>> = [79, 80, 81, 80, 81, 75, 70, 69, 81, 82]
             .iter()
-            .map(|size| alarm.update(*size, max))
+            .map(|percent| alarm.update(*percent))
             .collect();
         let (high, normal) = (Some(true), Some(false));
         assert_eq!(
