@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
+use SplFileInfo;
+use Symfony\Component\Finder\Finder;
 use Tests\TestCase;
 
 /**
@@ -77,6 +79,23 @@ class PasskeyRemovedTest extends TestCase
     public function test_the_user_model_has_no_passkey_relation(): void
     {
         $this->assertFalse(method_exists(User::class, 'passkeys'));
+    }
+
+    public function test_no_client_code_or_user_text_mentions_passkeys(): void
+    {
+        // The route helpers in resources/js/{actions,routes,wayfinder} are
+        // generated from the PHP routes and are not in git.
+        $files = Finder::create()->files()
+            ->in([resource_path('js'), resource_path('views')])
+            ->exclude(['actions', 'routes', 'wayfinder']);
+
+        $matches = collect([...iterator_to_array($files), new SplFileInfo(base_path('package.json'))])
+            ->filter(fn (SplFileInfo $file): bool => stripos((string) file_get_contents($file->getPathname()), 'passkey') !== false)
+            ->map(fn (SplFileInfo $file): string => str_replace(base_path().'/', '', $file->getPathname()))
+            ->values()
+            ->all();
+
+        $this->assertSame([], $matches);
     }
 
     public function test_the_migrations_drop_the_passkeys_table(): void
