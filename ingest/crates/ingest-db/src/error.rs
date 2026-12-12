@@ -26,15 +26,6 @@ pub enum RefusedReason {
     Constraint,
 }
 
-impl RefusedReason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Data => "refused_data",
-            Self::Constraint => "refused_constraint",
-        }
-    }
-}
-
 /// A write error with its class.
 #[derive(Debug)]
 pub enum WriteError {
@@ -156,12 +147,12 @@ impl WriteError {
         }
     }
 
-    /// The name of the class for the logs: `unavailable`, `refused_data`,
-    /// `refused_constraint` or `unknown`.
+    /// The name of the class: `unavailable`, `refused` or `unknown`. The
+    /// worker names the reason of a refused event (`metrics::Dropped`).
     pub fn class(&self) -> &'static str {
         match self {
             Self::Unavailable(_) => "unavailable",
-            Self::Refused { reason, .. } => reason.as_str(),
+            Self::Refused { .. } => "refused",
             Self::Unknown { .. } => "unknown",
         }
     }
@@ -188,10 +179,14 @@ impl fmt::Display for WriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(error) => error.fmt(f),
-            Self::Refused { .. } | Self::Unknown { .. } => write!(
+            Self::Refused { reason, .. } => write!(
                 f,
-                "the database refused an event ({}, code {})",
-                self.class(),
+                "the database refused an event ({reason:?}, code {})",
+                self.code().unwrap_or("none")
+            ),
+            Self::Unknown { .. } => write!(
+                f,
+                "the database returned an unknown error for an event (code {})",
                 self.code().unwrap_or("none")
             ),
         }
@@ -251,34 +246,50 @@ mod tests {
         }
     }
 
-    fn class(backend: Backend, code: &'static str) -> &'static str {
-        WriteError::classify(backend, sqlx::Error::Database(Box::new(Fake(code)))).class()
+    /// The class and the refused reason of an error.
+    type Class = (&'static str, Option<RefusedReason>);
+    const DATA: Class = ("refused", Some(RefusedReason::Data));
+    const CONSTRAINT: Class = ("refused", Some(RefusedReason::Constraint));
+    const UNAVAILABLE: Class = ("unavailable", None);
+    const UNKNOWN: Class = ("unknown", None);
+
+    fn class_of(error: sqlx::Error, backend: Backend) -> Class {
+        let error = WriteError::classify(backend, error);
+        let reason = match &error {
+            WriteError::Refused { reason, .. } => Some(*reason),
+            WriteError::Unavailable(_) | WriteError::Unknown { .. } => None,
+        };
+        (error.class(), reason)
+    }
+
+    fn class(backend: Backend, code: &'static str) -> Class {
+        class_of(sqlx::Error::Database(Box::new(Fake(code))), backend)
     }
 
     #[test]
     fn postgres_codes() {
         let pg = |code| class(Backend::Postgres, code);
         // Data exceptions: a NUL byte, a value too long, a bad number.
-        assert_eq!(pg("22021"), "refused_data");
-        assert_eq!(pg("22001"), "refused_data");
-        assert_eq!(pg("22003"), "refused_data");
+        assert_eq!(pg("22021"), DATA);
+        assert_eq!(pg("22001"), DATA);
+        assert_eq!(pg("22003"), DATA);
         // Integrity constraints.
-        assert_eq!(pg("23505"), "refused_constraint");
-        assert_eq!(pg("23502"), "refused_constraint");
-        assert_eq!(pg("23514"), "refused_constraint");
+        assert_eq!(pg("23505"), CONSTRAINT);
+        assert_eq!(pg("23502"), CONSTRAINT);
+        assert_eq!(pg("23514"), CONSTRAINT);
         // Deadlock, serialization, disk full, connection, read-only
         // replica, missing table, shutdown.
-        assert_eq!(pg("40P01"), "unavailable");
-        assert_eq!(pg("40001"), "unavailable");
-        assert_eq!(pg("53100"), "unavailable");
-        assert_eq!(pg("08006"), "unavailable");
-        assert_eq!(pg("25006"), "unavailable");
-        assert_eq!(pg("42P01"), "unavailable");
-        assert_eq!(pg("57P01"), "unavailable");
+        assert_eq!(pg("40P01"), UNAVAILABLE);
+        assert_eq!(pg("40001"), UNAVAILABLE);
+        assert_eq!(pg("53100"), UNAVAILABLE);
+        assert_eq!(pg("08006"), UNAVAILABLE);
+        assert_eq!(pg("25006"), UNAVAILABLE);
+        assert_eq!(pg("42P01"), UNAVAILABLE);
+        assert_eq!(pg("57P01"), UNAVAILABLE);
         // Not in a known class: a trigger exception, an index row that is
         // too large.
-        assert_eq!(pg("P0001"), "unknown");
-        assert_eq!(pg("54000"), "unknown");
+        assert_eq!(pg("P0001"), UNKNOWN);
+        assert_eq!(pg("54000"), UNKNOWN);
     }
 
     #[test]
@@ -286,42 +297,39 @@ mod tests {
         let sqlite = |code| class(Backend::Sqlite, code);
         // CONSTRAINT and its extended codes: UNIQUE, NOTNULL, CHECK,
         // FOREIGNKEY, TRIGGER.
-        assert_eq!(sqlite("19"), "refused_constraint");
-        assert_eq!(sqlite("2067"), "refused_constraint");
-        assert_eq!(sqlite("1299"), "refused_constraint");
-        assert_eq!(sqlite("275"), "refused_constraint");
-        assert_eq!(sqlite("787"), "refused_constraint");
-        assert_eq!(sqlite("1811"), "refused_constraint");
-        assert_eq!(sqlite("18"), "refused_data");
-        assert_eq!(sqlite("20"), "refused_data");
+        assert_eq!(sqlite("19"), CONSTRAINT);
+        assert_eq!(sqlite("2067"), CONSTRAINT);
+        assert_eq!(sqlite("1299"), CONSTRAINT);
+        assert_eq!(sqlite("275"), CONSTRAINT);
+        assert_eq!(sqlite("787"), CONSTRAINT);
+        assert_eq!(sqlite("1811"), CONSTRAINT);
+        assert_eq!(sqlite("18"), DATA);
+        assert_eq!(sqlite("20"), DATA);
         // BUSY, BUSY_SNAPSHOT, LOCKED, FULL, IOERR_WRITE, READONLY, ERROR.
-        assert_eq!(sqlite("5"), "unavailable");
-        assert_eq!(sqlite("517"), "unavailable");
-        assert_eq!(sqlite("6"), "unavailable");
-        assert_eq!(sqlite("13"), "unavailable");
-        assert_eq!(sqlite("778"), "unavailable");
-        assert_eq!(sqlite("8"), "unavailable");
-        assert_eq!(sqlite("1"), "unavailable");
+        assert_eq!(sqlite("5"), UNAVAILABLE);
+        assert_eq!(sqlite("517"), UNAVAILABLE);
+        assert_eq!(sqlite("6"), UNAVAILABLE);
+        assert_eq!(sqlite("13"), UNAVAILABLE);
+        assert_eq!(sqlite("778"), UNAVAILABLE);
+        assert_eq!(sqlite("8"), UNAVAILABLE);
+        assert_eq!(sqlite("1"), UNAVAILABLE);
         // NOTFOUND is not in a known class. A code that is not a number
         // is not in a known class.
-        assert_eq!(sqlite("12"), "unknown");
-        assert_eq!(sqlite("abc"), "unknown");
+        assert_eq!(sqlite("12"), UNKNOWN);
+        assert_eq!(sqlite("abc"), UNKNOWN);
     }
 
     #[test]
     fn other_errors() {
-        let classify = |error| WriteError::classify(Backend::Postgres, error).class();
-        assert_eq!(classify(sqlx::Error::PoolTimedOut), "unavailable");
-        assert_eq!(classify(sqlx::Error::PoolClosed), "unavailable");
-        assert_eq!(classify(sqlx::Error::Protocol("x".into())), "unavailable");
+        let classify = |error| class_of(error, Backend::Postgres);
+        assert_eq!(classify(sqlx::Error::PoolTimedOut), UNAVAILABLE);
+        assert_eq!(classify(sqlx::Error::PoolClosed), UNAVAILABLE);
+        assert_eq!(classify(sqlx::Error::Protocol("x".into())), UNAVAILABLE);
         assert_eq!(
             classify(sqlx::Error::Io(std::io::Error::other("reset"))),
-            "unavailable"
+            UNAVAILABLE
         );
-        assert_eq!(
-            classify(sqlx::Error::Encode("bad value".into())),
-            "refused_data"
-        );
+        assert_eq!(classify(sqlx::Error::Encode("bad value".into())), DATA);
     }
 
     #[test]

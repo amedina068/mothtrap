@@ -210,6 +210,25 @@ struct Progress {
     error: Option<WriteError>,
 }
 
+impl Progress {
+    /// The worker finished all `count` records of the batch.
+    fn finished(count: usize) -> Self {
+        Self {
+            done: count,
+            error: None,
+        }
+    }
+
+    /// The worker finished the records before `index`, then `error`
+    /// stopped it.
+    fn stopped(index: usize, error: WriteError) -> Self {
+        Self {
+            done: index,
+            error: Some(error),
+        }
+    }
+}
+
 pub struct Worker {
     state: AppState,
     reader: Reader,
@@ -336,12 +355,12 @@ impl Worker {
         let (records, prepared) = match prepared {
             Ok(result) => result,
             Err(error) => {
-                return Progress {
-                    done: 0,
-                    error: Some(WriteError::Unavailable(sqlx::Error::Protocol(format!(
+                return Progress::stopped(
+                    0,
+                    WriteError::Unavailable(sqlx::Error::Protocol(format!(
                         "the worker task failed: {error}"
-                    )))),
-                };
+                    ))),
+                );
             }
         };
 
@@ -381,10 +400,7 @@ impl Worker {
         events: &[NewEvent],
         now: &DateTime<Utc>,
     ) -> Progress {
-        let all = Progress {
-            done: records.len(),
-            error: None,
-        };
+        let all = Progress::finished(records.len());
         if events.is_empty() {
             return all;
         }
@@ -398,44 +414,41 @@ impl Worker {
                 return all;
             }
             Err(error @ WriteError::Unavailable(_)) => {
-                return Progress {
-                    done: indexes[0],
-                    error: Some(error),
-                };
+                return Progress::stopped(indexes[0], error);
             }
             Err(error) => error,
         };
 
-        // A batch of one event has its error. A larger batch is written
-        // again, one event in each transaction.
-        let mut single_error = if events.len() == 1 {
-            Some(batch_error)
-        } else {
-            tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
-            None
-        };
+        // The error of a batch of one event is the error of that event.
+        if let ([event], [index]) = (events, indexes) {
+            return match self
+                .handle_write_error(batch_error, &records[*index], event, now)
+                .await
+            {
+                None => all,
+                Some(error) => Progress::stopped(*index, error),
+            };
+        }
+
+        // Write the batch again, one event in each transaction.
+        tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
         let mut total = ingest_db::BatchResult::default();
         for (event, &index) in events.iter().zip(indexes) {
-            let result = match single_error.take() {
-                Some(error) => Err(error),
-                None => {
-                    db.write_batch(std::slice::from_ref(event), rules, now)
-                        .await
-                }
-            };
-            match result {
+            match db
+                .write_batch(std::slice::from_ref(event), rules, now)
+                .await
+            {
                 Ok(one) => {
                     total.inserted += one.inserted;
                     total.duplicates += one.duplicates;
                 }
                 Err(error) => {
-                    if let Some(error) = self.drop_refused(error, &records[index], event, now).await
+                    if let Some(error) = self
+                        .handle_write_error(error, &records[index], event, now)
+                        .await
                     {
                         self.count_written(&total, now);
-                        return Progress {
-                            done: index,
-                            error: Some(error),
-                        };
+                        return Progress::stopped(index, error);
                     }
                 }
             }
@@ -456,81 +469,106 @@ impl Worker {
     ///
     /// The worker drops an event only when the database also answers a
     /// ping in time. During an outage, it never drops an event.
-    async fn drop_refused(
+    async fn handle_write_error(
         &mut self,
         error: WriteError,
         record: &Record,
         event: &NewEvent,
         now: &DateTime<Utc>,
     ) -> Option<WriteError> {
-        if matches!(error, WriteError::Unavailable(_)) {
-            return Some(error);
-        }
-        if !answers_in_time(self.state.db().ping(), PING_TIMEOUT).await {
-            return Some(error);
-        }
-        let project_id = event.project_id;
-        let class = error.class();
-        let code = error.code().unwrap_or("none").to_string();
         match &error {
+            WriteError::Unavailable(_) => Some(error),
             WriteError::Refused { reason, .. } => {
-                tracing::warn!(
-                    project_id,
-                    event_id = %event.event_id,
-                    class,
-                    code,
-                    "The database refused an event. The worker dropped it."
-                );
-                self.state
-                    .metrics()
-                    .drop_events(Dropped::from(*reason), 1, now);
-                None
-            }
-            _ => {
-                let attempts = match self.unknown {
-                    Some((end, attempts)) if end == record.end => attempts + 1,
-                    _ => 1,
-                };
-                if attempts < MAX_UNKNOWN_ATTEMPTS {
-                    self.unknown = Some((record.end, attempts));
-                    tracing::warn!(
-                        project_id,
-                        event_id = %event.event_id,
-                        class,
-                        code,
-                        attempts,
-                        "The database returned an unknown error for an event. The worker tries the event again."
-                    );
+                let reason = Dropped::from(*reason);
+                if !self.database_answers().await {
                     return Some(error);
                 }
-                match self.dead_letter.write(now, &event.event_id, &record.bytes) {
-                    Ok(_) => {
-                        self.unknown = None;
-                        tracing::warn!(
-                            project_id,
-                            event_id = %event.event_id,
-                            class,
-                            code,
-                            attempts,
-                            "The database returned an unknown error for an event many times. The worker moved the event to the dead-letter folder."
-                        );
-                        self.state
-                            .metrics()
-                            .drop_events(Dropped::DeadLetter, 1, now);
-                        None
-                    }
-                    Err(io_error) => {
-                        tracing::error!(
-                            project_id,
-                            error = %io_error,
-                            "The worker cannot write to the dead-letter folder. The event stays in the spool."
-                        );
-                        Some(error)
-                    }
+                log_context(&error, event).in_scope(|| {
+                    tracing::warn!(
+                        reason = reason.as_str(),
+                        "The database refused an event. The worker dropped it."
+                    );
+                });
+                self.state.metrics().drop_events(reason, 1, now);
+                None
+            }
+            WriteError::Unknown { .. } => {
+                if !self.database_answers().await {
+                    return Some(error);
                 }
+                self.retry_or_dead_letter(error, record, event, now)
             }
         }
     }
+
+    /// An event with an unknown error stays in the spool for
+    /// `MAX_UNKNOWN_ATTEMPTS` attempts. Then the worker moves it to the
+    /// dead-letter folder. If the move fails, the event stays in the spool.
+    fn retry_or_dead_letter(
+        &mut self,
+        error: WriteError,
+        record: &Record,
+        event: &NewEvent,
+        now: &DateTime<Utc>,
+    ) -> Option<WriteError> {
+        let log = log_context(&error, event);
+        let attempts = match self.unknown {
+            Some((end, attempts)) if end == record.end => attempts + 1,
+            _ => 1,
+        };
+        if attempts < MAX_UNKNOWN_ATTEMPTS {
+            self.unknown = Some((record.end, attempts));
+            log.in_scope(|| {
+                tracing::warn!(
+                    attempts,
+                    "The database returned an unknown error for an event. The worker tries the event again."
+                );
+            });
+            return Some(error);
+        }
+        match self.dead_letter.write(now, &event.event_id, &record.bytes) {
+            Ok(_) => {
+                self.unknown = None;
+                log.in_scope(|| {
+                    tracing::warn!(
+                        attempts,
+                        "The database returned an unknown error for an event many times. The worker moved the event to the dead-letter folder."
+                    );
+                });
+                self.state
+                    .metrics()
+                    .drop_events(Dropped::DeadLetter, 1, now);
+                None
+            }
+            Err(io_error) => {
+                log.in_scope(|| {
+                    tracing::error!(
+                        error = %io_error,
+                        "The worker cannot write to the dead-letter folder. The event stays in the spool."
+                    );
+                });
+                Some(error)
+            }
+        }
+    }
+
+    async fn database_answers(&self) -> bool {
+        answers_in_time(self.state.db().ping(), PING_TIMEOUT).await
+    }
+}
+
+/// The log fields of an event that the database did not write: the
+/// project, the event id, the class and the code of the error. The span
+/// has the ERROR level, so it is on for each log line of the worker. It
+/// never has the event data or the message of the database.
+fn log_context(error: &WriteError, event: &NewEvent) -> tracing::Span {
+    tracing::error_span!(
+        "write_error",
+        project_id = event.project_id,
+        event_id = %event.event_id,
+        class = error.class(),
+        code = error.code().unwrap_or("none"),
+    )
 }
 
 #[cfg(test)]
