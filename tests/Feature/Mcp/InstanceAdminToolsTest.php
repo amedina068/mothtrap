@@ -23,6 +23,7 @@ use App\Models\Event;
 use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\OrganizationInvitation;
+use App\Models\ProjectKey;
 use App\Models\User;
 use App\Support\TokenAbilities;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -134,6 +135,21 @@ class InstanceAdminToolsTest extends TestCase
         $this->assertContains('spool', $ids);
         $this->assertSame(count($ids), array_sum($data['summary']));
         $this->assertArrayNotHasKey('fixed', $data['checks'][0]);
+    }
+
+    public function test_run_doctor_masks_a_token(): void
+    {
+        $token = ProjectKey::factory()->create()->public_key;
+        $url = "http://127.0.0.1:8081/healthz?key={$token}";
+        config(['rustybar.ingest.health_url' => $url]);
+        Http::fake([$url => Http::failedConnection()]);
+
+        $response = InstanceAdminServer::tool(RunDoctorTool::class);
+        $raw = json_encode((fn () => $this->response->toArray())->call($response), JSON_UNESCAPED_UNICODE);
+        $ingest = collect($this->payload($response)['checks'])->firstWhere('id', 'ingest');
+
+        $this->assertStringNotContainsString($token, (string) $raw);
+        $this->assertStringContainsString(substr($token, 0, 4).str_repeat('•', strlen($token) - 4), $ingest['message']);
     }
 
     public function test_get_ingest_health_returns_the_health_the_spool_and_the_event_rate(): void

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Console\Commands\Concerns\WritesJsonOutput;
+use App\Support\ServerTokens;
 use Dedoc\Scramble\Generator;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Console\Command;
@@ -47,7 +48,7 @@ class ExportOpenApiCommand extends Command
             return self::FAILURE;
         }
 
-        $yaml = self::maskTokens(self::toYaml(self::document($generator)));
+        $yaml = ServerTokens::maskIn(self::toYaml(self::document($generator)));
 
         if ($this->option('stdout')) {
             $this->output->write($yaml);

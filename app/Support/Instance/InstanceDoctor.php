@@ -315,11 +315,12 @@ class InstanceDoctor
     private function sqlitePhp(): array
     {
         $connection = (string) config('database.default');
-        $php = $this->phpVersion();
 
         if (config("database.connections.{$connection}.driver") !== 'sqlite') {
             return DoctorCheck::ok('sqlite_php', 'The database is not SQLite.');
         }
+
+        $php = $this->phpVersion();
 
         return version_compare($php, '8.4.0', '>=')
             ? DoctorCheck::ok('sqlite_php', "PHP {$php} starts SQLite transactions in the IMMEDIATE mode.")

@@ -33,13 +33,6 @@ trait WritesJsonOutput
 
     public const JSON_SCHEMA = 1;
 
-    /**
-     * A token: a run of 32 or more letters and digits with at least one
-     * digit. This matches the project keys, the setup token, the secret part
-     * of a Sanctum token and of a webhook secret.
-     */
-    private const TOKEN_PATTERN = '/(?<![A-Za-z0-9])(?=[A-Za-z]*[0-9])[A-Za-z0-9]{32,}(?![A-Za-z0-9])/';
-
     protected function wantsJson(): bool
     {
         return (bool) $this->option('json');
@@ -127,26 +120,19 @@ trait WritesJsonOutput
     }
 
     /**
-     * Masks each token in the text. A token keeps its first 4 characters
-     * (`ServerTokens::mask`). Use it for output that must not show a secret,
-     * for example a URL or an error from the environment.
-     */
-    protected static function maskTokens(string $text): string
-    {
-        return (string) preg_replace_callback(self::TOKEN_PATTERN, fn (array $match): string => (string) ServerTokens::mask($match[0]), $text);
-    }
-
-    /**
-     * Masks each token in each string of the array, at each level.
+     * Masks each token in each string of the array, at each level, with
+     * `ServerTokens::maskIn`. A token keeps its first 4 characters.
      *
-     * @param  array<array-key, mixed>  $value
-     * @return array<array-key, mixed>
+     * @template T of array<array-key, mixed>
+     *
+     * @param  T  $value
+     * @return T
      */
     protected static function maskTokensIn(array $value): array
     {
         array_walk_recursive($value, function (mixed &$item): void {
             if (is_string($item)) {
-                $item = self::maskTokens($item);
+                $item = ServerTokens::maskIn($item);
             }
         });
 

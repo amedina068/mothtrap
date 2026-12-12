@@ -24,13 +24,7 @@ class DoctorCommand extends Command
 
     public function handle(InstanceDoctor $doctor): int
     {
-        $checks = $doctor->run((bool) $this->option('fix'));
-
-        foreach ($checks as $index => $check) {
-            $checks[$index]['message'] = self::maskTokens($check['message']);
-            $checks[$index]['fix'] = self::maskTokens($check['fix']);
-        }
-
+        $checks = self::maskTokensIn($doctor->run((bool) $this->option('fix')));
         $summary = InstanceDoctor::summary($checks);
         $failed = array_values(array_filter($checks, fn (array $check): bool => $check['status'] === DoctorCheck::FAIL));
 
