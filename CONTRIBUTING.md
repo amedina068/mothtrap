@@ -37,7 +37,63 @@ This guide tells you how to run rustybar on your computer, how to test a change,
    composer dev
    ```
 
-The local app has no ingest. To send events, build and run the Docker image: `docker build -t rustybar:local .`
+`composer dev` does not start the Rust ingest. The next section starts it.
+
+## First day: send an event
+
+These four commands install the app, create the owner and a project, start the app with the ingest, and send one Sentry event. Run the `curl` command in a second terminal:
+
+```bash
+composer setup
+php artisan rustybar:install --name=Dev --email=dev@example.com --project=demo
+composer dev:ingest
+curl http://127.0.0.1:8081/api/1/envelope/ \
+  -H 'X-Sentry-Auth: Sentry sentry_version=7, sentry_key=<key>' \
+  -H 'Content-Type: application/x-sentry-envelope' \
+  --data-binary $'{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc"}\n{"type":"event"}\n{"message":"Hello from the first day","level":"error","platform":"php"}\n'
+```
+
+`rustybar:install` prints the DSN of the project and a sign-in link. Put the key of the DSN in place of `<key>`. The `1` in the URL is the project id, the last part of the DSN. Open the sign-in link. The issue "Hello from the first day" is in the list of the project.
+
+`composer dev:ingest` starts the processes of `composer dev` and `cargo run -p rustybar-ingest`. The first start compiles the ingest, and this takes some minutes. If one process stops, all processes stop.
+
+The app and the ingest use different ports:
+
+- The app (`php artisan serve`) is on `http://localhost:8000`.
+- The ingest listens on `127.0.0.1:8081`. `RUSTYBAR_INGEST_ADDR` changes the address.
+
+The dashboard shows the DSN with the host of `APP_URL`. Locally, an SDK must send to the ingest, not to the app. Use the DSN `http://<key>@127.0.0.1:8081/<project id>`. For Rollbar, use the endpoint `http://127.0.0.1:8081/api/1/` or the item URL `http://127.0.0.1:8081/api/1/item/`.
+
+The ingest reads `.env` and uses the database of the app:
+
+- With SQLite (the default), it opens `database/database.sqlite`. Set `DB_DATABASE` to use a different file.
+- With Postgres, it reads the `DB_*` values of `.env`.
+- It writes its spool to `storage/app/spool`. Set `RUSTYBAR_SPOOL_DIR` to use a different folder. A relative path starts at the project folder.
+
+`composer dev:ingest` needs `sh` and Rust on your computer. `ingest/rust-toolchain.toml` names the Rust version.
+
+### Run the ingest in Docker
+
+If you do not have Rust, start the app with `composer dev`. Then start the ingest in Docker in a second terminal:
+
+```bash
+docker run --rm -it --name rustybar-dev-ingest \
+  -v "$PWD":/repo -w /repo \
+  -v rustybar-cargo-cache:/usr/local/cargo/registry \
+  -p 127.0.0.1:8081:8081 \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+  -e DB_DATABASE=database/database.sqlite \
+  -e RUSTYBAR_SPOOL_DIR=storage/app/spool \
+  -e RUSTYBAR_INGEST_ADDR=0.0.0.0:8081 \
+  rust:1.99.1-slim-trixie \
+  bash -c 'cargo build --locked --manifest-path ingest/Cargo.toml -p rustybar-ingest \
+    && chown -R "$HOST_UID:$HOST_GID" ingest/target \
+    && exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups ingest/target/debug/rustybar-ingest'
+```
+
+The command mounts the whole repository and the `rustybar-cargo-cache` volume. It compiles as root, gives `ingest/target` back to your user, and then runs the ingest as your user. Thus your user stays the owner of the SQLite files and the spool. Stop the ingest with Ctrl+C.
+
+This command is for the SQLite default on Linux. Docker Desktop on macOS shares the files through a VM, and SQLite in WAL mode does not work across a VM. On macOS, install Rust and use `composer dev:ingest`.
 
 ## Tests
 
@@ -65,16 +121,50 @@ DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=55432 DB_DATABASE=rustybar_test \
 docker rm -f rustybar-test-pg
 ```
 
-Run the Rust checks in Docker. You do not need Rust on your computer. The `rustybar-cargo-cache` volume keeps the downloads between runs:
+Run the Rust checks in Docker. You do not need Rust on your computer. These commands run the same checks as CI, the Postgres tests included:
 
 ```bash
-docker run --rm -v "$PWD/ingest":/ingest -w /ingest \
+docker network create rustybar-ingest-test
+docker run -d --name rustybar-ingest-test-pg --network rustybar-ingest-test \
+  -e POSTGRES_DB=rustybar_test -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+  postgres:17-alpine
+docker run --rm --network rustybar-ingest-test \
+  -v "$PWD":/repo -w /repo/ingest \
   -v rustybar-cargo-cache:/usr/local/cargo/registry \
+  -e TEST_PG_HOST=rustybar-ingest-test-pg -e TEST_PG_PASSWORD=postgres \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   rust:1.99.1-slim-trixie \
-  sh -c 'rustup component add rustfmt clippy && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test'
+  bash -c 'rustup component add rustfmt clippy \
+    && cargo fmt --all --check \
+    && cargo clippy --all-targets --locked -- -D warnings \
+    && cargo test --locked
+    status=$?; chown -R "$HOST_UID:$HOST_GID" target; exit $status'
+docker rm -f rustybar-ingest-test-pg
+docker network rm rustybar-ingest-test
 ```
 
+- The command mounts the whole repository, because the tests of `ingest-core` read `tests/fixtures`.
+- The `rustybar-cargo-cache` volume keeps the downloads between runs.
+- Cargo runs as root in the container. The last step gives `ingest/target` back to your user.
+- If `TEST_PG_HOST` is not set, the Postgres tests do not run, and the other tests run.
+
 `ingest/rust-toolchain.toml`, the `Dockerfile` and the CI use the same Rust version. If you change it, change all three.
+
+## Compat tests
+
+The compat suite sends errors with the official Sentry and Rollbar SDKs to a rustybar image, and checks what rustybar stored. You need Docker and Python 3.11 or later. If you change the ingest, the event model or a route that an SDK calls, run it:
+
+```bash
+compat/run.sh --build
+compat/run.sh --list
+compat/run.sh php-sentry
+```
+
+- `--build` builds the image `rustybar-compat:local` from this repository, then runs all cases.
+- A case name runs one case against `rustybar-compat:local`. `--image <name>` tests a different image.
+- The results go to `compat/.results/<time>/`.
+
+[compat/README.md](compat/README.md) describes the cases, the checks and the options.
 
 ## Code style and checks
 
