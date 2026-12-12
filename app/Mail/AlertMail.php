@@ -23,29 +23,30 @@ class AlertMail extends Mailable
         );
     }
 
+    /**
+     * The alert is plain text, so the event text needs no escape: a mail
+     * client does not render Markdown or HTML in a text/plain part.
+     */
     public function content(): Content
     {
         return new Content(
-            markdown: 'mail.alert',
+            text: 'mail.alert',
             with: [
-                'headline' => self::markdownText($this->alert->headline()),
-                'summary' => self::markdownText($this->alert->summary()),
-                'facts' => array_map(self::markdownText(...), $this->alert->facts()),
+                'headline' => self::line($this->alert->headline()),
+                'summary' => self::line($this->alert->summary()),
+                'facts' => array_map(self::line(...), $this->alert->facts()),
                 'url' => $this->alert->url(),
             ],
         );
     }
 
     /**
-     * Makes event text safe for the markdown template. The text comes from
-     * the monitored app. Blade escapes the HTML characters. This method puts
-     * a backslash before each markdown character, and makes each line break
-     * a space, so the text cannot make a link, a heading or a table cell.
+     * Makes each line break of the event text a space. The text comes from
+     * the monitored app, so it cannot add a line, for example a false
+     * "Open the issue" link.
      */
-    public static function markdownText(string $text): string
+    private static function line(string $text): string
     {
-        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
-
-        return (string) preg_replace('/([\\\\`*_{}\[\]()#+\-.!|~:])/', '\\\\$1', $text);
+        return trim((string) preg_replace('/\s+/u', ' ', $text));
     }
 }
