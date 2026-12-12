@@ -110,26 +110,27 @@ class ServerTokenVisibilityTest extends TestCase
         return json_decode($raw['result']['content'][0]['text'], true);
     }
 
-    public function test_the_keys_page_masks_only_the_server_token_for_a_member(): void
+    /**
+     * The page masks the server token for each role. An owner or an admin
+     * gets the full value one time, after a create or a rotate.
+     */
+    public function test_the_keys_page_masks_only_the_server_token_for_each_role(): void
     {
-        $this->actingAs($this->user(Organization::ROLE_MEMBER))
-            ->get("/projects/{$this->project->id}/keys")
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('keys', function ($keys): bool {
-                    $byScope = collect($keys)->keyBy(fn (array $key): string => $key['scope'] ?? 'sentry');
-                    $this->assertMasked($byScope['post_server_item']['public_key']);
-                    $this->assertTrue($byScope['post_server_item']['masked']);
-                    $this->assertSame($this->clientToken, $byScope['post_client_item']['public_key']);
-                    $this->assertFalse($byScope['post_client_item']['masked']);
-                    $this->assertNotNull($byScope['sentry']['dsn']);
+        foreach ([Organization::ROLE_MEMBER, Organization::ROLE_ADMIN, Organization::ROLE_OWNER] as $role) {
+            $this->actingAs($this->user($role))
+                ->get("/projects/{$this->project->id}/keys")
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('keys', function ($keys): bool {
+                        $byScope = collect($keys)->keyBy(fn (array $key): string => $key['scope'] ?? 'sentry');
+                        $this->assertMasked($byScope['post_server_item']['public_key']);
+                        $this->assertTrue($byScope['post_server_item']['masked']);
+                        $this->assertSame($this->clientToken, $byScope['post_client_item']['public_key']);
+                        $this->assertFalse($byScope['post_client_item']['masked']);
+                        $this->assertNotNull($byScope['sentry']['dsn']);
 
-                    return true;
-                }));
-
-        $this->actingAs($this->user(Organization::ROLE_ADMIN))
-            ->get("/projects/{$this->project->id}/keys")
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('keys', fn ($keys): bool => collect($keys)->contains('public_key', $this->serverToken)));
+                        return true;
+                    }));
+        }
     }
 
     /**

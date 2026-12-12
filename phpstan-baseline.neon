@@ -19,12 +19,6 @@ parameters:
 			path: app/Http/Controllers/Projects/IssueController.php
 
 		-
-			message: '#^Method App\\Http\\Controllers\\Projects\\IssueController\:\:members\(\) should return list\<array\{id\: int, name\: string, email\: string\}\> but returns array\<int, array\{id\: int, name\: string, email\: string\}\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Http/Controllers/Projects/IssueController.php
-
-		-
 			message: '#^Parameter \#1 \$issueIds of static method App\\Support\\IssueCharts\:\:sparklines\(\) expects list\<int\>, array\<int, \(int\|string\)\> given\.$#'
 			identifier: argument.type
 			count: 1

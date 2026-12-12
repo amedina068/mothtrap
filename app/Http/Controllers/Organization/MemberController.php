@@ -30,16 +30,18 @@ class MemberController extends Controller
     public function index(Request $request): Response
     {
         $organization = CurrentOrganization::orFail($request->user());
+        // Only an owner or an admin sees the emails and the open invitations.
+        $manage = Gate::allows('manageMembers', $organization);
 
         return Inertia::render('members/Index', [
             'members' => $organization->users()->orderBy('name')->get()->map(fn (User $user): array => [
                 'id' => $user->id,
                 'name' => $user->name,
-                'email' => $user->email,
+                ...($manage ? ['email' => $user->email] : []),
                 'role' => $user->getRelationValue('pivot')->getAttribute('role'),
                 'joined_at' => IssueDetail::time($user->getRelationValue('pivot')->created_at),
             ])->all(),
-            'invitations' => OrganizationInvitation::query()
+            'invitations' => ! $manage ? [] : OrganizationInvitation::query()
                 ->where('organization_id', $organization->id)
                 ->whereNull('accepted_at')
                 ->with('invitedBy:id,name')
@@ -55,7 +57,7 @@ class MemberController extends Controller
                 ])->all(),
             'roles' => self::ROLES,
             'can' => [
-                'manage' => Gate::allows('manageMembers', $organization),
+                'manage' => $manage,
                 'manageOwners' => Gate::allows('manageOwners', $organization),
             ],
         ]);

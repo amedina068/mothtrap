@@ -31,7 +31,7 @@ type Key = {
     name: string;
     kind: 'sentry' | 'rollbar';
     public_key: string;
-    // True for a post_server_item token that only an owner or an admin can see.
+    // True for a post_server_item token. The page always masks it.
     masked: boolean;
     scope: string | null;
     is_active: boolean;
@@ -70,6 +70,19 @@ const editForm = useForm({
     rate_limit_per_minute: '' as string | number,
 });
 const rotating = ref<Key | null>(null);
+// A new server token, from the flash of a create or rotate. It shows one time.
+const newServerToken = ref<{ id: number; name: string; value: string } | null>(
+    null,
+);
+
+function showServerToken(flash: Record<string, unknown>): void {
+    const token = flash.server_token as
+        { id: number; name: string; value: string } | undefined;
+
+    if (token) {
+        newServerToken.value = token;
+    }
+}
 
 function openCreate(kind: 'sentry' | 'rollbar'): void {
     createForm.reset();
@@ -89,6 +102,7 @@ function create(): void {
         }))
         .submit(storeKey(props.project.id), {
             preserveScroll: true,
+            onFlash: (flash) => showServerToken(flash),
             onSuccess: () => (createOpen.value = false),
         });
 }
@@ -139,6 +153,7 @@ function rotate(): void {
         {},
         {
             preserveScroll: true,
+            onFlash: (flash) => showServerToken(flash),
             onFinish: () => (rotating.value = null),
         },
     );
@@ -290,6 +305,31 @@ const scopeOptions = computed(() =>
                     label="the rollbar.js endpoint"
                 />
             </div>
+            <div
+                v-if="newServerToken"
+                class="grid gap-2 rounded-xl border bg-card p-4 shadow-sm"
+                role="status"
+            >
+                <p class="text-sm font-medium">
+                    Copy the server token {{ newServerToken.name }} now
+                </p>
+                <p class="text-xs text-muted-foreground">
+                    rustybar shows it only one time. To get a new value, rotate
+                    the token.
+                </p>
+                <CopyField
+                    :value="newServerToken.value"
+                    label="the server token"
+                />
+                <div>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        @click="newServerToken = null"
+                        >Done</Button
+                    >
+                </div>
+            </div>
             <ul class="flex flex-col gap-3">
                 <li
                     v-for="key in rollbarKeys"
@@ -351,7 +391,11 @@ const scopeOptions = computed(() =>
                         v-if="key.masked"
                         class="mt-2 text-xs text-muted-foreground"
                     >
-                        Only an owner or an admin can see this server token.
+                        {{
+                            can.manage
+                                ? 'The full server token shows one time, after you create or rotate it.'
+                                : 'Only an owner or an admin can see this server token.'
+                        }}
                     </p>
                     <p
                         class="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground"

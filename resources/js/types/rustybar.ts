@@ -9,7 +9,7 @@ export type Workspace = {
 
 export type ProjectRef = { id: number; name: string };
 
-export type Member = { id: number; name: string; email: string };
+export type Member = { id: number; name: string };
 
 export type Paginated<T> = {
     data: T[];
