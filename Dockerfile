@@ -220,7 +220,8 @@ ENV APP_NAME=rustybar \
     RUSTYBAR_INGEST_HEALTH_URL=http://127.0.0.1:8081/healthz \
     PHP_OPCACHE_ENABLE=1 \
     HEALTHCHECK_PATH=/up \
-    SHOW_WELCOME_MESSAGE=false
+    SHOW_WELCOME_MESSAGE=false \
+    S6_KILL_GRACETIME=500
 
 COPY --chown=www-data:www-data . .
 COPY --from=vendor --chown=www-data:www-data /var/www/html/vendor ./vendor
@@ -231,6 +232,14 @@ RUN composer dump-autoload --no-dev --optimize \
 
 VOLUME ["/data"]
 EXPOSE 8080 80 443
+
+# `docker stop` sends SIGTERM. s6 stops each service with its own signal
+# (SIGQUIT for NGINX and PHP-FPM, SIGTERM for the others), and each one
+# stops in less than one second. The ingest writes its spool position
+# first. The base image uses SIGQUIT, but s6 does not stop on SIGQUIT, so
+# Docker killed the container after 10 seconds. After the services stop,
+# s6 waits S6_KILL_GRACETIME (500 ms, not 3 s) for the other processes.
+STOPSIGNAL SIGTERM
 
 # /up also checks the ingest. A new Postgres database runs each migration,
 # so the start period allows for a slow disk.

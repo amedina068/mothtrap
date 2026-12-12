@@ -8,6 +8,10 @@
 # route of NGINX shows no detail. It also checks that the NGINX access log
 # keeps no setup token, no login link and no invitation token.
 #
+# At the end, the script measures `docker stop` three times. The median
+# must be less than 3 seconds, and the events that the ingest accepted just
+# before the stop must be in the database after the start.
+#
 # Usage: test-image.sh <image> [host port]
 # The script needs docker, curl and python3. It removes its container and
 # its volume at the end.
@@ -28,17 +32,20 @@ trap cleanup EXIT
 
 docker run -d --name "$name" -p "127.0.0.1:$port:8080" -v "$name:/data" "$image" > /dev/null
 
-echo "Waiting for $base/up ..."
-attempt=0
-until curl -fsS -o /dev/null "$base/up" 2> /dev/null; do
-    attempt=$((attempt + 1))
-    if [ "$attempt" -gt 180 ]; then
-        echo "The image did not answer on /up in 180 seconds."
-        docker logs "$name" | tail -30
-        exit 1
-    fi
-    sleep 1
-done
+wait_up() {
+    echo "Waiting for $base/up ..."
+    attempt=0
+    until curl -fsS -o /dev/null "$base/up" 2> /dev/null; do
+        attempt=$((attempt + 1))
+        if [ "$attempt" -gt 180 ]; then
+            echo "The image did not answer on /up in 180 seconds."
+            docker logs "$name" | tail -30
+            exit 1
+        fi
+        sleep 1
+    done
+}
+wait_up
 
 failed=0
 
@@ -212,6 +219,47 @@ if [ "$issues" = "1" ]; then
     echo "ok    the worker wrote the issue"
 else
     echo "FAIL  the worker did not write the issue ($issues rows)"
+    failed=1
+fi
+
+# docker stop must take less than 3 seconds (the median of 3 runs). Before
+# the first stop, the ingest accepts 20 events. They must be in the
+# database after the start.
+sql() { docker exec "$name" sqlite3 /data/database.sqlite "$1"; }
+stop_events="SELECT COUNT(*) FROM events WHERE issue_id IN (SELECT id FROM issues WHERE title = 'Stop test')"
+events_before=$(sql "$stop_events")
+sent=0
+while [ "$sent" -lt 20 ]; do
+    check "200 for a stop test event" 200 --data-binary '{"message":"Stop test","platform":"python"}' \
+        -H 'Content-Type: application/json' "$base/api/900/store/?sentry_key=$sentry_key" > /dev/null
+    sent=$((sent + 1))
+done
+times=""
+for run in 1 2 3; do
+    started=$(date +%s%N)
+    docker stop "$name" > /dev/null
+    times="$times $(( ($(date +%s%N) - started) / 1000000 ))"
+    docker start "$name" > /dev/null
+    wait_up
+done
+median=$(printf '%s\n' $times | sort -n | sed -n 2p)
+if [ "$median" -lt 3000 ]; then
+    echo "ok    docker stop takes $median ms (the median of$times ms)"
+else
+    echo "FAIL  docker stop takes $median ms (the median of$times ms). The limit is 3000 ms."
+    failed=1
+fi
+attempt=0
+events_after=0
+while [ "$attempt" -lt 20 ] && [ "$events_after" -ne $((events_before + 20)) ]; do
+    sleep 1
+    attempt=$((attempt + 1))
+    events_after=$(sql "$stop_events")
+done
+if [ "$events_after" -eq $((events_before + 20)) ]; then
+    echo "ok    the 20 events from before the stop are in the database"
+else
+    echo "FAIL  the database has $((events_after - events_before)) of the 20 events from before the stop"
     failed=1
 fi
 
