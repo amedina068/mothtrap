@@ -106,7 +106,7 @@ class IssuePagesTest extends TestCase
         $issue = Issue::factory()->for($project)->create(['last_release' => '2.0.0']);
         $url = "/projects/{$project->id}/issues/{$issue->id}/status";
 
-        $this->actingAs($user)->post($url, ['status' => 'resolved_next_release'])->assertRedirect();
+        $this->actingAs($user)->post($url, ['status' => 'resolved', 'in_next_release' => true])->assertRedirect();
         $this->assertSame('2.0.0', $issue->fresh()->resolved_in_release);
 
         $this->actingAs($user)->post($url, ['status' => 'unresolved'])->assertRedirect();
@@ -128,8 +128,8 @@ class IssuePagesTest extends TestCase
         [$user, $project] = $this->workspace();
         $issue = Issue::factory()->for($project)->create(['last_release' => null]);
 
-        $this->actingAs($user)->post("/projects/{$project->id}/issues/{$issue->id}/status", ['status' => 'resolved_next_release'])
-            ->assertSessionHasErrors('status');
+        $this->actingAs($user)->post("/projects/{$project->id}/issues/{$issue->id}/status", ['status' => 'resolved', 'in_next_release' => true])
+            ->assertSessionHasErrors('in_next_release');
     }
 
     public function test_assign_and_comment(): void
