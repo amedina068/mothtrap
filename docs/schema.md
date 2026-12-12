@@ -242,4 +242,4 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 
 ## Tables that only Laravel uses
 
-Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `issue_activity`, `organization_invitations`, `personal_access_tokens` (the API tokens), and the Laravel tables (`sessions`, `cache`, `jobs`, `passkeys`, and the others). The migrations in `database/migrations` describe them.
+Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `issue_activity`, `organization_invitations`, `personal_access_tokens` (the API tokens), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them.

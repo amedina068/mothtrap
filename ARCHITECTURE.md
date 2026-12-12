@@ -10,7 +10,7 @@ Two processes share one database. A Rust binary (`rustybar-ingest`) receives the
 
 - Laravel 13 with the streamlined skeleton (`bootstrap/app.php`), PHP 8.3 or later (the image uses PHP 8.4)
 - Inertia 3, Vue 3, Vite, Tailwind CSS 4 and shadcn-vue for the dashboard
-- Fortify (web authentication, two-factor authentication and passkeys) and Wayfinder (typed route helpers)
+- Fortify (web authentication and two-factor authentication) and Wayfinder (typed route helpers)
 - Rust 1.99 with axum and sqlx for the ingest (`ingest/`)
 - SQLite with WAL mode by default, Postgres 17 as an option. rustybar does not support MySQL.
 
@@ -63,8 +63,6 @@ organization_user
 teams                         team_user
 └── organization_id (FK),     └── team_id (FK), user_id (FK)
     name, slug
-
-passkeys                      the WebAuthn credentials of Fortify
 ```
 
 ### Projects
@@ -252,9 +250,9 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/projects/{project}/...` | The issues, an issue page, the releases, the alert rules, the keys and the settings of one project. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`Projects\FirstEventController`). It answers 404 for a user of another organization. |
-| `/settings/*` | Profile, security (password, two-factor, passkeys) and appearance. |
+| `/settings/*` | Profile, security (password and two-factor) and appearance. |
 
-Fortify adds the login, logout, password reset, email verification, two-factor and passkey routes.
+Fortify adds the login, logout, password reset, email verification and two-factor routes.
 
 `routes/api.php` has the REST API under `/api/v1`, with Sanctum tokens. `routes/ai.php` has the product MCP server at `/mcp`, the instance-admin MCP server (`rustybar-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
 
@@ -279,7 +277,7 @@ Fortify adds the login, logout, password reset, email verification, two-factor a
 
 ## Authentication & Authorization
 
-- Fortify handles the login, password reset, email verification, two-factor authentication and passkeys.
+- Fortify handles the login, password reset, email verification and two-factor authentication.
 - Public registration is off (`config/fortify.php`). The setup page creates the owner. An owner or an admin invites other people on the Members page. The page shows the invitation link one time, and the person opens it to make an account or to join with an existing account.
 - The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, rotate keys, revoke all tokens and delete data.
 - In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.

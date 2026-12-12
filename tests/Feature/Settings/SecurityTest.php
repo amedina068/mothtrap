@@ -21,9 +21,6 @@ class SecurityTest extends TestCase
             'confirm' => true,
             'confirmPassword' => true,
         ]);
-        Features::passkeys([
-            'confirmPassword' => true,
-        ]);
 
         $user = User::factory()->create();
 
@@ -32,8 +29,8 @@ class SecurityTest extends TestCase
             ->get(route('security.edit'))
             ->assertInertia(fn (Assert $page) => $page
                 ->component('settings/Security')
-                ->where('canManagePasskeys', true)
-                ->where('passkeys', [])
+                ->missing('canManagePasskeys')
+                ->missing('passkeys')
                 ->where('canManageTwoFactor', true)
                 ->where('twoFactorEnabled', false),
             );
@@ -70,8 +67,6 @@ class SecurityTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('settings/Security')
-                ->where('canManagePasskeys', false)
-                ->where('passkeys', [])
                 ->where('canManageTwoFactor', false)
                 ->missing('twoFactorEnabled')
                 ->missing('requiresConfirmation'),
@@ -114,5 +109,20 @@ class SecurityTest extends TestCase
         $response
             ->assertSessionHasErrors('current_password')
             ->assertRedirect(route('security.edit'));
+    }
+
+    public function test_password_confirmation_is_throttled()
+    {
+        $user = User::factory()->create();
+
+        foreach (range(1, 6) as $attempt) {
+            $this->actingAs($user)
+                ->post(route('password.confirm.store'), ['password' => 'wrong-password'])
+                ->assertSessionHasErrors('password');
+        }
+
+        $this->actingAs($user)
+            ->post(route('password.confirm.store'), ['password' => 'password'])
+            ->assertTooManyRequests();
     }
 }

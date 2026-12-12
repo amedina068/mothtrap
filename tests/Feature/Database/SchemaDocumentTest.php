@@ -76,6 +76,20 @@ class SchemaDocumentTest extends TestCase
         $this->assertSame([], array_values($missing), 'docs/schema.md has no section for these tables.');
     }
 
+    public function test_each_table_that_only_laravel_uses_exists(): void
+    {
+        $markdown = (string) file_get_contents(dirname(__DIR__, 3).'/docs/schema.md');
+        preg_match('/^## Tables that only Laravel uses\R+(.+)$/m', $markdown, $section);
+        preg_match_all('/`([a-z_]+)`/', $section[1] ?? '', $names);
+
+        $this->assertNotSame([], $names[1], 'docs/schema.md has no list of the tables that only Laravel uses.');
+        $this->assertSame(
+            [],
+            array_values(array_filter($names[1], fn (string $table): bool => ! Schema::hasTable($table))),
+            'docs/schema.md lists tables that the database does not have.',
+        );
+    }
+
     #[DataProvider('documentedTables')]
     public function test_the_document_matches_the_database(string $table): void
     {
