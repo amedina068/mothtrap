@@ -113,6 +113,7 @@ class ChannelsAndRulesTest extends TestCase
     public function test_the_test_button_sends_each_type(): void
     {
         [$user, , $organization] = $this->workspace();
+        config(['mail.default' => 'smtp']);
         Mail::fake();
         Http::fake(['*' => Http::response('ok')]);
 

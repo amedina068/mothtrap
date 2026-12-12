@@ -2,6 +2,7 @@
 
 namespace App\Support\Instance;
 
+use App\Alerts\Senders\EmailSender;
 use App\Models\IssueSignal;
 use App\Models\User;
 use Closure;
@@ -265,14 +266,18 @@ class InstanceDoctor
             : DoctorCheck::ok('cache_store', 'The cache store is '.config('cache.default').'.');
     }
 
-    /** @return DoctorResult */
+    /**
+     * The same health text as the banner of the channels page.
+     *
+     * @return DoctorResult
+     */
     private function mail(): array
     {
-        $mailer = (string) config('mail.default');
+        $health = app(EmailSender::class)->health();
 
-        return in_array($mailer, ['log', 'array'], true)
-            ? DoctorCheck::warn('mail', "The mailer is {$mailer}. Email alerts, invitations and password reset emails do not leave this server. Slack, Discord and webhook alerts work.", 'Set MAIL_MAILER=smtp with MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS. Then call send-test-email.')
-            : DoctorCheck::ok('mail', "The mailer is {$mailer}.");
+        return $health !== null
+            ? DoctorCheck::warn('mail', "{$health} Invitations and password reset emails also do not leave this server. Slack, Discord and webhook alerts work.", 'Set MAIL_MAILER=smtp with MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS. Then call send-test-email.')
+            : DoctorCheck::ok('mail', 'The mailer is '.config('mail.default').'.');
     }
 
     /** @return DoctorResult */

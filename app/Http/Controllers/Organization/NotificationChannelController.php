@@ -4,18 +4,24 @@ namespace App\Http\Controllers\Organization;
 
 use App\Alerts\AlertMessage;
 use App\Alerts\ChannelSenders;
+use App\Alerts\ChannelSendFailed;
+use App\Alerts\Senders\EmailSender;
+use App\Alerts\WebhookUrlRefused;
 use App\Http\Controllers\Controller;
 use App\Models\NotificationChannel;
 use App\Models\Organization;
 use App\Support\CurrentOrganization;
 use App\Support\IssueDetail;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -105,7 +111,9 @@ class NotificationChannelController extends Controller
     }
 
     /**
-     * Sends a test notification now, with no queue, and shows the result.
+     * Sends a test notification now, with no queue, and shows the result:
+     * delivered, queued or logged. A failure shows a fixed sentence (see
+     * failure()). The log keeps the full error.
      */
     public function test(Request $request, NotificationChannel $channel): RedirectResponse
     {
@@ -114,15 +122,54 @@ class NotificationChannelController extends Controller
 
         try {
             $this->senders->deliver($channel, AlertMessage::test($channel));
-        } catch (Throwable $exception) {
-            Inertia::flash('toast', ['type' => 'error', 'message' => 'The test failed: '.Str::limit($this->senders->safeMessage($exception), 300)]);
+        } catch (ChannelSendFailed $exception) {
+            Log::warning('The test notification of a channel failed.', ['channel_id' => $channel->id, 'exception' => $exception->getPrevious()]);
+            Inertia::flash('toast', ['type' => 'error', 'message' => $this->failure($channel, $exception->getPrevious() ?? $exception)]);
 
             return back();
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => "Test notification sent to {$channel->name}."]);
+        $sender = $this->senders->find($channel->type);
+
+        Inertia::flash('toast', match (true) {
+            ! $sender instanceof EmailSender => ['type' => 'success', 'message' => "Test notification delivered to {$channel->name}."],
+            $sender->localTransport() === 'log' => ['type' => 'warning', 'message' => 'Test email logged, not sent. '.EmailSender::FIX],
+            $sender->localTransport() !== null => ['type' => 'warning', 'message' => 'Test email kept in memory, not sent. '.EmailSender::FIX],
+            default => ['type' => 'success', 'message' => "Test email queued. The mail server accepted it for {$channel->name}."],
+        });
 
         return back();
+    }
+
+    /**
+     * A fixed sentence for a failed test. It holds only a status code from
+     * the destination. The answer and the text of the exception can hold a
+     * token or data of an internal service, so the toast never shows them.
+     */
+    private function failure(NotificationChannel $channel, Throwable $exception): string
+    {
+        $destination = match ($channel->type) {
+            NotificationChannel::TYPE_SLACK => 'Slack',
+            NotificationChannel::TYPE_DISCORD => 'Discord',
+            default => 'The webhook',
+        };
+
+        if ($exception instanceof RequestException) {
+            $status = $exception->response->status();
+
+            return match (true) {
+                $status === 429 => "{$destination} returned HTTP 429. It limits the rate of messages. Try again in a minute.",
+                $status >= 500 => "{$destination} returned HTTP {$status}. The destination has a problem. Try again later.",
+                default => "{$destination} returned HTTP {$status}. Check the webhook URL.",
+            };
+        }
+
+        return match (true) {
+            $exception instanceof WebhookUrlRefused => 'The test was not sent. '.$exception->getMessage(),
+            $exception instanceof ConnectionException => "{$destination} did not answer in 10 seconds, or rustybar could not connect to it.",
+            $exception instanceof TransportExceptionInterface => 'The mail server refused the test email'.($exception->getCode() > 0 ? " (code {$exception->getCode()})" : '').'. Check the MAIL_* settings of this instance.',
+            default => 'The test failed. The log of this instance has the error.',
+        };
     }
 
     private function authorizeManage(Request $request): Organization
