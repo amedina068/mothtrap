@@ -1,0 +1,181 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Parameter \#3 \$errors of method App\\Console\\Commands\\InstallCommand\:\:respond\(\) expects list\<array\{code\: string, message\: string, fix\: string\}\>, array\<int, array\{code\: string, message\: string, fix\: string\}\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Console/Commands/InstallCommand.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: mixed$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Http/Controllers/Api/V1/IssueController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\LoginLinkController\:\:__invoke\(\) should return Illuminate\\Http\\RedirectResponse but returns Illuminate\\Http\\RedirectResponse\|Illuminate\\Routing\\Redirector\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/LoginLinkController.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>type" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Http/Controllers/Organization/NotificationChannelController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\Projects\\IssueController\:\:activity\(\) should return list\<array\<string, mixed\>\> but returns array\<int, array\{key\: string, type\: string, user\: string\|null, body\: null, data\: array\<string, mixed\>\|null, created_at\: string\|null\}\|array\{key\: string, type\: string, user\: string\|null, body\: string, data\: null, created_at\: string\|null\}\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/Projects/IssueController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\Projects\\IssueController\:\:members\(\) should return list\<array\{id\: int, name\: string, email\: string\}\> but returns array\<int, array\{id\: int, name\: string, email\: string\}\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/Projects/IssueController.php
+
+		-
+			message: '#^Parameter \#1 \$issueIds of static method App\\Support\\IssueCharts\:\:sparklines\(\) expects list\<int\>, array\<int, \(int\|string\)\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/Projects/IssueController.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: mixed$#'
+			identifier: match.unhandled
+			count: 3
+			path: app/Http/Controllers/Projects/IssueStateController.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: string$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Http/Controllers/Projects/IssueStateController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\Projects\\ProjectController\:\:sparklines\(\) should return array\<int, list\<int\>\> but returns array\<int, non\-empty\-array\{0\?\: int, 1\?\: int, 2\?\: int, 3\?\: int, 4\?\: int, 5\?\: int, 6\?\: int, 7\?\: int, \.\.\.\}\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/Projects/ProjectController.php
+
+		-
+			message: '#^Parameter \#1 \$projectIds of method App\\Http\\Controllers\\Projects\\ProjectController\:\:sparklines\(\) expects list\<int\>, array\<int, \(int\|string\)\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/Projects/ProjectController.php
+
+		-
+			message: '#^Instanceof between Laravel\\Sanctum\\PersonalAccessToken and Laravel\\Sanctum\\TransientToken will always evaluate to false\.$#'
+			identifier: instanceof.alwaysFalse
+			count: 1
+			path: app/Http/Middleware/EnsureTokenAbility.php
+
+		-
+			message: '#^Method App\\Http\\Middleware\\HandleInertiaRequests\:\:workspace\(\) should return array\{organization\: array\{id\: int, name\: string, role\: string\|null\}, projects\: list\<array\{id\: int, name\: string, platform\: string\|null\}\>, project\: array\{id\: int, name\: string, platform\: string\|null\}\|null\}\|null but returns array\{organization\: array\{id\: int, name\: string, role\: mixed\}, projects\: array\<int, array\{id\: int, name\: string, platform\: string\|null\}\>, project\: array\{id\: int, name\: string, platform\: string\|null\}\|null\}\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Middleware/HandleInertiaRequests.php
+
+		-
+			message: '#^Dead catch \- Throwable is never thrown in the try block\.$#'
+			identifier: catch.neverThrown
+			count: 1
+			path: app/Mcp/Tools/ListEventsTool.php
+
+		-
+			message: '#^Dead catch \- Throwable is never thrown in the try block\.$#'
+			identifier: catch.neverThrown
+			count: 1
+			path: app/Mcp/Tools/ProductTool.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between Laravel\\Sanctum\\PersonalAccessToken and null will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/Mcp/Tools/ProductTool.php
+
+		-
+			message: '#^Anonymous function should return Carbon\\CarbonImmutable but returns Carbon\\CarbonImmutable\|Illuminate\\Support\\Carbon\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Support/DemoData.php
+
+		-
+			message: '#^Cannot call method getFilename\(\) on SplFileInfo\|string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Support/Instance/IngestHealth.php
+
+		-
+			message: '#^Cannot call method getSize\(\) on SplFileInfo\|string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Support/Instance/IngestHealth.php
+
+		-
+			message: '#^Cannot call method isFile\(\) on SplFileInfo\|string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Support/Instance/IngestHealth.php
+
+		-
+			message: '#^Method App\\Support\\IssueCharts\:\:sparklines\(\) should return array\<int, list\<int\>\> but returns array\<int, non\-empty\-array\{0\?\: int, 1\?\: int, 2\?\: int, 3\?\: int, 4\?\: int, 5\?\: int, 6\?\: int, 7\?\: int, \.\.\.\}\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Support/IssueCharts.php
+
+		-
+			message: '#^Dead catch \- Throwable is never thrown in the try block\.$#'
+			identifier: catch.neverThrown
+			count: 1
+			path: app/Support/IssueDetail.php
+
+		-
+			message: '#^Method App\\Support\\ReleaseSummary\:\:for\(\) should return list\<array\{id\: int, version\: string, released_at\: string\|null, created_at\: string\|null, first_event\: string\|null, last_event\: string\|null, events\: int, new_issues\: int\}\> but returns array\<int, array\{id\: int, version\: string, released_at\: string\|null, created_at\: string\|null, first_event\: string\|null, last_event\: string\|null, events\: int, new_issues\: int\}\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Support/ReleaseSummary.php
+
+		-
+			message: '#^Parameter \#1 \$key of static method App\\Support\\RuntimeDefaults\:\:appKey\(\) expects string\|null, bool\|string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: config/app.php
+
+		-
+			message: '#^Parameter \#1 \$url of static method App\\Support\\RuntimeDefaults\:\:appUrl\(\) expects string\|null, bool\|string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: config/app.php
+
+		-
+			message: '#^Parameter \#2 \$domain of static method App\\Support\\RuntimeDefaults\:\:appUrl\(\) expects string\|null, bool\|string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: config/app.php
+
+		-
+			message: '#^Parameter \#2 \$keyFile of static method App\\Support\\RuntimeDefaults\:\:appKey\(\) expects string\|null, bool\|string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: config/app.php
+
+		-
+			message: '#^Parameter \#2 \$string of function explode expects string, bool\|string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: config/sanctum.php
+
+		-
+			message: '#^Parameter \#1 \$url of static method App\\Support\\RuntimeDefaults\:\:appUrl\(\) expects string\|null, bool\|string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: config/session.php
+
+		-
+			message: '#^Parameter \#2 \$domain of static method App\\Support\\RuntimeDefaults\:\:appUrl\(\) expects string\|null, bool\|string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: config/session.php

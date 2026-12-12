@@ -19,8 +19,10 @@ env:
   PHP_EXTENSIONS: pdo_pgsql, pdo_sqlite, zip
 
 jobs:
-  pint:
-    name: Pint
+  # Pint and PHPStan run in one job, so the job installs Composer one time.
+  # `composer check` runs the same scripts and the PHP tests.
+  php-static:
+    name: PHP static checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -46,7 +48,25 @@ jobs:
         run: composer install --no-interaction --no-progress --prefer-dist
 
       - name: Check the code style
-        run: vendor/bin/pint --test
+        run: composer test:lint
+
+      # Larastan boots the app. With no APP_KEY, the container cannot make
+      # the password broker, and PHPStan reports a false error.
+      - name: Prepare the environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      # The cache key changes with each commit, so each run saves the new
+      # result cache. The restore key loads the cache of an older run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: storage/framework/cache/phpstan
+          key: phpstan-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ github.sha }}
+          restore-keys: phpstan-${{ runner.os }}-php${{ env.PHP_VERSION }}-
+
+      - name: Run PHPStan
+        run: composer analyse -- --no-progress --error-format=github
 
   # The suite runs on SQLite (the default of the Docker image) and on
   # Postgres 17. The sqlite job starts no service: an empty image name skips
@@ -117,7 +137,7 @@ jobs:
           DB_DATABASE: ${{ matrix.db == 'pgsql' && 'rustybar_test' || '/tmp/ci.sqlite' }}
 
       - name: Run the PHP tests
-        run: php artisan test --compact
+        run: composer test -- --compact
 
   frontend:
     name: Frontend build and lint

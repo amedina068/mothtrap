@@ -21,6 +21,7 @@ storage/app/*
 storage/app/public/*
 !storage/app/public/.gitignore
 storage/framework/cache/data/*
+storage/framework/cache/phpstan
 storage/framework/sessions/*
 storage/framework/views/*
 storage/logs/*
@@ -35,3 +36,12 @@ Dockerfile
 
 # The SDK compat suite runs next to the image, not in it.
 compat
+
+# Laravel Boost and the coding agents read these files. The image does not.
+.mcp.json
+.ai
+AGENTS.md
+CLAUDE.md
+boost.json
+.cursor
+.junie
