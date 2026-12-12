@@ -68,7 +68,7 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                                 {canResetPassword && (
                                     <Link
                                         href={request()}
-                                        className="rounded-sm text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                        className="rounded-sm text-sm text-muted-foreground underline underline-offset-4 focus-ring outline-none hover:text-foreground"
                                     >
                                         Forgot your password?
                                     </Link>
