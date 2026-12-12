@@ -39,10 +39,15 @@ const busy = ref(false);
 const customMute = ref(false);
 const muteUntil = ref('');
 
-function setStatus(status: string, mutedUntil: string | null = null): void {
+type StatusChange =
+    | { status: 'resolved'; in_next_release?: true }
+    | { status: 'unresolved' }
+    | { status: 'muted'; muted_until?: string };
+
+function setStatus(change: StatusChange): void {
     router.post(
         statusRoute({ project: props.projectId, issue: props.issue.id }).url,
-        { status, muted_until: mutedUntil },
+        change,
         {
             preserveScroll: true,
             onStart: () => (busy.value = true),
@@ -53,10 +58,14 @@ function setStatus(status: string, mutedUntil: string | null = null): void {
 
 function muteFor(hours: number | null): void {
     setStatus(
-        'muted',
         hours === null
-            ? null
-            : new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+            ? { status: 'muted' }
+            : {
+                  status: 'muted',
+                  muted_until: new Date(
+                      Date.now() + hours * 3600 * 1000,
+                  ).toISOString(),
+              },
     );
 }
 
@@ -66,7 +75,10 @@ function muteUntilDate(): void {
     }
 
     customMute.value = false;
-    setStatus('muted', new Date(muteUntil.value).toISOString());
+    setStatus({
+        status: 'muted',
+        muted_until: new Date(muteUntil.value).toISOString(),
+    });
 }
 
 function assign(id: number | null): void {
@@ -86,7 +98,7 @@ function assign(id: number | null): void {
                     size="sm"
                     class="rounded-r-none"
                     :disabled="disabled || busy"
-                    @click="setStatus('resolved')"
+                    @click="setStatus({ status: 'resolved' })"
                 >
                     <Check /> Resolve
                 </Button>
@@ -102,12 +114,18 @@ function assign(id: number | null): void {
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start" class="w-64">
-                        <DropdownMenuItem @select="setStatus('resolved')"
+                        <DropdownMenuItem
+                            @select="setStatus({ status: 'resolved' })"
                             >Resolve now</DropdownMenuItem
                         >
                         <DropdownMenuItem
                             :disabled="!issue.last_release"
-                            @select="setStatus('resolved_next_release')"
+                            @select="
+                                setStatus({
+                                    status: 'resolved',
+                                    in_next_release: true,
+                                })
+                            "
                         >
                             <div class="grid">
                                 <span>Resolve in the next release</span>
@@ -163,7 +181,7 @@ function assign(id: number | null): void {
             size="sm"
             variant="outline"
             :disabled="disabled || busy"
-            @click="setStatus('unresolved')"
+            @click="setStatus({ status: 'unresolved' })"
         >
             <RotateCcw />
             {{ issue.status === 'muted' ? 'Unmute' : 'Unresolve' }}

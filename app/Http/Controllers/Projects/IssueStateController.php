@@ -3,16 +3,18 @@
 namespace App\Http\Controllers\Projects;
 
 use App\Actions\Issues\AssignIssue;
+use App\Actions\Issues\ChangeIssueState;
 use App\Actions\Issues\CommentOnIssue;
 use App\Actions\Issues\MuteIssue;
 use App\Actions\Issues\ResolveIssue;
 use App\Actions\Issues\UnresolveIssue;
+use App\Enums\IssueStatus;
 use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ChangeIssueStateRequest;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Models\User;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,37 +32,18 @@ class IssueStateController extends Controller
 
     public const BULK_LIMIT = 100;
 
-    public function status(Request $request, Project $project, Issue $issue): RedirectResponse
+    /**
+     * The status and the assignee endpoints take the same fields:
+     * IssueStateChange::rules() lists them.
+     */
+    public function status(ChangeIssueStateRequest $request, Project $project, Issue $issue, ChangeIssueState $changeState): RedirectResponse
     {
-        $this->ensureCanView($request, $project);
-
-        $input = $request->validate([
-            'status' => ['required', Rule::in(['resolved', 'resolved_next_release', 'unresolved', 'muted'])],
-            'muted_until' => ['nullable', 'date'],
-        ]);
-
-        $this->apply($issue, $request->user(), $input['status'], $input['muted_until'] ?? null);
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => match ($input['status']) {
-            'resolved' => 'Issue resolved.',
-            'resolved_next_release' => "Issue resolved in {$issue->resolved_in_release}.",
-            'unresolved' => 'Issue unresolved.',
-            'muted' => 'Issue muted.',
-        }]);
-
-        return back();
+        return $this->change($request, $issue, $changeState);
     }
 
-    public function assign(Request $request, Project $project, Issue $issue, AssignIssue $assign): RedirectResponse
+    public function assign(ChangeIssueStateRequest $request, Project $project, Issue $issue, ChangeIssueState $changeState): RedirectResponse
     {
-        $this->ensureCanView($request, $project);
-
-        $input = $request->validate(['assignee_id' => ['nullable', 'integer']]);
-        $assign->handle($issue, $request->user(), $this->assignee($input['assignee_id'] ?? null));
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => $issue->assigned_user_id === null ? 'Assignee removed.' : 'Issue assigned.']);
-
-        return back();
+        return $this->change($request, $issue, $changeState);
     }
 
     public function comment(Request $request, Project $project, Issue $issue, CommentOnIssue $comment): RedirectResponse
@@ -114,16 +97,19 @@ class IssueStateController extends Controller
         return back();
     }
 
-    private function apply(Issue $issue, User $actor, string $status, ?string $mutedUntil): void
+    private function change(ChangeIssueStateRequest $request, Issue $issue, ChangeIssueState $changeState): RedirectResponse
     {
-        match ($status) {
-            'resolved' => app(ResolveIssue::class)->handle($issue, $actor),
-            'resolved_next_release' => app(ResolveIssue::class)->handle($issue, $actor, $issue->last_release ?? throw ValidationException::withMessages([
-                'status' => 'The issue has no release. Resolve it with no release.',
-            ])),
-            'unresolved' => app(UnresolveIssue::class)->handle($issue, $actor),
-            'muted' => app(MuteIssue::class)->handle($issue, $actor, $mutedUntil === null ? null : CarbonImmutable::parse($mutedUntil)->utc()),
-        };
+        $change = $request->change();
+        $issue = $changeState->handle($issue, $request->user(), $change);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => match ($change->status) {
+            IssueStatus::Resolved => $issue->resolved_in_release === null ? 'Issue resolved.' : "Issue resolved in {$issue->resolved_in_release}.",
+            IssueStatus::Unresolved => 'Issue unresolved.',
+            IssueStatus::Muted => 'Issue muted.',
+            null => $issue->assigned_user_id === null ? 'Assignee removed.' : 'Issue assigned.',
+        }]);
+
+        return back();
     }
 
     private function assignee(?int $id): ?User
