@@ -70,7 +70,7 @@ class SetupPageTest extends TestCase
         $this->assertSame('Acme', Organization::query()->sole()->name);
         $this->assertSame('owner', $owner->organizations()->sole()->pivot->role);
         $this->assertSame('Backend', Project::query()->sole()->name);
-        $this->assertSame(2, Project::query()->sole()->keys()->count());
+        $this->assertSame(3, Project::query()->sole()->keys()->count());
     }
 
     public function test_the_form_refuses_a_wrong_token(): void

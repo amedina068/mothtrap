@@ -7,8 +7,9 @@ use App\Models\Project;
 use App\Models\ProjectKey;
 
 /**
- * Creates a project with a Sentry key and a Rollbar server token, so an SDK
- * can send events at once.
+ * Creates a project with a Sentry key, a Rollbar server token and a Rollbar
+ * browser token, so an SDK can send events at once. The browser snippet uses
+ * the browser token, so the server token never goes to a browser.
  *
  * A DSN is public by design, so a new project accepts at most 1,000 events
  * each minute. An admin can change the limit on the settings page. The keys
@@ -38,6 +39,13 @@ class CreateProject
             'kind' => ProjectKey::KIND_ROLLBAR,
             'public_key' => ProjectKey::newPublicKey(),
             'scope' => ProjectKey::SCOPE_POST_SERVER_ITEM,
+        ]);
+
+        $project->keys()->create([
+            'name' => 'Default browser token',
+            'kind' => ProjectKey::KIND_ROLLBAR,
+            'public_key' => ProjectKey::newPublicKey(),
+            'scope' => ProjectKey::SCOPE_POST_CLIENT_ITEM,
         ]);
 
         return $project;

@@ -158,7 +158,7 @@ class AgentCommandsTest extends TestCase
             [$exit, $json] = $this->runJson('rustybar:project:keys', ['project' => $reference]);
 
             $this->assertSame(0, $exit);
-            $this->assertSame(['rollbar', 'sentry'], collect($json['data']['keys'])->pluck('kind')->sort()->values()->all());
+            $this->assertSame(['rollbar', 'rollbar', 'sentry'], collect($json['data']['keys'])->pluck('kind')->sort()->values()->all());
             $this->assertSame(['endpoint' => 'http://localhost:8080/api/1/', 'item_url' => 'http://localhost:8080/api/1/item/'], $json['data']['rollbar']);
             $sentry = collect($json['data']['keys'])->firstWhere('kind', 'sentry');
             $this->assertStringContainsString($sentry['public_key'].'@localhost:8080', $sentry['dsn']);

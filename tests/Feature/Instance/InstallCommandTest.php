@@ -35,7 +35,7 @@ class InstallCommandTest extends TestCase
 
         $project = Project::query()->sole();
         $this->assertSame($organization->id, $project->organization_id);
-        $this->assertSame(['rollbar', 'sentry'], $project->keys()->orderBy('kind')->pluck('kind')->all());
+        $this->assertSame(['rollbar', 'rollbar', 'sentry'], $project->keys()->orderBy('kind')->pluck('kind')->all());
 
         $this->assertSame(['id' => $owner->id, 'name' => 'Test', 'email' => 'test@example.com'], $json['data']['owner']);
         $this->assertSame(['id' => $organization->id, 'name' => 'Acme', 'slug' => 'acme'], $json['data']['organization']);
