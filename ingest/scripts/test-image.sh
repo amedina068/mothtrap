@@ -265,6 +265,8 @@ fi
 
 # A long migration does not make the container unhealthy. The second
 # container has a migration of 20 seconds and a start period of 1 second.
+# It uses 3 retries, as the image does: the services need a few seconds
+# after the migration, and 3 retries of 2 s are far less than 20 s.
 cat > "$work/slow.php" << 'PHP'
 <?php
 
@@ -281,7 +283,7 @@ PHP
 chmod 644 "$work/slow.php"
 docker run -d --name "$slow" -v "$slow:/data" \
     -v "$work/slow.php:/var/www/html/database/migrations/2099_01_01_000000_slow_test.php:ro" \
-    --health-start-period=1s --health-start-interval=1s --health-interval=2s --health-retries=1 \
+    --health-start-period=1s --health-start-interval=1s --health-interval=2s --health-retries=3 \
     "$image" > /dev/null
 # Docker keeps only the last 5 health check results, so the loop reads the
 # output at each step. The "waiting" text is gone after the migration ends.
