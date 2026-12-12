@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Api\V1\Concerns\ApiHelpers;
+use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\Project;
@@ -14,7 +15,7 @@ use Illuminate\Http\Request;
 #[Group('Events', 'An event is one error or message that an SDK sent. The retention job deletes old events. The issues stay.', weight: 3)]
 class EventController extends Controller
 {
-    use ApiHelpers;
+    use ApiHelpers, AuthorizesProjects;
 
     /**
      * Get an event.
@@ -25,7 +26,7 @@ class EventController extends Controller
      */
     public function show(Request $request, Project $project, string $eventId): JsonResponse
     {
-        $this->viewableProject($request, $project);
+        $this->ensureCanView($request, $project);
 
         $event = Event::query()
             ->where('project_id', $project->id)

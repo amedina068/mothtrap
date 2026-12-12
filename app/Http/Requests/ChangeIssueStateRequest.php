@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Models\Issue;
 use App\Support\IssueStateChange;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Support\Facades\Gate;
 
 /**
  * A change of the state of one issue. An issue that the user cannot see
@@ -14,11 +14,14 @@ use Illuminate\Support\Facades\Gate;
  */
 class ChangeIssueStateRequest extends FormRequest
 {
+    use AuthorizesProjects;
+
     public function authorize(): bool
     {
         $issue = $this->route('issue');
 
-        abort_unless($issue instanceof Issue && Gate::forUser($this->user())->allows('view', $issue), 404);
+        abort_unless($issue instanceof Issue, 404);
+        $this->ensureCanView($this, $issue);
 
         return true;
     }
