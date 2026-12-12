@@ -503,34 +503,6 @@ CREATE SEQUENCE organizations_id_seq
 
 ALTER SEQUENCE organizations_id_seq OWNED BY organizations.id;
 
-CREATE TABLE passkeys (
-    id bigint NOT NULL,
-    user_id bigint NOT NULL,
-    name character varying(255) NOT NULL,
-    credential_id character varying(255) NOT NULL,
-    credential json NOT NULL,
-    last_used_at timestamp(0) without time zone,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-ALTER TABLE ONLY passkeys ALTER COLUMN id SET (pg_attver=91408480);
-ALTER TABLE ONLY passkeys ALTER COLUMN user_id SET (pg_attver=91408480);
-ALTER TABLE ONLY passkeys ALTER COLUMN name SET (pg_attver=91408480);
-ALTER TABLE ONLY passkeys ALTER COLUMN credential_id SET (pg_attver=91408480);
-ALTER TABLE ONLY passkeys ALTER COLUMN credential SET (pg_attver=91408480);
-ALTER TABLE ONLY passkeys ALTER COLUMN last_used_at SET (pg_attver=91408480);
-ALTER TABLE ONLY passkeys ALTER COLUMN created_at SET (pg_attver=91408480);
-ALTER TABLE ONLY passkeys ALTER COLUMN updated_at SET (pg_attver=91408480);
-
-CREATE SEQUENCE passkeys_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE passkeys_id_seq OWNED BY passkeys.id;
-
 CREATE TABLE password_reset_tokens (
     email character varying(255) NOT NULL,
     token character varying(255) NOT NULL,
@@ -795,8 +767,6 @@ ALTER TABLE ONLY organization_user ALTER COLUMN id SET DEFAULT nextval('organiza
 
 ALTER TABLE ONLY organizations ALTER COLUMN id SET DEFAULT nextval('organizations_id_seq'::regclass);
 
-ALTER TABLE ONLY passkeys ALTER COLUMN id SET DEFAULT nextval('passkeys_id_seq'::regclass);
-
 ALTER TABLE ONLY personal_access_tokens ALTER COLUMN id SET DEFAULT nextval('personal_access_tokens_id_seq'::regclass);
 
 ALTER TABLE ONLY project_keys ALTER COLUMN id SET DEFAULT nextval('project_keys_id_seq'::regclass);
@@ -892,12 +862,6 @@ ALTER TABLE ONLY organizations
 ALTER TABLE ONLY organizations
     ADD CONSTRAINT organizations_slug_unique UNIQUE (slug);
 
-ALTER TABLE ONLY passkeys
-    ADD CONSTRAINT passkeys_credential_id_unique UNIQUE (credential_id);
-
-ALTER TABLE ONLY passkeys
-    ADD CONSTRAINT passkeys_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY password_reset_tokens
     ADD CONSTRAINT password_reset_tokens_pkey PRIMARY KEY (email);
 
@@ -992,8 +956,6 @@ CREATE INDEX organization_invitations_organization_id_email_index ON organizatio
 
 CREATE INDEX organization_user_user_id_index ON organization_user USING btree (user_id);
 
-CREATE INDEX passkeys_user_id_index ON passkeys USING btree (user_id);
-
 CREATE INDEX personal_access_tokens_expires_at_index ON personal_access_tokens USING btree (expires_at);
 
 CREATE INDEX personal_access_tokens_tokenable_type_tokenable_id_index ON personal_access_tokens USING btree (tokenable_type, tokenable_id);
@@ -1070,9 +1032,6 @@ ALTER TABLE ONLY organization_user
 
 ALTER TABLE ONLY organization_user
     ADD CONSTRAINT organization_user_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY passkeys
-    ADD CONSTRAINT passkeys_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY project_keys
     ADD CONSTRAINT project_keys_project_id_foreign FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;

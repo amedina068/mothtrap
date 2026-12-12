@@ -3,9 +3,12 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
+use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route as RoutingRoute;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -74,5 +77,63 @@ class PasskeyRemovedTest extends TestCase
     public function test_the_user_model_has_no_passkey_relation(): void
     {
         $this->assertFalse(method_exists(User::class, 'passkeys'));
+    }
+
+    public function test_the_migrations_drop_the_passkeys_table(): void
+    {
+        $this->assertFalse(Schema::hasTable('passkeys'));
+    }
+
+    public function test_a_user_with_passkey_rows_can_sign_in_with_a_password_after_the_drop(): void
+    {
+        $this->migration('2024_01_01_000000_create_passkeys_table.php')->up();
+        $user = User::factory()->create();
+        DB::table('passkeys')->insert([
+            'user_id' => $user->id,
+            'name' => 'Laptop',
+            'credential_id' => 'credential-1',
+            'credential' => '{}',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->migration('2026_12_11_000800_drop_passkeys_table.php')->up();
+
+        $this->assertFalse(Schema::hasTable('passkeys'));
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+            ->assertRedirect(route('dashboard', absolute: false));
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_the_rollback_creates_the_table_of_the_old_migration_again(): void
+    {
+        $drop = $this->migration('2026_12_11_000800_drop_passkeys_table.php');
+
+        $drop->down();
+        $restored = $this->tableShape('passkeys');
+        $drop->up();
+
+        $this->migration('2024_01_01_000000_create_passkeys_table.php')->up();
+        $original = $this->tableShape('passkeys');
+
+        $this->assertNotSame([], $original['columns']);
+        $this->assertEquals($original, $restored);
+    }
+
+    private function migration(string $file): Migration
+    {
+        return require database_path('migrations/'.$file);
+    }
+
+    /**
+     * @return array{columns: list<mixed>, indexes: list<mixed>, foreign_keys: list<mixed>}
+     */
+    private function tableShape(string $table): array
+    {
+        return [
+            'columns' => Schema::getColumns($table),
+            'indexes' => collect(Schema::getIndexes($table))->sortBy('name')->values()->all(),
+            'foreign_keys' => Schema::getForeignKeys($table),
+        ];
     }
 }
