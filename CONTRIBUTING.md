@@ -68,7 +68,7 @@ The ingest reads `.env` and uses the database of the app:
 
 - With SQLite (the default), it opens `database/database.sqlite`. Set `DB_DATABASE` to use a different file.
 - With Postgres, it reads the `DB_*` values of `.env`.
-- It writes its spool to `storage/app/spool`. Set `RUSTYBAR_SPOOL_DIR` to use a different folder. A relative path starts at the project folder.
+- It writes its spool to `RUSTYBAR_SPOOL_DIR` (`storage/app/spool` in `.env.example`). The app reads the same folder. A relative path starts at the project folder.
 
 `composer dev:ingest` needs `sh` and Rust on your computer. `ingest/rust-toolchain.toml` names the Rust version.
 

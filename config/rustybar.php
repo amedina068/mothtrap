@@ -1,5 +1,10 @@
 <?php
 
+// The ingest that `composer dev:ingest` starts runs in the project folder.
+// `php artisan serve` runs PHP in public/. Thus a relative spool folder
+// starts at the project folder for both.
+$spool = (string) env('RUSTYBAR_SPOOL_DIR', '/data/spool');
+
 return [
 
     /*
@@ -20,7 +25,7 @@ return [
         // The spool of the ingest. rustybar:doctor and get-ingest-health read
         // its size. The ingest answers 429 when the spool is larger than the
         // limit. The ingest reads the same variables, with the same defaults.
-        'spool_path' => env('RUSTYBAR_SPOOL_DIR', '/data/spool'),
+        'spool_path' => $spool === '' || str_starts_with($spool, '/') ? $spool : base_path($spool),
         'spool_max_mb' => (int) env('RUSTYBAR_SPOOL_MAX_MB', 512),
     ],
 

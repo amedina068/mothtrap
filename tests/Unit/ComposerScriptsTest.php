@@ -67,13 +67,9 @@ class ComposerScriptsTest extends TestCase
         }
     }
 
-    /**
-     * The line stays a comment. CI copies .env.example to .env, and the PHP
-     * tests expect the default spool of config/rustybar.php.
-     */
     public function test_the_env_example_names_the_spool_that_dev_ingest_uses(): void
     {
-        $this->assertMatchesRegularExpression('/^# RUSTYBAR_SPOOL_DIR=storage\/app\/spool$/m', self::file('.env.example'));
+        $this->assertMatchesRegularExpression('/^RUSTYBAR_SPOOL_DIR=storage\/app\/spool$/m', self::file('.env.example'));
 
         $ingest = collect(self::processes('dev:ingest'))->first(fn (string $command) => str_contains($command, 'cargo run'));
         $this->assertStringContainsString('RUSTYBAR_SPOOL_DIR=storage/app/spool', $ingest);
