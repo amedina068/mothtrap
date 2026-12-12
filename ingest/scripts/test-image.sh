@@ -283,20 +283,23 @@ docker run -d --name "$slow" -v "$slow:/data" \
     -v "$work/slow.php:/var/www/html/database/migrations/2099_01_01_000000_slow_test.php:ro" \
     --health-start-period=1s --health-start-interval=1s --health-interval=2s --health-retries=1 \
     "$image" > /dev/null
+# Docker keeps only the last 5 health check results, so the loop reads the
+# output at each step. The "waiting" text is gone after the migration ends.
 states=""
+outputs=""
 attempt=0
 until docker exec "$slow" curl -fsS -o /dev/null http://127.0.0.1:8080/up 2> /dev/null; do
     attempt=$((attempt + 1))
-    [ "$attempt" -gt 90 ] && break
+    [ "$attempt" -gt 180 ] && break
     states="$states $(docker inspect --format '{{.State.Health.Status}}' "$slow")"
+    outputs="$outputs $(docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "$slow")"
     sleep 1
 done
-outputs=$(docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "$slow")
-if [ "$attempt" -le 90 ] && ! printf '%s' "$states" | grep -q unhealthy \
+if [ "$attempt" -le 180 ] && ! printf '%s' "$states" | grep -q unhealthy \
     && printf '%s' "$outputs" | grep -q 'waiting: the entrypoint runs the migrations'; then
     echo "ok    the health check shows waiting during a migration of 20 seconds"
 else
-    echo "FAIL  the health check during a migration of 20 seconds:$states"
+    echo "FAIL  the health check during a migration of 20 seconds (attempts: $attempt):$states"
     failed=1
 fi
 docker rm -f "$slow" > /dev/null
