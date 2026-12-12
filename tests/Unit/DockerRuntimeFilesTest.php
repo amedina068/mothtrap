@@ -203,4 +203,23 @@ class DockerRuntimeFilesTest extends TestCase
     {
         $this->assertMatchesRegularExpression('/^ingest\/target$/m', self::file('.dockerignore'));
     }
+
+    /**
+     * Laravel Boost and the coding agents read these files. The image does
+     * not need them, and `.mcp.json` starts a dev MCP server.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function agentFiles(): array
+    {
+        $paths = ['.mcp.json', '.ai', 'AGENTS.md', 'CLAUDE.md', 'boost.json', '.cursor', '.junie'];
+
+        return array_combine($paths, array_map(fn (string $path): array => [$path], $paths));
+    }
+
+    #[DataProvider('agentFiles')]
+    public function test_the_build_context_has_no_agent_files(string $path): void
+    {
+        $this->assertMatchesRegularExpression('/^'.preg_quote($path, '/').'$/m', self::file('.dockerignore'));
+    }
 }

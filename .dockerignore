@@ -35,3 +35,12 @@ Dockerfile
 
 # The SDK compat suite runs next to the image, not in it.
 compat
+
+# Laravel Boost and the coding agents read these files. The image does not.
+.mcp.json
+.ai
+AGENTS.md
+CLAUDE.md
+boost.json
+.cursor
+.junie
