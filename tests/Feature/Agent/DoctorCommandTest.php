@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Agent;
 
+use App\Alerts\Senders\EmailSender;
 use App\Models\IssueSignal;
 use App\Models\ProjectKey;
 use App\Support\Instance\Heartbeats;
@@ -336,6 +337,24 @@ class DoctorCommandTest extends TestCase
                 return 'sqlite';
             }
         });
+    }
+
+    public function test_the_mail_check_shows_the_mail_health_of_the_channels_page(): void
+    {
+        config(['mail.default' => 'failover', 'mail.mailers.failover.mailers' => ['log']]);
+
+        [, $json] = $this->runJson('rustybar:doctor');
+
+        $check = $this->checks($json)['mail'];
+        $this->assertSame('warn', $check['status']);
+        $this->assertStringStartsWith((string) app(EmailSender::class)->health(), $check['message']);
+        $this->assertStringContainsString('written to the log, not sent', $check['message']);
+
+        config(['mail.mailers.failover.mailers' => ['smtp', 'log']]);
+
+        [, $json] = $this->runJson('rustybar:doctor');
+
+        $this->assertSame('ok', $this->checks($json)['mail']['status']);
     }
 
     public function test_the_text_output_has_a_fix_line_for_each_problem(): void

@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
-import { Mail, MessageSquare, Plus, Send, Webhook } from '@lucide/vue';
+import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import {
+    Mail,
+    MessageSquare,
+    Plus,
+    Send,
+    TriangleAlert,
+    Webhook,
+} from '@lucide/vue';
 import type { LucideIcon } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import CopyField from '@/components/common/CopyField.vue';
 import EmptyState from '@/components/common/EmptyState.vue';
@@ -80,6 +87,16 @@ const typeInfo: Record<
         hint: 'A signed JSON POST to your URL. Check X-Rustybar-Signature with the secret.',
     },
 };
+
+const page = usePage();
+
+// The shared prop mail_health is null when email alerts leave the server.
+const mailHealth = computed(() =>
+    typeof page.props.mail_health === 'string' &&
+    props.channels.some((channel) => channel.type === 'email')
+        ? page.props.mail_health
+        : null,
+);
 
 const open = ref(false);
 const editing = ref<Channel | null>(null);
@@ -197,6 +214,18 @@ function remove(): void {
                 </template>
             </template>
         </PageHeader>
+
+        <p
+            v-if="mailHealth"
+            class="flex items-start gap-2 rounded-lg border border-amber-600/30 bg-amber-500/10 px-4 py-3 text-sm"
+            role="status"
+        >
+            <TriangleAlert
+                class="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400"
+                aria-hidden="true"
+            />
+            {{ mailHealth }}
+        </p>
 
         <div
             v-if="newSecret"
