@@ -7,6 +7,8 @@ use App\Models\ProjectKey;
 use App\Support\Instance\Heartbeats;
 use App\Support\Instance\IngestHealth;
 use App\Support\Instance\InstanceDoctor;
+use App\Support\Instance\InstanceStatus;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +61,7 @@ class DoctorCommandTest extends TestCase
         $this->assertSame([
             'app_key', 'database', 'migrations', 'schema_marker', 'storage_writable', 'storage_link', 'ingest', 'spool',
             'queue_heartbeat', 'scheduler_heartbeat', 'alert_dispatcher', 'cache_store', 'mail', 'owner',
+            'app_env', 'app_debug', 'sqlite_php',
         ], array_keys($checks));
         $this->assertSame('ok', $checks['database']['status']);
         $this->assertSame('ok', $checks['schema_marker']['status']);
@@ -202,6 +205,88 @@ class DoctorCommandTest extends TestCase
         $this->assertStringContainsString($masked, $this->checks($json)['ingest']['message']);
         $this->assertStringNotContainsString($token, $raw);
         $this->assertStringNotContainsString($token, $text);
+    }
+
+    public function test_a_production_install_gets_no_environment_warning(): void
+    {
+        $this->app['env'] = 'production';
+        config(['app.debug' => false]);
+
+        [, $json] = $this->runJson('rustybar:doctor');
+
+        $this->assertSame('ok', $this->checks($json)['app_env']['status']);
+        $this->assertSame('ok', $this->checks($json)['app_debug']['status']);
+    }
+
+    public function test_an_environment_that_is_not_production_warns(): void
+    {
+        $this->app['env'] = 'local';
+        config(['app.debug' => false]);
+
+        [$exit, $json] = $this->runJson('rustybar:doctor');
+
+        $check = $this->checks($json)['app_env'];
+        $this->assertSame('warn', $check['status']);
+        $this->assertStringContainsString('APP_ENV is local', $check['message']);
+        $this->assertStringContainsString('APP_ENV=production', $check['fix']);
+        $this->assertSame('ok', $this->checks($json)['app_debug']['status']);
+        $this->assertNotContains('app_env', array_column($json['errors'], 'code'));
+        $this->assertSame(0, $exit);
+    }
+
+    public function test_debug_mode_warns(): void
+    {
+        $this->app['env'] = 'production';
+        config(['app.debug' => true]);
+
+        [$exit, $json] = $this->runJson('rustybar:doctor');
+
+        $check = $this->checks($json)['app_debug'];
+        $this->assertSame('warn', $check['status']);
+        $this->assertStringContainsString('APP_DEBUG is true', $check['message']);
+        $this->assertStringContainsString('APP_DEBUG=false', $check['fix']);
+        $this->assertSame('ok', $this->checks($json)['app_env']['status']);
+        $this->assertSame(0, $exit);
+    }
+
+    public function test_sqlite_on_php_8_3_warns(): void
+    {
+        $this->usePhpVersion('8.3.14');
+
+        [$exit, $json] = $this->runJson('rustybar:doctor');
+
+        $check = $this->checks($json)['sqlite_php'];
+        $this->assertSame('warn', $check['status']);
+        $this->assertStringContainsString('PHP 8.3.14', $check['message']);
+        $this->assertStringContainsString('IMMEDIATE', $check['message']);
+        $this->assertStringContainsString('database is locked', $check['message']);
+        $this->assertStringContainsString('PHP 8.4', $check['fix']);
+        $this->assertSame(0, $exit);
+    }
+
+    public function test_sqlite_on_php_8_4_is_ok(): void
+    {
+        $this->usePhpVersion('8.4.1');
+
+        [, $json] = $this->runJson('rustybar:doctor');
+
+        $this->assertSame('ok', $this->checks($json)['sqlite_php']['status']);
+    }
+
+    private function usePhpVersion(string $version): void
+    {
+        $this->app->bind(InstanceDoctor::class, fn ($app) => new class($app->make(InstanceStatus::class), $app->make(IngestHealth::class), $app->make(Kernel::class), $version) extends InstanceDoctor
+        {
+            public function __construct(InstanceStatus $status, IngestHealth $ingest, Kernel $artisan, private string $version)
+            {
+                parent::__construct($status, $ingest, $artisan);
+            }
+
+            protected function phpVersion(): string
+            {
+                return $this->version;
+            }
+        });
     }
 
     public function test_the_text_output_has_a_fix_line_for_each_problem(): void

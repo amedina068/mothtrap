@@ -89,6 +89,9 @@ class InstanceDoctor
             'cache_store' => fn () => $this->cacheStore(),
             'mail' => fn () => $this->mail(),
             'owner' => fn () => $this->owner(),
+            'app_env' => fn () => $this->appEnv(),
+            'app_debug' => fn () => $this->appDebug(),
+            'sqlite_php' => fn () => $this->sqlitePhp(),
         ];
     }
 
@@ -282,6 +285,51 @@ class InstanceDoctor
         return User::query()->where('is_owner', true)->exists()
             ? DoctorCheck::ok('owner', 'An owner account exists.')
             : DoctorCheck::warn('owner', 'This instance has no owner yet.', 'Run php artisan rustybar:install --name="Your Name" --email=you@example.com --json, or open the setup URL.');
+    }
+
+    /** @return DoctorResult */
+    private function appEnv(): array
+    {
+        $environment = (string) app()->environment();
+
+        return $environment === 'production'
+            ? DoctorCheck::ok('app_env', 'APP_ENV is production.')
+            : DoctorCheck::warn('app_env', "APP_ENV is {$environment}, not production. Laravel then uses the settings for development, for example in the logs and the error pages.", 'Set APP_ENV=production in the environment of this instance.');
+    }
+
+    /** @return DoctorResult */
+    private function appDebug(): array
+    {
+        return config('app.debug')
+            ? DoctorCheck::warn('app_debug', 'APP_DEBUG is true. An error page then shows the code, the environment variables and the secrets of this instance to each visitor.', 'Set APP_DEBUG=false in the environment of this instance.')
+            : DoctorCheck::ok('app_debug', 'APP_DEBUG is false.');
+    }
+
+    /**
+     * Laravel starts an SQLite transaction with the `transaction_mode` of the
+     * connection (IMMEDIATE) only on PHP 8.4 or later. On an older PHP, the
+     * transaction is DEFERRED.
+     *
+     * @return DoctorResult
+     */
+    private function sqlitePhp(): array
+    {
+        $connection = (string) config('database.default');
+        $php = $this->phpVersion();
+
+        if (config("database.connections.{$connection}.driver") !== 'sqlite') {
+            return DoctorCheck::ok('sqlite_php', 'The database is not SQLite.');
+        }
+
+        return version_compare($php, '8.4.0', '>=')
+            ? DoctorCheck::ok('sqlite_php', "PHP {$php} starts SQLite transactions in the IMMEDIATE mode.")
+            : DoctorCheck::warn('sqlite_php', "PHP {$php} starts SQLite transactions in the DEFERRED mode, not IMMEDIATE. A write can then fail with \"database is locked\" when the ingest writes at the same time.", 'Use PHP 8.4 or later. The Docker image has PHP 8.4. For a high event rate, use PostgreSQL.');
+    }
+
+    /** The PHP version. A test can replace it. */
+    protected function phpVersion(): string
+    {
+        return PHP_VERSION;
     }
 
     private function repair(string $id): void
