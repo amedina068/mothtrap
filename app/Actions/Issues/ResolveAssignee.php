@@ -14,14 +14,14 @@ use Illuminate\Validation\ValidationException;
  */
 class ResolveAssignee
 {
+    public const NOT_A_MEMBER = 'The assignee must be a member of the organization of the project.';
+
     public function handle(Project $project, int $userId): User
     {
         return User::query()
             ->whereKey($userId)
             ->whereHas('organizations', fn ($organizations) => $organizations->whereKey($project->organization_id))
             ->first()
-            ?? throw ValidationException::withMessages([
-                'assignee_id' => 'The assignee must be a member of the organization of the project.',
-            ]);
+            ?? throw ValidationException::withMessages(['assignee_id' => self::NOT_A_MEMBER]);
     }
 }

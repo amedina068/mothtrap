@@ -2,28 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Actions\Issues\AssignIssue;
+use App\Actions\Issues\ChangeIssueState;
 use App\Actions\Issues\CommentOnIssue;
-use App\Actions\Issues\MuteIssue;
-use App\Actions\Issues\ResolveIssue;
-use App\Actions\Issues\UnresolveIssue;
 use App\Http\Controllers\Api\V1\Concerns\ApiHelpers;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ChangeIssueStateRequest;
 use App\Models\Event;
 use App\Models\Issue;
 use App\Models\IssueComment;
 use App\Models\Project;
-use App\Models\User;
 use App\Queries\IssueSearch;
 use App\Support\IssueDetail;
-use Carbon\CarbonImmutable;
 use Dedoc\Scramble\Attributes\Group;
 use Dedoc\Scramble\Attributes\QueryParameter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 #[Group('Issues', 'An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues.', weight: 2)]
 class IssueController extends Controller
@@ -89,46 +82,18 @@ class IssueController extends Controller
      * Changes the status or the assignee. Send `status` with `resolved`,
      * `unresolved` or `muted`. With `resolved`, send `in_release` to resolve
      * the issue in a release, or `in_next_release: true` for the latest
-     * release of the issue. With `muted`, `muted_until` is optional. Send
-     * `assignee_id` (a user id, or null) to change the assignee.
+     * release of the issue. Send only one of the two. `in_release` with
+     * `in_next_release: false` gets a 422, so send `in_next_release` only
+     * when it is true. With `muted`, `muted_until` is optional and must be in
+     * the future. Send `assignee_id` (the id of a member of the organization,
+     * or null) to change the assignee. The dashboard and the MCP tools use
+     * the same rules.
      */
-    public function update(Request $request, Issue $issue): JsonResponse
+    public function update(ChangeIssueStateRequest $request, Issue $issue, ChangeIssueState $changeState): JsonResponse
     {
-        $this->viewableIssue($request, $issue);
-        $user = $request->user();
+        $issue = $changeState->handle($issue, $request->user(), $request->change());
 
-        $input = $request->validate([
-            'status' => ['sometimes', 'required', Rule::in(['resolved', 'unresolved', 'muted'])],
-            'in_release' => ['nullable', 'string', 'max:200'],
-            'in_next_release' => ['sometimes', 'boolean'],
-            'muted_until' => ['nullable', 'date'],
-            'assignee_id' => ['sometimes', 'nullable', 'integer'],
-        ]);
-
-        if (! array_key_exists('status', $input) && ! array_key_exists('assignee_id', $input)) {
-            throw ValidationException::withMessages(['status' => 'Send status, assignee_id, or both.']);
-        }
-
-        DB::transaction(function () use ($input, $issue, $user): void {
-            if (array_key_exists('status', $input)) {
-                match ($input['status']) {
-                    'resolved' => app(ResolveIssue::class)->handle($issue, $user, ($input['in_next_release'] ?? false)
-                        ? ($issue->last_release ?? throw ValidationException::withMessages(['in_next_release' => 'The issue has no release.']))
-                        : ($input['in_release'] ?? null)),
-                    'unresolved' => app(UnresolveIssue::class)->handle($issue, $user),
-                    'muted' => app(MuteIssue::class)->handle($issue, $user, isset($input['muted_until']) ? CarbonImmutable::parse($input['muted_until'])->utc() : null),
-                };
-            }
-
-            if (array_key_exists('assignee_id', $input)) {
-                $assignee = $input['assignee_id'] === null ? null : (User::query()->find((int) $input['assignee_id'])
-                    ?? throw ValidationException::withMessages(['assignee_id' => 'The assignee must be a member of the organization of the project.']));
-
-                app(AssignIssue::class)->handle($issue, $user, $assignee);
-            }
-        });
-
-        return response()->json(['data' => IssueDetail::issue($issue->fresh() ?? $issue)]);
+        return response()->json(['data' => IssueDetail::issue($issue)]);
     }
 
     /**
