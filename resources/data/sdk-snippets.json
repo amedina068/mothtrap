@@ -10,7 +10,7 @@
             "readme": "<post_server_item token>"
         },
         "ROLLBAR_CLIENT_TOKEN": {
-            "description": "A Rollbar access token with the post_client_item scope. The server token is the fallback.",
+            "description": "A Rollbar access token with the post_client_item scope. A project without one gets the placeholder. The server token is never the fallback.",
             "readme": "<post_client_item token>"
         },
         "ROLLBAR_ENDPOINT": {

@@ -18,7 +18,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('create-project')]
 #[Title('Create a project')]
-#[Description('Creates a project with a Sentry key and a Rollbar server token, and returns the Sentry DSN and the Rollbar endpoint and access token. The default organization is the organization of the first owner. Set the DSN in the Sentry SDK of the app, or the endpoint and token in its Rollbar SDK. Each call creates a new project.')]
+#[Description('Creates a project with a Sentry key, a Rollbar server token, a Rollbar browser token and a "New issues" alert rule, and returns the Sentry DSN and the Rollbar endpoint and access token. The default organization is the organization of the first owner. Set the DSN in the Sentry SDK of the app, or the endpoint and token in its Rollbar SDK. Each call creates a new project.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]

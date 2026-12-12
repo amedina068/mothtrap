@@ -10,18 +10,27 @@ use App\Support\SdkSnippets;
 use App\Support\ServerTokens;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The first-run page of a project. It shows the DSN, the Rollbar token, the
- * SDK snippets and a test command. A member who is not an owner or an
- * admin sees a masked Rollbar server token. The page polls the firstEvent prop and
- * shows "First event received" when the first event exists.
+ * The first-run page of a project. It shows the DSN, the Rollbar browser
+ * token, the SDK snippets and a test command. The page polls the firstEvent
+ * prop and shows "First event received" when the first event exists.
+ *
+ * The page never holds the Rollbar server token, not even for an owner. The
+ * server snippets show a placeholder and the Keys page shows the token. A
+ * project without a browser token gets a placeholder and a "Create browser
+ * token" button that posts to the guarded `projects.keys.store` action.
  */
 class FirstEventController extends Controller
 {
     use AuthorizesProjects;
+
+    private const SERVER_TOKEN_PLACEHOLDER = '<post_server_item token>';
+
+    private const CLIENT_TOKEN_PLACEHOLDER = '<post_client_item token>';
 
     public function __invoke(Request $request, Project $project): Response
     {
@@ -29,8 +38,11 @@ class FirstEventController extends Controller
 
         return Inertia::render('projects/FirstEvent', [
             'project' => fn (): array => ['id' => $project->id, 'name' => $project->name],
-            'connection' => fn (): array => ServerTokens::connection($project, $request->user()),
-            'snippets' => fn (): array => SdkSnippets::render($this->snippetValues($project, $request)),
+            // With no viewer, ServerTokens masks the server token for each user.
+            'connection' => fn (): array => ServerTokens::connection($project, null),
+            'client_token' => fn (): ?string => $this->clientToken($project),
+            'can' => fn (): array => ['manageKeys' => Gate::allows('manageKeys', $project)],
+            'snippets' => fn (): array => SdkSnippets::render($this->snippetValues($project)),
             'firstEvent' => fn (): ?array => $this->firstEvent($project),
         ]);
     }
@@ -38,29 +50,36 @@ class FirstEventController extends Controller
     /**
      * @return array<string, string>
      */
-    private function snippetValues(Project $project, Request $request): array
+    private function snippetValues(Project $project): array
     {
-        $connection = ServerTokens::connection($project, $request->user());
+        $connection = $project->connectionDetails();
         $dsn = (string) $connection['dsn'];
         $appUrl = rtrim((string) config('app.url'), '/');
-        $serverToken = $connection['rollbar']['access_token'] ?? '<post_server_item token>';
 
-        $clientToken = $project->keys()
+        return [
+            'DSN' => $dsn,
+            'SENTRY_KEY' => (string) parse_url($dsn, PHP_URL_USER),
+            'ENVELOPE_URL' => "{$appUrl}/api/{$project->id}/envelope/",
+            'ROLLBAR_TOKEN' => self::SERVER_TOKEN_PLACEHOLDER,
+            'ROLLBAR_CLIENT_TOKEN' => $this->clientToken($project) ?? self::CLIENT_TOKEN_PLACEHOLDER,
+            'ROLLBAR_ENDPOINT' => $connection['rollbar']['endpoint'],
+            'ROLLBAR_ITEM_URL' => $connection['rollbar']['item_url'],
+        ];
+    }
+
+    /**
+     * The oldest active post_client_item token of the project, or null.
+     */
+    private function clientToken(Project $project): ?string
+    {
+        $token = $project->keys()
             ->where('kind', ProjectKey::KIND_ROLLBAR)
             ->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)
             ->where('is_active', true)
             ->orderBy('id')
             ->value('public_key');
 
-        return [
-            'DSN' => $dsn,
-            'SENTRY_KEY' => (string) parse_url($dsn, PHP_URL_USER),
-            'ENVELOPE_URL' => "{$appUrl}/api/{$project->id}/envelope/",
-            'ROLLBAR_TOKEN' => $serverToken,
-            'ROLLBAR_CLIENT_TOKEN' => is_string($clientToken) ? $clientToken : $serverToken,
-            'ROLLBAR_ENDPOINT' => $connection['rollbar']['endpoint'],
-            'ROLLBAR_ITEM_URL' => $connection['rollbar']['item_url'],
-        ];
+        return is_string($token) ? $token : null;
     }
 
     /**

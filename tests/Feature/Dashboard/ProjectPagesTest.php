@@ -62,7 +62,7 @@ class ProjectPagesTest extends TestCase
         $response->assertRedirect("/projects/{$project->id}/first-event");
         $this->assertSame($organization->id, $project->organization_id);
         $this->assertSame('laravel', $project->platform);
-        $this->assertSame(2, $project->keys()->count());
+        $this->assertSame(3, $project->keys()->count());
     }
 
     public function test_a_new_project_gets_the_default_rate_limit(): void
@@ -79,7 +79,7 @@ class ProjectPagesTest extends TestCase
             // own limit, so a higher project limit applies to all the keys.
             $this->assertSame(CreateProject::DEFAULT_RATE_LIMIT_PER_MINUTE, $project->rate_limit_per_minute);
             $this->assertSame(1000, $project->rate_limit_per_minute);
-            $this->assertSame([null, null], $project->keys()->orderBy('id')->pluck('rate_limit_per_minute')->all());
+            $this->assertSame([null, null, null], $project->keys()->orderBy('id')->pluck('rate_limit_per_minute')->all());
         }
     }
 

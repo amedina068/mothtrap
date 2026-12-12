@@ -9,6 +9,7 @@ use App\Models\Organization;
 use App\Models\Project;
 use App\Models\ProjectKey;
 use App\Models\User;
+use App\Support\ServerTokens;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -71,10 +72,11 @@ class FirstEventPageTest extends TestCase
         return $issueId;
     }
 
-    public function test_the_page_shows_the_dsn_the_rollbar_token_and_the_snippets(): void
+    public function test_the_page_shows_the_dsn_the_browser_token_and_the_snippets(): void
     {
         $sentry = $this->project->keys()->where('kind', ProjectKey::KIND_SENTRY)->sole();
-        $rollbar = $this->project->keys()->where('kind', ProjectKey::KIND_ROLLBAR)->sole();
+        $server = $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_SERVER_ITEM)->sole();
+        $client = $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)->sole();
         $dsn = "http://{$sentry->public_key}@localhost:8080/{$this->project->id}";
 
         $this->actingAs($this->owner)
@@ -84,13 +86,18 @@ class FirstEventPageTest extends TestCase
                 ->component('projects/FirstEvent')
                 ->where('project.name', 'Backend')
                 ->where('connection.dsn', $dsn)
-                ->where('connection.rollbar.access_token', $rollbar->public_key)
+                ->where('connection.rollbar.access_token', ServerTokens::mask($server->public_key))
+                ->where('connection.rollbar.access_token_masked', true)
                 ->where('connection.rollbar.endpoint', 'http://localhost:8080/api/1/')
                 ->where('connection.rollbar.item_url', 'http://localhost:8080/api/1/item/')
+                ->where('client_token', $client->public_key)
+                ->where('can.manageKeys', true)
                 ->has('snippets.groups', 2)
                 ->where('snippets.groups.0.snippets.0.steps.1.code', "SENTRY_LARAVEL_DSN={$dsn}")
-                ->where('snippets.groups.1.snippets.0.steps.1.code', "ROLLBAR_TOKEN={$rollbar->public_key}\nLOG_STACK=single,rollbar")
+                ->where('snippets.groups.1.snippets.0.steps.1.code', "ROLLBAR_TOKEN=<post_server_item token>\nLOG_STACK=single,rollbar")
                 ->where('snippets.groups.1.snippets.0.steps.2.code', fn (string $code) => str_contains($code, "'endpoint' => 'http://localhost:8080/api/1/',"))
+                ->where('snippets.groups.1.snippets.2.id', 'rollbar-js')
+                ->where('snippets.groups.1.snippets.2.steps.1.code', fn (string $code) => str_contains($code, "accessToken: '{$client->public_key}'"))
                 ->where('snippets.groups.1.snippets.3.steps.1.code', fn (string $code) => str_contains($code, "endpoint: 'http://localhost:8080/api/1/item/',"))
                 ->where('snippets.groups.1.snippets.4.steps.1.code', fn (string $code) => str_contains($code, "endpoint='http://localhost:8080/api/1/',"))
                 ->where('snippets.test_event.code', fn (string $code) => str_contains($code, "'http://localhost:8080/api/{$this->project->id}/envelope/'")
@@ -98,20 +105,49 @@ class FirstEventPageTest extends TestCase
                 ->where('firstEvent', null));
     }
 
-    public function test_the_browser_rollbar_snippet_uses_a_client_token_when_one_exists(): void
+    public function test_an_old_project_without_a_browser_token_gets_a_placeholder_and_no_fallback(): void
     {
-        $client = $this->project->keys()->create([
-            'name' => 'Browser',
-            'kind' => ProjectKey::KIND_ROLLBAR,
-            'public_key' => ProjectKey::newPublicKey(),
-            'scope' => ProjectKey::SCOPE_POST_CLIENT_ITEM,
-        ]);
+        $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)->delete();
 
         $this->actingAs($this->owner)
             ->get($this->url())
             ->assertInertia(fn (Assert $page) => $page
+                ->where('client_token', null)
                 ->where('snippets.groups.1.snippets.2.id', 'rollbar-js')
-                ->where('snippets.groups.1.snippets.2.steps.1.code', fn (string $code) => str_contains($code, "accessToken: '{$client->public_key}'")));
+                ->where('snippets.groups.1.snippets.2.steps.1.code', fn (string $code) => str_contains($code, "accessToken: '<post_client_item token>'")));
+    }
+
+    public function test_the_create_browser_token_button_adds_one_browser_token(): void
+    {
+        $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)->delete();
+
+        $this->actingAs($this->owner)
+            ->from($this->url())
+            ->post("/projects/{$this->project->id}/keys", ['name' => 'Browser token', 'kind' => ProjectKey::KIND_ROLLBAR, 'scope' => ProjectKey::SCOPE_POST_CLIENT_ITEM])
+            ->assertRedirect($this->url());
+
+        $client = $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)->sole();
+
+        $this->actingAs($this->owner)
+            ->get($this->url())
+            ->assertInertia(fn (Assert $page) => $page->where('client_token', $client->public_key));
+    }
+
+    public function test_a_member_cannot_create_a_browser_token(): void
+    {
+        $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)->delete();
+        $member = User::factory()->create();
+        $this->project->organization->users()->attach($member->id, ['role' => Organization::ROLE_MEMBER]);
+
+        $this->actingAs($member)
+            ->get($this->url())
+            ->assertInertia(fn (Assert $page) => $page->where('client_token', null)->where('can.manageKeys', false));
+
+        $this->actingAs($member)
+            ->post("/projects/{$this->project->id}/keys", ['name' => 'Browser token', 'kind' => ProjectKey::KIND_ROLLBAR, 'scope' => ProjectKey::SCOPE_POST_CLIENT_ITEM])
+            ->assertForbidden();
+
+        $this->assertSame(0, $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)->count());
     }
 
     public function test_the_page_reports_the_first_event(): void

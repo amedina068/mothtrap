@@ -132,22 +132,31 @@ class ServerTokenVisibilityTest extends TestCase
                 ->where('keys', fn ($keys): bool => collect($keys)->contains('public_key', $this->serverToken)));
     }
 
-    public function test_the_first_run_page_shows_the_token_to_an_admin_and_masks_it_for_a_member(): void
+    /**
+     * The setup page holds the DSN and the browser token, never the server
+     * token. Inertia escapes the quotes of the data-page JSON in the HTML, so
+     * the scan also reads the decoded HTML.
+     */
+    public function test_the_first_run_page_never_holds_the_server_token(): void
     {
+        $legacy = Project::factory()->for($this->organization)->create(['name' => 'Legacy']);
+        $legacyToken = $legacy->keys()->create(['name' => 'Server', 'kind' => ProjectKey::KIND_ROLLBAR, 'public_key' => ProjectKey::newPublicKey(), 'scope' => ProjectKey::SCOPE_POST_SERVER_ITEM])->public_key;
+
+        foreach ([Organization::ROLE_OWNER, Organization::ROLE_ADMIN, Organization::ROLE_MEMBER] as $role) {
+            $user = $this->user($role);
+
+            foreach ([[$this->project, $this->serverToken], [$legacy, $legacyToken]] as [$project, $token]) {
+                $response = $this->actingAs($user)->get("/projects/{$project->id}/first-event")->assertOk();
+                $html = (string) $response->getContent();
+
+                $this->assertStringNotContainsString($token, $html, "{$role} HTML");
+                $this->assertStringNotContainsString($token, html_entity_decode($html, ENT_QUOTES | ENT_HTML5), "{$role} decoded HTML");
+                $this->assertStringNotContainsString($token, (string) json_encode($response->viewData('page')['props']), "{$role} props");
+            }
+        }
+
         $this->actingAs($this->user(Organization::ROLE_ADMIN))
             ->get("/projects/{$this->project->id}/first-event")
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('connection.rollbar.access_token', $this->serverToken)
-                ->where('snippets', fn ($snippets): bool => str_contains((string) json_encode($snippets), $this->serverToken)));
-
-        $this->actingAs($this->user(Organization::ROLE_MEMBER))
-            ->get("/projects/{$this->project->id}/first-event")
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('connection.rollbar.access_token', function (?string $token): bool {
-                    $this->assertMasked($token);
-
-                    return true;
-                })
-                ->where('snippets', fn ($snippets): bool => ! str_contains((string) json_encode($snippets), $this->serverToken)));
+            ->assertInertia(fn (Assert $page) => $page->where('client_token', $this->clientToken));
     }
 }

@@ -129,19 +129,21 @@ class AlertMessageInjectionTest extends TestCase
 
     public function test_the_email_shows_a_hostile_title_as_plain_text(): void
     {
-        $html = (new AlertMail($this->message()))->render();
+        $mail = new AlertMail($this->message());
+        $text = $mail->render();
 
-        $this->assertStringNotContainsString('href="https://evil.example.com"', $html);
-        $this->assertStringNotContainsString('<b>html</b>', $html);
-        $this->assertStringNotContainsString('<strong>bold</strong>', $html);
-        $this->assertStringNotContainsString('<em>', $html);
-        $this->assertStringContainsString('[click](https://evil.example.com)', html_entity_decode($html));
-        $this->assertStringContainsString('&lt;b&gt;html&lt;/b&gt;', $html);
+        // The email has only a text/plain part, so a mail client renders no
+        // markup and no Markdown link. The text shows as sent.
+        $this->assertSame('mail.alert', $mail->content()->text);
+        $this->assertNull($mail->content()->html);
+        $this->assertNull($mail->content()->markdown);
+        $this->assertStringContainsString(self::HOSTILE, $text);
+        $this->assertStringNotContainsString('&lt;', $text);
 
-        // The table keeps its two columns: a | in a value does not add a cell.
-        $this->assertStringContainsString('>app/Http/`Controller` &lt;!here&gt; | [x](https://evil.example.com)</td>', $html);
+        // A fact is one line, so a | or a line break in a value adds nothing.
+        $this->assertStringContainsString("\nCulprit: app/Http/`Controller` <!here> | [x](https://evil.example.com)\n", $text);
 
-        // The button of the app stays a link.
-        $this->assertStringContainsString('href="http://localhost:8080/projects/1/issues/7"', $html);
+        // The link of the app is on its own line.
+        $this->assertStringContainsString("\nOpen the issue: http://localhost:8080/projects/1/issues/7\n", $text);
     }
 }
