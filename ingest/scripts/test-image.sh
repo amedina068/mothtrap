@@ -5,7 +5,8 @@
 # The cases are early answers to large bodies: 401, 403, 413 and 429.
 # NGINX must give these codes to the SDK. It must not answer 502. The
 # script also sends a gzip bomb with no key, and checks that the health
-# route of NGINX shows no detail.
+# route of NGINX shows no detail. It also checks that the NGINX access log
+# keeps no setup token, no login link and no invitation token.
 #
 # Usage: test-image.sh <image> [host port]
 # The script needs docker, curl and python3. It removes its container and
@@ -38,6 +39,45 @@ until curl -fsS -o /dev/null "$base/up" 2> /dev/null; do
     fi
     sleep 1
 done
+
+failed=0
+
+# The access log keeps no setup token, no login link and no invitation token.
+# A browser sends the page URL as the Referer of the POST, so the check sends
+# it too. The ready service prints the setup URL on purpose, so only the
+# access log lines count (the lines with "HTTP/").
+setup_url=$(docker exec "$name" php artisan rustybar:setup-url --no-ansi)
+setup_token=${setup_url##*token=}
+link_nonce=0123456789abcdefghijABCDEFGHIJ0123456789
+link_signature=f00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeed
+invite_token=Inv1te0123456789abcdefghijklmnopqrstuvwx
+if [ -z "$setup_token" ] || [ "$setup_token" = "$setup_url" ]; then
+    echo "FAIL  rustybar:setup-url gave no setup URL: $setup_url"
+    failed=1
+fi
+curl -s -o /dev/null "$base/setup?token=$setup_token"
+curl -s -o /dev/null -X POST -H "Referer: $base/setup?token=$setup_token" "$base/setup"
+curl -s -o /dev/null "$base/login/link/1/$link_nonce?expires=1&signature=$link_signature"
+curl -s -o /dev/null "$base/invitations/$invite_token"
+curl -s -o /dev/null -X POST -H "Referer: $base/invitations/$invite_token" "$base/invitations/$invite_token"
+sleep 1
+access_log=$(docker logs "$name" 2>&1 | grep -F 'HTTP/' || true)
+if printf '%s\n' "$access_log" | grep -qF -e "$setup_token" -e "$link_nonce" -e "$link_signature" -e "$invite_token"; then
+    echo "FAIL  the access log keeps the setup token, the login link or the invitation token"
+    failed=1
+elif printf '%s\n' "$access_log" | grep -qF '"GET /setup HTTP/1.1" 200' \
+    && printf '%s\n' "$access_log" | grep -qF '"POST /setup HTTP/1.1"' \
+    && printf '%s\n' "$access_log" | grep -qF "\"$base/setup\"" \
+    && printf '%s\n' "$access_log" | grep -qF '"GET /login/link/1/[redacted] HTTP/1.1"' \
+    && printf '%s\n' "$access_log" | grep -qF '"GET /invitations/[redacted] HTTP/1.1"' \
+    && printf '%s\n' "$access_log" | grep -qF '"POST /invitations/[redacted] HTTP/1.1"' \
+    && printf '%s\n' "$access_log" | grep -qF "\"$base/invitations/[redacted]\""; then
+    echo "ok    the access log keeps no setup token, no login link and no invitation token"
+else
+    echo "FAIL  the access log does not show the setup, login link and invitation requests"
+    printf '%s\n' "$access_log" | tail -5
+    failed=1
+fi
 
 sentry_key=5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c
 limited_key=6a4b2c1d9e8f7a6b5c4d3e2f1a0b9c8d
@@ -88,7 +128,6 @@ member = gzip.compress(b"{}\n" * 350_000, 9)
 write("bomb.gz", member * (1024 * 1024 // len(member)))
 PYTHON
 
-failed=0
 check() {
     label=$1
     expected=$2

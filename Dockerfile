@@ -161,6 +161,18 @@ COPY deploy/docker/Caddyfile /etc/caddy/Caddyfile
 # server block. This file sends the ingest routes to rustybar-ingest.
 COPY deploy/docker/nginx/rustybar-ingest.conf /etc/nginx/server-opts.d/rustybar-ingest.conf
 
+# The access log keeps no setup token and no login link. The file in
+# conf.d removes them from the request line and the Referer. The log format
+# "main" of the base image uses its variables. The grep stops the build if a
+# new base image changes the log format.
+COPY deploy/docker/nginx/rustybar-access-log.conf /etc/nginx/conf.d/rustybar-access-log.conf
+RUN sed -i \
+        -e 's/"\$request"/"$rustybar_log_request"/' \
+        -e 's/"\$http_referer"/"$rustybar_log_referer"/' \
+        /etc/nginx/nginx.conf.template \
+    && grep -q '"\$rustybar_log_request"' /etc/nginx/nginx.conf.template \
+    && grep -q '"\$rustybar_log_referer"' /etc/nginx/nginx.conf.template
+
 # The image entrypoint runs these scripts at start, before s6 starts the
 # services: 05 prepares /data, 50 (serversideup) runs the migrations, and 60
 # prepares the instance.
