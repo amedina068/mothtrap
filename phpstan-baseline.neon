@@ -45,13 +45,7 @@ parameters:
 		-
 			message: '#^Match expression does not handle remaining value\: mixed$#'
 			identifier: match.unhandled
-			count: 3
-			path: app/Http/Controllers/Projects/IssueStateController.php
-
-		-
-			message: '#^Match expression does not handle remaining value\: string$#'
-			identifier: match.unhandled
-			count: 1
+			count: 2
 			path: app/Http/Controllers/Projects/IssueStateController.php
 
 		-
