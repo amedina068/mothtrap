@@ -26,6 +26,7 @@ use App\Models\User;
 use App\Support\TokenAbilities;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Mcp\Server\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 use Tests\Concerns\CreatesOwner;
 use Tests\TestCase;
@@ -186,6 +187,35 @@ class ProductToolsTest extends TestCase
         $this->assertSame(IssueStatus::Unresolved, $this->issue->fresh()->status);
     }
 
+    /**
+     * @return array<string, array{0: class-string, 1: array<string, mixed>}>
+     */
+    public static function stateChanges(): array
+    {
+        return [
+            'resolve in the next release' => [ResolveIssueTool::class, ['in_next_release' => true]],
+            'mute' => [MuteIssueTool::class, ['for_hours' => 6]],
+            'assign' => [AssignIssueTool::class, ['assignee_email' => 'owner@example.com']],
+        ];
+    }
+
+    /**
+     * @param  class-string  $tool
+     * @param  array<string, mixed>  $arguments
+     */
+    #[DataProvider('stateChanges')]
+    public function test_a_read_token_cannot_change_the_state(string $tool, array $arguments): void
+    {
+        $this->issue->forceFill(['last_release' => '2026.12.2'])->save();
+        $before = $this->issue->fresh()->only(['status', 'resolved_in_release', 'muted_until', 'assigned_user_id']);
+
+        $response = RustybarServer::actingAs($this->actingWith([TokenAbilities::ISSUES_READ]))->tool($tool, ['issue_id' => $this->issue->id] + $arguments);
+
+        $this->assertTrue($this->isError($response));
+        $this->assertSame($before, $this->issue->fresh()->only(['status', 'resolved_in_release', 'muted_until', 'assigned_user_id']));
+        $this->assertSame(0, $this->issue->activity()->count());
+    }
+
     public function test_list_projects_returns_only_the_projects_of_the_organizations_of_the_user(): void
     {
         $other = Organization::query()->create(['name' => 'Other', 'slug' => 'other']);
@@ -309,6 +339,20 @@ class ProductToolsTest extends TestCase
         $this->assertNull($this->issue->fresh()->resolved_in_release);
     }
 
+    public function test_resolve_in_the_next_release_uses_the_latest_release_of_the_issue(): void
+    {
+        $this->issue->forceFill(['last_release' => '2026.12.3'])->save();
+
+        $data = $this->toolData(ResolveIssueTool::class, ['issue_id' => $this->issue->id, 'in_next_release' => true]);
+
+        $this->assertSame('resolved', $data['issue']['status']);
+        $this->assertSame('2026.12.3', $data['issue']['resolved_in_release']);
+
+        $response = RustybarServer::actingAs($this->actingWith())->tool(ResolveIssueTool::class, ['issue_id' => $this->issue->id, 'in_release' => '2026.12.3', 'in_next_release' => true]);
+        $this->assertTrue($this->isError($response));
+        $response->assertSee('invalid_arguments');
+    }
+
     public function test_mute_issue_sets_the_end_time(): void
     {
         $this->freezeTime();
@@ -321,8 +365,25 @@ class ProductToolsTest extends TestCase
         $data = $this->toolData(MuteIssueTool::class, ['issue_id' => $this->issue->id]);
         $this->assertNull($data['issue']['muted_until']);
 
-        $response = RustybarServer::actingAs($this->actingWith())->tool(MuteIssueTool::class, ['issue_id' => $this->issue->id, 'until' => '2001-01-01T00:00:00Z']);
+        $data = $this->toolData(MuteIssueTool::class, ['issue_id' => $this->issue->id, 'muted_until' => '2099-01-01T00:00:00Z']);
+        $this->assertTrue($this->issue->fresh()->muted_until->equalTo('2099-01-01 00:00:00'));
+
+        $response = RustybarServer::actingAs($this->actingWith())->tool(MuteIssueTool::class, ['issue_id' => $this->issue->id, 'muted_until' => '2001-01-01T00:00:00Z']);
         $this->assertTrue($this->isError($response));
+
+        $response = RustybarServer::actingAs($this->actingWith())->tool(MuteIssueTool::class, ['issue_id' => $this->issue->id, 'for_hours' => 6, 'muted_until' => '2099-01-01T00:00:00Z']);
+        $this->assertTrue($this->isError($response));
+        $response->assertSee('invalid_arguments');
+    }
+
+    public function test_mute_issue_refuses_the_old_until_argument(): void
+    {
+        $response = RustybarServer::actingAs($this->actingWith())->tool(MuteIssueTool::class, ['issue_id' => $this->issue->id, 'until' => '2099-01-01T00:00:00Z']);
+
+        $this->assertTrue($this->isError($response));
+        $response->assertSee('invalid_arguments')->assertSee('Use muted_until.');
+        $this->assertSame(IssueStatus::Unresolved, $this->issue->fresh()->status);
+        $this->assertSame(0, $this->issue->activity()->count());
     }
 
     public function test_assign_issue_finds_a_member_of_the_organization_and_can_unassign(): void
@@ -338,9 +399,19 @@ class ProductToolsTest extends TestCase
         $data = $this->toolData(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_email' => null]);
         $this->assertNull($data['issue']['assignee']);
 
-        $response = RustybarServer::actingAs($this->actingWith())->tool(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_email' => $outsider->email]);
+        $data = $this->toolData(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_id' => $member->id]);
+        $this->assertSame($member->id, $data['issue']['assignee']['id']);
+
+        // An outsider and an unknown email get the same error as an outsider id.
+        foreach ([['assignee_email' => $outsider->email], ['assignee_email' => 'nobody@example.com'], ['assignee_id' => $outsider->id]] as $arguments) {
+            $response = RustybarServer::actingAs($this->actingWith())->tool(AssignIssueTool::class, ['issue_id' => $this->issue->id] + $arguments);
+            $this->assertTrue($this->isError($response));
+            $response->assertSee('invalid_arguments')->assertSee('The assignee must be a member of the organization of the project.');
+        }
+
+        $response = RustybarServer::actingAs($this->actingWith())->tool(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_id' => $member->id, 'assignee_email' => $member->email]);
         $this->assertTrue($this->isError($response));
-        $response->assertSee('assignee_not_member');
+        $this->assertSame($member->id, $this->issue->fresh()->assigned_user_id);
     }
 
     public function test_comment_issue_adds_a_comment(): void

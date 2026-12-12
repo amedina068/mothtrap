@@ -2,6 +2,11 @@
 
 namespace App\Providers;
 
+use App\Alerts\ChannelSenders;
+use App\Alerts\Senders\DiscordSender;
+use App\Alerts\Senders\EmailSender;
+use App\Alerts\Senders\SlackSender;
+use App\Alerts\Senders\WebhookSender;
 use Carbon\CarbonImmutable;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
@@ -21,7 +26,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->registerChannelSenders();
+    }
+
+    /**
+     * The notification channel types. To add a type, add its sender to this
+     * list. The order is the order of the buttons on the channel page.
+     */
+    protected function registerChannelSenders(): void
+    {
+        $this->app->tag([EmailSender::class, SlackSender::class, DiscordSender::class, WebhookSender::class], 'alerts.senders');
+        $this->app->singleton(ChannelSenders::class);
+        $this->app->when(ChannelSenders::class)->needs('$senders')->giveTagged('alerts.senders');
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Alerts\Senders\EmailSender;
 use App\Models\Project;
 use App\Support\CurrentOrganization;
 use Illuminate\Http\Request;
@@ -45,6 +46,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'workspace' => fn (): ?array => $this->workspace($request),
+            'mail_health' => fn (): ?string => $request->user() === null ? null : app(EmailSender::class)->health(),
         ];
     }
 

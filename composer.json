@@ -59,6 +59,10 @@
             "Composer\\Config::disableProcessTimeout",
             "npx concurrently -c \"#93c5fd,#c4b5fd,#fb7185,#fdba74\" \"php artisan serve\" \"php artisan queue:listen --tries=1\" \"php artisan pail --timeout=0\" \"npm run dev\" --names=server,queue,logs,vite --kill-others"
         ],
+        "dev:ingest": [
+            "Composer\\Config::disableProcessTimeout",
+            "npx concurrently -c \"#93c5fd,#c4b5fd,#fb7185,#fdba74,#86efac\" \"php artisan serve\" \"php artisan queue:listen --tries=1\" \"php artisan pail --timeout=0\" \"npm run dev\" \"sh -c 'export DB_DATABASE=database/database.sqlite RUSTYBAR_SPOOL_DIR=storage/app/spool && set -a && . ./.env && set +a && exec cargo run --locked --manifest-path ingest/Cargo.toml -p rustybar-ingest'\" --names=server,queue,logs,vite,ingest --kill-others"
+        ],
         "lint": [
             "pint --parallel"
         ],

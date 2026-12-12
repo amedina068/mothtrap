@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
-import { Mail, MessageSquare, Plus, Send, Webhook } from '@lucide/vue';
+import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import {
+    Mail,
+    MessageSquare,
+    Plus,
+    Send,
+    TriangleAlert,
+    Webhook,
+} from '@lucide/vue';
 import type { LucideIcon } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import CopyField from '@/components/common/CopyField.vue';
 import EmptyState from '@/components/common/EmptyState.vue';
@@ -34,16 +41,24 @@ type Channel = {
     name: string;
     is_active: boolean;
     target: string;
-    secret: string | null;
-    config: { address?: string; url?: string } | null;
+    editable: Record<string, { value: string | null; set: boolean }> | null;
     last_error: string | null;
     last_error_at: string | null;
     rules_count: number;
 };
 
-defineProps<{
+type Field = {
+    name: string;
+    label: string;
+    input: string;
+    secret: boolean;
+    placeholder: string | null;
+};
+
+const props = defineProps<{
     channels: Channel[];
     types: string[];
+    fields: Record<string, Field[]>;
     can: { manage: boolean };
 }>();
 
@@ -73,19 +88,39 @@ const typeInfo: Record<
     },
 };
 
+const page = usePage();
+
+// The shared prop mail_health is null when email alerts leave the server.
+const mailHealth = computed(() =>
+    typeof page.props.mail_health === 'string' &&
+    props.channels.some((channel) => channel.type === 'email')
+        ? page.props.mail_health
+        : null,
+);
+
 const open = ref(false);
 const editing = ref<Channel | null>(null);
 const deleting = ref<Channel | null>(null);
 const testing = ref<number | null>(null);
+const newSecret = ref<string | null>(null);
 
 const form = useForm({
     type: 'email',
     name: '',
-    address: '',
-    url: '',
+    values: {} as Record<string, string>,
     is_active: true,
     rotate_secret: false,
 });
+
+function fieldError(name: string): string | undefined {
+    return (form.errors as Record<string, string | undefined>)[name];
+}
+
+function isStoredSecret(field: Field): boolean {
+    return (
+        field.secret && (editing.value?.editable?.[field.name]?.set ?? false)
+    );
+}
 
 function openCreate(type: string): void {
     form.reset();
@@ -100,8 +135,12 @@ function openEdit(channel: Channel): void {
     form.clearErrors();
     form.type = channel.type;
     form.name = channel.name;
-    form.address = channel.config?.address ?? '';
-    form.url = channel.config?.url ?? '';
+    form.values = Object.fromEntries(
+        (props.fields[channel.type] ?? []).map((field) => [
+            field.name,
+            channel.editable?.[field.name]?.value ?? '',
+        ]),
+    );
     form.is_active = channel.is_active;
     form.rotate_secret = false;
     editing.value = channel;
@@ -109,25 +148,26 @@ function openEdit(channel: Channel): void {
 }
 
 function save(): void {
-    if (editing.value) {
-        form.transform((data) => ({
-            name: data.name,
-            address: data.address,
-            url: data.url,
-            is_active: data.is_active,
-            rotate_secret: data.rotate_secret,
-        })).submit(updateChannel(editing.value.id), {
+    // The type is fixed after the create, so an update does not send it.
+    form.transform(({ values, ...data }) => ({
+        ...data,
+        ...values,
+        type: editing.value ? undefined : data.type,
+    })).submit(
+        editing.value ? updateChannel(editing.value.id) : storeChannel(),
+        {
             preserveScroll: true,
+            onFlash: (flash) => {
+                const secret = (flash as Record<string, unknown>)
+                    .channel_secret;
+
+                if (typeof secret === 'string') {
+                    newSecret.value = secret;
+                }
+            },
             onSuccess: () => (open.value = false),
-        });
-
-        return;
-    }
-
-    form.transform((data) => data).submit(storeChannel(), {
-        preserveScroll: true,
-        onSuccess: () => (open.value = false),
-    });
+        },
+    );
 }
 
 function sendTest(channel: Channel): void {
@@ -174,6 +214,36 @@ function remove(): void {
                 </template>
             </template>
         </PageHeader>
+
+        <p
+            v-if="mailHealth"
+            class="flex items-start gap-2 rounded-lg border border-amber-600/30 bg-amber-500/10 px-4 py-3 text-sm"
+            role="status"
+        >
+            <TriangleAlert
+                class="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400"
+                aria-hidden="true"
+            />
+            {{ mailHealth }}
+        </p>
+
+        <div
+            v-if="newSecret"
+            class="grid gap-2 rounded-xl border bg-card p-4 shadow-sm"
+            role="status"
+        >
+            <p class="text-sm font-medium">Copy the signing secret now</p>
+            <p class="text-xs text-muted-foreground">
+                rustybar shows it only one time. To get a new secret, edit the
+                channel and make a new signing secret.
+            </p>
+            <CopyField :value="newSecret" label="the signing secret" />
+            <div>
+                <Button size="sm" variant="outline" @click="newSecret = null"
+                    >Done</Button
+                >
+            </div>
+        </div>
 
         <ul v-if="channels.length" class="flex flex-col gap-3">
             <li
@@ -254,15 +324,6 @@ function remove(): void {
                         >
                     </div>
                 </div>
-                <div v-if="channel.secret" class="mt-3 grid gap-1 sm:max-w-xl">
-                    <span class="text-xs text-muted-foreground"
-                        >Signing secret</span
-                    >
-                    <CopyField
-                        :value="channel.secret"
-                        label="the signing secret"
-                    />
-                </div>
                 <p
                     v-if="channel.last_error"
                     class="mt-3 rounded-md border border-red-600/30 bg-red-500/10 px-3 py-2 text-xs break-words text-red-700 dark:text-red-400"
@@ -309,27 +370,27 @@ function remove(): void {
                         />
                         <InputError :message="form.errors.name" />
                     </div>
-                    <div v-if="form.type === 'email'" class="grid gap-2">
-                        <Label for="channel-address">Email address</Label>
+                    <div
+                        v-for="field in fields[form.type] ?? []"
+                        :key="field.name"
+                        class="grid gap-2"
+                    >
+                        <Label :for="`channel-${field.name}`">{{
+                            field.label
+                        }}</Label>
                         <Input
-                            id="channel-address"
-                            v-model="form.address"
-                            type="email"
-                            required
-                            placeholder="alerts@example.com"
+                            :id="`channel-${field.name}`"
+                            v-model="form.values[field.name]"
+                            :type="field.input"
+                            :required="!isStoredSecret(field)"
+                            :placeholder="
+                                isStoredSecret(field)
+                                    ? 'Set. Leave empty to keep the stored value.'
+                                    : (field.placeholder ?? undefined)
+                            "
+                            :class="{ 'font-mono': field.secret }"
                         />
-                        <InputError :message="form.errors.address" />
-                    </div>
-                    <div v-else class="grid gap-2">
-                        <Label for="channel-url">Webhook URL</Label>
-                        <Input
-                            id="channel-url"
-                            v-model="form.url"
-                            type="url"
-                            required
-                            class="font-mono"
-                        />
-                        <InputError :message="form.errors.url" />
+                        <InputError :message="fieldError(field.name)" />
                     </div>
                     <template v-if="editing">
                         <label class="flex items-center gap-2 text-sm">

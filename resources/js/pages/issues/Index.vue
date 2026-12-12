@@ -23,7 +23,13 @@ import {
     show as issueShow,
 } from '@/routes/projects/issues';
 import { index as keysIndex } from '@/routes/projects/keys';
-import type { IssueRow, Member, Paginated, ProjectRef } from '@/types/rustybar';
+import type {
+    IssueRow,
+    IssueStatus,
+    Member,
+    Paginated,
+    ProjectRef,
+} from '@/types/rustybar';
 
 type Filters = {
     status: string;
@@ -143,10 +149,12 @@ function toggle(id: number, value: boolean | 'indeterminate'): void {
             : selected.value.filter((item) => item !== id);
 }
 
-function bulk(action: string, assigneeId: number | null = null): void {
+type BulkChange = { status: IssueStatus } | { assignee_id: number | null };
+
+function bulk(change: BulkChange): void {
     router.post(
         bulkRoute(props.project.id).url,
-        { ids: selected.value, action, assignee_id: assigneeId },
+        { ids: selected.value, ...change },
         { preserveScroll: true, onSuccess: () => (selected.value = []) },
     );
 }
@@ -247,13 +255,22 @@ function clearFilters(): void {
             <span class="mr-1 font-mono text-xs"
                 >{{ selected.length }} selected</span
             >
-            <Button size="sm" variant="outline" @click="bulk('resolve')"
+            <Button
+                size="sm"
+                variant="outline"
+                @click="bulk({ status: 'resolved' })"
                 ><Check /> Resolve</Button
             >
-            <Button size="sm" variant="outline" @click="bulk('mute')"
+            <Button
+                size="sm"
+                variant="outline"
+                @click="bulk({ status: 'muted' })"
                 ><BellOff /> Mute</Button
             >
-            <Button size="sm" variant="outline" @click="bulk('unresolve')"
+            <Button
+                size="sm"
+                variant="outline"
+                @click="bulk({ status: 'unresolved' })"
                 ><RotateCcw /> Unresolve</Button
             >
             <DropdownMenu>
@@ -269,11 +286,11 @@ function clearFilters(): void {
                     <DropdownMenuItem
                         v-for="member in members"
                         :key="member.id"
-                        @select="bulk('assign', member.id)"
+                        @select="bulk({ assignee_id: member.id })"
                     >
                         {{ member.name }}
                     </DropdownMenuItem>
-                    <DropdownMenuItem @select="bulk('assign', null)"
+                    <DropdownMenuItem @select="bulk({ assignee_id: null })"
                         >Nobody</DropdownMenuItem
                     >
                 </DropdownMenuContent>

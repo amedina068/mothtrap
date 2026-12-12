@@ -2,8 +2,10 @@
 
 namespace App\Mcp\Tools;
 
-use App\Actions\Issues\UnresolveIssue;
+use App\Actions\Issues\ChangeIssueState;
+use App\Enums\IssueStatus;
 use App\Models\User;
+use App\Support\IssueStateChange;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -31,9 +33,9 @@ class UnresolveIssueTool extends ProductTool
         return TokenAbilities::ISSUES_WRITE;
     }
 
-    public function handle(Request $request, UnresolveIssue $unresolve): Response|ResponseFactory
+    public function handle(Request $request, ChangeIssueState $changeState): Response|ResponseFactory
     {
-        return $this->run($request, function (User $user) use ($request, $unresolve): Response|ResponseFactory {
+        return $this->run($request, function (User $user) use ($request, $changeState): Response|ResponseFactory {
             $input = $request->validate(['issue_id' => ['required', 'integer']]);
             $issue = self::findIssue($user, (int) $input['issue_id']);
 
@@ -41,7 +43,9 @@ class UnresolveIssueTool extends ProductTool
                 return self::issueNotFound((int) $input['issue_id']);
             }
 
-            return self::ok(['issue' => self::summary($unresolve->handle($issue, $user))]);
+            $change = IssueStateChange::from(['status' => IssueStatus::Unresolved->value]);
+
+            return self::ok(['issue' => self::summary($changeState->handle($issue, $user, $change))]);
         });
     }
 
