@@ -55,7 +55,7 @@ class ChannelsAndRulesTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('channels/Index')
                 ->has('channels', 4)
-                ->where('channels.3.secret', fn (?string $secret) => $secret === null || str_starts_with($secret, 'whsec_'))
+                ->where('channels.1.editable.secret', ['value' => null, 'set' => true])
                 ->where('can.manage', true));
     }
 
@@ -84,8 +84,8 @@ class ChannelsAndRulesTest extends TestCase
 
         $this->actingAs($user)->get('/channels')->assertInertia(fn (Assert $page) => $page
             ->where('can.manage', false)
-            ->where('channels.0.secret', null)
-            ->where('channels.0.config', null));
+            ->where('channels.0.editable', null)
+            ->missing('channels.0.config'));
         $this->actingAs($user)->post('/channels', ['type' => 'email', 'name' => 'E', 'address' => 'a@example.com'])->assertForbidden();
         $this->actingAs($user)->post("/channels/{$channel->id}/test")->assertForbidden();
     }

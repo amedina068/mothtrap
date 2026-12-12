@@ -3,7 +3,6 @@
 namespace App\Alerts\Senders;
 
 use App\Alerts\AlertMessage;
-use App\Alerts\WebhookUrl;
 use App\Models\NotificationChannel;
 use Illuminate\Support\Str;
 
@@ -14,7 +13,7 @@ use Illuminate\Support\Str;
  * ping. The title escapes the markdown characters, and each field is one code
  * span with no backtick. Then the text cannot make a masked link.
  */
-class DiscordSender implements ChannelSender
+class DiscordSender extends UrlSender
 {
     private const COLORS = [
         'fatal' => 0xB91C1C,
@@ -24,7 +23,12 @@ class DiscordSender implements ChannelSender
         'debug' => 0x737373,
     ];
 
-    public function send(NotificationChannel $channel, AlertMessage $message): void
+    public function type(): string
+    {
+        return NotificationChannel::TYPE_DISCORD;
+    }
+
+    protected function payload(AlertMessage $message): array
     {
         $level = $message->data['issue']['level'] ?? 'info';
         $fields = [];
@@ -33,19 +37,16 @@ class DiscordSender implements ChannelSender
             $fields[] = ['name' => $label, 'value' => '`'.Str::limit(str_replace('`', '', $value), 1000).'`', 'inline' => true];
         }
 
-        WebhookUrl::client(NotificationChannel::TYPE_DISCORD, (string) ($channel->config['url'] ?? ''))
-            ->asJson()
-            ->post((string) ($channel->config['url'] ?? ''), [
-                'content' => self::escape($message->headline()),
-                'allowed_mentions' => ['parse' => []],
-                'embeds' => [array_filter([
-                    'title' => Str::limit(self::escape($message->summary()), 250),
-                    'url' => $message->url(),
-                    'color' => self::COLORS[$level] ?? self::COLORS['info'],
-                    'fields' => $fields,
-                ], fn (mixed $value): bool => $value !== null && $value !== [])],
-            ])
-            ->throw();
+        return [
+            'content' => self::escape($message->headline()),
+            'allowed_mentions' => ['parse' => []],
+            'embeds' => [array_filter([
+                'title' => Str::limit(self::escape($message->summary()), 250),
+                'url' => $message->url(),
+                'color' => self::COLORS[$level] ?? self::COLORS['info'],
+                'fields' => $fields,
+            ], fn (mixed $value): bool => $value !== null && $value !== [])],
+        ];
     }
 
     /**

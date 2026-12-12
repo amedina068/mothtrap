@@ -185,7 +185,7 @@ class WebhookUrlSecurityTest extends TestCase
             return Http::response('ok');
         });
 
-        ChannelSenders::deliver($channel, AlertMessage::test($channel));
+        app(ChannelSenders::class)->deliver($channel, AlertMessage::test($channel));
 
         $this->assertSame([$resolve], $options['curl'][CURLOPT_RESOLVE] ?? null);
         $this->assertFalse($options['allow_redirects'] ?? true);
@@ -203,7 +203,7 @@ class WebhookUrlSecurityTest extends TestCase
             return Http::response('ok');
         });
 
-        ChannelSenders::deliver($channel, AlertMessage::test($channel));
+        app(ChannelSenders::class)->deliver($channel, AlertMessage::test($channel));
 
         $this->assertSame(['dual.example.com:8443:93.184.215.14,[2606:2800:220:1::1]'], $options['curl'][CURLOPT_RESOLVE]);
     }
@@ -217,7 +217,7 @@ class WebhookUrlSecurityTest extends TestCase
         $this->dns[(string) parse_url($url, PHP_URL_HOST)] = ['169.254.169.254'];
 
         try {
-            ChannelSenders::deliver($channel, AlertMessage::test($channel));
+            app(ChannelSenders::class)->deliver($channel, AlertMessage::test($channel));
             $this->fail('The send did not stop.');
         } catch (RuntimeException) {
             // The sender refuses the new address.
@@ -250,7 +250,7 @@ class WebhookUrlSecurityTest extends TestCase
         $channel = NotificationChannel::factory()->for($organization)->create(['type' => 'webhook', 'config' => ['url' => 'https://hooks.example.com/rustybar', 'secret' => 'whsec_test']]);
 
         try {
-            ChannelSenders::deliver($channel, AlertMessage::test($channel));
+            app(ChannelSenders::class)->deliver($channel, AlertMessage::test($channel));
         } catch (Throwable) {
             // The queue tries again.
         }

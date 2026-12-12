@@ -71,7 +71,7 @@ class AlertMessageInjectionTest extends TestCase
     {
         Http::fake(['*' => Http::response('ok')]);
 
-        ChannelSenders::deliver($this->channel('slack', 'https://hooks.slack.com/services/T0/B0/x'), $this->message());
+        app(ChannelSenders::class)->deliver($this->channel('slack', 'https://hooks.slack.com/services/T0/B0/x'), $this->message());
 
         Http::assertSent(function (Request $request): bool {
             $block = $request['blocks'][0]['text'];
@@ -105,7 +105,7 @@ class AlertMessageInjectionTest extends TestCase
     {
         Http::fake(['*' => Http::response('ok')]);
 
-        ChannelSenders::deliver($this->channel('discord', 'https://discord.com/api/webhooks/1/abc'), $this->message());
+        app(ChannelSenders::class)->deliver($this->channel('discord', 'https://discord.com/api/webhooks/1/abc'), $this->message());
 
         Http::assertSent(function (Request $request): bool {
             $this->assertSame(['parse' => []], $request['allowed_mentions']);
