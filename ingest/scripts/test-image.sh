@@ -8,6 +8,10 @@
 # route of NGINX shows no detail. It also checks that the NGINX access log
 # keeps no setup token, no login link and no invitation token.
 #
+# During an upgrade, the ingest waits for the schema and keeps the events
+# in the spool. A second container runs a migration of 20 seconds with a
+# start period of 1 second, and its health check must not become unhealthy.
+#
 # At the end, the script measures `docker stop` three times. The median
 # must be less than 3 seconds, and the events that the ingest accepted just
 # before the stop must be in the database after the start.
@@ -20,12 +24,13 @@ set -eu
 image=${1:?Give the image name, for example rustybar:local}
 port=${2:-48151}
 name="rustybar-ingest-image-test-$$"
+slow="$name-slow"
 work=$(mktemp -d)
 base="http://127.0.0.1:$port"
 
 cleanup() {
-    docker rm -f "$name" > /dev/null 2>&1 || true
-    docker volume rm "$name" > /dev/null 2>&1 || true
+    docker rm -f "$name" "$slow" > /dev/null 2>&1 || true
+    docker volume rm "$name" "$slow" > /dev/null 2>&1 || true
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -222,10 +227,83 @@ else
     failed=1
 fi
 
+# The ingest waits for the schema. Without the row of the expected
+# migration, the ingest does not exit, /up answers, the events stay in the
+# spool, and the worker writes them when the row is back.
+marker=$(sed -n 's/^pub const EXPECTED_MIGRATION: &str = "\(.*\)";/\1/p' "$(dirname "$0")/../crates/ingest-db/src/schema.rs")
+sql() { docker exec "$name" sqlite3 /data/database.sqlite "$1"; }
+sql "DELETE FROM migrations WHERE migration = '$marker'"
+docker exec "$name" /command/s6-svc -r /run/service/rustybar-ingest
+sleep 3
+pid=$(docker exec "$name" pgrep -x rustybar-ingest || true)
+check "200 for an event while the ingest waits for the schema" 200 \
+    --data-binary '{"message":"Schema wait test","platform":"python"}' -H 'Content-Type: application/json' \
+    "$base/api/900/store/?sentry_key=$sentry_key"
+check "200 for /up while the ingest waits for the schema" 200 "$base/up"
+sleep 3
+if docker logs "$name" 2>&1 | grep -q 'waiting for the schema' \
+    && docker exec "$name" curl -s http://127.0.0.1:8081/healthz | grep -q '"status":"waiting"' \
+    && [ "$(docker exec "$name" pgrep -x rustybar-ingest || true)" = "$pid" ]; then
+    echo "ok    the ingest waits for the schema and does not restart"
+else
+    echo "FAIL  the ingest does not wait for the schema"
+    failed=1
+fi
+sql "INSERT INTO migrations (migration, batch) VALUES ('$marker', 1)"
+attempt=0
+until [ "$(sql "SELECT COUNT(*) FROM issues WHERE title = 'Schema wait test'")" = "1" ] || [ "$attempt" -ge 15 ]; do
+    attempt=$((attempt + 1))
+    sleep 1
+done
+if [ "$attempt" -lt 15 ] && [ "$(docker exec "$name" pgrep -x rustybar-ingest || true)" = "$pid" ]; then
+    echo "ok    the worker wrote the event $attempt s after the schema was ready, with no restart"
+else
+    echo "FAIL  the worker did not write the event after the schema was ready ($attempt s)"
+    docker logs "$name" 2>&1 | grep -i 'schema\|worker' | tail -5
+    failed=1
+fi
+
+# A long migration does not make the container unhealthy. The second
+# container has a migration of 20 seconds and a start period of 1 second.
+cat > "$work/slow.php" << 'PHP'
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        sleep(20);
+    }
+};
+PHP
+chmod 644 "$work/slow.php"
+docker run -d --name "$slow" -v "$slow:/data" \
+    -v "$work/slow.php:/var/www/html/database/migrations/2099_01_01_000000_slow_test.php:ro" \
+    --health-start-period=1s --health-start-interval=1s --health-interval=2s --health-retries=1 \
+    "$image" > /dev/null
+states=""
+attempt=0
+until docker exec "$slow" curl -fsS -o /dev/null http://127.0.0.1:8080/up 2> /dev/null; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -gt 90 ] && break
+    states="$states $(docker inspect --format '{{.State.Health.Status}}' "$slow")"
+    sleep 1
+done
+outputs=$(docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "$slow")
+if [ "$attempt" -le 90 ] && ! printf '%s' "$states" | grep -q unhealthy \
+    && printf '%s' "$outputs" | grep -q 'waiting: the entrypoint runs the migrations'; then
+    echo "ok    the health check shows waiting during a migration of 20 seconds"
+else
+    echo "FAIL  the health check during a migration of 20 seconds:$states"
+    failed=1
+fi
+docker rm -f "$slow" > /dev/null
+
 # docker stop must take less than 3 seconds (the median of 3 runs). Before
 # the first stop, the ingest accepts 20 events. They must be in the
 # database after the start.
-sql() { docker exec "$name" sqlite3 /data/database.sqlite "$1"; }
 stop_events="SELECT COUNT(*) FROM events WHERE issue_id IN (SELECT id FROM issues WHERE title = 'Stop test')"
 events_before=$(sql "$stop_events")
 sent=0

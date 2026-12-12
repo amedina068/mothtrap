@@ -17,6 +17,8 @@ Every other client gets only the status: `{"status":"ok"}` with `200`, or `{"sta
 
 A full spool does not change the status code. The ingest answers `429` to the SDKs, and `ingest.spool.full` is `true`.
 
+A worker that waits for the schema does not change the status code either. `ingest.worker.status` is `waiting`. So `/up` and the Docker health check stay healthy during an upgrade.
+
 ## The JSON
 
 ```json
@@ -59,6 +61,7 @@ A full spool does not change the status code. The ingest answers `429` to the SD
       "duplicate": 30
     },
     "worker": {
+      "status": "running",
       "lag_seconds": 0.4,
       "batches": 4211,
       "last_batch_at": "2026-12-11T10:00:01.250000Z",
@@ -86,6 +89,7 @@ The counters start at 0 when the process starts. `last_minute` counts the last 6
 | `items_dropped` | integer | The envelope items that the ingest accepts and drops: attachments, sessions, transactions, client reports, and the other types that v0.1 does not use. |
 | `client_discarded` | integer | The sum of `quantity` in the `discarded_events` of the `client_report` items. The SDKs dropped these events before they sent them. |
 | `events_dropped_total` | object | The dropped events since the start, for each reason. The table "The drop reasons" gives the reasons. |
+| `worker.status` | string | `running`, or `waiting` while the worker waits for the schema. The section "During an upgrade" tells more. |
 | `worker.lag_seconds` | number | The age of the oldest event that the worker did not write, in seconds. The value is `0` when the spool has no pending event. |
 | `worker.batches` | integer | The batches that the worker wrote. One batch is one transaction. |
 | `worker.last_batch_at` | string or null | The time of the last batch, RFC 3339 in UTC. |
@@ -133,6 +137,22 @@ The folder has a limit of 64 MiB. After each write, the worker removes the oldes
 - If `events_dropped_total.db_refused` increases, the database refuses some events. Read the log lines of the worker for the project id, the reason and the SQLSTATE.
 - If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder.
 
+## During an upgrade
+
+The worker writes to the database only when the `migrations` table has a row for `EXPECTED_MIGRATION` (`ingest/crates/ingest-db/src/schema.rs`). While the row is missing, for example while a long migration runs, the ingest does not exit:
+
+- The HTTP side accepts the events and writes them to the spool.
+- `worker.status` is `waiting`, and `worker.lag_seconds` grows.
+- The ingest checks the schema every 2 seconds. It writes this line at the start of the wait, and then one time every 30 seconds:
+  `rustybar-ingest is waiting for the schema. The database schema is not ready. The migrations table has no row for <name>. ...`
+- When the row appears, the worker writes the events of the spool to the database. The process does not restart.
+
+If the spool is full during the wait, the routes answer `429` with `Retry-After: 10`, and `rate_limited` counts each answer. The SDKs send the events again later. With events of 2 KiB, the default spool of 512 MiB holds about 260,000 events. At 1,000 events each second, that is about 4 minutes. If a migration runs longer and the SDKs send many events, set `RUSTYBAR_SPOOL_MAX_MB` higher before the upgrade.
+
+An empty database has no tables. Then the ingest waits for the schema before it listens.
+
+In the Docker image, the entrypoint runs the migrations before the services start, with no time limit. While the entrypoint runs, the image health check passes with the output `waiting: the entrypoint runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' rustybar` shows the output.
+
 ## The spool size lines in the log
 
 The ingest writes one log line when the spool crosses a mark. It does not write a line for each event.
@@ -165,4 +185,4 @@ Before an early answer, the ingest reads the body to the end and discards it, wi
 
 ## Test the routes through NGINX
 
-`ingest/scripts/test-image.sh <image>` starts the image, sends large bodies through NGINX, and checks the `401`, `403`, `413` and `429` answers. It also sends a gzip bomb with no key, and checks that `/ingest/healthz` shows only the status.
+`ingest/scripts/test-image.sh <image>` starts the image, sends large bodies through NGINX, and checks the `401`, `403`, `413` and `429` answers. It also sends a gzip bomb with no key, and checks that `/ingest/healthz` shows only the status. It also checks the wait for the schema, the health check during a slow migration, and `docker stop`: the median of three stops must be less than 3 seconds, with no lost event.
