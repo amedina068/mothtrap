@@ -37,8 +37,12 @@ type IndexProps = {
     can: { create: boolean };
 };
 
-/** "loading" shows skeletons. "failed" shows the card with no counts. */
-type StatsState = ProjectStats | 'loading' | 'failed';
+/**
+ * "loading" shows skeletons. "unavailable" shows the card with no counts:
+ * the counts failed (the page shows the error once, above the list), or
+ * the project was created after the first request.
+ */
+type StatsState = ProjectStats | 'loading' | 'unavailable';
 
 function ProjectItem({
     project,
@@ -130,7 +134,8 @@ function ProjectList({
     stats,
 }: {
     projects: Project[];
-    stats: (project: Project) => StatsState;
+    /** The counts by project id, or one state for every card. */
+    stats: Map<number, ProjectStats> | 'loading' | 'unavailable';
 }) {
     return (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -138,7 +143,11 @@ function ProjectList({
                 <ProjectItem
                     key={project.id}
                     project={project}
-                    stats={stats(project)}
+                    stats={
+                        typeof stats === 'string'
+                            ? stats
+                            : (stats.get(project.id) ?? 'unavailable')
+                    }
                 />
             ))}
         </ul>
@@ -160,7 +169,7 @@ function ProjectsWithStats({
                     <span role="status" className="sr-only">
                         Loading the project counts
                     </span>
-                    <ProjectList projects={projects} stats={() => 'loading'} />
+                    <ProjectList projects={projects} stats="loading" />
                 </div>
             }
             rescue={({ reloading }) => (
@@ -171,22 +180,16 @@ function ProjectsWithStats({
                         onRetry={() => router.reload({ only: ['stats'] })}
                         retrying={reloading}
                     />
-                    <ProjectList projects={projects} stats={() => 'failed'} />
+                    <ProjectList projects={projects} stats="unavailable" />
                 </div>
             )}
         >
-            {() => {
-                const byId = new Map(stats?.map((row) => [row.id, row]));
-
-                // A project that was created after the first request has no
-                // counts yet.
-                return (
-                    <ProjectList
-                        projects={projects}
-                        stats={(project) => byId.get(project.id) ?? 'failed'}
-                    />
-                );
-            }}
+            {() => (
+                <ProjectList
+                    projects={projects}
+                    stats={new Map(stats?.map((row) => [row.id, row]))}
+                />
+            )}
         </Deferred>
     );
 }
