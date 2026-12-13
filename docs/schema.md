@@ -153,6 +153,10 @@ One row for each tag of an event. `project_id` and `issue_id` are copies of the 
 | `key` | `varchar` | `character varying(64)` | no | Rust | |
 | `value` | `varchar` | `character varying(200)` | no | Rust | |
 
+The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter.
+
+Known limit: for a common tag, Postgres walks the issues of the current status in list order and probes `(issue_id, key, value)` for each issue. Postgres estimates the frequency of a tag over all statuses. So a tag that only issues of another status have looks common, and Postgres walks every issue of the current status. At 800,000 unresolved issues, this took 540 ms. If this limit becomes a problem, create a covering index `(project_id, key, value, issue_id)` with `CREATE INDEX CONCURRENTLY`. Then drop the index `(project_id, key, value)`, because the new index starts with the same columns.
+
 ### `issue_hourly_counts`
 
 One row for each issue and each hour. The primary key is `(issue_id, hour)`. The rows stay when the retention job deletes the events. Rust adds to a row with this SQL, on SQLite and on Postgres:
