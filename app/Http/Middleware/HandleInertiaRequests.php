@@ -6,8 +6,11 @@ use App\Alerts\Senders\EmailSender;
 use App\Models\Project;
 use App\Models\User;
 use App\Support\CurrentOrganization;
+use Closure;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
+use Symfony\Component\HttpFoundation\Response;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -19,6 +22,30 @@ class HandleInertiaRequests extends Middleware
      * @var string
      */
     protected $rootView = 'app';
+
+    /**
+     * Encrypt the browser history when the browser can do it, so Back after
+     * log out cannot show the props of a signed-in page.
+     */
+    public function handle(Request $request, Closure $next): Response
+    {
+        Inertia::encryptHistory($this->isSecureContext($request));
+
+        return parent::handle($request, $next);
+    }
+
+    /**
+     * The browser has crypto.subtle only in a secure context: HTTPS, or
+     * localhost over HTTP. A plain HTTP address on the LAN has none.
+     */
+    private function isSecureContext(Request $request): bool
+    {
+        $host = $request->getHost();
+
+        return $request->isSecure()
+            || in_array($host, ['localhost', '127.0.0.1', '[::1]'], true)
+            || str_ends_with($host, '.localhost');
+    }
 
     /**
      * Determines the current asset version.

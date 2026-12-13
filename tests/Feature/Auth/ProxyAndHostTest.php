@@ -20,12 +20,26 @@ class ProxyAndHostTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function failLogin(string $email, string $remoteAddress, string $forwardedFor): int
+    /**
+     * Post a wrong password and return the error on the email field.
+     */
+    private function failLogin(string $email, string $remoteAddress, string $forwardedFor): string
     {
-        return $this->withServerVariables(['REMOTE_ADDR' => $remoteAddress])
+        return (string) $this->withServerVariables(['REMOTE_ADDR' => $remoteAddress])
             ->withHeader('X-Forwarded-For', $forwardedFor)
-            ->post('/login', ['email' => $email, 'password' => 'wrong-password'])
-            ->getStatusCode();
+            ->postJson('/login', ['email' => $email, 'password' => 'wrong-password'])
+            ->assertUnprocessable()
+            ->json('errors.email.0');
+    }
+
+    private function assertLockedOut(string $emailError): void
+    {
+        $this->assertStringStartsWith('Too many login attempts.', $emailError);
+    }
+
+    private function assertNotLockedOut(string $emailError): void
+    {
+        $this->assertSame('These credentials do not match our records.', $emailError);
     }
 
     public function test_the_login_limit_of_one_client_behind_the_proxy_does_not_lock_out_another_client(): void
@@ -36,8 +50,8 @@ class ProxyAndHostTest extends TestCase
             $this->failLogin($user->email, '127.0.0.1', '203.0.113.10');
         }
 
-        $this->assertSame(429, $this->failLogin($user->email, '127.0.0.1', '203.0.113.10'));
-        $this->assertNotSame(429, $this->failLogin($user->email, '127.0.0.1', '198.51.100.20'));
+        $this->assertLockedOut($this->failLogin($user->email, '127.0.0.1', '203.0.113.10'));
+        $this->assertNotLockedOut($this->failLogin($user->email, '127.0.0.1', '198.51.100.20'));
     }
 
     public function test_x_forwarded_for_from_an_untrusted_address_is_ignored(): void
@@ -49,7 +63,7 @@ class ProxyAndHostTest extends TestCase
         }
 
         // A new forged value does not give the attacker a new limit.
-        $this->assertSame(429, $this->failLogin($user->email, '198.51.100.7', '203.0.113.99'));
+        $this->assertLockedOut($this->failLogin($user->email, '198.51.100.7', '203.0.113.99'));
     }
 
     public function test_trusted_proxies_comes_from_the_environment(): void
