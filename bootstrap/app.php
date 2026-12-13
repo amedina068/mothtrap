@@ -7,6 +7,7 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\TrustHosts;
 use App\Http\Middleware\TrustProxies;
 use App\Http\Middleware\UseAppUrl;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -42,7 +43,20 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [SecurityHeaders::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
-        );
+        $rendersJson = fn (Request $request): bool => $request->is('api/*') || $request->expectsJson();
+
+        $exceptions->shouldRenderJsonWhen($rendersJson);
+
+        // A guest request from an open page (an Inertia visit or a form post)
+        // comes from a session that ended. Tell the user on the login page.
+        // A plain visit of a URL by a guest gets no notice.
+        $exceptions->render(function (AuthenticationException $exception, Request $request) use ($rendersJson) {
+            $loginUrl = $exception->redirectTo($request);
+
+            if ($loginUrl === null || $rendersJson($request) || (! $request->inertia() && $request->isMethod('GET'))) {
+                return null;
+            }
+
+            return redirect()->guest($loginUrl)->with('status', __('Your session ended. Log in again.'));
+        });
     })->create();
