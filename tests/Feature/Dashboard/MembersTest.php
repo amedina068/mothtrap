@@ -33,6 +33,30 @@ class MembersTest extends TestCase
                 ->where('can.manageOwners', false));
     }
 
+    /**
+     * Only an owner or an admin sees the member emails and the open
+     * invitations. A member sees the names and the roles.
+     */
+    public function test_a_member_sees_no_member_email(): void
+    {
+        [$admin, , $organization] = $this->workspace(Organization::ROLE_ADMIN);
+        $member = $this->memberOf($organization);
+        OrganizationInvitation::factory()->for($organization)->create(['email' => 'new@example.com']);
+
+        $this->actingAs($member)->get('/members')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('members', 2)
+                ->has('members.0', fn (Assert $row) => $row->hasAll(['id', 'name', 'role', 'joined_at'])->missing('email'))
+                ->has('invitations', 0)
+                ->where('can.manage', false));
+
+        $this->actingAs($admin)->get('/members')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('members', fn ($members): bool => collect($members)->pluck('email')->contains($member->email))
+                ->where('invitations.0.email', 'new@example.com'));
+    }
+
     public function test_an_admin_makes_an_invitation_link(): void
     {
         [$user, , $organization] = $this->workspace(Organization::ROLE_ADMIN);

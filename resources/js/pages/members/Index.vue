@@ -30,7 +30,8 @@ import { destroy as revokeInvitation } from '@/routes/members/invitations';
 type MemberRow = {
     id: number;
     name: string;
-    email: string;
+    // Only an owner or an admin gets the email.
+    email?: string;
     role: string;
     joined_at: string | null;
 };
@@ -51,9 +52,7 @@ const props = defineProps<{
 }>();
 
 const page = usePage();
-const currentUserId = computed(
-    () => (page.props.auth.user as { id: number }).id,
-);
+const currentUserId = computed(() => page.props.auth.user.id);
 
 const form = useForm({ email: '', role: 'member' });
 const link = ref<{ email: string; url: string } | null>(null);
@@ -187,7 +186,10 @@ function remove(): void {
                                 >(you)</span
                             >
                         </p>
-                        <p class="text-xs break-all text-muted-foreground">
+                        <p
+                            v-if="member.email"
+                            class="text-xs break-all text-muted-foreground"
+                        >
                             {{ member.email }}
                         </p>
                     </div>

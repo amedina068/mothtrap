@@ -102,6 +102,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('keys', [ProjectKeyController::class, 'store'])->name('projects.keys.store');
         Route::patch('keys/{key}', [ProjectKeyController::class, 'update'])->name('projects.keys.update');
         Route::post('keys/{key}/rotate', [ProjectKeyController::class, 'rotate'])->name('projects.keys.rotate');
+        Route::post('keys/{key}/reveal', [ProjectKeyController::class, 'reveal'])
+            ->middleware('password.confirm')
+            ->name('projects.keys.reveal');
 
         Route::get('settings', [ProjectSettingsController::class, 'edit'])->name('projects.settings.edit');
         Route::patch('settings', [ProjectSettingsController::class, 'update'])->name('projects.settings.update');
