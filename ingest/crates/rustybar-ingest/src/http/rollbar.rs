@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 
 use crate::http::body::{self, BodyError};
 use crate::http::refusal::{
-    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked, rate_limited,
+    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, rate_limited,
     refuse_unread, refused,
 };
 use crate::keys::Snapshot;
@@ -161,7 +161,7 @@ fn prepare_item(
 pub async fn item(State(state): State<AppState>, request: Request) -> Response {
     let client_ip = client_ip(&request);
     let address = client_ip.as_deref().unwrap_or(UNKNOWN_ADDRESS);
-    let (parts, body) = request.into_parts();
+    let (parts, mut body) = request.into_parts();
     let limit = http::MAX_EVENT_BODY_BYTES;
     let snapshot: Arc<Snapshot> = state.keys().snapshot();
 
@@ -181,12 +181,10 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
             }
         },
         None => {
-            if let Some(retry_after) = state.failures().blocked(address, state.now()) {
-                if body::drain(body).await > limit {
-                    return too_large();
-                }
-                return blocked(&state, &ANSWERS, retry_after);
-            }
+            body = match blocked_unread(&state, &ANSWERS, address, body, limit).await {
+                Ok(body) => body,
+                Err(response) => return response,
+            };
             None
         }
     };
