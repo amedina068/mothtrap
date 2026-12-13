@@ -1,0 +1,205 @@
+import { Deferred, Head, router, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+
+import { ErrorState } from '@/components/common/ErrorState';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
+import { Pagination } from '@/components/common/Pagination';
+import type { StatusCounts } from '@/components/issues/list/IssueTable';
+import {
+    IssueListEmpty,
+    IssueTable,
+} from '@/components/issues/list/IssueTable';
+import { SortSelect } from '@/components/issues/list/SortSelect';
+import type { ListVisit } from '@/components/issues/list/StatusTabs';
+import { StatusTabs } from '@/components/issues/list/StatusTabs';
+import AppLayout from '@/layouts/AppLayout';
+import { httpErrorMessage } from '@/lib/http-errors';
+import type { IssueFilters } from '@/lib/issue-filters';
+import {
+    issueFiltersHref,
+    parseIssueFilters,
+    withIssueFilters,
+} from '@/lib/issue-filters';
+import { show as projectShow } from '@/routes/projects';
+import { index as issuesIndex } from '@/routes/projects/issues';
+import type { Page } from '@/types/common';
+import type { IssueRow } from '@/types/issues';
+import type { ProjectRef } from '@/types/projects';
+
+type IssuesIndexProps = {
+    project: ProjectRef;
+    issues: Page<IssueRow>;
+    // Deferred props: undefined until the second request loads them.
+    issues_total?: number;
+    statusCounts?: StatusCounts;
+};
+
+/** A list visit that did not load: its URL and what to tell the user. */
+type Failure = { href: string; message: string };
+
+export default function Index({
+    project,
+    issues,
+    issues_total,
+    statusCounts,
+}: IssuesIndexProps) {
+    // The URL owns the status, the sort, the page and the filters.
+    const filters = parseIssueFilters(usePage().url);
+    const issuesPath = issuesIndex(project.id).url;
+    const [loading, setLoading] = useState(false);
+    const [failure, setFailure] = useState<Failure | null>(null);
+    // True from a list change until the total of the new list loads.
+    const [totalStale, setTotalStale] = useState(false);
+
+    /**
+     * Only the rows reload. The counts stay, and the total of the new list
+     * loads after the rows, off the path of the first paint.
+     */
+    function listVisit(href: string): ListVisit {
+        return {
+            only: ['issues'],
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            onStart: () => {
+                setLoading(true);
+                setTotalStale(true);
+            },
+            onFinish: () => setLoading(false),
+            onSuccess: () => {
+                setFailure(null);
+                router.reload({
+                    only: ['issues_total'],
+                    onSuccess: () => setTotalStale(false),
+                });
+            },
+            // Return false: the error state replaces the global toast.
+            onHttpException: (response) => {
+                setFailure({
+                    href,
+                    message: httpErrorMessage(response.status),
+                });
+
+                return false;
+            },
+            onNetworkError: () => {
+                setFailure({
+                    href,
+                    message: 'Check the network, then try again.',
+                });
+
+                return false;
+            },
+        };
+    }
+
+    function visit(href: string): void {
+        router.get(href, {}, listVisit(href));
+    }
+
+    function show(next: IssueFilters): void {
+        visit(issueFiltersHref(issuesPath, next));
+    }
+
+    function clearFilters(): void {
+        show(
+            withIssueFilters(filters, {
+                level: null,
+                environment: null,
+                release: null,
+                tags: [],
+                query: null,
+            }),
+        );
+    }
+
+    let list;
+
+    if (failure) {
+        list = (
+            <ErrorState
+                title="The issues did not load."
+                description={failure.message}
+                retrying={loading}
+                onRetry={() => visit(failure.href)}
+            />
+        );
+    } else if (issues.data.length > 0) {
+        list = (
+            <>
+                <IssueTable
+                    projectId={project.id}
+                    issues={issues.data}
+                    filters={filters}
+                    busy={loading}
+                />
+                <Pagination
+                    meta={{
+                        ...issues.meta,
+                        total: totalStale ? null : (issues_total ?? null),
+                    }}
+                />
+            </>
+        );
+    } else {
+        list = (
+            <Deferred
+                data="statusCounts"
+                fallback={
+                    <PageSkeleton
+                        variant="section"
+                        label="Loading the issues"
+                    />
+                }
+            >
+                {statusCounts && (
+                    <IssueListEmpty
+                        projectId={project.id}
+                        filters={filters}
+                        counts={statusCounts}
+                        onClearFilters={clearFilters}
+                    />
+                )}
+            </Deferred>
+        );
+    }
+
+    return (
+        <AppLayout
+            breadcrumbs={[
+                { title: project.name, href: projectShow(project.id) },
+                { title: 'Issues', href: issuesPath },
+            ]}
+        >
+            <Head title={`Issues - ${project.name}`} />
+
+            <div className="flex flex-col gap-6">
+                <header className="flex flex-col gap-1">
+                    <h1 className="text-xl font-semibold text-foreground">
+                        Issues
+                    </h1>
+                    <p className="text-muted-foreground sm:text-sm">
+                        The errors of {project.name}, grouped by fingerprint.
+                    </p>
+                </header>
+
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <StatusTabs
+                        filters={filters}
+                        issuesPath={issuesPath}
+                        counts={statusCounts}
+                        visit={listVisit}
+                    />
+                    <SortSelect
+                        value={filters.sort}
+                        onChange={(sort) =>
+                            show(withIssueFilters(filters, { sort }))
+                        }
+                    />
+                </div>
+
+                {list}
+            </div>
+        </AppLayout>
+    );
+}

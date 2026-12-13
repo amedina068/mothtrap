@@ -1,0 +1,321 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { checkEveryViewport, fixtures, logInOnce } from '../fixtures';
+
+function storefront() {
+    const project = fixtures().projects.find(
+        (item) => item.name === 'Storefront',
+    );
+
+    if (!project) {
+        throw new Error('The e2e seed has no Storefront project.');
+    }
+
+    return project;
+}
+
+function issuesPath(projectId: number): string {
+    return `/projects/${projectId}/issues`;
+}
+
+function statusNav(page: Page) {
+    return page.getByRole('navigation', { name: 'Issue status' });
+}
+
+/** Opens the list and waits for the h1 and the deferred tab counts. */
+async function openIssues(page: Page, search = ''): Promise<void> {
+    await page.goto(`${issuesPath(storefront().id)}${search}`);
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'Issues' }),
+    ).toBeVisible();
+    await expect(
+        statusNav(page).getByRole('link', { name: /^Unresolved \d+ issues$/ }),
+    ).toBeVisible();
+}
+
+test.describe('issues list', () => {
+    test.beforeEach(async ({ page }) => {
+        await logInOnce(page, fixtures().users.owner);
+    });
+
+    test('shows the table with the status tabs, the columns and axe clean', async ({
+        page,
+    }) => {
+        await openIssues(page);
+
+        await expect(page).toHaveTitle(/^Issues - Storefront - rustybar$/);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+
+        const tabs = statusNav(page).getByRole('link');
+        await expect(tabs).toHaveText([
+            /^Unresolved\s*\d+\s*issues$/,
+            /^Resolved\s*\d+\s*issues$/,
+            /^Muted\s*\d+\s*issues$/,
+            'All',
+        ]);
+        await expect(
+            statusNav(page).getByRole('link', { name: /^Unresolved/ }),
+        ).toHaveAttribute('aria-current', 'page');
+
+        const table = page.getByRole('table', {
+            name: 'Unresolved issues, sorted by last seen',
+        });
+        await expect(table).toBeVisible();
+
+        for (const name of [
+            'Issue',
+            '24 hours',
+            'Events',
+            'Users',
+            'Last seen',
+            'Assignee',
+        ]) {
+            await expect(
+                table.getByRole('columnheader', { name, exact: true }),
+            ).toBeVisible();
+        }
+
+        await expect(
+            table.getByRole('columnheader', { name: 'Last seen' }),
+        ).toHaveAttribute('aria-sort', 'descending');
+
+        const title = 'RuntimeException: trace with 12 system frames';
+        const row = table.getByRole('row').filter({ hasText: title });
+        await expect(row.getByRole('link', { name: title })).toHaveAttribute(
+            'href',
+            new RegExp(`/issues/${fixtures().issues.systemFrames}$`),
+        );
+        await expect(row.getByText('Level error')).toBeVisible();
+        // QA-ux-6: "Last seen" is a `Time`, a tab stop outside the row link.
+        await expect(row.locator('time[datetime]')).toHaveAttribute(
+            'tabindex',
+            '0',
+        );
+        await expect(row.locator('a time')).toHaveCount(0);
+        await expect(row.getByText('Nobody')).toBeVisible();
+
+        // QA-a11y-7: the level badges pass color-contrast in both themes.
+        await checkEveryViewport(page, 'issues');
+    });
+
+    test('switches to the Muted tab and keeps the URL in step', async ({
+        page,
+    }) => {
+        await openIssues(page);
+
+        await statusNav(page)
+            .getByRole('link', { name: /^Muted/ })
+            .click();
+
+        await expect(page).toHaveURL(/\/issues\?status=muted$/);
+        await expect(
+            statusNav(page).getByRole('link', { name: /^Muted/ }),
+        ).toHaveAttribute('aria-current', 'page');
+        const table = page.getByRole('table', {
+            name: 'Muted issues, sorted by last seen',
+        });
+        await expect(
+            table.getByRole('link', {
+                name: 'Low disk space on worker-2: 512 MB free',
+            }),
+        ).toBeVisible();
+        await expect(
+            table.getByRole('link', {
+                name: 'RuntimeException: trace with 12 system frames',
+            }),
+        ).toHaveCount(0);
+    });
+
+    test('sorts by events with the sort select', async ({ page }) => {
+        await openIssues(page);
+
+        await page.getByLabel('Sort by').selectOption('events');
+
+        await expect(page).toHaveURL(/\/issues\?sort=events$/);
+        const table = page.getByRole('table', {
+            name: 'Unresolved issues, sorted by events',
+        });
+        await expect(
+            table.getByRole('columnheader', { name: 'Events' }),
+        ).toHaveAttribute('aria-sort', 'descending');
+        await expect(
+            table.getByRole('columnheader', { name: 'Last seen' }),
+        ).not.toHaveAttribute('aria-sort');
+        // The demo issue with the most events comes first.
+        await expect(table.getByRole('row').nth(1)).toContainText(
+            'NotFoundHttpException',
+        );
+    });
+
+    test('shows the skeleton counts while the deferred props load', async ({
+        page,
+    }) => {
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+
+        await page.route('**/issues*', async (route) => {
+            const partial = route.request().headers()['x-inertia-partial-data'];
+
+            if (partial?.includes('statusCounts')) {
+                await held;
+            }
+
+            await route.continue();
+        });
+
+        await page.goto(issuesPath(storefront().id));
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Issues' }),
+        ).toBeVisible();
+        await expect(
+            statusNav(page).getByRole('link', { name: 'Unresolved' }),
+        ).toBeVisible();
+        await expect(
+            statusNav(page).locator('[data-slot=skeleton]'),
+        ).toHaveCount(3);
+
+        release();
+        await expect(
+            statusNav(page).getByRole('link', {
+                name: /^Unresolved \d+ issues$/,
+            }),
+        ).toBeVisible();
+        await expect(
+            statusNav(page).locator('[data-slot=skeleton]'),
+        ).toHaveCount(0);
+    });
+
+    test('shows an error with Retry when the list does not load', async ({
+        page,
+    }) => {
+        await openIssues(page);
+
+        await page.route('**/issues?status=resolved', (route) =>
+            route.fulfill({ status: 500, body: 'Server error' }),
+        );
+        await statusNav(page)
+            .getByRole('link', { name: /^Resolved/ })
+            .click();
+
+        const alert = page.getByRole('alert');
+        await expect(alert).toContainText('The issues did not load.');
+        await expect(page.getByRole('table')).toHaveCount(0);
+
+        await page.unroute('**/issues?status=resolved');
+        await alert.getByRole('button', { name: 'Try again' }).click();
+
+        await expect(page).toHaveURL(/\/issues\?status=resolved$/);
+        await expect(
+            page.getByRole('table', {
+                name: 'Resolved issues, sorted by last seen',
+            }),
+        ).toBeVisible();
+        await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+
+    test('shows "No issue matches these filters." and clears the filters', async ({
+        page,
+    }) => {
+        await page.goto(
+            `${issuesPath(storefront().id)}?query=no-such-issue-example`,
+        );
+
+        await expect(
+            page.getByText('No issue matches these filters.'),
+        ).toBeVisible();
+        await page.getByRole('button', { name: 'Clear the filters' }).click();
+
+        await expect(page).toHaveURL(/\/issues$/);
+        await expect(page.getByRole('table')).toBeVisible();
+    });
+
+    test('shows "No errors yet." with the setup guide on a new project', async ({
+        page,
+    }) => {
+        await page.goto('/projects');
+        const xsrf = (await page.context().cookies()).find(
+            (cookie) => cookie.name === 'XSRF-TOKEN',
+        );
+        expect(xsrf).toBeDefined();
+
+        const created = await page.request.post('/projects', {
+            headers: { 'X-XSRF-TOKEN': decodeURIComponent(xsrf!.value) },
+            form: { name: `Empty e2e ${Date.now()}`, platform: 'php' },
+            maxRedirects: 0,
+        });
+        expect(created.status()).toBe(302);
+        const projectId = Number(
+            /\/projects\/(\d+)\//.exec(created.headers().location)?.[1],
+        );
+
+        await page.goto(issuesPath(projectId));
+
+        await expect(page.getByText('No errors yet.')).toBeVisible();
+        await expect(
+            page.getByRole('link', { name: 'Open the setup guide' }),
+        ).toHaveAttribute(
+            'href',
+            new RegExp(`/projects/${projectId}/first-event$`),
+        );
+        await expect(page.getByRole('table')).toHaveCount(0);
+    });
+
+    test('shows the full title of a long issue with no break inside a word', async ({
+        page,
+    }) => {
+        await openIssues(page);
+        await page.setViewportSize({ width: 360, height: 740 });
+
+        const title =
+            'Illuminate\\Http\\Client\\ConnectionException: cURL error 28: Operation timed out after 10001 milliseconds';
+        const link = page.getByRole('link', { name: title });
+
+        await expect(link).toHaveAttribute('title', title);
+        await expect(link).toHaveCSS('overflow-wrap', 'break-word');
+        await expect(link).toHaveCSS('word-break', 'normal');
+        await expect(link).toHaveCSS('white-space', 'normal');
+    });
+
+    test('shows the four tabs at 360 px with 44 px touch targets', async ({
+        browser,
+    }) => {
+        const context = await browser.newContext({
+            viewport: { width: 360, height: 740 },
+            hasTouch: true,
+            isMobile: true,
+        });
+        const page = await context.newPage();
+        await logInOnce(page, fixtures().users.owner);
+        await openIssues(page);
+
+        expect(
+            await page.evaluate(
+                () => window.matchMedia('(pointer: coarse)').matches,
+            ),
+        ).toBe(true);
+
+        // QA-mobile-3: each tab is inside the viewport, with no scroll.
+        for (const tab of await statusNav(page).getByRole('link').all()) {
+            const box = await tab.boundingBox();
+            expect(box).not.toBeNull();
+            expect(box!.x).toBeGreaterThanOrEqual(0);
+            expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+            // QA-mobile-2: 44 x 44 on a coarse pointer.
+            expect(box!.height).toBeGreaterThanOrEqual(44);
+            expect(box!.width).toBeGreaterThanOrEqual(44);
+        }
+
+        // UX-5: at 360 px the row shows the title, the level and the last
+        // seen time. The other columns move under the title.
+        const table = page.getByRole('table');
+        await expect(
+            table.getByRole('columnheader', { name: 'Events' }),
+        ).toBeHidden();
+        const row = table.getByRole('row').nth(1);
+        await expect(row.getByText(/^Level /)).toBeVisible();
+        await expect(row.locator('time[datetime]')).toBeVisible();
+        await expect(row.getByText(/\d+ events?$/)).toBeVisible();
+
+        await context.close();
+    });
+});
