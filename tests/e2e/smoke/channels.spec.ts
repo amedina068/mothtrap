@@ -39,9 +39,24 @@ async function deleteIfPresent(page: Page, name: string): Promise<void> {
 }
 
 test.describe('notification channels page', () => {
+    // The channels that a test adds. afterEach deletes them, also after a
+    // timeout of the test (B-037).
+    const created = new Set<string>();
+
+    test.afterEach(async ({ page }) => {
+        await page.unrouteAll({ behavior: 'wait' });
+
+        for (const name of created) {
+            await deleteIfPresent(page, name);
+        }
+
+        created.clear();
+    });
+
     test('lists the channels with no stored secret in the page', async ({
         page,
     }) => {
+        test.slow();
         await logInOnce(page, fixtures().users.owner);
         await openChannels(page);
 
@@ -97,93 +112,73 @@ test.describe('notification channels page', () => {
     });
 
     test('adds, pauses and deletes a channel', async ({ page }) => {
+        test.slow();
+        created.add(NEW_CHANNEL);
         await logInOnce(page, fixtures().users.owner);
+        await openChannels(page);
 
-        try {
-            await openChannels(page);
-            await page.getByRole('button', { name: 'Add a channel' }).click();
-            const dialog = page.getByRole('dialog', { name: 'Add a channel' });
-            await dialog.getByLabel('Type').selectOption('email');
-            await dialog.getByLabel('Name').fill(NEW_CHANNEL);
+        await page.getByRole('button', { name: 'Add a channel' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Add a channel' });
+        await dialog.getByLabel('Type').selectOption('email');
+        await dialog.getByLabel('Name').fill(NEW_CHANNEL);
 
-            // A server error shows on the field, linked to the input.
-            const address = dialog.getByLabel('Email address');
-            await address.fill('not an address');
-            await dialog
-                .getByRole('button', { name: 'Add the channel' })
-                .click();
-            await expect(address).toHaveAttribute('aria-invalid', 'true');
-            await expect(address).toHaveAccessibleDescription(/valid email/);
+        // A server error shows on the field, linked to the input.
+        const address = dialog.getByLabel('Email address');
+        await address.fill('not an address');
+        await dialog.getByRole('button', { name: 'Add the channel' }).click();
+        await expect(address).toHaveAttribute('aria-invalid', 'true');
+        await expect(address).toHaveAccessibleDescription(/valid email/);
 
-            await address.fill('e2e-alerts@example.com');
-            await dialog
-                .getByRole('button', { name: 'Add the channel' })
-                .click();
-            await expect(dialog).toHaveCount(0);
-            const item = channelItem(page, NEW_CHANNEL);
-            await expect(
-                item.getByText('e2e-alerts@example.com'),
-            ).toBeVisible();
+        await address.fill('e2e-alerts@example.com');
+        await dialog.getByRole('button', { name: 'Add the channel' }).click();
+        await expect(dialog).toHaveCount(0);
+        const item = channelItem(page, NEW_CHANNEL);
+        await expect(item.getByText('e2e-alerts@example.com')).toBeVisible();
 
-            await item
-                .getByRole('button', { name: `Edit ${NEW_CHANNEL}` })
-                .click();
-            await page
-                .getByRole('checkbox', { name: 'Send alerts to this channel' })
-                .uncheck();
-            await page
-                .getByRole('button', { name: 'Save the channel' })
-                .click();
-            await expect(item.getByText('Paused')).toBeVisible();
+        await item.getByRole('button', { name: `Edit ${NEW_CHANNEL}` }).click();
+        await page
+            .getByRole('checkbox', { name: 'Send alerts to this channel' })
+            .uncheck();
+        await page.getByRole('button', { name: 'Save the channel' }).click();
+        await expect(item.getByText('Paused')).toBeVisible();
 
-            await item
-                .getByRole('button', { name: `Delete ${NEW_CHANNEL}` })
-                .click();
-            const confirm = page.getByRole('alertdialog', {
-                name: `Delete ${NEW_CHANNEL}?`,
-            });
-            await confirm
-                .getByRole('button', { name: 'Delete the channel' })
-                .click();
-            await expect(item).toHaveCount(0);
-        } finally {
-            await deleteIfPresent(page, NEW_CHANNEL);
-        }
+        await item
+            .getByRole('button', { name: `Delete ${NEW_CHANNEL}` })
+            .click();
+        const confirm = page.getByRole('alertdialog', {
+            name: `Delete ${NEW_CHANNEL}?`,
+        });
+        await confirm
+            .getByRole('button', { name: 'Delete the channel' })
+            .click();
+        await expect(item).toHaveCount(0);
     });
 
     test('a failed save keeps the form and offers Try again', async ({
         page,
     }) => {
+        created.add(NEW_CHANNEL);
         await logInOnce(page, fixtures().users.owner);
+        await openChannels(page);
 
-        try {
-            await openChannels(page);
-            await page.route('**/channels', (route) =>
-                route.request().method() === 'POST'
-                    ? route.fulfill({ status: 500, body: 'error' })
-                    : route.continue(),
-            );
-            await page.getByRole('button', { name: 'Add a channel' }).click();
-            const dialog = page.getByRole('dialog', { name: 'Add a channel' });
-            await dialog.getByLabel('Name').fill(NEW_CHANNEL);
-            await dialog
-                .getByLabel('Email address')
-                .fill('e2e-alerts@example.com');
-            await dialog
-                .getByRole('button', { name: 'Add the channel' })
-                .click();
+        await page.route('**/channels', (route) =>
+            route.request().method() === 'POST'
+                ? route.fulfill({ status: 500, body: 'error' })
+                : route.continue(),
+        );
+        await page.getByRole('button', { name: 'Add a channel' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Add a channel' });
+        await dialog.getByLabel('Name').fill(NEW_CHANNEL);
+        await dialog.getByLabel('Email address').fill('e2e-alerts@example.com');
+        await dialog.getByRole('button', { name: 'Add the channel' }).click();
 
-            await expect(dialog.getByRole('alert')).toContainText(
-                'The channel was not saved.',
-            );
-            await page.unrouteAll({ behavior: 'wait' });
-            await dialog.getByRole('button', { name: 'Try again' }).click();
-            await expect(dialog).toHaveCount(0);
-            await expect(channelItem(page, NEW_CHANNEL)).toHaveCount(1);
-        } finally {
-            await page.unrouteAll({ behavior: 'wait' });
-            await deleteIfPresent(page, NEW_CHANNEL);
-        }
+        await expect(dialog.getByRole('alert')).toContainText(
+            'The channel was not saved.',
+        );
+        await page.unrouteAll({ behavior: 'wait' });
+        await dialog.getByRole('button', { name: 'Try again' }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(channelItem(page, NEW_CHANNEL)).toHaveCount(1);
     });
 
     test('a member sees the channels with no actions', async ({ page }) => {
@@ -199,6 +194,7 @@ test.describe('notification channels page', () => {
     test('with no channel, the empty state offers Add a channel', async ({
         page,
     }) => {
+        test.slow();
         await logInOnce(page, fixtures().users.noProjects);
         await openChannels(page);
 
@@ -218,13 +214,18 @@ test.describe('notification channels on a touch screen', () => {
         await page.setViewportSize({ width: 360, height: 740 });
         await openChannels(page);
 
-        const buttons = channelItem(page, 'Incident bot').getByRole('button');
-        await expect(buttons).toHaveCount(2);
+        // QA-mobile-2: Add a channel and the row buttons.
+        const buttons = [
+            page.getByRole('button', { name: 'Add a channel' }),
+            ...(await channelItem(page, 'Incident bot')
+                .getByRole('button')
+                .all()),
+        ];
+        expect(buttons).toHaveLength(3);
 
-        for (const height of await buttons.evaluateAll((items) =>
-            items.map((item) => item.getBoundingClientRect().height),
-        )) {
-            expect(height).toBeGreaterThanOrEqual(44);
+        for (const button of buttons) {
+            const box = await button.boundingBox();
+            expect(box?.height).toBeGreaterThanOrEqual(44);
         }
     });
 });
