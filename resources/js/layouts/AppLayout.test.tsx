@@ -92,9 +92,10 @@ describe('SettingsLayout', () => {
         );
 
         expect(screen.getByRole('link', { name: 'rustybar' })).toBeVisible();
+        // The page owns its h1. The layout shows "Account" as a label.
         expect(
-            screen.getByRole('heading', { level: 1, name: 'Account' }),
-        ).toBeVisible();
+            screen.queryByRole('heading', { name: 'Account' }),
+        ).not.toBeInTheDocument();
 
         const nav = screen.getByRole('navigation', { name: 'Account' });
         for (const [name, href] of [

@@ -38,10 +38,14 @@ async function notPorted(name: string): Promise<ComponentType> {
         const { default: SettingsLayout } =
             await import('./layouts/SettingsLayout');
 
+        // The page owns its h1: "settings/Profile" shows "Profile".
+        const title = name.slice('settings/'.length);
+
         return function SettingsPageNotPorted() {
             return (
                 <SettingsLayout>
-                    <p className="text-sm text-muted-foreground">
+                    <h1 className="text-xl font-semibold">{title}</h1>
+                    <p className="mt-2 text-sm text-muted-foreground">
                         {notReadyText}
                     </p>
                 </SettingsLayout>

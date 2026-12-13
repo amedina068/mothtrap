@@ -20,7 +20,12 @@ const accountNav: NavItem[] = [
     { title: 'Appearance', href: appearanceEdit().url, icon: Palette },
 ];
 
-/** The shell, the "Account" title and the account nav around a page. */
+/**
+ * The shell, the "Account" label and the account nav above a page.
+ * Each account page owns its h1, so the focus after a navigation announces
+ * the page. The nav is a row above the page, so the h1 starts at the same
+ * x position as on every other page.
+ */
 export default function SettingsLayout({ children }: { children: ReactNode }) {
     const { url } = usePage();
     const current = accountNav.find((item) => isCurrent(item, url));
@@ -33,13 +38,12 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
             ]}
         >
             <div className="flex flex-col gap-8">
-                <h1 className="text-xl font-semibold tracking-tight">
-                    Account
-                </h1>
-
-                <div className="flex flex-col gap-8 lg:flex-row lg:gap-12">
-                    <nav aria-label="Account" className="lg:w-48 lg:shrink-0">
-                        <ul className="flex flex-wrap gap-1 lg:flex-col">
+                <div className="flex flex-col gap-2">
+                    <p className="text-sm font-medium text-muted-foreground">
+                        Account
+                    </p>
+                    <nav aria-label="Account" className="-ml-3">
+                        <ul className="flex flex-wrap gap-1">
                             {accountNav.map((item) => {
                                 const active = item === current;
 
@@ -65,11 +69,9 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
                             })}
                         </ul>
                     </nav>
-
-                    <section className="max-w-2xl min-w-0 flex-1">
-                        {children}
-                    </section>
                 </div>
+
+                <section className="max-w-2xl min-w-0">{children}</section>
             </div>
         </AppLayout>
     );

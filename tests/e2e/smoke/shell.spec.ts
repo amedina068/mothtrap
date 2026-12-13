@@ -272,12 +272,18 @@ test.describe('shell', () => {
             page.getByRole('link', { name: 'rustybar', exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole('heading', { level: 1, name: 'Account' }),
+            page.getByRole('heading', { level: 1, name: 'Profile' }),
         ).toBeFocused();
+        await expect(
+            page.getByRole('heading', { name: 'Account' }),
+        ).toHaveCount(0);
 
         const account = page.getByRole('navigation', { name: 'Account' });
         await account.getByRole('link', { name: 'Appearance' }).click();
         await expect(page).toHaveURL(/\/settings\/appearance$/);
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Appearance' }),
+        ).toBeFocused();
         await expect(
             account.getByRole('link', { name: 'Appearance' }),
         ).toHaveAttribute('aria-current', 'page');
@@ -303,6 +309,14 @@ test.describe('shell', () => {
         await logInOnce(page, fixtures().users.owner);
         await page.setViewportSize({ width: 360, height: 800 });
         await page.goto('/settings/appearance');
+
+        const account = page
+            .getByRole('navigation', { name: 'Breadcrumb' })
+            .getByRole('link', { name: 'Account' });
+        const box = await account.boundingBox();
+        expect(box!.height, 'breadcrumb touch target').toBeGreaterThanOrEqual(
+            40,
+        );
 
         const current = page
             .getByRole('navigation', { name: 'Breadcrumb' })
