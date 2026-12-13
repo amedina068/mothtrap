@@ -4,9 +4,12 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-async function copyText(value: string): Promise<void> {
+/** Copies the value. Returns false when the browser refused the copy. */
+async function copyText(value: string): Promise<boolean> {
     try {
         await navigator.clipboard.writeText(value);
+
+        return true;
     } catch {
         // Plain HTTP has no clipboard API. A hidden text field works there.
         const field = document.createElement('textarea');
@@ -15,8 +18,10 @@ async function copyText(value: string): Promise<void> {
         field.className = 'fixed opacity-0';
         document.body.appendChild(field);
         field.select();
-        document.execCommand('copy');
+        const copied = document.execCommand('copy');
         field.remove();
+
+        return copied;
     }
 }
 
@@ -27,17 +32,17 @@ type CopyButtonProps = {
 };
 
 export function CopyButton({ value, label = 'Copy' }: CopyButtonProps) {
-    const [copied, setCopied] = useState(false);
+    const [result, setResult] = useState<'copied' | 'failed' | null>(null);
 
     useEffect(() => {
-        if (!copied) {
+        if (result === null) {
             return;
         }
 
-        const timer = setTimeout(() => setCopied(false), 1500);
+        const timer = setTimeout(() => setResult(null), 1500);
 
         return () => clearTimeout(timer);
-    }, [copied]);
+    }, [result]);
 
     return (
         <>
@@ -48,14 +53,21 @@ export function CopyButton({ value, label = 'Copy' }: CopyButtonProps) {
                 title={label}
                 className="text-muted-foreground hover:text-foreground"
                 onClick={async () => {
-                    await copyText(value);
-                    setCopied(true);
+                    setResult((await copyText(value)) ? 'copied' : 'failed');
                 }}
             >
-                {copied ? <Check className="text-success" /> : <Copy />}
+                {result === 'copied' ? (
+                    <Check className="text-success" />
+                ) : (
+                    <Copy />
+                )}
             </Button>
             <span role="status" className="sr-only">
-                {copied ? 'Copied' : ''}
+                {result === 'copied'
+                    ? 'Copied'
+                    : result === 'failed'
+                      ? 'The copy failed. Select the text and copy it.'
+                      : ''}
             </span>
         </>
     );

@@ -322,6 +322,25 @@ describe('CopyButton', () => {
         expect(document.querySelector('textarea')).not.toBeInTheDocument();
     });
 
+    it('announces a failure when the browser refuses the copy', async () => {
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText: vi.fn().mockRejectedValue(new Error()) },
+            configurable: true,
+        });
+        Object.defineProperty(document, 'execCommand', {
+            value: vi.fn().mockReturnValue(false),
+            configurable: true,
+        });
+        render(<CopyButton value="token-example" />);
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+        });
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'The copy failed. Select the text and copy it.',
+        );
+    });
+
     it('shows the value in a field with a named copy button', () => {
         render(
             <CopyField
