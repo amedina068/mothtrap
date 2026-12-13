@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import {
     checkEveryViewport,
@@ -103,6 +103,20 @@ test.describe('login page', () => {
     });
 });
 
+/** Signed-in pages with a React page or the "not ready" text in the shell. */
+function signedInPages(): string[] {
+    return [
+        '/projects',
+        `/projects/${fixtures().projects[0].id}/issues`,
+        '/members',
+        '/settings/profile',
+    ];
+}
+
+function mainNav(page: Page) {
+    return page.getByRole('navigation', { name: 'Main' });
+}
+
 test.describe('shell', () => {
     test('logs in, opens Projects and logs out', async ({ page }) => {
         const { users, projects } = fixtures();
@@ -167,5 +181,157 @@ test.describe('shell', () => {
         await expect(page.getByText('No projects yet.')).toBeVisible();
 
         await checkEveryViewport(page, 'projects-empty');
+    });
+
+    test('the skip link is the first Tab stop and moves the focus to main', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+
+        for (const path of signedInPages()) {
+            await page.goto(path);
+            // The page mounts after its lazy chunk loads.
+            await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+            await page.keyboard.press('Tab');
+
+            const skip = page.getByRole('link', {
+                name: 'Skip to main content',
+            });
+            await expect(skip, path).toBeFocused();
+            await expect(skip, path).toBeVisible();
+            const box = await skip.boundingBox();
+            expect(box!.height, path).toBeGreaterThanOrEqual(40);
+
+            await page.keyboard.press('Enter');
+            await expect(page.getByRole('main'), path).toBeFocused();
+        }
+
+        await page.keyboard.press('Shift+Tab');
+        await expectNoAxeViolations(page);
+    });
+
+    test('moves the focus to the h1 after a navigation', async ({ page }) => {
+        await logInOnce(page, fixtures().users.owner);
+        await page.goto('/projects');
+
+        await mainNav(page).getByRole('link', { name: 'Members' }).click();
+        await expect(page).toHaveURL(/\/members$/);
+        await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+
+        await mainNav(page).getByRole('link', { name: 'Projects' }).click();
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Projects' }),
+        ).toBeFocused();
+    });
+
+    test('the page title ends with rustybar', async ({ page }) => {
+        await page.goto('/login');
+        await expect(page).toHaveTitle('Log in - rustybar');
+
+        await logInOnce(page, fixtures().users.owner);
+        await page.goto('/projects');
+        await expect(page).toHaveTitle('Projects - rustybar');
+    });
+
+    test('the page content starts at the same x position on every page', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+
+        for (const width of [360, 1280]) {
+            await page.setViewportSize({ width, height: 800 });
+            const edges = new Map<string, number>();
+
+            for (const path of signedInPages()) {
+                await page.goto(path);
+                const box = await page
+                    .getByRole('heading', { level: 1 })
+                    .boundingBox();
+                edges.set(path, box!.x);
+            }
+
+            expect(
+                new Set(edges.values()).size,
+                JSON.stringify([...edges]),
+            ).toBe(1);
+        }
+    });
+
+    test('the account pages use the shell and the name Account', async ({
+        page,
+    }) => {
+        const { users } = fixtures();
+        await logInOnce(page, users.owner);
+        await page.goto('/projects');
+
+        await page.getByRole('button', { name: users.owner.name }).click();
+        await page.getByRole('menuitem', { name: 'Profile' }).click();
+        await expect(page).toHaveURL(/\/settings\/profile$/);
+
+        await expect(
+            page.getByRole('link', { name: 'rustybar', exact: true }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Profile' }),
+        ).toBeFocused();
+        await expect(
+            page.getByRole('heading', { name: 'Account' }),
+        ).toHaveCount(0);
+
+        const account = page.getByRole('navigation', { name: 'Account' });
+        await account.getByRole('link', { name: 'Appearance' }).click();
+        await expect(page).toHaveURL(/\/settings\/appearance$/);
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Appearance' }),
+        ).toBeFocused();
+        await expect(
+            account.getByRole('link', { name: 'Appearance' }),
+        ).toHaveAttribute('aria-current', 'page');
+
+        const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+        await expect(
+            trail.getByRole('link', { name: 'Account' }),
+        ).toBeVisible();
+        await expect(trail.getByText('Appearance')).toHaveAttribute(
+            'aria-current',
+            'page',
+        );
+        await expect(page.getByRole('main')).not.toContainText(
+            /secure area|caution/i,
+        );
+
+        await checkEveryViewport(page, 'account');
+    });
+
+    test('a long breadcrumb shortens with an ellipsis at 360 px', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.goto('/settings/appearance');
+
+        const account = page
+            .getByRole('navigation', { name: 'Breadcrumb' })
+            .getByRole('link', { name: 'Account' });
+        const box = await account.boundingBox();
+        expect(box!.height, 'breadcrumb touch target').toBeGreaterThanOrEqual(
+            40,
+        );
+
+        const current = page
+            .getByRole('navigation', { name: 'Breadcrumb' })
+            .locator('[aria-current="page"]');
+        await current.evaluate((node) => {
+            node.textContent = 'A very long page name '.repeat(8);
+        });
+
+        expect(
+            await current.evaluate(
+                (node) => node.scrollWidth > node.clientWidth,
+            ),
+        ).toBe(true);
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(360);
     });
 });

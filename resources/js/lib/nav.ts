@@ -25,6 +25,9 @@ export type WorkspaceProject = Workspace['projects'][number];
 
 const LAST_PROJECT_KEY = 'rustybar:last-project';
 
+/** The id of the main landmark of the shell. The skip link points to it. */
+export const MAIN_ID = 'main-content';
+
 export function projectNav(id: number): NavItem[] {
     return [
         { title: 'Issues', href: issuesIndex(id).url, icon: Bug },
