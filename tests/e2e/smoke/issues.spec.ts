@@ -70,6 +70,95 @@ async function withEmptyProject(
     }
 }
 
+/**
+ * Fails when the page is wider than the viewport. The message names the
+ * elements that reach past the right edge, widest first, so a CI failure
+ * says what to correct. An element that a scroll box clips does not count.
+ */
+async function expectNoSidewaysScroll(page: Page, width: number) {
+    const report = await page.evaluate(() => {
+        const viewport = document.documentElement.clientWidth;
+        // A scroll box clips an element only when the box is on the chain
+        // of containing blocks of the element. An absolute element skips
+        // each ancestor that is not positioned.
+        const clipped = (element: Element) => {
+            let position = getComputedStyle(element).position;
+
+            for (
+                let parent = element.parentElement;
+                parent && parent !== document.body;
+                parent = parent.parentElement
+            ) {
+                const style = getComputedStyle(parent);
+
+                if (position === 'fixed') {
+                    return false;
+                }
+
+                if (position === 'absolute' && style.position === 'static') {
+                    continue;
+                }
+
+                if (style.overflowX !== 'visible') {
+                    return true;
+                }
+
+                position = style.position;
+            }
+
+            return false;
+        };
+        const describe = (element: Element) =>
+            `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}.${[...element.classList].slice(0, 6).join('.')} "${(element.textContent ?? '').trim().slice(0, 40)}"`;
+
+        // A text can spill out of its box, so measure the text nodes too.
+        const texts: { element: Element; right: number }[] = [];
+        const walker = document.createTreeWalker(
+            document.body,
+            NodeFilter.SHOW_TEXT,
+        );
+
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+
+            if (node.parentElement) {
+                texts.push({
+                    element: node.parentElement,
+                    right: range.getBoundingClientRect().right,
+                });
+            }
+        }
+
+        const outside = [...document.body.querySelectorAll('*')]
+            .map((element) => ({
+                element,
+                right: element.getBoundingClientRect().right,
+            }))
+            .concat(texts)
+            .filter(
+                ({ element, right }) =>
+                    right > viewport + 0.5 && !clipped(element),
+            )
+            .sort((a, b) => b.right - a.right)
+            .slice(0, 12)
+            .map(
+                ({ element, right }) =>
+                    `${Math.round(right)} px: ${describe(element)}`,
+            );
+
+        return {
+            scrollWidth: document.documentElement.scrollWidth,
+            outside,
+        };
+    });
+
+    expect(
+        report.scrollWidth,
+        `horizontal scroll. Past the right edge: ${report.outside.join(' | ')}`,
+    ).toBe(width);
+}
+
 /** Opens the list and waits for the h1 and the deferred tab counts. */
 async function openIssues(page: Page, search = ''): Promise<void> {
     await page.goto(`${issuesPath(storefront().id)}${search}`);
@@ -441,10 +530,16 @@ test.describe('issues list', () => {
                 }),
             ).toBeVisible();
 
+            // The font widths differ between machines: in CI the Muted count
+            // reached past 360 px, and here it did not. Wider tab text puts
+            // the last counts past the edge on every machine.
+            await page.addStyleTag({
+                content:
+                    'nav[aria-label="Issue status"] a { letter-spacing: 0.15em; }',
+            });
+
             // QA-mobile-3: the page never scrolls sideways.
-            expect(
-                await page.evaluate(() => document.documentElement.scrollWidth),
-            ).toBe(360);
+            await expectNoSidewaysScroll(page, 360);
 
             // The strip scrolls on its own and shows a cue at the end.
             const strip = statusNav(page).getByRole('list');

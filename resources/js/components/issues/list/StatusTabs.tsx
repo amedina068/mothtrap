@@ -45,10 +45,14 @@ export function StatusTabs({
                 {/* Large counts can make the strip wider than a phone. Then
                     the strip scrolls, not the page, and a fade at the end
                     shows that more tabs follow. The line under the tabs is
-                    an inset shadow, so the scroll box clips nothing. */}
+                    an inset shadow, so the scroll box clips nothing. The
+                    list is `relative`: the `sr-only` text of a count is
+                    absolute, and without it the nav is its containing
+                    block, so the text escapes the scroll box and widens
+                    the page. */}
                 <ul
                     ref={strip}
-                    className="flex [scrollbar-width:none] overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]"
+                    className="relative flex [scrollbar-width:none] overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]"
                 >
                     {ISSUE_STATUS_FILTERS.map((status) => {
                         const href = issueFiltersHref(
