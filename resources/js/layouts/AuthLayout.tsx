@@ -16,7 +16,7 @@ export default function AuthLayout({
 }: AuthLayoutProps) {
     return (
         <main className="flex min-h-svh flex-col items-center justify-center bg-background px-4 py-10 sm:px-6">
-            <div className="flex w-full max-w-sm flex-col gap-8">
+            <div className="flex w-full max-w-xs flex-col gap-8">
                 <div className="flex flex-col items-center gap-6 text-center">
                     <Link
                         href={home()}
