@@ -5,6 +5,8 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
+        "check": "npm run types && npm run lint:check && npm run format:check && npm run check:contrast && npm run test",
+        "check:bundle": "node scripts/bundle-size.mjs",
         "check:contrast": "node scripts/check-contrast.mjs",
         "dev": "vite",
         "format": "prettier --write resources/",
@@ -12,7 +14,8 @@
         "lint": "eslint . --fix",
         "lint:check": "eslint .",
         "smoke": "vite build && playwright test",
-        "types": "tsc --noEmit"
+        "test": "vitest run",
+        "types": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
     },
     "dependencies": {
         "@inertiajs/react": "^3.11.0",
@@ -37,6 +40,9 @@
         "@laravel/vite-plugin-wayfinder": "^0.1.3",
         "@playwright/test": "1.65.2",
         "@tailwindcss/vite": "^4.1.11",
+        "@testing-library/dom": "^10.4.2",
+        "@testing-library/jest-dom": "^8.0.0",
+        "@testing-library/react": "^16.3.3",
         "@types/node": "^22.13.5",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
@@ -49,12 +55,14 @@
         "eslint-plugin-jsx-a11y": "^6.10.2",
         "eslint-plugin-react": "^7.37.5",
         "eslint-plugin-react-hooks": "^7.1.1",
+        "jsdom": "^31.2.0",
         "prettier": "^3.10.1",
         "prettier-plugin-organize-imports": "^4.1.0",
         "prettier-plugin-tailwindcss": "^0.8.1",
         "typescript": "^5.2.2",
         "typescript-eslint": "^8.74.0",
-        "vite": "^8.3.8"
+        "vite": "^8.3.8",
+        "vitest": "^5.1.2"
     },
     "optionalDependencies": {
         "@rollup/rollup-linux-x64-gnu": "4.68.8",
