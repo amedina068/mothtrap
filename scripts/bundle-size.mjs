@@ -6,7 +6,7 @@
 // index only):
 // - entry `app.js`: 119.2 KB
 // - largest lazy chunk: 12.3 KB (`routes.js`, the Wayfinder helpers)
-// - `app.css`: 19.1 KB
+// - `app.css`: 21.5 KB (after the design tokens)
 //
 // The entry and CSS budgets are these numbers plus 15 percent. Each lazy
 // chunk (one page, or code that pages share) has a fixed budget, so a page
@@ -20,7 +20,7 @@ import { gzipSync } from 'node:zlib';
 export const budgets = {
     entry: 138,
     chunk: 40,
-    css: 22,
+    css: 25,
 };
 
 /**
