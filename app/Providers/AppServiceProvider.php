@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Inertia\Support\Header;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -47,6 +48,23 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureApi();
+        $this->configureFreshIssues();
+    }
+
+    /**
+     * The issue list polls the `fresh` prop. A partial reload of `fresh`
+     * gets 60 requests a minute for each user. The other loads of the list
+     * have no limit.
+     */
+    protected function configureFreshIssues(): void
+    {
+        RateLimiter::for('issues-fresh', function (Request $request): Limit {
+            $props = explode(',', (string) $request->header(Header::PARTIAL_ONLY, ''));
+
+            return in_array('fresh', $props, true)
+                ? Limit::perMinute(60)->by('issues-fresh:'.($request->user()?->id ?: $request->ip()))
+                : Limit::none();
+        });
     }
 
     /**

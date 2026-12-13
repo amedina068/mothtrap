@@ -16,8 +16,9 @@ use Tests\TestCase;
 
 /**
  * The issue list sends the rows first. The status counts, the filter options,
- * the members and the total come in deferred props, and a partial reload runs
- * only the queries of the props that it asks for.
+ * the members and the total come in deferred props. The `fresh` count comes
+ * only when a partial reload asks for it. A partial reload runs only the
+ * queries of the props that it asks for.
  */
 class IssueListPropsTest extends TestCase
 {
@@ -36,6 +37,8 @@ class IssueListPropsTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('issues.meta.total', null)
                 ->missingAll(self::DEFERRED)
+                ->has('as_of')
+                ->missing('fresh')
                 // A row has the state that the bulk undo needs.
                 ->where('issues.data', fn ($rows): bool => collect($rows)->pluck('resolved_in_release')->contains('2026.12.1')
                     && collect($rows)->pluck('muted_until')->contains('2030-01-01T10:00:00Z')));
@@ -132,6 +135,9 @@ class IssueListPropsTest extends TestCase
             'the status counts' => [['statusCounts'], ['statusCounts']],
             'the total' => [['issues_total'], ['total']],
             'the options and the members' => [['filters_options', 'members'], ['options', 'members']],
+            'the fresh count' => [['fresh'], ['fresh']],
+            // The page load runs no deferred prop and no `fresh` count.
+            'the first response' => [[], ['list']],
         ];
     }
 
@@ -144,7 +150,8 @@ class IssueListPropsTest extends TestCase
     {
         [$user, $project] = $this->workspace();
         Issue::factory()->for($project)->create(['title' => 'Checkout failed']);
-        $url = "/projects/{$project->id}/issues?query=checkout";
+        // `since` is in the URL of every case, so each case proves that only a reload of `fresh` counts.
+        $url = "/projects/{$project->id}/issues?query=checkout&since=".now()->subMinute()->utc()->format('Y-m-d\\TH:i:s\\Z');
         $version = $this->actingAs($user)->get($url)->viewData('page')['version'];
 
         $queries = [];
@@ -152,12 +159,13 @@ class IssueListPropsTest extends TestCase
             $queries[] = strtolower($query->sql);
         });
 
-        $this->actingAs($user)->get($url, [
-            'X-Inertia' => 'true',
-            'X-Inertia-Version' => (string) $version,
-            'X-Inertia-Partial-Component' => 'issues/Index',
-            'X-Inertia-Partial-Data' => implode(',', $only),
-        ])->assertOk()->assertJsonPath('component', 'issues/Index');
+        $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) $version];
+
+        if ($only !== []) {
+            $headers += ['X-Inertia-Partial-Component' => 'issues/Index', 'X-Inertia-Partial-Data' => implode(',', $only)];
+        }
+
+        $this->actingAs($user)->get($url, $headers)->assertOk()->assertJsonPath('component', 'issues/Index');
 
         // Each prop is found by the shape of its SQL. This proves that a
         // partial reload runs no query of another prop. A harmless rewrite of
@@ -166,7 +174,8 @@ class IssueListPropsTest extends TestCase
         $shapes = [
             'list' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && ! str_contains($sql, 'count('),
             'statusCounts' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && str_contains($sql, 'group by "status"'),
-            'total' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && str_contains($sql, 'count(') && ! str_contains($sql, 'group by'),
+            'total' => fn (string $sql): bool => str_starts_with($sql, 'select count(*) as "aggregate" from "issues"'),
+            'fresh' => fn (string $sql): bool => str_contains($sql, 'from (select 1 from "issues"') && str_contains($sql, 'limit 101'),
             'options' => fn (string $sql): bool => str_contains($sql, 'from "environments"') || str_contains($sql, 'from "releases"'),
             'members' => fn (string $sql): bool => str_contains($sql, 'from "users" where exists'),
         ];
