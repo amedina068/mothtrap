@@ -1,12 +1,38 @@
-//! The classes of a write error. The worker reads the class. It keeps an
-//! event in the spool when the database is not available, and it drops an
-//! event that the database refuses.
+//! The errors of the database layer.
+//!
+//! `ConnectError` is the error of the first connection at start.
+//!
+//! `WriteError` is the error of a write, with its class. The worker reads
+//! the class. It keeps an event in the spool when the database is not
+//! available, and it drops an event that the database refuses.
 //!
 //! The classes are an allowlist. Only the errors that the same event gets
 //! again on each write are `Refused`. A Database error that is not in a
 //! known class is `Unknown`. Each other error is `Unavailable`.
 
 use std::fmt;
+
+/// `Db::connect` cannot open the pool.
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    /// The first connection failed. The server does not answer, a setting
+    /// is wrong, or the SQLite file does not exist.
+    #[error("cannot connect to the {driver} database: {source}. Check the DB_* variables.")]
+    Connect {
+        /// The Laravel name of the driver: `sqlite` or `pgsql`.
+        driver: &'static str,
+        source: sqlx::Error,
+    },
+}
+
+impl ConnectError {
+    /// The Laravel name of the driver: `sqlite` or `pgsql`.
+    pub fn driver(&self) -> &'static str {
+        match self {
+            Self::Connect { driver, .. } => driver,
+        }
+    }
+}
 
 /// The database that returned an error. The error codes of SQLite and
 /// Postgres are different.
