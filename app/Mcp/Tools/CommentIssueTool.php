@@ -35,7 +35,7 @@ class CommentIssueTool extends ProductTool
     public function handle(Request $request, CommentOnIssue $comment): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request, $comment): Response|ResponseFactory {
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'issue_id' => ['required', 'integer'],
                 'body' => ['required', 'string', 'max:10000'],
             ]);

@@ -36,7 +36,7 @@ class ListReleasesTool extends ProductTool
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request): Response|ResponseFactory {
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'project' => ['required', 'string', 'max:255'],
                 'per_page' => ['nullable', 'integer'],
                 'cursor' => ['nullable', 'string'],
