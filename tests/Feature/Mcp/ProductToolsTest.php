@@ -437,7 +437,7 @@ class ProductToolsTest extends TestCase
         $outsider = User::factory()->create(['email' => 'outsider@example.com']);
 
         $data = $this->toolData(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_email' => 'dev@example.com']);
-        $this->assertSame('dev@example.com', $data['issue']['assignee']['email']);
+        $this->assertSame(['id' => $member->id, 'name' => $member->name], $data['issue']['assignee']);
         $this->assertSame($member->id, $this->issue->fresh()->assigned_user_id);
 
         $data = $this->toolData(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_email' => null]);
@@ -463,7 +463,7 @@ class ProductToolsTest extends TestCase
         $data = $this->toolData(CommentIssueTool::class, ['issue_id' => $this->issue->id, 'body' => 'The fix is in PR 42.']);
 
         $this->assertSame('The fix is in PR 42.', $data['comment']['body']);
-        $this->assertSame('owner@example.com', $data['comment']['user']['email']);
+        $this->assertSame(['id' => $this->owner->id, 'name' => 'Olive Owner'], $data['comment']['user']);
         $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['comment']['created_at']);
         $this->assertSame(1, $this->issue->comments()->count());
 

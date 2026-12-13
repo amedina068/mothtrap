@@ -51,7 +51,7 @@ class CommentIssueTool extends ProductTool
             return self::ok(['comment' => [
                 'id' => $created->id,
                 'issue_id' => $created->issue_id,
-                'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email],
+                'user' => ['id' => $user->id, 'name' => $user->name],
                 'body' => $created->body,
                 'created_at' => IssueDetail::time($created->created_at),
             ]]);
