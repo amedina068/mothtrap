@@ -44,11 +44,12 @@ The dashboard uses React 19, `@inertiajs/react` v3, TypeScript strict, shadcn/ui
 Before you finish a frontend change, run these commands:
 
 ```bash
-npm run types
-npm run lint:check
-npm run format:check
+npm run check
 npm run build
+npm run check:bundle
 ```
+
+`npm run check` runs the types, the lint, the format, the color contrast and the Vitest unit tests. Test hooks and logic with Vitest and Testing Library. Do not write snapshot tests of markup. Give each prop of a shared component a render test, for example `asChild` and `loading` of `Button`.
 
 === .ai/rustybar rules ===
 
