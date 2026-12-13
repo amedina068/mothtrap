@@ -71,7 +71,10 @@ final class IssueSearch
             if (($filters[$column] ?? null) !== null) {
                 // One probe of the pair index for each issue, not a read of
                 // the events. The pair has the project_id, so the index
-                // (project_id, value, issue_id) also serves the probe.
+                // (project_id, value, issue_id) also serves the probe. Do
+                // not change it to whereIn: on SQLite, a common value then
+                // sorts every matching issue for one page (75 ms against
+                // 0.3 ms at 200,000 issues). Postgres plans both the same.
                 $query->whereExists(fn (QueryBuilder $pairs) => $pairs
                     ->selectRaw('1')
                     ->from($table)
