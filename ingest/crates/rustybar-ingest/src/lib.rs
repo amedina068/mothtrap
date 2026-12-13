@@ -19,9 +19,6 @@ pub mod keys;
 pub mod metrics;
 pub mod pipeline;
 
-/// The integration tests read the worker by this short path.
-pub use pipeline::worker;
-
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
