@@ -555,9 +555,11 @@ test.describe('issues list', () => {
                 list.scrollLeft = list.scrollWidth;
             });
             await expect(cue).toBeHidden();
+            // The last tab can end a fraction of a pixel past the edge
+            // (CI measured 0.9955), so a ratio of 1 is too strict.
             await expect(
                 statusNav(page).getByRole('link', { name: 'All' }),
-            ).toBeInViewport({ ratio: 1 });
+            ).toBeInViewport({ ratio: 0.95 });
 
             await expectNoAxeViolations(page);
         } finally {
