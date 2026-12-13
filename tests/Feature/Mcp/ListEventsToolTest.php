@@ -51,11 +51,6 @@ class ListEventsToolTest extends TestCase
         ]);
     }
 
-    private function pair(string $table, string $column, string $value): void
-    {
-        DB::table($table)->insert(['project_id' => $this->project->id, 'issue_id' => $this->issue->id, $column => $value]);
-    }
-
     /**
      * @param  array<string, mixed>  $arguments
      */
@@ -232,8 +227,6 @@ class ListEventsToolTest extends TestCase
     public function test_a_filter_with_no_pair_returns_an_empty_page_with_no_event_query(): void
     {
         $this->events(3);
-        $this->pair('issue_environments', 'environment', 'production');
-        $this->pair('issue_releases', 'release', '2026.12.1');
 
         foreach ([['environment' => 'staging'], ['release' => '2026.12.9'], ['environment' => 'production', 'release' => '2026.12.9']] as $filter) {
             [$page, $queries] = $this->pageWithQueries($filter);
@@ -249,10 +242,6 @@ class ListEventsToolTest extends TestCase
     {
         $this->events(2, ['environment' => 'production', 'release' => '2026.12.1']);
         $this->events(3, ['environment' => 'staging', 'release' => '2026.12.2']);
-        $this->pair('issue_environments', 'environment', 'production');
-        $this->pair('issue_environments', 'environment', 'staging');
-        $this->pair('issue_releases', 'release', '2026.12.1');
-        $this->pair('issue_releases', 'release', '2026.12.2');
 
         $this->assertCount(3, $this->page(['environment' => 'staging'])['data']);
         $this->assertCount(2, $this->page(['release' => '2026.12.1'])['data']);
