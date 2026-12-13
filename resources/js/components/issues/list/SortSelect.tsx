@@ -5,14 +5,7 @@ import {
     NativeSelectOption,
 } from '@/components/ui/native-select';
 import type { IssueSort } from '@/lib/issue-filters';
-import { ISSUE_SORTS } from '@/lib/issue-filters';
-
-const LABELS: Record<IssueSort, string> = {
-    last_seen: 'Last seen',
-    first_seen: 'First seen',
-    events: 'Events',
-    users: 'Users',
-};
+import { ISSUE_SORT_LABELS, ISSUE_SORTS } from '@/lib/issue-filters';
 
 type SortSelectProps = {
     value: IssueSort;
@@ -46,7 +39,7 @@ export function SortSelect({ value, onChange }: SortSelectProps) {
             >
                 {ISSUE_SORTS.map((sort) => (
                     <NativeSelectOption key={sort} value={sort}>
-                        {LABELS[sort]}
+                        {ISSUE_SORT_LABELS[sort]}
                     </NativeSelectOption>
                 ))}
             </NativeSelect>

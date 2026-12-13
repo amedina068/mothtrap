@@ -4,13 +4,9 @@ import { useState } from 'react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
-import type { StatusCounts } from '@/components/issues/list/IssueTable';
-import {
-    IssueListEmpty,
-    IssueTable,
-} from '@/components/issues/list/IssueTable';
+import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
+import { IssueTable } from '@/components/issues/list/IssueTable';
 import { SortSelect } from '@/components/issues/list/SortSelect';
-import type { ListVisit } from '@/components/issues/list/StatusTabs';
 import { StatusTabs } from '@/components/issues/list/StatusTabs';
 import AppLayout from '@/layouts/AppLayout';
 import { httpErrorMessage } from '@/lib/http-errors';
@@ -19,11 +15,12 @@ import {
     issueFiltersHref,
     parseIssueFilters,
     withIssueFilters,
+    withoutFilters,
 } from '@/lib/issue-filters';
 import { show as projectShow } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
-import type { Page } from '@/types/common';
-import type { IssueRow } from '@/types/issues';
+import type { ListVisit, Page } from '@/types/common';
+import type { IssueRow, StatusCounts } from '@/types/issues';
 import type { ProjectRef } from '@/types/projects';
 
 type IssuesIndexProps = {
@@ -102,15 +99,7 @@ export default function Index({
     }
 
     function clearFilters(): void {
-        show(
-            withIssueFilters(filters, {
-                level: null,
-                environment: null,
-                release: null,
-                tags: [],
-                query: null,
-            }),
-        );
+        show(withoutFilters(filters));
     }
 
     let list;

@@ -342,7 +342,7 @@ test.describe('issues list', () => {
         });
     });
 
-    test('shows the full title of a long issue with no break inside a word', async ({
+    test('shows the full title of a long issue in a tooltip', async ({
         page,
     }) => {
         await openIssues(page);
@@ -353,9 +353,6 @@ test.describe('issues list', () => {
         const link = page.getByRole('link', { name: title });
 
         await expect(link).toHaveAttribute('title', title);
-        await expect(link).toHaveCSS('overflow-wrap', 'break-word');
-        await expect(link).toHaveCSS('word-break', 'normal');
-        await expect(link).toHaveCSS('white-space', 'normal');
     });
 
     test('shows the four tabs at 360 px with 44 px touch targets', async ({

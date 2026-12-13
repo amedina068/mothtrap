@@ -1,10 +1,9 @@
-import type { InertiaLinkProps } from '@inertiajs/react';
 import { Link, usePage } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { formatNumber } from '@/lib/format';
-import type { PageMeta } from '@/types/common';
+import type { ListVisit, PageMeta } from '@/types/common';
 
 type PaginationProps = {
     meta: PageMeta;
@@ -15,7 +14,7 @@ type PaginationProps = {
      * `only: ['issues']`, so a page change reloads only the rows. Without
      * it, a link makes a full visit.
      */
-    visit?: (href: string) => Omit<InertiaLinkProps, 'href'>;
+    visit?: (href: string) => ListVisit;
 };
 
 /**

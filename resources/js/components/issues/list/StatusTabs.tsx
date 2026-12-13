@@ -1,40 +1,20 @@
-import type { InertiaLinkProps } from '@inertiajs/react';
 import { Deferred, Link, router } from '@inertiajs/react';
 import type { RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { StatusCounts } from '@/components/issues/list/IssueTable';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatCount } from '@/lib/format';
-import type { IssueFilters, IssueStatusFilter } from '@/lib/issue-filters';
+import type { IssueFilters } from '@/lib/issue-filters';
 import {
     ISSUE_STATUS_FILTERS,
+    ISSUE_STATUS_LABELS,
     issueFiltersHref,
     withIssueFilters,
 } from '@/lib/issue-filters';
 import { cn } from '@/lib/utils';
-
-/** The visit options of a link that changes the list in place. */
-export type ListVisit = Pick<
-    InertiaLinkProps,
-    | 'only'
-    | 'preserveState'
-    | 'preserveScroll'
-    | 'replace'
-    | 'onStart'
-    | 'onFinish'
-    | 'onSuccess'
-    | 'onHttpException'
-    | 'onNetworkError'
->;
-
-const LABELS: Record<IssueStatusFilter, string> = {
-    unresolved: 'Unresolved',
-    resolved: 'Resolved',
-    muted: 'Muted',
-    all: 'All',
-};
+import type { ListVisit } from '@/types/common';
+import type { IssueStatus, StatusCounts } from '@/types/issues';
 
 type StatusTabsProps = {
     filters: IssueFilters;
@@ -90,31 +70,12 @@ export function StatusTabs({
                                             : 'border-transparent text-muted-foreground hover:text-foreground',
                                     )}
                                 >
-                                    {LABELS[status]}
+                                    {ISSUE_STATUS_LABELS[status]}
                                     {status !== 'all' && (
-                                        <Deferred
-                                            data="statusCounts"
-                                            // The message under the tabs says
-                                            // that the counts did not load.
-                                            rescue={() => null}
-                                            fallback={
-                                                <Skeleton
-                                                    aria-hidden="true"
-                                                    className="h-4 w-5"
-                                                />
-                                            }
-                                        >
-                                            {counts && (
-                                                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                                                    {formatCount(
-                                                        counts[status],
-                                                    )}
-                                                    <span className="sr-only">
-                                                        {' issues'}
-                                                    </span>
-                                                </span>
-                                            )}
-                                        </Deferred>
+                                        <TabCount
+                                            counts={counts}
+                                            status={status}
+                                        />
                                     )}
                                 </Link>
                             </li>
@@ -152,9 +113,39 @@ export function StatusTabs({
                     </p>
                 )}
             >
+                {/* Loaded or loading: no message. The rescue slot is the
+                    only output of this Deferred. */}
                 {null}
             </Deferred>
         </div>
+    );
+}
+
+/**
+ * The count of one tab. A skeleton shows while the deferred counts load.
+ * If they do not load, the tab shows no count, and the message under the
+ * tabs offers a retry.
+ */
+function TabCount({
+    counts,
+    status,
+}: {
+    counts: StatusCounts | undefined;
+    status: IssueStatus;
+}) {
+    return (
+        <Deferred
+            data="statusCounts"
+            rescue={() => null}
+            fallback={<Skeleton aria-hidden="true" className="h-4 w-5" />}
+        >
+            {counts && (
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                    {formatCount(counts[status])}
+                    <span className="sr-only">{' issues'}</span>
+                </span>
+            )}
+        </Deferred>
     );
 }
 
