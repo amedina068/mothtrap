@@ -51,8 +51,8 @@ class SetupUrlCommandTest extends TestCase
         $this->assertNotSame($old, $new);
         $this->assertFalse(InstanceSetup::tokenMatches($old));
         $this->assertTrue(InstanceSetup::tokenMatches($new));
-        $this->get('/setup?token='.$old)->assertInertia(fn ($page) => $page->where('tokenIsValid', false));
-        $this->get('/setup?token='.$new)->assertInertia(fn ($page) => $page->where('tokenIsValid', true));
+        $this->followingRedirects()->get('/setup?token='.$old)->assertInertia(fn ($page) => $page->where('tokenIsValid', false));
+        $this->followingRedirects()->get('/setup?token='.$new)->assertInertia(fn ($page) => $page->where('tokenIsValid', true));
 
         // The nonce file is private: mode 600 in a folder with mode 700.
         $this->assertSame('600', decoct(fileperms($nonceFile) & 0777));

@@ -32,24 +32,79 @@ class SetupPageTest extends TestCase
         ];
     }
 
-    public function test_the_page_with_the_token_shows_the_form(): void
+    public function test_a_valid_token_moves_from_the_url_to_the_session(): void
     {
         $this->get('/setup?token='.InstanceSetup::token())
+            ->assertRedirect('/setup')
+            ->assertSessionHas('setup_token', InstanceSetup::token());
+
+        $this->get('/setup')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('auth/Setup')
                 ->where('tokenIsValid', true)
+                ->where('tokenWasWrong', false)
                 ->where('token', InstanceSetup::token()));
+    }
+
+    public function test_a_pasted_setup_url_also_moves_to_the_session(): void
+    {
+        $this->get('/setup?token='.urlencode(InstanceSetup::url()))
+            ->assertRedirect('/setup')
+            ->assertSessionHas('setup_token', InstanceSetup::token());
     }
 
     public function test_a_wrong_token_does_not_show_the_form(): void
     {
         $this->get('/setup?token=wrong')
+            ->assertRedirect('/setup')
+            ->assertSessionMissing('setup_token');
+
+        $this->get('/setup')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('tokenIsValid', false)
                 ->where('tokenWasWrong', true)
                 ->where('token', ''));
+
+        // The banner shows one time.
+        $this->get('/setup')->assertInertia(fn (Assert $page) => $page->where('tokenWasWrong', false));
+    }
+
+    public function test_a_wrong_token_removes_a_valid_token_from_the_session(): void
+    {
+        $this->withSession(['setup_token' => InstanceSetup::token()])
+            ->get('/setup?token=wrong')
+            ->assertRedirect('/setup')
+            ->assertSessionMissing('setup_token');
+    }
+
+    public function test_the_page_without_a_token_asks_for_the_setup_url(): void
+    {
+        $this->get('/setup')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('tokenIsValid', false)
+                ->where('tokenWasWrong', false)
+                ->where('token', ''));
+    }
+
+    public function test_a_field_error_returns_to_the_setup_page_with_no_token_in_the_url(): void
+    {
+        $this->withSession(['setup_token' => InstanceSetup::token()])
+            ->from('/setup')
+            ->post('/setup', $this->form(['password_confirmation' => 'another-password']))
+            ->assertRedirect('/setup')
+            ->assertSessionHasErrors('password');
+
+        $this->get('/setup')->assertInertia(fn (Assert $page) => $page->where('tokenIsValid', true));
+    }
+
+    public function test_the_setup_removes_the_token_from_the_session(): void
+    {
+        $this->withSession(['setup_token' => InstanceSetup::token()])
+            ->post('/setup', $this->form())
+            ->assertSessionMissing('setup_token');
     }
 
     public function test_the_entry_pages_go_to_setup_while_no_user_exists(): void
