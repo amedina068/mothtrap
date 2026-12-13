@@ -77,6 +77,10 @@ function sameTag(a: TagFilter, b: TagFilter): boolean {
     return a.key === b.key && a.value === b.value;
 }
 
+export function hasTagFilter(filters: IssueFilters, tag: TagFilter): boolean {
+    return filters.tags.some((other) => sameTag(other, tag));
+}
+
 function parseTag(raw: string): TagFilter | null {
     const colon = raw.indexOf(':');
     const key = raw.slice(0, colon).trim();
@@ -192,10 +196,7 @@ export function addTagFilter(
     filters: IssueFilters,
     tag: TagFilter,
 ): IssueFilters {
-    if (
-        filters.tags.length >= MAX_TAG_FILTERS ||
-        filters.tags.some((other) => sameTag(other, tag))
-    ) {
+    if (filters.tags.length >= MAX_TAG_FILTERS || hasTagFilter(filters, tag)) {
         return filters;
     }
 
