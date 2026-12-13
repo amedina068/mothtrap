@@ -15,7 +15,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -118,11 +117,15 @@ class MemberController extends Controller
             Gate::authorize('manageOwners', $organization);
         }
 
-        if ($current === Organization::ROLE_OWNER && $input['role'] !== Organization::ROLE_OWNER) {
-            $this->ensureAnotherOwner($lastOwner, $organization, $member);
-        }
+        $update = function () use ($organization, $member, $input): void {
+            $organization->users()->updateExistingPivot($member->id, ['role' => $input['role']]);
+        };
 
-        $organization->users()->updateExistingPivot($member->id, ['role' => $input['role']]);
+        if ($input['role'] === Organization::ROLE_OWNER) {
+            $update();
+        } else {
+            $lastOwner->changeMember($organization, $member, $update);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "{$member->name} is now {$input['role']}."]);
 
@@ -139,10 +142,9 @@ class MemberController extends Controller
 
         if ($current === Organization::ROLE_OWNER) {
             Gate::authorize('manageOwners', $organization);
-            $this->ensureAnotherOwner($lastOwner, $organization, $member);
         }
 
-        DB::transaction(function () use ($organization, $member): void {
+        $lastOwner->changeMember($organization, $member, function () use ($organization, $member): void {
             $organization->users()->detach($member->id);
 
             // The member keeps no assigned issues in this organization.
@@ -155,15 +157,5 @@ class MemberController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => "{$member->name} was removed."]);
 
         return $member->is($request->user()) ? redirect()->route('home') : back();
-    }
-
-    /**
-     * An organization always keeps one owner.
-     */
-    private function ensureAnotherOwner(LastOwner $lastOwner, Organization $organization, User $member): void
-    {
-        if (! $lastOwner->hasAnotherOwner($organization, $member)) {
-            throw ValidationException::withMessages(['role' => 'The organization must keep at least one owner.']);
-        }
     }
 }
