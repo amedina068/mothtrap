@@ -105,7 +105,7 @@ fn blocked_answer(retry_after: u64) -> Response {
 
 /// A refusal for a request with no valid key.
 fn no_valid_key(detail: &str) -> Refusal {
-    Refusal::Counted(error(StatusCode::FORBIDDEN, detail))
+    Refusal::BadKey(error(StatusCode::FORBIDDEN, detail))
 }
 
 /// Reads `sentry_key` from a header value such as
@@ -279,15 +279,15 @@ async fn dsn_key(
                 (line, decoded)
             })
             .await
-            .map_err(|problem| Refusal::Uncounted(decode_error(state, problem)))?
+            .map_err(|problem| Refusal::Other(decode_error(state, problem)))?
     };
     state.metrics().decoded_bytes.add(decoded, &state.now());
-    let line = line.map_err(|problem| Refusal::Uncounted(body_error(&problem)))?;
+    let line = line.map_err(|problem| Refusal::Other(body_error(&problem)))?;
     let header = match serde_json::from_slice::<Value>(&line) {
         Ok(Value::Object(header)) => header,
         _ if is_form(headers) => return Err(no_key()),
         _ => {
-            return Err(Refusal::Uncounted(error(
+            return Err(Refusal::Other(error(
                 StatusCode::BAD_REQUEST,
                 &format!("The envelope is not valid: {}.", EnvelopeError::Header),
             )));
@@ -429,7 +429,8 @@ pub async fn envelope(
     };
     // The DSN of the full header must match the key.
     let dsn = prepared.header.get("dsn").and_then(Value::as_str);
-    // The key is valid here, so this refusal does not count.
+    // The key is valid here, so this refusal does not change the failure
+    // limit.
     if let Err(refusal) = request_key(&query, &parts.headers, dsn, project_id) {
         return refusal.into_response();
     }

@@ -96,7 +96,7 @@ fn blocked_answer(retry_after: u64) -> Response {
 
 /// A refusal for a request with no valid token.
 fn no_valid_token(status: StatusCode, message: &str) -> Refusal {
-    Refusal::Counted(error(status, message))
+    Refusal::BadKey(error(status, message))
 }
 
 /// Finds an active Rollbar token. The answer is 401 when the token is not

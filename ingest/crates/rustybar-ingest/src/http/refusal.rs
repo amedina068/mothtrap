@@ -1,6 +1,9 @@
-//! The refusals that the Sentry and the Rollbar routes share. Each 429
-//! answer of the ingest counts in the `rate_limited` metric, and only
-//! `rate_limited()` adds to that metric.
+//! The refusals that the Sentry and the Rollbar routes share.
+//!
+//! - The failure limit of an address: `refused()` adds each `BadKey`
+//!   refusal to the failure limiter. Over the limit, the address gets 429.
+//! - The `rate_limited` metric: it adds one for each 429 answer of the
+//!   ingest. Only `rate_limited()` adds to it.
 
 use axum::body::Body;
 use axum::response::{IntoResponse, Response};
@@ -25,18 +28,19 @@ pub(crate) struct Answers {
 
 /// A refusal of a request.
 pub(crate) enum Refusal {
-    /// The request has no valid key. `refused()` counts it toward the
-    /// failure limit of the client address.
-    Counted(Response),
-    /// Any other refusal. It does not count toward the failure limit.
-    Uncounted(Response),
+    /// The request has no valid key. `refused()` adds it to the failure
+    /// limit of the client address.
+    BadKey(Response),
+    /// Any other refusal, for example a body that is not valid. It does not
+    /// change the failure limit.
+    Other(Response),
 }
 
-/// The answer of the refusal, with no count.
+/// The answer of the refusal. It does not change the failure limit.
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
         match self {
-            Refusal::Counted(response) | Refusal::Uncounted(response) => response,
+            Refusal::BadKey(response) | Refusal::Other(response) => response,
         }
     }
 }
@@ -52,8 +56,9 @@ pub(crate) fn blocked(state: &AppState, answers: &Answers, retry_after: u64) -> 
     rate_limited(state, (answers.blocked)(retry_after))
 }
 
-/// Counts a counted refusal for the client address. Over the limit of the
-/// address, the answer is 429 in place of the refusal.
+/// Adds a `BadKey` refusal to the failure limit of the client address.
+/// Over the limit of the address, the answer is 429 in place of the
+/// refusal.
 pub(crate) fn refused(
     state: &AppState,
     answers: &Answers,
@@ -61,11 +66,11 @@ pub(crate) fn refused(
     refusal: Refusal,
 ) -> Response {
     match refusal {
-        Refusal::Counted(response) => match state.failures().fail(address, state.now()) {
+        Refusal::BadKey(response) => match state.failures().fail(address, state.now()) {
             Ok(()) => response,
             Err(retry_after) => blocked(state, answers, retry_after),
         },
-        Refusal::Uncounted(response) => response,
+        Refusal::Other(response) => response,
     }
 }
 
