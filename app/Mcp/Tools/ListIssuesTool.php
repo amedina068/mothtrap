@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Models\Issue;
 use App\Models\User;
 use App\Queries\IssueSearch;
+use App\Support\Page;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -46,8 +47,8 @@ class ListIssuesTool extends ProductTool
                 'release' => ['nullable', 'string'],
                 'query' => ['nullable', 'string'],
                 'sort' => ['nullable', 'string'],
-                'limit' => ['nullable', 'integer', 'min:1', 'max:100'],
-                'offset' => ['nullable', 'integer', 'min:0'],
+                'per_page' => ['nullable', 'integer'],
+                'cursor' => ['nullable', 'string'],
             ]);
 
             $project = self::findProject($user, $input['project']);
@@ -60,18 +61,11 @@ class ListIssuesTool extends ProductTool
                 array_intersect_key($input, array_flip(self::FILTERS)),
                 fn (mixed $value): bool => $value !== null && $value !== '',
             );
-            $limit = (int) ($input['limit'] ?? 25);
-            $offset = (int) ($input['offset'] ?? 0);
-
             // IssueSearch is the issue search of the dashboard and the REST API.
-            $issues = IssueSearch::make($project, $filters)->offset($offset)->limit($limit + 1)->get();
+            $issues = Page::cursorPaginate(IssueSearch::make($project, $filters), Page::perPage($input['per_page'] ?? null), $input['cursor'] ?? null);
 
-            return self::ok([
-                'project' => ['id' => $project->id, 'slug' => $project->slug],
-                'issues' => $issues->take($limit)->map(fn (Issue $issue): array => self::summary($issue))->values()->all(),
-                'has_more' => $issues->count() > $limit,
-                'next_offset' => $issues->count() > $limit ? $offset + $limit : null,
-            ]);
+            return self::ok(['project' => ['id' => $project->id, 'slug' => $project->slug]]
+                + Page::fromCursor($issues, collect($issues->items())->map(fn (Issue $issue): array => self::summary($issue))->all()));
         });
     }
 
@@ -88,8 +82,8 @@ class ListIssuesTool extends ProductTool
             'release' => $schema->string()->description('Show only the issues with an event in this release.'),
             'query' => $schema->string()->description('Text in the title or the culprit. The case does not matter.'),
             'sort' => $schema->string()->enum(['last_seen', 'first_seen', 'events', 'users'])->description('The default is last_seen. The order is always descending.'),
-            'limit' => $schema->integer()->description('The maximum number of issues (1 to 100, default 25).'),
-            'offset' => $schema->integer()->description('Skip this many issues. Use next_offset of the last call to read the next page.'),
+            'per_page' => $schema->integer()->description('The page size, from 1 to 100. The default is 25.'),
+            'cursor' => $schema->string()->description('The meta.next_cursor or meta.prev_cursor value of the last call. Send it to read that page.'),
         ];
     }
 }

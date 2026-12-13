@@ -2,19 +2,25 @@
 
 namespace Tests\Feature\Api;
 
+use App\Mcp\Servers\RustybarServer;
+use App\Mcp\Tools\ListEventsTool;
+use App\Mcp\Tools\ListIssuesTool;
+use App\Mcp\Tools\ListProjectsTool;
+use App\Mcp\Tools\ListReleasesTool;
 use App\Models\Event;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Mcp\Server\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\CreatesWorkspace;
 use Tests\TestCase;
 
 /**
- * Every list of the web pages and the REST API has the same
+ * Every list of the web pages, the REST API and the MCP tools has the same
  * `meta` keys. The v0.1 keys (`current_page`, `last_page` and the page URLs)
  * are gone.
  */
@@ -141,6 +147,7 @@ class PageShapeTest extends TestCase
         Sanctum::actingAs($this->user, ['issues:read']);
 
         $this->getJson("/api/v1/projects/{$this->project->id}/issues?per_page=1000")->assertOk()->assertJsonPath('meta.per_page', 100);
+        $this->assertSame(100, $this->mcp(ListIssuesTool::class, ['project' => (string) $this->project->id, 'per_page' => 1000])['meta']['per_page']);
     }
 
     public function test_the_web_issue_list_uses_the_page_number_as_the_cursor(): void
@@ -182,5 +189,95 @@ class PageShapeTest extends TestCase
         $this->get("/projects/{$this->project->id}/releases")->assertInertia(fn (Assert $page) => $page
             ->has('releases.data', 1)
             ->where('releases.meta', ['per_page' => 25, 'total' => 1, 'next_cursor' => null, 'prev_cursor' => null, 'from' => 1, 'to' => 1]));
+    }
+
+    /**
+     * @param  class-string  $tool
+     * @param  array<string, mixed>  $arguments
+     */
+    private function callTool(string $tool, array $arguments = []): TestResponse
+    {
+        return RustybarServer::actingAs($this->user)->tool($tool, $arguments);
+    }
+
+    /**
+     * @param  class-string  $tool
+     * @param  array<string, mixed>  $arguments
+     * @return array<string, mixed>
+     */
+    private function mcp(string $tool, array $arguments = []): array
+    {
+        $raw = (fn () => $this->response->toArray())->call($this->callTool($tool, $arguments));
+
+        return json_decode($raw['result']['content'][0]['text'], true);
+    }
+
+    /**
+     * @return array<string, array{0: class-string, 1: array<string, string>}>
+     */
+    public static function mcpLists(): array
+    {
+        return [
+            'list-projects' => [ListProjectsTool::class, []],
+            'list-issues' => [ListIssuesTool::class, ['project' => '{project}']],
+            'list-events' => [ListEventsTool::class, ['issue_id' => '{issue}']],
+            'list-releases' => [ListReleasesTool::class, ['project' => '{project}']],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $arguments
+     * @return array<string, string>
+     */
+    private function arguments(array $arguments): array
+    {
+        return array_map(fn (string $value): string => $this->url($value), $arguments);
+    }
+
+    /**
+     * @param  class-string  $tool
+     * @param  array<string, string>  $arguments
+     */
+    #[DataProvider('mcpLists')]
+    public function test_each_mcp_list_has_the_page_meta(string $tool, array $arguments): void
+    {
+        $page = $this->mcp($tool, $this->arguments($arguments));
+
+        $this->assertCount(1, $page['data']);
+        $this->assertPageMeta($page['meta']);
+        $this->assertSame(25, $page['meta']['per_page']);
+        $this->assertNull($page['meta']['next_cursor']);
+    }
+
+    /**
+     * @param  class-string  $tool
+     * @param  array<string, string>  $arguments
+     */
+    #[DataProvider('mcpLists')]
+    public function test_an_mcp_list_pages_with_the_cursor(string $tool, array $arguments): void
+    {
+        $this->addSecondRows();
+        $arguments = $this->arguments($arguments);
+
+        $first = $this->mcp($tool, $arguments + ['per_page' => 1]);
+        $this->assertIsString($first['meta']['next_cursor']);
+
+        $second = $this->mcp($tool, $arguments + ['per_page' => 1, 'cursor' => $first['meta']['next_cursor']]);
+        $this->assertCount(1, $second['data']);
+        $this->assertNotSame($first['data'][0], $second['data'][0]);
+        $this->assertNull($second['meta']['next_cursor']);
+
+        $this->callTool($tool, $arguments + ['cursor' => 'x'.$first['meta']['next_cursor']])->assertSee('invalid_arguments');
+    }
+
+    public function test_the_mcp_event_list_uses_the_page_number_as_the_cursor(): void
+    {
+        Event::factory()->for($this->issue)->create();
+
+        $first = $this->mcp(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1]);
+        $second = $this->mcp(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1, 'cursor' => '2']);
+
+        $this->assertSame('2', $first['meta']['next_cursor']);
+        $this->assertSame('1', $second['meta']['prev_cursor']);
     }
 }
