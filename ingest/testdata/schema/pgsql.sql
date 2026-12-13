@@ -222,6 +222,12 @@ CREATE SEQUENCE issue_comments_id_seq
 
 ALTER SEQUENCE issue_comments_id_seq OWNED BY issue_comments.id;
 
+CREATE TABLE issue_environments (
+    project_id bigint NOT NULL,
+    issue_id bigint NOT NULL,
+    environment character varying(64) NOT NULL
+);
+
 CREATE TABLE issue_hourly_counts (
     issue_id bigint NOT NULL,
     project_id bigint NOT NULL,
@@ -232,6 +238,12 @@ ALTER TABLE ONLY issue_hourly_counts ALTER COLUMN issue_id SET (pg_attver=917846
 ALTER TABLE ONLY issue_hourly_counts ALTER COLUMN project_id SET (pg_attver=91784680);
 ALTER TABLE ONLY issue_hourly_counts ALTER COLUMN hour SET (pg_attver=91784680);
 ALTER TABLE ONLY issue_hourly_counts ALTER COLUMN count SET (pg_attver=91784680);
+
+CREATE TABLE issue_releases (
+    project_id bigint NOT NULL,
+    issue_id bigint NOT NULL,
+    release character varying(200) NOT NULL
+);
 
 CREATE TABLE issue_signals (
     id bigint NOT NULL,
@@ -820,8 +832,14 @@ ALTER TABLE ONLY issue_activity
 ALTER TABLE ONLY issue_comments
     ADD CONSTRAINT issue_comments_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY issue_environments
+    ADD CONSTRAINT issue_environments_pkey PRIMARY KEY (issue_id, environment);
+
 ALTER TABLE ONLY issue_hourly_counts
     ADD CONSTRAINT issue_hourly_counts_pkey PRIMARY KEY (issue_id, hour);
+
+ALTER TABLE ONLY issue_releases
+    ADD CONSTRAINT issue_releases_pkey PRIMARY KEY (issue_id, release);
 
 ALTER TABLE ONLY issue_signals
     ADD CONSTRAINT issue_signals_pkey PRIMARY KEY (id);
@@ -938,7 +956,11 @@ CREATE INDEX issue_activity_issue_id_created_at_index ON issue_activity USING bt
 
 CREATE INDEX issue_comments_issue_id_created_at_index ON issue_comments USING btree (issue_id, created_at);
 
+CREATE INDEX issue_environments_project_id_environment_issue_id_index ON issue_environments USING btree (project_id, environment, issue_id);
+
 CREATE INDEX issue_hourly_counts_project_id_hour_index ON issue_hourly_counts USING btree (project_id, hour);
+
+CREATE INDEX issue_releases_project_id_release_issue_id_index ON issue_releases USING btree (project_id, release, issue_id);
 
 CREATE INDEX issue_signals_issue_id_index ON issue_signals USING btree (issue_id);
 
@@ -1003,8 +1025,14 @@ ALTER TABLE ONLY issue_comments
 ALTER TABLE ONLY issue_comments
     ADD CONSTRAINT issue_comments_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY issue_environments
+    ADD CONSTRAINT issue_environments_issue_id_foreign FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY issue_hourly_counts
     ADD CONSTRAINT issue_hourly_counts_issue_id_foreign FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY issue_releases
+    ADD CONSTRAINT issue_releases_issue_id_foreign FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY issue_signals
     ADD CONSTRAINT issue_signals_alert_rule_id_foreign FOREIGN KEY (alert_rule_id) REFERENCES alert_rules(id) ON DELETE SET NULL;

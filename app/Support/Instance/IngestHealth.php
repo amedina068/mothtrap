@@ -24,7 +24,7 @@ class IngestHealth
      * DoctorCommandTest compares it with EXPECTED_MIGRATION in
      * ingest/crates/ingest-db/src/schema.rs.
      */
-    public const SCHEMA_MIGRATION = '2026_12_11_000900_ingest_schema_v1';
+    public const SCHEMA_MIGRATION = '2026_12_12_000100_create_issue_filter_tables';
 
     /**
      * The name of a spool segment file. The ingest counts only these files
