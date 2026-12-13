@@ -6,9 +6,13 @@ export type BreadcrumbItem = {
     href: NonNullable<InertiaLinkProps['href']>;
 };
 
+/**
+ * One link of the sidebar. An `exact` item is current only on its own URL,
+ * not on its child pages.
+ */
 export type NavItem = {
     title: string;
-    href: NonNullable<InertiaLinkProps['href']>;
-    icon?: LucideIcon;
-    isActive?: boolean;
+    href: string;
+    icon: LucideIcon;
+    exact?: boolean;
 };
