@@ -45,7 +45,7 @@ class IssueController extends Controller
         $this->ensureCanView($request, $project);
 
         $issues = Page::cursorPaginate(
-            IssueSearch::make($project, $request->only(['status', 'level', 'environment', 'release', 'tag', 'query', 'sort']))->with('assignee:id,name,email'),
+            IssueSearch::make($project, $request->only(['status', 'level', 'environment', 'release', 'tag', 'query', 'sort']))->with('assignee:id,name'),
             Page::perPage($request->query('per_page')),
             $request->query('cursor'),
         );
@@ -108,7 +108,7 @@ class IssueController extends Controller
         $this->ensureCanView($request, $issue);
 
         return response()->json([
-            'data' => $issue->comments()->with('user:id,name,email')->orderBy('id')->get()
+            'data' => $issue->comments()->with('user:id,name')->orderBy('id')->get()
                 ->map(fn (IssueComment $comment): array => self::commentData($comment))->all(),
         ]);
     }
@@ -153,14 +153,14 @@ class IssueController extends Controller
     }
 
     /**
-     * @return array{id: int, body: string, user: array{id: int, name: string, email: string}|null, created_at: string|null}
+     * @return array{id: int, body: string, user: array{id: int, name: string}|null, created_at: string|null}
      */
     private static function commentData(IssueComment $comment): array
     {
         return [
             'id' => $comment->id,
             'body' => $comment->body,
-            'user' => $comment->user === null ? null : ['id' => $comment->user->id, 'name' => $comment->user->name, 'email' => $comment->user->email],
+            'user' => $comment->user === null ? null : ['id' => $comment->user->id, 'name' => $comment->user->name],
             'created_at' => IssueDetail::time($comment->created_at),
         ];
     }

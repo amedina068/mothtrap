@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Organization;
 
 use App\Actions\Organizations\InviteMember;
+use App\Actions\Organizations\LastOwner;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\OrganizationInvitation;
@@ -14,7 +15,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -104,7 +104,7 @@ class MemberController extends Controller
         return back();
     }
 
-    public function updateRole(Request $request, User $member): RedirectResponse
+    public function updateRole(Request $request, User $member, LastOwner $lastOwner): RedirectResponse
     {
         $organization = CurrentOrganization::orFail($request->user());
         Gate::authorize('manageMembers', $organization);
@@ -117,18 +117,22 @@ class MemberController extends Controller
             Gate::authorize('manageOwners', $organization);
         }
 
-        if ($current === Organization::ROLE_OWNER && $input['role'] !== Organization::ROLE_OWNER) {
-            $this->ensureAnotherOwner($organization, $member);
-        }
+        $update = function () use ($organization, $member, $input): void {
+            $organization->users()->updateExistingPivot($member->id, ['role' => $input['role']]);
+        };
 
-        $organization->users()->updateExistingPivot($member->id, ['role' => $input['role']]);
+        if ($input['role'] === Organization::ROLE_OWNER) {
+            $update();
+        } else {
+            $lastOwner->changeMember($organization, $member, $update);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "{$member->name} is now {$input['role']}."]);
 
         return back();
     }
 
-    public function remove(Request $request, User $member): RedirectResponse
+    public function remove(Request $request, User $member, LastOwner $lastOwner): RedirectResponse
     {
         $organization = CurrentOrganization::orFail($request->user());
         Gate::authorize('manageMembers', $organization);
@@ -138,10 +142,9 @@ class MemberController extends Controller
 
         if ($current === Organization::ROLE_OWNER) {
             Gate::authorize('manageOwners', $organization);
-            $this->ensureAnotherOwner($organization, $member);
         }
 
-        DB::transaction(function () use ($organization, $member): void {
+        $lastOwner->changeMember($organization, $member, function () use ($organization, $member): void {
             $organization->users()->detach($member->id);
 
             // The member keeps no assigned issues in this organization.
@@ -154,17 +157,5 @@ class MemberController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => "{$member->name} was removed."]);
 
         return $member->is($request->user()) ? redirect()->route('home') : back();
-    }
-
-    /**
-     * An organization always keeps one owner.
-     */
-    private function ensureAnotherOwner(Organization $organization, User $member): void
-    {
-        $owners = $organization->users()->wherePivot('role', Organization::ROLE_OWNER)->where('users.id', '!=', $member->id)->count();
-
-        if ($owners === 0) {
-            throw ValidationException::withMessages(['role' => 'The organization must keep at least one owner.']);
-        }
     }
 }
