@@ -34,6 +34,21 @@ async function notPorted(name: string): Promise<ComponentType> {
         return PageNotPorted;
     }
 
+    if (name.startsWith('settings/')) {
+        const { default: SettingsLayout } =
+            await import('./layouts/SettingsLayout');
+
+        return function SettingsPageNotPorted() {
+            return (
+                <SettingsLayout>
+                    <p className="text-sm text-muted-foreground">
+                        {notReadyText}
+                    </p>
+                </SettingsLayout>
+            );
+        };
+    }
+
     const { default: AppLayout } = await import('./layouts/AppLayout');
 
     return function AppPageNotPorted() {

@@ -13,8 +13,8 @@
 //
 // Slice B1f shows the pages that are not ported yet in the shell. Rolldown
 // then moves the shell to its own shared chunk with no manual chunk group:
-// `AppLayout.js` 39.4 KB and the Projects page 0.5 KB. A module that every
-// shell page imports can join the shell chunk.
+// `AppLayout.js` 39.4 KB, the Projects page 0.5 KB, `SettingsLayout.js`
+// 1.2 KB. A module that every shell page imports can join the shell chunk.
 //
 // The entry and CSS budgets are these numbers plus 15 percent. Each lazy
 // chunk (one page, or code that pages share) has a fixed budget, so a page

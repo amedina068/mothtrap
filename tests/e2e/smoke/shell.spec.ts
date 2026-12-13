@@ -109,6 +109,7 @@ function signedInPages(): string[] {
         '/projects',
         `/projects/${fixtures().projects[0].id}/issues`,
         '/members',
+        '/settings/profile',
     ];
 }
 
@@ -252,5 +253,69 @@ test.describe('shell', () => {
                 JSON.stringify([...edges]),
             ).toBe(1);
         }
+    });
+
+    test('the account pages use the shell and the name Account', async ({
+        page,
+    }) => {
+        const { users } = fixtures();
+        await logInOnce(page, users.owner);
+        await page.goto('/projects');
+
+        await page.getByRole('button', { name: users.owner.name }).click();
+        await page.getByRole('menuitem', { name: 'Profile' }).click();
+        await expect(page).toHaveURL(/\/settings\/profile$/);
+
+        await expect(
+            page.getByRole('link', { name: 'rustybar', exact: true }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Account' }),
+        ).toBeFocused();
+
+        const account = page.getByRole('navigation', { name: 'Account' });
+        await account.getByRole('link', { name: 'Appearance' }).click();
+        await expect(page).toHaveURL(/\/settings\/appearance$/);
+        await expect(
+            account.getByRole('link', { name: 'Appearance' }),
+        ).toHaveAttribute('aria-current', 'page');
+
+        const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+        await expect(
+            trail.getByRole('link', { name: 'Account' }),
+        ).toBeVisible();
+        await expect(trail.getByText('Appearance')).toHaveAttribute(
+            'aria-current',
+            'page',
+        );
+        await expect(page.getByRole('main')).not.toContainText(
+            /secure area|caution/i,
+        );
+
+        await checkEveryViewport(page, 'account');
+    });
+
+    test('a long breadcrumb shortens with an ellipsis at 360 px', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.goto('/settings/appearance');
+
+        const current = page
+            .getByRole('navigation', { name: 'Breadcrumb' })
+            .locator('[aria-current="page"]');
+        await current.evaluate((node) => {
+            node.textContent = 'A very long page name '.repeat(8);
+        });
+
+        expect(
+            await current.evaluate(
+                (node) => node.scrollWidth > node.clientWidth,
+            ),
+        ).toBe(true);
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(360);
     });
 });

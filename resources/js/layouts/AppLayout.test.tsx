@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AppLayout from '@/layouts/AppLayout';
+import SettingsLayout from '@/layouts/SettingsLayout';
 
 vi.mock('@inertiajs/react', () => ({
     usePage: vi.fn(),
@@ -78,5 +79,51 @@ describe('AppLayout', () => {
         expect(
             screen.queryByRole('navigation', { name: 'Breadcrumb' }),
         ).not.toBeInTheDocument();
+    });
+});
+
+describe('SettingsLayout', () => {
+    it('shows the account pages in the rustybar shell', () => {
+        at('/settings/security');
+        render(
+            <SettingsLayout>
+                <p>Content</p>
+            </SettingsLayout>,
+        );
+
+        expect(screen.getByRole('link', { name: 'rustybar' })).toBeVisible();
+        expect(
+            screen.getByRole('heading', { level: 1, name: 'Account' }),
+        ).toBeVisible();
+
+        const nav = screen.getByRole('navigation', { name: 'Account' });
+        for (const [name, href] of [
+            ['Profile', '/settings/profile'],
+            ['Security', '/settings/security'],
+            ['Appearance', '/settings/appearance'],
+        ]) {
+            expect(within(nav).getByRole('link', { name })).toHaveAttribute(
+                'href',
+                href,
+            );
+        }
+        expect(
+            within(nav).getByRole('link', { name: 'Security' }),
+        ).toHaveAttribute('aria-current', 'page');
+        expect(
+            within(nav).getByRole('link', { name: 'Profile' }),
+        ).not.toHaveAttribute('aria-current');
+
+        const trail = screen.getByRole('navigation', { name: 'Breadcrumb' });
+        expect(
+            within(trail).getByRole('link', { name: 'Account' }),
+        ).toHaveAttribute('href', '/settings/profile');
+        expect(within(trail).getByText('Security')).toHaveAttribute(
+            'aria-current',
+            'page',
+        );
+
+        expect(screen.getByRole('main')).toHaveTextContent('Content');
+        expect(document.body).not.toHaveTextContent(/secure area|caution/i);
     });
 });
