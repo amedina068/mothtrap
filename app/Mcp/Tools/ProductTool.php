@@ -142,7 +142,7 @@ abstract class ProductTool extends Tool
      */
     protected static function summary(Issue $issue): array
     {
-        $issue->loadMissing('assignee:id,name,email');
+        $issue->loadMissing('assignee:id,name');
 
         return IssueDetail::issue($issue);
     }
