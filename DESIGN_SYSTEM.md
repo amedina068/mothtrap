@@ -176,7 +176,7 @@ Use named imports from `lucide-react`, for example `import { Copy } from 'lucide
 
 ## Dark mode
 
-`resources/js/lib/theme.ts` reads the `appearance` value (`light`, `dark` or `system`) from `localStorage` and toggles the `dark` class on `<html>`. The `appearance` cookie lets the server render the correct class before the scripts load. Each token has a dark value, so components do not need `dark:` classes for color.
+`resources/js/lib/theme.ts` reads the `appearance` value (`light`, `dark` or `system`) from `localStorage` and toggles the `dark` class on `<html>`. The `appearance` cookie lets the server render the correct class before the scripts load. Each token has a dark value. Components use a `dark:` class only for a surface that a token does not cover, for example `dark:bg-foreground/5` on fields and outline buttons.
 
 ## Components
 
@@ -184,7 +184,7 @@ The base components are the shadcn files in `resources/js/components/ui`. Slice 
 
 | Component | Rules |
 |-----------|-------|
-| `Button` | Variants: `default` (primary), `secondary`, `outline`, `ghost`, `destructive`, `link`. Use the sizes `default` (40 px) and `sm` (32 px). `sm`, `xs` and the icon sizes grow to 40 px on touch screens. `loading` disables the button, sets `aria-busy` and shows a spinner. |
+| `Button` | Variants: `default` (primary), `secondary`, `outline`, `ghost`, `destructive`, `link`. Use the sizes `default` (40 px) and `sm` (32 px). `sm`, `xs` and the icon sizes grow to 40 px on touch screens. `loading` disables the button, sets `aria-busy` and shows a spinner. With `asChild`, `loading` cannot disable a link and shows no spinner. Do not use `loading` with `asChild`. |
 | `Input`, `Textarea`, `Select`, `NativeSelect` | 40 px tall, `inset-ring-input`, an inset focus ring. `aria-invalid` makes the edge red. |
 | `Card` | `bg-card`, `shadow-sm`, `ring-1 ring-edge`, `rounded-xl`, no border. |
 | `Badge` | Variants: `default`, `secondary`, `outline`, `destructive`, `destructive-solid`, `success`, `warning`, `info`. |
@@ -250,7 +250,7 @@ A button in flight is disabled and shows a spinner. Undo exists only for issue s
 
 ## Motion
 
-- Transitions are 150 to 200 ms. Animate only opacity and position. Do not animate a hover color.
+- Animate opacity and position for 150 to 200 ms. A color transition on hover or focus is 150 ms or less.
 - When `prefers-reduced-motion: reduce` is on, `app.css` sets every animation and transition to 0.01 ms. A live dot also uses `motion-reduce:animate-none`.
 - No bounce, spring or confetti.
 
