@@ -117,6 +117,25 @@ export const VIEWPORTS = [360, 1280] as const;
 export const COLOR_SCHEMES = ['light', 'dark'] as const;
 
 /**
+ * Sets the system color scheme, then waits for the theme to add or remove
+ * the `dark` class. The class can change some milliseconds after the media
+ * change. If axe runs before that, `waitForAnimations` finds no transition
+ * yet, and axe reads the colors while the sheet still fades.
+ */
+export async function setColorScheme(
+    page: Page,
+    colorScheme: (typeof COLOR_SCHEMES)[number],
+): Promise<void> {
+    await page.emulateMedia({ colorScheme });
+
+    if (colorScheme === 'dark') {
+        await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    } else {
+        await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    }
+}
+
+/**
  * Runs axe and saves a screenshot at 360 and 1280 px, in light and dark.
  * It also fails on a horizontal scroll. The screenshots go to
  * test-results/screenshots/<name>-<width>-<scheme>.png.
@@ -128,13 +147,7 @@ export async function checkEveryViewport(
     for (const width of VIEWPORTS) {
         for (const colorScheme of COLOR_SCHEMES) {
             await page.setViewportSize({ width, height: 800 });
-            await page.emulateMedia({ colorScheme });
-
-            if (colorScheme === 'dark') {
-                await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-            } else {
-                await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-            }
+            await setColorScheme(page, colorScheme);
 
             const scrollWidth = await page.evaluate(
                 () => document.documentElement.scrollWidth,
@@ -149,7 +162,7 @@ export async function checkEveryViewport(
         }
     }
 
-    await page.emulateMedia({ colorScheme: 'light' });
+    await setColorScheme(page, 'light');
 }
 
 export async function logIn(page: Page, user: E2eUser): Promise<void> {

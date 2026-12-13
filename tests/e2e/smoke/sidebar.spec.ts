@@ -6,6 +6,7 @@ import {
     expectNoAxeViolations,
     fixtures,
     logInOnce,
+    setColorScheme,
 } from '../fixtures';
 
 const PROJECT_PAGES = [
@@ -200,13 +201,13 @@ test.describe('sidebar', () => {
         }
 
         for (const colorScheme of COLOR_SCHEMES) {
-            await page.emulateMedia({ colorScheme });
+            await setColorScheme(page, colorScheme);
             await expectNoAxeViolations(page);
             await page.screenshot({
                 path: `test-results/screenshots/sidebar-sheet-360-${colorScheme}.png`,
             });
         }
-        await page.emulateMedia({ colorScheme: 'light' });
+        await setColorScheme(page, 'light');
 
         await page.keyboard.press('Escape');
         await expect(sheet).toBeHidden();
