@@ -25,18 +25,6 @@ parameters:
 			path: app/Http/Controllers/Projects/IssueController.php
 
 		-
-			message: '#^Method App\\Http\\Controllers\\Projects\\ProjectController\:\:sparklines\(\) should return array\<int, list\<int\>\> but returns array\<int, non\-empty\-array\{0\?\: int, 1\?\: int, 2\?\: int, 3\?\: int, 4\?\: int, 5\?\: int, 6\?\: int, 7\?\: int, \.\.\.\}\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Http/Controllers/Projects/ProjectController.php
-
-		-
-			message: '#^Parameter \#1 \$projectIds of method App\\Http\\Controllers\\Projects\\ProjectController\:\:sparklines\(\) expects list\<int\>, array\<int, \(int\|string\)\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Projects/ProjectController.php
-
-		-
 			message: '#^Instanceof between Laravel\\Sanctum\\PersonalAccessToken and Laravel\\Sanctum\\TransientToken will always evaluate to false\.$#'
 			identifier: instanceof.alwaysFalse
 			count: 1

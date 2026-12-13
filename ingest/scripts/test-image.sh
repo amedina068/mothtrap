@@ -77,7 +77,7 @@ access_log=$(docker logs "$name" 2>&1 | grep -F 'HTTP/' || true)
 if printf '%s\n' "$access_log" | grep -qF -e "$setup_token" -e "$link_nonce" -e "$link_signature" -e "$invite_token"; then
     echo "FAIL  the access log keeps the setup token, the login link or the invitation token"
     failed=1
-elif printf '%s\n' "$access_log" | grep -qF '"GET /setup HTTP/1.1" 200' \
+elif printf '%s\n' "$access_log" | grep -qF '"GET /setup HTTP/1.1" 302' \
     && printf '%s\n' "$access_log" | grep -qF '"POST /setup HTTP/1.1"' \
     && printf '%s\n' "$access_log" | grep -qF "\"$base/setup\"" \
     && printf '%s\n' "$access_log" | grep -qF '"GET /login/link/1/[redacted] HTTP/1.1"' \

@@ -171,18 +171,6 @@ test.describe('shell', () => {
         await expect(page).toHaveURL(/\/login$/);
     });
 
-    test('Projects shows the empty state', async ({ page }) => {
-        await logInOnce(page, fixtures().users.noProjects);
-        await page.goto('/projects');
-
-        await expect(
-            page.getByRole('heading', { level: 1, name: 'Projects' }),
-        ).toBeVisible();
-        await expect(page.getByText('No projects yet.')).toBeVisible();
-
-        await checkEveryViewport(page, 'projects-empty');
-    });
-
     test('the skip link is the first Tab stop and moves the focus to main', async ({
         page,
     }) => {

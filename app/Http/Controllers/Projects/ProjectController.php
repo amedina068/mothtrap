@@ -3,17 +3,14 @@
 namespace App\Http\Controllers\Projects;
 
 use App\Actions\Projects\CreateProject;
-use App\Enums\IssueStatus;
 use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
+use App\Queries\ProjectStats;
 use App\Support\CurrentOrganization;
-use App\Support\IssueDetail;
 use App\Support\Platforms;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\Rule;
@@ -32,26 +29,11 @@ class ProjectController extends Controller
         $organization = CurrentOrganization::for($request->user());
 
         if ($organization === null) {
-            return Inertia::render('projects/Index', ['projects' => [], 'can' => ['create' => false]]);
+            return Inertia::render('projects/Index', ['projects' => [], 'stats' => [], 'can' => ['create' => false]]);
         }
 
-        $projects = $organization->projects()->orderBy('name')->get();
-        $ids = $projects->modelKeys();
-
-        $unresolved = DB::table('issues')
-            ->whereIn('project_id', $ids)
-            ->where('status', IssueStatus::Unresolved->value)
-            ->groupBy('project_id')
-            ->selectRaw('project_id, count(*) as aggregate')
-            ->pluck('aggregate', 'project_id');
-
-        $lastSeen = DB::table('issues')
-            ->whereIn('project_id', $ids)
-            ->groupBy('project_id')
-            ->selectRaw('project_id, max(last_seen) as aggregate')
-            ->pluck('aggregate', 'project_id');
-
-        $sparklines = $this->sparklines($ids);
+        $projects = $organization->projects()->orderBy('name')->get(['id', 'name', 'slug', 'platform']);
+        $ids = array_values($projects->map(fn (Project $project): int => $project->id)->all());
 
         return Inertia::render('projects/Index', [
             'projects' => $projects->map(fn (Project $project): array => [
@@ -59,11 +41,12 @@ class ProjectController extends Controller
                 'name' => $project->name,
                 'slug' => $project->slug,
                 'platform' => $project->platform,
-                'unresolved_count' => (int) ($unresolved[$project->id] ?? 0),
-                'events_24h' => array_sum($sparklines[$project->id]),
-                'sparkline' => $sparklines[$project->id],
-                'last_seen' => isset($lastSeen[$project->id]) ? IssueDetail::time(CarbonImmutable::parse((string) $lastSeen[$project->id], 'UTC')) : null,
             ])->all(),
+            // The counts come in a second request. If a count query fails,
+            // the page shows the cards with an error and a retry button.
+            'stats' => $ids === []
+                ? []
+                : Inertia::defer(fn (ProjectStats $stats): array => $stats->forProjects($ids), rescue: true),
             'can' => ['create' => Gate::allows('createProject', $organization)],
         ]);
     }
@@ -103,38 +86,5 @@ class ProjectController extends Controller
         $this->ensureCanView($request, $project);
 
         return redirect()->route('projects.issues.index', $project);
-    }
-
-    /**
-     * The events of the last 24 hours of each project, from the hourly
-     * counts, oldest hour first.
-     *
-     * @param  list<int>  $projectIds
-     * @return array<int, list<int>>
-     */
-    private function sparklines(array $projectIds): array
-    {
-        $start = CarbonImmutable::now('UTC')->startOfHour()->subHours(23);
-        $result = array_fill_keys($projectIds, array_fill(0, 24, 0));
-
-        if ($projectIds === []) {
-            return $result;
-        }
-
-        DB::table('issue_hourly_counts')
-            ->select('project_id', 'hour', DB::raw('sum(count) as total'))
-            ->whereIn('project_id', $projectIds)
-            ->where('hour', '>=', $start->format('Y-m-d H:i:s'))
-            ->groupBy('project_id', 'hour')
-            ->get()
-            ->each(function (object $row) use (&$result, $start): void {
-                $index = (int) $start->diffInHours(CarbonImmutable::parse((string) $row->hour, 'UTC'));
-
-                if ($index >= 0 && $index < 24) {
-                    $result[(int) $row->project_id][$index] += (int) $row->total;
-                }
-            });
-
-        return $result;
     }
 }

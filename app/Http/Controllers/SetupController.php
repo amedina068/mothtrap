@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * The first-run page of a self-hosted instance. It creates the owner account,
@@ -32,26 +32,59 @@ class SetupController extends Controller
         ['label' => 'Any install', 'command' => 'php artisan rustybar:setup-url'],
     ];
 
-    public function show(Request $request): Response|RedirectResponse
+    private const SESSION_TOKEN = 'setup_token';
+
+    private const SESSION_TOKEN_WRONG = 'setup_token_wrong';
+
+    public function show(Request $request): Response
+    {
+        $response = $this->showPage($request);
+
+        // A browser or a proxy must not keep a copy of a setup page.
+        $response->headers->set('Cache-Control', 'no-store, private');
+
+        return $response;
+    }
+
+    private function showPage(Request $request): Response
     {
         if (! InstanceSetup::isNeeded()) {
             return redirect('/login')->with('status', 'This instance is already set up. Log in with your account.');
         }
 
-        $token = $this->tokenFrom($request->query('token'));
+        // The setup URL brings the token. Keep it in the session and send the
+        // browser to /setup, so the token is not in the address bar, the
+        // history or the Referer of a later request.
+        if ($request->query->has('token')) {
+            $token = $this->tokenFrom($request->query('token'));
+
+            // Each visit with a token value replaces the stored token.
+            if ($token !== '') {
+                $request->session()->forget(self::SESSION_TOKEN);
+            }
+
+            if (InstanceSetup::tokenMatches($token)) {
+                $request->session()->put(self::SESSION_TOKEN, $token);
+            } elseif ($token !== '') {
+                $request->session()->flash(self::SESSION_TOKEN_WRONG, true);
+            }
+
+            return redirect()->route('setup.show');
+        }
+
+        $token = (string) $request->session()->get(self::SESSION_TOKEN, '');
         $tokenIsValid = InstanceSetup::tokenMatches($token);
 
+        // The token stays on the server. The page only knows if it is valid.
         return Inertia::render('auth/Setup', [
-            // A wrong token never goes back to the page.
-            'token' => $tokenIsValid ? $token : '',
             'tokenIsValid' => $tokenIsValid,
-            'tokenWasWrong' => ! $tokenIsValid && $token !== '',
+            'tokenWasWrong' => (bool) $request->session()->get(self::SESSION_TOKEN_WRONG, false),
             'setupUrlCommands' => self::SETUP_URL_COMMANDS,
             'defaults' => [
                 'organization' => CreateInstanceOwner::DEFAULT_ORGANIZATION,
                 'project' => CreateInstanceOwner::DEFAULT_PROJECT,
             ],
-        ]);
+        ])->toResponse($request);
     }
 
     public function store(Request $request, CreateInstanceOwner $owners): RedirectResponse
@@ -59,7 +92,7 @@ class SetupController extends Controller
         abort_unless(InstanceSetup::isNeeded(), 404);
 
         $input = $request->validate([
-            'token' => ['required', 'string'],
+            'token' => ['nullable', 'string'],
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string'],
             'password' => ['required', 'string', 'confirmed'],
@@ -67,7 +100,11 @@ class SetupController extends Controller
             'project' => ['nullable', 'string', 'max:255'],
         ]);
 
-        if (! InstanceSetup::tokenMatches($input['token'])) {
+        // A token in the body (a script, or an old form) comes first. Else
+        // the form uses the token that the setup URL put in the session.
+        $token = $input['token'] ?? (string) $request->session()->get(self::SESSION_TOKEN, '');
+
+        if (! InstanceSetup::tokenMatches($token)) {
             throw ValidationException::withMessages([
                 'token' => 'The setup token is not correct. Copy the setup URL from the log of the container, or run php artisan rustybar:setup-url.',
             ]);
@@ -86,6 +123,7 @@ class SetupController extends Controller
         abort_if($owner === null, 404);
 
         Auth::login($owner);
+        $request->session()->forget(self::SESSION_TOKEN);
         $request->session()->regenerate();
 
         // The owner continues on the first-run page of the first project. It
