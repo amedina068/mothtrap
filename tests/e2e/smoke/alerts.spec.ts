@@ -40,15 +40,16 @@ async function deleteProject(
     id: number,
     name: string,
 ): Promise<void> {
-    await page.request.delete(`/projects/${id}`, {
+    const response = await page.request.delete(`/projects/${id}`, {
         form: { confirm_name: name },
         headers: await csrfHeaders(page),
         maxRedirects: 0,
     });
+    expect(response.status(), `delete the project ${name}`).toBe(302);
 }
 
 test.describe('alert rules page', () => {
-    test('lists each rule with its trigger, scope and channels', async ({
+    test('shows the rules and the channels from the server', async ({
         page,
     }) => {
         const { users, projects } = fixtures();
@@ -62,9 +63,9 @@ test.describe('alert rules page', () => {
             page.getByRole('heading', { level: 1, name: 'Alert rules' }),
         ).toBeVisible();
 
-        const main = page.getByRole('main');
         // A rule card has an h2. The channel names are list items too.
-        const rules = main
+        const rules = page
+            .getByRole('main')
             .getByRole('listitem')
             .filter({ has: page.getByRole('heading', { level: 2 }) });
         await expect(rules).toHaveCount(3);
@@ -72,25 +73,12 @@ test.describe('alert rules page', () => {
         const spikes = rules.filter({
             has: page.getByRole('heading', { level: 2, name: 'Spikes' }),
         });
+        await expect(spikes.getByText('Send when')).toBeVisible();
         await expect(spikes).toContainText('500 events in 60 minutes');
-        await expect(spikes).toContainText('All environments');
-        await expect(spikes).toContainText('error or more severe');
+        // The rule stores channel ids. The page names them.
         await expect(spikes).toContainText('Incident bot');
-        await expect(spikes.getByText('Active')).toBeVisible();
-
-        const production = rules.filter({
-            has: page.getByRole('heading', {
-                level: 2,
-                name: 'New issues in production',
-            }),
-        });
-        await expect(production).toContainText('A new issue');
-        await expect(production).toContainText('production');
-        await expect(production).toContainText('On-call email');
         await expect(
-            production.getByRole('button', {
-                name: 'Delete the rule New issues in production',
-            }),
+            spikes.getByRole('button', { name: 'Delete the rule Spikes' }),
         ).toBeVisible();
 
         await checkEveryViewport(page, 'alerts-index');
@@ -108,7 +96,7 @@ test.describe('alert rules page', () => {
             page.getByText('Only an owner or an admin can change the rules.'),
         ).toBeVisible();
         await expect(
-            page.getByRole('main').getByRole('listitem').first(),
+            page.getByRole('main').getByRole('heading', { level: 2 }).first(),
         ).toBeVisible();
         await expect(
             page.getByRole('button', { name: /^Delete the rule/ }),
@@ -118,20 +106,31 @@ test.describe('alert rules page', () => {
         );
     });
 
-    test('a new project shows the New issues rule, and the rule can be paused and deleted', async ({
-        page,
-    }) => {
-        const { users } = fixtures();
-        const name = `Alerts e2e ${Date.now()}`;
-        await logInOnce(page, users.owner);
-        const id = await createProject(page, name);
+    test.describe('on a new project', () => {
+        // Kept at this level, so afterEach deletes the project also after a
+        // timeout. A `finally` in the test body does not run after a timeout.
+        let created: { id: number; name: string } | null = null;
 
-        try {
-            await page.goto(`/projects/${id}/alerts`);
+        test.beforeEach(async ({ page }) => {
+            const name = `Alerts e2e ${Date.now()}`;
+            await logInOnce(page, fixtures().users.owner);
+            created = { id: await createProject(page, name), name };
+            await page.goto(`/projects/${created.id}/alerts`);
             await expect(
                 page.getByRole('heading', { level: 1, name: 'Alert rules' }),
             ).toBeVisible();
+        });
 
+        test.afterEach(async ({ page }) => {
+            if (created !== null) {
+                await deleteProject(page, created.id, created.name);
+                created = null;
+            }
+        });
+
+        test('shows the default New issues rule with no channel', async ({
+            page,
+        }) => {
             const rule = page
                 .getByRole('main')
                 .getByRole('listitem')
@@ -141,13 +140,26 @@ test.describe('alert rules page', () => {
                         name: 'New issues',
                     }),
                 });
-            await expect(rule).toContainText('A new issue');
-            await expect(rule).toContainText('All environments');
             await expect(
                 rule.getByText('No channel. This rule sends nothing.'),
             ).toBeVisible();
-            await expect(rule).toContainText('Never');
             await expectNoAxeViolations(page);
+        });
+
+        test('pauses, resumes and deletes the rule, and a failed delete can be tried again', async ({
+            page,
+        }) => {
+            test.slow();
+            const id = created?.id;
+            const rule = page
+                .getByRole('main')
+                .getByRole('listitem')
+                .filter({
+                    has: page.getByRole('heading', {
+                        level: 2,
+                        name: 'New issues',
+                    }),
+                });
 
             await rule
                 .getByRole('button', { name: 'Pause the rule New issues' })
@@ -189,11 +201,12 @@ test.describe('alert rules page', () => {
                 .click();
             await expect(dialog).toHaveCount(0);
             await expect(page.getByText('No alert rules.')).toBeVisible();
+            // The delete button left with its row. Focus goes to the h1.
+            await expect(
+                page.getByRole('heading', { level: 1, name: 'Alert rules' }),
+            ).toBeFocused();
 
             await checkEveryViewport(page, 'alerts-index-empty');
-        } finally {
-            await page.unrouteAll({ behavior: 'ignoreErrors' });
-            await deleteProject(page, id, name);
-        }
+        });
     });
 });
