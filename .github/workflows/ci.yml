@@ -190,6 +190,9 @@ jobs:
       - name: Check the format
         run: npm run format:check
 
+      - name: Check the color contrast
+        run: npm run check:contrast
+
       - name: Build the frontend
         run: npm run build
 

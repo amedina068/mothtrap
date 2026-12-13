@@ -1,6 +1,8 @@
 # rustybar Design System
 
-The rustybar dashboard is a tool for developers who read errors under pressure. It must show the facts of an error fast: what failed, where, how often, and since when. It uses the neutral shadcn-vue theme of the Laravel starter kit, with rules for an error tracker on top.
+The rustybar dashboard is a tool for developers who read errors under pressure. It must show the facts of an error fast: what failed, where, how often, and since when.
+
+The dashboard uses React 19, `@inertiajs/react`, Tailwind CSS 4 and shadcn/ui (new-york style) on Radix. The icons come from `lucide-react`. The design direction is Refactoring UI: hierarchy from weight and color, tinted grays, generous spacing, soft layered shadows, few borders and one accent.
 
 The tokens are in `resources/css/app.css`. If this file and `app.css` disagree on a value, `app.css` is correct.
 
@@ -15,50 +17,106 @@ Short, exact and technical. A label names the thing or the action: "Copy the DSN
 
 ## Color
 
-The tokens are CSS variables on `:root` (light) and `.dark` (dark) in `resources/css/app.css`, in OKLCH. Tailwind reads them through `@theme inline`, so use the Tailwind names: `bg-background`, `text-muted-foreground`, `border-border`.
+The tokens are CSS variables in OKLCH on `:root` (light) and `.dark` (dark). Tailwind reads them through `@theme inline`. Use the Tailwind names, for example `bg-card`, `text-muted-foreground` and `ring-edge`. Do not write a raw color in a component.
+
+### Scales
+
+| Scale | Values | Use |
+|-------|--------|-----|
+| `--gray-50` to `--gray-950` | Hue 260 (cool slate), chroma 0.002 to 0.024 | The source of the neutral tokens. Components do not use the scale directly. |
+| `--accent-600`, `--accent-300` | Violet, hue 288 | The one accent: `--primary` and `--ring`. 600 is for light, 300 is for dark. |
+
+Add a step to a scale only when a token needs it.
+
+### Semantic tokens
 
 | Token | Light | Dark | Role |
 |-------|-------|------|------|
-| `--background` | `oklch(1 0 0)`, white | `oklch(0.145 0 0)`, about `#0a0a0a` | Page background |
-| `--foreground` | `oklch(0.145 0 0)` | `oklch(0.985 0 0)` | Headings, values, body text |
-| `--card` | `oklch(1 0 0)` | `oklch(0.145 0 0)` | Cards and panels |
-| `--muted` | `oklch(0.97 0 0)` | `oklch(0.269 0 0)` | Code backgrounds, nested surfaces |
-| `--muted-foreground` | `oklch(0.556 0 0)` | `oklch(0.708 0 0)` | Descriptions, labels, hints |
-| `--primary` | `oklch(0.205 0 0)` | `oklch(0.985 0 0)` | Primary buttons |
-| `--accent` | `oklch(0.97 0 0)` | `oklch(0.269 0 0)` | Hover state of ghost buttons |
-| `--border`, `--input` | `oklch(0.922 0 0)` | `oklch(0.269 0 0)` | Borders and inputs |
-| `--ring` | `oklch(0.87 0 0)` | `oklch(0.439 0 0)` | Focus ring |
-| `--destructive` | `oklch(0.577 0.245 27.325)` | `oklch(0.396 0.141 25.723)` | Destructive actions |
-| `--sidebar-*` | Light gray | Dark gray | The sidebar |
-| `--chart-1` to `--chart-5` | | | Charts |
+| `--background` | white | `oklch(0.17 0.012 260)` | Page background |
+| `--card`, `--popover` | white | L 0.205 and 0.225, hue 260 | Raised surfaces. In dark mode, a raised surface is lighter than the page. |
+| `--muted`, `--secondary`, `--accent` | `--gray-100` | L 0.24 to 0.26, hue 260 | Wells, code backgrounds, hover backgrounds |
+| `--primary` | `--accent-600` | `--accent-300` | Primary button, links, selected items |
+| `--destructive` | red, hue 27 | light red | Destructive actions, errors |
+| `--success`, `--warning`, `--info` | green, amber, blue | lighter tints | States and levels |
+| `--border` | `--gray-900` at 10 percent | white at 10 percent | Dividers and table rows |
+| `--input` | `--gray-900` at 18 percent | white at 15 percent | The edge of fields and outline buttons |
+| `--edge` | `--gray-900` at 6 percent | white at 8 percent | The ring around cards, menus and dialogs |
+| `--overlay` | `--gray-950` at 40 percent | black at 60 percent | The backdrop of a dialog or a sheet |
+| `--ring` | `--accent-600` | `--accent-300` | The focus ring |
+| `--sidebar-*` | `--gray-50` surface | darker than the page | The sidebar |
 
-**Rules**
+Each state color is one token for the text and for the fill. A soft badge uses the token as text on the same token at 10 percent: `bg-success/10 text-success`. The classes are the same in light and dark, because the token changes with the theme.
 
-- Use the tokens. Do not write a gray as a hex value in a component.
-- Each color must work in the light and the dark theme. Test a page in both.
-- A state color (green, amber, red) is a Tailwind palette color with a 10 percent background and a 30 percent border, for example `bg-emerald-500/10 border-emerald-600/30`.
-- Color is never the only signal. A badge also has a word.
+### Text colors
 
-### Issue levels (Proposal)
+Use three text colors. Hierarchy comes from weight and color, not from size.
 
-This is a proposal for the M1 app stream. The issue list and the issue page use it.
+| Role | Class | Use |
+|------|-------|-----|
+| Strong | `text-foreground` | Headings, values, titles, input text |
+| Default | `text-body` | Paragraphs, table cells |
+| Muted | `text-muted-foreground` | Labels, descriptions, hints, table headings, timestamps |
 
-| Level | Color | Note |
-|-------|-------|------|
-| `fatal` | `red-700` | Also the Rollbar level `critical` |
-| `error` | `red-600` | |
-| `warning` | `amber-600` | |
-| `info` | `blue-600` | |
-| `debug` | `neutral-500` | |
+De-emphasize the label and emphasize the value. Do not use a lighter gray than `text-muted-foreground` for text. Do not use opacity on a text color.
 
-### Issue states (Proposal)
+### Contrast
 
-| State | Badge |
-|-------|-------|
-| Unresolved | Outline badge, `text-foreground` |
-| Resolved | `emerald-600` text on `emerald-500/10` |
-| Muted | `text-muted-foreground` on `bg-muted` |
-| Regression | `red-600` text on `red-500/10`, with the word "Regression" |
+`node scripts/check-contrast.mjs` measures each pair below in both themes. It exits with an error when a text pair is below 4.5:1 (WCAG AA) or the ring is below 3:1. After a token change, run `node scripts/check-contrast.mjs --markdown` and paste the new table here.
+
+| Foreground | Background | Minimum | Light | Dark |
+|---|---|---|---|---|
+| `--foreground` | `--background` | 4.5:1 | 17.72:1 | 18.31:1 |
+| `--foreground` | `--muted` | 4.5:1 | 16.11:1 | 15.76:1 |
+| `--card-foreground` | `--card` | 4.5:1 | 17.72:1 | 17.16:1 |
+| `--popover-foreground` | `--popover` | 4.5:1 | 17.72:1 | 16.38:1 |
+| `--body` | `--background` | 4.5:1 | 10.43:1 | 12.91:1 |
+| `--body` | `--card` | 4.5:1 | 10.43:1 | 12.09:1 |
+| `--muted-foreground` | `--background` | 4.5:1 | 5.51:1 | 7.43:1 |
+| `--muted-foreground` | `--card` | 4.5:1 | 5.51:1 | 6.96:1 |
+| `--muted-foreground` | `--muted` | 4.5:1 | 5.00:1 | 6.39:1 |
+| `--muted-foreground` | `--sidebar` | 4.5:1 | 5.27:1 | 7.65:1 |
+| `--muted-foreground` | `--sidebar-accent` | 4.5:1 | 4.69:1 | 6.39:1 |
+| `--primary` | `--background` | 4.5:1 | 6.01:1 | 8.26:1 |
+| `--primary-foreground` | `--primary` | 4.5:1 | 6.01:1 | 8.50:1 |
+| `--secondary-foreground` | `--secondary` | 4.5:1 | 16.11:1 | 14.88:1 |
+| `--accent-foreground` | `--accent` | 4.5:1 | 16.11:1 | 14.88:1 |
+| `--sidebar-foreground` | `--sidebar` | 4.5:1 | 9.99:1 | 13.28:1 |
+| `--sidebar-accent-foreground` | `--sidebar-accent` | 4.5:1 | 15.09:1 | 15.76:1 |
+| `--sidebar-primary-foreground` | `--sidebar-primary` | 4.5:1 | 6.01:1 | 8.50:1 |
+| `--destructive-foreground` | `--destructive` | 4.5:1 | 5.82:1 | 7.43:1 |
+| `--destructive` | `--background` | 4.5:1 | 5.82:1 | 7.22:1 |
+| `--destructive` | `--destructive/10` | 4.5:1 | 4.96:1 | 6.38:1 |
+| `--success` | `--background` | 4.5:1 | 5.66:1 | 9.43:1 |
+| `--success` | `--success/10` | 4.5:1 | 4.91:1 | 8.06:1 |
+| `--warning` | `--background` | 4.5:1 | 5.45:1 | 10.81:1 |
+| `--warning` | `--warning/10` | 4.5:1 | 4.75:1 | 9.13:1 |
+| `--info` | `--background` | 4.5:1 | 5.82:1 | 8.64:1 |
+| `--info` | `--info/10` | 4.5:1 | 5.04:1 | 7.44:1 |
+| `--ring` | `--background` | 3:1 | 6.01:1 | 8.26:1 |
+| `--ring` | `--card` | 3:1 | 6.01:1 | 7.74:1 |
+| `--ring` | `--sidebar` | 3:1 | 5.75:1 | 8.50:1 |
+| `--ring` | `--popover` | 3:1 | 6.01:1 | 7.39:1 |
+
+### Issue levels
+
+Each level has a word, an icon and a color. Color is never the only signal.
+
+| Level | Badge variant | Icon | Classes (light and dark) |
+|-------|---------------|------|--------------------------|
+| `fatal` (also the Rollbar level `critical`) | `destructive-solid` | `OctagonX` | `bg-destructive text-destructive-foreground` |
+| `error` | `destructive` | `CircleX` | `bg-destructive/10 text-destructive` |
+| `warning` | `warning` | `TriangleAlert` | `bg-warning/10 text-warning` |
+| `info` | `info` | `Info` | `bg-info/10 text-info` |
+| `debug` | `secondary` | `Bug` | `bg-secondary text-muted-foreground` |
+
+### Issue states
+
+| State | Badge variant | Icon | Classes (light and dark) |
+|-------|---------------|------|--------------------------|
+| Unresolved | `outline` | `CircleDot` | `inset-ring-input text-foreground` |
+| Resolved | `success` | `CircleCheck` | `bg-success/10 text-success` |
+| Muted | `secondary` | `BellOff` | `bg-secondary text-muted-foreground` |
+| Regression | `destructive` | `RotateCcw` | `bg-destructive/10 text-destructive`, with the word "Regression" |
 
 ## Typography
 
@@ -67,56 +125,163 @@ This is a proposal for the M1 app stream. The issue list and the issue page use 
 | Instrument Sans 400, 500, 600 | `bunny()` in `vite.config.ts`, added by `@fonts` in `resources/views/app.blade.php` | Headings, body text, labels, buttons |
 | The system monospace font | Tailwind `font-mono` | Everything a person copies or compares |
 
-**Rules**
+- Use `font-mono` for ids, event ids, fingerprints, DSNs, tokens, URLs, times, releases, file paths and stack frames.
+- Use `tabular-nums` for counts and other numbers that change.
+- Headings use weight 600. Labels and buttons use 500. Body text uses 400. Do not use `font-bold`.
+- The page title (h1) is `text-xl font-semibold`. A section title is `text-base font-semibold`.
+- Body text is `text-base` on phones and `sm:text-sm` from 640 px. Fields obey the same rule, so iOS does not zoom.
+- Code text is `text-[0.8125rem]` (13 px).
 
-- Use `font-mono` for ids, event ids, fingerprints, DSNs, tokens, URLs, counts, times, releases, file paths and stack frames.
-- Headings use weight 600. Body text uses weight 400 or 500.
-- Code text is 13px (`text-[13px]`). Body text is 14px (`text-sm`).
-- A small label above a field group is uppercase, `text-xs`, weight 500, `tracking-wide`, `text-muted-foreground`.
+## Spacing and layout
 
-## Shape & Depth
+The spacing scale is the Tailwind 4 px scale. Use these named gaps.
 
-- **Radius:** `--radius` is `0.625rem` (10px). `rounded-lg` is 10px, `rounded-md` is 8px and `rounded-sm` is 6px. Cards and sections use `rounded-xl`.
-- **Borders:** 1px `border-border`. An empty state or a "waiting" state uses a dashed border.
-- **Shadows:** `shadow-sm` on cards only. No large shadows.
+| Gap | Class | Use |
+|-----|-------|-----|
+| Page | `px-4 py-8 sm:px-6 lg:px-8` | The main content area |
+| Section | `gap-8` (32 px) | Between the sections of a page |
+| Field | `gap-6` (24 px) | Between the fields of a form |
+| Label | `gap-2` (8 px) | Between a label, its field and its error |
+
+- A form or a guide has a maximum width of `max-w-2xl`. A list page uses the full width.
+- A table row is 48 px (`h-12`). The table heading row is 40 px. The UI has one density.
+- Put a table directly on the page background, not in a card.
+
+## Shape and depth
+
+| Radius | Value | Use |
+|--------|-------|-----|
+| `rounded-sm` | 6 px | Checkboxes, small marks |
+| `rounded-md` | 8 px | Buttons, fields, badges, menu items |
+| `rounded-lg` | 10 px | Menus, select lists, popovers, toasts |
+| `rounded-xl` | 14 px | Cards, dialogs |
+
+If a rounded element is inside another rounded element, make the inner radius equal to the outer radius minus the padding.
+
+| Shadow | Use |
+|--------|-----|
+| `shadow-xs` | Buttons, fields |
+| `shadow-sm` | Cards |
+| `shadow-md` | Popovers, tooltips |
+| `shadow-lg` | Menus, select lists, dialogs, toasts |
+
+- The shadows are soft, have two layers, and have the gray hue. The dark theme has no shadows (each `--elevation-*` is empty).
+- Pair a shadow with `ring-1 ring-edge`, never with a solid border.
+- Use borders only for table rows and dividers (`border-border`). Fields use `inset-ring-input`.
+- Separate content with white space first, then a divider, then a card. Use a card only for a standalone item or a clickable item.
 
 ## Icons
 
-Use Lucide icons from `@lucide/vue`, for example `Copy`, `Check` and `CircleCheck`. The default size is `size-4`. Do not add a second icon library.
+Use named imports from `lucide-react`, for example `import { Copy } from 'lucide-react'`. The size is `size-4` next to `text-sm`. Add `shrink-0` in a flex row. Do not add a second icon library.
 
 ## Dark mode
 
-`useAppearance` (`resources/js/composables/useAppearance.ts`) sets `light`, `dark` or `system`. It toggles the `dark` class on `<html>`. The `appearance` cookie lets the server render the correct theme. The settings page `settings/Appearance` changes it.
+`resources/js/lib/theme.ts` reads the `appearance` value (`light`, `dark` or `system`) from `localStorage` and toggles the `dark` class on `<html>`. The `appearance` cookie lets the server render the correct class before the scripts load. Each token has a dark value. Components use a `dark:` class only for a surface that a token does not cover, for example `dark:bg-foreground/5` on fields and outline buttons.
 
 ## Components
 
-The base components are shadcn-vue components in `resources/js/components/ui`: alert, avatar, badge, breadcrumb, button, card, checkbox, collapsible, dialog, dropdown-menu, input, input-otp, label, navigation-menu, select, separator, sheet, sidebar, skeleton, sonner, spinner and tooltip. For tabs, use the `Tabs*` parts of `reka-ui`.
+The base components are the shadcn files in `resources/js/components/ui`. Slice B1c restyled these files:
 
-The setup components are in `resources/js/components/setup`:
+| Component | Rules |
+|-----------|-------|
+| `Button` | Variants: `default` (primary), `secondary`, `outline`, `ghost`, `destructive`, `link`. Use the sizes `default` (40 px) and `sm` (32 px). `sm`, `xs` and the icon sizes grow to 40 px on touch screens. `loading` disables the button, sets `aria-busy` and shows a spinner. With `asChild`, `loading` cannot disable a link and shows no spinner. Do not use `loading` with `asChild`. |
+| `Input`, `Textarea`, `Select`, `NativeSelect` | 40 px tall, `inset-ring-input`, an inset focus ring. `aria-invalid` makes the edge red. |
+| `Card` | `bg-card`, `shadow-sm`, `ring-1 ring-edge`, `rounded-xl`, no border. |
+| `Badge` | Variants: `default`, `secondary`, `outline`, `destructive`, `destructive-solid`, `success`, `warning`, `info`. |
+| `Table` | Muted headings, `text-body` cells, 48 px rows. Only a row with a link gets a hover background. `TableEmpty` is one full-width row for an empty table. |
+| `Dialog`, `DropdownMenu`, `Select` list | `bg-popover`, `shadow-lg`, `ring-1 ring-edge`. Menu items grow to 40 px on touch screens. |
+| `Tabs` | Muted triggers and a strong active trigger. The `line` variant underlines the active trigger in `--primary`. |
+| `Sidebar` | The active item changes its background and color, never its weight. Items grow to 40 px on touch screens. |
+| `Toaster` | One instance in `app.tsx`. The icon has the state color. |
 
-| Component | Key rules |
-|-----------|-----------|
-| `CopyButton` | A ghost icon button with `Copy`. After a copy, it shows `Check` in `emerald-600` for 1.5 seconds. On plain HTTP, it copies with a temporary text field. |
-| `CodeBlock` | A `font-mono` block on `bg-muted/50` with a header row: the language and a `CopyButton`. Long lines scroll. |
-| `SecretField` | A label and one `font-mono` value on one line with a `CopyButton`. A missing value shows a dashed box with the reason. |
-| `SdkSnippetTabs` | A segmented control for the SDK family, and underline tabs for each platform. Each step has a number, a title and a `CodeBlock`. |
+- Use one primary button in each view. A dialog is a separate view.
+- A destructive action uses `outline` or `ghost`. Use the `destructive` variant only in the confirm dialog.
+- Do not change a file in `components/ui` for one page. After B2, the folder is frozen.
 
-**Rules**
+The shared components come from slice B2: `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline` and `TagSummary`. Each DSN, token, key, command and snippet has a `CopyButton`.
 
-- Each DSN, token, key, command and snippet has a copy button.
-- An empty state has a dashed border, one short sentence and a command or a snippet that fills it. No illustrations.
-- A live state (waiting for an event) has a small dot with `animate-ping` and `motion-reduce:animate-none`, plus `role="status"`.
-- A deferred Inertia prop shows a skeleton while it loads.
+## Accessibility
+
+- The focus ring is the `focus-ring` utility (2 px of `--ring`, 2 px offset). Fields use `focus-ring-inset`. Do not remove a focus ring without a replacement.
+- Text has 4.5:1 contrast and the ring has 3:1, in both themes. The contrast script proves it.
+- Each page has one `h1` and the landmarks `header`, `nav` and `main`. After a navigation, focus goes to the `h1`.
+- One polite live region announces toasts, poll changes and the "Paused" state.
+- Every action works with the keyboard. Each input has a label. A field error connects to its input with `aria-describedby` and sets `aria-invalid`.
+- axe is clean in the smoke test (wcag2a, wcag2aa, wcag21aa, best-practice).
+
+## Keyboard shortcuts
+
+`hooks/useHotkeys.ts` ignores keys while an input, a dialog or a menu has focus. Each shortcut also has a visible button. Touch screens do not need the shortcuts.
+
+| Key | Page | Action |
+|-----|------|--------|
+| `j` | Issues list | Move to the next issue |
+| `k` | Issues list | Move to the previous issue |
+| `e` | Issues list | Resolve the current issue, with Undo |
+| `?` | Issues list | Open the help dialog with every shortcut |
+
+## States
+
+Each page task lists the states that apply to its page.
+
+| State | Template |
+|-------|----------|
+| Loading | A skeleton with the shape of the content. A deferred prop shows a skeleton in its section only. |
+| Empty, first run | `EmptyState` with one sentence and the command or the snippet that fills it |
+| Empty, no results | `EmptyState` with "Clear the filters" |
+| Empty, permission | `EmptyState` that says who can do the action |
+| Error | `ErrorState` that says what happened, with a Retry button |
+| Offline or paused | The live pill says "Paused" and has a retry button |
+| Partial | The loaded sections show. A deferred section shows its skeleton. |
+| Read-only | The actions do not show. A short note gives the reason. |
+
+An empty state has a dashed border and no illustration.
+
+## Feedback
+
+| Kind | When |
+|------|------|
+| Toast | The result of an action that the user started. An issue state change adds Undo. |
+| Inline | A field error under its field. A form error above the submit button. |
+| Banner | A condition of the whole page or the system, for example mail delivery that only writes a log |
+| Confirm dialog | Before a destructive action. It names the object and the result. Focus starts on Cancel. |
+
+A button in flight is disabled and shows a spinner. Undo exists only for issue state changes.
+
+## Motion
+
+- Animate opacity and position for 150 to 200 ms. A color transition on hover or focus is 150 ms or less.
+- When `prefers-reduced-motion: reduce` is on, `app.css` sets every animation and transition to 0.01 ms. A live dot also uses `motion-reduce:animate-none`.
+- No bounce, spring or confetti.
+
+## Responsive
+
+| Width | Layout |
+|-------|--------|
+| 360 px | One column. The sidebar is a sheet. Tables scroll in their container. |
+| 768 px | A form can have two columns. The sidebar is still a sheet. |
+| 1280 px | The sidebar is open. Lists use the full width. |
+
+- A page has no horizontal scroll at 360, 768 and 1280 px. Code blocks and tables are the only exceptions.
+- Touch targets are 40 px or more.
+
+## Copy
+
+- Use sentence case. Do not use an em dash.
+- A button label is a verb and an object: "Send a test event", not "Submit".
+- An error says what happened, then what to do: "The URL did not answer. Check the URL, then try again."
+- Do not show system words in the UI: no class names, no SQL and no stack traces.
+- Use `example.com` data in docs and screenshots.
+
+## Time and number formats
+
+- `Time` shows a `<time datetime>` element. Lists show the relative time ("4m ago"). The tooltip shows the UTC time ("2026-12-12 09:30:00 UTC").
+- `formatCount` keeps numbers below 10,000 exact and shortens larger numbers ("12.4K").
+- `formatNumber` adds thousands separators.
 
 ## Error pages
 
-The HTTP error pages (`resources/views/errors/`) load no build assets and no outside fonts. `errors/layout.blade.php` copies the token values that it needs into an inline `<style>`, with a `prefers-color-scheme: dark` block. If you change a token in `app.css`, change it in the layout too.
-
-## Spacing & Layout
-
-- A page has `px-4 py-8` and a maximum width (`max-w-4xl` for a form or a guide).
-- Sections on a page have a 32px gap (`gap-8`). Fields in a section have a 16px gap (`gap-4`).
-- Transitions are 150 to 200 ms.
+The HTTP error pages (`resources/views/errors/`) load no build assets and no outside fonts. `errors/layout.blade.php` copies the token values that it needs into an inline `<style>`, with a `prefers-color-scheme: dark` block. `resources/views/app.blade.php` copies `--background` for the first paint. No step generates these copies. If you change one of these tokens in `app.css`, copy the new value into both files in the same commit.
 
 ## Banned
 
@@ -126,4 +291,5 @@ The HTTP error pages (`resources/views/errors/`) load no build assets and no out
 - A second icon library.
 - A token, an id, a DSN or a count in a proportional font.
 - Color as the only signal of a level or a state.
+- A raw color in a component. Use a token.
 - Real names, real email addresses or real tokens in screenshots. Use `example.com`.

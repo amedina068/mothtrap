@@ -15,14 +15,14 @@
     <style>
         :root {
             color-scheme: light dark;
-            --background: #ffffff;
-            --surface: #ffffff;
-            --foreground: #0a0a0a;
-            --muted: #f5f5f5;
-            --muted-foreground: #737373;
-            --border: #e5e5e5;
-            --primary: #171717;
-            --primary-foreground: #fafafa;
+            --background: oklch(1 0 0);
+            --surface: oklch(1 0 0);
+            --foreground: oklch(0.21 0.02 260);
+            --muted: oklch(0.967 0.004 260);
+            --muted-foreground: oklch(0.52 0.022 260);
+            --border: oklch(0.21 0.02 260 / 0.1);
+            --primary: oklch(0.52 0.2 288);
+            --primary-foreground: oklch(1 0 0);
             --radius: 10px;
             --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
             --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
@@ -30,14 +30,14 @@
 
         @media (prefers-color-scheme: dark) {
             :root {
-                --background: #0a0a0a;
-                --surface: #0a0a0a;
-                --foreground: #fafafa;
-                --muted: #262626;
-                --muted-foreground: #a1a1a1;
-                --border: #262626;
-                --primary: #fafafa;
-                --primary-foreground: #171717;
+                --background: oklch(0.17 0.012 260);
+                --surface: oklch(0.205 0.014 260);
+                --foreground: oklch(0.985 0.002 260);
+                --muted: oklch(0.24 0.014 260);
+                --muted-foreground: oklch(0.71 0.018 260);
+                --border: oklch(1 0 0 / 0.1);
+                --primary: oklch(0.75 0.14 288);
+                --primary-foreground: oklch(0.15 0.016 260);
             }
         }
 
