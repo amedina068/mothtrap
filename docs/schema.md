@@ -91,7 +91,7 @@ Regression: when `status = 'resolved'`, a new event is a regression in these two
 - `resolved_in_release` is null.
 - `resolved_in_release` is set, the event has a release, and the release is not equal to `resolved_in_release`. When both releases are in `releases`, the release of the event must also be newer: its `releases.id` is higher. An event from an older release is not a regression.
 
-On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'`. This is the only change of `status` that Rust makes. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
+On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'`. This is the only change of `status` that Rust makes. The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|

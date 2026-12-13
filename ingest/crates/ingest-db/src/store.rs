@@ -386,9 +386,10 @@ macro_rules! backend {
                                     release_ids(conn, event, issue.resolved_in_release.as_deref())
                                         .await?,
                                 );
-                            update_issue(conn, event, issue.id, new_user, regression, &now_text)
-                                .await?;
-                            if regression {
+                            let regressed =
+                                update_issue(conn, event, issue.id, new_user, regression, &now_text)
+                                    .await?;
+                            if regressed {
                                 let signal = Signal::new(event.project_id, issue.id, "regression", &event.event_id);
                                 insert_signal(conn, signal, &now_text).await?;
                                 result.regressions += 1;
@@ -562,39 +563,58 @@ macro_rules! backend {
                 row.try_get(0)
             }
 
-            async fn update_issue(
+            /// Counts the event on the issue. When `regression` is true and the
+            /// issue is still `resolved`, it also opens the issue again. The
+            /// status guard keeps a status that a user set after the issue
+            /// read. Returns true when the issue regressed.
+            pub(super) async fn update_issue(
                 conn: &mut Conn,
                 event: &NewEvent,
                 issue_id: i64,
                 new_user: bool,
                 regression: bool,
                 now: &str,
-            ) -> Result<(), sqlx::Error> {
-                let template = if regression {
-                    "UPDATE issues SET \
-                     last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
-                     times_seen = times_seen + 1, users_seen = users_seen + ?, \
-                     last_release = COALESCE(?, last_release), updated_at = ?ts, \
-                     status = 'unresolved', resolved_at = NULL, is_regression = ?, regressed_at = ?ts \
-                     WHERE id = ?"
-                } else {
-                    "UPDATE issues SET \
-                     last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
-                     times_seen = times_seen + 1, users_seen = users_seen + ?, \
-                     last_release = COALESCE(?, last_release), updated_at = ?ts \
-                     WHERE id = ?"
-                };
-                let mut query = sqlx::query(q(template))
+            ) -> Result<bool, sqlx::Error> {
+                if regression {
+                    let regressed = sqlx::query(q(
+                        "UPDATE issues SET \
+                         last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
+                         times_seen = times_seen + 1, users_seen = users_seen + ?, \
+                         last_release = COALESCE(?, last_release), updated_at = ?ts, \
+                         status = 'unresolved', resolved_at = NULL, is_regression = ?, regressed_at = ?ts \
+                         WHERE id = ? AND status = 'resolved'",
+                    ))
                     .bind(&event.received_at)
                     .bind(&event.received_at)
                     .bind(i64::from(new_user))
                     .bind(&event.release)
-                    .bind(now);
-                if regression {
-                    query = query.bind(true).bind(now);
+                    .bind(now)
+                    .bind(true)
+                    .bind(now)
+                    .bind(issue_id)
+                    .execute(&mut *conn)
+                    .await?
+                    .rows_affected();
+                    if regressed > 0 {
+                        return Ok(true);
+                    }
                 }
-                query.bind(issue_id).execute(&mut *conn).await?;
-                Ok(())
+                sqlx::query(q(
+                    "UPDATE issues SET \
+                     last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
+                     times_seen = times_seen + 1, users_seen = users_seen + ?, \
+                     last_release = COALESCE(?, last_release), updated_at = ?ts \
+                     WHERE id = ?",
+                ))
+                    .bind(&event.received_at)
+                    .bind(&event.received_at)
+                    .bind(i64::from(new_user))
+                    .bind(&event.release)
+                    .bind(now)
+                    .bind(issue_id)
+                    .execute(&mut *conn)
+                    .await?;
+                Ok(false)
             }
 
             /// The `releases.id` of the event release and of the resolved
@@ -808,6 +828,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::Row;
 
     fn event(environment: Option<&str>, release: Option<&str>) -> NewEvent {
         NewEvent {
@@ -858,6 +879,142 @@ mod tests {
         pairs.add(1, 1, &bare);
         assert!(pairs.environments.is_empty());
         assert!(pairs.releases.is_empty());
+    }
+
+    const SQLITE_SCHEMA: &str = include_str!("../../../testdata/schema/sqlite.sql");
+    const PG_SCHEMA: &str = include_str!("../../../testdata/schema/pgsql.sql");
+    const AT: &str = "2026-12-12 10:00:00";
+
+    /// A database with one project and one issue in `status`. The temp dir
+    /// keeps the SQLite file.
+    async fn sqlite_with_issue(status: &str) -> (tempfile::TempDir, Db) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("database.sqlite");
+        std::fs::File::create(&path).expect("create the database file");
+        let config = crate::DbConfig::Sqlite {
+            path: path.to_string_lossy().into_owned(),
+        };
+        let db = Db::connect(&config).await.expect("connect to SQLite");
+        db.execute(SQLITE_SCHEMA).await.expect("load the schema");
+        seed_issue(&db, status).await;
+        (dir, db)
+    }
+
+    /// The same database on Postgres, in its own schema. None when
+    /// TEST_PG_HOST is not set.
+    async fn postgres_with_issue(status: &str) -> Option<Db> {
+        let host = std::env::var("TEST_PG_HOST").ok()?;
+        let env =
+            |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.into());
+        let schema = format!("ingest_store_{}_{status}", std::process::id());
+        let config = |search_path: &str| crate::DbConfig::Postgres {
+            host: host.clone(),
+            port: env("TEST_PG_PORT", "5432").parse().expect("port"),
+            database: env("TEST_PG_DATABASE", "rustybar_test"),
+            username: env("TEST_PG_USERNAME", "postgres"),
+            password: env("TEST_PG_PASSWORD", ""),
+            search_path: search_path.into(),
+        };
+        let admin = Db::connect(&config("public"))
+            .await
+            .expect("connect to Postgres");
+        admin
+            .execute(&format!(
+                "DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"
+            ))
+            .await
+            .expect("create the test schema");
+        admin.close().await;
+        let db = Db::connect(&config(&schema))
+            .await
+            .expect("connect with the test schema");
+        db.execute(PG_SCHEMA).await.expect("load the schema");
+        seed_issue(&db, status).await;
+        Some(db)
+    }
+
+    async fn seed_issue(db: &Db, status: &str) {
+        db.execute(&format!(
+            "INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (1, 'Example', 'example', '{AT}', '{AT}'); \
+             INSERT INTO projects (id, organization_id, name, slug, created_at, updated_at) VALUES (1, 1, 'Shop', 'shop', '{AT}', '{AT}'); \
+             INSERT INTO issues (id, project_id, fingerprint, title, level, status, first_seen, last_seen, times_seen, created_at, updated_at) \
+             VALUES (1, 1, 'f1', 'Error', 'error', '{status}', '{AT}', '{AT}', 1, '{AT}', '{AT}')"
+        ))
+        .await
+        .expect("seed the issue");
+    }
+
+    /// The status, `times_seen` and `is_regression` of issue 1.
+    async fn issue_row(db: &Db) -> (String, i64, bool) {
+        const SQL: &str = "SELECT status, CAST(times_seen AS BIGINT), CAST(is_regression AS INTEGER) FROM issues WHERE id = 1";
+        match db {
+            Db::Sqlite(pool) => {
+                let row = sqlx::query(SQL)
+                    .fetch_one(pool)
+                    .await
+                    .expect("read the issue");
+                (row.get(0), row.get(1), row.get::<i32, _>(2) != 0)
+            }
+            Db::Postgres(pool) => {
+                let row = sqlx::query(SQL)
+                    .fetch_one(pool)
+                    .await
+                    .expect("read the issue");
+                (row.get(0), row.get(1), row.get::<i32, _>(2) != 0)
+            }
+        }
+    }
+
+    /// Writes an event to issue 1 as a regression: the worker read the
+    /// issue as resolved.
+    async fn regress(db: &Db) -> bool {
+        let mut event = event(None, None);
+        event.received_at = "2026-12-12 11:00:00".to_string();
+        match db {
+            Db::Sqlite(pool) => {
+                let mut conn = pool.acquire().await.expect("a connection");
+                sqlite::update_issue(&mut conn, &event, 1, false, true, AT).await
+            }
+            Db::Postgres(pool) => {
+                let mut conn = pool.acquire().await.expect("a connection");
+                postgres::update_issue(&mut conn, &event, 1, false, true, AT).await
+            }
+        }
+        .expect("update the issue")
+    }
+
+    /// Writes a regression event to issue 1 in `status`, on SQLite and on
+    /// Postgres. Returns for each database the driver, the return value of
+    /// `update_issue`, and the issue row after it.
+    async fn regress_in(status: &str) -> Vec<(&'static str, bool, (String, i64, bool))> {
+        let (_dir, sqlite) = sqlite_with_issue(status).await;
+        let mut dbs = vec![sqlite];
+        dbs.extend(postgres_with_issue(status).await);
+        let mut rows = Vec::new();
+        for db in &dbs {
+            let regressed = regress(db).await;
+            rows.push((db.driver(), regressed, issue_row(db).await));
+        }
+        rows
+    }
+
+    /// A user mutes the issue after the worker read it as resolved. The
+    /// regression must not overwrite the mute (B-010). The event still
+    /// counts.
+    #[tokio::test]
+    async fn a_regression_does_not_overwrite_a_status_that_a_user_changed() {
+        for (driver, regressed, row) in regress_in("muted").await {
+            assert!(!regressed, "{driver}");
+            assert_eq!(row, ("muted".to_string(), 2, false), "{driver}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_regression_reopens_a_resolved_issue() {
+        for (driver, regressed, row) in regress_in("resolved").await {
+            assert!(regressed, "{driver}");
+            assert_eq!(row, ("unresolved".to_string(), 2, true), "{driver}");
+        }
     }
 
     #[test]
