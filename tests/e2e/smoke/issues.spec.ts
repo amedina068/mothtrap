@@ -27,6 +27,49 @@ function statusNav(page: Page) {
     return page.getByRole('navigation', { name: 'Issue status' });
 }
 
+/**
+ * Creates a project with no issue for the owner, gives its id to `use`,
+ * then deletes it, also when `use` fails. Later tests see the seed as it
+ * was.
+ */
+async function withEmptyProject(
+    page: Page,
+    use: (projectId: number) => Promise<void>,
+): Promise<void> {
+    await page.goto('/projects');
+    const xsrf = (await page.context().cookies()).find(
+        (cookie) => cookie.name === 'XSRF-TOKEN',
+    );
+    expect(xsrf).toBeDefined();
+    const headers = { 'X-XSRF-TOKEN': decodeURIComponent(xsrf!.value) };
+    const name = `Empty e2e ${Date.now()}`;
+
+    const created = await page.request.post('/projects', {
+        headers,
+        form: { name, platform: 'php' },
+        maxRedirects: 0,
+    });
+    expect(created.status()).toBe(302);
+    const projectId = Number(
+        /\/projects\/(\d+)\//.exec(created.headers().location)?.[1],
+    );
+    expect(projectId).toBeGreaterThan(0);
+
+    try {
+        await use(projectId);
+    } finally {
+        const deleted = await page.request.delete(`/projects/${projectId}`, {
+            headers,
+            form: { confirm_name: name },
+            maxRedirects: 0,
+        });
+        expect(deleted.status()).toBe(302);
+        expect((await page.request.get(issuesPath(projectId))).status()).toBe(
+            404,
+        );
+    }
+}
+
 /** Opens the list and waits for the h1 and the deferred tab counts. */
 async function openIssues(page: Page, search = ''): Promise<void> {
     await page.goto(`${issuesPath(storefront().id)}${search}`);
@@ -285,32 +328,18 @@ test.describe('issues list', () => {
     test('shows "No errors yet." with the setup guide on a new project', async ({
         page,
     }) => {
-        await page.goto('/projects');
-        const xsrf = (await page.context().cookies()).find(
-            (cookie) => cookie.name === 'XSRF-TOKEN',
-        );
-        expect(xsrf).toBeDefined();
+        await withEmptyProject(page, async (projectId) => {
+            await page.goto(issuesPath(projectId));
 
-        const created = await page.request.post('/projects', {
-            headers: { 'X-XSRF-TOKEN': decodeURIComponent(xsrf!.value) },
-            form: { name: `Empty e2e ${Date.now()}`, platform: 'php' },
-            maxRedirects: 0,
+            await expect(page.getByText('No errors yet.')).toBeVisible();
+            await expect(
+                page.getByRole('link', { name: 'Open the setup guide' }),
+            ).toHaveAttribute(
+                'href',
+                new RegExp(`/projects/${projectId}/first-event$`),
+            );
+            await expect(page.getByRole('table')).toHaveCount(0);
         });
-        expect(created.status()).toBe(302);
-        const projectId = Number(
-            /\/projects\/(\d+)\//.exec(created.headers().location)?.[1],
-        );
-
-        await page.goto(issuesPath(projectId));
-
-        await expect(page.getByText('No errors yet.')).toBeVisible();
-        await expect(
-            page.getByRole('link', { name: 'Open the setup guide' }),
-        ).toHaveAttribute(
-            'href',
-            new RegExp(`/projects/${projectId}/first-event$`),
-        );
-        await expect(page.getByRole('table')).toHaveCount(0);
     });
 
     test('shows the full title of a long issue with no break inside a word', async ({
