@@ -10,7 +10,11 @@ import { initializeTheme, resolveAppearance } from '@/lib/theme';
 // show "Laravel" in the title.
 const appName = 'rustybar';
 
-const pages = import.meta.glob<{ default: ComponentType }>('./pages/**/*.tsx');
+// A test next to its page is not a page.
+const pages = import.meta.glob<{ default: ComponentType }>([
+    './pages/**/*.tsx',
+    '!./pages/**/*.test.tsx',
+]);
 
 const notReadyTitle = 'This page is not ready yet';
 const notReadyText = 'The new version of this page is in progress.';
