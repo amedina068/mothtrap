@@ -52,7 +52,7 @@ class AlertRuleController extends Controller
                     'type' => $channel->type,
                     'is_active' => $channel->is_active,
                 ])->all(),
-            'environments' => $project->environments()->orderBy('name')->pluck('name')->all(),
+            'environments' => $project->environments()->where('is_hidden', false)->orderBy('name')->pluck('name')->all(),
             'levels' => array_column(Level::cases(), 'value'),
             'triggers' => array_column(SignalKind::cases(), 'value'),
             'can' => ['manage' => Gate::allows('manageAlerts', $project)],
