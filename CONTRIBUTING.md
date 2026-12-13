@@ -185,16 +185,45 @@ PHPStan reads `phpstan-baseline.neon`, a list of the errors that were in the cod
 - Do not add an error to the baseline. Correct the code.
 - If you correct an error that the baseline lists, remove its entry. PHPStan fails when a baseline entry matches no error.
 
-Check the frontend types, the lint and the format:
+CI runs Pint and PHPStan, the PHP tests on SQLite and on Postgres, the frontend checks, build and bundle size, the Rust checks, the ingest on a migrated database, and the Docker build on each pull request. The E2E smoke runs on the pull requests to `main` and `feature/react`.
+
+### Frontend checks
+
+Run the frontend checks before you push. `npm run check` runs the types (`npm run types`), the lint (`npm run lint:check`), the format (`npm run format:check`), the color contrast (`npm run check:contrast`) and the Vitest unit tests (`npm run test`). CI runs the same command.
 
 ```bash
 php artisan wayfinder:generate --with-form
-npm run types
-npm run lint:check
-npm run format:check
+npm run check
 ```
 
-CI runs Pint and PHPStan, the PHP tests on SQLite and on Postgres, the frontend checks and build, the Rust checks, the ingest on a migrated database, and the Docker build on each pull request.
+`npm run types` also checks `tests/e2e`, `playwright.config.ts`, `vite.config.ts` and `vitest.config.ts` with the Node types (`tsconfig.node.json`).
+
+Put a unit test next to the code that it tests, as `*.test.ts` or `*.test.tsx`. The tests run in jsdom with Testing Library. Test hooks and logic. Do not write snapshot tests of markup. The tests for the shadcn components are in `resources/js/test/ui/`.
+
+CI checks the gzip size of each file in `public/build` after the build. To do the same check on your machine, run these commands:
+
+```bash
+npm run build
+npm run check:bundle
+```
+
+`scripts/bundle-size.mjs` holds the budgets and the first measured numbers. If a change must go past a budget, change the budget in the same pull request and give the reason.
+
+### E2E smoke
+
+`npm run smoke` builds the frontend and runs the Playwright tests in `tests/e2e` with axe. Playwright starts `php artisan serve`. `tests/e2e/seed.php` erases and seeds a database that only the smoke uses. Download the browser one time:
+
+```bash
+npx playwright install chromium
+npm run smoke
+```
+
+The smoke uses SQLite in `tests/e2e/.state` by default. These variables change the defaults:
+
+- `E2E_DB_CONNECTION`: set it to `pgsql` to use Postgres, as CI does.
+- `E2E_DB_HOST`, `E2E_DB_PORT`, `E2E_DB_DATABASE`, `E2E_DB_USERNAME`, `E2E_DB_PASSWORD`: the Postgres connection. The defaults are `127.0.0.1`, `5432`, `rustybar_e2e`, `postgres` and `postgres`.
+- `E2E_CHROMIUM_PATH`: the path of a system Chromium, in place of the browser that Playwright downloads.
+- `E2E_PORT`: the port of `php artisan serve`. The default is `8765`.
 
 ## Coding agents
 
@@ -244,7 +273,7 @@ php scripts/sync-readme-snippets.php
 
 - Use Node 24.
 - Read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before you change a page.
-- `npm run build` does not check types. Run `npm run types` and `npm run lint:check`.
+- `npm run build` does not check types. Run `npm run check`.
 - The error pages in `resources/views/errors/` load no build assets. If you change a color token in `resources/css/app.css`, change it in `errors/layout.blade.php` too.
 
 ## Writing style

@@ -1,28 +1,7 @@
+import type { Member } from './members';
+
 export type Level = 'fatal' | 'error' | 'warning' | 'info' | 'debug';
 export type IssueStatus = 'unresolved' | 'resolved' | 'muted';
-
-export type Workspace = {
-    organization: { id: number; name: string; role: string | null };
-    projects: { id: number; name: string; platform: string | null }[];
-    project: { id: number; name: string; platform: string | null } | null;
-};
-
-export type ProjectRef = { id: number; name: string };
-
-export type Member = { id: number; name: string };
-
-export type Paginated<T> = {
-    data: T[];
-    meta: {
-        current_page: number;
-        last_page: number;
-        total: number;
-        from?: number | null;
-        to?: number | null;
-        prev_page_url: string | null;
-        next_page_url: string | null;
-    };
-};
 
 export type IssueRow = {
     id: number;

@@ -181,20 +181,17 @@ jobs:
           php artisan key:generate
           php artisan wayfinder:generate --with-form
 
-      - name: Check the types
-        run: npm run types
-
-      - name: Lint
-        run: npm run lint:check
-
-      - name: Check the format
-        run: npm run format:check
-
-      - name: Check the color contrast
-        run: npm run check:contrast
+      # The same command as on a developer machine: the types, the lint, the
+      # format, the color contrast and the Vitest unit tests.
+      - name: Check the frontend
+        run: npm run check
 
       - name: Build the frontend
         run: npm run build
+
+      # Fails when a file in public/build is over its gzip budget.
+      - name: Check the bundle size
+        run: npm run check:bundle
 
   # The Playwright smoke with axe, on Postgres 17 like production. It runs
   # only on pull requests to main and feature/react, so a slice PR into

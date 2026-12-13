@@ -2,7 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 
 import AppLayout from '@/layouts/AppLayout';
 import { index as issuesIndex } from '@/routes/projects/issues';
-import type { ProjectRef } from '@/types/rustybar';
+import type { ProjectRef } from '@/types/projects';
 
 /**
  * A bare project list for the walking skeleton. B1g ports the full page.
