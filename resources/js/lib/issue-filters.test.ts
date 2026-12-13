@@ -139,6 +139,19 @@ describe('parseIssueFilters and serializeIssueFilters', () => {
         });
     });
 
+    it('reads the indexed tag keys of the URL that the server sends back', () => {
+        // Laravel normalizes the query of the page URL: `tag[]` becomes
+        // `tag[0]`, encoded, and the keys are sorted.
+        expect(
+            parseIssueFilters(
+                '/projects/1/issues?query=a&tag%5B0%5D=os%3ALinux&tag%5B1%5D=browser%3AChrome',
+            ).tags,
+        ).toEqual([
+            { key: 'os', value: 'Linux' },
+            { key: 'browser', value: 'Chrome' },
+        ]);
+    });
+
     it('parses an empty string into the defaults', () => {
         expect(parseIssueFilters('')).toEqual(DEFAULT_ISSUE_FILTERS);
     });

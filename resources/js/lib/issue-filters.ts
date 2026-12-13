@@ -12,7 +12,8 @@ import type { Level } from '@/types/issues';
  * - An empty value, an unknown key and a bad value are absent.
  * - A repeated key keeps the last value, as PHP does.
  * - Each tag is `tag[]=key:value`. The first 3 valid tags stay in the order
- *   of the URL. A fourth tag and a repeated tag are dropped.
+ *   of the URL. A fourth tag and a repeated tag are dropped. The parse also
+ *   reads `tag[0]`, the form of the page URL that the server sends back.
  * - A space is `%20`. The characters `:`, `/` and `@` are not encoded.
  *
  * So `serializeIssueFilters(parseIssueFilters(url)) === url` is true for a
@@ -128,7 +129,8 @@ export function parseIssueFilters(search: string): IssueFilters {
     const tags: TagFilter[] = [];
 
     for (const [key, raw] of params) {
-        const tag = key === 'tag[]' || key === 'tag' ? parseTag(raw) : null;
+        // Laravel sends the page URL back with `tag[0]`, `tag[1]`.
+        const tag = /^tag(\[\d*\])?$/.test(key) ? parseTag(raw) : null;
 
         if (
             tag !== null &&
