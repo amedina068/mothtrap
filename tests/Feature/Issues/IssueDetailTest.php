@@ -102,6 +102,23 @@ class IssueDetailTest extends TestCase
         $this->assertNotNull($detail['event']['message']);
     }
 
+    public function test_the_issue_times_are_utc_with_a_z(): void
+    {
+        $issue = Issue::factory()->create([
+            'first_seen' => '2026-12-11 08:00:00',
+            'last_seen' => '2026-12-11 09:00:00',
+            'regressed_at' => '2026-12-11 08:30:00',
+            'resolved_at' => null,
+        ]);
+
+        $detail = IssueDetail::for($issue);
+
+        $this->assertSame('2026-12-11T08:00:00Z', $detail['issue']['first_seen']);
+        $this->assertSame('2026-12-11T09:00:00Z', $detail['issue']['last_seen']);
+        $this->assertSame('2026-12-11T08:30:00Z', $detail['issue']['regressed_at']);
+        $this->assertNull($detail['issue']['resolved_at']);
+    }
+
     public function test_an_issue_with_no_event(): void
     {
         $issue = Issue::factory()->create();

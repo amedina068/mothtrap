@@ -23,6 +23,7 @@ use App\Models\Organization;
 use App\Models\Project;
 use App\Models\Release;
 use App\Models\User;
+use App\Support\IssueDetail;
 use App\Support\TokenAbilities;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Mcp\Server\Testing\TestResponse;
@@ -249,6 +250,29 @@ class ProductToolsTest extends TestCase
         $this->assertCount(2, $page['issues']);
         $this->assertTrue($page['has_more']);
         $this->assertSame(2, $page['next_offset']);
+    }
+
+    public function test_the_mcp_issue_has_the_keys_and_the_time_format_of_issue_detail(): void
+    {
+        $this->issue->forceFill([
+            'platform' => 'php',
+            'first_seen' => '2026-12-11 08:00:00',
+            'last_seen' => '2026-12-11 09:00:00',
+            'is_regression' => true,
+            'regressed_at' => '2026-12-11 08:30:00',
+            'muted_until' => '2026-12-12 08:00:00',
+        ])->save();
+        $expected = IssueDetail::issue($this->issue->fresh());
+
+        $listed = $this->toolData(ListIssuesTool::class, ['project' => 'shop'])['issues'][0];
+
+        $this->assertSame($expected, $listed);
+        $this->assertSame('2026-12-11T08:30:00Z', $listed['regressed_at']);
+
+        $resolved = $this->toolData(ResolveIssueTool::class, ['issue_id' => $this->issue->id])['issue'];
+
+        $this->assertSame(array_keys($expected), array_keys($resolved));
+        $this->assertStringEndsWith('Z', $resolved['resolved_at']);
     }
 
     public function test_list_issues_returns_an_error_for_a_bad_filter(): void

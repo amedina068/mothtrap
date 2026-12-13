@@ -865,7 +865,61 @@ paths:
                             frames:
                               type: array
                               items:
-                                type: string
+                                type: object
+                                properties:
+                                  filename:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  abs_path:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  module:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  function:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  lineno:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  colno:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  in_app:
+                                    type: boolean
+                                  pre_context:
+                                    type: array
+                                    items: {  }
+                                  context_line:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  post_context:
+                                    type: array
+                                    items: {  }
+                                  vars:
+                                    type:
+                                      - object
+                                      - 'null'
+                                    additionalProperties: {  }
+                                required:
+                                  - filename
+                                  - abs_path
+                                  - module
+                                  - function
+                                  - lineno
+                                  - colno
+                                  - in_app
+                                  - pre_context
+                                  - context_line
+                                  - post_context
+                                  - vars
                           required:
                             - type
                             - value
@@ -875,7 +929,61 @@ paths:
                       frames:
                         type: array
                         items:
-                          type: string
+                          type: object
+                          properties:
+                            filename:
+                              type:
+                                - string
+                                - 'null'
+                            abs_path:
+                              type:
+                                - string
+                                - 'null'
+                            module:
+                              type:
+                                - string
+                                - 'null'
+                            function:
+                              type:
+                                - string
+                                - 'null'
+                            lineno:
+                              type:
+                                - string
+                                - 'null'
+                            colno:
+                              type:
+                                - string
+                                - 'null'
+                            in_app:
+                              type: boolean
+                            pre_context:
+                              type: array
+                              items: {  }
+                            context_line:
+                              type:
+                                - string
+                                - 'null'
+                            post_context:
+                              type: array
+                              items: {  }
+                            vars:
+                              type:
+                                - object
+                                - 'null'
+                              additionalProperties: {  }
+                          required:
+                            - filename
+                            - abs_path
+                            - module
+                            - function
+                            - lineno
+                            - colno
+                            - in_app
+                            - pre_context
+                            - context_line
+                            - post_context
+                            - vars
                       breadcrumbs:
                         type: array
                         items:
@@ -1851,7 +1959,61 @@ paths:
                             frames:
                               type: array
                               items:
-                                type: string
+                                type: object
+                                properties:
+                                  filename:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  abs_path:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  module:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  function:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  lineno:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  colno:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  in_app:
+                                    type: boolean
+                                  pre_context:
+                                    type: array
+                                    items: {  }
+                                  context_line:
+                                    type:
+                                      - string
+                                      - 'null'
+                                  post_context:
+                                    type: array
+                                    items: {  }
+                                  vars:
+                                    type:
+                                      - object
+                                      - 'null'
+                                    additionalProperties: {  }
+                                required:
+                                  - filename
+                                  - abs_path
+                                  - module
+                                  - function
+                                  - lineno
+                                  - colno
+                                  - in_app
+                                  - pre_context
+                                  - context_line
+                                  - post_context
+                                  - vars
                           required:
                             - type
                             - value
@@ -1861,7 +2023,61 @@ paths:
                       frames:
                         type: array
                         items:
-                          type: string
+                          type: object
+                          properties:
+                            filename:
+                              type:
+                                - string
+                                - 'null'
+                            abs_path:
+                              type:
+                                - string
+                                - 'null'
+                            module:
+                              type:
+                                - string
+                                - 'null'
+                            function:
+                              type:
+                                - string
+                                - 'null'
+                            lineno:
+                              type:
+                                - string
+                                - 'null'
+                            colno:
+                              type:
+                                - string
+                                - 'null'
+                            in_app:
+                              type: boolean
+                            pre_context:
+                              type: array
+                              items: {  }
+                            context_line:
+                              type:
+                                - string
+                                - 'null'
+                            post_context:
+                              type: array
+                              items: {  }
+                            vars:
+                              type:
+                                - object
+                                - 'null'
+                              additionalProperties: {  }
+                          required:
+                            - filename
+                            - abs_path
+                            - module
+                            - function
+                            - lineno
+                            - colno
+                            - in_app
+                            - pre_context
+                            - context_line
+                            - post_context
+                            - vars
                       breadcrumbs:
                         type: array
                         items:

@@ -13,7 +13,7 @@ parameters:
 			path: app/Http/Controllers/LoginLinkController.php
 
 		-
-			message: '#^Method App\\Http\\Controllers\\Projects\\IssueController\:\:activity\(\) should return list\<array\<string, mixed\>\> but returns array\<int, array\{key\: string, type\: string, user\: string\|null, body\: null, data\: array\<string, mixed\>\|null, created_at\: string\|null\}\|array\{key\: string, type\: string, user\: string\|null, body\: string, data\: null, created_at\: string\|null\}\>\.$#'
+			message: '#^Method App\\Http\\Controllers\\Projects\\IssueController\:\:activity\(\) should return list\<array\<string, mixed\>\> but returns array\<int, array\{key\: string, type\: string, user\: string\|null, body\: null, data\: array\<string, mixed\>\|null, created_at\: string\}\|array\{key\: string, type\: string, user\: string\|null, body\: string, data\: null, created_at\: string\|null\}\>\.$#'
 			identifier: return.type
 			count: 1
 			path: app/Http/Controllers/Projects/IssueController.php
