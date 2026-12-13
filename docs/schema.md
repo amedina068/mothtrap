@@ -91,7 +91,7 @@ Regression: when `status = 'resolved'`, a new event is a regression in these two
 - `resolved_in_release` is null.
 - `resolved_in_release` is set, the event has a release, and the release is not equal to `resolved_in_release`. When both releases are in `releases`, the release of the event must also be newer: its `releases.id` is higher. An event from an older release is not a regression.
 
-On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'`. This is the only change of `status` that Rust makes. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
+On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'`. This is the only change of `status` that Rust makes. The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -153,6 +153,10 @@ One row for each tag of an event. `project_id` and `issue_id` are copies of the 
 | `key` | `varchar` | `character varying(64)` | no | Rust | |
 | `value` | `varchar` | `character varying(200)` | no | Rust | |
 
+The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter.
+
+Known limit: for a common tag, Postgres walks the issues of the current status in list order and probes `(issue_id, key, value)` for each issue. Postgres estimates the frequency of a tag over all statuses. So a tag that only issues of another status have looks common, and Postgres walks every issue of the current status. At 800,000 unresolved issues, this took 540 ms. If this limit becomes a problem, create a covering index `(project_id, key, value, issue_id)` with `CREATE INDEX CONCURRENTLY`. Then drop the index `(project_id, key, value)`, because the new index starts with the same columns.
+
 ### `issue_hourly_counts`
 
 One row for each issue and each hour. The primary key is `(issue_id, hour)`. The rows stay when the retention job deletes the events. Rust adds to a row with this SQL, on SQLite and on Postgres:
@@ -183,6 +187,7 @@ ON CONFLICT (issue_id, environment) DO NOTHING
 - The primary key is `(issue_id, environment)`. It also serves the cascade delete of an issue. The index `(project_id, environment, issue_id)` serves the filter.
 - `issue_id` has a foreign key to `issues` with `ON DELETE CASCADE`. `project_id` has no foreign key, as in `event_tags`.
 - The rows stay when the retention job deletes the events, as in `issue_hourly_counts`. The filter shows each environment that the issue ever had, not only the environments of the kept events.
+- The migration `2026_12_12_000200_backfill_issue_filter_pairs` writes the pairs of the events from before the pair tables, one time, in chunks of 200 issues. It is `EXPECTED_MIGRATION`, so the ingest waits until it is done.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -202,6 +207,7 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 - The value is the value of `events.release`, with the same cut to 200 characters. An event with no release writes no pair.
 - The primary key is `(issue_id, release)`. The index `(project_id, release, issue_id)` serves the filter.
 - The rows stay when the retention job deletes the events.
+- The backfill migration also writes a pair for `issues.first_release` and `issues.last_release`, because the retention job can delete the events of these releases.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|

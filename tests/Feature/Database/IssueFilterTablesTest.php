@@ -159,7 +159,7 @@ class IssueFilterTablesTest extends TestCase
 
     private function pairs(Issue $issue): void
     {
-        DB::table('issue_environments')->insert(['project_id' => $issue->project_id, 'issue_id' => $issue->id, 'environment' => 'production']);
-        DB::table('issue_releases')->insert(['project_id' => $issue->project_id, 'issue_id' => $issue->id, 'release' => '2026.12.1']);
+        DB::table('issue_environments')->insertOrIgnore(['project_id' => $issue->project_id, 'issue_id' => $issue->id, 'environment' => 'production']);
+        DB::table('issue_releases')->insertOrIgnore(['project_id' => $issue->project_id, 'issue_id' => $issue->id, 'release' => '2026.12.1']);
     }
 }

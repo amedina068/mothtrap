@@ -7,13 +7,15 @@ use App\Models\Event;
 use App\Models\Issue;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
  * Writes a normalized event from tests/fixtures/events into the payload.
  * By default the payload is the php-laravel-queue-job fixture with the
- * event_id of the row.
+ * event_id of the row. As the Rust ingest does, it also writes the
+ * (issue, environment) and (issue, release) pairs of the event.
  *
  * @extends Factory<Event>
  */
@@ -56,6 +58,17 @@ class EventFactory extends Factory
                 ['event_id' => $attributes['event_id']],
             ),
         ];
+    }
+
+    public function configure(): static
+    {
+        return $this->afterCreating(function (Event $event): void {
+            foreach (['issue_environments' => 'environment', 'issue_releases' => 'release'] as $table => $column) {
+                if ($event->{$column} !== null) {
+                    DB::table($table)->insertOrIgnore(['project_id' => $event->project_id, 'issue_id' => $event->issue_id, $column => $event->{$column}]);
+                }
+            }
+        });
     }
 
     /**

@@ -29,7 +29,23 @@ function PageNotPorted() {
     );
 }
 
-async function notPorted(name: string): Promise<ComponentType> {
+// One component for each page name. A partial reload (for example the
+// deferred props of the issue list) resolves the page again. A new component
+// type would remount the page and lose the keyboard focus.
+const notPortedPages = new Map<string, Promise<ComponentType>>();
+
+function notPorted(name: string): Promise<ComponentType> {
+    let page = notPortedPages.get(name);
+
+    if (!page) {
+        page = makeNotPorted(name);
+        notPortedPages.set(name, page);
+    }
+
+    return page;
+}
+
+async function makeNotPorted(name: string): Promise<ComponentType> {
     if (name.startsWith('auth/')) {
         return PageNotPorted;
     }

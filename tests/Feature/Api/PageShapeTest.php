@@ -157,17 +157,18 @@ class PageShapeTest extends TestCase
 
         $this->get("/projects/{$this->project->id}/issues")->assertInertia(fn (Assert $page) => $page
             ->has('issues.data', 50)
-            ->where('issues.meta', ['per_page' => 50, 'total' => 51, 'next_cursor' => '2', 'prev_cursor' => null, 'from' => 1, 'to' => 50]));
+            ->where('issues.meta', ['per_page' => 50, 'total' => null, 'next_cursor' => '2', 'prev_cursor' => null, 'from' => 1, 'to' => 50])
+            ->loadDeferredProps('total', fn (Assert $reload) => $reload->where('issues_total', 51)));
 
         $this->get("/projects/{$this->project->id}/issues?page=2")->assertInertia(fn (Assert $page) => $page
             ->has('issues.data', 1)
-            ->where('issues.meta', ['per_page' => 50, 'total' => 51, 'next_cursor' => null, 'prev_cursor' => '1', 'from' => 51, 'to' => 51]));
+            ->where('issues.meta', ['per_page' => 50, 'total' => null, 'next_cursor' => null, 'prev_cursor' => '1', 'from' => 51, 'to' => 51]));
 
-        // A page past the end is empty, not an error.
+        // A page past the end is empty, not an error. It links to the page before it.
         $this->get("/projects/{$this->project->id}/issues?page=9")->assertOk()->assertInertia(fn (Assert $page) => $page
             ->has('issues.data', 0)
             ->where('issues.meta.next_cursor', null)
-            ->where('issues.meta.prev_cursor', '2')
+            ->where('issues.meta.prev_cursor', '8')
             ->where('issues.meta.from', null));
     }
 
@@ -179,7 +180,8 @@ class PageShapeTest extends TestCase
 
         $this->get("/projects/{$this->project->id}/issues")->assertInertia(fn (Assert $page) => $page
             ->has('issues.data', 0)
-            ->where('issues.meta', ['per_page' => 50, 'total' => 0, 'next_cursor' => null, 'prev_cursor' => null, 'from' => null, 'to' => null]));
+            ->where('issues.meta', ['per_page' => 50, 'total' => null, 'next_cursor' => null, 'prev_cursor' => null, 'from' => null, 'to' => null])
+            ->loadDeferredProps('total', fn (Assert $reload) => $reload->where('issues_total', 0)));
     }
 
     public function test_the_web_release_list_has_the_page_meta(): void
@@ -270,14 +272,14 @@ class PageShapeTest extends TestCase
         $this->callTool($tool, $arguments + ['cursor' => 'x'.$first['meta']['next_cursor']])->assertSee('invalid_arguments');
     }
 
-    public function test_the_mcp_event_list_uses_the_page_number_as_the_cursor(): void
+    public function test_the_mcp_event_list_uses_a_keyset_cursor_and_not_the_page_number(): void
     {
         Event::factory()->for($this->issue)->create();
 
         $first = $this->mcp(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1]);
-        $second = $this->mcp(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1, 'cursor' => '2']);
 
-        $this->assertSame('2', $first['meta']['next_cursor']);
-        $this->assertSame('1', $second['meta']['prev_cursor']);
+        $this->assertFalse(ctype_digit($first['meta']['next_cursor']));
+        $this->assertNull($first['meta']['from']);
+        $this->callTool(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1, 'cursor' => '2'])->assertSee('invalid_arguments');
     }
 }

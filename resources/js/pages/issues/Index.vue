@@ -44,14 +44,17 @@ const props = defineProps<{
     project: ProjectRef;
     filters: Filters;
     issues: Page<IssueRow>;
-    counts: Record<string, number>;
-    environments: string[];
-    releases: string[];
-    members: Member[];
+    // Deferred props: undefined until the second request loads them.
+    issues_total?: number;
+    statusCounts?: Record<string, number>;
+    filters_options?: { environments: string[]; releases: string[] };
+    members?: Member[];
 }>();
 
 const form = ref<Filters>({ ...props.filters });
 const selected = ref<number[]>([]);
+// True from a filter change until the total of the new filters loads.
+const totalStale = ref(false);
 
 watch(
     () => props.filters,
@@ -75,10 +78,23 @@ function apply(changes: Partial<Filters> = {}): void {
         }
     }
 
+    // Only the rows reload. The counts, the options and the members stay,
+    // and the total of the new filters loads after the rows.
+    totalStale.value = true;
     router.get(
         issuesIndex(props.project.id, { query }).url,
         {},
-        { preserveState: true, preserveScroll: true, replace: true },
+        {
+            only: ['issues', 'filters'],
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            onSuccess: () =>
+                router.reload({
+                    only: ['issues_total'],
+                    onSuccess: () => (totalStale.value = false),
+                }),
+        },
     );
 }
 
@@ -93,10 +109,18 @@ const tabs = computed(() => [
     {
         value: 'unresolved',
         label: 'Unresolved',
-        count: props.counts.unresolved ?? 0,
+        count: props.statusCounts?.unresolved ?? null,
     },
-    { value: 'resolved', label: 'Resolved', count: props.counts.resolved ?? 0 },
-    { value: 'muted', label: 'Muted', count: props.counts.muted ?? 0 },
+    {
+        value: 'resolved',
+        label: 'Resolved',
+        count: props.statusCounts?.resolved ?? null,
+    },
+    {
+        value: 'muted',
+        label: 'Muted',
+        count: props.statusCounts?.muted ?? null,
+    },
     { value: 'all', label: 'All', count: null },
 ]);
 
@@ -107,14 +131,34 @@ const levelOptions = [
         label: level,
     })),
 ];
-const environmentOptions = computed(() => [
-    { value: '', label: 'All environments' },
-    ...props.environments.map((name) => ({ value: name, label: name })),
-]);
-const releaseOptions = computed(() => [
-    { value: '', label: 'All releases' },
-    ...props.releases.map((version) => ({ value: version, label: version })),
-]);
+// While the options load, the select shows only the active value.
+function choices(all: string, values: string[] | undefined, active: string) {
+    return [
+        { value: '', label: values ? all : 'Loading...' },
+        ...(values ?? [active])
+            .filter(Boolean)
+            .map((value) => ({ value, label: value })),
+    ];
+}
+
+const environmentOptions = computed(() =>
+    choices(
+        'All environments',
+        props.filters_options?.environments,
+        props.filters.environment,
+    ),
+);
+const releaseOptions = computed(() =>
+    choices(
+        'All releases',
+        props.filters_options?.releases,
+        props.filters.release,
+    ),
+);
+const pageMeta = computed(() => ({
+    ...props.issues.meta,
+    total: totalStale.value ? null : (props.issues_total ?? null),
+}));
 const sortOptions = [
     { value: 'last_seen', label: 'Last seen' },
     { value: 'first_seen', label: 'First seen' },
@@ -229,12 +273,14 @@ function clearFilters(): void {
             <NativeSelect
                 v-model="form.environment"
                 :options="environmentOptions"
+                :disabled="!filters_options"
                 label="Environment"
                 @change="apply()"
             />
             <NativeSelect
                 v-model="form.release"
                 :options="releaseOptions"
+                :disabled="!filters_options"
                 label="Release"
                 @change="apply()"
             />
@@ -283,8 +329,11 @@ function clearFilters(): void {
                     align="start"
                     class="max-h-72 overflow-y-auto"
                 >
+                    <DropdownMenuItem v-if="!members" disabled
+                        >Loading...</DropdownMenuItem
+                    >
                     <DropdownMenuItem
-                        v-for="member in members"
+                        v-for="member in members ?? []"
                         :key="member.id"
                         @select="bulk({ assignee_id: member.id })"
                     >
@@ -440,9 +489,13 @@ function clearFilters(): void {
             >
         </EmptyState>
         <EmptyState
+            v-else-if="filters.status === 'unresolved' && !statusCounts"
+            title="No unresolved issues."
+        />
+        <EmptyState
             v-else-if="
                 filters.status === 'unresolved' &&
-                (counts.resolved || counts.muted)
+                (statusCounts?.resolved || statusCounts?.muted)
             "
             title="No unresolved issues."
             description="Each issue of this project is resolved or muted. A new error shows here within seconds."
@@ -462,6 +515,6 @@ function clearFilters(): void {
         </EmptyState>
         <EmptyState v-else :title="`No ${filters.status} issues.`" />
 
-        <Pagination :meta="issues.meta" />
+        <Pagination :meta="pageMeta" />
     </div>
 </template>
