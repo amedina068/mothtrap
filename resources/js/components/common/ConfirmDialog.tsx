@@ -55,7 +55,6 @@ export function ConfirmDialog({
             }}
         >
             <AlertDialogContent
-                className="rounded-xl border-0 bg-popover text-popover-foreground ring-1 ring-edge"
                 onOpenAutoFocus={() => {
                     returnFocus.current = document.activeElement;
                 }}
