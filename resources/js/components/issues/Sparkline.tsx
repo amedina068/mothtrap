@@ -48,19 +48,25 @@ export function Sparkline({
                 className="stroke-border"
                 strokeWidth={1}
             />
-            {values.map((value, index) =>
-                value > 0 ? (
+            {values.map((value, index) => {
+                if (value <= 0) {
+                    return null;
+                }
+
+                const barHeight = Math.max(2, (value / max) * height);
+
+                return (
                     <rect
                         key={index}
                         x={index * barWidth + 0.5}
                         width={Math.max(1, barWidth - 1)}
-                        y={height - Math.max(2, (value / max) * height)}
-                        height={Math.max(2, (value / max) * height)}
+                        y={height - barHeight}
+                        height={barHeight}
                         rx={0.5}
                         className="fill-muted-foreground"
                     />
-                ) : null,
-            )}
+                );
+            })}
         </svg>
     );
 }

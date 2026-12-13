@@ -205,6 +205,41 @@ describe('TagSummary', () => {
         );
     });
 
+    it('gives a tag value link a 40 px target on a touch screen', () => {
+        render(<TagSummary tags={tags} issuesPath={issuesPath} />);
+
+        expect(screen.getByRole('link', { name: 'Chrome' })).toHaveClass(
+            'py-1',
+            'pointer-coarse:py-3',
+        );
+    });
+
+    it('shows no copy button on a tag value', () => {
+        render(<TagSummary tags={tags} issuesPath={issuesPath} />);
+
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('shows a value as text when its key contains a colon', () => {
+        render(
+            <TagSummary
+                tags={[
+                    {
+                        key: 'a:b',
+                        total: 1,
+                        values: [{ value: 'c', count: 1, share: 1 }],
+                    },
+                ]}
+                issuesPath={issuesPath}
+            />,
+        );
+
+        const value = screen.getByText('c');
+        expect(value.closest('a')).toBeNull();
+        expect(value).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByText(/tags at most/)).not.toBeInTheDocument();
+    });
+
     it('shows the count and the share of each value', () => {
         render(<TagSummary tags={tags} issuesPath={issuesPath} />);
 

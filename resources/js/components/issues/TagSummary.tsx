@@ -1,12 +1,12 @@
 import { Link } from '@inertiajs/react';
 import { useId } from 'react';
 
-import { CopyButton } from '@/components/common/CopyButton';
 import { formatCount } from '@/lib/format';
 import type { IssueFilters, TagFilter } from '@/lib/issue-filters';
 import {
     addTagFilter,
     DEFAULT_ISSUE_FILTERS,
+    hasTagFilter,
     issueFiltersHref,
     MAX_TAG_FILTERS,
 } from '@/lib/issue-filters';
@@ -27,68 +27,71 @@ function percent(share: number): string {
 }
 
 /**
+ * The URL splits a tag filter at the first colon, so a key with a colon
+ * cannot be a filter. A value with a colon can.
+ */
+function canFilterByKey(key: string): boolean {
+    return !key.includes(':');
+}
+
+/**
  * Returns the link of the issue list with the tag added, or null when the
  * 3-tag limit blocks the tag. A tag that is already a filter keeps its link.
  */
 function tagHref(
     path: string,
     filters: IssueFilters,
+    atLimit: boolean,
     tag: TagFilter,
 ): string | null {
-    const next = addTagFilter(filters, tag);
-    const isFilter = filters.tags.some(
-        (other) => other.key === tag.key && other.value === tag.value,
-    );
+    if (hasTagFilter(filters, tag)) {
+        return issueFiltersHref(path, filters);
+    }
 
-    return next === filters && !isFilter ? null : issueFiltersHref(path, next);
+    return atLimit ? null : issueFiltersHref(path, addTagFilter(filters, tag));
 }
 
 type TagValueRowProps = {
     value: TagSummaryData['values'][number];
-    /** Null when the tag limit blocks the value. */
+    /** Null when the value has no link. */
     href: string | null;
-    limitId: string;
+    /** The id of the text that tells why the value has no link. */
+    describedBy?: string;
 };
 
-function TagValueRow({ value, href, limitId }: TagValueRowProps) {
-    const text = 'min-w-0 flex-1 truncate font-mono';
+function TagValueRow({ value, href, describedBy }: TagValueRowProps) {
+    // text-xs is 16 px high. With py-3 a touch target is 40 px high.
+    const text = 'min-w-0 flex-1 truncate py-1 font-mono pointer-coarse:py-3';
 
     return (
-        <li className="flex items-center gap-1">
-            <div className="relative min-w-0 flex-1 overflow-hidden rounded-sm">
-                <div
-                    aria-hidden="true"
-                    className="absolute inset-y-0 left-0 bg-foreground/8"
-                    style={{ width: `${Math.max(2, value.share * 100)}%` }}
-                />
-                <div className="relative flex items-center gap-2 px-1.5 py-1 text-xs pointer-coarse:py-2.5">
-                    {href === null ? (
-                        <span
-                            aria-disabled="true"
-                            aria-describedby={limitId}
-                            title={value.value}
-                            className={`${text} text-muted-foreground`}
-                        >
-                            {value.value}
-                        </span>
-                    ) : (
-                        <Link
-                            href={href}
-                            title={value.value}
-                            className={`${text} rounded-sm text-foreground underline-offset-2 focus-ring hover:underline`}
-                        >
-                            {value.value}
-                        </Link>
-                    )}
-                    <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-                        {formatCount(value.count)} {percent(value.share)}
-                    </span>
-                </div>
-            </div>
-            <CopyButton
-                value={value.value}
-                label={`Copy the value ${value.value}`}
+        <li className="relative min-w-0 overflow-hidden rounded-sm">
+            <div
+                aria-hidden="true"
+                className="absolute inset-y-0 left-0 bg-foreground/8"
+                style={{ width: `${Math.max(2, value.share * 100)}%` }}
             />
+            <div className="relative flex items-center gap-2 px-1.5 text-xs">
+                {href === null ? (
+                    <span
+                        aria-describedby={describedBy}
+                        title={value.value}
+                        className={`${text} text-muted-foreground`}
+                    >
+                        {value.value}
+                    </span>
+                ) : (
+                    <Link
+                        href={href}
+                        title={value.value}
+                        className={`${text} rounded-sm text-foreground underline-offset-2 focus-ring hover:underline`}
+                    >
+                        {value.value}
+                    </Link>
+                )}
+                <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+                    {formatCount(value.count)} {percent(value.share)}
+                </span>
+            </div>
         </li>
     );
 }
@@ -151,17 +154,30 @@ export function TagSummary({
                                 aria-labelledby={`${id}-key-${index}`}
                                 className="flex flex-col gap-1"
                             >
-                                {tag.values.map((item) => (
-                                    <TagValueRow
-                                        key={item.value}
-                                        value={item}
-                                        href={tagHref(issuesPath, filters, {
-                                            key: tag.key,
-                                            value: item.value,
-                                        })}
-                                        limitId={limitId}
-                                    />
-                                ))}
+                                {tag.values.map((item) =>
+                                    canFilterByKey(tag.key) ? (
+                                        <TagValueRow
+                                            key={item.value}
+                                            value={item}
+                                            href={tagHref(
+                                                issuesPath,
+                                                filters,
+                                                atLimit,
+                                                {
+                                                    key: tag.key,
+                                                    value: item.value,
+                                                },
+                                            )}
+                                            describedBy={limitId}
+                                        />
+                                    ) : (
+                                        <TagValueRow
+                                            key={item.value}
+                                            value={item}
+                                            href={null}
+                                        />
+                                    ),
+                                )}
                             </ul>
                         </div>
                     ))}
