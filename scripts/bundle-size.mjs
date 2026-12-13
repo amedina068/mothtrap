@@ -20,6 +20,12 @@
 // chunk (one page, or code that pages share) has a fixed budget, so a page
 // cannot grow without limit either. If a change must go past a budget,
 // change the number here in the same pull request and give the reason.
+//
+// The shared shell chunk (`AppLayout.js`) has its own budget. It holds the
+// layout, the sidebar and each component that two or more shell pages use,
+// so it grows as pages are ported. On 2026-12-13 it was 39.7 KB with the
+// issues, projects, alerts and channels pages. Its budget is 48 KB, so that
+// the other page slices fit. A page chunk keeps the 40 KB budget.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,8 +34,14 @@ import { gzipSync } from 'node:zlib';
 export const budgets = {
     entry: 138,
     chunk: 40,
+    shell: 48,
     css: 25,
 };
+
+/** The shared shell chunk that Rolldown makes for `layouts/AppLayout`. */
+function isShell(file) {
+    return /(^|\/)AppLayout-[\w-]+\.js$/.test(file);
+}
 
 /**
  * Returns one row per JS and CSS file in the Vite manifest, and the rows
@@ -44,7 +56,9 @@ export function checkBundle(manifest, gzipKb, limits = budgets) {
             : chunk.file.endsWith('.js')
               ? chunk.isEntry
                   ? 'entry'
-                  : 'chunk'
+                  : isShell(chunk.file)
+                    ? 'shell'
+                    : 'chunk'
               : null;
 
         if (kind && !rows.has(chunk.file)) {
