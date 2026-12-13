@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import {
+    expect,
+    type APIResponse,
+    type BrowserContext,
+    type Page,
+} from '@playwright/test';
 
 /**
  * The records that tests/e2e/seed.php writes on top of `rustybar:demo`.
@@ -46,6 +51,37 @@ export function fixtures(): E2eFixtures {
     ) as E2eFixtures;
 
     return cached;
+}
+
+/** The Inertia props of the page that the browser shows now. */
+export async function pageProps<T>(page: Page): Promise<T> {
+    const json = await page.evaluate(() => {
+        const root = document.querySelector('[data-page]');
+
+        return root?.tagName === 'SCRIPT'
+            ? root.textContent
+            : root?.getAttribute('data-page');
+    });
+
+    return (JSON.parse(json ?? '{}') as { props: T }).props;
+}
+
+/**
+ * Sends a JSON request as the signed-in user, with the CSRF header. It
+ * does not follow a redirect.
+ */
+export async function sendJson(
+    page: Page,
+    method: 'POST' | 'PATCH' | 'DELETE',
+    url: string,
+    data: Record<string, unknown>,
+): Promise<APIResponse> {
+    return page.request.fetch(url, {
+        method,
+        headers: await jsonHeaders(page),
+        data,
+        maxRedirects: 0,
+    });
 }
 
 /**
@@ -197,4 +233,58 @@ export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
 
     await logIn(page, user);
     savedSessions.set(user.email, await page.context().cookies());
+}
+
+export type E2eProject = { id: number; name: string };
+
+/** The headers of a JSON request that passes the CSRF check of Laravel. */
+async function jsonHeaders(page: Page): Promise<Record<string, string>> {
+    const cookies = await page.context().cookies();
+    const xsrf = cookies.find((cookie) => cookie.name === 'XSRF-TOKEN');
+
+    if (!xsrf) {
+        throw new Error('No XSRF-TOKEN cookie. Open a page first.');
+    }
+
+    return {
+        Accept: 'application/json',
+        'X-XSRF-TOKEN': decodeURIComponent(xsrf.value),
+    };
+}
+
+/**
+ * Creates a project with a request, as the signed-in user. Delete it with
+ * `deleteProject` in a `finally` block.
+ */
+export async function createProject(
+    page: Page,
+    name: string,
+    platform = 'node',
+): Promise<E2eProject> {
+    const response = await page.request.post('/projects', {
+        headers: await jsonHeaders(page),
+        data: { name, platform },
+        maxRedirects: 0,
+    });
+    const id = /\/projects\/(\d+)\//.exec(response.headers().location ?? '');
+
+    if (!id) {
+        throw new Error(`The project was not created: ${response.status()}`);
+    }
+
+    return { id: Number(id[1]), name };
+}
+
+/** Deletes a project with a request, as the signed-in user. */
+export async function deleteProject(
+    page: Page,
+    project: E2eProject,
+): Promise<void> {
+    const response = await page.request.delete(`/projects/${project.id}`, {
+        headers: await jsonHeaders(page),
+        data: { confirm_name: project.name },
+        maxRedirects: 0,
+    });
+
+    expect(response.status(), `delete project ${project.id}`).toBe(302);
 }

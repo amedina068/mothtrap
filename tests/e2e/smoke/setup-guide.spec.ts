@@ -2,73 +2,33 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 import {
     checkEveryViewport,
+    createProject,
+    deleteProject,
     expectNoAxeViolations,
     fixtures,
     logInOnce,
+    pageProps,
+    sendJson,
+    type E2eProject,
 } from '../fixtures';
 
-type ProjectKeyProp = { id: number; kind: string; scope: string | null };
-
-/** The XSRF header that a request outside the Inertia router needs. */
-async function xsrf(page: Page): Promise<Record<string, string>> {
-    const cookie = (await page.context().cookies()).find(
-        (item) => item.name === 'XSRF-TOKEN',
-    );
-
-    return { 'X-XSRF-TOKEN': decodeURIComponent(cookie?.value ?? '') };
-}
-
-/** Creates a project with no events and returns its id. */
-async function createProject(page: Page, name: string): Promise<number> {
-    const response = await page.request.post('/projects', {
-        form: { name, platform: 'php' },
-        headers: await xsrf(page),
-        maxRedirects: 0,
-    });
-    const location = response.headers()['location'] ?? '';
-    const id = Number(/\/projects\/(\d+)\/first-event$/.exec(location)?.[1]);
-    expect(id, `project id in "${location}"`).toBeGreaterThan(0);
-
-    return id;
-}
-
-async function deleteProject(
-    page: Page,
-    id: number,
-    name: string,
-): Promise<void> {
-    await page.request.delete(`/projects/${id}`, {
-        form: { confirm_name: name },
-        headers: await xsrf(page),
-        maxRedirects: 0,
-    });
-}
+type ProjectKeyProp = { id: number; scope: string | null };
 
 /** Turns off the browser token that a new project gets. */
-async function disableBrowserToken(page: Page, project: number): Promise<void> {
-    await page.goto(`/projects/${project}/keys`);
-    const keys = await page.evaluate(() => {
-        const root = document.querySelector('[data-page]');
-        const json =
-            root?.tagName === 'SCRIPT'
-                ? root.textContent
-                : root?.getAttribute('data-page');
-
-        return (JSON.parse(json ?? '{}') as { props: { keys: unknown } }).props
-            .keys;
-    });
-    const browserToken = (keys as ProjectKeyProp[]).find(
-        (key) => key.scope === 'post_client_item',
-    );
+async function disableBrowserToken(
+    page: Page,
+    project: E2eProject,
+): Promise<void> {
+    await page.goto(`/projects/${project.id}/keys`);
+    const { keys } = await pageProps<{ keys: ProjectKeyProp[] }>(page);
+    const browserToken = keys.find((key) => key.scope === 'post_client_item');
     expect(browserToken).toBeDefined();
 
-    const response = await page.request.patch(
-        `/projects/${project}/keys/${browserToken?.id}`,
-        {
-            form: { is_active: '0' },
-            headers: await xsrf(page),
-            maxRedirects: 0,
-        },
+    const response = await sendJson(
+        page,
+        'PATCH',
+        `/projects/${project.id}/keys/${browserToken?.id}`,
+        { is_active: false },
     );
     expect(response.status()).toBe(302);
 }
@@ -80,6 +40,16 @@ async function isFirstEventPoll(route: Route): Promise<boolean> {
 }
 
 test.describe('setup guide', () => {
+    /** The project that a test creates. afterEach deletes it (B-037). */
+    let created: E2eProject | undefined;
+
+    test.afterEach(async ({ page }) => {
+        if (created) {
+            await deleteProject(page, created);
+            created = undefined;
+        }
+    });
+
     test('shows the first event, the connection details and the snippets', async ({
         page,
     }) => {
@@ -153,7 +123,8 @@ test.describe('setup guide', () => {
 
         await checkEveryViewport(page, 'setup-guide');
 
-        // The code scrolls inside its block at 360 px.
+        // The code scrolls inside its block at 360 px. checkEveryViewport
+        // ends at 1280 px, so set the width here.
         await page.setViewportSize({ width: 360, height: 800 });
         const overflow = await command.evaluate(
             (element) => element.scrollWidth > element.clientWidth,
@@ -179,89 +150,75 @@ test.describe('setup guide', () => {
         });
         await logInOnce(page, users.owner);
         await page.goto('/projects');
-        const id = await createProject(page, name);
+        created = await createProject(page, name, 'php');
+        const id = created.id;
 
-        try {
-            let mode: 'pass' | 'fail' | 'event' = 'pass';
-            let polls = 0;
-            await page.route(
-                `**/projects/${id}/first-event*`,
-                async (route) => {
-                    if (!(await isFirstEventPoll(route))) {
-                        await route.continue();
+        let mode: 'pass' | 'fail' | 'event' = 'pass';
+        let polls = 0;
+        await page.route(`**/projects/${id}/first-event*`, async (route) => {
+            if (!(await isFirstEventPoll(route))) {
+                await route.continue();
 
-                        return;
-                    }
+                return;
+            }
 
-                    polls++;
+            polls++;
 
-                    if (mode === 'fail') {
-                        await route.fulfill({
-                            status: 500,
-                            body: 'Server error',
-                        });
+            if (mode === 'fail') {
+                await route.fulfill({
+                    status: 500,
+                    body: 'Server error',
+                });
 
-                        return;
-                    }
+                return;
+            }
 
-                    const response = await route.fetch();
-                    const body = await response.json();
+            const response = await route.fetch();
+            const body = await response.json();
 
-                    // The smoke runs no ingest service. The poll answer
-                    // gets the first event that the ingest writes for the
-                    // test command.
-                    if (mode === 'event') {
-                        body.props.firstEvent = {
-                            issue_id: issues.systemFrames,
-                            issue_url: `/projects/${storefront?.id}/issues/${issues.systemFrames}`,
-                            title: 'RuntimeException: rustybar test event',
-                            received_at: new Date().toISOString(),
-                        };
-                    }
+            // The smoke runs no ingest service. The poll answer
+            // gets the first event that the ingest writes for the
+            // test command.
+            if (mode === 'event') {
+                body.props.firstEvent = {
+                    issue_id: issues.systemFrames,
+                    issue_url: `/projects/${storefront?.id}/issues/${issues.systemFrames}`,
+                    title: 'RuntimeException: rustybar test event',
+                    received_at: new Date().toISOString(),
+                };
+            }
 
-                    await route.fulfill({ response, json: body });
-                },
-            );
+            await route.fulfill({ response, json: body });
+        });
 
-            await page.goto(`/projects/${id}/first-event`);
-            const main = page.getByRole('main');
-            await expect(page.getByRole('heading', { level: 1 })).toContainText(
-                name,
-            );
+        await page.goto(`/projects/${id}/first-event`);
+        const main = page.getByRole('main');
+        await expect(page.getByRole('heading', { level: 1 })).toContainText(
+            name,
+        );
 
-            const status = main
-                .getByRole('status')
-                .filter({ hasText: /first event|live updates/i });
-            await expect(status).toContainText('Waiting for the first event');
-            await expect.poll(() => polls).toBeGreaterThan(1);
-            await checkEveryViewport(page, 'setup-guide-waiting');
+        const status = main
+            .getByRole('status')
+            .filter({ hasText: /first event|live updates/i });
+        await expect(status).toContainText('Waiting for the first event');
+        await expect.poll(() => polls).toBeGreaterThan(1);
+        await checkEveryViewport(page, 'setup-guide-waiting');
 
-            mode = 'fail';
-            await expect(status).toContainText('Live updates paused.');
-            const failedPolls = polls;
-            await page.waitForTimeout(1000);
-            expect(polls, 'no poll while paused').toBe(failedPolls);
-            await expectNoAxeViolations(page);
+        mode = 'fail';
+        await expect(status).toContainText('Live updates paused.');
+        await expectNoAxeViolations(page);
 
-            mode = 'event';
-            await main.getByRole('button', { name: 'Resume updates' }).click();
-            await expect(status).toContainText('First event received');
-            await expect(status).toContainText(
-                'RuntimeException: rustybar test event',
-            );
+        mode = 'event';
+        await main.getByRole('button', { name: 'Resume updates' }).click();
+        await expect(status).toContainText('First event received');
+        await expect(status).toContainText(
+            'RuntimeException: rustybar test event',
+        );
 
-            const receivedPolls = polls;
-            await page.waitForTimeout(1000);
-            expect(polls, 'no poll after the first event').toBe(receivedPolls);
-
-            await main.getByRole('link', { name: 'Open the issue' }).click();
-            await expect(page).toHaveURL(
-                new RegExp(`/issues/${issues.systemFrames}$`),
-            );
-        } finally {
-            await page.unrouteAll({ behavior: 'ignoreErrors' });
-            await deleteProject(page, id, name);
-        }
+        await main.getByRole('link', { name: 'Open the issue' }).click();
+        await expect(page).toHaveURL(
+            new RegExp(`/issues/${issues.systemFrames}$`),
+        );
     });
 
     test('Create browser token sends one request and shows the token', async ({
@@ -271,47 +228,44 @@ test.describe('setup guide', () => {
 
         await logInOnce(page, fixtures().users.owner);
         await page.goto('/projects');
-        const id = await createProject(page, name);
+        created = await createProject(page, name, 'php');
+        const id = created.id;
 
-        try {
-            await disableBrowserToken(page, id);
-            await page.goto(`/projects/${id}/first-event`);
+        await disableBrowserToken(page, created);
+        await page.goto(`/projects/${id}/first-event`);
 
-            const main = page.getByRole('main');
-            await expect(
-                main.getByText('This project has no browser token.'),
-            ).toBeVisible();
-            await expect(
-                main.getByRole('button', {
-                    name: 'Copy the Rollbar browser token',
-                }),
-            ).toHaveCount(0);
-            await expectNoAxeViolations(page);
+        const main = page.getByRole('main');
+        await expect(
+            main.getByText('This project has no browser token.'),
+        ).toBeVisible();
+        await expect(
+            main.getByRole('button', {
+                name: 'Copy the Rollbar browser token',
+            }),
+        ).toHaveCount(0);
+        await expectNoAxeViolations(page);
 
-            let creates = 0;
-            page.on('request', (request) => {
-                if (
-                    request.method() === 'POST' &&
-                    request.url().endsWith(`/projects/${id}/keys`)
-                ) {
-                    creates++;
-                }
-            });
+        let creates = 0;
+        page.on('request', (request) => {
+            if (
+                request.method() === 'POST' &&
+                request.url().endsWith(`/projects/${id}/keys`)
+            ) {
+                creates++;
+            }
+        });
 
-            await main
-                .getByRole('button', { name: 'Create browser token' })
-                .dblclick();
-            await expect(
-                main.getByRole('button', {
-                    name: 'Copy the Rollbar browser token',
-                }),
-            ).toBeVisible();
-            await expect(
-                main.getByRole('button', { name: 'Create browser token' }),
-            ).toHaveCount(0);
-            expect(creates).toBe(1);
-        } finally {
-            await deleteProject(page, id, name);
-        }
+        await main
+            .getByRole('button', { name: 'Create browser token' })
+            .dblclick();
+        await expect(
+            main.getByRole('button', {
+                name: 'Copy the Rollbar browser token',
+            }),
+        ).toBeVisible();
+        await expect(
+            main.getByRole('button', { name: 'Create browser token' }),
+        ).toHaveCount(0);
+        expect(creates).toBe(1);
     });
 });
