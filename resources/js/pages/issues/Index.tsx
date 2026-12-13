@@ -156,6 +156,14 @@ export default function Index({
                         label="Loading the issues"
                     />
                 }
+                rescue={
+                    <IssueListEmpty
+                        projectId={project.id}
+                        filters={filters}
+                        counts={undefined}
+                        onClearFilters={clearFilters}
+                    />
+                }
             >
                 {statusCounts && (
                     <IssueListEmpty
@@ -188,7 +196,7 @@ export default function Index({
                     </p>
                 </header>
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <StatusTabs
                         filters={filters}
                         issuesPath={issuesPath}

@@ -1,6 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { checkEveryViewport, fixtures, logInOnce } from '../fixtures';
+import {
+    checkEveryViewport,
+    expectNoAxeViolations,
+    fixtures,
+    logInOnce,
+} from '../fixtures';
 
 function storefront() {
     const project = fixtures().projects.find(
@@ -183,6 +188,54 @@ test.describe('issues list', () => {
         await expect(
             statusNav(page).locator('[data-slot=skeleton]'),
         ).toHaveCount(0);
+    });
+
+    test('shows a retry, not an endless skeleton, when the counts do not load', async ({
+        page,
+    }) => {
+        // The server rescues a deferred prop that fails (IssueListPropsTest).
+        // Here the browser gets that rescued response until the retry.
+        let rescue = true;
+
+        await page.route('**/issues*', async (route) => {
+            const partial = route.request().headers()['x-inertia-partial-data'];
+
+            if (!rescue || !partial?.includes('statusCounts')) {
+                await route.continue();
+
+                return;
+            }
+
+            const response = await route.fetch();
+            const body = await response.json();
+            delete body.props.statusCounts;
+            body.rescuedProps = ['statusCounts'];
+            await route.fulfill({ response, json: body });
+        });
+
+        await page.goto(issuesPath(storefront().id));
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Issues' }),
+        ).toBeVisible();
+
+        const message = page.getByRole('status').filter({
+            hasText: 'The counts did not load.',
+        });
+        await expect(message).toBeVisible();
+        await expect(
+            statusNav(page).locator('[data-slot=skeleton]'),
+        ).toHaveCount(0);
+        await expectNoAxeViolations(page);
+
+        rescue = false;
+        await message.getByRole('button', { name: 'Try again' }).click();
+
+        await expect(
+            statusNav(page).getByRole('link', {
+                name: /^Unresolved \d+ issues$/,
+            }),
+        ).toBeVisible();
+        await expect(message).toHaveCount(0);
     });
 
     test('shows an error with Retry when the list does not load', async ({

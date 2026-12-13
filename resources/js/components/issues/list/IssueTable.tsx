@@ -222,10 +222,17 @@ function hasFilters(filters: IssueFilters): boolean {
     );
 }
 
+function emptyTitle(filters: IssueFilters): string {
+    return filters.status === 'all'
+        ? 'No issues.'
+        : `No ${STATUS_NAMES[filters.status].toLowerCase()} issues.`;
+}
+
 type IssueListEmptyProps = {
     projectId: number;
     filters: IssueFilters;
-    counts: StatusCounts;
+    /** Undefined when the counts did not load. */
+    counts: StatusCounts | undefined;
     onClearFilters: () => void;
 };
 
@@ -267,6 +274,12 @@ export function IssueListEmpty({
         );
     }
 
+    if (counts === undefined) {
+        // Without the counts, the page cannot tell a new project from an
+        // empty tab. So it names only the tab.
+        return <EmptyState title={emptyTitle(filters)} />;
+    }
+
     const total = counts.unresolved + counts.resolved + counts.muted;
 
     if (total === 0) {
@@ -294,9 +307,5 @@ export function IssueListEmpty({
         );
     }
 
-    return (
-        <EmptyState
-            title={`No ${STATUS_NAMES[filters.status].toLowerCase()} issues.`}
-        />
-    );
+    return <EmptyState title={emptyTitle(filters)} />;
 }

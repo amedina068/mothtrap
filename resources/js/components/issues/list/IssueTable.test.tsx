@@ -191,6 +191,21 @@ describe('IssueListEmpty', () => {
         ).toHaveAttribute('href', '/projects/2/first-event');
     });
 
+    it('names the status, with no setup guide, when the counts did not load', () => {
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters()}
+                counts={undefined}
+                onClearFilters={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText('No unresolved issues.')).toBeInTheDocument();
+        expect(screen.queryByText('No errors yet.')).toBeNull();
+        expect(screen.queryByText(/Each issue of this project/)).toBeNull();
+    });
+
     it('names the status of an empty tab', () => {
         render(
             <IssueListEmpty
