@@ -44,6 +44,37 @@ class LoginLinkTwoFactorTest extends TestCase
         Event::assertDispatched(TwoFactorAuthenticationChallenged::class);
     }
 
+    public function test_the_link_makes_a_new_session_id_before_the_challenge(): void
+    {
+        $user = $this->userWithTwoFactor();
+        $cookie = (string) config('session.cookie');
+        $before = $this->get('/login')->getCookie($cookie)?->getValue();
+        $this->assertNotNull($before);
+
+        $after = $this->withCookie($cookie, $before)
+            ->get($this->linkPath($user))
+            ->assertRedirect(route('two-factor.login'))
+            ->getCookie($cookie)?->getValue();
+
+        $this->assertNotNull($after);
+        $this->assertNotSame($before, $after);
+    }
+
+    public function test_a_signed_in_user_stays_signed_in_after_the_link_of_another_user(): void
+    {
+        $signedIn = User::factory()->create();
+        $other = $this->userWithTwoFactor();
+
+        $this->actingAs($signedIn)
+            ->get($this->linkPath($other))
+            ->assertRedirect(route('two-factor.login'));
+        $this->assertAuthenticatedAs($signedIn);
+
+        // The challenge page is for guests only, so it sends the user away.
+        $this->get(route('two-factor.login'))->assertRedirect(config('fortify.home'));
+        $this->assertAuthenticatedAs($signedIn);
+    }
+
     public function test_the_right_code_logs_in_after_the_link(): void
     {
         $user = $this->userWithTwoFactor();

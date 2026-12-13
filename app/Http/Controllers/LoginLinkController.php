@@ -45,6 +45,7 @@ class LoginLinkController extends Controller
 
     private function challenge(Request $request, User $account): RedirectResponse
     {
+        $request->session()->regenerate();
         $request->session()->put([
             'login.id' => $account->getKey(),
             'login.remember' => false,
