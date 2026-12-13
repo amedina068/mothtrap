@@ -214,6 +214,7 @@ final class DemoData
         $template = json_decode((string) file_get_contents(base_path("tests/fixtures/events/{$fixture}.json")), true, flags: JSON_THROW_ON_ERROR);
         $stored = min(12, $timesSeen);
         $span = max(1, (int) $firstSeen->diffInMinutes($lastSeen));
+        $pairs = ['environment' => [], 'release' => [$issue->first_release => true, $issue->last_release => true]];
 
         for ($n = 0; $n < $stored; $n++) {
             $time = $n === $stored - 1 ? $lastSeen : $firstSeen->addMinutes((int) ($span * ($n / max(1, $stored - 1))));
@@ -237,11 +238,20 @@ final class DemoData
                 'payload' => $payload,
             ])->save();
 
+            $pairs['environment'][$environment] = true;
+            $pairs['release'][$release] = true;
             $tags = ($payload['tags'] ?? []) + ['environment' => $environment, 'release' => $release, 'server_name' => $payload['server_name'] ?? 'web-'.($n % 3 + 1)];
 
             foreach ($tags as $key => $value) {
                 DB::table('event_tags')->insert(['event_id' => $event->id, 'project_id' => $project->id, 'issue_id' => $issue->id, 'key' => $key, 'value' => (string) $value]);
             }
+        }
+
+        // The pairs of the issue filters, as the Rust ingest writes them.
+        foreach (['environment' => 'issue_environments', 'release' => 'issue_releases'] as $column => $table) {
+            DB::table($table)->insert(array_map(fn (string $value): array => [
+                'project_id' => $project->id, 'issue_id' => $issue->id, $column => $value,
+            ], array_keys($pairs[$column])));
         }
 
         self::activity($issue, $status, $assignees, $lastSeen, $index);
