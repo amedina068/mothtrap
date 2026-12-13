@@ -9,7 +9,7 @@ export type Workspace = {
 
 export type ProjectRef = { id: number; name: string };
 
-export type Member = { id: number; name: string; email: string };
+export type Member = { id: number; name: string };
 
 export type Paginated<T> = {
     data: T[];
@@ -156,7 +156,6 @@ export type IssueDetail = {
         latest: string | null;
     } | null;
     exceptions: ExceptionValue[];
-    frames: Frame[];
     breadcrumbs: Breadcrumb[];
     tags: TagSummary[];
     user: Record<string, unknown> | null;

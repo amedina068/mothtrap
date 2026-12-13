@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { Plus, RefreshCw } from '@lucide/vue';
+import { Eye, Plus, RefreshCw } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 import CopyField from '@/components/common/CopyField.vue';
@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDateTime, timeAgo } from '@/lib/format';
 import {
+    reveal as revealKey,
     rotate as rotateKey,
     store as storeKey,
     update as updateKey,
@@ -31,7 +32,7 @@ type Key = {
     name: string;
     kind: 'sentry' | 'rollbar';
     public_key: string;
-    // True for a post_server_item token that only an owner or an admin can see.
+    // True for a post_server_item token. The page always masks it.
     masked: boolean;
     scope: string | null;
     is_active: boolean;
@@ -70,6 +71,19 @@ const editForm = useForm({
     rate_limit_per_minute: '' as string | number,
 });
 const rotating = ref<Key | null>(null);
+// A new server token, from the flash of a create or rotate. It shows one time.
+const newServerToken = ref<{ id: number; name: string; value: string } | null>(
+    null,
+);
+
+function showServerToken(flash: Record<string, unknown>): void {
+    const token = flash.server_token as
+        { id: number; name: string; value: string } | undefined;
+
+    if (token) {
+        newServerToken.value = token;
+    }
+}
 
 function openCreate(kind: 'sentry' | 'rollbar'): void {
     createForm.reset();
@@ -89,6 +103,7 @@ function create(): void {
         }))
         .submit(storeKey(props.project.id), {
             preserveScroll: true,
+            onFlash: (flash) => showServerToken(flash),
             onSuccess: () => (createOpen.value = false),
         });
 }
@@ -139,7 +154,20 @@ function rotate(): void {
         {},
         {
             preserveScroll: true,
+            onFlash: (flash) => showServerToken(flash),
             onFinish: () => (rotating.value = null),
+        },
+    );
+}
+
+// The server asks for the password first, then flashes the token one time.
+function reveal(key: Key): void {
+    router.post(
+        revealKey({ project: props.project.id, key: key.id }).url,
+        {},
+        {
+            preserveScroll: true,
+            onFlash: (flash) => showServerToken(flash),
         },
     );
 }
@@ -290,6 +318,31 @@ const scopeOptions = computed(() =>
                     label="the rollbar.js endpoint"
                 />
             </div>
+            <div
+                v-if="newServerToken"
+                class="grid gap-2 rounded-xl border bg-card p-4 shadow-sm"
+                role="status"
+            >
+                <p class="text-sm font-medium">
+                    Copy the server token {{ newServerToken.name }} now
+                </p>
+                <p class="text-xs text-muted-foreground">
+                    rustybar shows it only one time. To get a new value, rotate
+                    the token.
+                </p>
+                <CopyField
+                    :value="newServerToken.value"
+                    label="the server token"
+                />
+                <div>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        @click="newServerToken = null"
+                        >Done</Button
+                    >
+                </div>
+            </div>
             <ul class="flex flex-col gap-3">
                 <li
                     v-for="key in rollbarKeys"
@@ -347,12 +400,26 @@ const scopeOptions = computed(() =>
                         label="the token"
                         :muted="!key.is_active"
                     />
-                    <p
+                    <div
                         v-if="key.masked"
-                        class="mt-2 text-xs text-muted-foreground"
+                        class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
                     >
-                        Only an owner or an admin can see this server token.
-                    </p>
+                        <p>
+                            {{
+                                can.manage
+                                    ? 'Reveal shows the full server token one time. rustybar asks for your password first.'
+                                    : 'Only an owner or an admin can see this server token.'
+                            }}
+                        </p>
+                        <Button
+                            v-if="can.manage"
+                            size="sm"
+                            variant="outline"
+                            :aria-label="`Reveal the token ${key.name}`"
+                            @click="reveal(key)"
+                            ><Eye /> Reveal</Button
+                        >
+                    </div>
                     <p
                         class="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground"
                     >

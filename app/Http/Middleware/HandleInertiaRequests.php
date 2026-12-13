@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Alerts\Senders\EmailSender;
 use App\Models\Project;
+use App\Models\User;
 use App\Support\CurrentOrganization;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -42,11 +43,31 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $this->user($request->user()),
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'workspace' => fn (): ?array => $this->workspace($request),
             'mail_health' => fn (): ?string => $request->user() === null ? null : app(EmailSender::class)->health(),
+        ];
+    }
+
+    /**
+     * The fields of the logged-in user that each page can read. A list of
+     * fields, not the model, so a new column never reaches a page.
+     *
+     * @return array{id: int, name: string, email: string, two_factor_enabled: bool}|null
+     */
+    private function user(?User $user): ?array
+    {
+        if ($user === null) {
+            return null;
+        }
+
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'two_factor_enabled' => $user->hasEnabledTwoFactorAuthentication(),
         ];
     }
 

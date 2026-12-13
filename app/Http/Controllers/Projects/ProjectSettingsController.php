@@ -122,6 +122,8 @@ class ProjectSettingsController extends Controller
             DB::table('event_tags')->where('project_id', $project->id)->delete();
             DB::table('events')->where('project_id', $project->id)->delete();
             DB::table('issue_hourly_counts')->where('project_id', $project->id)->delete();
+            DB::table('issue_environments')->where('project_id', $project->id)->delete();
+            DB::table('issue_releases')->where('project_id', $project->id)->delete();
             DB::table('issue_signals')->where('project_id', $project->id)->delete();
             $project->delete();
         });

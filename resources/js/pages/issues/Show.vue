@@ -316,14 +316,8 @@ const showMessage = computed(() => !!event.value?.message);
                 </Panel>
 
                 <StackTrace
-                    v-if="
-                        detail.exceptions.length ||
-                        detail.frames.length ||
-                        !showMessage
-                    "
+                    v-if="detail.exceptions.length || !showMessage"
                     :exceptions="detail.exceptions"
-                    :frames="detail.frames"
-                    :message="event?.message"
                 />
 
                 <BreadcrumbTimeline

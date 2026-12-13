@@ -86,7 +86,8 @@ class IssuePagesTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('detail.event.event_id', $older->event_id)
                 ->where('detail.laravel.kind', 'queue_job')
-                ->where('detail.frames.0.function', 'App\\Services\\InvoiceMailer::send'));
+                ->where('detail.exceptions.0.frames.0.function', 'App\\Services\\InvoiceMailer::send')
+                ->missing('detail.frames'));
 
         $this->actingAs($user)->get("/projects/{$project->id}/issues/{$issue->id}?event=00000000-0000-4000-8000-000000000000")
             ->assertNotFound();

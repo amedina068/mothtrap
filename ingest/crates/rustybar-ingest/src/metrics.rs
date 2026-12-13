@@ -124,6 +124,8 @@ pub struct WorkerState {
     pub last_batch_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub batches: u64,
+    /// True while the worker waits for the schema (a migration runs).
+    pub waiting_for_schema: bool,
 }
 
 #[derive(Default)]
@@ -219,6 +221,7 @@ impl Metrics {
             "totals": totals,
             "events_dropped_total": dropped_by,
             "worker": {
+                "status": if worker.waiting_for_schema { "waiting" } else { "running" },
                 "lag_seconds": lag,
                 "batches": worker.batches,
                 "last_batch_at": worker.last_batch_at.map(|t| ingest_core::time::to_model(&t)),

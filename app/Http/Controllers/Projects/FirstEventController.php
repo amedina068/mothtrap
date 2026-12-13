@@ -6,8 +6,9 @@ use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\ProjectKey;
+use App\Support\IssueDetail;
 use App\Support\SdkSnippets;
-use App\Support\ServerTokens;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -19,8 +20,9 @@ use Inertia\Response;
  * token, the SDK snippets and a test command. The page polls the firstEvent
  * prop and shows "First event received" when the first event exists.
  *
- * The page never holds the Rollbar server token, not even for an owner. The
- * server snippets show a placeholder and the Keys page shows the token. A
+ * The page never holds the Rollbar server token, not even a masked value.
+ * The server snippets show a placeholder. The Keys page shows a new server
+ * token one time, after the create or rotate action. A
  * project without a browser token gets a placeholder and a "Create browser
  * token" button that posts to the guarded `projects.keys.store` action.
  */
@@ -38,8 +40,7 @@ class FirstEventController extends Controller
 
         return Inertia::render('projects/FirstEvent', [
             'project' => fn (): array => ['id' => $project->id, 'name' => $project->name],
-            // With no viewer, ServerTokens masks the server token for each user.
-            'connection' => fn (): array => ServerTokens::connection($project, null),
+            'connection' => fn (): array => $this->connection($project),
             'client_token' => fn (): ?string => $this->clientToken($project),
             'can' => fn (): array => ['manageKeys' => Gate::allows('manageKeys', $project)],
             'snippets' => fn (): array => SdkSnippets::render($this->snippetValues($project)),
@@ -52,7 +53,7 @@ class FirstEventController extends Controller
      */
     private function snippetValues(Project $project): array
     {
-        $connection = $project->connectionDetails();
+        $connection = $this->connection($project);
         $dsn = (string) $connection['dsn'];
         $appUrl = rtrim((string) config('app.url'), '/');
 
@@ -64,6 +65,19 @@ class FirstEventController extends Controller
             'ROLLBAR_CLIENT_TOKEN' => $this->clientToken($project) ?? self::CLIENT_TOKEN_PLACEHOLDER,
             'ROLLBAR_ENDPOINT' => $connection['rollbar']['endpoint'],
             'ROLLBAR_ITEM_URL' => $connection['rollbar']['item_url'],
+        ];
+    }
+
+    /**
+     * The DSN and the Rollbar URLs. The server token is not in the list.
+     *
+     * @return array{dsn: string|null, rollbar: array{endpoint: string, item_url: string}}
+     */
+    private function connection(Project $project): array
+    {
+        return [
+            'dsn' => $project->connectionDetails()['dsn'],
+            'rollbar' => Project::rollbarUrls(),
         ];
     }
 
@@ -84,7 +98,8 @@ class FirstEventController extends Controller
 
     /**
      * The oldest event of the project, or null. The query uses the
-     * (project_id, received_at) index of the events table.
+     * (project_id, received_at) index of the events table. The database
+     * stores UTC text with no zone, so received_at is parsed as UTC.
      *
      * @return array{issue_id: int, issue_url: string, title: string|null, received_at: string}|null
      */
@@ -106,7 +121,7 @@ class FirstEventController extends Controller
             'issue_id' => (int) $event->issue_id,
             'issue_url' => route('projects.issues.show', [$project, (int) $event->issue_id]),
             'title' => is_string($title) ? $title : null,
-            'received_at' => (string) $event->received_at,
+            'received_at' => IssueDetail::time(CarbonImmutable::parse((string) $event->received_at, 'UTC')),
         ];
     }
 }

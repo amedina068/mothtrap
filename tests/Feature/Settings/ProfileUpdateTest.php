@@ -4,6 +4,7 @@ namespace Tests\Feature\Settings;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProfileUpdateTest extends TestCase
@@ -19,6 +20,19 @@ class ProfileUpdateTest extends TestCase
             ->get(route('profile.edit'));
 
         $response->assertOk();
+    }
+
+    /**
+     * The shared user has no email_verified_at, so the page prop says if the
+     * email needs a verification.
+     */
+    public function test_the_profile_page_says_if_the_email_needs_a_verification(): void
+    {
+        $this->actingAs(User::factory()->unverified()->create())->get(route('profile.edit'))
+            ->assertInertia(fn (Assert $page) => $page->where('mustVerifyEmail', true));
+
+        $this->actingAs(User::factory()->create())->get(route('profile.edit'))
+            ->assertInertia(fn (Assert $page) => $page->where('mustVerifyEmail', false));
     }
 
     public function test_profile_information_can_be_updated()
