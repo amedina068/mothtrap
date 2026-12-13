@@ -158,6 +158,10 @@ fn hash<S: AsRef<str>>(kind: &str, parts: &[S]) -> String {
         .collect()
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the patterns are constants, and each grouping test compiles them"
+)]
 static PLACEHOLDERS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     [
         (

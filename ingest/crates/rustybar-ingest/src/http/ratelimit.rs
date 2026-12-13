@@ -11,7 +11,7 @@
 //! ingest reads or decodes more of its requests.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use chrono::{DateTime, Utc};
 
@@ -64,7 +64,7 @@ impl RateLimiter {
         count: u32,
         now: DateTime<Utc>,
     ) -> Result<(), Limited> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
+        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         let wanted = f64::from(count);
         let checks = [(Scope::Key, key), (Scope::Project, project)];
 
@@ -83,9 +83,9 @@ impl RateLimiter {
                 let rate = limit as f64 / 60.0;
                 return Err(Limited {
                     scope,
-                    retry_after: ((wanted - bucket.tokens) / rate).ceil().max(1.0) as u64,
+                    retry_after: whole_seconds((wanted - bucket.tokens) / rate),
                     limit,
-                    remaining: bucket.tokens.floor() as u64,
+                    remaining: saturating_u64(bucket.tokens.floor()),
                 });
             }
         }
@@ -99,6 +99,20 @@ impl RateLimiter {
         }
         Ok(())
     }
+}
+
+/// Rounds the seconds up to a whole number, with a minimum of 1 second.
+fn whole_seconds(seconds: f64) -> u64 {
+    saturating_u64(seconds.ceil().max(1.0))
+}
+
+/// Converts a whole number of tokens or seconds to `u64`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the callers give a whole number, and `as` saturates a value out of range"
+)]
+fn saturating_u64(value: f64) -> u64 {
+    value as u64
 }
 
 fn refill(
@@ -157,13 +171,13 @@ impl FailureLimiter {
     }
 
     fn retry_after(&self, tokens: f64) -> u64 {
-        ((1.0 - tokens) * 60.0 / self.capacity()).ceil().max(1.0) as u64
+        whole_seconds((1.0 - tokens) * 60.0 / self.capacity())
     }
 
     /// Returns the seconds to wait when the address has no token. It takes
     /// no token.
     pub fn blocked(&self, address: &str, now: DateTime<Utc>) -> Option<u64> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
+        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         let bucket = buckets.get_mut(address)?;
         bucket.refill(self.capacity(), now);
         (bucket.tokens < 1.0).then(|| self.retry_after(bucket.tokens))
@@ -173,7 +187,7 @@ impl FailureLimiter {
     /// the address has no token, it returns the seconds to wait.
     pub fn fail(&self, address: &str, now: DateTime<Utc>) -> Result<(), u64> {
         let capacity = self.capacity();
-        let mut buckets = self.buckets.lock().unwrap_or_else(|p| p.into_inner());
+        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         if buckets.len() >= MAX_ADDRESSES && !buckets.contains_key(address) {
             buckets.retain(|_, bucket| {
                 bucket.refill(capacity, now);

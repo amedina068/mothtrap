@@ -2,6 +2,13 @@
 //! default rate limit, the limit on invalid keys for each client IP, the
 //! share of the spool for each project, and the public health answer.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 mod support;
 
 use std::io::Write;

@@ -32,7 +32,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
 
 use tokio::sync::{oneshot, watch};
 
@@ -107,7 +107,7 @@ impl Inner {
     /// Logs one line when the size crosses the 80 percent or the 70 percent
     /// mark. Call it after each change of `size`.
     fn size_changed(&self) {
-        let mut alarm = self.alarm.lock().unwrap_or_else(|p| p.into_inner());
+        let mut alarm = self.alarm.lock().unwrap_or_else(PoisonError::into_inner);
         let size = self.size.load(Ordering::Relaxed);
         let max = self.max_bytes;
         let percent = size.saturating_mul(100) / max.max(1);
@@ -208,9 +208,10 @@ fn frame(buffer: &mut Vec<u8>, bytes: &[u8]) {
 fn parse_frames(buffer: &[u8], start: u64) -> Vec<(u64, Vec<u8>)> {
     let mut records = Vec::new();
     let mut at = 0;
-    while buffer.len() - at >= HEADER_BYTES {
-        let length = u32::from_le_bytes(buffer[at..at + 4].try_into().expect("4 bytes")) as usize;
-        let crc = u32::from_le_bytes(buffer[at + 4..at + 8].try_into().expect("4 bytes"));
+    while let Some((header, _)) = buffer[at..].split_first_chunk::<HEADER_BYTES>() {
+        let [l0, l1, l2, l3, c0, c1, c2, c3] = *header;
+        let length = u32::from_le_bytes([l0, l1, l2, l3]) as usize;
+        let crc = u32::from_le_bytes([c0, c1, c2, c3]);
         let end = at + HEADER_BYTES + length;
         if end > buffer.len() {
             break;
@@ -289,7 +290,7 @@ impl Spool {
                     committed: committed_tx,
                     inner: writer_inner,
                 }
-                .run(receiver)
+                .run(&receiver);
             })?;
 
         let spool = Spool { inner };
@@ -331,7 +332,7 @@ impl Spool {
         self.inner
             .alarm
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(PoisonError::into_inner)
             .high
     }
 
@@ -350,7 +351,7 @@ impl Spool {
         self.inner
             .projects
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Writes the records of one project and waits for the `fsync`.
@@ -403,7 +404,7 @@ struct Writer {
 }
 
 impl Writer {
-    fn run(mut self, receiver: mpsc::Receiver<Request>) {
+    fn run(mut self, receiver: &mpsc::Receiver<Request>) {
         let mut buffer = Vec::new();
         while let Ok(first) = receiver.recv() {
             let mut group = vec![first];
@@ -499,7 +500,7 @@ fn count_records(dir: &Path, ids: &[u64], start: Position) -> io::Result<(u64, H
     for id in ids.iter().filter(|id| **id >= start.segment) {
         let bytes = fs::read(segment_path(dir, *id))?;
         let from = if *id == start.segment {
-            (start.offset as usize).min(bytes.len())
+            usize::try_from(start.offset).map_or(bytes.len(), |offset| offset.min(bytes.len()))
         } else {
             0
         };

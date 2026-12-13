@@ -17,6 +17,7 @@
 //!    the blocking threads (`AppState::decode`).
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::io::Read;
 
 use axum::extract::{Path, Query, Request, State};
@@ -78,7 +79,7 @@ fn too_many(retry_after: u64, scope: &str, detail: &str) -> Response {
     response
 }
 
-fn decode_error(state: &AppState, problem: DecodeError) -> Response {
+fn decode_error(state: &AppState, problem: &DecodeError) -> Response {
     match problem {
         DecodeError::Busy => rate_limited(
             state,
@@ -283,7 +284,7 @@ async fn dsn_key(
                 (line, decoded)
             })
             .await
-            .map_err(|problem| Refusal::Other(decode_error(state, problem)))?
+            .map_err(|problem| Refusal::Other(decode_error(state, &problem)))?
     };
     state.metrics().decoded_bytes.add(decoded, &state.now());
     let line = line.map_err(|problem| Refusal::Other(body_error(&problem)))?;
@@ -428,7 +429,7 @@ pub async fn envelope(
         .await
     {
         Ok(result) => result,
-        Err(problem) => return decode_error(&state, problem),
+        Err(problem) => return decode_error(&state, &problem),
     };
     let now = state.now();
     state.metrics().decoded_bytes.add(decoded, &now);
@@ -478,7 +479,11 @@ pub async fn envelope(
         .map(|(id, payload)| {
             Meta::new(&source, id.clone(), &now, client_ip.clone()).record(payload)
         })
-        .collect();
+        .collect::<serde_json::Result<_>>();
+    let records = match records {
+        Ok(records) => records,
+        Err(problem) => return cannot_store(&problem),
+    };
     if let Err(response) = spool(&state, &accepted, project_id, records).await {
         return response;
     }
@@ -547,7 +552,7 @@ pub async fn store(
         .await
     {
         Ok(result) => result,
-        Err(problem) => return decode_error(&state, problem),
+        Err(problem) => return decode_error(&state, &problem),
     };
     let now = state.now();
     state.metrics().decoded_bytes.add(decoded, &now);
@@ -562,11 +567,27 @@ pub async fn store(
         project_id,
         key_id: accepted.key_id,
     };
-    let record = Meta::new(&source, id.clone(), &now, client_ip).record(&data);
+    let record = match Meta::new(&source, id.clone(), &now, client_ip).record(&data) {
+        Ok(record) => record,
+        Err(problem) => return cannot_store(&problem),
+    };
     if let Err(response) = spool(&state, &accepted, project_id, vec![record]).await {
         return response;
     }
     axum::Json(json!({ "id": id.replace('-', "") })).into_response()
+}
+
+/// The 503 answer when the ingest cannot write the records to the spool.
+fn cannot_store(problem: &dyn Display) -> Response {
+    tracing::error!(error = %problem, "The ingest cannot store the event.");
+    let mut response = error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "The server cannot store the event now. Send again later.",
+    );
+    response
+        .headers_mut()
+        .insert("retry-after", HeaderValue::from(SPOOL_FULL_RETRY));
+    response
 }
 
 /// Applies the rate limits, writes the records to the spool and counts
@@ -578,7 +599,7 @@ async fn spool(
     records: Vec<Vec<u8>>,
 ) -> Result<(), Response> {
     let now = state.now();
-    let count = records.len() as u32;
+    let count = u32::try_from(records.len()).unwrap_or(u32::MAX);
     if let Err(Limited {
         scope, retry_after, ..
     }) = state.limiter().check(
@@ -618,17 +639,7 @@ async fn spool(
                 "The project has too many events that the server did not write. Send again later.",
             ),
         )),
-        Err(other) => {
-            tracing::error!(error = %other, "The ingest cannot write to the spool.");
-            let mut response = error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The server cannot store the event now. Send again later.",
-            );
-            response
-                .headers_mut()
-                .insert("retry-after", HeaderValue::from(SPOOL_FULL_RETRY));
-            Err(response)
-        }
+        Err(other) => Err(cannot_store(&other)),
     }
 }
 

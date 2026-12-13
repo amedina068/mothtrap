@@ -8,7 +8,7 @@
 //! `project_keys.last_used_at` at most one time each minute for each key.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use chrono::{DateTime, Duration, Utc};
 use ingest_core::scrub::Scrubber;
@@ -67,7 +67,7 @@ impl KeyCache {
     pub fn snapshot(&self) -> Arc<Snapshot> {
         self.snapshot
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
@@ -118,13 +118,16 @@ impl KeyCache {
             rules,
             stamp,
         };
-        *self.snapshot.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(snapshot);
+        *self
+            .snapshot
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(snapshot);
         Ok(())
     }
 
     /// Records that a request used the key.
     pub fn mark_used(&self, key_id: i64, now: DateTime<Utc>) {
-        let mut used = self.used.lock().unwrap_or_else(|p| p.into_inner());
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
         used.entry(key_id)
             .and_modify(|entry| entry.last_used = entry.last_used.max(now))
             .or_insert(KeyUse {
@@ -138,7 +141,7 @@ impl KeyCache {
     /// number of keys that it wrote.
     pub async fn flush_used(&self, now: DateTime<Utc>) -> Result<usize, sqlx::Error> {
         let due: Vec<(i64, DateTime<Utc>)> = {
-            let used = self.used.lock().unwrap_or_else(|p| p.into_inner());
+            let used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
             used.iter()
                 .filter(|(_, entry)| match entry.last_written {
                     None => true,
@@ -152,7 +155,7 @@ impl KeyCache {
         for (id, last_used) in &due {
             self.db.touch_keys(&[*id], last_used).await?;
         }
-        let mut used = self.used.lock().unwrap_or_else(|p| p.into_inner());
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
         for (id, _) in &due {
             if let Some(entry) = used.get_mut(id) {
                 entry.last_written = Some(now);

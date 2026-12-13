@@ -13,7 +13,7 @@
 //! process, so sqlx can reuse its prepared statement.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 type Cache = Mutex<HashMap<(&'static str, bool), &'static str>>;
 
@@ -21,7 +21,7 @@ static CACHE: LazyLock<Cache> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Returns the query for SQLite (`pg = false`) or Postgres (`pg = true`).
 pub fn query(template: &'static str, pg: bool) -> &'static str {
-    let mut cache = CACHE.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     cache
         .entry((template, pg))
         .or_insert_with(|| Box::leak(convert(template, pg).into_boxed_str()))
@@ -34,7 +34,7 @@ pub fn convert(template: &str, pg: bool) -> String {
     while let Some(index) = rest.find('?') {
         output.push_str(&rest[..index]);
         rest = &rest[index + 1..];
-        let suffix_len = rest.chars().take_while(|c| c.is_ascii_alphabetic()).count();
+        let suffix_len = rest.chars().take_while(char::is_ascii_alphabetic).count();
         let suffix = &rest[..suffix_len];
         rest = &rest[suffix_len..];
         if pg {
