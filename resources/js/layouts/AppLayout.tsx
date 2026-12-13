@@ -5,7 +5,8 @@ import AppHeader from '@/components/app/AppHeader';
 import AppSidebar from '@/components/app/AppSidebar';
 import SkipLink from '@/components/app/SkipLink';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import { MAIN_ID, useFocusMain } from '@/hooks/useFocusMain';
+import { useFocusMain } from '@/hooks/useFocusMain';
+import { MAIN_ID } from '@/lib/nav';
 import type { BreadcrumbItem } from '@/types/navigation';
 
 /**

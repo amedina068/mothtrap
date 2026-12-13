@@ -1,8 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 
-/** The id of the main landmark. The skip link points to it. */
-export const MAIN_ID = 'main-content';
+import { MAIN_ID } from '@/lib/nav';
 
 // The path of the last page that the shell showed. It is outside the hook,
 // because each page mounts its own layout.

@@ -1,10 +1,20 @@
-import { usePage } from '@inertiajs/react';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAIN_ID, useFocusMain } from '@/hooks/useFocusMain';
-
 vi.mock('@inertiajs/react', () => ({ usePage: vi.fn() }));
+
+// The hook keeps the last path in its module, so each test loads a fresh
+// copy of the module and seeds its own first mount.
+let useFocusMain: typeof import('@/hooks/useFocusMain').useFocusMain;
+let usePage: typeof import('@inertiajs/react').usePage;
+let MAIN_ID: string;
+
+beforeEach(async () => {
+    vi.resetModules();
+    ({ useFocusMain } = await import('@/hooks/useFocusMain'));
+    ({ usePage } = await import('@inertiajs/react'));
+    ({ MAIN_ID } = await import('@/lib/nav'));
+});
 
 function Shell({ heading = true }: { heading?: boolean }) {
     useFocusMain();
@@ -24,35 +34,51 @@ function at(url: string) {
 }
 
 describe('useFocusMain', () => {
-    beforeEach(() => {
-        vi.mocked(usePage).mockReset();
+    it('keeps the focus on the first page load', () => {
+        at('/projects');
+        render(<Shell />);
+
+        expect(document.body).toHaveFocus();
     });
 
-    // The hook keeps the last path between mounts, so the steps run in order.
-    it('moves the focus to the h1 only when the path changes', () => {
+    it('moves the focus to the h1 when the path changes', () => {
         at('/projects');
-        const { rerender, unmount } = render(<Shell />);
-        expect(document.body).toHaveFocus();
+        const { rerender } = render(<Shell />);
 
         at('/members');
         rerender(<Shell />);
-        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
 
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    it('keeps the focus when only the query changes', () => {
+        at('/members');
+        const { rerender } = render(<Shell />);
         screen.getByRole('button', { name: 'Outside' }).focus();
+
         at('/members?page=2');
         rerender(<Shell />);
-        expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
 
-        // Each page mounts its own layout.
+        expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus();
+    });
+
+    it('moves the focus when the next page mounts its own layout', () => {
+        at('/members');
+        const { unmount } = render(<Shell />);
         unmount();
+
         at('/settings/profile');
         render(<Shell />);
+
         expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     });
 
     it('moves the focus to the main landmark when the page has no h1', () => {
+        at('/projects');
+        const { rerender } = render(<Shell heading={false} />);
+
         at('/channels');
-        render(<Shell heading={false} />);
+        rerender(<Shell heading={false} />);
 
         expect(screen.getByRole('main')).toHaveFocus();
     });

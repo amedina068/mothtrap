@@ -199,6 +199,8 @@ test.describe('shell', () => {
             });
             await expect(skip, path).toBeFocused();
             await expect(skip, path).toBeVisible();
+            const box = await skip.boundingBox();
+            expect(box!.height, path).toBeGreaterThanOrEqual(40);
 
             await page.keyboard.press('Enter');
             await expect(page.getByRole('main'), path).toBeFocused();
