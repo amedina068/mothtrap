@@ -11,9 +11,11 @@ use App\Models\Organization;
 use App\Models\Project;
 use App\Models\ProjectKey;
 use App\Models\User;
+use App\Queries\ProjectStats;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Sanctum\Sanctum;
+use RuntimeException;
 use Tests\Concerns\CreatesWorkspace;
 use Tests\TestCase;
 
@@ -22,11 +24,11 @@ class ProjectPagesTest extends TestCase
     use CreatesWorkspace;
     use RefreshDatabase;
 
-    public function test_the_project_list_shows_the_counts_and_the_sparkline(): void
+    public function test_the_project_list_sends_the_counts_and_the_sparkline_later(): void
     {
         [$user, $project] = $this->workspace();
-        $issue = Issue::factory()->for($project)->create();
-        Issue::factory()->for($project)->resolved()->create();
+        $issue = Issue::factory()->for($project)->create(['last_seen' => '2026-12-12 09:30:00']);
+        Issue::factory()->for($project)->resolved()->create(['last_seen' => '2026-12-11 09:30:00']);
         IssueHourlyCount::factory()->for($issue)->create(['hour' => now()->startOfHour(), 'count' => 4]);
 
         $this->actingAs($user)->get('/projects')
@@ -34,20 +36,66 @@ class ProjectPagesTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('projects/Index')
                 ->has('projects', 1)
+                ->where('projects.0.id', $project->id)
                 ->where('projects.0.name', 'Checkout')
-                ->where('projects.0.unresolved_count', 1)
-                ->where('projects.0.events_24h', 4)
-                ->where('projects.0.sparkline.23', 4)
+                ->missing('projects.0.unresolved_count')
+                ->missing('stats')
                 ->where('can.create', true)
                 ->where('workspace.organization.name', 'Acme')
-                ->where('workspace.project', null));
+                ->where('workspace.project', null)
+                ->loadDeferredProps(fn (Assert $reload) => $reload
+                    ->has('stats', 1)
+                    ->where('stats.0.id', $project->id)
+                    ->where('stats.0.unresolved_count', 1)
+                    ->where('stats.0.events_24h', 4)
+                    ->where('stats.0.sparkline.23', 4)
+                    ->where('stats.0.last_seen', '2026-12-12T09:30:00Z')));
+    }
+
+    public function test_the_project_list_rescues_a_failed_count(): void
+    {
+        [$user] = $this->workspace();
+        $this->instance(ProjectStats::class, new class extends ProjectStats
+        {
+            public function forProjects(array $projectIds): array
+            {
+                throw new RuntimeException('The database did not answer.');
+            }
+        });
+
+        $first = $this->actingAs($user)->get('/projects')->assertOk();
+        $page = $first->viewData('page');
+
+        $this->actingAs($user)->get('/projects', [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) $page['version'],
+            'X-Inertia-Partial-Component' => 'projects/Index',
+            'X-Inertia-Partial-Data' => 'stats',
+        ])
+            ->assertOk()
+            ->assertJsonPath('rescuedProps', ['stats'])
+            ->assertJsonMissingPath('props.stats');
+    }
+
+    public function test_an_organization_with_no_project_gets_no_deferred_counts(): void
+    {
+        $user = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->users()->attach($user->id, ['role' => Organization::ROLE_OWNER]);
+
+        $this->actingAs($user)->get('/projects')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('projects', 0)
+                ->where('stats', [])
+                ->where('can.create', true));
     }
 
     public function test_a_user_with_no_organization_sees_an_empty_list(): void
     {
         $this->actingAs(User::factory()->create())->get('/projects')
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->component('projects/Index')->has('projects', 0)->where('workspace', null));
+            ->assertInertia(fn (Assert $page) => $page->component('projects/Index')->has('projects', 0)->where('stats', [])->where('workspace', null));
     }
 
     public function test_an_admin_creates_a_project_with_keys(): void
