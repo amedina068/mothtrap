@@ -35,11 +35,12 @@ class IssuePagesTest extends TestCase
                 ->where('issues.data.0.title', 'Open one')
                 ->where('issues.data.0.assignee.name', $user->name)
                 ->has('issues.data.0.sparkline', 24)
-                ->where('counts', ['unresolved' => 1, 'resolved' => 1, 'muted' => 0])
-                ->where('environments', ['production'])
-                ->where('releases', ['2026.12.1'])
-                ->has('members', 1)
-                ->where('workspace.project.id', $project->id));
+                ->where('workspace.project.id', $project->id)
+                ->loadDeferredProps(fn (Assert $reload) => $reload
+                    ->where('statusCounts', ['unresolved' => 1, 'resolved' => 1, 'muted' => 0])
+                    ->where('filters_options', ['environments' => ['production'], 'releases' => ['2026.12.1']])
+                    ->has('members', 1)
+                    ->where('issues_total', 1)));
     }
 
     public function test_the_issue_list_filters_come_from_the_query(): void
