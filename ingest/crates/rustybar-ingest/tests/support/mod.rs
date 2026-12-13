@@ -18,7 +18,7 @@ use chrono::{DateTime, Utc};
 use http_body_util::BodyExt;
 use ingest_db::schema::EXPECTED_MIGRATION;
 use ingest_db::{Db, DbConfig};
-use rustybar_ingest::worker::Worker;
+use rustybar_ingest::pipeline::worker::Worker;
 use rustybar_ingest::{AppState, FixedClock, Settings, router, start};
 use serde_json::Value;
 use tower::ServiceExt;

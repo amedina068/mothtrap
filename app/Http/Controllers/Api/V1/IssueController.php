@@ -35,6 +35,7 @@ class IssueController extends Controller
     #[QueryParameter('level', 'One level: fatal, error, warning, info or debug.', type: 'string')]
     #[QueryParameter('environment', 'Only the issues with an event in this environment.', type: 'string')]
     #[QueryParameter('release', 'Only the issues with an event in this release.', type: 'string')]
+    #[QueryParameter('tag', 'A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. Send tag[] up to '.IssueSearch::MAX_TAGS.' times for issues with all the tags. The key ends at the first colon. Key at most '.IssueSearch::MAX_TAG_KEY.' characters, value at most '.IssueSearch::MAX_TAG_VALUE.'.', type: 'string')]
     #[QueryParameter('query', 'Text in the title or the culprit. The case does not matter.', type: 'string')]
     #[QueryParameter('sort', 'last_seen, first_seen, events or users.', type: 'string', default: 'last_seen')]
     #[QueryParameter('per_page', 'From 1 to 100.', type: 'int', default: 25)]
@@ -44,7 +45,7 @@ class IssueController extends Controller
         $this->ensureCanView($request, $project);
 
         $issues = Page::cursorPaginate(
-            IssueSearch::make($project, $request->only(['status', 'level', 'environment', 'release', 'query', 'sort']))->with('assignee:id,name,email'),
+            IssueSearch::make($project, $request->only(['status', 'level', 'environment', 'release', 'tag', 'query', 'sort']))->with('assignee:id,name,email'),
             Page::perPage($request->query('per_page')),
             $request->query('cursor'),
         );

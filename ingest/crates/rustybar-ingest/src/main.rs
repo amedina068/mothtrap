@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use ingest_db::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use ingest_db::{Db, DbConfig};
-use rustybar_ingest::worker::Worker;
+use rustybar_ingest::pipeline::worker::Worker;
 use rustybar_ingest::{AppState, Settings, StartError, SystemClock, listen_addr, router, start};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -58,15 +58,9 @@ async fn run() -> Result<(), (u8, String)> {
     let settings = Settings::from_lookup(|name| std::env::var(name).ok())
         .map_err(|message| (BAD_SETTING, message))?;
 
-    let db = Db::connect(&config).await.map_err(|error| {
-        (
-            FAILED,
-            format!(
-                "rustybar-ingest cannot connect to the {} database: {error}. Check the DB_* variables.",
-                config.driver()
-            ),
-        )
-    })?;
+    let db = Db::connect(&config)
+        .await
+        .map_err(|error| (FAILED, format!("rustybar-ingest {error}")))?;
 
     let mut schema_ready = match schema::check(&db, EXPECTED_MIGRATION).await {
         Ok(()) => true,

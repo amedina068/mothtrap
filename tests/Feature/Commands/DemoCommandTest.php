@@ -58,8 +58,32 @@ class DemoCommandTest extends TestCase
         $issue = $project->issues()->orderBy('id')->first();
 
         $this->actingAs($owner)->get("/projects/{$project->id}/issues")->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('issues.meta.total', fn (int $total) => $total > 5));
+            ->assertInertia(fn (Assert $page) => $page->loadDeferredProps('total', fn (Assert $reload) => $reload
+                ->where('issues_total', fn (int $total) => $total > 5)));
         $this->actingAs($owner)->get("/projects/{$project->id}/issues/{$issue->id}")->assertOk();
+    }
+
+    public function test_the_demo_issues_have_the_filter_pairs_of_their_events(): void
+    {
+        $this->runJson('rustybar:demo');
+
+        foreach (['environment' => 'issue_environments', 'release' => 'issue_releases'] as $column => $table) {
+            $missing = DB::table('events')
+                ->whereNotExists(fn ($pairs) => $pairs->selectRaw('1')->from($table)
+                    ->whereColumn("{$table}.issue_id", 'events.issue_id')
+                    ->whereColumn("{$table}.project_id", 'events.project_id')
+                    ->whereColumn("{$table}.{$column}", "events.{$column}"))
+                ->count();
+
+            $this->assertGreaterThan(0, DB::table($table)->count(), $table);
+            $this->assertSame(0, $missing, "Events with no pair in {$table}.");
+        }
+
+        $this->assertSame(0, Issue::query()
+            ->whereNotExists(fn ($pairs) => $pairs->selectRaw('1')->from('issue_releases')
+                ->whereColumn('issue_releases.issue_id', 'issues.id')
+                ->whereColumn('issue_releases.release', 'issues.last_release'))
+            ->count(), 'Issues with no pair for the last release.');
     }
 
     public function test_a_second_run_is_a_conflict_and_fresh_seeds_again(): void
