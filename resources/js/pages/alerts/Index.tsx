@@ -28,6 +28,11 @@ type IndexProps = {
     can: { manage: boolean };
 };
 
+/**
+ * The mutations keep the page state. Without it, Inertia mounts the page
+ * again after each visit, and the delete dialog cannot give the focus to
+ * the h1 of the page.
+ */
 export default function Index({ project, rules, channels, can }: IndexProps) {
     const { run, processing } = useMutation();
     const [deleting, setDeleting] = useState<AlertRule | null>(null);
@@ -38,7 +43,7 @@ export default function Index({ project, rules, channels, can }: IndexProps) {
         run(
             `active-${rule.id}`,
             updateRule({ project: project.id, alertRule: rule.id }),
-            { data: { is_active: !rule.is_active } },
+            { data: { is_active: !rule.is_active }, preserveState: true },
         );
     }
 
@@ -57,7 +62,7 @@ export default function Index({ project, rules, channels, can }: IndexProps) {
         run(
             'delete',
             destroyRule({ project: project.id, alertRule: rule.id }),
-            { onSuccess: () => setConfirmOpen(false) },
+            { preserveState: true, onSuccess: () => setConfirmOpen(false) },
         );
     }
 

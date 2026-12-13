@@ -28,7 +28,9 @@ type ConfirmDialogProps = {
     /**
      * Gets the focus on close when the element that opened the dialog is
      * gone, for example the delete button of a deleted row. Give it
-     * `tabIndex={-1}`, for example on the page h1.
+     * `tabIndex={-1}`, for example on the page h1. The visit that removes
+     * the row must use `preserveState`, or the page mounts again and the
+     * ref points to the old element.
      */
     fallbackFocus?: RefObject<HTMLElement | null>;
 };
