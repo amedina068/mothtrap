@@ -27,6 +27,11 @@ final class IssueTotal
      */
     public static function count(Project $project, array $filters, Builder $search): int
     {
+        // tag=a:1, tag[]=a:1 and the same tags in another order are one entry.
+        $tags = IssueSearch::tags($filters['tag'] ?? null);
+        sort($tags);
+        $filters['tag'] = $tags;
+
         $version = (int) Cache::get(self::versionKey($project->id), 0);
         $key = "project:{$project->id}:issues:count:{$version}:".hash('xxh128', serialize(Arr::except($filters, 'sort')));
 
