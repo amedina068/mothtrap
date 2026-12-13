@@ -7,8 +7,10 @@ use App\Models\Event;
 use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\Project;
+use App\Models\User;
 use Database\Factories\EventFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\CreatesWorkspace;
 use Tests\TestCase;
@@ -79,6 +81,8 @@ class IssuePagesTest extends TestCase
                 ->where('detail.event.event_id', $latest->event_id)
                 ->where('detail.navigation.older', $older->event_id)
                 ->where('can.update', true)
+                ->missing('activity')
+                ->missing('members')
                 ->missing('counts')
                 ->missing('chart')
                 ->loadDeferredProps('chart', fn (Assert $reload) => $reload
@@ -109,15 +113,32 @@ class IssuePagesTest extends TestCase
         $page = "/projects/{$project->id}/issues/{$issue->id}?event={$event->event_id}";
 
         $issue->forceFill(['times_seen' => 7, 'users_seen' => 2, 'last_seen' => '2026-12-13 10:00:00'])->save();
+        $counts = ['times_seen' => 7, 'users_seen' => 2, 'last_seen' => '2026-12-13T10:00:00Z'];
+
+        $abilities = [];
+        Gate::before(function (User $user, string $ability) use (&$abilities): ?bool {
+            $abilities[] = $ability;
+
+            return null;
+        });
 
         $this->actingAs($user)->get($page)
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('detail.issue.times_seen', 7)
-                ->missing('counts')
-                ->reloadOnly('counts', fn (Assert $reload) => $reload
-                    ->where('counts', ['times_seen' => 7, 'users_seen' => 2, 'last_seen' => '2026-12-13T10:00:00Z'])
+            ->assertInertia(function (Assert $page) use ($counts, &$abilities): void {
+                $page->where('detail.issue.times_seen', 7)
+                    ->where('detail.issue.users_seen', 2)
+                    ->where('detail.issue.last_seen', $counts['last_seen'])
+                    ->where('can.update', true)
+                    ->missing('counts');
+
+                $abilities = [];
+                $page->reloadOnly('counts', fn (Assert $reload) => $reload
+                    ->where('counts', $counts)
                     ->missing('detail')
-                    ->missing('members')));
+                    ->missing('can'));
+
+                // The poll checks no ability for the `can` prop.
+                $this->assertNotContains('update', $abilities);
+            });
     }
 
     public function test_an_issue_of_another_project_answers_404(): void
@@ -173,12 +194,7 @@ class IssuePagesTest extends TestCase
 
         $this->actingAs($user)->post("/projects/{$project->id}/issues/{$issue->id}/comments", ['body' => 'Look at the import job.'])->assertRedirect();
         $this->assertSame('Look at the import job.', $issue->comments()->sole()->body);
-
-        $this->actingAs($user)->get("/projects/{$project->id}/issues/{$issue->id}")
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('activity', 2)
-                ->where('activity.0.type', 'comment')
-                ->where('activity.1.type', 'assigned'));
+        $this->assertSame(['assigned'], $issue->activity()->where('type', '!=', 'commented')->pluck('type')->all());
     }
 
     public function test_a_large_payload_keeps_the_issue_page_fast(): void

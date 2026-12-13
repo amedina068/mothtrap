@@ -99,9 +99,7 @@ final class IssueDetail
             'resolved_in_release' => $issue->resolved_in_release,
             'muted_until' => self::time($issue->muted_until),
             'first_seen' => self::time($issue->first_seen),
-            'last_seen' => self::time($issue->last_seen),
-            'times_seen' => $issue->times_seen,
-            'users_seen' => $issue->users_seen,
+            ...self::counts($issue),
             'first_release' => $issue->first_release,
             'last_release' => $issue->last_release,
             'assignee' => $issue->assignee === null ? null : [
@@ -109,6 +107,21 @@ final class IssueDetail
                 'name' => $issue->assignee->name,
                 'email' => $issue->assignee->email,
             ],
+        ];
+    }
+
+    /**
+     * The values that change with each new event. The issue page shows them
+     * in `issue` and polls them alone, so both use this one shape.
+     *
+     * @return array{times_seen: int, users_seen: int, last_seen: string}
+     */
+    public static function counts(Issue $issue): array
+    {
+        return [
+            'times_seen' => $issue->times_seen,
+            'users_seen' => $issue->users_seen,
+            'last_seen' => self::time($issue->last_seen),
         ];
     }
 
