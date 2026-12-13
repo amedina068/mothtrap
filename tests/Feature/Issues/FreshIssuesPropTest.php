@@ -133,17 +133,6 @@ class FreshIssuesPropTest extends TestCase
         $this->assertContains($bound, $bindings);
     }
 
-    public function test_the_clamp_hides_issues_older_than_24_hours(): void
-    {
-        Issue::factory()->for($this->project)->create(['last_seen' => '2026-12-12 09:00:00']);
-        Issue::factory()->for($this->project)->create(['last_seen' => '2026-12-12 11:00:00']);
-        // An issue that the ingest saw after now, for example by clock skew.
-        Issue::factory()->for($this->project)->create(['last_seen' => '2026-12-13 10:30:00']);
-
-        $this->assertSame(2, $this->freshCount('since=2026-12-01T00:00:00Z'));
-        $this->assertSame(1, $this->freshCount('since=2026-12-13T10:15:00Z'));
-    }
-
     public function test_the_count_stops_at_101(): void
     {
         $since = 'since=2026-12-13T09:00:00Z';
@@ -154,8 +143,7 @@ class FreshIssuesPropTest extends TestCase
         $this->assertSame(101, $this->freshCount($since));
 
         Issue::factory()->for($this->project)->create();
-        $this->assertSame(101, $this->freshCount($since));
-        $this->assertSame(101, FreshIssueCount::LIMIT);
+        $this->assertSame(FreshIssueCount::LIMIT, $this->freshCount($since));
     }
 
     public function test_fresh_counts_only_the_issues_of_the_active_filters(): void

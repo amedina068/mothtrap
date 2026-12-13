@@ -16,9 +16,8 @@ use Tests\TestCase;
 
 /**
  * The issue list sends the rows first. The status counts, the filter options,
- * the members and the total come in deferred props. The `fresh` count comes
- * only when a partial reload asks for it. A partial reload runs only the
- * queries of the props that it asks for.
+ * the members and the total come in deferred props, and a partial reload runs
+ * only the queries of the props that it asks for.
  */
 class IssueListPropsTest extends TestCase
 {

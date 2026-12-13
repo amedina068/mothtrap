@@ -52,19 +52,14 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * The issue list polls the `fresh` prop. A partial reload of `fresh`
-     * gets 60 requests a minute for each user. The other loads of the list
-     * have no limit.
+     * A partial reload of the `fresh` prop of the issue list gets 60
+     * requests a minute for each user. The other loads have no limit.
      */
     protected function configureFreshIssues(): void
     {
-        RateLimiter::for('issues-fresh', function (Request $request): Limit {
-            $props = explode(',', (string) $request->header(Header::PARTIAL_ONLY, ''));
-
-            return in_array('fresh', $props, true)
-                ? Limit::perMinute(60)->by('issues-fresh:'.($request->user()?->id ?: $request->ip()))
-                : Limit::none();
-        });
+        RateLimiter::for('issues-fresh', fn (Request $request): Limit => in_array('fresh', explode(',', (string) $request->header(Header::PARTIAL_ONLY, '')), true)
+            ? Limit::perMinute(60)->by('issues-fresh:'.($request->user()?->id ?: $request->ip()))
+            : Limit::none());
     }
 
     /**
