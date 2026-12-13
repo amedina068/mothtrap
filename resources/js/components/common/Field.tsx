@@ -3,31 +3,38 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-type FieldProps = ComponentProps<'input'> & {
-    /** The form name. It is also the id, unless `id` is set. */
-    name: string;
+/** The props that a field gives to its control. */
+export type FieldControlProps = {
+    id: string;
+    'aria-invalid': true | undefined;
+    'aria-describedby': string | undefined;
+};
+
+export type FieldShellProps = {
+    id: string;
     label: string;
-    /** A short help text under the input. */
+    /** A short help text under the control. */
     hint?: string;
     /** The validation message of the server. */
     error?: string;
     /** An item at the end of the label row, for example a link. */
     labelAddon?: ReactNode;
+    children: (control: FieldControlProps) => ReactNode;
 };
 
 /**
- * A labeled input. The hint and the error connect to the input with
- * `aria-describedby`, and an error sets `aria-invalid`.
+ * The label, the hint and the error of one form control. The hint and the
+ * error connect to the control with `aria-describedby`, and an error sets
+ * `aria-invalid`. `Field` and `SelectField` use it.
  */
-export function Field({
-    name,
-    id = name,
+export function FieldShell({
+    id,
     label,
     hint,
     error,
     labelAddon,
-    ...input
-}: FieldProps) {
+    children,
+}: FieldShellProps) {
     const hintId = hint ? `${id}-hint` : undefined;
     const errorId = error ? `${id}-error` : undefined;
     const describedBy = [hintId, errorId].filter(Boolean).join(' ');
@@ -42,13 +49,11 @@ export function Field({
             ) : (
                 <Label htmlFor={id}>{label}</Label>
             )}
-            <Input
-                id={id}
-                name={name}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={describedBy || undefined}
-                {...input}
-            />
+            {children({
+                id,
+                'aria-invalid': error ? true : undefined,
+                'aria-describedby': describedBy || undefined,
+            })}
             {hint && (
                 <p id={hintId} className="text-sm text-muted-foreground">
                     {hint}
@@ -60,5 +65,34 @@ export function Field({
                 </p>
             )}
         </div>
+    );
+}
+
+type FieldProps = ComponentProps<'input'> &
+    Omit<FieldShellProps, 'id' | 'children'> & {
+        /** The form name. It is also the id, unless `id` is set. */
+        name: string;
+    };
+
+/** A labeled input. */
+export function Field({
+    name,
+    id = name,
+    label,
+    hint,
+    error,
+    labelAddon,
+    ...input
+}: FieldProps) {
+    return (
+        <FieldShell
+            id={id}
+            label={label}
+            hint={hint}
+            error={error}
+            labelAddon={labelAddon}
+        >
+            {(control) => <Input name={name} {...control} {...input} />}
+        </FieldShell>
     );
 }
