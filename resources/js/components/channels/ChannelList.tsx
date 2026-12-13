@@ -1,66 +1,15 @@
-import type { LucideIcon } from 'lucide-react';
-import { Mail, MessageSquare, Webhook } from 'lucide-react';
+import { Webhook } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Time } from '@/components/common/Time';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-
-/**
- * A channel as the server sends it. `target` has no secret part. A secret
- * value in `editable` is always null, and `set` tells if a value is stored.
- * `editable` is null for a user who cannot manage the channels.
- */
-export type Channel = {
-    id: number;
-    type: string;
-    name: string;
-    is_active: boolean;
-    target: string;
-    editable: Record<string, { value: string | null; set: boolean }> | null;
-    last_error: string | null;
-    last_error_at: string | null;
-    rules_count: number;
-};
-
-/** One input of a channel type, from `fields()` of its sender. */
-export type ChannelField = {
-    name: string;
-    label: string;
-    input: string;
-    secret: boolean;
-    placeholder: string | null;
-};
-
-export const CHANNEL_TYPES: Record<
-    string,
-    { label: string; icon: LucideIcon; hint: string }
-> = {
-    email: {
-        label: 'Email',
-        icon: Mail,
-        hint: 'Sends with the mail settings of this instance (MAIL_MAILER).',
-    },
-    slack: {
-        label: 'Slack',
-        icon: MessageSquare,
-        hint: 'Make an incoming webhook in Slack. The URL starts with https://hooks.slack.com/.',
-    },
-    discord: {
-        label: 'Discord',
-        icon: MessageSquare,
-        hint: 'In Discord, open the channel settings, then Integrations, then Webhooks.',
-    },
-    webhook: {
-        label: 'Webhook',
-        icon: Webhook,
-        hint: 'A signed JSON POST to your URL. Check the X-Rustybar-Signature header with the signing secret.',
-    },
-};
-
-export function channelTypeLabel(type: string): string {
-    return CHANNEL_TYPES[type]?.label ?? type;
-}
+import {
+    CHANNEL_BUTTON_CLASS,
+    CHANNEL_TYPES,
+    channelTypeLabel,
+} from '@/lib/channels';
+import type { Channel } from '@/types/channels';
 
 type ChannelListProps = {
     channels: Channel[];
@@ -70,9 +19,6 @@ type ChannelListProps = {
     /** More buttons for each channel, before Edit. */
     actions?: (channel: Channel) => ReactNode;
 };
-
-// QA-mobile-2: the channel buttons are 44 px high on a touch screen.
-const BUTTON_CLASS = 'pointer-coarse:h-11';
 
 export function ChannelList({
     channels,
@@ -127,7 +73,7 @@ export function ChannelList({
                                     <Button
                                         size="sm"
                                         variant="outline"
-                                        className={BUTTON_CLASS}
+                                        className={CHANNEL_BUTTON_CLASS}
                                         onClick={() => onEdit(channel)}
                                     >
                                         Edit{' '}
@@ -138,7 +84,7 @@ export function ChannelList({
                                     <Button
                                         size="sm"
                                         variant="ghost"
-                                        className={`${BUTTON_CLASS} text-destructive`}
+                                        className={`${CHANNEL_BUTTON_CLASS} text-destructive`}
                                         onClick={() => onDelete(channel)}
                                     >
                                         Delete{' '}

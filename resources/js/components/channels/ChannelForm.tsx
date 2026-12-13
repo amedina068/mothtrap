@@ -1,13 +1,9 @@
 import { useForm } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 
-import type { Channel, ChannelField } from '@/components/channels/ChannelList';
-import {
-    CHANNEL_TYPES,
-    channelTypeLabel,
-} from '@/components/channels/ChannelList';
 import { Banner } from '@/components/common/Banner';
 import { Field } from '@/components/common/Field';
+import { SelectField } from '@/components/common/SelectField';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,12 +16,11 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
-import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+import { NativeSelectOption } from '@/components/ui/native-select';
+import { CHANNEL_TYPES, channelTypeLabel } from '@/lib/channels';
 import { httpErrorMessage } from '@/lib/http-errors';
 import { store, update } from '@/routes/channels';
+import type { Channel, ChannelField } from '@/types/channels';
 
 type ChannelFormProps = {
     open: boolean;
@@ -99,9 +94,16 @@ export function ChannelForm({
     function save(): void {
         setFailure(null);
         // The type is fixed after the create, so an update does not send it.
+        // Send only the inputs of the type from fields(), so a webhook
+        // edit does not send its `secret` key.
         form.transform(({ values, type, ...data }) => ({
             ...data,
-            ...values,
+            ...Object.fromEntries(
+                (fields[type] ?? []).map(({ name }) => [
+                    name,
+                    values[name] ?? '',
+                ]),
+            ),
             ...(channel ? {} : { type }),
         }));
         form.submit(channel ? update(channel.id) : store(), {
@@ -181,28 +183,22 @@ export function ChannelForm({
                         </Banner>
                     )}
                     {!channel && (
-                        <div className="grid gap-2">
-                            <Label htmlFor="channel-type">Type</Label>
-                            <NativeSelect
-                                id="channel-type"
-                                value={form.data.type}
-                                aria-invalid={errors.type ? true : undefined}
-                                onChange={(event) =>
-                                    form.setData('type', event.target.value)
-                                }
-                            >
-                                {types.map((type) => (
-                                    <NativeSelectOption key={type} value={type}>
-                                        {channelTypeLabel(type)}
-                                    </NativeSelectOption>
-                                ))}
-                            </NativeSelect>
-                            {errors.type && (
-                                <p className="text-sm text-destructive">
-                                    {errors.type}
-                                </p>
-                            )}
-                        </div>
+                        <SelectField
+                            name="type"
+                            id="channel-type"
+                            label="Type"
+                            value={form.data.type}
+                            error={errors.type}
+                            onChange={(event) =>
+                                form.setData('type', event.target.value)
+                            }
+                        >
+                            {types.map((type) => (
+                                <NativeSelectOption key={type} value={type}>
+                                    {channelTypeLabel(type)}
+                                </NativeSelectOption>
+                            ))}
+                        </SelectField>
                     )}
                     <Field
                         name="name"

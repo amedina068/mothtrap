@@ -1,7 +1,7 @@
-import type { Channel } from '@/components/channels/ChannelList';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { useMutation } from '@/hooks/use-mutation';
 import { destroy } from '@/routes/channels';
+import type { Channel } from '@/types/channels';
 
 type DeleteChannelDialogProps = {
     open: boolean;

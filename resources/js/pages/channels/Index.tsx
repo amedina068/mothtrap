@@ -3,7 +3,6 @@ import { Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import { ChannelForm } from '@/components/channels/ChannelForm';
-import type { Channel, ChannelField } from '@/components/channels/ChannelList';
 import { ChannelList } from '@/components/channels/ChannelList';
 import { DeleteChannelDialog } from '@/components/channels/DeleteChannelDialog';
 import { Banner } from '@/components/common/Banner';
@@ -11,6 +10,8 @@ import { CopyField } from '@/components/common/CopyButton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
+import { CHANNEL_BUTTON_CLASS } from '@/lib/channels';
+import type { Channel, ChannelField } from '@/types/channels';
 
 type IndexProps = {
     channels: Channel[];
@@ -37,7 +38,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
         setForm((current) => ({ open: true, key: current.key + 1, channel }));
 
     const addButton = (
-        <Button onClick={() => openForm(null)}>
+        <Button className={CHANNEL_BUTTON_CLASS} onClick={() => openForm(null)}>
             <Plus aria-hidden />
             Add a channel
         </Button>
