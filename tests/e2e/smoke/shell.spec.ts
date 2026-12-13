@@ -1,11 +1,11 @@
+import { expect, test } from '@playwright/test';
+
 import {
     checkEveryViewport,
-    expect,
     expectNoAxeViolations,
     fixtures,
     logIn,
     logInOnce,
-    test,
 } from '../fixtures';
 
 test.describe('login page', () => {

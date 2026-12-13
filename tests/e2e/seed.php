@@ -18,6 +18,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 
@@ -34,12 +35,22 @@ if (! is_dir($state)) {
     mkdir($state, 0755, true);
 }
 
-if (getenv('DB_CONNECTION') === 'sqlite') {
-    touch((string) getenv('DB_DATABASE'));
-}
-
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+
+// A cached config or a DB_URL in .env can win over the DB_* values that
+// playwright.config.ts sets. Check the database that Laravel really uses.
+$database = basename((string) DB::connection()->getDatabaseName());
+
+if (! str_contains($database, 'e2e')) {
+    fwrite(STDERR, "The e2e seed stopped: the database \"{$database}\" is not an e2e database. Its name must contain \"e2e\". Run `php artisan config:clear` and remove DB_URL from .env.\n");
+    exit(1);
+}
+
+// migrate:fresh needs the SQLite file to exist.
+if (DB::connection()->getDriverName() === 'sqlite') {
+    touch((string) DB::connection()->getDatabaseName());
+}
 
 const E2E_PASSWORD = 'e2e-password-example';
 

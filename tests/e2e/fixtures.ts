@@ -2,12 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
-import {
-    test as base,
-    expect,
-    type BrowserContext,
-    type Page,
-} from '@playwright/test';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
 
 /**
  * The records that tests/e2e/seed.php writes on top of `rustybar:demo`.
@@ -163,6 +158,3 @@ export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
     await logIn(page, user);
     savedSessions.set(user.email, await page.context().cookies());
 }
-
-export const test = base;
-export { expect };
