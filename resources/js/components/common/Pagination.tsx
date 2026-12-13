@@ -1,3 +1,4 @@
+import type { InertiaLinkProps } from '@inertiajs/react';
 import { Link, usePage } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -9,6 +10,12 @@ type PaginationProps = {
     meta: PageMeta;
     /** The query parameter that carries the cursor: "page" on the web. */
     param?: string;
+    /**
+     * The visit options of the link to the given href, for example
+     * `only: ['issues']`, so a page change reloads only the rows. Without
+     * it, a link makes a full visit.
+     */
+    visit?: (href: string) => Omit<InertiaLinkProps, 'href'>;
 };
 
 /**
@@ -16,7 +23,7 @@ type PaginationProps = {
  * of the current URL and changes only the cursor. The component shows
  * nothing when the list has one page.
  */
-export function Pagination({ meta, param = 'page' }: PaginationProps) {
+export function Pagination({ meta, param = 'page', visit }: PaginationProps) {
     const { url } = usePage();
     const { from, to, total, prev_cursor: prev, next_cursor: next } = meta;
 
@@ -53,6 +60,7 @@ export function Pagination({ meta, param = 'page' }: PaginationProps) {
                     <Button variant="outline" size="sm" asChild>
                         <Link
                             href={href(prev)}
+                            {...visit?.(href(prev))}
                             rel="prev"
                             aria-label="Previous page"
                         >
@@ -65,6 +73,7 @@ export function Pagination({ meta, param = 'page' }: PaginationProps) {
                     <Button variant="outline" size="sm" asChild>
                         <Link
                             href={href(next)}
+                            {...visit?.(href(next))}
                             rel="next"
                             aria-label="Next page"
                         >

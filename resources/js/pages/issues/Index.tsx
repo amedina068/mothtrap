@@ -138,6 +138,11 @@ export default function Index({
                         ...issues.meta,
                         total: totalStale ? null : (issues_total ?? null),
                     }}
+                    // A new page starts at the top of the list.
+                    visit={(href) => ({
+                        ...listVisit(href),
+                        preserveScroll: false,
+                    })}
                 />
             </>
         );
