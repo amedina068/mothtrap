@@ -1,21 +1,28 @@
-import { Head, Link } from '@inertiajs/react';
+import { Deferred, Head, Link, router } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
 
 import { EmptyState } from '@/components/common/EmptyState';
+import { ErrorState } from '@/components/common/ErrorState';
 import { Time } from '@/components/common/Time';
 import { Sparkline } from '@/components/issues/Sparkline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import AppLayout from '@/layouts/AppLayout';
 import { formatCount } from '@/lib/format';
 import { create as projectsCreate } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 
-type ProjectCard = {
+type Project = {
     id: number;
     name: string;
     slug: string;
     platform: string | null;
+};
+
+/** The deferred counts of one project. */
+type ProjectStats = {
+    id: number;
     unresolved_count: number;
     events_24h: number;
     /** The event counts of the last 24 hours, oldest hour first. */
@@ -24,11 +31,25 @@ type ProjectCard = {
 };
 
 type IndexProps = {
-    projects: ProjectCard[];
+    projects: Project[];
+    /** Absent until the deferred request ends, and after a failure. */
+    stats?: ProjectStats[];
     can: { create: boolean };
 };
 
-function ProjectItem({ project }: { project: ProjectCard }) {
+/** "loading" shows skeletons. "failed" shows the card with no counts. */
+type StatsState = ProjectStats | 'loading' | 'failed';
+
+function ProjectItem({
+    project,
+    stats,
+}: {
+    project: Project;
+    stats: StatsState;
+}) {
+    const loading = stats === 'loading';
+    const counts = typeof stats === 'object' ? stats : null;
+
     return (
         // The name link covers the whole card, and the card shows the focus
         // ring of the link. The time stays above the link, so its tooltip
@@ -48,50 +69,129 @@ function ProjectItem({ project }: { project: ProjectCard }) {
                         {project.platform ?? 'No platform'}
                     </p>
                 </div>
-                <Badge
-                    variant={
-                        project.unresolved_count > 0
-                            ? 'destructive'
-                            : 'secondary'
-                    }
-                    className="font-mono tabular-nums"
-                >
-                    {formatCount(project.unresolved_count)} unresolved
-                </Badge>
+                {loading && <Skeleton aria-hidden className="h-5 w-24" />}
+                {counts && (
+                    <Badge
+                        variant={
+                            counts.unresolved_count > 0
+                                ? 'destructive'
+                                : 'secondary'
+                        }
+                        className="font-mono tabular-nums"
+                    >
+                        {formatCount(counts.unresolved_count)} unresolved
+                    </Badge>
+                )}
             </div>
 
-            <Sparkline
-                values={project.sparkline}
-                width={260}
-                height={36}
-                className="w-full"
-            />
+            {loading && (
+                <div aria-hidden className="flex flex-col gap-4">
+                    <Skeleton className="h-9 w-full" />
+                    <Skeleton className="h-5 w-48" />
+                </div>
+            )}
+            {counts && (
+                <>
+                    <Sparkline
+                        values={counts.sparkline}
+                        width={260}
+                        height={36}
+                        className="w-full"
+                    />
 
-            <dl className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                <div>
-                    <dt className="sr-only">Events in 24 hours</dt>
-                    <dd className="font-mono tabular-nums">
-                        {formatCount(project.events_24h)}{' '}
-                        {project.events_24h === 1 ? 'event' : 'events'} in 24
-                        hours
-                    </dd>
-                </div>
-                <div className="relative z-10 flex items-center gap-1.5">
-                    <dt>Last event</dt>
-                    <dd>
-                        <Time
-                            value={project.last_seen}
-                            fallback="No events"
-                            className="text-foreground"
-                        />
-                    </dd>
-                </div>
-            </dl>
+                    <dl className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                        <div>
+                            <dt className="sr-only">Events in 24 hours</dt>
+                            <dd className="font-mono tabular-nums">
+                                {formatCount(counts.events_24h)}{' '}
+                                {counts.events_24h === 1 ? 'event' : 'events'}{' '}
+                                in 24 hours
+                            </dd>
+                        </div>
+                        <div className="relative z-10 flex items-center gap-1.5">
+                            <dt>Last event</dt>
+                            <dd>
+                                <Time
+                                    value={counts.last_seen}
+                                    fallback="No events"
+                                    className="text-foreground"
+                                />
+                            </dd>
+                        </div>
+                    </dl>
+                </>
+            )}
         </li>
     );
 }
 
-export default function Index({ projects, can }: IndexProps) {
+function ProjectList({
+    projects,
+    stats,
+}: {
+    projects: Project[];
+    stats: (project: Project) => StatsState;
+}) {
+    return (
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {projects.map((project) => (
+                <ProjectItem
+                    key={project.id}
+                    project={project}
+                    stats={stats(project)}
+                />
+            ))}
+        </ul>
+    );
+}
+
+function ProjectsWithStats({
+    projects,
+    stats,
+}: {
+    projects: Project[];
+    stats: ProjectStats[] | undefined;
+}) {
+    return (
+        <Deferred
+            data="stats"
+            fallback={
+                <div className="flex flex-col gap-4">
+                    <span role="status" className="sr-only">
+                        Loading the project counts
+                    </span>
+                    <ProjectList projects={projects} stats={() => 'loading'} />
+                </div>
+            }
+            rescue={({ reloading }) => (
+                <div className="flex flex-col gap-4">
+                    <ErrorState
+                        title="The project counts did not load."
+                        description="The projects are below with no counts. Try again to load the counts."
+                        onRetry={() => router.reload({ only: ['stats'] })}
+                        retrying={reloading}
+                    />
+                    <ProjectList projects={projects} stats={() => 'failed'} />
+                </div>
+            )}
+        >
+            {() => {
+                const byId = new Map(stats?.map((row) => [row.id, row]));
+
+                // A project that was created after the first request has no
+                // counts yet.
+                return (
+                    <ProjectList
+                        projects={projects}
+                        stats={(project) => byId.get(project.id) ?? 'failed'}
+                    />
+                );
+            }}
+        </Deferred>
+    );
+}
+
+export default function Index({ projects, stats, can }: IndexProps) {
     const empty = projects.length === 0;
 
     return (
@@ -140,11 +240,7 @@ export default function Index({ projects, can }: IndexProps) {
                         />
                     )
                 ) : (
-                    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                        {projects.map((project) => (
-                            <ProjectItem key={project.id} project={project} />
-                        ))}
-                    </ul>
+                    <ProjectsWithStats projects={projects} stats={stats} />
                 )}
             </div>
         </AppLayout>

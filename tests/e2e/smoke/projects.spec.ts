@@ -1,6 +1,29 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
-import { checkEveryViewport, fixtures, logInOnce } from '../fixtures';
+import {
+    checkEveryViewport,
+    expectNoAxeViolations,
+    fixtures,
+    logInOnce,
+} from '../fixtures';
+
+/** Sends each partial reload of the deferred `stats` prop to `handle`. */
+async function routeStats(
+    page: Page,
+    handle: (route: Route) => Promise<void>,
+): Promise<void> {
+    await page.route('**/projects', async (route) => {
+        const only = await route
+            .request()
+            .headerValue('x-inertia-partial-data');
+
+        if (only?.split(',').includes('stats')) {
+            await handle(route);
+        } else {
+            await route.continue();
+        }
+    });
+}
 
 test.describe('projects page', () => {
     test('shows each project with its counts, and New project', async ({
@@ -95,5 +118,75 @@ test.describe('projects page', () => {
 
         await page.getByRole('link', { name: 'Create a project' }).click();
         await expect(page).toHaveURL(/\/projects\/create$/);
+    });
+
+    test('shows the names first and a skeleton while the counts load', async ({
+        page,
+    }) => {
+        const { users, projects } = fixtures();
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        await routeStats(page, async (route) => {
+            await held;
+            await route.continue();
+        });
+
+        await logInOnce(page, users.owner);
+        await page.goto('/projects');
+
+        const main = page.getByRole('main');
+        await expect(
+            main
+                .getByRole('status')
+                .filter({ hasText: 'Loading the project counts' }),
+        ).toBeAttached();
+        for (const project of projects) {
+            await expect(
+                main.getByRole('link', { name: project.name, exact: true }),
+            ).toBeVisible();
+        }
+        await expect(main.getByText(/ unresolved$/)).toHaveCount(0);
+        await expectNoAxeViolations(page);
+
+        release();
+        await expect(main.getByText(/ unresolved$/)).toHaveCount(
+            projects.length,
+        );
+    });
+
+    test('shows an error with Try again when the counts fail', async ({
+        page,
+    }) => {
+        const { users, projects } = fixtures();
+        // The server rescues a failed deferred prop: the response has no
+        // `stats` and names it in `rescuedProps`.
+        await routeStats(page, async (route) => {
+            const response = await route.fetch();
+            const body = await response.json();
+            delete body.props.stats;
+            body.rescuedProps = ['stats'];
+            await route.fulfill({ response, json: body });
+        });
+
+        await logInOnce(page, users.owner);
+        await page.goto('/projects');
+
+        const main = page.getByRole('main');
+        await expect(main.getByRole('alert')).toContainText(
+            'The project counts did not load.',
+        );
+        for (const project of projects) {
+            await expect(
+                main.getByRole('link', { name: project.name, exact: true }),
+            ).toBeVisible();
+        }
+        await expectNoAxeViolations(page);
+
+        await page.unrouteAll({ behavior: 'wait' });
+        await main.getByRole('button', { name: 'Try again' }).click();
+        await expect(main.getByRole('alert')).toHaveCount(0);
+        await expect(main.getByText(/ unresolved$/)).toHaveCount(
+            projects.length,
+        );
     });
 });
