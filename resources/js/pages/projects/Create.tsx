@@ -1,13 +1,10 @@
 import { Head, useForm } from '@inertiajs/react';
 
-import {
-    GeneralForm,
-    type GeneralValues,
-    type PlatformOption,
-} from '@/components/projects/settings/GeneralForm';
+import { GeneralForm } from '@/components/projects/settings/GeneralForm';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
 import { store } from '@/routes/projects';
+import type { GeneralValues, PlatformOption } from '@/types/projects';
 
 export default function Create({ platforms }: { platforms: PlatformOption[] }) {
     const form = useForm<GeneralValues>({

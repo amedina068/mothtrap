@@ -1,65 +1,25 @@
 import { Head, useForm } from '@inertiajs/react';
-import type { ReactNode } from 'react';
 
 import { Field } from '@/components/common/Field';
-import {
-    GeneralForm,
-    type PlatformOption,
-} from '@/components/projects/settings/GeneralForm';
+import { GeneralForm } from '@/components/projects/settings/GeneralForm';
+import { GroupingVersion } from '@/components/projects/settings/GroupingVersion';
 import { PiiRules } from '@/components/projects/settings/PiiRules';
+import { Section } from '@/components/projects/settings/Section';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
 import { update } from '@/routes/projects/settings';
-
-type ProjectSettings = {
-    id: number;
-    name: string;
-    slug: string;
-    platform: string | null;
-    event_retention_days: number;
-    rate_limit_per_minute: number | null;
-    scrub_defaults: boolean;
-    scrub_rules: string[];
-    grouping_version: number;
-};
-
-type Environment = { id: number; name: string; is_hidden: boolean };
+import type {
+    PlatformOption,
+    ProjectEnvironment,
+    ProjectSettings,
+} from '@/types/projects';
 
 type SettingsProps = {
     project: ProjectSettings;
     platforms: PlatformOption[];
-    environments: Environment[];
+    environments: ProjectEnvironment[];
     can: { update: boolean; delete: boolean };
 };
-
-/** One section of the page: an h2, a short description and its content. */
-function Section({
-    id,
-    title,
-    description,
-    children,
-}: {
-    id: string;
-    title: string;
-    description?: ReactNode;
-    children: ReactNode;
-}) {
-    return (
-        <section aria-labelledby={id} className="flex flex-col gap-6">
-            <div className="flex flex-col gap-1">
-                <h2 id={id} className="text-base font-semibold">
-                    {title}
-                </h2>
-                {description && (
-                    <p className="text-muted-foreground sm:text-sm">
-                        {description}
-                    </p>
-                )}
-            </div>
-            {children}
-        </section>
-    );
-}
 
 function SettingsForm({
     project,
@@ -148,20 +108,7 @@ function SettingsForm({
                         disabled={disabled}
                     />
                 </div>
-                <div className="grid gap-1">
-                    <h3 className="text-sm font-medium text-foreground">
-                        Grouping version{' '}
-                        <span className="font-mono text-[0.8125rem]">
-                            v{project.grouping_version}
-                        </span>
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                        rustybar puts the events with the same fingerprint in
-                        one issue. The fingerprint comes from the error type and
-                        the stack trace. New issues use this version. A new
-                        version does not split the existing issues.
-                    </p>
-                </div>
+                <GroupingVersion version={project.grouping_version} />
             </Section>
 
             <Section

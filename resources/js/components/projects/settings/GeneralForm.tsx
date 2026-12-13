@@ -1,8 +1,5 @@
 import { Field } from '@/components/common/Field';
-
-export type PlatformOption = { value: string; label: string };
-
-export type GeneralValues = { name: string; platform: string };
+import type { GeneralValues, PlatformOption } from '@/types/projects';
 
 type GeneralFormProps = {
     data: GeneralValues;
@@ -40,19 +37,26 @@ export function GeneralForm({
                 autoComplete="off"
             />
 
+            {/* ARIA puts aria-invalid on the radio group, not on a radio. */}
             <fieldset
-                className="grid gap-2"
+                role="radiogroup"
+                className="group/platforms grid gap-2"
                 disabled={disabled}
+                aria-labelledby="platform-legend"
                 aria-describedby={[hintId, errorId].filter(Boolean).join(' ')}
+                aria-invalid={errors.platform ? true : undefined}
             >
-                <legend className="mb-2 text-sm font-medium text-foreground">
+                <legend
+                    id="platform-legend"
+                    className="mb-2 text-sm font-medium text-foreground"
+                >
                     Platform
                 </legend>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {platforms.map((platform) => (
                         <label
                             key={platform.value}
-                            className="flex min-h-10 cursor-pointer items-center justify-center rounded-md bg-card px-3 py-2 text-center text-sm text-body shadow-xs inset-ring inset-ring-input outline-offset-2 outline-ring transition-colors hover:bg-accent has-checked:font-medium has-checked:text-foreground has-checked:inset-ring-2 has-checked:inset-ring-primary has-focus-visible:outline-2 has-disabled:cursor-not-allowed has-disabled:opacity-50 dark:bg-foreground/5"
+                            className="flex min-h-10 cursor-pointer items-center justify-center rounded-md bg-card px-3 py-2 text-center text-sm text-body shadow-xs inset-ring inset-ring-input outline-offset-2 outline-ring transition-colors group-aria-invalid/platforms:inset-ring-destructive hover:bg-accent has-checked:font-medium has-checked:text-foreground has-checked:inset-ring-2 has-checked:inset-ring-primary has-focus-visible:outline-2 has-disabled:cursor-not-allowed has-disabled:opacity-50 dark:bg-foreground/5"
                         >
                             <input
                                 type="radio"
