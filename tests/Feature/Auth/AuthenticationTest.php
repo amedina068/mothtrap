@@ -5,6 +5,7 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\RateLimiter;
+use Inertia\Testing\AssertableInertia;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
 
@@ -77,6 +78,19 @@ class AuthenticationTest extends TestCase
         $response->assertRedirect(route('home'));
 
         $this->assertGuest();
+    }
+
+    public function test_log_out_clears_the_browser_history()
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post(route('logout'))->assertRedirect(route('home'));
+
+        // The next page tells the browser to drop the history of the session,
+        // so Back does not show the pages of the signed-in user.
+        $page = AssertableInertia::fromTestResponse($this->followingRedirects()->get(route('home')))->toArray();
+        $this->assertSame('auth/Login', $page['component']);
+        $this->assertTrue($page['clearHistory'] ?? false);
     }
 
     public function test_the_sixth_wrong_password_shows_the_lockout_message_on_the_email_field()
