@@ -270,14 +270,14 @@ class PageShapeTest extends TestCase
         $this->callTool($tool, $arguments + ['cursor' => 'x'.$first['meta']['next_cursor']])->assertSee('invalid_arguments');
     }
 
-    public function test_the_mcp_event_list_uses_the_page_number_as_the_cursor(): void
+    public function test_the_mcp_event_list_uses_a_keyset_cursor_and_not_the_page_number(): void
     {
         Event::factory()->for($this->issue)->create();
 
         $first = $this->mcp(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1]);
-        $second = $this->mcp(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1, 'cursor' => '2']);
 
-        $this->assertSame('2', $first['meta']['next_cursor']);
-        $this->assertSame('1', $second['meta']['prev_cursor']);
+        $this->assertFalse(ctype_digit($first['meta']['next_cursor']));
+        $this->assertNull($first['meta']['from']);
+        $this->callTool(ListEventsTool::class, ['issue_id' => $this->issue->id, 'per_page' => 1, 'cursor' => '2'])->assertSee('invalid_arguments');
     }
 }

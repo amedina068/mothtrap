@@ -3,11 +3,15 @@
 namespace App\Mcp\Tools;
 
 use App\Models\Event;
+use App\Models\Issue;
 use App\Models\User;
+use App\Support\EventPayload;
 use App\Support\IssueDetail;
 use App\Support\Page;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Pagination\CursorPaginator;
+use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -29,6 +33,15 @@ use Throwable;
 #[IsOpenWorld(false)]
 class ListEventsTool extends ProductTool
 {
+    /** The largest page size. Each row costs one payload decode for the message. */
+    private const MAX_PER_PAGE = 50;
+
+    /** The columns of the page query. Only the returned rows get their payload read. */
+    private const COLUMNS = ['id', 'event_id', 'received_at', 'occurred_at', 'environment', 'release', 'level', 'platform', 'user_id'];
+
+    /** The pair table of each filter column. */
+    private const PAIR_TABLES = ['environment' => 'issue_environments', 'release' => 'issue_releases'];
+
     public function ability(): string
     {
         return TokenAbilities::ISSUES_READ;
@@ -41,7 +54,7 @@ class ListEventsTool extends ProductTool
                 'issue_id' => ['required', 'integer'],
                 'environment' => ['nullable', 'string', 'max:64'],
                 'release' => ['nullable', 'string', 'max:200'],
-                'per_page' => ['nullable', 'integer'],
+                'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
                 'cursor' => ['nullable', 'string'],
             ]);
 
@@ -51,15 +64,28 @@ class ListEventsTool extends ProductTool
                 return self::issueNotFound((int) $input['issue_id']);
             }
 
-            $events = $issue->events()
-                ->when($input['environment'] ?? null, fn ($query, string $environment) => $query->where('environment', $environment))
-                ->when($input['release'] ?? null, fn ($query, string $release) => $query->where('release', $release))
-                ->orderByDesc('received_at')
-                ->orderByDesc('id')
-                ->simplePaginate(Page::perPage($input['per_page'] ?? null), ['*'], 'page', Page::pageNumber($input['cursor'] ?? null));
+            $perPage = (int) ($input['per_page'] ?? Page::PER_PAGE);
+            $filters = array_filter([
+                'environment' => $input['environment'] ?? null,
+                'release' => $input['release'] ?? null,
+            ], fn (?string $value): bool => $value !== null && $value !== '');
+
+            $events = self::hasPairs($issue, $filters)
+                ? Page::cursorPaginate(
+                    $issue->events()->getQuery()
+                        ->select(self::COLUMNS)
+                        ->where($filters)
+                        ->orderByDesc('received_at')
+                        ->orderByDesc('id'),
+                    $perPage,
+                    $input['cursor'] ?? null,
+                )
+                : new CursorPaginator([], $perPage);
+
+            $messages = self::messages(collect($events->items())->pluck('id')->all());
 
             return self::ok(['issue' => ['id' => $issue->id, 'title' => $issue->title, 'times_seen' => $issue->times_seen]]
-                + Page::fromSimple($events, $events->getCollection()->map(fn (Event $event): array => [
+                + Page::fromCursor($events, collect($events->items())->map(fn (Event $event): array => [
                     'event_id' => $event->event_id,
                     'received_at' => IssueDetail::time($event->received_at),
                     'occurred_at' => IssueDetail::time($event->occurred_at),
@@ -68,24 +94,61 @@ class ListEventsTool extends ProductTool
                     'level' => $event->level->value,
                     'platform' => $event->platform,
                     'user_id' => $event->user_id,
-                    'message' => self::message($event),
+                    'message' => $messages[$event->id] ?? null,
                 ])->all()));
         });
+    }
+
+    /**
+     * False when the issue has no event with the environment or the release
+     * of a filter. The primary key of the pair table answers this, so the
+     * tool does not scan the events of the issue for a value that it never
+     * had.
+     *
+     * @param  array<string, string>  $filters
+     */
+    private static function hasPairs(Issue $issue, array $filters): bool
+    {
+        foreach ($filters as $column => $value) {
+            if (! DB::table(self::PAIR_TABLES[$column])->where('issue_id', $issue->id)->where($column, $value)->exists()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The message of each event by id. One query reads the payload of the
+     * returned rows only.
+     *
+     * @param  array<int, mixed>  $ids
+     * @return array<int, string|null>
+     */
+    private static function messages(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return Event::query()->toBase()->whereIn('id', $ids)->pluck('payload', 'id')
+            ->map(fn (mixed $payload): ?string => self::message($payload))
+            ->all();
     }
 
     /**
      * The message of the exception that the app raised last, or the log
      * message.
      */
-    private static function message(Event $event): ?string
+    private static function message(mixed $payload): ?string
     {
         try {
-            $payload = (array) $event->payload;
+            $event = EventPayload::decode($payload);
         } catch (Throwable) {
             return null;
         }
 
-        $exceptions = $payload['exception']['values'] ?? [];
+        $exceptions = $event['exception']['values'] ?? [];
 
         if (is_array($exceptions) && $exceptions !== []) {
             $last = end($exceptions);
@@ -93,7 +156,7 @@ class ListEventsTool extends ProductTool
             return trim(($last['type'] ?? '').': '.($last['value'] ?? ''), ': ') ?: null;
         }
 
-        return $payload['message']['formatted'] ?? null;
+        return $event['message']['formatted'] ?? null;
     }
 
     /**
@@ -105,7 +168,7 @@ class ListEventsTool extends ProductTool
             'issue_id' => $schema->integer()->description('The id from list-issues.')->required(),
             'environment' => $schema->string()->description('Show only the events of this environment.'),
             'release' => $schema->string()->description('Show only the events of this release.'),
-            'per_page' => $schema->integer()->description('The page size, from 1 to 100. The default is 25.'),
+            'per_page' => $schema->integer()->description('The page size, from 1 to 50. The default is 25.'),
             'cursor' => $schema->string()->description('The meta.next_cursor or meta.prev_cursor value of the last call. Send it to read that page.'),
         ];
     }
