@@ -19,7 +19,7 @@ use crate::AppState;
 use crate::dead_letter::{self, DeadLetter};
 use crate::keys::Snapshot;
 use crate::metrics::Dropped;
-use crate::spool::{Position, Reader, Record};
+use crate::pipeline::spool::{Position, Reader, Record};
 
 /// The version of the spool record format.
 const RECORD_VERSION: u8 = 1;

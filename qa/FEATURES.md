@@ -1,0 +1,786 @@
+# rustybar feature catalog for QA
+
+This file lists each user-facing feature of rustybar, as a user sees it. Each feature gives the role that uses it, the location, what it must do, and numbered QA steps with the expected result.
+
+The QA persona council reads this file. A persona does not read the source code. If the app does something that this file does not describe, report it. If this file describes something that the app does not do, report it.
+
+## How to read this file
+
+- Each feature has a stable id: `F-01` and up. Use the id in each finding.
+- "Role" uses the roles of the role table below.
+- `<url>` is the app URL in `instance.json`. `<id>` is a record id that you read in the app. `<cli>` is the command prefix in `instance.json`.
+- Text in quotes is the exact text that the app shows.
+- "Planned" features are not in every build. If the build does not have a planned feature, write it in "Not tested" with the reason "not in this build".
+
+## The instance
+
+Each persona gets its own instance. `instance.json` gives these facts:
+
+| Field | Content |
+| --- | --- |
+| `url` | The app URL, for example `http://localhost:18081`. |
+| `accounts.owner` | Ana Example, owner of the organization "Example Inc". |
+| `accounts.admin` | Ben Example, admin of "Example Inc". |
+| `accounts.member` | Cleo Example, member of "Example Inc". |
+| `accounts.outsider` | Omar Outsider, owner of a second organization, "Other Corp". Omar is also the instance owner. |
+| `projects` | The id, the name, the organization and the DSN of each project. |
+| `cli` | The command prefix for the `rustybar:*` commands, for example `docker exec -i qa-technical php artisan`. |
+| `mail_log` | The command that shows the container log. The app writes each email to this log. No email leaves the instance. |
+| `setup_url` | Only for an empty instance. The setup URL with its token. |
+
+The demo data of "Example Inc":
+
+- Two projects: "Storefront" (Laravel, 16 issues) and "Checkout web" (Vue, 14 issues). Some issues are resolved, some are muted, and two are regressions.
+- The releases `2026.11.4`, `2026.11.5`, `2026.12.0` and `2026.12.1`, and the environments `production` and `staging`.
+- Three alert rules for each project.
+- Three notification channels: "On-call email" (`oncall@example.com`), "#errors on Slack" and "Incident bot" (a webhook). The Slack and webhook addresses are not real, so a test send to them fails.
+- An open invitation for `dev@example.com`.
+- Each project has a Sentry key "Default", a Rollbar "Server token" and a Rollbar "Browser token".
+
+"Other Corp" has one project, "Other API", with no issues.
+
+## Public docs
+
+The technical persona can read these public docs. Do not open other files of the repository.
+
+- README: `https://raw.githubusercontent.com/amedina068/rustybar/main/README.md`
+- Install guide for agents: `https://raw.githubusercontent.com/amedina068/rustybar/main/INSTALL.md`
+- OpenAPI file: `https://raw.githubusercontent.com/amedina068/rustybar/main/docs/api/openapi.yaml`
+- Ingest health: `https://raw.githubusercontent.com/amedina068/rustybar/main/docs/ingest-health.md`
+- The app also serves `<url>/llms.txt` and `<url>/skill.md`.
+
+## The role table
+
+An organization has three roles: owner, admin and member. An outsider is a user of another organization.
+
+| Action | Owner | Admin | Member | Outsider |
+| --- | --- | --- | --- | --- |
+| See the projects, issues, releases, keys page, settings page, alerts, channels and members of the organization | Yes | Yes | Yes | No, the app answers 404 |
+| Resolve, mute, unresolve, assign and comment on issues, also in bulk | Yes | Yes | Yes | No |
+| Create a project | Yes | Yes | No, 403 | No |
+| Change project settings, hide environments, delete a project | Yes | Yes | No, read-only | No |
+| Create, edit, rotate, disable and enable keys | Yes | Yes | No | No |
+| See the full Rollbar server token (Reveal, after a password check) | Yes | Yes | No, masked | No |
+| See the Rollbar browser token and the DSN | Yes | Yes | Yes | No |
+| Create, edit, pause and delete alert rules | Yes | Yes | No | No |
+| Create, edit, test and delete notification channels | Yes | Yes | No | No |
+| See the emails of members and the open invitations | Yes | Yes | No, names and roles only | No |
+| Invite a member or an admin | Yes | Yes | No | No |
+| Invite an owner, give or take the owner role | Yes | No | No | No |
+| Change the role of a member or an admin, remove them | Yes | Yes | No | No |
+| Change the role of an owner, remove an owner | Yes | No | No | No |
+
+Rules for every role:
+
+- A project, an issue or any record of another organization answers 404, the same as a record that does not exist.
+- A member who tries an admin action gets 403 "You do not have access to this page".
+- The organization must keep at least one owner.
+- An API token acts with the role of its user.
+
+## Error pages
+
+| Status | Title |
+| --- | --- |
+| 400 | The address is not set up for this instance. |
+| 401 | "Log in to see this page" |
+| 403 | "You do not have access to this page" |
+| 404 | "We cannot find this page" |
+| 419 | "This page expired" |
+| 429 | "Too many requests" |
+| 500 | "The server had an error" |
+| 503 | "rustybar is not available now" |
+
+The 403, 404, 419 and 500 pages have a "Go to the dashboard" link.
+
+---
+
+## Account and access
+
+### F-01 First setup
+
+- Role: the operator of a new server, before any account exists.
+- Location: `<url>/setup`. The container log and `rustybar:setup-url` give the setup URL with its token.
+- Must do: create the owner account, the organization and the first project. Then show the first-event page. The page closes for good when the first user exists.
+- Needs: an empty instance (`QA_EMPTY=1`). On a seeded instance, only do steps 8 and 9.
+
+QA steps:
+
+1. Open `<url>/login` on an empty instance. Expected: the app goes to `<url>/setup`.
+2. Open `<url>/setup` with no token. Expected: the title "Find the setup URL", three commands with Copy buttons, and a field "Setup token or setup URL".
+3. Paste a wrong token and click "Continue". Expected: the alert "The token in this URL is not correct. Copy the full setup URL again."
+4. Paste the full setup URL from `instance.json` and click "Continue". Expected: the title "Set up rustybar" with the fieldsets "Owner account" and "Workspace".
+5. Submit the form empty. Expected: an error next to each required field.
+6. Enter a weak password, for example `password`. Expected: an error that gives the password rules. A production instance needs 12 characters, mixed case, a number and a symbol.
+7. Fill in a name, `owner@example.com`, a strong password two times, and keep the default organization and project. Click "Create the owner account". Expected: you are logged in and you see the first-event page of "My first project".
+8. Open `<url>/setup` again. Expected: the login page with "This instance is already set up. Log in with your account."
+9. Open `<url>/register`. Expected: 404. rustybar has no public sign-up.
+
+### F-02 Log in and log out
+
+- Role: every user.
+- Location: `<url>/login`. The user menu at the bottom of the sidebar has "Log out".
+- Must do: log in with email and password, remember the session if asked, limit wrong attempts, and log out.
+
+QA steps:
+
+1. Open `<url>/login`. Expected: "Log in to your account", the fields "Email address" and "Password", "Remember me", "Forgot your password?" and "Log in". No sign-up link.
+2. Log in as the owner. Expected: the projects page.
+3. Log in with the email in upper case. Expected: the login works.
+4. Log in with a wrong password. Expected: "These credentials do not match our records." The email stays in the field.
+5. Enter a wrong password 6 times in one minute. Expected: "Too many login attempts. Please try again in N seconds." After N seconds, the right password works.
+6. Open the user menu and click "Log out". Expected: the login page. The back button does not show a dashboard page with data.
+7. Open `<url>/projects` when you are logged out. Expected: the login page. After login, the app opens the projects page.
+
+### F-03 Forgot password and reset password
+
+- Role: every user.
+- Location: `<url>/forgot-password`, then the link in the email (read it with `mail_log`).
+- Must do: send a reset link that works for 60 minutes and sets a new password.
+
+QA steps:
+
+1. Click "Forgot your password?" on the login page. Expected: "Forgot password" with the field "Email address".
+2. Enter the email of the member and click "Email password reset link". Expected: "We have emailed your password reset link."
+3. Read the email in the container log. Open the reset link. Expected: "Reset password" with the email filled in.
+4. Enter a new strong password two times and click "Reset password". Expected: the login page with "Your password has been reset."
+5. Log in with the new password. Expected: the login works. The old password does not work.
+6. Open the same reset link again. Expected: an error that the link is not valid.
+7. Ask for a reset for an email with no account. Expected: a clear answer. Write the exact text in your report.
+
+### F-04 Two-factor authentication
+
+- Role: every user.
+- Location: `<url>/settings/security`, section "Two-factor authentication". At login: `<url>/two-factor-challenge`.
+- Must do: turn on two-factor login with an authenticator app, show recovery codes, ask for a code at each login, and turn it off.
+- Note: to make a code, use the setup key with TOTP (RFC 6238: SHA-1, 6 digits, 30 seconds).
+
+QA steps:
+
+1. Open "Settings", then "Security". Expected: the app asks for your password first (F-05).
+2. Click "Enable 2FA". Expected: a dialog with a QR code, "Continue", and the setup key with a Copy button.
+3. Click "Continue". Enter a wrong code. Expected: "The provided two factor authentication code was invalid."
+4. Enter the right code and click "Confirm". Expected: two-factor is on. The page shows "Disable 2FA" and "View recovery codes".
+5. Click "View recovery codes". Expected: 8 codes. "Regenerate codes" makes 8 new codes, and the old codes stop working.
+6. Log out and log in with the password. Expected: "Authentication code" asks for 6 digits. The right code opens the projects page.
+7. Log in again and use a recovery code. Expected: the login works. The same recovery code does not work a second time.
+8. Click "Disable 2FA". Expected: two-factor is off. The next login asks for no code.
+
+### F-05 Confirm password
+
+- Role: every user.
+- Location: `<url>/user/confirm-password`. The app shows it before the security settings and before Reveal on the keys page.
+- Must do: ask for the password one time, then remember the check for 3 hours.
+
+QA steps:
+
+1. Open `<url>/settings/security`. Expected: "Confirm password" with one field.
+2. Enter a wrong password. Expected: an error, and you stay on the page.
+3. Enter the right password. Expected: the security page opens.
+4. Open the security page again in the same session. Expected: no password question.
+
+### F-06 Profile, email change and email verification
+
+- Role: every user.
+- Location: `<url>/settings/profile`. After an email change: `<url>/email/verify`.
+- Must do: change the name and the email. A new email must be verified before the user can use the dashboard.
+
+QA steps:
+
+1. Open "Settings". Expected: the "Profile" page with "Name" and "Email address", and the navigation "Profile", "Security", "Appearance".
+2. Change the name and click "Save". Expected: "Profile updated." The new name shows in the sidebar.
+3. Change the email to a new `example.com` address and click "Save". Expected: a notice that the email is not verified, with a link to send the verification email.
+4. Open `<url>/projects`. Expected: the app goes to "Email verification" with "Resend verification email".
+5. Click "Resend verification email". Read the email in the container log. Open the link. Expected: the email is verified and the dashboard works again.
+6. Enter the email of another user. Expected: an error that the email is taken.
+
+### F-07 Change password
+
+- Role: every user.
+- Location: `<url>/settings/security`, section "Update password".
+- Must do: change the password after a check of the current password.
+
+QA steps:
+
+1. Enter a wrong current password and a new password. Click "Save". Expected: an error on "Current password".
+2. Enter a new password and a different confirmation. Expected: an error on the confirmation.
+3. Enter the right current password and a strong new password two times. Expected: "Password updated."
+4. Log out and log in with the new password. Expected: the login works.
+
+### F-08 Delete account
+
+- Role: every user.
+- Location: `<url>/settings/profile`, section "Delete account".
+- Must do: delete the account after a password check, log the user out, and keep the data of the organization.
+
+QA steps:
+
+1. Click "Delete account". Expected: a dialog that asks for the password and says that this cannot be undone.
+2. Enter a wrong password. Expected: "The password is incorrect." The account stays.
+3. As the member, enter the right password. Expected: you are logged out. The member cannot log in again.
+4. As the owner, open "Members". Expected: the deleted member is not in the list. Their comments show "A removed user". Their issues have no assignee.
+5. If you are the only owner of the organization, try to delete your account. Report what the app tells you about the organization that stays with no owner.
+
+### F-09 Appearance and dark mode
+
+- Role: every user.
+- Location: `<url>/settings/appearance`.
+- Must do: switch between "Light", "Dark" and "System". The browser keeps the choice.
+
+QA steps:
+
+1. Click "Dark". Expected: every page uses the dark theme at once.
+2. Reload the page and open other pages. Expected: the dark theme stays.
+3. Click "System" and set the browser color scheme to dark, then to light. Expected: the app follows the browser.
+4. Open each page of the app in dark mode. Expected: all text, borders, charts, code blocks, badges and dialogs are readable.
+
+---
+
+## Organizations, projects and people
+
+### F-10 Navigation, sidebar and project switcher
+
+- Role: every user.
+- Location: the sidebar on each dashboard page.
+- Must do: show the current project, switch projects, and link to each page of the project and the organization.
+
+QA steps:
+
+1. Log in as the owner. Expected: the sidebar shows the logo, the project switcher, the group "Project" (Issues, Releases, Alerts, Keys, Settings), the group with the organization name (Projects, Members, Channels), and the user menu.
+2. Open the project switcher. Expected: the organization name, all projects with a check on the current one, and "New project".
+3. Select the other project. Expected: its issue list opens. The switcher shows its name.
+4. Open "Members". Expected: the group "Project" still links to the last project that you opened.
+5. Collapse the sidebar. Expected: the sidebar shows icons only. Reload the page. Expected: the sidebar stays collapsed.
+6. As the member, open the project switcher. Expected: no "New project".
+
+### F-11 Organizations
+
+- Role: every user.
+- Location: the organization name in the sidebar and in the project switcher.
+- Must do: keep the data of each organization separate. A user sees only the organization that the user belongs to.
+
+QA steps:
+
+1. Log in as the outsider. Expected: only "Other API" and the organization "Other Corp".
+2. As the outsider, open the issue URL of a "Storefront" issue. Expected: 404 "We cannot find this page".
+3. As the owner of "Example Inc", open `<url>/projects/<id of Other API>/issues`. Expected: 404.
+4. As the owner, open "Members" and "Channels". Expected: only the people and channels of "Example Inc".
+
+### F-12 Project list
+
+- Role: every user.
+- Location: `<url>/projects`. `<url>/` and `<url>/dashboard` go there.
+- Must do: show one card for each project with its open issues and its activity of the last 24 hours.
+
+QA steps:
+
+1. Open `<url>/projects` as the owner. Expected: "Projects" with a card for "Checkout web" and "Storefront", sorted by name.
+2. Read a card. Expected: the name, the platform, the id, an "<n> open" badge, a 24-hour chart, "<n> events in 24h", and the time of the last event or "no events".
+3. Click a card. Expected: the issue list of the project.
+4. As the outsider, open the page. Expected: only "Other API".
+5. As a member of an organization with no project, open the page. Expected: "No projects yet." and "Ask an admin of the organization to create a project."
+
+### F-13 Create a project
+
+- Role: owner, admin.
+- Location: `<url>/projects/create`, or "New project" on the projects page and in the switcher.
+- Must do: create a project with a DSN, a Rollbar server token, a Rollbar browser token and a "New issues" alert rule. Then open the first-event page.
+
+QA steps:
+
+1. Click "New project". Expected: "New project" with "Name", a "Platform" choice with 8 options (default "Laravel"), and "Create the project".
+2. Submit with no name. Expected: an error on "Name".
+3. Enter "QA Shop API", select "Node.js" and click "Create the project". Expected: "Project QA Shop API created." and the first-event page of the new project.
+4. Open the keys page of the new project. Expected: a Sentry key, a Rollbar server token and a Rollbar browser token.
+5. Open the alerts page of the new project. Expected: a rule "New issues" with no channel.
+6. As the member, open `<url>/projects/create`. Expected: 403.
+
+### F-14 Setup guide (first-event page)
+
+- Role: every user of the organization. Only an owner or an admin can create a browser token.
+- Location: `<url>/projects/<id>/first-event`. The app opens it after the first setup and after a new project.
+- Must do: show the DSN, the Rollbar tokens and endpoints, a test command, and the SDK snippets with the real values of the project. Check every 3 seconds until the first event arrives, then link to the issue.
+
+QA steps:
+
+1. Open the first-event page of a new project. Expected: "Send the first event" and the box "Waiting for the first event".
+2. Read "Connection details". Expected: the "Sentry DSN", the "Rollbar browser token", the "Rollbar endpoint" and the "Rollbar item URL", each with a Copy button. The server token is not shown. The page says to copy it on the keys page.
+3. Click each Copy button. Expected: the button shows "Copied", and the clipboard holds the value.
+4. Open each tab of "Sentry SDK" (Laravel, PHP, JavaScript, Vue, React, Node.js, Python) and "Rollbar SDK" (Laravel, PHP, JavaScript, Node.js, Python). Expected: each snippet uses the real DSN or endpoint of this project. Server snippets show `<post_server_item token>`.
+5. Copy the command of "Send a test event" and run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "rustybar test event" and "Open the issue". You do not reload the page.
+6. Click "Open the issue". Expected: the issue page of the test event.
+7. As the owner, disable the browser token on the keys page (F-18). Open the first-event page. Expected: "This project has no browser token." and "Create browser token". Click it. Expected: "Key created." and a new browser token on the page.
+8. As the member, do step 7. Expected: "An owner or an admin can create one." and no button.
+
+### F-15 Members and roles
+
+- Role: every user can see the list. Owner and admin manage it.
+- Location: `<url>/members`, panel "Members".
+- Must do: list the people of the organization, change roles, remove people, and protect the last owner.
+
+QA steps:
+
+1. Open "Members" as the owner. Expected: "Members", the panel "Invite a person", the panel "Members" with "(you)" after your name, and the panel "Open invitations".
+2. Change the role of Cleo from member to admin. Expected: "Cleo Example is now admin." The role stays after a reload.
+3. Click "Remove" on a member. Expected: a dialog "Remove <name>?" that says that the person loses access and that their issues get no assignee. Click "Remove". Expected: "<name> was removed."
+4. As the only owner, change your own role to admin. Expected: the error "The organization must keep at least one owner." The role stays owner on the screen and after a reload.
+5. As the admin, open "Members". Expected: no role control and no "Remove" on the owner row. The role list has no "owner".
+6. As the member, open "Members". Expected: names and role badges only. No emails, no invitations, no controls.
+
+### F-16 Invitations
+
+- Role: owner, admin.
+- Location: `<url>/members`, panels "Invite a person" and "Open invitations".
+- Must do: make a one-time invitation link that works for 7 days. rustybar shows the link one time and sends no email.
+
+QA steps:
+
+1. Enter `new.dev@example.com`, select "member" and click "Make a link". Expected: a box "Send this link to new.dev@example.com. It works one time, for 7 days. rustybar shows it only now." with a Copy field.
+2. Reload the page. Expected: the link is not shown again. The invitation is in "Open invitations" with the role, the expiry and the person who made it.
+3. Invite the same email again. Expected: a new link. The old link stops working.
+4. Invite the email of a current member. Expected: "This person is already a member."
+5. Enter an email that is not valid. Expected: an error on the email field.
+6. Click "Remove" on an open invitation. Expected: "Invitation removed. The link does not work now." The link answers "This invitation link does not work."
+7. As the admin, look at the role list. Expected: "admin" and "member" only.
+
+### F-17 Accept an invitation
+
+- Role: a person with an invitation link.
+- Location: `<url>/invitations/<token>`.
+- Must do: let a new person make an account and join, and let a person with an account join with one click.
+
+QA steps:
+
+1. Open a new link as a guest, for an email with no account. Expected: "Join an organization", "Join Example Inc as member with <email>.", and the fields "Your name", "Password", "Password again".
+2. Enter a name and a strong password two times. Click "Make the account and join". Expected: "You joined Example Inc." and the projects page.
+3. Open the same link again. Expected: "This invitation link does not work. It expired, or somebody used it."
+4. Invite the email of the outsider. Open the link as a guest. Expected: "An account with this email exists. Log in, then open the link again." and "Log in".
+5. Log in as the outsider and open the link. Expected: "Join Example Inc". Click it. Expected: the outsider joins and sees the projects of Example Inc.
+6. Log in as another user and open a link for a different email. Expected: "You are logged in with another email address. Log out, then open the link again."
+7. Change one character of a link and open it. Expected: "This invitation link does not work."
+
+---
+
+## Keys and ingest
+
+### F-18 Keys page: DSN keys and Rollbar tokens
+
+- Role: every user can see the page. Owner and admin manage the keys.
+- Location: `<url>/projects/<id>/keys`.
+- Must do: show the DSN keys and the Rollbar tokens of the project. Create, edit, rotate, disable and enable them. Show a Rollbar server token in full only one time, after a password check. A change reaches the ingest within 5 seconds.
+
+QA steps:
+
+1. Open "Keys" as the owner. Expected: "Client keys", the section "Sentry DSN" with each key, and the section "Rollbar access tokens" with the two endpoint URLs and each token.
+2. Read a key card. Expected: the name, "Active" or "Disabled", the DSN or token with a Copy button, the rate limit, and when the key was last used.
+3. Look at the server token. Expected: the first 4 characters, then dots. The browser token is shown in full.
+4. Click "Reveal" on the server token. Expected: the password check (F-05), then the box "Copy the server token <name> now" with the full value and "Done".
+5. Click "New DSN key", keep the name and click "Create". Expected: "Key created." and a new DSN.
+6. Click "New token", select the scope `post_server_item`, and click "Create". Expected: "Key created." and the one-time box with the full token.
+7. Click "Edit" on a key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "limit 5/min".
+8. Click "Rotate" on a key. Expected: the dialog "Rotate <name>?". Confirm. Expected: "Key rotated. Update the SDKs that use the old value." After 5 seconds, the old value gets 403 from the ingest, and the new value works.
+9. Click "Disable". Expected: "Key disabled. The ingest refuses it within 5 seconds." After 5 seconds, the ingest answers 403 "The key is disabled." Click "Enable". Expected: "Key enabled." and the key works again.
+10. As the member, open "Keys". Expected: no create, edit, rotate, disable or reveal controls. The server token stays masked with "Only an owner or an admin can see this server token."
+
+### F-19 Sentry SDK ingest (envelope and store)
+
+- Role: an app that uses an official Sentry SDK.
+- Location: `POST <url>/api/<project id>/envelope/` and `POST <url>/api/<project id>/store/`.
+- Must do: accept events from the official Sentry SDKs with the DSN of the project. Group the events into issues. Answer at once, and show the issue within about 5 seconds.
+
+QA steps:
+
+1. Send the test envelope of the first-event page. Expected: 200 with `{"id":"<32 hex>"}`. The issue shows in the issue list within 5 seconds.
+2. Send an error with the official `@sentry/node` SDK and with `sentry-sdk` for Python, with `release`, `environment`, a user, tags and breadcrumbs. Expected: one issue for each error. The issue page shows the release, the environment, the user, the tags and the breadcrumbs.
+3. Send the same error 3 times. Expected: one issue with 3 events.
+4. Send two errors with the same `fingerprint`. Expected: one issue.
+5. Send the key in the `sentry_key` query parameter instead of the header. Expected: 200.
+6. Send a gzip body with `Content-Encoding: gzip`. Expected: 200.
+7. Send to `/store/` with one event JSON. Expected: 200 with the event id.
+8. Send with a wrong key. Expected: 403 with a JSON `detail` that names the problem, and the same text in `X-Sentry-Error`.
+9. Send with the key of another project. Expected: 403 "The key is not valid for this project."
+10. Send a broken envelope (the first line is not JSON). Expected: 400 with a clear `detail`.
+11. Send an event larger than 1 MiB. Expected: 413.
+12. Send an envelope with a `transaction` item only. Expected: 200, and no issue.
+13. Send an `OPTIONS` preflight from a browser origin. Expected: 200 with `Access-Control-Allow-Origin: *`.
+
+### F-20 Rollbar SDK ingest
+
+- Role: an app that uses an official Rollbar SDK.
+- Location: `POST <url>/api/1/item/`. The token goes in `X-Rollbar-Access-Token` or in the body.
+- Must do: accept items from the official Rollbar SDKs. A server token (`post_server_item`) accepts every platform. A browser token (`post_client_item`) accepts only client platforms. A repeated item `uuid` makes no second event.
+
+QA steps:
+
+1. Send an error with the official `rollbar` SDK for Node and with `pyrollbar`, with the server token and the endpoint of the keys page. Expected: 200 `{"err":0,...}` and an issue within 5 seconds.
+2. Send a JavaScript item with the browser token and `"platform": "browser"`. Expected: 200.
+3. Send an item with the browser token and `"platform": "python"`. Expected: 403 with a message about the `post_client_item` scope.
+4. Send the same item with the same `uuid` two times. Expected: 200 both times. The issue has one event, not two.
+5. Send with no token. Expected: 401 "The access token is missing. Send the X-Rollbar-Access-Token header."
+6. Send with a token of the wrong form, then with an unknown token. Expected: 401, then 403, each with a clear message.
+7. Send a body with no `data.body`. Expected: 422 with a clear message.
+
+### F-21 Rate limits
+
+- Role: owner, admin set the limits. The SDKs get the answer.
+- Location: project settings (F-31), the key edit dialog (F-18), and the ingest routes.
+- Must do: refuse events over the limit of the key or the project with 429 and `Retry-After`. The official SDKs then wait.
+
+QA steps:
+
+1. Set the rate limit of one DSN key to 5 events each minute.
+2. After 5 seconds, send 20 events fast with that key. Expected: the first events get 200. The rest get 429 with `Retry-After` and `X-Sentry-Rate-Limits`.
+3. Do the same with a Rollbar token. Expected: 429 "The access token is over its rate limit." with `Retry-After` and the `X-Rate-Limit-*` headers.
+4. Wait for the time in `Retry-After`. Send one event. Expected: 200.
+5. Remove the limit. Expected: the burst gets 200.
+
+### F-22 Personal data scrubbing (PII)
+
+- Role: owner, admin set the rules. Every user sees the result.
+- Location: project settings, panel "Personal data (PII)", and the issue page.
+- Must do: remove passwords, tokens, secrets, cookies, the `Authorization` header and card numbers before rustybar stores an event. Extra key words remove more values.
+
+QA steps:
+
+1. Send an event with a request header `Authorization: Bearer abc`, a cookie, a body field `password` and a card number `4111 1111 1111 1111`. Expected: the issue page shows "[Filtered]" for each value.
+2. In project settings, add the key word `iban`. Save. Send an event with an extra field `customer_iban`. Expected: "[Filtered]".
+3. Add a key word with a space, for example `my key`. Expected: "A PII key word can have letters, numbers, "_", "-" and "." only."
+4. Turn off "Use the default rules". Save. Send step 1 again. Report what the issue page shows.
+
+---
+
+## Issues
+
+### F-23 Issue list
+
+- Role: every user of the organization.
+- Location: `<url>/projects/<id>/issues`.
+- Must do: list the issues of the project with status tabs, filters, search, sort and pages. The URL keeps the filters.
+
+QA steps:
+
+1. Open "Issues" of "Storefront". Expected: "Issues", the tabs "Unresolved" (default), "Resolved", "Muted" and "All", the search field, the filters "Level", "Environment" and "Release", and "Sort by".
+2. Read a row. Expected: a checkbox, the title, a level badge, the culprit, a 24-hour chart, the events, the users, "Last seen" and the assignee. A regression has a "Regression" badge.
+3. Click each tab. Expected: the counts on the tabs match the rows.
+4. Type part of a title in the search field. Expected: the list changes after a short pause, with only the matching issues.
+5. Select "Level: error", then "Environment: production", then a release. Expected: each filter narrows the list. The URL holds each filter.
+6. Copy the URL, open it in a new tab. Expected: the same filters and the same list.
+7. Sort by "Events". Expected: the issue with the most events is first.
+8. Set filters that match nothing. Expected: "No issue matches these filters." and "Clear the filters". Click it. Expected: the full list.
+9. Send 60 events with 60 different messages to one project. Open its issue list. Expected: "1-50 of N", "Previous" and "Next". "Next" opens the next page.
+10. Open the "Unresolved" tab of "Other API". Expected: "No errors yet." and "Show the DSN and the tokens".
+11. Put a bad value in the URL, for example `?status=closed`. Report what the list shows.
+12. Planned: search by tag with `key:value`, for example `browser:Chrome`. Expected: only the issues with that tag value.
+13. Planned: the list updates by itself when a new event arrives.
+
+### F-24 Bulk actions and Undo
+
+- Role: every user of the organization.
+- Location: the issue list.
+- Must do: select issues and resolve, mute, unresolve or assign them in one action.
+
+QA steps:
+
+1. Select 3 issues. Expected: a bar "3 selected" with "Resolve", "Mute", "Unresolve", "Assign" and "Clear".
+2. Click "Resolve". Expected: "3 issues resolved." The issues leave the "Unresolved" tab and show in "Resolved".
+3. Select the header checkbox. Expected: all issues of the page are selected.
+4. Select 2 issues and assign them to Ben. Expected: "2 issues assigned." The rows show Ben.
+5. Select the same 2 issues and select "Nobody". Expected: "Assignee removed from 2 issues."
+6. Change a filter while issues are selected. Expected: the selection clears.
+7. Planned: after a bulk action, the toast has "Undo". Click it. Expected: the issues go back to their earlier state.
+
+### F-25 Issue page
+
+- Role: every user of the organization.
+- Location: `<url>/projects/<id>/issues/<issue id>`. `?event=<event id>` opens one event.
+- Must do: show the latest event of the issue with its stack trace, breadcrumbs, request, user, contexts and tags, and let the user move between events.
+
+QA steps:
+
+1. Open a Laravel issue of "Storefront". Expected: the back link, the level and status badges, the title, the culprit, and the stats "Events", "Users", "First seen" and "Last seen" with the releases.
+2. Read the event bar. Expected: "Event <id>" with a Copy button, the time, the environment, the release, the size, and the links "Oldest event", "Older event", "Newer event" and "Latest event".
+3. Click "Older event". Expected: the URL gets `?event=<id>`, and the page shows the older event. At the oldest event, "Older event" is disabled.
+4. Read the stack trace. Expected: "App frames" by default, with "All frames" to show library frames. The newest app frame is open with its source lines and the error line marked.
+5. Click another frame. Expected: its source context and "Local variables" open.
+6. Open an issue with a chained exception. Expected: "Exception chain (N)" and "The exception above was caused by:".
+7. Read "Breadcrumbs". Expected: the last 12, with "Show all N". Each crumb has a category, a time, an offset and a "Data" toggle.
+8. Read "Request", "User", the contexts and "Event". Expected: the values of the event. Scrubbed values show "[Filtered]".
+9. Read the sidebar "Events" chart. Expected: "24h" and "14d" toggles with a total.
+10. Read "Tags". Expected: the top values of each tag with a percentage, also for the environment and the release.
+11. Open `?event=00000000000000000000000000000000`. Expected: 404.
+
+### F-26 Issue states: resolve, resolve in the next release, mute, unresolve
+
+- Role: every user of the organization.
+- Location: the actions in the header of the issue page.
+- Must do: change the state of the issue, show it at once, and write it in "Activity". A new event on a resolved issue reopens it as a regression.
+
+QA steps:
+
+1. On an unresolved issue, click "Resolve". Expected: "Issue resolved." The badge shows "Resolved", and the button becomes "Unresolve". "Activity" shows "resolved the issue".
+2. Click "Unresolve". Expected: "Issue unresolved." and the state "Unresolved".
+3. Open the chevron "More resolve options" and click "Resolve in the next release". Expected: "Issue resolved in <release>." An event of the same release does not reopen it. An event of a newer release reopens it.
+4. Open an issue with no release. Expected: "Resolve in the next release" is disabled with "The issue has no release."
+5. Click "Mute", then "For 1 hour". Expected: "Issue muted." and "until <time>". The button becomes "Unmute".
+6. Click "Mute", then "Until a date…". Enter a date in the past and click "Mute". Expected: an error that the date must be in the future.
+7. Enter a date in the future. Expected: "Issue muted." with that time.
+8. Click "Mute", then "Until I unmute it". Expected: a mute with no end.
+9. Resolve an issue. Send a new event for the same error with no release. Expected: the issue is "Unresolved" again with the badge "Regression".
+10. Mute an issue. Send a new event for it. Expected: the count goes up, and the issue stays muted.
+
+### F-27 Assign an issue
+
+- Role: every user of the organization.
+- Location: the "Assign" control on the issue page and in the bulk bar.
+- Must do: give the issue to a member of the organization or remove the assignee.
+
+QA steps:
+
+1. Click "Assign" and select Ben. Expected: "Issue assigned." The button shows "Ben Example". "Activity" shows "assigned the issue to Ben Example".
+2. Open "Assign" again. Expected: a check next to Ben, and "Remove the assignee".
+3. Click "Remove the assignee". Expected: "Assignee removed."
+4. Open the issue list. Expected: the assignee column matches.
+
+### F-28 Comments and activity
+
+- Role: every user of the organization.
+- Location: the "Activity" panel of the issue page.
+- Must do: add comments and show the history of the issue, newest first.
+
+QA steps:
+
+1. Look at the "Comment" button with an empty box. Expected: the button is disabled.
+2. Type a comment and click "Comment". Expected: the comment shows at the top of "Activity" with your name and the time. The box clears.
+3. Type a comment and press Ctrl+Enter. Expected: the comment is sent.
+4. Type only spaces. Expected: the comment is not sent, or the app shows "The comment must have 1 to 10,000 characters."
+5. Paste 10,001 characters. Expected: the box stops at 10,000, or the app shows an error.
+6. Type `<b>bold</b> <script>alert(1)</script>`. Expected: the text shows as plain text. No script runs.
+
+### F-29 Releases
+
+- Role: every user of the organization.
+- Location: `<url>/projects/<id>/releases`.
+- Must do: list each release that the SDKs sent, with its first and last event, the events and the new issues.
+
+QA steps:
+
+1. Open "Releases" of "Storefront". Expected: `2026.12.1`, `2026.12.0`, `2026.11.5` and `2026.11.4`, newest first, with "First event", "Last event", "Events" and "New issues".
+2. Click a version. Expected: the issue list with that release filter and the "All" tab.
+3. Send an event with a new release `2026.12.2`. Expected: the release shows at the top.
+4. Open "Releases" of "Other API". Expected: "No releases yet." with an explanation of the SDK release option.
+
+### F-30 Environments
+
+- Role: every user can see them. Owner and admin hide or show them.
+- Location: project settings, panel "Environments".
+- Must do: list the environments that the SDKs sent. A hidden environment is not in the issue filters. Its events stay.
+
+QA steps:
+
+1. Open "Settings" of "Storefront". Expected: `production` and `staging` with "Hide".
+2. Click "Hide" on `staging`. Expected: `staging` shows struck through, and the button is "Show".
+3. Open the issue list. Expected: the "Environment" filter has no `staging`.
+4. Click "Show". Expected: `staging` is back in the filter.
+5. Send an event with a new environment `qa`. Expected: `qa` shows in the panel and in the filter.
+
+### F-31 Project settings and delete a project
+
+- Role: every user can see them. Owner and admin change them.
+- Location: `<url>/projects/<id>/settings`.
+- Must do: change the name, the platform, the event retention, the rate limit and the PII rules. Delete the project after a typed confirmation.
+
+QA steps:
+
+1. Open "Settings". Expected: "Project settings" with the project id, the panels "General", "Personal data (PII)" and "Environments", and the section "Delete the project".
+2. Look at "Save the settings" before a change. Expected: disabled.
+3. Set "Event retention (days)" to 0, then to 3651. Expected: an error for each value.
+4. Set the retention to 30 and the rate limit to 500. Click "Save the settings". Expected: "Project settings saved." The values stay after a reload.
+5. Clear the rate limit. Save. Expected: no limit.
+6. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete" is disabled until the name matches.
+7. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The DSN of the project gets 403 from the ingest.
+8. As the member, open "Settings". Expected: disabled fields and "Only an admin or an owner can change these settings." No delete section.
+
+---
+
+## Alerts
+
+### F-32 Alert rules
+
+- Role: every user can see them. Owner and admin manage them.
+- Location: `<url>/projects/<id>/alerts`.
+- Must do: send a notification to the selected channels when a new issue starts, when a resolved issue comes back, or when an issue gets many events in a time window. A muted issue sends no alert.
+
+QA steps:
+
+1. Open "Alerts" of "Storefront". Expected: "Alert rules" with 3 rules. Each card shows the name, "Active" or "Paused", a description, the channels, and the last alert.
+2. Click "New rule". Expected: a dialog with "Name", "Send when" ("A new issue", "A resolved issue comes back", "An issue gets many events"), "Environment", "Level" and "Channels". All active channels are checked.
+3. Select "An issue gets many events". Expected: the fields "Events", "In minutes" and "Cooldown (minutes)" show.
+4. Set "Events" to 0. Expected: an error.
+5. Create a rule "QA threshold" with 3 events in 10 minutes for "On-call email". Expected: "Alert rule created."
+6. Click "Pause". Expected: the badge "Paused". Click "Resume". Expected: "Active".
+7. Click "Delete". Expected: the dialog "Delete <name>?". Confirm. Expected: "Alert rule deleted."
+8. Uncheck all channels and save. Expected: the card shows "No channel. This rule sends nothing."
+
+### F-33 Notification channels
+
+- Role: every user can see them. Owner and admin manage them.
+- Location: `<url>/channels`.
+- Must do: keep the places where alerts go: email, Slack, Discord and a signed webhook. Test each channel and report what really happened.
+
+QA steps:
+
+1. Open "Channels". Expected: "Notification channels" with "+ Email", "+ Slack", "+ Discord", "+ Webhook", the 3 demo channels, and a warning that mail goes to the log.
+2. Click "+ Email". Enter `alerts@example.com`. Click "Add the channel". Expected: "Channel created. Send a test notification to check it."
+3. Click "Send a test" on the email channel. Expected: "Test email logged, not sent. Set MAIL_MAILER to a mailer that sends email." The email is in the container log.
+4. Click "+ Slack". Enter `https://example.com/hook`. Expected: "The URL must start with https://hooks.slack.com/."
+5. Click "+ Discord". Enter a Slack URL. Expected: "The URL must start with https://discord.com/api/webhooks/."
+6. Click "+ Webhook". Enter `http://127.0.0.1:8080/hook`, then `http://169.254.169.254/latest`. Expected: an error that the URL must not point to a private, loopback, link-local or metadata address.
+7. Create a webhook to a public test address. Expected: the box "Copy the signing secret now" with a value that starts with `whsec_`. Click "Done". The secret is not shown again.
+8. Click "Send a test" on "#errors on Slack". Expected: an error toast that names the cause. The card shows "The last send failed <time>: <error>".
+9. Click "Edit" on a webhook. Expected: the URL field is empty with "Set. Leave empty to keep the stored value." Save with the field empty. Expected: "Channel saved." The URL did not change.
+10. Uncheck "Send alerts to this channel". Expected: the badge "Paused".
+11. Click "Delete". Expected: a dialog that says that the rules stay. Confirm. Expected: "Channel deleted."
+12. Click "Send a test" 11 times in one minute. Expected: a clear message about the limit.
+
+### F-34 Alert delivery
+
+- Role: the people who get the alerts.
+- Location: the channels of the rule. On a council instance, the email goes to the container log.
+- Must do: send one alert for each new issue, for each regression, and for each threshold match, with a link to the issue.
+
+QA steps:
+
+1. Make sure that the "New issues" rule of a project has the channel "On-call email".
+2. Send an event with a new error. Expected: within about 1 minute, the log has an email to `oncall@example.com` with the issue title and a link to the issue.
+3. Resolve the issue. Send the same error again. Expected: with a rule for "A resolved issue comes back", an alert email for the regression.
+4. Mute an issue and send events for it. Expected: no alert.
+5. Read the email text. Expected: plain text, no Markdown escape characters, and a link that opens the issue.
+
+---
+
+## Tokens, API, MCP and CLI
+
+### F-35 API tokens
+
+- Role: a user of the instance. The operator makes the token on the server.
+- Location: the CLI `rustybar:token:create`, `rustybar:token:list` and `rustybar:token:revoke`. The dashboard has no token page.
+- Must do: make a bearer token for one user with a list of abilities and an optional expiry. Show the token value one time. A revoked token stops at once.
+
+QA steps:
+
+1. Run `<cli> rustybar:token:create --user=ana@example.com --name=qa --json`. Expected: one JSON object with the token value, the abilities and `expires_at`.
+2. Run `<cli> rustybar:token:create --user=cleo@example.com --name=qa-read --abilities=issues:read --expires=1d --json`. Expected: a token with one ability and an expiry.
+3. Run `<cli> rustybar:token:list --json`. Expected: the tokens with no values.
+4. Run `<cli> rustybar:token:revoke <id> --json`. Then call the API with that token. Expected: 401.
+5. Run `rustybar:token:create` with an unknown ability. Expected: exit code 2 and a clear error.
+
+### F-36 REST API
+
+- Role: a developer with a token.
+- Location: `<url>/api/v1/`. The public OpenAPI file describes each route.
+- Must do: read projects, issues, events, releases and comments. Change the state and the assignee of an issue. Add comments. Every list uses the same page shape with a cursor.
+
+QA steps:
+
+1. Call `GET /api/v1/projects` with no token. Expected: 401 `{"message":"Unauthenticated."}`.
+2. Call it with the owner token. Expected: 200 with `data` and `meta`. Only the projects of Example Inc.
+3. Call `GET /api/v1/projects/<id>/issues?per_page=2`. Follow `meta.next_cursor` to the end. Expected: no repeat and no gap. The last page has `next_cursor: null`.
+4. Use `per_page=0` and `per_page=1000`. Expected: the documented limits apply (1 to 100).
+5. Change one character of a cursor. Expected: 422 with a message about the cursor.
+6. Use `status=closed` and `sort=size`. Expected: 422 that names the field.
+7. Call `PATCH /api/v1/issues/<id>` with `{"status":"resolved"}`. Expected: 200 with the issue. Send it again. Expected: 200 and the same state.
+8. Send `{"status":"muted","muted_until":"2020-01-01T00:00:00Z"}`. Expected: 422 for the date in the past.
+9. Send `{}`. Expected: 422 "Send status, assignee_id, or both."
+10. Assign the issue to the outsider id. Expected: 422 "The assignee must be a member of the organization of the project."
+11. Call `POST /api/v1/issues/<id>/comments` with a body. Expected: 201. Read `GET /api/v1/issues/<id>/comments`. Expected: the comment.
+12. Use the read-only token for a PATCH. Expected: 403 "This token does not have the issues:write ability."
+13. Use the owner token on the project of "Other Corp". Expected: 404, the same as an id that does not exist.
+14. Send more than 300 requests in one minute. Expected: 429 with `Retry-After`.
+15. Compare each response with the OpenAPI file. Expected: the same fields, types and status codes.
+
+### F-37 Product MCP server
+
+- Role: an AI agent with a token.
+- Location: `<url>/mcp` (Streamable HTTP, bearer token). `<url>/llms.txt` and `<url>/skill.md` give the connect command.
+- Must do: let an agent list projects, issues, events and releases, read an issue with its stack trace, and resolve, unresolve, mute, assign or comment on an issue.
+
+QA steps:
+
+1. Run `<cli> rustybar:mcp:connect --client=claude`. Expected: the two lines of the README. The token is not in the second line.
+2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue` and `list-releases`.
+3. Call `tools/list` with the read-only token. Expected: no write tools.
+4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames.
+5. Call `resolve-issue`. Expected: the issue is resolved in the dashboard.
+6. Call `mute-issue` with `for_hours: 0`. Expected: an error with a code, a message and a fix.
+7. Call `get-issue` for an issue of "Other Corp". Expected: `issue_not_found`.
+8. Call `/mcp` with no token. Expected: 401.
+
+### F-38 Instance-admin MCP server
+
+- Role: the operator of the server.
+- Location: `<cli>`, then `mcp:start rustybar-admin` over stdio. The HTTP route exists only if the operator turns it on.
+- Must do: give the status, the doctor, the users, the tokens, the projects, the queue and the ingest health. A tool that changes data first returns a preview and changes nothing until `confirm: true`.
+
+QA steps:
+
+1. Start the server with `<cli> mcp:start rustybar-admin`. Send `initialize` and `tools/list` over stdin. Expected: the admin tools.
+2. Call `get-instance-status`. Expected: the same data as `rustybar:status --json`.
+3. Call `invite-user` with `qa.admin@example.com` and no `confirm`. Expected: a preview with "Nothing changed." No invitation exists.
+4. Call it again with `confirm: true`. Expected: an invitation link that works for 7 days.
+5. Call `create-api-token` with `confirm: true`. Expected: a token value one time.
+6. Open `<url>/mcp/admin`. Expected: 404 when the operator did not turn it on.
+
+### F-39 CLI commands
+
+- Role: the operator of the server, or an agent with a shell on it.
+- Location: `<cli> rustybar:<command>`.
+- Must do: each command accepts `--json` and then prints one JSON object with `ok`, `command`, `schema`, `data` and `errors`. The exit code is 0 for success, 1 for a failure, 2 for bad input and 3 for a conflict.
+
+QA steps:
+
+1. Run `rustybar:status`, then `rustybar:status --json`. Expected: readable text, then valid JSON with the version, the database, the queue and the ingest health.
+2. Run `rustybar:doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem.
+3. Run `rustybar:project:list --json` and `rustybar:project:keys example-demo/storefront --json`. Expected: the projects, and the DSN and tokens of Storefront.
+4. Run `rustybar:project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
+5. Run `rustybar:project:create --name="CLI project" --json`. Expected: a new project with its DSN.
+6. Run `rustybar:user:list --json`. Expected: the users.
+7. Run `rustybar:user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output.
+8. Run `rustybar:demo --json` a second time. Expected: exit code 3 and the error code `demo_exists`.
+9. Run `rustybar:setup-url --json` on a seeded instance. Expected: `setup_needed: false`.
+10. Run each command with `--help`. Expected: the options match the README.
+
+### F-40 Agent docs
+
+- Role: an AI agent or a developer.
+- Location: `<url>/llms.txt` and `<url>/skill.md`.
+- Must do: describe how to send errors, how to connect an agent, the REST API, the MCP tools and the commands, with the URL of this instance.
+
+QA steps:
+
+1. Open `<url>/llms.txt`. Expected: plain text with the DSN form, the Rollbar URLs, the MCP URL and the connect command, all with this instance URL.
+2. Open `<url>/skill.md`. Expected: Markdown with front matter `name: rustybar`, the connect line and the tool list.
+3. Follow each instruction in these files. Expected: each one works.
+
+### F-41 Health routes
+
+- Role: the operator and the monitoring system.
+- Location: `<url>/up` and `<url>/ingest/healthz`.
+- Must do: answer 200 when the app and the ingest work.
+
+QA steps:
+
+1. Call `<url>/up`. Expected: 200.
+2. Call `<url>/ingest/healthz`. Expected: 200 `{"status":"ok"}`.
+3. Compare the answers with the public doc `docs/ingest-health.md`. Expected: the documented fields for a remote caller.
+
+---
+
+## Planned features
+
+These features are planned. If the build does not have them, write them in "Not tested" with the reason "not in this build".
+
+| Id | Feature | Expected behavior |
+| --- | --- | --- |
+| P-01 | Undo after a bulk action or a state change | The toast has "Undo". It puts the issues back to their earlier state with one request. |
+| P-02 | Tag search | The issue search accepts `key:value`, for example `browser:Chrome`. |
+| P-03 | Live issue list | The issue list shows new issues and new counts with no reload. Keyboard shortcuts move between issues. |
+| P-04 | API docs page | A page in the app that documents the REST API. |
