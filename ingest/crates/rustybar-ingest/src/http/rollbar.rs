@@ -16,7 +16,6 @@
 
 use std::sync::Arc;
 
-use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -29,17 +28,21 @@ use serde_json::{Map, Value, json};
 
 use crate::http::body::{self, BodyError};
 use crate::http::keys::Snapshot;
-use crate::http::sentry::UNKNOWN_ADDRESS;
+use crate::http::refusal::{
+    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked, rate_limited,
+    refuse_unread, refused,
+};
 use crate::pipeline::spool::SpoolError;
 use crate::pipeline::worker::{Meta, Source};
 use crate::{AppState, DecodeError, client_ip};
 
 /// The platforms that a `post_client_item` token accepts.
 const CLIENT_PLATFORMS: [&str; 5] = ["browser", "android", "ios", "flash", "client"];
-/// The seconds that an SDK waits after a 429 for a full spool.
-const SPOOL_FULL_RETRY: u64 = 10;
-/// The seconds that an SDK waits after a 429 when no decode slot is free.
-const BUSY_RETRY: u64 = 1;
+/// The Rollbar answers of the shared refusals.
+const ANSWERS: Answers = Answers {
+    too_large,
+    blocked: blocked_answer,
+};
 
 fn error(status: StatusCode, message: &str) -> Response {
     (status, axum::Json(json!({ "err": 1, "message": message }))).into_response()
@@ -83,8 +86,7 @@ fn token_form(token: &str) -> bool {
     token.len() == 32 && token.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-fn blocked(state: &AppState, retry_after: u64) -> Response {
-    state.metrics().rate_limited.add(1, &state.now());
+fn blocked_answer(retry_after: u64) -> Response {
     retry_later(
         StatusCode::TOO_MANY_REQUESTS,
         "This address sent too many requests with a token that is not valid.",
@@ -92,42 +94,22 @@ fn blocked(state: &AppState, retry_after: u64) -> Response {
     )
 }
 
-/// Counts a request with no valid token for the client address. Over the
-/// limit of the address, the answer is 429 in place of the refusal.
-fn refused(state: &AppState, address: &str, refusal: Response) -> Response {
-    match state.failures().fail(address, state.now()) {
-        Ok(()) => refusal,
-        Err(retry_after) => blocked(state, retry_after),
-    }
-}
-
-/// The early answer before the body is read. The handler discards the body
-/// with no decode, so that NGINX does not answer 502. A body over the limit
-/// gets 413.
-async fn refuse_unread(
-    state: &AppState,
-    address: &str,
-    body: Body,
-    limit: usize,
-    refusal: Response,
-) -> Response {
-    if body::drain(body).await > limit {
-        return too_large();
-    }
-    refused(state, address, refusal)
+/// A refusal for a request with no valid token.
+fn no_valid_token(status: StatusCode, message: &str) -> Refusal {
+    Refusal::Counted(error(status, message))
 }
 
 /// Finds an active Rollbar token. The answer is 401 when the token is not
 /// in the form of a token, and 403 when the token is not valid.
-fn check_token(snapshot: &Snapshot, token: Option<String>) -> Result<KeyRow, Response> {
+fn check_token(snapshot: &Snapshot, token: Option<String>) -> Result<KeyRow, Refusal> {
     let Some(token) = token else {
-        return Err(error(
+        return Err(no_valid_token(
             StatusCode::UNAUTHORIZED,
             "The access token is missing. Send the X-Rollbar-Access-Token header.",
         ));
     };
     if !token_form(&token) {
-        return Err(error(
+        return Err(no_valid_token(
             StatusCode::UNAUTHORIZED,
             "The access token is not in the form of a Rollbar access token.",
         ));
@@ -137,13 +119,13 @@ fn check_token(snapshot: &Snapshot, token: Option<String>) -> Result<KeyRow, Res
         .get(&token.to_ascii_lowercase())
         .filter(|key| key.kind == "rollbar")
     else {
-        return Err(error(
+        return Err(no_valid_token(
             StatusCode::FORBIDDEN,
             "The access token is not valid.",
         ));
     };
     if !key.is_active {
-        return Err(error(
+        return Err(no_valid_token(
             StatusCode::FORBIDDEN,
             "The access token is disabled.",
         ));
@@ -191,14 +173,16 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
     let early = match header_token {
         Some(token) => match check_token(&snapshot, Some(token)) {
             Ok(key) => Some(key),
-            Err(refusal) => return refuse_unread(&state, address, body, limit, refusal).await,
+            Err(refusal) => {
+                return refuse_unread(&state, &ANSWERS, address, body, limit, refusal).await;
+            }
         },
         None => {
             if let Some(retry_after) = state.failures().blocked(address, state.now()) {
                 if body::drain(body).await > limit {
                     return too_large();
                 }
-                return blocked(&state, retry_after);
+                return blocked(&state, &ANSWERS, retry_after);
             }
             None
         }
@@ -218,12 +202,12 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
     {
         Ok(result) => result,
         Err(DecodeError::Busy) => {
-            state.metrics().rate_limited.add(1, &state.now());
-            return retry_later(
+            let response = retry_later(
                 StatusCode::TOO_MANY_REQUESTS,
                 "The server decodes too many requests. Send again later.",
                 BUSY_RETRY,
             );
+            return rate_limited(&state, response);
         }
         Err(DecodeError::Failed) => {
             return error(
@@ -247,7 +231,7 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
                 .map(str::to_string);
             match check_token(&snapshot, body_token) {
                 Ok(key) => key,
-                Err(refusal) => return refused(&state, address, refusal),
+                Err(refusal) => return refused(&state, &ANSWERS, address, refusal),
             }
         }
     };
@@ -302,7 +286,6 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
         1,
         now,
     ) {
-        state.metrics().rate_limited.add(1, &now);
         let mut response = error(
             StatusCode::TOO_MANY_REQUESTS,
             "The access token is over its rate limit.",
@@ -317,7 +300,7 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
         response
             .headers_mut()
             .insert("retry-after", HeaderValue::from(limited.retry_after));
-        return response;
+        return rate_limited(&state, response);
     }
 
     // The worker never stores the access token, so the spool does not keep
@@ -342,7 +325,6 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
                 .into_response()
         }
         Err(problem @ (SpoolError::Full | SpoolError::ProjectFull)) => {
-            state.metrics().rate_limited.add(1, &now);
             let message = if matches!(problem, SpoolError::Full) {
                 "The server has too many items to write. Send again later."
             } else {
@@ -354,7 +336,7 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
             response
                 .headers_mut()
                 .insert("retry-after", HeaderValue::from(SPOOL_FULL_RETRY));
-            response
+            rate_limited(&state, response)
         }
         Err(other) => {
             tracing::error!(error = %other, "The ingest cannot write to the spool.");

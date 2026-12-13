@@ -19,7 +19,6 @@
 use std::collections::HashMap;
 use std::io::Read;
 
-use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -34,16 +33,19 @@ use serde_json::{Map, Value, json};
 
 use crate::http::body::{self, BodyError};
 use crate::http::ratelimit::Limited;
+use crate::http::refusal::{
+    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked, rate_limited,
+    refuse_unread, refused,
+};
 use crate::pipeline::spool::SpoolError;
 use crate::pipeline::worker::{Meta, Source};
 use crate::{AppState, DecodeError, client_ip};
 
-/// The seconds that an SDK waits after a 429 for a full spool.
-const SPOOL_FULL_RETRY: u64 = 10;
-/// The seconds that an SDK waits after a 429 when no decode slot is free.
-const BUSY_RETRY: u64 = 1;
-/// The failure limiter key for a request with no client address.
-pub(crate) const UNKNOWN_ADDRESS: &str = "unknown";
+/// The Sentry answers of the shared refusals.
+const ANSWERS: Answers = Answers {
+    too_large,
+    blocked: blocked_answer,
+};
 
 /// A Sentry error answer: `{"detail": "..."}` and the `X-Sentry-Error`
 /// header.
@@ -78,14 +80,14 @@ fn too_many(retry_after: u64, scope: &str, detail: &str) -> Response {
 
 fn decode_error(state: &AppState, problem: DecodeError) -> Response {
     match problem {
-        DecodeError::Busy => {
-            state.metrics().rate_limited.add(1, &state.now());
+        DecodeError::Busy => rate_limited(
+            state,
             too_many(
                 BUSY_RETRY,
                 "organization",
                 "The server decodes too many requests. Send again later.",
-            )
-        }
+            ),
+        ),
         DecodeError::Failed => error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The server cannot decode the request.",
@@ -93,8 +95,7 @@ fn decode_error(state: &AppState, problem: DecodeError) -> Response {
     }
 }
 
-fn blocked(state: &AppState, retry_after: u64) -> Response {
-    state.metrics().rate_limited.add(1, &state.now());
+fn blocked_answer(retry_after: u64) -> Response {
     too_many(
         retry_after,
         "organization",
@@ -102,29 +103,9 @@ fn blocked(state: &AppState, retry_after: u64) -> Response {
     )
 }
 
-/// Counts a request with no valid key for the client address. Over the
-/// limit of the address, the answer is 429 in place of the refusal.
-fn refused(state: &AppState, address: &str, refusal: Response) -> Response {
-    match state.failures().fail(address, state.now()) {
-        Ok(()) => refusal,
-        Err(retry_after) => blocked(state, retry_after),
-    }
-}
-
-/// The early answer before the body is read. The handler discards the body
-/// with no decode, so that NGINX does not answer 502. A body over the
-/// limit of the route gets 413, as before the key check.
-async fn refuse_unread(
-    state: &AppState,
-    address: &str,
-    body: Body,
-    limit: usize,
-    refusal: Response,
-) -> Response {
-    if body::drain(body).await > limit {
-        return too_large();
-    }
-    refused(state, address, refusal)
+/// A refusal for a request with no valid key.
+fn no_valid_key(detail: &str) -> Refusal {
+    Refusal::Counted(error(StatusCode::FORBIDDEN, detail))
 }
 
 /// Reads `sentry_key` from a header value such as
@@ -166,7 +147,7 @@ fn dsn_parts(dsn: &str) -> Option<(String, Option<i64>)> {
 fn early_key(
     query: &HashMap<String, String>,
     headers: &HeaderMap,
-) -> Result<Option<String>, Response> {
+) -> Result<Option<String>, Refusal> {
     let mut keys: Vec<String> = Vec::new();
     if let Some(key) = query.get("sentry_key").filter(|k| !k.is_empty()) {
         keys.push(key.clone());
@@ -177,16 +158,12 @@ fn early_key(
     match keys.first() {
         None => Ok(None),
         Some(first) if keys.iter().all(|key| key == first) => Ok(Some(first.clone())),
-        Some(_) => Err(error(
-            StatusCode::FORBIDDEN,
-            "The keys of the request do not match.",
-        )),
+        Some(_) => Err(no_valid_key("The keys of the request do not match.")),
     }
 }
 
-fn no_key() -> Response {
-    error(
-        StatusCode::FORBIDDEN,
+fn no_key() -> Refusal {
+    no_valid_key(
         "The request has no key. Send the X-Sentry-Auth header or the sentry_key parameter.",
     )
 }
@@ -197,28 +174,21 @@ fn request_key(
     headers: &HeaderMap,
     dsn: Option<&str>,
     project_id: i64,
-) -> Result<String, Response> {
+) -> Result<String, Refusal> {
     let early = early_key(query, headers)?;
     let Some(dsn) = dsn else {
         return early.ok_or_else(no_key);
     };
     let Some((key, dsn_project)) = dsn_parts(dsn) else {
-        return Err(error(
-            StatusCode::FORBIDDEN,
-            "The DSN of the envelope is not valid.",
-        ));
+        return Err(no_valid_key("The DSN of the envelope is not valid."));
     };
     if dsn_project.is_some_and(|id| id != project_id) {
-        return Err(error(
-            StatusCode::FORBIDDEN,
+        return Err(no_valid_key(
             "The DSN of the envelope names another project.",
         ));
     }
     match early {
-        Some(early) if early != key => Err(error(
-            StatusCode::FORBIDDEN,
-            "The keys of the request do not match.",
-        )),
+        Some(early) if early != key => Err(no_valid_key("The keys of the request do not match.")),
         _ => Ok(key),
     }
 }
@@ -230,20 +200,17 @@ struct Accepted {
     project_limit: Option<i64>,
 }
 
-fn check_key(state: &AppState, public_key: &str, project_id: i64) -> Result<Accepted, Response> {
+fn check_key(state: &AppState, public_key: &str, project_id: i64) -> Result<Accepted, Refusal> {
     let snapshot = state.keys().snapshot();
     let key = snapshot
         .keys
         .get(public_key)
         .filter(|key| key.kind == "sentry" && key.project_id == project_id);
     let Some(key) = key else {
-        return Err(error(
-            StatusCode::FORBIDDEN,
-            "The key is not valid for this project.",
-        ));
+        return Err(no_valid_key("The key is not valid for this project."));
     };
     if !key.is_active {
-        return Err(error(StatusCode::FORBIDDEN, "The key is disabled."));
+        return Err(no_valid_key("The key is disabled."));
     }
     let project_limit = snapshot
         .project(project_id)
@@ -289,14 +256,14 @@ fn is_form(headers: &HeaderMap) -> bool {
 }
 
 /// Finds the key in the DSN of the first line of the envelope. The handler
-/// decodes only this line.
+/// decodes only this line. This is the key step of `envelope()`.
 async fn dsn_key(
     state: &AppState,
     query: &HashMap<String, String>,
     headers: &HeaderMap,
     raw: &Bytes,
     project_id: i64,
-) -> Result<Accepted, (Response, bool)> {
+) -> Result<Accepted, Refusal> {
     let (line, decoded) = {
         let headers = headers.clone();
         let raw = raw.clone();
@@ -312,27 +279,22 @@ async fn dsn_key(
                 (line, decoded)
             })
             .await
-            .map_err(|problem| (decode_error(state, problem), false))?
+            .map_err(|problem| Refusal::Uncounted(decode_error(state, problem)))?
     };
     state.metrics().decoded_bytes.add(decoded, &state.now());
-    let line = line.map_err(|problem| (body_error(&problem), false))?;
+    let line = line.map_err(|problem| Refusal::Uncounted(body_error(&problem)))?;
     let header = match serde_json::from_slice::<Value>(&line) {
         Ok(Value::Object(header)) => header,
-        _ if is_form(headers) => return Err((no_key(), true)),
+        _ if is_form(headers) => return Err(no_key()),
         _ => {
-            return Err((
-                error(
-                    StatusCode::BAD_REQUEST,
-                    &format!("The envelope is not valid: {}.", EnvelopeError::Header),
-                ),
-                false,
-            ));
+            return Err(Refusal::Uncounted(error(
+                StatusCode::BAD_REQUEST,
+                &format!("The envelope is not valid: {}.", EnvelopeError::Header),
+            )));
         }
     };
     let dsn = header.get("dsn").and_then(Value::as_str);
-    request_key(query, headers, dsn, project_id)
-        .and_then(|key| check_key(state, &key, project_id))
-        .map_err(|refusal| (refusal, true))
+    request_key(query, headers, dsn, project_id).and_then(|key| check_key(state, &key, project_id))
 }
 
 /// The envelope after the decode and the parse.
@@ -415,18 +377,22 @@ pub async fn envelope(
     let early = match early_key(&query, &parts.headers) {
         Ok(Some(key)) => match check_key(&state, &key, project_id) {
             Ok(accepted) => Some(accepted),
-            Err(refusal) => return refuse_unread(&state, address, body, limit, refusal).await,
+            Err(refusal) => {
+                return refuse_unread(&state, &ANSWERS, address, body, limit, refusal).await;
+            }
         },
         Ok(None) => {
             if let Some(retry_after) = state.failures().blocked(address, state.now()) {
                 if body::drain(body).await > limit {
                     return too_large();
                 }
-                return blocked(&state, retry_after);
+                return blocked(&state, &ANSWERS, retry_after);
             }
             None
         }
-        Err(refusal) => return refuse_unread(&state, address, body, limit, refusal).await,
+        Err(refusal) => {
+            return refuse_unread(&state, &ANSWERS, address, body, limit, refusal).await;
+        }
     };
     let raw = match body::read(body, limit).await {
         Ok(raw) => raw,
@@ -438,8 +404,7 @@ pub async fn envelope(
         Some(accepted) => accepted,
         None => match dsn_key(&state, &query, &parts.headers, &raw, project_id).await {
             Ok(accepted) => accepted,
-            Err((refusal, true)) => return refused(&state, address, refusal),
-            Err((response, false)) => return response,
+            Err(refusal) => return refused(&state, &ANSWERS, address, refusal),
         },
     };
 
@@ -464,8 +429,9 @@ pub async fn envelope(
     };
     // The DSN of the full header must match the key.
     let dsn = prepared.header.get("dsn").and_then(Value::as_str);
+    // The key is valid here, so this refusal does not count.
     if let Err(refusal) = request_key(&query, &parts.headers, dsn, project_id) {
-        return refusal;
+        return refusal.into_response();
     }
 
     state
@@ -553,7 +519,9 @@ pub async fn store(
         .and_then(|key| check_key(&state, &key, project_id))
     {
         Ok(accepted) => accepted,
-        Err(refusal) => return refuse_unread(&state, address, body, limit, refusal).await,
+        Err(refusal) => {
+            return refuse_unread(&state, &ANSWERS, address, body, limit, refusal).await;
+        }
     };
     let raw = match body::read(body, limit).await {
         Ok(raw) => raw,
@@ -609,11 +577,13 @@ async fn spool(
         count,
         now,
     ) {
-        state.metrics().rate_limited.add(1, &now);
-        return Err(too_many(
-            retry_after,
-            scope.sentry_name(),
-            "The key or the project is over its rate limit.",
+        return Err(rate_limited(
+            state,
+            too_many(
+                retry_after,
+                scope.sentry_name(),
+                "The key or the project is over its rate limit.",
+            ),
         ));
     }
     match state.spool().append(project_id, records).await {
@@ -622,22 +592,22 @@ async fn spool(
             state.keys().mark_used(accepted.key_id, now);
             Ok(())
         }
-        Err(SpoolError::Full) => {
-            state.metrics().rate_limited.add(1, &now);
-            Err(too_many(
+        Err(SpoolError::Full) => Err(rate_limited(
+            state,
+            too_many(
                 SPOOL_FULL_RETRY,
                 "organization",
                 "The server has too many events to write. Send again later.",
-            ))
-        }
-        Err(SpoolError::ProjectFull) => {
-            state.metrics().rate_limited.add(1, &now);
-            Err(too_many(
+            ),
+        )),
+        Err(SpoolError::ProjectFull) => Err(rate_limited(
+            state,
+            too_many(
                 SPOOL_FULL_RETRY,
                 "project",
                 "The project has too many events that the server did not write. Send again later.",
-            ))
-        }
+            ),
+        )),
         Err(other) => {
             tracing::error!(error = %other, "The ingest cannot write to the spool.");
             let mut response = error(
