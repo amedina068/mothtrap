@@ -5,6 +5,7 @@ namespace App\Actions\Issues;
 use App\Enums\IssueStatus;
 use App\Models\Issue;
 use App\Models\User;
+use App\Queries\IssueTotal;
 use App\Support\IssueStateChange;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -55,6 +56,7 @@ class ChangeIssueState
 
             Issue::query()->whereKey($issue->id)->update($columns);
             $issue->refresh();
+            DB::afterCommit(fn () => IssueTotal::forget($issue->project_id));
 
             $statusColumns = array_diff_key($columns, ['assigned_user_id' => true]);
 

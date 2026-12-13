@@ -11,10 +11,13 @@ use App\Models\IssueActivity;
 use App\Models\IssueComment;
 use App\Models\Project;
 use App\Models\User;
+use App\Queries\IssueFilterOptions;
 use App\Queries\IssueSearch;
+use App\Queries\IssueTotal;
 use App\Support\IssueCharts;
 use App\Support\IssueDetail;
 use App\Support\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,16 +51,15 @@ class IssueController extends Controller
         ];
 
         try {
-            $issues = IssueSearch::make($project, $filters)
-                ->with('assignee:id,name')
-                ->paginate(self::PER_PAGE);
+            // make() checks the filters and runs no query.
+            $search = IssueSearch::make($project, $filters);
         } catch (ValidationException) {
             // A bad value in the URL shows the default list.
             return redirect()->route('projects.issues.index', $project);
         }
 
-        $sparklines = IssueCharts::sparklines($issues->getCollection()->modelKeys());
-
+        // Each prop with a query is a closure or a deferred prop. A partial
+        // reload then runs only the queries of the props that it asks for.
         return Inertia::render('issues/Index', [
             'project' => ['id' => $project->id, 'name' => $project->name],
             'filters' => [
@@ -68,24 +70,11 @@ class IssueController extends Controller
                 'query' => is_string($filters['query']) ? $filters['query'] : '',
                 'sort' => $filters['sort'],
             ],
-            'issues' => Page::fromOffset($issues, $issues->getCollection()->map(fn (Issue $issue): array => [
-                'id' => $issue->id,
-                'title' => $issue->title,
-                'culprit' => $issue->culprit,
-                'level' => $issue->level->value,
-                'status' => $issue->status->value,
-                'is_regression' => $issue->is_regression,
-                'times_seen' => $issue->times_seen,
-                'users_seen' => $issue->users_seen,
-                'first_seen' => IssueDetail::time($issue->first_seen),
-                'last_seen' => IssueDetail::time($issue->last_seen),
-                'assignee' => $issue->assignee === null ? null : ['id' => $issue->assignee->id, 'name' => $issue->assignee->name],
-                'sparkline' => $sparklines[$issue->id],
-            ])->all()),
-            'counts' => $this->statusCounts($project),
-            'environments' => $project->environments()->where('is_hidden', false)->orderBy('name')->pluck('name')->all(),
-            'releases' => $project->releases()->orderByDesc('id')->limit(50)->pluck('version')->all(),
-            'members' => $this->members($project),
+            'issues' => fn (): array => $this->issueRows($search),
+            'issues_total' => Inertia::defer(fn (): int => IssueTotal::count($project, $filters, $search), 'total'),
+            'statusCounts' => Inertia::defer(fn (): array => $this->statusCounts($project), 'counts'),
+            'filters_options' => Inertia::defer(fn (): array => IssueFilterOptions::for($project, $filters), 'options'),
+            'members' => Inertia::defer(fn (): array => $this->members($project), 'options'),
         ]);
     }
 
@@ -113,6 +102,36 @@ class IssueController extends Controller
             'members' => $this->members($project),
             'can' => ['update' => Gate::allows('update', $issue)],
         ]);
+    }
+
+    /**
+     * One page of the issue list with no total. The `issues_total` prop
+     * counts the matches after the rows show.
+     *
+     * @param  Builder<Issue>  $search
+     * @return array<string, mixed>
+     */
+    private function issueRows(Builder $search): array
+    {
+        $issues = (clone $search)->with('assignee:id,name')->simplePaginate(self::PER_PAGE);
+        $sparklines = IssueCharts::sparklines($issues->getCollection()->modelKeys());
+
+        return Page::fromSimple($issues, $issues->getCollection()->map(fn (Issue $issue): array => [
+            'id' => $issue->id,
+            'title' => $issue->title,
+            'culprit' => $issue->culprit,
+            'level' => $issue->level->value,
+            'status' => $issue->status->value,
+            'is_regression' => $issue->is_regression,
+            'resolved_in_release' => $issue->resolved_in_release,
+            'muted_until' => IssueDetail::time($issue->muted_until),
+            'times_seen' => $issue->times_seen,
+            'users_seen' => $issue->users_seen,
+            'first_seen' => IssueDetail::time($issue->first_seen),
+            'last_seen' => IssueDetail::time($issue->last_seen),
+            'assignee' => $issue->assignee === null ? null : ['id' => $issue->assignee->id, 'name' => $issue->assignee->name],
+            'sparkline' => $sparklines[$issue->id],
+        ])->all());
     }
 
     /**
