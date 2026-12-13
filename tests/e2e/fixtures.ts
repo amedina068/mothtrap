@@ -198,3 +198,57 @@ export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
     await logIn(page, user);
     savedSessions.set(user.email, await page.context().cookies());
 }
+
+export type E2eProject = { id: number; name: string };
+
+/** The headers of a JSON request that passes the CSRF check of Laravel. */
+async function jsonHeaders(page: Page): Promise<Record<string, string>> {
+    const cookies = await page.context().cookies();
+    const xsrf = cookies.find((cookie) => cookie.name === 'XSRF-TOKEN');
+
+    if (!xsrf) {
+        throw new Error('No XSRF-TOKEN cookie. Open a page first.');
+    }
+
+    return {
+        Accept: 'application/json',
+        'X-XSRF-TOKEN': decodeURIComponent(xsrf.value),
+    };
+}
+
+/**
+ * Creates a project with a request, as the signed-in user. Delete it with
+ * `deleteProject` in a `finally` block.
+ */
+export async function createProject(
+    page: Page,
+    name: string,
+    platform = 'node',
+): Promise<E2eProject> {
+    const response = await page.request.post('/projects', {
+        headers: await jsonHeaders(page),
+        data: { name, platform },
+        maxRedirects: 0,
+    });
+    const id = /\/projects\/(\d+)\//.exec(response.headers().location ?? '');
+
+    if (!id) {
+        throw new Error(`The project was not created: ${response.status()}`);
+    }
+
+    return { id: Number(id[1]), name };
+}
+
+/** Deletes a project with a request, as the signed-in user. */
+export async function deleteProject(
+    page: Page,
+    project: E2eProject,
+): Promise<void> {
+    const response = await page.request.delete(`/projects/${project.id}`, {
+        headers: await jsonHeaders(page),
+        data: { confirm_name: project.name },
+        maxRedirects: 0,
+    });
+
+    expect(response.status(), `delete project ${project.id}`).toBe(302);
+}
