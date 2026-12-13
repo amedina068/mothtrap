@@ -110,6 +110,8 @@ class ApiTest extends TestCase
         $second = $this->getJson("/api/v1/projects/{$project->id}/issues?per_page=2&cursor={$cursor}")->assertOk();
         $this->assertSame(['C'], array_column($second->json('data'), 'title'));
         $this->assertNull($second->json('meta.next_cursor'));
+        $this->assertIsString($second->json('meta.prev_cursor'));
+        $this->assertArrayNotHasKey('current_page', $second->json('meta'));
 
         $this->getJson("/api/v1/projects/{$project->id}/issues?status=resolved")->assertJsonPath('data.0.title', 'Done');
         $this->getJson("/api/v1/projects/{$project->id}/issues?status=closed")->assertUnprocessable()->assertJsonValidationErrors('status');

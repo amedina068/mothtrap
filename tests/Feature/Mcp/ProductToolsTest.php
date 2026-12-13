@@ -225,11 +225,11 @@ class ProductToolsTest extends TestCase
 
         $data = $this->toolData(ListProjectsTool::class);
 
-        $this->assertSame(['Shop'], array_column($data['projects'], 'name'));
-        $this->assertSame('shop', $data['projects'][0]['slug']);
-        $this->assertArrayHasKey('dsn', $data['projects'][0]);
-        $this->assertSame('http://localhost:8080/api/1/', $data['projects'][0]['rollbar']['endpoint']);
-        $this->assertSame('http://localhost:8080/api/1/item/', $data['projects'][0]['rollbar']['item_url']);
+        $this->assertSame(['Shop'], array_column($data['data'], 'name'));
+        $this->assertSame('shop', $data['data'][0]['slug']);
+        $this->assertArrayHasKey('dsn', $data['data'][0]);
+        $this->assertSame('http://localhost:8080/api/1/', $data['data'][0]['rollbar']['endpoint']);
+        $this->assertSame('http://localhost:8080/api/1/item/', $data['data'][0]['rollbar']['item_url']);
     }
 
     public function test_list_issues_uses_the_filters_of_issue_search(): void
@@ -240,17 +240,16 @@ class ProductToolsTest extends TestCase
 
         $data = $this->toolData(ListIssuesTool::class, ['project' => 'shop', 'status' => 'unresolved', 'level' => 'error', 'query' => 'invoice', 'sort' => 'last_seen']);
 
-        $this->assertSame([$this->issue->id], array_column($data['issues'], 'id'));
-        $this->assertSame($this->issue->title, $data['issues'][0]['title']);
-        $this->assertFalse($data['has_more']);
+        $this->assertSame([$this->issue->id], array_column($data['data'], 'id'));
+        $this->assertSame($this->issue->title, $data['data'][0]['title']);
+        $this->assertNull($data['meta']['next_cursor']);
 
         $resolved = $this->toolData(ListIssuesTool::class, ['project' => 'shop', 'status' => 'resolved']);
-        $this->assertSame(['RuntimeException: Invoice 8 failed.'], array_column($resolved['issues'], 'title'));
+        $this->assertSame(['RuntimeException: Invoice 8 failed.'], array_column($resolved['data'], 'title'));
 
-        $page = $this->toolData(ListIssuesTool::class, ['project' => 'shop', 'limit' => 2]);
-        $this->assertCount(2, $page['issues']);
-        $this->assertTrue($page['has_more']);
-        $this->assertSame(2, $page['next_offset']);
+        $page = $this->toolData(ListIssuesTool::class, ['project' => 'shop', 'per_page' => 2]);
+        $this->assertCount(2, $page['data']);
+        $this->assertIsString($page['meta']['next_cursor']);
     }
 
     public function test_the_mcp_issue_has_the_keys_and_the_time_format_of_issue_detail(): void
@@ -265,7 +264,7 @@ class ProductToolsTest extends TestCase
         ])->save();
         $expected = IssueDetail::issue($this->issue->fresh());
 
-        $listed = $this->toolData(ListIssuesTool::class, ['project' => 'shop'])['issues'][0];
+        $listed = $this->toolData(ListIssuesTool::class, ['project' => 'shop'])['data'][0];
 
         $this->assertSame($expected, $listed);
         $this->assertSame('2026-12-11T08:30:00Z', $listed['regressed_at']);
@@ -363,9 +362,9 @@ class ProductToolsTest extends TestCase
 
         $data = $this->toolData(ListEventsTool::class, ['issue_id' => $this->issue->id]);
 
-        $this->assertSame([$second->event_id, $first->event_id], array_column($data['events'], 'event_id'));
-        $this->assertSame(['event_id', 'received_at', 'occurred_at', 'environment', 'release', 'level', 'platform', 'user_id', 'message'], array_keys($data['events'][0]));
-        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['events'][0]['received_at']);
+        $this->assertSame([$second->event_id, $first->event_id], array_column($data['data'], 'event_id'));
+        $this->assertSame(['event_id', 'received_at', 'occurred_at', 'environment', 'release', 'level', 'platform', 'user_id', 'message'], array_keys($data['data'][0]));
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['data'][0]['received_at']);
     }
 
     public function test_resolve_and_unresolve_change_the_issue_and_record_the_activity(): void
@@ -490,8 +489,8 @@ class ProductToolsTest extends TestCase
 
         $data = $this->toolData(ListReleasesTool::class, ['project' => 'shop']);
 
-        $this->assertSame(['2026.12.2', '2026.12.1'], array_column($data['releases'], 'version'));
-        $this->assertSame(1, $data['releases'][1]['new_issues']);
-        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['releases'][1]['released_at']);
+        $this->assertSame(['2026.12.2', '2026.12.1'], array_column($data['data'], 'version'));
+        $this->assertSame(1, $data['data'][1]['new_issues']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['data'][1]['released_at']);
     }
 }

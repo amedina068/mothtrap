@@ -27,7 +27,7 @@ import type {
     IssueRow,
     IssueStatus,
     Member,
-    Paginated,
+    Page,
     ProjectRef,
 } from '@/types/rustybar';
 
@@ -43,7 +43,7 @@ type Filters = {
 const props = defineProps<{
     project: ProjectRef;
     filters: Filters;
-    issues: Paginated<IssueRow>;
+    issues: Page<IssueRow>;
     counts: Record<string, number>;
     environments: string[];
     releases: string[];

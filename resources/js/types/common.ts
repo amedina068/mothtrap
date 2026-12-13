@@ -1,15 +1,14 @@
-// The pagination meta that the paginated pages send.
+/** The meta of every list. A key with no value is null. A cursor is opaque. */
 export type PageMeta = {
-    current_page: number;
-    last_page: number;
-    total: number;
-    from?: number | null;
-    to?: number | null;
-    prev_page_url: string | null;
-    next_page_url: string | null;
+    per_page: number;
+    total: number | null;
+    next_cursor: string | null;
+    prev_cursor: string | null;
+    from: number | null;
+    to: number | null;
 };
 
-export type Paginated<T> = {
+export type Page<T> = {
     data: T[];
     meta: PageMeta;
 };
