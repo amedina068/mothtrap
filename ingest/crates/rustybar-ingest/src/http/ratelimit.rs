@@ -41,8 +41,6 @@ pub struct Limited {
     pub limit: i64,
     /// The whole tokens in the bucket now.
     pub remaining: u64,
-    /// The seconds until the bucket is full.
-    pub reset_after: u64,
 }
 
 struct Bucket {
@@ -78,7 +76,6 @@ impl RateLimiter {
                     retry_after: 60,
                     limit,
                     remaining: 0,
-                    reset_after: 60,
                 });
             }
             let bucket = refill(&mut buckets, scope, id, limit, now);
@@ -89,7 +86,6 @@ impl RateLimiter {
                     retry_after: ((wanted - bucket.tokens) / rate).ceil().max(1.0) as u64,
                     limit,
                     remaining: bucket.tokens.floor() as u64,
-                    reset_after: ((limit as f64 - bucket.tokens) / rate).ceil().max(1.0) as u64,
                 });
             }
         }
@@ -229,7 +225,6 @@ mod tests {
         assert_eq!(limited.scope, Scope::Key);
         assert_eq!(limited.retry_after, 1);
         assert_eq!(limited.remaining, 0);
-        assert_eq!(limited.reset_after, 60);
 
         // One second later the bucket has one token.
         limiter

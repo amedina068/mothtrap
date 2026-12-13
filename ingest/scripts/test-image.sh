@@ -95,7 +95,7 @@ sentry_key=5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c
 limited_key=6a4b2c1d9e8f7a6b5c4d3e2f1a0b9c8d
 rollbar_token=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d
 now="2026-12-11 09:00:00"
-docker exec "$name" sqlite3 /data/database.sqlite "
+docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite "
 INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (900, 'Example', 'example-test', '$now', '$now');
 INSERT INTO projects (id, organization_id, name, slug, created_at, updated_at) VALUES (900, 900, 'Shop', 'shop', '$now', '$now');
 INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, rate_limit_per_minute, created_at, updated_at) VALUES
@@ -218,7 +218,7 @@ check "200 for a small event" 200 \
 
 # The worker writes the event to the database.
 sleep 3
-issues=$(docker exec "$name" sqlite3 /data/database.sqlite \
+issues=$(docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite \
     "SELECT COUNT(*) FROM issues WHERE project_id = 900 AND title = 'Image test'")
 if [ "$issues" = "1" ]; then
     echo "ok    the worker wrote the issue"
@@ -231,7 +231,7 @@ fi
 # migration, the ingest does not exit, /up answers, the events stay in the
 # spool, and the worker writes them when the row is back.
 marker=$(sed -n 's/^pub const EXPECTED_MIGRATION: &str = "\(.*\)";/\1/p' "$(dirname "$0")/../crates/ingest-db/src/schema.rs")
-sql() { docker exec "$name" sqlite3 /data/database.sqlite "$1"; }
+sql() { docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite "$1"; }
 sql "DELETE FROM migrations WHERE migration = '$marker'"
 docker exec "$name" /command/s6-svc -r /run/service/rustybar-ingest
 sleep 3
