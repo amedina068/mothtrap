@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { DeleteRuleDialog } from '@/components/alerts/DeleteRuleDialog';
 import { RuleList } from '@/components/alerts/RuleList';
@@ -32,6 +32,7 @@ export default function Index({ project, rules, channels, can }: IndexProps) {
     const { run, processing } = useMutation();
     const [deleting, setDeleting] = useState<AlertRule | null>(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const heading = useRef<HTMLHeadingElement>(null);
 
     function toggleActive(rule: AlertRule): void {
         run(
@@ -46,7 +47,13 @@ export default function Index({ project, rules, channels, can }: IndexProps) {
         setConfirmOpen(true);
     }
 
-    function remove(rule: AlertRule): void {
+    function remove(): void {
+        const rule = deleting;
+
+        if (rule === null) {
+            return;
+        }
+
         run(
             'delete',
             destroyRule({ project: project.id, alertRule: rule.id }),
@@ -65,7 +72,11 @@ export default function Index({ project, rules, channels, can }: IndexProps) {
 
             <div className="flex flex-col gap-8">
                 <header className="flex flex-col gap-1">
-                    <h1 className="text-xl font-semibold text-foreground">
+                    <h1
+                        ref={heading}
+                        tabIndex={-1}
+                        className="text-xl font-semibold text-foreground"
+                    >
                         Alert rules
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
@@ -116,11 +127,12 @@ export default function Index({ project, rules, channels, can }: IndexProps) {
             </div>
 
             <DeleteRuleDialog
-                rule={deleting}
+                ruleName={deleting?.name ?? ''}
                 open={confirmOpen}
                 onOpenChange={setConfirmOpen}
                 onConfirm={remove}
                 processing={processing('delete')}
+                fallbackFocus={heading}
             />
         </AppLayout>
     );

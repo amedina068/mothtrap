@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { useRef } from 'react';
 
 import {
@@ -24,6 +25,12 @@ type ConfirmDialogProps = {
     onConfirm: () => void;
     processing?: boolean;
     destructive?: boolean;
+    /**
+     * Gets the focus on close when the element that opened the dialog is
+     * gone, for example the delete button of a deleted row. Give it
+     * `tabIndex={-1}`, for example on the page h1.
+     */
+    fallbackFocus?: RefObject<HTMLElement | null>;
 };
 
 /**
@@ -42,6 +49,7 @@ export function ConfirmDialog({
     onConfirm,
     processing = false,
     destructive = true,
+    fallbackFocus,
 }: ConfirmDialogProps) {
     const returnFocus = useRef<Element | null>(null);
 
@@ -61,8 +69,12 @@ export function ConfirmDialog({
                 onCloseAutoFocus={(event) => {
                     event.preventDefault();
 
-                    if (returnFocus.current instanceof HTMLElement) {
-                        returnFocus.current.focus();
+                    const opener = returnFocus.current;
+
+                    if (opener instanceof HTMLElement && opener.isConnected) {
+                        opener.focus();
+                    } else {
+                        fallbackFocus?.current?.focus();
                     }
                 }}
             >
