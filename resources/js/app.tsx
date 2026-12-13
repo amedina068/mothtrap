@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 
 import { Toaster } from '@/components/ui/sonner';
 import { initializeFlashToast } from '@/lib/flashToast';
+import { registerHttpErrors } from '@/lib/http-errors';
 import { initializeTheme, resolveAppearance } from '@/lib/theme';
 
 const appName = import.meta.env.VITE_APP_NAME || 'rustybar';
@@ -28,6 +29,7 @@ function PageNotPorted() {
 
 initializeTheme();
 initializeFlashToast();
+registerHttpErrors();
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
