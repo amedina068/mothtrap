@@ -40,14 +40,31 @@ return new class extends Migration
 
     public function up(): void
     {
-        $after = 0;
+        $pgsql = DB::getDriverName() === 'pgsql';
 
-        while (($ids = DB::table('issues')->where('id', '>', $after)->orderBy('id')->limit(self::CHUNK)->pluck('id'))->isNotEmpty()) {
-            $first = (int) $ids->first();
-            $after = (int) $ids->last();
+        // Each chunk is a commit. On Postgres, the commits of this session
+        // do not wait for the disk, so the run takes about half the time. A
+        // crash loses only the last chunks. The WAL keeps the order, so the
+        // migrations row is never kept without the chunks before it, and the
+        // next migrate runs the backfill again.
+        if ($pgsql) {
+            DB::statement('SET synchronous_commit = off');
+        }
 
-            $this->copy('issue_environments', 'environment', $this->eventValues('environment', $first, $after));
-            $this->copy('issue_releases', 'release', $this->issueReleases($first, $after)->union($this->eventValues('release', $first, $after)));
+        try {
+            $after = 0;
+
+            while (($ids = DB::table('issues')->where('id', '>', $after)->orderBy('id')->limit(self::CHUNK)->pluck('id'))->isNotEmpty()) {
+                $first = (int) $ids->first();
+                $after = (int) $ids->last();
+
+                $this->copy('issue_environments', 'environment', $this->eventValues('environment', $first, $after));
+                $this->copy('issue_releases', 'release', $this->issueReleases($first, $after)->union($this->eventValues('release', $first, $after)));
+            }
+        } finally {
+            if ($pgsql) {
+                DB::statement('RESET synchronous_commit');
+            }
         }
     }
 

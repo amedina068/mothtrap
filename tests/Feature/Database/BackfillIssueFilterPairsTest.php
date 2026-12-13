@@ -39,6 +39,17 @@ class BackfillIssueFilterPairsTest extends TestCase
         $this->assertSame(self::MIGRATION, IngestSchemaContractTest::expectedMigration());
     }
 
+    public function test_postgres_gets_its_commit_setting_back(): void
+    {
+        if (DB::getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('synchronous_commit is a Postgres setting.');
+        }
+
+        $this->migration()->up();
+
+        $this->assertSame('on', DB::selectOne('SHOW synchronous_commit')->synchronous_commit);
+    }
+
     public function test_old_events_get_their_pairs(): void
     {
         $issue = $this->issue();
