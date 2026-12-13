@@ -158,7 +158,7 @@ class FirstEventPageTest extends TestCase
                 ->where('firstEvent.issue_id', $issueId)
                 ->where('firstEvent.issue_url', route('projects.issues.show', [$this->project, $issueId]))
                 ->where('firstEvent.title', 'RuntimeException: rustybar test event')
-                ->has('firstEvent.received_at'));
+                ->where('firstEvent.received_at', '2026-12-11T10:00:00Z'));
     }
 
     public function test_a_partial_reload_returns_only_the_first_event(): void

@@ -57,10 +57,11 @@ class IssueController extends Controller
     /**
      * Get an issue.
      *
-     * Returns the issue with its latest event: the exception chain, the
-     * frames (the most recent call first), the breadcrumbs, the tags, the
-     * user, the request, the contexts and the Laravel context. Send `event`
-     * to get another event of the issue.
+     * Returns the issue with its latest event: the exception chain with the
+     * frames of each exception (the most recent call first), the
+     * breadcrumbs, the tags, the user, the request, the contexts and the
+     * Laravel context. The stack trace of a message is one exception with no
+     * type. Send `event` to get another event of the issue.
      */
     #[QueryParameter('event', 'The event id (a UUID) of another event of this issue.', type: 'string')]
     public function show(Request $request, Issue $issue): JsonResponse

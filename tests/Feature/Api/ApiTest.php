@@ -131,7 +131,8 @@ class ApiTest extends TestCase
         $this->getJson("/api/v1/issues/{$issue->id}?event={$older->event_id}")
             ->assertOk()
             ->assertJsonPath('data.laravel.queue_job.queue', 'emails')
-            ->assertJsonPath('data.frames.0.function', 'App\\Services\\InvoiceMailer::send');
+            ->assertJsonPath('data.exceptions.0.frames.0.function', 'App\\Services\\InvoiceMailer::send')
+            ->assertJsonMissingPath('data.frames');
 
         $this->getJson('/api/v1/issues/'.Issue::factory()->create()->id)->assertNotFound();
     }

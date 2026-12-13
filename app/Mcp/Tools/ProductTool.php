@@ -17,7 +17,6 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tool;
-use Throwable;
 
 /**
  * The base of every tool of the product MCP server at `/mcp`.
@@ -26,6 +25,9 @@ use Throwable;
  * ability does not see the tool in `tools/list`, and a call returns an
  * error. A user sees only the projects of the organizations that the user
  * belongs to.
+ *
+ * @phpstan-import-type IssueData from IssueDetail
+ * @phpstan-import-type FrameData from IssueDetail
  */
 abstract class ProductTool extends Tool
 {
@@ -130,79 +132,48 @@ abstract class ProductTool extends Tool
     }
 
     /**
-     * The short form of an issue in a list and after a change.
+     * The issue in a list and after a change. It is IssueDetail::issue(), so
+     * the MCP tools, the REST API and the issue page send the same keys and
+     * the same time format.
      *
      * @return array<string, mixed>
+     *
+     * @phpstan-return IssueData
      */
     protected static function summary(Issue $issue): array
     {
         $issue->loadMissing('assignee:id,name,email');
 
-        return [
-            'id' => $issue->id,
-            'project_id' => $issue->project_id,
-            'title' => $issue->title,
-            'culprit' => $issue->culprit,
-            'level' => $issue->level->value,
-            'status' => $issue->status->value,
-            'is_regression' => $issue->is_regression,
-            'times_seen' => $issue->times_seen,
-            'users_seen' => $issue->users_seen,
-            'first_seen' => $issue->first_seen->toIso8601String(),
-            'last_seen' => $issue->last_seen->toIso8601String(),
-            'first_release' => $issue->first_release,
-            'last_release' => $issue->last_release,
-            'resolved_in_release' => $issue->resolved_in_release,
-            'muted_until' => $issue->muted_until?->toIso8601String(),
-            'assignee' => $issue->assignee ? ['id' => $issue->assignee->id, 'name' => $issue->assignee->name, 'email' => $issue->assignee->email] : null,
-        ];
+        return IssueDetail::issue($issue);
     }
 
     /**
      * The in-app frames of the exception that the app raised last, newest
      * frame first. Each one is a place in the code of the app: the file, the
-     * line, the function and the source line. docs/event-model.md describes
-     * the frames: they are oldest first, and the last exception value is the
-     * one that the app raised.
+     * line, the function and the source line. The frames come from
+     * IssueDetail, so the MCP tools read the stack trace the same way as the
+     * issue page.
      *
+     * @param  list<FrameData>  $frames
      * @return list<array<string, mixed>>
      */
-    protected static function codeLocations(?Event $event): array
+    protected static function codeLocations(array $frames): array
     {
-        if ($event === null) {
-            return [];
-        }
-
-        try {
-            $payload = (array) $event->payload;
-        } catch (Throwable) {
-            return [];
-        }
-
-        $exceptions = $payload['exception']['values'] ?? [];
-        $frames = is_array($exceptions) && $exceptions !== []
-            ? (end($exceptions)['stacktrace']['frames'] ?? [])
-            : ($payload['stacktrace']['frames'] ?? []);
-
-        if (! is_array($frames)) {
-            return [];
-        }
-
         $locations = [];
 
-        foreach (array_reverse($frames) as $frame) {
-            if (! is_array($frame) || ($frame['in_app'] ?? false) !== true) {
+        foreach ($frames as $frame) {
+            if (! $frame['in_app']) {
                 continue;
             }
 
             $locations[] = array_filter([
-                'filename' => $frame['filename'] ?? null,
-                'abs_path' => $frame['abs_path'] ?? null,
-                'lineno' => $frame['lineno'] ?? null,
-                'colno' => $frame['colno'] ?? null,
-                'function' => $frame['function'] ?? null,
-                'module' => $frame['module'] ?? null,
-                'context_line' => $frame['context_line'] ?? null,
+                'filename' => $frame['filename'],
+                'abs_path' => $frame['abs_path'],
+                'lineno' => $frame['lineno'],
+                'colno' => $frame['colno'],
+                'function' => $frame['function'],
+                'module' => $frame['module'],
+                'context_line' => $frame['context_line'],
             ], fn (mixed $value): bool => $value !== null);
         }
 
@@ -223,11 +194,13 @@ abstract class ProductTool extends Tool
      */
     protected static function eventDetail(Issue $issue, ?Event $event): array
     {
+        $detail = IssueDetail::for($issue, $event);
+
         return [
             'notice' => self::UNTRUSTED_NOTICE,
             'issue_id' => $issue->id,
             // code_locations comes first, so an agent reads the code before the rest.
-            'untrusted_event_data' => ['code_locations' => self::codeLocations($event)] + IssueDetail::for($issue, $event),
+            'untrusted_event_data' => ['code_locations' => self::codeLocations($detail['exceptions'][0]['frames'] ?? [])] + $detail,
         ];
     }
 

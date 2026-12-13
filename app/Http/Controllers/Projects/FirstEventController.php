@@ -6,7 +6,9 @@ use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\ProjectKey;
+use App\Support\IssueDetail;
 use App\Support\SdkSnippets;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -96,7 +98,8 @@ class FirstEventController extends Controller
 
     /**
      * The oldest event of the project, or null. The query uses the
-     * (project_id, received_at) index of the events table.
+     * (project_id, received_at) index of the events table. The database
+     * stores UTC text with no zone, so received_at is parsed as UTC.
      *
      * @return array{issue_id: int, issue_url: string, title: string|null, received_at: string}|null
      */
@@ -118,7 +121,7 @@ class FirstEventController extends Controller
             'issue_id' => (int) $event->issue_id,
             'issue_url' => route('projects.issues.show', [$project, (int) $event->issue_id]),
             'title' => is_string($title) ? $title : null,
-            'received_at' => (string) $event->received_at,
+            'received_at' => IssueDetail::time(CarbonImmutable::parse((string) $event->received_at, 'UTC')),
         ];
     }
 }

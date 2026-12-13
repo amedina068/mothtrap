@@ -156,7 +156,6 @@ export type IssueDetail = {
         latest: string | null;
     } | null;
     exceptions: ExceptionValue[];
-    frames: Frame[];
     breadcrumbs: Breadcrumb[];
     tags: TagSummary[];
     user: Record<string, unknown> | null;
