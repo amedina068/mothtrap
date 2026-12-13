@@ -1,7 +1,7 @@
 import { BellOff, CircleCheck, CircleDot, RotateCcw } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
-import { formatDateTime } from '@/lib/format';
+import { formatTime } from '@/lib/format';
 import type { IssueStatus } from '@/types/issues';
 
 type StatusBadgeProps = {
@@ -45,7 +45,7 @@ export function StatusBadge({
                         <>
                             Muted until{' '}
                             <time dateTime={mutedUntil} className="font-mono">
-                                {formatDateTime(mutedUntil)}
+                                {formatTime(mutedUntil, 'utc')}
                             </time>
                         </>
                     ) : (
