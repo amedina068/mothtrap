@@ -366,38 +366,110 @@ test.describe('issues list', () => {
             hasTouch: true,
             isMobile: true,
         });
-        const page = await context.newPage();
-        await logInOnce(page, fixtures().users.owner);
-        await openIssues(page);
+        try {
+            const page = await context.newPage();
+            await logInOnce(page, fixtures().users.owner);
+            await openIssues(page);
 
-        expect(
-            await page.evaluate(
-                () => window.matchMedia('(pointer: coarse)').matches,
-            ),
-        ).toBe(true);
+            expect(
+                await page.evaluate(
+                    () => window.matchMedia('(pointer: coarse)').matches,
+                ),
+            ).toBe(true);
 
-        // QA-mobile-3: each tab is inside the viewport, with no scroll.
-        for (const tab of await statusNav(page).getByRole('link').all()) {
-            const box = await tab.boundingBox();
-            expect(box).not.toBeNull();
-            expect(box!.x).toBeGreaterThanOrEqual(0);
-            expect(box!.x + box!.width).toBeLessThanOrEqual(360);
-            // QA-mobile-2: 44 x 44 on a coarse pointer.
-            expect(box!.height).toBeGreaterThanOrEqual(44);
-            expect(box!.width).toBeGreaterThanOrEqual(44);
+            // QA-mobile-3: each tab is inside the viewport, with no scroll.
+            for (const tab of await statusNav(page).getByRole('link').all()) {
+                const box = await tab.boundingBox();
+                expect(box).not.toBeNull();
+                expect(box!.x).toBeGreaterThanOrEqual(0);
+                expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+                // QA-mobile-2: 44 x 44 on a coarse pointer.
+                expect(box!.height).toBeGreaterThanOrEqual(44);
+                expect(box!.width).toBeGreaterThanOrEqual(44);
+            }
+
+            // UX-5: at 360 px the row shows the title, the level and the last
+            // seen time. The other columns move under the title.
+            const table = page.getByRole('table');
+            await expect(
+                table.getByRole('columnheader', { name: 'Events' }),
+            ).toBeHidden();
+            const row = table.getByRole('row').nth(1);
+            await expect(row.getByText(/^Level /)).toBeVisible();
+            await expect(row.locator('time[datetime]')).toBeVisible();
+            await expect(row.getByText(/\d+ events?$/)).toBeVisible();
+        } finally {
+            await context.close();
         }
+    });
 
-        // UX-5: at 360 px the row shows the title, the level and the last
-        // seen time. The other columns move under the title.
-        const table = page.getByRole('table');
-        await expect(
-            table.getByRole('columnheader', { name: 'Events' }),
-        ).toBeHidden();
-        const row = table.getByRole('row').nth(1);
-        await expect(row.getByText(/^Level /)).toBeVisible();
-        await expect(row.locator('time[datetime]')).toBeVisible();
-        await expect(row.getByText(/\d+ events?$/)).toBeVisible();
+    test('keeps the page at 360 px when the counts are large, and the tab strip scrolls with a cue', async ({
+        browser,
+    }) => {
+        const context = await browser.newContext({
+            viewport: { width: 360, height: 740 },
+        });
 
-        await context.close();
+        try {
+            const page = await context.newPage();
+            await logInOnce(page, fixtures().users.owner);
+            await page.route('**/issues*', async (route) => {
+                const partial = route.request().headers()[
+                    'x-inertia-partial-data'
+                ];
+
+                if (!partial?.includes('statusCounts')) {
+                    await route.continue();
+
+                    return;
+                }
+
+                const response = await route.fetch();
+                const body = await response.json();
+                body.props.statusCounts = {
+                    unresolved: 9999,
+                    resolved: 9999,
+                    muted: 9999,
+                };
+                await route.fulfill({ response, json: body });
+            });
+
+            await page.goto(issuesPath(storefront().id));
+            await expect(
+                page.getByRole('heading', { level: 1, name: 'Issues' }),
+            ).toBeVisible();
+            await expect(
+                statusNav(page).getByRole('link', {
+                    name: 'Unresolved 9,999 issues',
+                }),
+            ).toBeVisible();
+
+            // QA-mobile-3: the page never scrolls sideways.
+            expect(
+                await page.evaluate(() => document.documentElement.scrollWidth),
+            ).toBe(360);
+
+            // The strip scrolls on its own and shows a cue at the end.
+            const strip = statusNav(page).getByRole('list');
+            const overflows = await strip.evaluate(
+                (list) => list.scrollWidth > list.clientWidth,
+            );
+            expect(overflows).toBe(true);
+            const cue = statusNav(page).locator('[data-slot=scroll-cue]');
+            await expect(cue).toBeVisible();
+
+            // At the end of the strip, the cue goes away.
+            await strip.evaluate((list) => {
+                list.scrollLeft = list.scrollWidth;
+            });
+            await expect(cue).toBeHidden();
+            await expect(
+                statusNav(page).getByRole('link', { name: 'All' }),
+            ).toBeInViewport({ ratio: 1 });
+
+            await expectNoAxeViolations(page);
+        } finally {
+            await context.close();
+        }
     });
 });
