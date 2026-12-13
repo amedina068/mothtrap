@@ -1,39 +1,150 @@
 import { Head, Link } from '@inertiajs/react';
+import { Plus } from 'lucide-react';
 
+import { EmptyState } from '@/components/common/EmptyState';
+import { Time } from '@/components/common/Time';
+import { Sparkline } from '@/components/issues/Sparkline';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
+import { formatCount } from '@/lib/format';
+import { create as projectsCreate } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
-import type { ProjectRef } from '@/types/projects';
 
-/**
- * A bare project list for the walking skeleton. B1g ports the full page.
- */
-export default function Index({ projects }: { projects: ProjectRef[] }) {
+type ProjectCard = {
+    id: number;
+    name: string;
+    slug: string;
+    platform: string | null;
+    unresolved_count: number;
+    events_24h: number;
+    /** The event counts of the last 24 hours, oldest hour first. */
+    sparkline: number[];
+    last_seen: string | null;
+};
+
+type IndexProps = {
+    projects: ProjectCard[];
+    can: { create: boolean };
+};
+
+function ProjectItem({ project }: { project: ProjectCard }) {
+    return (
+        // The name link covers the whole card, and the card shows the focus
+        // ring of the link. The time stays above the link, so its tooltip
+        // opens on hover.
+        <li className="relative flex flex-col gap-4 rounded-xl bg-card p-5 text-card-foreground shadow-sm ring-1 ring-edge transition-shadow hover:shadow-md has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-ring">
+            <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                    <h2 className="text-base font-semibold break-words">
+                        <Link
+                            href={issuesIndex(project.id)}
+                            className="outline-none after:absolute after:inset-0 after:rounded-xl"
+                        >
+                            {project.name}
+                        </Link>
+                    </h2>
+                    <p className="font-mono text-xs text-muted-foreground">
+                        {project.platform ?? 'No platform'}
+                    </p>
+                </div>
+                <Badge
+                    variant={
+                        project.unresolved_count > 0
+                            ? 'destructive'
+                            : 'secondary'
+                    }
+                    className="font-mono tabular-nums"
+                >
+                    {formatCount(project.unresolved_count)} unresolved
+                </Badge>
+            </div>
+
+            <Sparkline
+                values={project.sparkline}
+                width={260}
+                height={36}
+                className="w-full"
+            />
+
+            <dl className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                <div>
+                    <dt className="sr-only">Events in 24 hours</dt>
+                    <dd className="font-mono tabular-nums">
+                        {formatCount(project.events_24h)}{' '}
+                        {project.events_24h === 1 ? 'event' : 'events'} in 24
+                        hours
+                    </dd>
+                </div>
+                <div className="relative z-10 flex items-center gap-1.5">
+                    <dt>Last event</dt>
+                    <dd>
+                        <Time
+                            value={project.last_seen}
+                            fallback="No events"
+                            className="text-foreground"
+                        />
+                    </dd>
+                </div>
+            </dl>
+        </li>
+    );
+}
+
+export default function Index({ projects, can }: IndexProps) {
+    const empty = projects.length === 0;
+
     return (
         <AppLayout>
             <Head title="Projects" />
 
-            <div className="flex flex-col gap-6">
-                <h1 className="text-xl font-semibold tracking-tight">
-                    Projects
-                </h1>
+            <div className="flex flex-col gap-8">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex flex-col gap-1">
+                        <h1 className="text-xl font-semibold">Projects</h1>
+                        <p className="text-muted-foreground sm:text-sm">
+                            Each project has its own DSN, Rollbar tokens, issues
+                            and alert rules.
+                        </p>
+                    </div>
+                    {/* With no project, the empty state has the one primary action. */}
+                    {can.create && !empty && (
+                        <Button asChild>
+                            <Link href={projectsCreate()}>
+                                <Plus aria-hidden />
+                                New project
+                            </Link>
+                        </Button>
+                    )}
+                </div>
 
-                {projects.length > 0 ? (
-                    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {empty ? (
+                    can.create ? (
+                        <EmptyState
+                            title="No projects yet."
+                            description="Create a project to get a DSN and a Rollbar token."
+                            action={
+                                <Button asChild>
+                                    <Link href={projectsCreate()}>
+                                        <Plus aria-hidden />
+                                        Create a project
+                                    </Link>
+                                </Button>
+                            }
+                        />
+                    ) : (
+                        <EmptyState
+                            variant="permission"
+                            title="No projects yet."
+                            description="Ask an admin of the organization to create a project."
+                        />
+                    )
+                ) : (
+                    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                         {projects.map((project) => (
-                            <li key={project.id}>
-                                <Link
-                                    href={issuesIndex(project.id)}
-                                    className="block rounded-xl bg-card px-4 py-3 font-medium break-words text-card-foreground shadow-sm ring-1 ring-border/60 transition-shadow outline-none hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                >
-                                    {project.name}
-                                </Link>
-                            </li>
+                            <ProjectItem key={project.id} project={project} />
                         ))}
                     </ul>
-                ) : (
-                    <p className="text-sm text-muted-foreground">
-                        No projects yet.
-                    </p>
                 )}
             </div>
         </AppLayout>
