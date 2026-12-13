@@ -1,11 +1,107 @@
 import {
     checkEveryViewport,
     expect,
+    expectNoAxeViolations,
     fixtures,
     logIn,
     logInOnce,
     test,
 } from '../fixtures';
+
+test.describe('login page', () => {
+    test('shows every item of the old login page', async ({ page }) => {
+        await page.goto('/login');
+
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Log in' }),
+        ).toBeVisible();
+        await expect(page.getByLabel('Email address')).toBeVisible();
+        await expect(
+            page.getByLabel('Password', { exact: true }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('checkbox', { name: 'Remember me' }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('link', { name: 'Forgot your password?' }),
+        ).toHaveAttribute('href', /\/forgot-password$/);
+        await expect(
+            page.getByRole('button', { name: 'Log in' }),
+        ).toBeEnabled();
+
+        await checkEveryViewport(page, 'login');
+    });
+
+    test('shows the error under the email field and disables the button in flight', async ({
+        page,
+    }) => {
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+
+        await page.route('**/login', async (route) => {
+            if (route.request().method() === 'POST') {
+                await held;
+            }
+
+            await route.continue();
+        });
+
+        // An unknown email, so the failed attempts never throttle a
+        // fixture user.
+        await page.goto('/login');
+        await page.getByLabel('Email address').fill('nobody@example.com');
+        await page
+            .getByLabel('Password', { exact: true })
+            .fill('wrong-password');
+        await page.getByRole('button', { name: 'Log in' }).click();
+
+        await expect(
+            page.getByRole('button', { name: 'Log in' }),
+        ).toBeDisabled();
+        release();
+
+        const email = page.getByLabel('Email address');
+        await expect(email).toHaveAttribute('aria-invalid', 'true');
+        await expect(email).toHaveAccessibleDescription(
+            /These credentials do not match our records/,
+        );
+        await expect(
+            page.getByRole('button', { name: 'Log in' }),
+        ).toBeEnabled();
+        await expectNoAxeViolations(page);
+    });
+
+    test('shows the status message after a password reset', async ({
+        page,
+    }, testInfo) => {
+        const { password, users } = fixtures();
+        const user = users.resets[testInfo.retry];
+
+        await page.goto('/login');
+        const xsrf = (await page.context().cookies()).find(
+            (cookie) => cookie.name === 'XSRF-TOKEN',
+        );
+        expect(xsrf).toBeDefined();
+
+        const response = await page.request.post('/reset-password', {
+            headers: { 'X-XSRF-TOKEN': decodeURIComponent(xsrf!.value) },
+            form: {
+                token: user.token,
+                email: user.email,
+                password,
+                password_confirmation: password,
+            },
+            maxRedirects: 0,
+        });
+        expect(response.status()).toBe(302);
+
+        await page.goto('/login');
+        await expect(page.getByRole('status')).toHaveText(
+            /Your password has been reset/,
+        );
+        await expectNoAxeViolations(page);
+    });
+});
 
 test.describe('shell', () => {
     test('logs in, opens Projects and logs out', async ({ page }) => {

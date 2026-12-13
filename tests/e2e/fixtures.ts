@@ -14,7 +14,19 @@ import {
  * Every user has the same password.
  *
  * - owner: the demo owner of "Example Inc" with 2 projects.
+ * - member: a member of "Example Inc". Not an admin, so the project
+ *   settings, the keys and the members pages are read-only for this user.
+ *   No role is read-only for issues yet: every member can change them.
+ * - twoFactor: a member with two-factor authentication on. Make the code
+ *   from `secret` (base32, TOTP, 30 seconds, 6 digits).
  * - noProjects: the owner of an organization with no project.
+ * - resets: 2 users with a valid password reset `token`. A reset uses up
+ *   the token, so a test retry takes the next user.
+ * - issues.muted: a muted issue of the Storefront project.
+ * - issues.javascriptUrl: an issue whose event has `javascript:` URLs in
+ *   `request.url` and in the Referer header.
+ * - issues.systemFrames: an issue whose trace has 12 system frames and
+ *   1 in-app frame.
  */
 export type E2eUser = { email: string; name: string };
 
@@ -22,9 +34,13 @@ export type E2eFixtures = {
     password: string;
     users: {
         owner: E2eUser;
+        member: E2eUser;
+        twoFactor: E2eUser & { secret: string };
         noProjects: E2eUser;
+        resets: (E2eUser & { token: string })[];
     };
     projects: { id: number; name: string }[];
+    issues: { muted: number; javascriptUrl: number; systemFrames: number };
 };
 
 let cached: E2eFixtures | undefined;
