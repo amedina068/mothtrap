@@ -23,7 +23,8 @@ class SchemaDocumentTest extends TestCase
      */
     private const RUST_TABLES = [
         'migrations', 'projects', 'project_keys', 'issues', 'events', 'event_tags',
-        'issue_hourly_counts', 'issue_signals', 'releases', 'environments', 'alert_rules',
+        'issue_hourly_counts', 'issue_environments', 'issue_releases', 'issue_signals',
+        'releases', 'environments', 'alert_rules',
     ];
 
     private const OWNERS = ['Laravel', 'Rust', 'Laravel, Rust'];
