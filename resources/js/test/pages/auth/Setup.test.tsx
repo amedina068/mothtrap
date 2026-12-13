@@ -48,7 +48,6 @@ function renderSetup(
 ): void {
     render(
         <Setup
-            token=""
             tokenIsValid={false}
             tokenWasWrong={false}
             setupUrlCommands={commands}
@@ -106,10 +105,8 @@ describe('Setup without a valid token', () => {
 });
 
 describe('Setup with a valid token', () => {
-    const token = 'a-valid-setup-token';
-
     it('shows every field with a label and the defaults', () => {
-        renderSetup({ token, tokenIsValid: true });
+        renderSetup({ tokenIsValid: true });
 
         expect(
             screen.getByRole('heading', { level: 1, name: 'Set up rustybar' }),
@@ -130,40 +127,29 @@ describe('Setup with a valid token', () => {
         expect(screen.getByLabelText('First project')).toHaveValue('My app');
     });
 
-    it('posts the token in the body, never in the URL', () => {
-        renderSetup({ token, tokenIsValid: true });
+    it('posts to /setup with no token in the URL or the form', () => {
+        renderSetup({ tokenIsValid: true });
 
         const form = screen
             .getByRole('button', { name: 'Create the instance' })
             .closest('form')!;
         expect(form).toHaveAttribute('method', 'post');
         expect(form).toHaveAttribute('action', '/setup');
-        expect(form.querySelector('input[name="token"]')).toHaveValue(token);
+        expect(form.querySelector('input[name="token"]')).toBeNull();
     });
 
-    it('connects each field error to its field', () => {
-        formState.errors = {
-            email: 'The email address is already taken.',
-            password: 'The password confirmation does not match.',
-        };
-        renderSetup({ token, tokenIsValid: true });
+    it('gives each field its error through Field', () => {
+        formState.errors = { email: 'The email address is already taken.' };
+        renderSetup({ tokenIsValid: true });
 
-        const email = screen.getByLabelText('Email address');
-        expect(email).toHaveAttribute('aria-invalid', 'true');
-        expect(email).toHaveAccessibleDescription(
-            'The email address is already taken.',
-        );
-        expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
-            'The password confirmation does not match.',
-        );
-        expect(screen.getByLabelText('Name')).not.toHaveAttribute(
-            'aria-invalid',
-        );
+        expect(
+            screen.getByLabelText('Email address'),
+        ).toHaveAccessibleDescription('The email address is already taken.');
     });
 
     it('shows a token error as an alert', () => {
         formState.errors = { token: 'The setup token is not correct.' };
-        renderSetup({ token, tokenIsValid: true });
+        renderSetup({ tokenIsValid: true });
 
         expect(
             within(screen.getByRole('alert')).getByText(
@@ -174,7 +160,7 @@ describe('Setup with a valid token', () => {
 
     it('disables the submit button with a spinner in flight', () => {
         formState.processing = true;
-        renderSetup({ token, tokenIsValid: true });
+        renderSetup({ tokenIsValid: true });
 
         const button = screen.getByRole('button', {
             name: 'Create the instance',

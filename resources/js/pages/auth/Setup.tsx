@@ -1,59 +1,19 @@
 import { Form, Head } from '@inertiajs/react';
-import type { ComponentProps } from 'react';
 
 import { Banner } from '@/components/common/Banner';
 import { CopyButton } from '@/components/common/CopyButton';
+import { Field } from '@/components/common/Field';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import AuthLayout from '@/layouts/AuthLayout';
 import { show, store } from '@/routes/setup';
 
 type SetupProps = {
-    /** The valid setup token, or an empty string. */
-    token: string;
+    /** True when the session holds the correct setup token. */
     tokenIsValid: boolean;
     tokenWasWrong: boolean;
     setupUrlCommands: { label: string; command: string }[];
     defaults: { organization: string; project: string };
 };
-
-type FieldProps = ComponentProps<'input'> & {
-    name: string;
-    label: string;
-    error?: string;
-    hint?: string;
-};
-
-/** A labeled input. The hint and the error connect to the input. */
-function Field({ name, label, error, hint, ...input }: FieldProps) {
-    const hintId = hint ? `${name}-hint` : undefined;
-    const errorId = error ? `${name}-error` : undefined;
-    const describedBy = [hintId, errorId].filter(Boolean).join(' ');
-
-    return (
-        <div className="grid gap-2">
-            <Label htmlFor={name}>{label}</Label>
-            <Input
-                id={name}
-                name={name}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={describedBy || undefined}
-                {...input}
-            />
-            {hint && (
-                <p id={hintId} className="text-sm text-muted-foreground">
-                    {hint}
-                </p>
-            )}
-            {error && (
-                <p id={errorId} className="text-sm text-destructive">
-                    {error}
-                </p>
-            )}
-        </div>
-    );
-}
 
 function FindSetupUrl({
     tokenWasWrong,
@@ -140,7 +100,6 @@ function FindSetupUrl({
 }
 
 export default function Setup({
-    token,
     tokenIsValid,
     tokenWasWrong,
     setupUrlCommands,
@@ -165,7 +124,7 @@ export default function Setup({
         >
             <Head title="Set up" />
 
-            {/* The token goes in the body of the POST, never in the URL. */}
+            {/* The server reads the setup token from the session. */}
             <Form
                 {...store.form()}
                 resetOnSuccess={['password', 'password_confirmation']}
@@ -173,7 +132,6 @@ export default function Setup({
             >
                 {({ errors, processing }) => (
                     <>
-                        <input type="hidden" name="token" value={token} />
                         {errors.token && (
                             <Banner
                                 variant="destructive"
