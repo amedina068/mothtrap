@@ -4,6 +4,7 @@ namespace Tests\Feature\Issues;
 
 use App\Models\Issue;
 use App\Models\Organization;
+use App\Models\Project;
 use App\Models\User;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -79,6 +80,22 @@ class IssueListPropsTest extends TestCase
         $this->assertSame(2, $this->total($user, $url));
     }
 
+    public function test_each_project_has_its_own_total_and_a_state_change_counts_again(): void
+    {
+        [$user, $project, $organization] = $this->workspace();
+        $other = Project::factory()->for($organization)->create();
+        $issue = Issue::factory()->for($project)->create();
+        Issue::factory()->for($other)->count(2)->create();
+
+        $this->assertSame(1, $this->total($user, "/projects/{$project->id}/issues"));
+        $this->assertSame(2, $this->total($user, "/projects/{$other->id}/issues"));
+
+        // The bulk resolve of the user changes the total at once, inside the 30 seconds.
+        $this->actingAs($user)->post("/projects/{$project->id}/issues/bulk", ['ids' => [$issue->id], 'status' => 'resolved'])->assertRedirect();
+        $this->assertSame(0, $this->total($user, "/projects/{$project->id}/issues"));
+        $this->assertSame(2, $this->total($user, "/projects/{$other->id}/issues"));
+    }
+
     public function test_the_active_release_and_environment_stay_in_the_options(): void
     {
         [$user, $project] = $this->workspace();
@@ -142,7 +159,10 @@ class IssueListPropsTest extends TestCase
             'X-Inertia-Partial-Data' => implode(',', $only),
         ])->assertOk()->assertJsonPath('component', 'issues/Index');
 
-        // Each prop is found by the shape of its SQL.
+        // Each prop is found by the shape of its SQL. This proves that a
+        // partial reload runs no query of another prop. A harmless rewrite of
+        // the SQL, for example a new alias, can break the match. Then update
+        // the shapes.
         $shapes = [
             'list' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && ! str_contains($sql, 'count('),
             'statusCounts' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && str_contains($sql, 'group by "status"'),

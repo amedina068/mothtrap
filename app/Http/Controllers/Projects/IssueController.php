@@ -11,15 +11,15 @@ use App\Models\IssueActivity;
 use App\Models\IssueComment;
 use App\Models\Project;
 use App\Models\User;
+use App\Queries\IssueFilterOptions;
 use App\Queries\IssueSearch;
+use App\Queries\IssueTotal;
 use App\Support\IssueCharts;
 use App\Support\IssueDetail;
 use App\Support\Page;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -36,9 +36,6 @@ class IssueController extends Controller
     public const PER_PAGE = 50;
 
     public const ACTIVITY_LIMIT = 100;
-
-    /** The seconds that the issue list keeps a total for one set of filters. */
-    public const TOTAL_TTL = 30;
 
     public function index(Request $request, Project $project): Response|RedirectResponse
     {
@@ -74,9 +71,9 @@ class IssueController extends Controller
                 'sort' => $filters['sort'],
             ],
             'issues' => fn (): array => $this->issueRows($search),
-            'issues_total' => Inertia::defer(fn (): int => $this->total($project, $filters, $search), 'total'),
+            'issues_total' => Inertia::defer(fn (): int => IssueTotal::count($project, $filters, $search), 'total'),
             'statusCounts' => Inertia::defer(fn (): array => $this->statusCounts($project), 'counts'),
-            'filters_options' => Inertia::defer(fn (): array => $this->filterOptions($project, $filters), 'options'),
+            'filters_options' => Inertia::defer(fn (): array => IssueFilterOptions::for($project, $filters), 'options'),
             'members' => Inertia::defer(fn (): array => $this->members($project), 'options'),
         ]);
     }
@@ -135,49 +132,6 @@ class IssueController extends Controller
             'assignee' => $issue->assignee === null ? null : ['id' => $issue->assignee->id, 'name' => $issue->assignee->name],
             'sparkline' => $sparklines[$issue->id],
         ])->all());
-    }
-
-    /**
-     * The count of the issues that match the filters. On Postgres with 1M
-     * issues, a text search count took about 400 ms and a page of rows took
-     * 2 ms. The list keeps the total for TOTAL_TTL seconds. The sort does
-     * not change the total.
-     *
-     * @param  array<string, mixed>  $filters
-     * @param  Builder<Issue>  $search
-     */
-    private function total(Project $project, array $filters, Builder $search): int
-    {
-        $key = 'project:'.$project->id.':issues:count:'.hash('xxh128', (string) json_encode(Arr::except($filters, 'sort')));
-
-        return (int) Cache::remember($key, self::TOTAL_TTL, fn (): int => (clone $search)->count());
-    }
-
-    /**
-     * The choices of the environment and the release filters. An active
-     * value is always a choice, also a hidden environment or a release that
-     * is older than the newest 50.
-     *
-     * @param  array<string, mixed>  $filters
-     * @return array{environments: list<string>, releases: list<string>}
-     */
-    private function filterOptions(Project $project, array $filters): array
-    {
-        $environment = $filters['environment'];
-        $release = $filters['release'];
-        $environments = $project->environments()->where('is_hidden', false)->orderBy('name')->pluck('name')->all();
-        $releases = $project->releases()->orderByDesc('id')->limit(50)->pluck('version')->all();
-
-        if (is_string($environment) && $environment !== '' && ! in_array($environment, $environments, true)) {
-            $environments[] = $environment;
-            sort($environments);
-        }
-
-        if (is_string($release) && $release !== '' && ! in_array($release, $releases, true)) {
-            $releases[] = $release;
-        }
-
-        return ['environments' => array_values($environments), 'releases' => array_values($releases)];
     }
 
     /**
