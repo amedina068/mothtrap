@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { LevelBadge } from '@/components/issues/LevelBadge';
 import { Sparkline } from '@/components/issues/Sparkline';
 import { StatusBadge } from '@/components/issues/StatusBadge';
+import { TagSummary } from '@/components/issues/TagSummary';
+import { DEFAULT_ISSUE_FILTERS, withIssueFilters } from '@/lib/issue-filters';
+import type { TagSummary as TagSummaryData } from '@/types/issues';
 
 describe('LevelBadge', () => {
     it.each([
@@ -154,5 +157,141 @@ describe('Sparkline', () => {
             name: 'No events in the last 24 hours',
         });
         expect(chart.querySelectorAll('rect')).toHaveLength(0);
+    });
+});
+
+describe('TagSummary', () => {
+    const issuesPath = '/projects/7/issues';
+    const tags: TagSummaryData[] = [
+        {
+            key: 'browser',
+            total: 1200,
+            values: [
+                { value: 'Chrome', count: 900, share: 0.75 },
+                { value: 'Firefox', count: 4, share: 0.004 },
+            ],
+        },
+    ];
+
+    it('links a tag value to the issue list filtered by key:value', () => {
+        render(<TagSummary tags={tags} issuesPath={issuesPath} />);
+
+        expect(screen.getByRole('link', { name: 'Chrome' })).toHaveAttribute(
+            'href',
+            '/projects/7/issues?tag[]=browser:Chrome',
+        );
+    });
+
+    it('keeps the current filters and goes back to page 1', () => {
+        const filters = {
+            ...withIssueFilters(DEFAULT_ISSUE_FILTERS, {
+                status: 'resolved',
+                tags: [{ key: 'os', value: 'Linux' }],
+            }),
+            page: 3,
+        };
+
+        render(
+            <TagSummary
+                tags={tags}
+                issuesPath={issuesPath}
+                filters={filters}
+            />,
+        );
+
+        expect(screen.getByRole('link', { name: 'Firefox' })).toHaveAttribute(
+            'href',
+            '/projects/7/issues?status=resolved&tag[]=os:Linux&tag[]=browser:Firefox',
+        );
+    });
+
+    it('shows the count and the share of each value', () => {
+        render(<TagSummary tags={tags} issuesPath={issuesPath} />);
+
+        expect(screen.getByText('900 75%')).toBeInTheDocument();
+        expect(screen.getByText('4 <1%')).toBeInTheDocument();
+    });
+
+    it('shortens a long value and shows the full value in a tooltip', () => {
+        const value = 'a'.repeat(200);
+
+        render(
+            <TagSummary
+                tags={[
+                    {
+                        key: 'url',
+                        total: 1,
+                        values: [{ value, count: 1, share: 1 }],
+                    },
+                ]}
+                issuesPath={issuesPath}
+            />,
+        );
+
+        const link = screen.getByRole('link', { name: value });
+        expect(link).toHaveAttribute('title', value);
+        expect(link).toHaveClass('truncate');
+    });
+
+    it('renders tag keys and values as text', () => {
+        render(
+            <TagSummary
+                tags={[
+                    {
+                        key: '<b>key</b>',
+                        total: 1,
+                        values: [
+                            {
+                                value: '<img src=x onerror=alert(1)>',
+                                count: 1,
+                                share: 1,
+                            },
+                        ],
+                    },
+                ]}
+                issuesPath={issuesPath}
+            />,
+        );
+
+        expect(screen.getByText('<b>key</b>')).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: '<img src=x onerror=alert(1)>' }),
+        ).toBeInTheDocument();
+        expect(document.querySelector('b, img')).toBeNull();
+    });
+
+    it('shows a value without a link when 3 tag filters exist', () => {
+        const filters = withIssueFilters(DEFAULT_ISSUE_FILTERS, {
+            tags: [
+                { key: 'os', value: 'Linux' },
+                { key: 'env', value: 'prod' },
+                { key: 'browser', value: 'Chrome' },
+            ],
+        });
+
+        render(
+            <TagSummary
+                tags={tags}
+                issuesPath={issuesPath}
+                filters={filters}
+            />,
+        );
+
+        const firefox = screen.getByText('Firefox');
+        expect(firefox.closest('a')).toBeNull();
+        expect(firefox).toHaveAccessibleDescription(
+            'You can filter by 3 tags at most. Remove a tag filter to add another.',
+        );
+        // A tag that is already a filter keeps its link.
+        expect(
+            screen.getByRole('link', { name: 'Chrome' }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows a short text when there are no tags', () => {
+        render(<TagSummary tags={[]} issuesPath={issuesPath} />);
+
+        expect(screen.getByText('No tags.')).toBeInTheDocument();
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 });
