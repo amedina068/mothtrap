@@ -114,14 +114,14 @@ final class IssueDetail
      * The values that change with each new event. The issue page shows them
      * in `issue` and polls them alone, so both use this one shape.
      *
-     * @return array{times_seen: int, users_seen: int, last_seen: string}
+     * @return array{last_seen: string, times_seen: int, users_seen: int}
      */
     public static function counts(Issue $issue): array
     {
         return [
+            'last_seen' => self::time($issue->last_seen),
             'times_seen' => $issue->times_seen,
             'users_seen' => $issue->users_seen,
-            'last_seen' => self::time($issue->last_seen),
         ];
     }
 

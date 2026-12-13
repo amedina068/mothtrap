@@ -148,7 +148,7 @@ class IssueDetailTest extends TestCase
 
         $counts = IssueDetail::counts($issue);
 
-        $this->assertSame(['times_seen' => 12, 'users_seen' => 4, 'last_seen' => '2026-12-13T10:00:00Z'], $counts);
+        $this->assertSame(['last_seen' => '2026-12-13T10:00:00Z', 'times_seen' => 12, 'users_seen' => 4], $counts);
         $this->assertSame($counts, array_intersect_key(IssueDetail::issue($issue), $counts));
     }
 
