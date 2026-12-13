@@ -1,11 +1,23 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { Banner } from '@/components/common/Banner';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { CopyButton, CopyField } from '@/components/common/CopyButton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
+
+afterEach(() => {
+    vi.useRealTimers();
+});
 
 describe('EmptyState', () => {
     it('shows the title, the description and the first-run action', () => {
@@ -231,5 +243,99 @@ describe('ConfirmDialog', () => {
 
         fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
         expect(onOpenChange).not.toHaveBeenCalled();
+    });
+});
+
+describe('Banner', () => {
+    it('shows a destructive message as an alert with a list of errors', () => {
+        render(
+            <Banner variant="destructive" title="The code did not match.">
+                <ul>
+                    <li>Enter the 6-digit code.</li>
+                </ul>
+            </Banner>,
+        );
+
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('The code did not match.');
+        expect(alert).toHaveTextContent('Enter the 6-digit code.');
+    });
+
+    it('shows an info message as a status', () => {
+        render(
+            <Banner
+                title="Mail is set to log."
+                action={<a href="/settings">Open the settings</a>}
+            />,
+        );
+
+        const status = screen.getByRole('status');
+        expect(status).toHaveTextContent('Mail is set to log.');
+        expect(
+            screen.getByRole('link', { name: 'Open the settings' }),
+        ).toBeInTheDocument();
+    });
+});
+
+describe('CopyButton', () => {
+    it('copies the value and announces Copied in the live region', async () => {
+        vi.useFakeTimers();
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText },
+            configurable: true,
+        });
+        render(<CopyButton value="https://key@example.com/1" label="Copy" />);
+
+        const status = screen.getByRole('status');
+        expect(status).toBeEmptyDOMElement();
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+        });
+        expect(writeText).toHaveBeenCalledWith('https://key@example.com/1');
+        expect(status).toHaveTextContent('Copied');
+
+        act(() => {
+            vi.advanceTimersByTime(2000);
+        });
+        expect(status).toBeEmptyDOMElement();
+    });
+
+    it('copies through a text field when the clipboard API fails', async () => {
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText: vi.fn().mockRejectedValue(new Error()) },
+            configurable: true,
+        });
+        const execCommand = vi.fn().mockReturnValue(true);
+        Object.defineProperty(document, 'execCommand', {
+            value: execCommand,
+            configurable: true,
+        });
+        render(<CopyButton value="token-example" />);
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+        });
+        expect(execCommand).toHaveBeenCalledWith('copy');
+        expect(screen.getByRole('status')).toHaveTextContent('Copied');
+        expect(document.querySelector('textarea')).not.toBeInTheDocument();
+    });
+
+    it('shows the value in a field with a named copy button', () => {
+        render(
+            <CopyField
+                value="https://key@example.com/1"
+                label="Copy the DSN"
+                muted
+            />,
+        );
+
+        const value = screen.getByText('https://key@example.com/1');
+        expect(value).toHaveAttribute('title', 'https://key@example.com/1');
+        expect(value).toHaveClass('text-muted-foreground');
+        expect(
+            screen.getByRole('button', { name: 'Copy the DSN' }),
+        ).toBeInTheDocument();
     });
 });
