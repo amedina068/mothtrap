@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use ingest_db::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use ingest_db::{Db, DbConfig};
-use rustybar_ingest::worker::Worker;
+use rustybar_ingest::pipeline::worker::Worker;
 use rustybar_ingest::{AppState, Settings, StartError, SystemClock, listen_addr, router, start};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
