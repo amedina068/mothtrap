@@ -67,18 +67,21 @@ fn retry_later(status: StatusCode, message: &str, retry_after: u64) -> Response 
     response
 }
 
-fn rate_headers(response: &mut Response, limit: i64, remaining: u64, reset_after: u64, now: i64) {
+/// The `X-Rate-Limit-*` headers and `Retry-After`. All of them give the
+/// same wait: `retry_after` seconds.
+fn rate_headers(response: &mut Response, limit: i64, remaining: u64, retry_after: u64, now: i64) {
     let headers = response.headers_mut();
     headers.insert("x-rate-limit-limit", HeaderValue::from(limit));
     headers.insert("x-rate-limit-remaining", HeaderValue::from(remaining));
     headers.insert(
         "x-rate-limit-reset",
-        HeaderValue::from(now + reset_after as i64),
+        HeaderValue::from(now + retry_after as i64),
     );
     headers.insert(
         "x-rate-limit-remaining-seconds",
-        HeaderValue::from(reset_after),
+        HeaderValue::from(retry_after),
     );
+    headers.insert("retry-after", HeaderValue::from(retry_after));
 }
 
 /// A Rollbar access token is 32 hex characters.
@@ -294,12 +297,9 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
             &mut response,
             limited.limit,
             limited.remaining,
-            limited.reset_after,
+            limited.retry_after,
             now.timestamp(),
         );
-        response
-            .headers_mut()
-            .insert("retry-after", HeaderValue::from(limited.retry_after));
         return rate_limited(&state, response);
     }
 
@@ -333,9 +333,6 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
             let mut response = error(StatusCode::TOO_MANY_REQUESTS, message);
             let limit = key.rate_limit_per_minute.unwrap_or(0);
             rate_headers(&mut response, limit, 0, SPOOL_FULL_RETRY, now.timestamp());
-            response
-                .headers_mut()
-                .insert("retry-after", HeaderValue::from(SPOOL_FULL_RETRY));
             rate_limited(&state, response)
         }
         Err(other) => {
