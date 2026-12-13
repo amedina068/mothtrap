@@ -524,6 +524,8 @@ class ProductToolsTest extends TestCase
 
         $this->assertSame(['2026.12.2', '2026.12.1'], array_column($data['data'], 'version'));
         $this->assertSame(1, $data['data'][1]['new_issues']);
-        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['data'][1]['released_at']);
+        // rustybar has no deploy API yet, so no code sets a deploy time.
+        $this->assertArrayNotHasKey('released_at', $data['data'][1]);
+        $this->assertStringNotContainsString('deploy', app(ListReleasesTool::class)->description());
     }
 }

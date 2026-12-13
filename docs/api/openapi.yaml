@@ -2288,10 +2288,6 @@ paths:
                           type: integer
                         version:
                           type: string
-                        released_at:
-                          type:
-                            - string
-                            - 'null'
                         created_at:
                           type:
                             - string
@@ -2311,7 +2307,6 @@ paths:
                       required:
                         - id
                         - version
-                        - released_at
                         - created_at
                         - first_event
                         - last_event

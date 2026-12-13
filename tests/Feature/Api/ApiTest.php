@@ -232,6 +232,7 @@ class ApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.version', '1.0.0')
             ->assertJsonPath('data.0.new_issues', 0)
+            ->assertJsonMissingPath('data.0.released_at')
             ->assertJsonPath('meta.next_cursor', null);
     }
 
