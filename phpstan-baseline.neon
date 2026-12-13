@@ -55,12 +55,6 @@ parameters:
 			path: app/Mcp/Tools/ListEventsTool.php
 
 		-
-			message: '#^Dead catch \- Throwable is never thrown in the try block\.$#'
-			identifier: catch.neverThrown
-			count: 1
-			path: app/Mcp/Tools/ProductTool.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between Laravel\\Sanctum\\PersonalAccessToken and null will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1

@@ -7,38 +7,18 @@ import type { ExceptionValue, Frame } from '@/types/rustybar';
 
 const props = defineProps<{
     exceptions: ExceptionValue[];
-    frames: Frame[];
-    message?: string | null;
 }>();
 
 const showAll = ref(false);
 const opened = ref<Set<string>>(new Set());
 
-const chain = computed<ExceptionValue[]>(() => {
-    if (props.exceptions.length) {
-        return props.exceptions;
-    }
-
-    return props.frames.length
-        ? [
-              {
-                  type: null,
-                  value: props.message ?? null,
-                  module: null,
-                  mechanism: null,
-                  frames: props.frames,
-              },
-          ]
-        : [];
-});
-
 const anyInApp = computed(() =>
-    chain.value.some((exception) =>
+    props.exceptions.some((exception) =>
         exception.frames.some((frame) => frame.in_app),
     ),
 );
 const anySystem = computed(() =>
-    chain.value.some((exception) =>
+    props.exceptions.some((exception) =>
         exception.frames.some((frame) => !frame.in_app),
     ),
 );
@@ -203,12 +183,15 @@ function handled(exception: ExceptionValue): boolean | null {
             </div>
         </header>
 
-        <p v-if="!chain.length" class="px-4 py-6 text-sm text-muted-foreground">
+        <p
+            v-if="!exceptions.length"
+            class="px-4 py-6 text-sm text-muted-foreground"
+        >
             This event has no stack trace.
         </p>
 
         <div
-            v-for="(exception, exceptionIndex) in chain"
+            v-for="(exception, exceptionIndex) in exceptions"
             :key="exceptionIndex"
             class="border-b last:border-b-0"
         >

@@ -7,6 +7,7 @@ use App\Models\EventTag;
 use App\Models\Issue;
 use App\Models\User;
 use App\Support\IssueDetail;
+use Database\Factories\EventFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -28,12 +29,14 @@ class IssueDetailTest extends TestCase
         $this->assertCount(1, $detail['exceptions']);
         $this->assertSame('RuntimeException', $detail['exceptions'][0]['type']);
 
-        // The most recent call is first.
-        $this->assertSame('App\\Services\\InvoiceMailer::send', $detail['frames'][0]['function']);
-        $this->assertTrue($detail['frames'][0]['in_app']);
-        $this->assertSame(27, $detail['frames'][0]['lineno']);
-        $this->assertCount(3, $detail['frames'][0]['pre_context']);
-        $this->assertFalse($detail['frames'][3]['in_app']);
+        // The frames are only under the exception. The most recent call is first.
+        $this->assertArrayNotHasKey('frames', $detail);
+        $frames = $detail['exceptions'][0]['frames'];
+        $this->assertSame('App\\Services\\InvoiceMailer::send', $frames[0]['function']);
+        $this->assertTrue($frames[0]['in_app']);
+        $this->assertSame(27, $frames[0]['lineno']);
+        $this->assertCount(3, $frames[0]['pre_context']);
+        $this->assertFalse($frames[3]['in_app']);
 
         $this->assertSame('queue.job', $detail['breadcrumbs'][0]['category']);
         $this->assertSame(['id' => '42', 'email' => 'ana@example.com'], $detail['user']);
@@ -85,7 +88,8 @@ class IssueDetailTest extends TestCase
         $detail = IssueDetail::for($issue);
 
         $this->assertSame(['RefundError', 'KeyError'], array_column($detail['exceptions'], 'type'));
-        $this->assertSame($detail['exceptions'][0]['frames'], $detail['frames']);
+        $this->assertArrayNotHasKey('frames', $detail);
+        $this->assertNotEmpty($detail['exceptions'][0]['frames']);
         $this->assertNull($detail['laravel']);
         $this->assertSame('POST', $detail['request']['method']);
     }
@@ -98,8 +102,27 @@ class IssueDetailTest extends TestCase
         $detail = IssueDetail::for($issue);
 
         $this->assertSame([], $detail['exceptions']);
-        $this->assertSame([], $detail['frames']);
+        $this->assertArrayNotHasKey('frames', $detail);
         $this->assertNotNull($detail['event']['message']);
+    }
+
+    public function test_the_stack_trace_of_a_message_is_one_entry_with_no_type(): void
+    {
+        $issue = Issue::factory()->create();
+        $payload = EventFactory::loadFixture('message-only');
+        $payload['stacktrace'] = ['frames' => [
+            ['function' => 'main', 'filename' => 'billing/run.py', 'lineno' => 3, 'in_app' => true],
+            ['function' => 'charge', 'filename' => 'billing/charge.py', 'lineno' => 41, 'in_app' => true],
+        ]];
+        Event::factory()->for($issue)->create(['payload' => $payload]);
+
+        $detail = IssueDetail::for($issue);
+
+        $this->assertArrayNotHasKey('frames', $detail);
+        $this->assertCount(1, $detail['exceptions']);
+        $this->assertNull($detail['exceptions'][0]['type']);
+        $this->assertSame('Retrying charge 3 of 5 for order 1042', $detail['exceptions'][0]['value']);
+        $this->assertSame(['charge', 'main'], array_column($detail['exceptions'][0]['frames'], 'function'));
     }
 
     public function test_the_issue_times_are_utc_with_a_z(): void

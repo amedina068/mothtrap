@@ -20,9 +20,8 @@ use Throwable;
  *   the issue has no stored event.
  * - `navigation`: the event ids of the older, newer, oldest and latest event.
  * - `exceptions`: the exception chain, the exception that the app raised
- *   last first. Each exception has its frames.
- * - `frames`: the frames of the first exception, or of the stack trace of a
- *   message. The most recent call is first.
+ *   last first. Each exception has its frames, the most recent call first.
+ *   The stack trace of a message is one entry with no type.
  * - `breadcrumbs`: the breadcrumbs, oldest first.
  * - `tags`: the top values of each tag in the last 5,000 events.
  * - `user`, `request`, `contexts`: from the payload.
@@ -39,7 +38,7 @@ use Throwable;
  * @phpstan-type ExceptionData array{type: mixed, value: mixed, module: mixed, mechanism: array<string, mixed>|null, frames: list<FrameData>}
  * @phpstan-type BreadcrumbData array{timestamp: mixed, type: mixed, category: mixed, message: mixed, level: mixed, data: array<string, mixed>|null}
  * @phpstan-type RequestData array{method: mixed, url: mixed, query_string: string|null, query: list<array{string, string}>, headers: array<string, mixed>, cookies: array<string, mixed>, data: mixed, env: array<string, mixed>}
- * @phpstan-type DetailData array{issue: IssueData, event: EventData|null, navigation: array{older: string|null, newer: string|null, oldest: string|null, latest: string|null}|null, exceptions: list<ExceptionData>, frames: list<FrameData>, breadcrumbs: list<BreadcrumbData>, tags: list<array{key: string, total: int, values: list<array{value: string, count: int, share: float}>}>, user: array<string, mixed>|null, request: RequestData|null, contexts: array<string, mixed>, laravel: array{kind: string|null, route: array<string, mixed>|null, queue_job: array<string, mixed>|null, command: array<string, mixed>|null, versions: array<string, string|null>}|null}
+ * @phpstan-type DetailData array{issue: IssueData, event: EventData|null, navigation: array{older: string|null, newer: string|null, oldest: string|null, latest: string|null}|null, exceptions: list<ExceptionData>, breadcrumbs: list<BreadcrumbData>, tags: list<array{key: string, total: int, values: list<array{value: string, count: int, share: float}>}>, user: array<string, mixed>|null, request: RequestData|null, contexts: array<string, mixed>, laravel: array{kind: string|null, route: array<string, mixed>|null, queue_job: array<string, mixed>|null, command: array<string, mixed>|null, versions: array<string, string|null>}|null}
  */
 final class IssueDetail
 {
@@ -70,7 +69,6 @@ final class IssueDetail
             'event' => $event === null ? null : self::event($event, $payload),
             'navigation' => $event === null ? null : self::navigation($issue, $event),
             'exceptions' => $exceptions,
-            'frames' => $exceptions[0]['frames'] ?? self::frames($payload['stacktrace']['frames'] ?? []),
             'breadcrumbs' => self::breadcrumbs($payload['breadcrumbs'] ?? []),
             'tags' => self::tags($issue),
             'user' => self::object($payload['user'] ?? null),
@@ -193,6 +191,11 @@ final class IssueDetail
     }
 
     /**
+     * The exception chain, the exception that the app raised last first. An
+     * event with no exception and with a stack trace, for example a message
+     * with `attach_stacktrace`, gives one entry with no type. Its value is
+     * the message.
+     *
      * @param  array<string, mixed>  $payload
      * @return list<array<string, mixed>>
      *
@@ -200,19 +203,18 @@ final class IssueDetail
      */
     private static function exceptions(array $payload): array
     {
-        $values = $payload['exception']['values'] ?? [];
+        $values = $payload['exception']['values'] ?? null;
+        $values = is_array($values) ? array_filter(array_reverse($values), is_array(...)) : [];
+        $stacktrace = $payload['stacktrace'] ?? null;
 
-        if (! is_array($values)) {
-            return [];
+        if ($values === [] && is_array($stacktrace) && is_array($stacktrace['frames'] ?? null) && $stacktrace['frames'] !== []) {
+            $message = $payload['message'] ?? null;
+            $values = [['value' => is_array($message) ? ($message['formatted'] ?? null) : null, 'stacktrace' => $stacktrace]];
         }
 
         $exceptions = [];
 
-        foreach (array_reverse($values) as $value) {
-            if (! is_array($value)) {
-                continue;
-            }
-
+        foreach ($values as $value) {
             $exceptions[] = [
                 'type' => $value['type'] ?? null,
                 'value' => $value['value'] ?? null,

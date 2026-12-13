@@ -588,10 +588,11 @@ paths:
     get:
       operationId: v1.issues.show
       description: |-
-        Returns the issue with its latest event: the exception chain, the
-        frames (the most recent call first), the breadcrumbs, the tags, the
-        user, the request, the contexts and the Laravel context. Send `event`
-        to get another event of the issue.
+        Returns the issue with its latest event: the exception chain with the
+        frames of each exception (the most recent call first), the
+        breadcrumbs, the tags, the user, the request, the contexts and the
+        Laravel context. The stack trace of a message is one exception with no
+        type. Send `event` to get another event of the issue.
       summary: 'Get an issue'
       tags:
         - Issues
@@ -926,64 +927,6 @@ paths:
                             - module
                             - mechanism
                             - frames
-                      frames:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            filename:
-                              type:
-                                - string
-                                - 'null'
-                            abs_path:
-                              type:
-                                - string
-                                - 'null'
-                            module:
-                              type:
-                                - string
-                                - 'null'
-                            function:
-                              type:
-                                - string
-                                - 'null'
-                            lineno:
-                              type:
-                                - string
-                                - 'null'
-                            colno:
-                              type:
-                                - string
-                                - 'null'
-                            in_app:
-                              type: boolean
-                            pre_context:
-                              type: array
-                              items: {  }
-                            context_line:
-                              type:
-                                - string
-                                - 'null'
-                            post_context:
-                              type: array
-                              items: {  }
-                            vars:
-                              type:
-                                - object
-                                - 'null'
-                              additionalProperties: {  }
-                          required:
-                            - filename
-                            - abs_path
-                            - module
-                            - function
-                            - lineno
-                            - colno
-                            - in_app
-                            - pre_context
-                            - context_line
-                            - post_context
-                            - vars
                       breadcrumbs:
                         type: array
                         items:
@@ -1174,7 +1117,6 @@ paths:
                       - event
                       - navigation
                       - exceptions
-                      - frames
                       - breadcrumbs
                       - tags
                       - user
@@ -2020,64 +1962,6 @@ paths:
                             - module
                             - mechanism
                             - frames
-                      frames:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            filename:
-                              type:
-                                - string
-                                - 'null'
-                            abs_path:
-                              type:
-                                - string
-                                - 'null'
-                            module:
-                              type:
-                                - string
-                                - 'null'
-                            function:
-                              type:
-                                - string
-                                - 'null'
-                            lineno:
-                              type:
-                                - string
-                                - 'null'
-                            colno:
-                              type:
-                                - string
-                                - 'null'
-                            in_app:
-                              type: boolean
-                            pre_context:
-                              type: array
-                              items: {  }
-                            context_line:
-                              type:
-                                - string
-                                - 'null'
-                            post_context:
-                              type: array
-                              items: {  }
-                            vars:
-                              type:
-                                - object
-                                - 'null'
-                              additionalProperties: {  }
-                          required:
-                            - filename
-                            - abs_path
-                            - module
-                            - function
-                            - lineno
-                            - colno
-                            - in_app
-                            - pre_context
-                            - context_line
-                            - post_context
-                            - vars
                       breadcrumbs:
                         type: array
                         items:
@@ -2268,7 +2152,6 @@ paths:
                       - event
                       - navigation
                       - exceptions
-                      - frames
                       - breadcrumbs
                       - tags
                       - user
