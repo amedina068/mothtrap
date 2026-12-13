@@ -25,6 +25,10 @@ export default defineConfig({
             formVariants: true,
         }),
     ],
+    // Rolldown splits the chunks without a manual group. A manual `shell`
+    // group gave a chunk cycle: the shell imported icons from the Projects
+    // chunk before that chunk ran, so the sidebar rendered undefined icons.
+    // Rolldown moves the shell to a shared chunk when two pages use it.
     server: {
         watch: {
             ignored: ['**/.claude/**', '**/vendor/**', '**/ingest/**'],

@@ -258,8 +258,8 @@ A button in flight is disabled and shows a spinner. Undo exists only for issue s
 
 | Width | Layout |
 |-------|--------|
-| 360 px | One column. The sidebar is a sheet. Tables scroll in their container. |
-| 768 px | A form can have two columns. The sidebar is still a sheet. |
+| 360 px | One column. Below 768 px, the sidebar is a sheet. Tables scroll in their container. |
+| 768 px | A form can have two columns. The sidebar is a column that can collapse to its icons. |
 | 1280 px | The sidebar is open. Lists use the full width. |
 
 - A page has no horizontal scroll at 360, 768 and 1280 px. Code blocks and tables are the only exceptions.

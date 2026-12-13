@@ -8,6 +8,9 @@
 // - largest lazy chunk: 12.3 KB (`routes.js`, the Wayfinder helpers)
 // - `app.css`: 21.5 KB (after the design tokens)
 //
+// Slice B1e added the sidebar. Only the Projects page uses AppLayout, so the
+// Projects chunk holds the page and the shell: 39.2 KB.
+//
 // The entry and CSS budgets are these numbers plus 15 percent. Each lazy
 // chunk (one page, or code that pages share) has a fixed budget, so a page
 // cannot grow without limit either. If a change must go past a budget,

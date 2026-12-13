@@ -54,10 +54,12 @@ export function fixtures(): E2eFixtures {
  */
 export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'];
 
-export async function expectNoAxeViolations(page: Page): Promise<void> {
-    // A color transition that runs during the scan gives a false contrast
-    // error. Wait until no finite animation or transition runs. A cancelled
-    // transition rejects `finished`, and a new one can start in its place.
+/**
+ * Waits until no finite animation or transition runs. A color transition
+ * that runs during a scan gives a false contrast error. A cancelled
+ * transition rejects `finished`, and a new one can start in its place.
+ */
+async function waitForAnimations(page: Page): Promise<void> {
     await page.evaluate(async () => {
         const running = () =>
             document
@@ -75,6 +77,10 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
             );
         }
     });
+}
+
+export async function expectNoAxeViolations(page: Page): Promise<void> {
+    await waitForAnimations(page);
 
     const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
     const violations = results.violations.map((violation) => ({
@@ -86,8 +92,48 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
     expect(violations, `axe violations on ${page.url()}`).toEqual([]);
 }
 
+/**
+ * axe on an open menu, with the same tags. Radix puts the menu in a portal
+ * at the end of <body>, outside the landmarks, and the menu button points
+ * to it with aria-controls. So scan the menu only, and run the full page
+ * scan with the menu closed. Open the menu with `modal={false}`: a modal
+ * menu hides the page from screen readers, and the page scan then fails.
+ */
+export async function expectMenuAxeClean(page: Page): Promise<void> {
+    await waitForAnimations(page);
+
+    const results = await new AxeBuilder({ page })
+        .withTags(AXE_TAGS)
+        .include('[role="menu"]')
+        .analyze();
+
+    expect(
+        results.violations.map((violation) => violation.id),
+        `axe violations in the menu on ${page.url()}`,
+    ).toEqual([]);
+}
+
 export const VIEWPORTS = [360, 1280] as const;
 export const COLOR_SCHEMES = ['light', 'dark'] as const;
+
+/**
+ * Sets the system color scheme, then waits for the theme to add or remove
+ * the `dark` class. The class can change some milliseconds after the media
+ * change. If axe runs before that, `waitForAnimations` finds no transition
+ * yet, and axe reads the colors while the sheet still fades.
+ */
+export async function setColorScheme(
+    page: Page,
+    colorScheme: (typeof COLOR_SCHEMES)[number],
+): Promise<void> {
+    await page.emulateMedia({ colorScheme });
+
+    if (colorScheme === 'dark') {
+        await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    } else {
+        await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    }
+}
 
 /**
  * Runs axe and saves a screenshot at 360 and 1280 px, in light and dark.
@@ -101,13 +147,7 @@ export async function checkEveryViewport(
     for (const width of VIEWPORTS) {
         for (const colorScheme of COLOR_SCHEMES) {
             await page.setViewportSize({ width, height: 800 });
-            await page.emulateMedia({ colorScheme });
-
-            if (colorScheme === 'dark') {
-                await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-            } else {
-                await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-            }
+            await setColorScheme(page, colorScheme);
 
             const scrollWidth = await page.evaluate(
                 () => document.documentElement.scrollWidth,
@@ -122,7 +162,7 @@ export async function checkEveryViewport(
         }
     }
 
-    await page.emulateMedia({ colorScheme: 'light' });
+    await setColorScheme(page, 'light');
 }
 
 export async function logIn(page: Page, user: E2eUser): Promise<void> {
