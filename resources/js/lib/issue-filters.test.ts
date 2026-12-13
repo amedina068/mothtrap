@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     addTagFilter,
     DEFAULT_ISSUE_FILTERS,
+    hasTagFilter,
     issueFiltersHref,
     parseIssueFilters,
     removeTagFilter,
@@ -186,6 +187,19 @@ describe('the filter changes', () => {
 
         expect(addTagFilter(full, { key: 'd', value: '4' })).toBe(full);
         expect(addTagFilter(one, { key: 'a', value: '1' })).toBe(one);
+    });
+
+    it('splits a tag at the first colon, so a value can contain a colon', () => {
+        expect(parseIssueFilters('tag[]=url:http://example.com').tags).toEqual([
+            { key: 'url', value: 'http://example.com' },
+        ]);
+    });
+
+    it('tells if a tag is already a filter', () => {
+        const filters = parseIssueFilters('tag[]=a:1');
+
+        expect(hasTagFilter(filters, { key: 'a', value: '1' })).toBe(true);
+        expect(hasTagFilter(filters, { key: 'a', value: '2' })).toBe(false);
     });
 
     it('removes a tag and resets the page', () => {
