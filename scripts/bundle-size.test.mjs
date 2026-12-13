@@ -49,4 +49,35 @@ describe('checkBundle', () => {
 
         expect(failures.map((row) => row.file)).toEqual(['assets/Login.js']);
     });
+
+    it('gives the shared shell chunk its own budget', () => {
+        const withShell = {
+            ...manifest,
+            '_AppLayout.js': { file: 'assets/AppLayout-a1B2c3.js' },
+        };
+        const sizes = {
+            'assets/app.js': 50,
+            'assets/Login.js': 5,
+            'assets/app.css': 9,
+            'assets/AppLayout-a1B2c3.js': 25,
+        };
+
+        const within = checkBundle(withShell, (file) => sizes[file], {
+            ...limits,
+            shell: 30,
+        });
+        const over = checkBundle(withShell, (file) => sizes[file], {
+            ...limits,
+            shell: 24,
+        });
+
+        expect(
+            within.rows.find((row) => row.file === 'assets/AppLayout-a1B2c3.js')
+                ?.kind,
+        ).toBe('shell');
+        expect(within.failures).toEqual([]);
+        expect(over.failures.map((row) => row.file)).toEqual([
+            'assets/AppLayout-a1B2c3.js',
+        ]);
+    });
 });
