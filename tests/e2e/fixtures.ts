@@ -1,0 +1,160 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+
+/**
+ * The records that tests/e2e/seed.php writes on top of `rustybar:demo`.
+ * Every user has the same password.
+ *
+ * - owner: the demo owner of "Example Inc" with 2 projects.
+ * - member: a member of "Example Inc". Not an admin, so the project
+ *   settings, the keys and the members pages are read-only for this user.
+ *   No role is read-only for issues yet: every member can change them.
+ * - twoFactor: a member with two-factor authentication on. Make the code
+ *   from `secret` (base32, TOTP, 30 seconds, 6 digits).
+ * - noProjects: the owner of an organization with no project.
+ * - resets: 2 users with a valid password reset `token`. A reset uses up
+ *   the token, so a test retry takes the next user.
+ * - issues.muted: a muted issue of the Storefront project.
+ * - issues.javascriptUrl: an issue whose event has `javascript:` URLs in
+ *   `request.url` and in the Referer header.
+ * - issues.systemFrames: an issue whose trace has 12 system frames and
+ *   1 in-app frame.
+ */
+export type E2eUser = { email: string; name: string };
+
+export type E2eFixtures = {
+    password: string;
+    users: {
+        owner: E2eUser;
+        member: E2eUser;
+        twoFactor: E2eUser & { secret: string };
+        noProjects: E2eUser;
+        resets: (E2eUser & { token: string })[];
+    };
+    projects: { id: number; name: string }[];
+    issues: { muted: number; javascriptUrl: number; systemFrames: number };
+};
+
+let cached: E2eFixtures | undefined;
+
+export function fixtures(): E2eFixtures {
+    cached ??= JSON.parse(
+        readFileSync(path.resolve('tests/e2e/.state/fixtures.json'), 'utf8'),
+    ) as E2eFixtures;
+
+    return cached;
+}
+
+/**
+ * "axe clean": zero violations for these tags, with no disabled rule. An
+ * `exclude` needs a comment and an issue link.
+ */
+export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'];
+
+export async function expectNoAxeViolations(page: Page): Promise<void> {
+    // A color transition that runs during the scan gives a false contrast
+    // error. Wait until no finite animation or transition runs. A cancelled
+    // transition rejects `finished`, and a new one can start in its place.
+    await page.evaluate(async () => {
+        const running = () =>
+            document
+                .getAnimations()
+                .filter(
+                    (animation) =>
+                        animation.playState === 'running' &&
+                        animation.effect?.getComputedTiming().endTime !==
+                            Infinity,
+                );
+
+        for (let list = running(); list.length > 0; list = running()) {
+            await Promise.allSettled(
+                list.map((animation) => animation.finished),
+            );
+        }
+    });
+
+    const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+    const violations = results.violations.map((violation) => ({
+        rule: violation.id,
+        help: violation.help,
+        targets: violation.nodes.map((node) => node.target.join(' ')),
+    }));
+
+    expect(violations, `axe violations on ${page.url()}`).toEqual([]);
+}
+
+export const VIEWPORTS = [360, 1280] as const;
+export const COLOR_SCHEMES = ['light', 'dark'] as const;
+
+/**
+ * Runs axe and saves a screenshot at 360 and 1280 px, in light and dark.
+ * It also fails on a horizontal scroll. The screenshots go to
+ * test-results/screenshots/<name>-<width>-<scheme>.png.
+ */
+export async function checkEveryViewport(
+    page: Page,
+    name: string,
+): Promise<void> {
+    for (const width of VIEWPORTS) {
+        for (const colorScheme of COLOR_SCHEMES) {
+            await page.setViewportSize({ width, height: 800 });
+            await page.emulateMedia({ colorScheme });
+
+            if (colorScheme === 'dark') {
+                await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+            } else {
+                await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+            }
+
+            const scrollWidth = await page.evaluate(
+                () => document.documentElement.scrollWidth,
+            );
+            expect(scrollWidth, `horizontal scroll at ${width} px`).toBe(width);
+
+            await expectNoAxeViolations(page);
+            await page.screenshot({
+                path: `test-results/screenshots/${name}-${width}-${colorScheme}.png`,
+                fullPage: true,
+            });
+        }
+    }
+
+    await page.emulateMedia({ colorScheme: 'light' });
+}
+
+export async function logIn(page: Page, user: E2eUser): Promise<void> {
+    await page.goto('/login');
+    await page.getByLabel('Email address').fill(user.email);
+    await page
+        .getByLabel('Password', { exact: true })
+        .fill(fixtures().password);
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('banner')).toBeVisible();
+}
+
+const savedSessions = new Map<
+    string,
+    Awaited<ReturnType<BrowserContext['cookies']>>
+>();
+
+/**
+ * Logs in through the login page one time for each user in a worker, then
+ * reuses the session cookies. Fortify allows 5 login requests per minute
+ * for one email. Use this when a test needs a signed-in user, and use
+ * `logIn` only to test the login itself. Do not log out of a saved session.
+ */
+export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
+    const cookies = savedSessions.get(user.email);
+
+    if (cookies) {
+        await page.context().addCookies(cookies);
+
+        return;
+    }
+
+    await logIn(page, user);
+    savedSessions.set(user.email, await page.context().cookies());
+}
