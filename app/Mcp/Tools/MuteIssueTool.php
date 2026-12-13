@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Actions\Issues\ChangeIssueState;
 use App\Enums\IssueStatus;
 use App\Models\User;
+use App\Support\IssueDetail;
 use App\Support\IssueStateChange;
 use App\Support\TokenAbilities;
 use Carbon\CarbonImmutable;
@@ -53,7 +54,7 @@ class MuteIssueTool extends ProductTool
             }
 
             $mutedUntil = isset($input['for_hours'])
-                ? CarbonImmutable::now()->addHours((int) $input['for_hours'])->toIso8601String()
+                ? IssueDetail::time(CarbonImmutable::now()->addHours((int) $input['for_hours']))
                 : $input['muted_until'] ?? null;
             $change = IssueStateChange::from(['status' => IssueStatus::Muted->value, 'muted_until' => $mutedUntil]);
 

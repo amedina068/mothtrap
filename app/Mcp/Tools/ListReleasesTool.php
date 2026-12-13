@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Models\Release;
 use App\Models\User;
+use App\Support\IssueDetail;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -56,8 +57,8 @@ class ListReleasesTool extends ProductTool
                 'project' => ['id' => $project->id, 'slug' => $project->slug],
                 'releases' => $releases->map(fn (Release $release): array => [
                     'version' => $release->version,
-                    'released_at' => $release->released_at?->toIso8601String(),
-                    'created_at' => $release->created_at?->toIso8601String(),
+                    'released_at' => IssueDetail::time($release->released_at),
+                    'created_at' => IssueDetail::time($release->created_at),
                     'new_issues' => (int) ($newIssues[$release->version] ?? 0),
                 ])->values()->all(),
             ]);

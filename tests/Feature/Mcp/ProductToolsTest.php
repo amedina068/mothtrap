@@ -404,6 +404,7 @@ class ProductToolsTest extends TestCase
 
         $this->assertSame('muted', $data['issue']['status']);
         $this->assertTrue($this->issue->fresh()->muted_until->equalTo(now()->addHours(6)->startOfSecond()));
+        $this->assertSame(now()->addHours(6)->utc()->format('Y-m-d\TH:i:s\Z'), $data['issue']['muted_until']);
 
         $data = $this->toolData(MuteIssueTool::class, ['issue_id' => $this->issue->id]);
         $this->assertNull($data['issue']['muted_until']);
@@ -463,6 +464,7 @@ class ProductToolsTest extends TestCase
 
         $this->assertSame('The fix is in PR 42.', $data['comment']['body']);
         $this->assertSame('owner@example.com', $data['comment']['user']['email']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['comment']['created_at']);
         $this->assertSame(1, $this->issue->comments()->count());
 
         $response = RustybarServer::actingAs($this->actingWith())->tool(CommentIssueTool::class, ['issue_id' => $this->issue->id, 'body' => '   ']);
@@ -489,5 +491,6 @@ class ProductToolsTest extends TestCase
 
         $this->assertSame(['2026.12.2', '2026.12.1'], array_column($data['releases'], 'version'));
         $this->assertSame(1, $data['releases'][1]['new_issues']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['releases'][1]['released_at']);
     }
 }
