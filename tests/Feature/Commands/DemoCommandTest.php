@@ -58,7 +58,8 @@ class DemoCommandTest extends TestCase
         $issue = $project->issues()->orderBy('id')->first();
 
         $this->actingAs($owner)->get("/projects/{$project->id}/issues")->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('issues.meta.total', fn (int $total) => $total > 5));
+            ->assertInertia(fn (Assert $page) => $page->loadDeferredProps('total', fn (Assert $reload) => $reload
+                ->where('issues_total', fn (int $total) => $total > 5)));
         $this->actingAs($owner)->get("/projects/{$project->id}/issues/{$issue->id}")->assertOk();
     }
 
