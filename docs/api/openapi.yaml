@@ -448,6 +448,12 @@ paths:
           schema:
             type: string
         -
+          name: tag
+          in: query
+          description: 'A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. Send tag[] up to 3 times for issues with all the tags. The key ends at the first colon. Key at most 64 characters, value at most 200.'
+          schema:
+            type: string
+        -
           name: query
           in: query
           description: 'Text in the title or the culprit. The case does not matter.'

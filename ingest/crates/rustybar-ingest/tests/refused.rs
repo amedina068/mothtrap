@@ -208,7 +208,8 @@ async fn an_unknown_error_moves_the_event_to_the_dead_letter_folder() {
         .collect();
     assert_eq!(files.len(), 1, "{files:?}");
     let bytes = std::fs::read(&files[0]).unwrap();
-    let (meta, raw) = rustybar_ingest::worker::split_record(&bytes).expect("a spool record");
+    let (meta, raw) =
+        rustybar_ingest::pipeline::worker::split_record(&bytes).expect("a spool record");
     assert_eq!(meta.project_id, 1);
     let stored: Value = serde_json::from_slice(raw).unwrap();
     assert_eq!(stored["environment"], REFUSED_ENV);
