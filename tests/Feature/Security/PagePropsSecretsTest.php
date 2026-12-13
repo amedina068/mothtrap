@@ -156,6 +156,42 @@ class PagePropsSecretsTest extends TestCase
             ->assertInertiaFlash('server_token.value', $this->project->keys()->where('name', 'Worker')->value('public_key'));
     }
 
+    /**
+     * An owner or an admin reads an existing server token with no rotate.
+     * The action needs a recent password confirmation, and the value shows
+     * one time, in the same flash as a rotate.
+     */
+    public function test_an_admin_reveals_the_server_token_one_time_after_a_password_confirmation(): void
+    {
+        $keys = "/projects/{$this->project->id}/keys";
+        $server = $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_SERVER_ITEM)->sole();
+        $reveal = "{$keys}/{$server->id}/reveal";
+        $confirmed = ['auth.password_confirmed_at' => time()];
+
+        // The session keeps the confirmation, so this case runs first.
+        $admin = $this->users[Organization::ROLE_ADMIN];
+        $this->actingAs($admin)->from($keys)->post($reveal)
+            ->assertRedirect('/user/confirm-password')
+            ->assertSessionHas('url.intended', url($keys))
+            ->assertInertiaFlashMissing('server_token');
+        $this->actingAs($admin)->get($keys)->assertInertia(fn (Assert $page) => $page->missingFlash('server_token'));
+
+        $this->actingAs($this->users[Organization::ROLE_MEMBER])->withSession($confirmed)->from($keys)->post($reveal)->assertForbidden();
+
+        $this->actingAs($admin)->withSession($confirmed)->from($keys)->post($reveal)
+            ->assertRedirect($keys)
+            ->assertInertiaFlash('server_token', ['id' => $server->id, 'name' => 'Server', 'value' => $server->public_key]);
+        $this->assertSame($server->public_key, $server->fresh()?->public_key, 'A reveal does not rotate the key.');
+
+        $this->actingAs($admin)->get($keys)->assertInertia(fn (Assert $page) => $page->hasFlash('server_token.value', $server->public_key));
+        $next = $this->actingAs($admin)->get($keys)->assertInertia(fn (Assert $page) => $page->missingFlash('server_token'));
+        $this->assertStringNotContainsString($server->public_key, (string) $next->getContent());
+
+        // A DSN key is public, so it has nothing to reveal.
+        $sentry = $this->project->keys()->where('kind', ProjectKey::KIND_SENTRY)->sole();
+        $this->actingAs($admin)->withSession($confirmed)->post("{$keys}/{$sentry->id}/reveal")->assertNotFound();
+    }
+
     public function test_the_shared_user_has_four_fields(): void
     {
         $user = $this->users[Organization::ROLE_MEMBER];

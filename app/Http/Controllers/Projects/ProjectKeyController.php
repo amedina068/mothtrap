@@ -20,8 +20,8 @@ use Inertia\Response;
  * tokens. The ingest reloads the keys within 5 seconds of a change.
  *
  * The page always masks a post_server_item token, also for an owner. The
- * full value shows one time, in the `server_token` flash of the create or
- * rotate action.
+ * full value shows one time, in the `server_token` flash of the create,
+ * rotate or reveal action.
  */
 class ProjectKeyController extends Controller
 {
@@ -113,6 +113,20 @@ class ProjectKeyController extends Controller
         $this->flashServerToken($key);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Key rotated. Update the SDKs that use the old value.']);
+
+        return back();
+    }
+
+    /**
+     * Shows the existing server token one time, with no rotate. The route
+     * needs a recent password confirmation.
+     */
+    public function reveal(Request $request, Project $project, ProjectKey $key): RedirectResponse
+    {
+        $this->ensureCan($request, 'manageKeys', $project);
+        abort_unless(ServerTokens::hides($key, visible: false), 404);
+
+        $this->flashServerToken($key);
 
         return back();
     }
