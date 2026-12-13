@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Illuminate\View\View;
 use Inertia\Testing\AssertableInertia as Assert;
+use Symfony\Component\Finder\SplFileInfo;
 use Tests\TestCase;
 
 /**
@@ -44,6 +45,31 @@ class PagePropsSecretsTest extends TestCase
         // The edit form gets {value: null, set: bool}, never the stored secret.
         // fields.*.*.secret is a boolean that says the form field holds a secret.
         'channels/Index' => ['channels.*.editable.secret', 'fields.*.*.secret'],
+    ];
+
+    private const AUTHENTICATED_PAGES = [
+        'auth/ConfirmPassword', 'auth/AcceptInvitation', 'projects/Index', 'members/Index', 'channels/Index',
+        'projects/FirstEvent', 'issues/Index', 'issues/Show', 'releases/Index', 'alerts/Index', 'projects/Keys',
+        'projects/Settings', 'settings/Profile', 'settings/Security', 'settings/Appearance',
+    ];
+
+    /**
+     * Viewer => each component that the walk renders. A new page must be added here.
+     */
+    private const RENDERED = [
+        'guest' => ['auth/Login', 'auth/ForgotPassword', 'auth/ResetPassword', 'auth/AcceptInvitation'],
+        Organization::ROLE_OWNER => [...self::AUTHENTICATED_PAGES, 'projects/Create'],
+        Organization::ROLE_ADMIN => [...self::AUTHENTICATED_PAGES, 'projects/Create'],
+        Organization::ROLE_MEMBER => self::AUTHENTICATED_PAGES,
+    ];
+
+    /**
+     * The pages that no GET of the walk reaches, with the reason.
+     */
+    private const NEVER_RENDERED = [
+        'auth/TwoFactorChallenge' => 'Fortify shows it only after a password login of a 2FA user, not on a plain GET.',
+        'auth/Setup' => 'It shows only on a new instance with no user, and the test has users.',
+        'auth/VerifyEmail' => 'It shows only to a user with no verified email, and the test users are verified.',
     ];
 
     private const INVITATION_TOKEN = 'invitation-token-9f8e7d6c5b4a39281706f5e4d3c2b1a0';
@@ -118,14 +144,16 @@ class PagePropsSecretsTest extends TestCase
                 }
             });
 
-            $expected = $viewer === 'guest'
-                ? ['auth/Login', 'auth/AcceptInvitation']
-                : ['members/Index', 'projects/Keys', 'projects/FirstEvent', 'issues/Show', 'channels/Index', 'settings/Profile', 'settings/Security'];
-
-            foreach ($expected as $component) {
-                $this->assertContains($component, $components, "{$viewer}: the walk did not render {$component}.");
-            }
+            $this->assertEqualsCanonicalizing(self::RENDERED[$viewer], $components, "{$viewer}: the walk lost a page or found a new one. Update RENDERED.");
         }
+
+        // A .vue page and its .tsx port count as one page.
+        $pages = array_values(array_unique(array_map(
+            fn (SplFileInfo $file): string => str_replace('\\', '/', substr($file->getRelativePathname(), 0, -strlen($file->getExtension()) - 1)),
+            File::allFiles(resource_path('js/pages')),
+        )));
+        $known = array_values(array_unique([...array_merge(...array_values(self::RENDERED)), ...array_keys(self::NEVER_RENDERED)]));
+        $this->assertEqualsCanonicalizing($pages, $known, 'Each page is in RENDERED or in NEVER_RENDERED.');
     }
 
     /**
@@ -257,7 +285,9 @@ class PagePropsSecretsTest extends TestCase
 
             $this->app['auth']->forgetGuards();
             $request = $viewer === 'guest' ? $this : $this->actingAs($this->users[$viewer]);
-            $response = $request->withSession(['auth.password_confirmed_at' => time()])->get($this->url($route));
+            $url = $this->url($route);
+            $response = $request->withSession(['auth.password_confirmed_at' => time()])->get($url);
+            $this->assertLessThan(500, $response->getStatusCode(), "{$viewer}: GET {$url} failed.");
             $page = $this->page($response);
 
             if ($page === null) {
@@ -319,12 +349,13 @@ class PagePropsSecretsTest extends TestCase
         $loaded = [];
 
         foreach ($page['deferredProps'] ?? [] as $names) {
-            $loaded[] = $this->withHeaders([
+            // Headers for this request only. withHeaders() would keep them for the next routes.
+            $loaded[] = $this->get($page['url'], [
                 'X-Inertia' => 'true',
                 'X-Inertia-Version' => (string) $page['version'],
                 'X-Inertia-Partial-Component' => $page['component'],
                 'X-Inertia-Partial-Data' => implode(',', $names),
-            ])->get($page['url'])->json('props');
+            ])->assertOk()->json('props');
         }
 
         return $loaded;
