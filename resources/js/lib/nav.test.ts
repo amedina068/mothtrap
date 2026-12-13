@@ -38,13 +38,11 @@ describe('projectNav', () => {
 
 describe('organizationNav', () => {
     it('lists the organization pages', () => {
-        expect(organizationNav.map((item) => [item.title, item.href])).toEqual(
-            [
-                ['Projects', '/projects'],
-                ['Members', '/members'],
-                ['Channels', '/channels'],
-            ],
-        );
+        expect(organizationNav.map((item) => [item.title, item.href])).toEqual([
+            ['Projects', '/projects'],
+            ['Members', '/members'],
+            ['Channels', '/channels'],
+        ]);
     });
 });
 

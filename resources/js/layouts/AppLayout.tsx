@@ -1,63 +1,60 @@
-import { Link, usePage } from '@inertiajs/react';
-import type { ReactNode } from 'react';
+import { usePage } from '@inertiajs/react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
-import { buttonVariants } from '@/components/ui/button';
-import { home, logout } from '@/routes';
-import { index as projectsIndex } from '@/routes/projects';
-
-const navLinkClass =
-    'rounded-md px-3 py-2 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[current=page]:text-foreground';
+import AppSidebar from '@/components/app/AppSidebar';
+import {
+    SidebarProvider,
+    SidebarTrigger,
+    useSidebar,
+} from '@/components/ui/sidebar';
 
 /**
- * The bare shell of the signed-in pages. B1e adds the sidebar and B1f adds
- * the breadcrumbs and the skip link.
+ * Opens the sheet below 768 px. From 768 px it collapses the sidebar to
+ * its icons.
  */
-export default function AppLayout({ children }: { children: ReactNode }) {
-    const { url, props } = usePage();
-    const onProjects = url === '/projects' || url.startsWith('/projects?');
+function SidebarToggle() {
+    const { isMobile, open, openMobile } = useSidebar();
+    const trigger = useRef<HTMLButtonElement>(null);
+    const wasOpen = useRef(false);
+
+    // The sheet has no Radix trigger, so Radix cannot give the focus back
+    // when the sheet closes. Give it back to this button.
+    useEffect(() => {
+        if (wasOpen.current && !openMobile) {
+            trigger.current?.focus();
+        }
+
+        wasOpen.current = openMobile;
+    }, [openMobile]);
 
     return (
-        <div className="flex min-h-svh flex-col bg-background">
-            <header className="border-b border-border/60">
-                <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-4 px-4 sm:px-6">
-                    <Link
-                        href={home()}
-                        className="rounded-md text-base font-semibold tracking-tight outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                    >
-                        rustybar
-                    </Link>
-                    <nav aria-label="Main">
-                        <ul className="flex items-center gap-1">
-                            <li>
-                                <Link
-                                    href={projectsIndex()}
-                                    className={navLinkClass}
-                                    aria-current={
-                                        onProjects ? 'page' : undefined
-                                    }
-                                >
-                                    Projects
-                                </Link>
-                            </li>
-                        </ul>
-                    </nav>
-                    <div className="ml-auto flex min-w-0 items-center gap-3">
-                        <span className="hidden truncate text-sm text-muted-foreground sm:inline">
-                            {props.auth.user.name}
-                        </span>
-                        <Link
-                            href={logout()}
-                            as="button"
-                            className={buttonVariants({ variant: 'ghost' })}
-                        >
-                            Log out
-                        </Link>
-                    </div>
-                </div>
-            </header>
-            <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-                {children}
-            </main>
-        </div>
+        <SidebarTrigger
+            ref={trigger}
+            aria-label="Menu"
+            aria-expanded={isMobile ? openMobile : open}
+            className="-ml-2 size-10 text-muted-foreground hover:text-foreground"
+        />
+    );
+}
+
+/**
+ * The shell of the signed-in pages: the sidebar, a header and the main
+ * content. B1f adds the breadcrumbs and the skip link to the header.
+ */
+export default function AppLayout({ children }: { children: ReactNode }) {
+    const { sidebarOpen } = usePage().props;
+
+    return (
+        <SidebarProvider defaultOpen={sidebarOpen}>
+            <AppSidebar />
+            <div className="relative flex min-w-0 flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:ring-1 md:peer-data-[variant=inset]:ring-edge md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2">
+                <header className="flex h-14 shrink-0 items-center gap-2 px-4 sm:px-6 lg:px-8">
+                    <SidebarToggle />
+                </header>
+                <main className="w-full flex-1 px-4 pt-2 pb-8 sm:px-6 lg:px-8">
+                    {children}
+                </main>
+            </div>
+        </SidebarProvider>
     );
 }

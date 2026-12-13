@@ -144,7 +144,8 @@ test.describe('shell', () => {
 
         await checkEveryViewport(page, 'projects');
 
-        await page.getByRole('button', { name: 'Log out' }).click();
+        await page.getByRole('button', { name: users.owner.name }).click();
+        await page.getByRole('menuitem', { name: 'Log out' }).click();
 
         await expect(page).toHaveURL(/\/login$/);
         await expect(
