@@ -13,6 +13,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -58,5 +59,13 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return redirect()->guest($loginUrl)->with('status', __('Your session ended. Log in again.'));
+        });
+
+        // One JSON body for each 404. A record of another organization and a
+        // missing record give the same answer, and the answer never names a
+        // model class. Route model binding arrives here as a 404 too. The
+        // HTML 404 page does not change.
+        $exceptions->render(function (NotFoundHttpException $exception, Request $request) use ($rendersJson) {
+            return $rendersJson($request) ? response()->json(['message' => __('We cannot find this page.')], 404) : null;
         });
     })->create();
