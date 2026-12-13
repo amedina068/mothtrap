@@ -1,8 +1,8 @@
 import { Form, Head, Link } from '@inertiajs/react';
 
+import { Field } from '@/components/common/Field';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import AuthLayout from '@/layouts/AuthLayout';
@@ -38,66 +38,34 @@ export default function Login({ status, canResetPassword }: LoginProps) {
             >
                 {({ errors, processing }) => (
                     <>
-                        <div className="grid gap-2">
-                            <Label htmlFor="email">Email address</Label>
-                            <Input
-                                id="email"
-                                type="email"
-                                name="email"
-                                required
-                                autoComplete="email"
-                                placeholder="email@example.com"
-                                aria-invalid={errors.email ? true : undefined}
-                                aria-describedby={
-                                    errors.email ? 'email-error' : undefined
-                                }
-                            />
-                            {errors.email && (
-                                <p
-                                    id="email-error"
-                                    className="text-sm text-destructive"
-                                >
-                                    {errors.email}
-                                </p>
-                            )}
-                        </div>
+                        <Field
+                            name="email"
+                            label="Email address"
+                            type="email"
+                            required
+                            autoComplete="email"
+                            placeholder="email@example.com"
+                            error={errors.email}
+                        />
 
-                        <div className="grid gap-2">
-                            <div className="flex items-center justify-between gap-4">
-                                <Label htmlFor="password">Password</Label>
-                                {canResetPassword && (
+                        <Field
+                            name="password"
+                            label="Password"
+                            type="password"
+                            required
+                            autoComplete="current-password"
+                            error={errors.password}
+                            labelAddon={
+                                canResetPassword && (
                                     <Link
                                         href={request()}
                                         className="rounded-sm text-sm text-muted-foreground underline underline-offset-4 focus-ring outline-none hover:text-foreground"
                                     >
                                         Forgot your password?
                                     </Link>
-                                )}
-                            </div>
-                            <Input
-                                id="password"
-                                type="password"
-                                name="password"
-                                required
-                                autoComplete="current-password"
-                                aria-invalid={
-                                    errors.password ? true : undefined
-                                }
-                                aria-describedby={
-                                    errors.password
-                                        ? 'password-error'
-                                        : undefined
-                                }
-                            />
-                            {errors.password && (
-                                <p
-                                    id="password-error"
-                                    className="text-sm text-destructive"
-                                >
-                                    {errors.password}
-                                </p>
-                            )}
-                        </div>
+                                )
+                            }
+                        />
 
                         <div className="flex items-center gap-3">
                             <Checkbox id="remember" name="remember" />
