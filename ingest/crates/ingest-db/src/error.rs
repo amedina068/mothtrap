@@ -192,12 +192,6 @@ impl WriteError {
     }
 }
 
-impl From<std::io::Error> for WriteError {
-    fn from(error: std::io::Error) -> Self {
-        Self::Unavailable(sqlx::Error::Io(error))
-    }
-}
-
 /// The text of `Refused` and `Unknown` has the class and the code only. The
 /// message of the database can contain a value of the event, and the
 /// worker never logs the event.

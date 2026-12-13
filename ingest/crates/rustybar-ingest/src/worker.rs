@@ -2,6 +2,7 @@
 //! computes the grouping, and writes the events to the database in batches.
 //! One batch is one transaction.
 
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use ingest_core::{grouping, payload, time, trim};
 use ingest_db::{NewEvent, WriteError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
+use tokio::task::JoinError;
 
 use crate::AppState;
 use crate::dead_letter::{self, DeadLetter};
@@ -195,6 +197,33 @@ impl DropReason {
     }
 }
 
+/// An error that stops a batch. The records that the worker did not finish
+/// stay in the spool, and the worker tries again after a wait.
+#[derive(Debug, thiserror::Error)]
+pub enum WorkerError {
+    /// The database did not write an event. The class of the error tells
+    /// the worker to keep, drop, or retry the event.
+    #[error(transparent)]
+    Db(#[from] WriteError),
+    /// The worker cannot read or acknowledge the records of the spool.
+    #[error("the worker cannot read or update the spool: {0}")]
+    Spool(#[from] io::Error),
+    /// The blocking task that prepares a batch panicked or was cancelled.
+    #[error("the prepare task of the worker failed: {0}")]
+    Join(#[from] JoinError),
+}
+
+impl WorkerError {
+    /// The first sentence of the log line when a batch stops.
+    pub fn summary(&self) -> &'static str {
+        match self {
+            Self::Db(_) => "The worker cannot write to the database.",
+            Self::Spool(_) => "The worker cannot read or update the spool.",
+            Self::Join(_) => "The prepare task of the worker failed.",
+        }
+    }
+}
+
 /// Returns true when `ping` succeeds before `limit`. A ping that fails or
 /// does not end in time is false.
 async fn answers_in_time<E>(ping: impl Future<Output = Result<(), E>>, limit: Duration) -> bool {
@@ -208,7 +237,7 @@ struct Progress {
     done: usize,
     /// The error that stopped the batch. The records after `done` stay in
     /// the spool.
-    error: Option<WriteError>,
+    error: Option<WorkerError>,
 }
 
 impl Progress {
@@ -222,10 +251,10 @@ impl Progress {
 
     /// The worker finished the records before `index`, then `error`
     /// stopped it.
-    fn stopped(index: usize, error: WriteError) -> Self {
+    fn stopped(index: usize, error: impl Into<WorkerError>) -> Self {
         Self {
             done: index,
-            error: Some(error),
+            error: Some(error.into()),
         }
     }
 }
@@ -269,7 +298,7 @@ impl Worker {
                 }
                 Ok(_) => backoff = FIRST_BACKOFF,
                 Err(error) => {
-                    tracing::warn!(%error, "The worker cannot write to the database. It tries again in {} ms.", backoff.as_millis());
+                    tracing::warn!(%error, "{} It tries again in {} ms.", error.summary(), backoff.as_millis());
                     self.state
                         .metrics()
                         .set_worker(|w| w.last_error = Some(error.to_string()));
@@ -285,7 +314,7 @@ impl Worker {
 
     /// Processes the records until the spool has no committed record. The
     /// tests use it. Returns the number of records.
-    pub async fn run_until_idle(&mut self) -> Result<usize, WriteError> {
+    pub async fn run_until_idle(&mut self) -> Result<usize, WorkerError> {
         let mut total = 0;
         loop {
             let count = self.step().await?;
@@ -300,7 +329,7 @@ impl Worker {
     /// the database fails, the worker acknowledges the records that it
     /// finished. The other records stay in the spool, and the next call
     /// reads them again.
-    async fn step(&mut self) -> Result<usize, WriteError> {
+    async fn step(&mut self) -> Result<usize, WorkerError> {
         let records = self.reader.read(self.batch_size)?;
         if records.is_empty() {
             return Ok(0);
@@ -355,14 +384,7 @@ impl Worker {
         };
         let (records, prepared) = match prepared {
             Ok(result) => result,
-            Err(error) => {
-                return Progress::stopped(
-                    0,
-                    WriteError::Unavailable(sqlx::Error::Protocol(format!(
-                        "the worker task failed: {error}"
-                    ))),
-                );
-            }
+            Err(error) => return Progress::stopped(0, error),
         };
 
         // The record index of each event, and the drops of the prepare step.
@@ -581,5 +603,27 @@ mod tests {
         assert!(!answers_in_time(async { Err::<(), ()>(()) }, limit).await);
         let hung = std::future::pending::<Result<(), ()>>();
         assert!(!answers_in_time(hung, limit).await);
+    }
+
+    #[test]
+    fn a_spool_error_is_not_a_database_error() {
+        let error = WorkerError::from(std::io::Error::other("disk gone"));
+        assert!(matches!(error, WorkerError::Spool(_)), "{error:?}");
+        let text = error.to_string();
+        assert!(
+            text.contains("spool") && text.contains("disk gone"),
+            "{text}"
+        );
+        assert!(!text.contains("database"), "{text}");
+        assert!(error.summary().contains("spool"));
+    }
+
+    #[tokio::test]
+    async fn a_failed_prepare_task_is_a_join_error() {
+        let task = tokio::spawn(std::future::pending::<()>());
+        task.abort();
+        let error = WorkerError::from(task.await.unwrap_err());
+        assert!(matches!(error, WorkerError::Join(_)), "{error:?}");
+        assert!(!error.to_string().contains("database"), "{error}");
     }
 }
