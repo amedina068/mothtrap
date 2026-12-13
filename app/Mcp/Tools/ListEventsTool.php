@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Models\Event;
 use App\Models\User;
+use App\Support\IssueDetail;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -64,8 +65,8 @@ class ListEventsTool extends ProductTool
                 'issue' => ['id' => $issue->id, 'title' => $issue->title, 'times_seen' => $issue->times_seen],
                 'events' => $events->take($limit)->map(fn (Event $event): array => [
                     'event_id' => $event->event_id,
-                    'received_at' => $event->received_at->toIso8601String(),
-                    'occurred_at' => $event->occurred_at?->toIso8601String(),
+                    'received_at' => IssueDetail::time($event->received_at),
+                    'occurred_at' => IssueDetail::time($event->occurred_at),
                     'environment' => $event->environment,
                     'release' => $event->release,
                     'level' => $event->level->value,

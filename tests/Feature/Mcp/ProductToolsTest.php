@@ -365,6 +365,7 @@ class ProductToolsTest extends TestCase
 
         $this->assertSame([$second->event_id, $first->event_id], array_column($data['events'], 'event_id'));
         $this->assertSame(['event_id', 'received_at', 'occurred_at', 'environment', 'release', 'level', 'platform', 'user_id', 'message'], array_keys($data['events'][0]));
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['events'][0]['received_at']);
     }
 
     public function test_resolve_and_unresolve_change_the_issue_and_record_the_activity(): void
