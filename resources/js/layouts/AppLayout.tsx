@@ -1,57 +1,40 @@
 import { usePage } from '@inertiajs/react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
+import AppHeader from '@/components/app/AppHeader';
 import AppSidebar from '@/components/app/AppSidebar';
-import {
-    SidebarProvider,
-    SidebarTrigger,
-    useSidebar,
-} from '@/components/ui/sidebar';
+import SkipLink from '@/components/app/SkipLink';
+import { SidebarProvider } from '@/components/ui/sidebar';
+import { MAIN_ID, useFocusMain } from '@/hooks/useFocusMain';
+import type { BreadcrumbItem } from '@/types/navigation';
 
 /**
- * Opens the sheet below 768 px. From 768 px it collapses the sidebar to
- * its icons.
+ * The shell of the signed-in pages: the skip link, the sidebar, the header
+ * with the breadcrumbs and the main content. The main element is the one
+ * content container. Its padding sets the left edge of every page, so a
+ * page adds no side padding and does not center itself.
  */
-function SidebarToggle() {
-    const { isMobile, open, openMobile } = useSidebar();
-    const trigger = useRef<HTMLButtonElement>(null);
-    const wasOpen = useRef(false);
-
-    // The sheet has no Radix trigger, so Radix cannot give the focus back
-    // when the sheet closes. Give it back to this button.
-    useEffect(() => {
-        if (wasOpen.current && !openMobile) {
-            trigger.current?.focus();
-        }
-
-        wasOpen.current = openMobile;
-    }, [openMobile]);
-
-    return (
-        <SidebarTrigger
-            ref={trigger}
-            aria-label="Menu"
-            aria-expanded={isMobile ? openMobile : open}
-            className="-ml-2 size-10 text-muted-foreground hover:text-foreground"
-        />
-    );
-}
-
-/**
- * The shell of the signed-in pages: the sidebar, a header and the main
- * content. B1f adds the breadcrumbs and the skip link to the header.
- */
-export default function AppLayout({ children }: { children: ReactNode }) {
+export default function AppLayout({
+    breadcrumbs = [],
+    children,
+}: {
+    breadcrumbs?: BreadcrumbItem[];
+    children: ReactNode;
+}) {
     const { sidebarOpen } = usePage().props;
+    useFocusMain();
 
     return (
         <SidebarProvider defaultOpen={sidebarOpen}>
+            <SkipLink />
             <AppSidebar />
             <div className="relative flex min-w-0 flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:ring-1 md:peer-data-[variant=inset]:ring-edge md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2">
-                <header className="flex h-14 shrink-0 items-center gap-2 px-4 sm:px-6 lg:px-8">
-                    <SidebarToggle />
-                </header>
-                <main className="w-full flex-1 px-4 pt-2 pb-8 sm:px-6 lg:px-8">
+                <AppHeader breadcrumbs={breadcrumbs} />
+                <main
+                    id={MAIN_ID}
+                    tabIndex={-1}
+                    className="w-full flex-1 px-4 pt-2 pb-8 outline-none sm:px-6 lg:px-8 [&_h1]:outline-none"
+                >
                     {children}
                 </main>
             </div>

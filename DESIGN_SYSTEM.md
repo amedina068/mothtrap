@@ -143,6 +143,7 @@ The spacing scale is the Tailwind 4 px scale. Use these named gaps.
 | Field | `gap-6` (24 px) | Between the fields of a form |
 | Label | `gap-2` (8 px) | Between a label, its field and its error |
 
+- The `main` element of `AppLayout` is the one content container. A page adds no side padding and does not center itself, so the content starts at the same x position on every page.
 - A form or a guide has a maximum width of `max-w-2xl`. A list page uses the full width.
 - A table row is 48 px (`h-12`). The table heading row is 40 px. The UI has one density.
 - Put a table directly on the page background, not in a card.
@@ -205,6 +206,8 @@ The shared components come from slice B2: `useMutation`, `EmptyState`, `ErrorSta
 - The focus ring is the `focus-ring` utility (2 px of `--ring`, 2 px offset). Fields use `focus-ring-inset`. Do not remove a focus ring without a replacement.
 - Text has 4.5:1 contrast and the ring has 3:1, in both themes. The contrast script proves it.
 - Each page has one `h1` and the landmarks `header`, `nav` and `main`. After a navigation, focus goes to the `h1`.
+- "Skip to main content" is the first Tab stop of the shell. It moves the focus to `main`.
+- The breadcrumbs are a `nav` with the label "Breadcrumb". The last item is the current page.
 - One polite live region announces toasts, poll changes and the "Paused" state.
 - Every action works with the keyboard. Each input has a label. A field error connects to its input with `aria-describedby` and sets `aria-invalid`.
 - axe is clean in the smoke test (wcag2a, wcag2aa, wcag21aa, best-practice).

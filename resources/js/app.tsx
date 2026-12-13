@@ -6,25 +6,46 @@ import { initializeFlashToast } from '@/lib/flashToast';
 import { registerHttpErrors } from '@/lib/http-errors';
 import { initializeTheme, resolveAppearance } from '@/lib/theme';
 
-const appName = import.meta.env.VITE_APP_NAME || 'rustybar';
+// The product name, not APP_NAME: a build with an old `.env` must not
+// show "Laravel" in the title.
+const appName = 'rustybar';
 
 const pages = import.meta.glob<{ default: ComponentType }>('./pages/**/*.tsx');
 
+const notReadyTitle = 'This page is not ready yet';
+const notReadyText = 'The new version of this page is in progress.';
+
 /**
  * Track B ports the Vue pages to React one slice at a time. Until B9, a page
- * without a React file shows this text, not a blank page.
+ * without a React file shows this text, not a blank page. A signed-in page
+ * shows it in the shell, so the nav still works.
  */
 function PageNotPorted() {
     return (
         <main className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-2 p-6">
-            <h1 className="text-xl font-semibold">
-                This page is not ready yet
-            </h1>
-            <p className="text-sm text-muted-foreground">
-                The new version of this page is in progress.
-            </p>
+            <h1 className="text-xl font-semibold">{notReadyTitle}</h1>
+            <p className="text-sm text-muted-foreground">{notReadyText}</p>
         </main>
     );
+}
+
+async function notPorted(name: string): Promise<ComponentType> {
+    if (name.startsWith('auth/')) {
+        return PageNotPorted;
+    }
+
+    const { default: AppLayout } = await import('./layouts/AppLayout');
+
+    return function AppPageNotPorted() {
+        return (
+            <AppLayout>
+                <h1 className="text-xl font-semibold">{notReadyTitle}</h1>
+                <p className="mt-2 text-sm text-muted-foreground">
+                    {notReadyText}
+                </p>
+            </AppLayout>
+        );
+    };
 }
 
 initializeTheme();
@@ -36,7 +57,7 @@ void createInertiaApp({
     resolve: async (name) => {
         const page = pages[`./pages/${name}.tsx`];
 
-        return page ? (await page()).default : PageNotPorted;
+        return page ? (await page()).default : notPorted(name);
     },
     withApp: (app) => (
         <>
