@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Projects;
 use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
+use App\Support\Page;
 use App\Support\ReleaseSummary;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -28,14 +29,7 @@ class ReleaseController extends Controller
 
         return Inertia::render('releases/Index', [
             'project' => ['id' => $project->id, 'name' => $project->name],
-            'releases' => ReleaseSummary::for($project, $releases->getCollection()),
-            'meta' => [
-                'current_page' => $releases->currentPage(),
-                'last_page' => $releases->lastPage(),
-                'total' => $releases->total(),
-                'prev_page_url' => $releases->previousPageUrl(),
-                'next_page_url' => $releases->nextPageUrl(),
-            ],
+            'releases' => Page::fromOffset($releases, ReleaseSummary::for($project, $releases->getCollection())),
         ]);
     }
 }

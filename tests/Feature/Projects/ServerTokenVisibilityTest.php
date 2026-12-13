@@ -88,15 +88,15 @@ class ServerTokenVisibilityTest extends TestCase
         $member = $this->user(Organization::ROLE_MEMBER);
         $member->withAccessToken($member->createToken('agent', ['*'])->accessToken);
         $data = $this->toolData($member);
-        $this->assertMasked($data['projects'][0]['rollbar']['access_token']);
-        $this->assertNotNull($data['projects'][0]['dsn']);
+        $this->assertMasked($data['data'][0]['rollbar']['access_token']);
+        $this->assertNotNull($data['data'][0]['dsn']);
 
         $admin = $this->user(Organization::ROLE_ADMIN);
         $admin->withAccessToken($admin->createToken('agent', ['projects:read'])->accessToken);
-        $this->assertMasked($this->toolData($admin)['projects'][0]['rollbar']['access_token']);
+        $this->assertMasked($this->toolData($admin)['data'][0]['rollbar']['access_token']);
 
         $admin->withAccessToken($admin->createToken('agent', ['projects:read', 'projects:write'])->accessToken);
-        $this->assertSame($this->serverToken, $this->toolData($admin)['projects'][0]['rollbar']['access_token']);
+        $this->assertSame($this->serverToken, $this->toolData($admin)['data'][0]['rollbar']['access_token']);
     }
 
     /**
