@@ -567,12 +567,9 @@ paths:
                               type: integer
                             name:
                               type: string
-                            email:
-                              type: string
                           required:
                             - id
                             - name
-                            - email
                       required:
                         - id
                         - project_id
@@ -760,12 +757,9 @@ paths:
                                 type: integer
                               name:
                                 type: string
-                              email:
-                                type: string
                             required:
                               - id
                               - name
-                              - email
                         required:
                           - id
                           - project_id
@@ -1323,12 +1317,9 @@ paths:
                             type: integer
                           name:
                             type: string
-                          email:
-                            type: string
                         required:
                           - id
                           - name
-                          - email
                     required:
                       - id
                       - project_id
@@ -1564,12 +1555,9 @@ paths:
                               type: integer
                             name:
                               type: string
-                            email:
-                              type: string
                           required:
                             - id
                             - name
-                            - email
                         created_at:
                           type:
                             - string
@@ -1654,12 +1642,9 @@ paths:
                             type: integer
                           name:
                             type: string
-                          email:
-                            type: string
                         required:
                           - id
                           - name
-                          - email
                       created_at:
                         type:
                           - string
@@ -1809,12 +1794,9 @@ paths:
                                 type: integer
                               name:
                                 type: string
-                              email:
-                                type: string
                             required:
                               - id
                               - name
-                              - email
                         required:
                           - id
                           - project_id

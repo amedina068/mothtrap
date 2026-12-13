@@ -31,7 +31,7 @@ use Throwable;
  * The values from the payload are the data that the SDK sent, so their type
  * is `mixed`.
  *
- * @phpstan-type AssigneeData array{id: int, name: string, email: string}
+ * @phpstan-type AssigneeData array{id: int, name: string}
  * @phpstan-type IssueData array{id: int, project_id: int, title: string, culprit: string|null, level: string, platform: string|null, status: string, is_regression: bool, regressed_at: string|null, resolved_at: string|null, resolved_in_release: string|null, muted_until: string|null, first_seen: string, last_seen: string, times_seen: int, users_seen: int, first_release: string|null, last_release: string|null, assignee: AssigneeData|null}
  * @phpstan-type EventData array{id: int, event_id: string, received_at: string, occurred_at: string|null, environment: string|null, release: string|null, level: string, platform: string|null, user_id: string|null, payload_size: int, message: mixed, message_template: mixed, transaction: mixed, server_name: mixed, logger: mixed, dist: mixed, fingerprint: mixed, tags: array<string, mixed>, extra: array<string, mixed>|null, modules: array<string, mixed>|null, sdk: array<string, mixed>|null, source: array<string, mixed>|null}
  * @phpstan-type FrameData array{filename: mixed, abs_path: mixed, module: mixed, function: mixed, lineno: mixed, colno: mixed, in_app: bool, pre_context: list<mixed>, context_line: mixed, post_context: list<mixed>, vars: array<string, mixed>|null}
@@ -57,7 +57,7 @@ final class IssueDetail
      */
     public static function for(Issue $issue, ?Event $event = null): array
     {
-        $issue->loadMissing('assignee:id,name,email');
+        $issue->loadMissing('assignee:id,name');
 
         $event ??= $issue->events()->latest('id')->first();
         $payload = $event === null ? [] : self::payload($event);
@@ -107,7 +107,6 @@ final class IssueDetail
             'assignee' => $issue->assignee === null ? null : [
                 'id' => $issue->assignee->id,
                 'name' => $issue->assignee->name,
-                'email' => $issue->assignee->email,
             ],
         ];
     }
