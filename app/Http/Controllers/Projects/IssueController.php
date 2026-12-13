@@ -46,6 +46,7 @@ class IssueController extends Controller
             'level' => $request->query('level'),
             'environment' => $request->query('environment'),
             'release' => $request->query('release'),
+            'tag' => $request->query('tag'),
             'query' => $request->query('query'),
             'sort' => (string) $request->query('sort', 'last_seen'),
         ];
@@ -67,6 +68,7 @@ class IssueController extends Controller
                 'level' => is_string($filters['level']) ? $filters['level'] : '',
                 'environment' => is_string($filters['environment']) ? $filters['environment'] : '',
                 'release' => is_string($filters['release']) ? $filters['release'] : '',
+                'tag' => IssueSearch::tags($filters['tag']),
                 'query' => is_string($filters['query']) ? $filters['query'] : '',
                 'sort' => $filters['sort'],
             ],
