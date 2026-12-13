@@ -10,6 +10,7 @@ use App\Models\Project;
 use App\Models\ProjectKey;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Response;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
@@ -329,6 +330,10 @@ class PagePropsSecretsTest extends TestCase
      */
     private function page(TestResponse $response): ?array
     {
+        if (! $response->baseResponse instanceof Response) {
+            return null;
+        }
+
         $original = $response->baseResponse->getOriginalContent();
 
         if (! $original instanceof View || ! isset($original->getData()['page'])) {

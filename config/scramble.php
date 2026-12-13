@@ -1,7 +1,6 @@
 <?php
 
 use App\Support\OpenApi\DocumentsErrorResponses;
-use Dedoc\Scramble\Http\Middleware\RestrictedDocsAccess;
 use Dedoc\Scramble\OpenApiVersion;
 
 return [
@@ -181,9 +180,13 @@ return [
      */
     'flatten_deep_query_parameters' => true,
 
+    /*
+     * The API reference is public. It describes the routes and holds no data, and
+     * docs/api/openapi.yaml is in the public repository. llms.txt links it, so each
+     * caller must be able to open it.
+     */
     'middleware' => [
         'web',
-        RestrictedDocsAccess::class,
     ],
 
     'extensions' => [
