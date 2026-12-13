@@ -81,7 +81,7 @@ class ListIssuesTool extends ProductTool
             'level' => $schema->string()->enum(['fatal', 'error', 'warning', 'info', 'debug'])->description('Show only the issues of this level.'),
             'environment' => $schema->string()->description('Show only the issues with an event in this environment, for example production.'),
             'release' => $schema->string()->description('Show only the issues with an event in this release.'),
-            'tag' => $schema->array()->items($schema->string())->max(IssueSearch::MAX_TAGS)->description('Show only the issues with an event that has each tag. A tag is key:value, for example browser:Chrome. The key ends at the first colon. At most 3 tags.'),
+            'tag' => $schema->array()->items($schema->string())->max(IssueSearch::MAX_TAGS)->description('Show only the issues with an event that has each tag. A tag is key:value, for example browser:Chrome. The key ends at the first colon. At most '.IssueSearch::MAX_TAGS.' tags. Key at most '.IssueSearch::MAX_TAG_KEY.' characters, value at most '.IssueSearch::MAX_TAG_VALUE.'.'),
             'query' => $schema->string()->description('Text in the title or the culprit. The case does not matter.'),
             'sort' => $schema->string()->enum(['last_seen', 'first_seen', 'events', 'users'])->description('The default is last_seen. The order is always descending.'),
             'per_page' => $schema->integer()->description('The page size, from 1 to 100. The default is 25.'),

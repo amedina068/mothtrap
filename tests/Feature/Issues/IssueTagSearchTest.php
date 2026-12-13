@@ -78,6 +78,13 @@ class IssueTagSearchTest extends TestCase
                 ->where('filters.tag', ['browser:Chrome'])
                 ->has('issues.data', 1)
                 ->where('issues.data.0.title', 'Chrome crash'));
+
+        // One string is a list of one tag.
+        $this->actingAs($this->user)->get("/projects/{$this->project->id}/issues?tag=browser:Chrome")
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.tag', ['browser:Chrome'])
+                ->has('issues.data', 1)
+                ->where('issues.data.0.title', 'Chrome crash'));
     }
 
     public function test_the_filter_is_an_exact_match_of_the_key_and_the_value(): void
@@ -89,20 +96,6 @@ class IssueTagSearchTest extends TestCase
 
         $this->assertSame(['Chrome'], $this->titles(['tag' => ['browser:Chrome']]));
         $this->assertSame([], $this->titles(['tag' => ['browser:Chrom']]));
-    }
-
-    public function test_a_single_string_is_one_tag_filter(): void
-    {
-        $this->issueWithTags('Chrome', ['browser' => 'Chrome']);
-        $this->issueWithTags('Firefox', ['browser' => 'Firefox']);
-
-        $this->assertSame(['Chrome'], $this->titles(['tag' => 'browser:Chrome']));
-
-        $this->actingAs($this->user)->get("/projects/{$this->project->id}/issues?tag=browser:Chrome")
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('filters.tag', ['browser:Chrome'])
-                ->where('issues.data.0.title', 'Chrome')
-                ->has('issues.data', 1));
     }
 
     public function test_the_value_is_the_text_after_the_first_colon(): void
@@ -167,37 +160,37 @@ class IssueTagSearchTest extends TestCase
         $this->assertSame([], $this->titles(['tag' => ['browser:Chrome']]));
     }
 
-    public function test_the_key_and_the_value_are_trimmed_and_a_repeated_tag_is_one_filter(): void
+    /**
+     * @return array<string, array{0: mixed, 1: list<string>}>
+     */
+    public static function goodTags(): array
+    {
+        $all = ['Chrome', 'Firefox', 'Three', 'Long'];
+
+        return [
+            'one string' => ['browser:Chrome', ['Chrome']],
+            'trimmed key and value' => [[' browser : Chrome '], ['Chrome']],
+            'repeated tag' => [['browser:Chrome', 'browser:Chrome'], ['Chrome']],
+            'three tags' => [['a:1', 'b:2', 'c:3'], ['Three']],
+            'longest key and value' => [[str_repeat('k', 64).':'.str_repeat('v', 200)], ['Long']],
+            'empty string' => ['', $all],
+            'empty elements' => [['', '  ', null], $all],
+            'empty list' => [[], $all],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $titles
+     */
+    #[DataProvider('goodTags')]
+    public function test_a_good_tag_filter_finds_the_issues(mixed $tag, array $titles): void
     {
         $this->issueWithTags('Chrome', ['browser' => 'Chrome']);
-
-        $this->assertSame(['Chrome'], $this->titles(['tag' => [' browser : Chrome ']]));
-        $this->assertSame(['Chrome'], $this->titles(['tag' => ['browser:Chrome', 'browser:Chrome']]));
-    }
-
-    public function test_an_empty_tag_is_no_filter(): void
-    {
-        $this->issueWithTags('Chrome', ['browser' => 'Chrome']);
-
-        $this->assertSame(['Chrome'], $this->titles(['tag' => '']));
-        $this->assertSame(['Chrome'], $this->titles(['tag' => ['', '  ', null]]));
-        $this->assertSame(['Chrome'], $this->titles(['tag' => []]));
-    }
-
-    public function test_the_longest_key_and_value_are_valid(): void
-    {
-        $key = str_repeat('k', 64);
-        $value = str_repeat('v', 200);
-        $this->issueWithTags('Long', [$key => $value]);
-
-        $this->assertSame(['Long'], $this->titles(['tag' => ["{$key}:{$value}"]]));
-    }
-
-    public function test_three_tag_filters_are_valid(): void
-    {
+        $this->issueWithTags('Firefox', ['browser' => 'Firefox']);
         $this->issueWithTags('Three', ['a' => '1', 'b' => '2', 'c' => '3']);
+        $this->issueWithTags('Long', [str_repeat('k', 64) => str_repeat('v', 200)]);
 
-        $this->assertSame(['Three'], $this->titles(['tag' => ['a:1', 'b:2', 'c:3']]));
+        $this->assertEqualsCanonicalizing($titles, $this->titles(['tag' => $tag]));
     }
 
     /**
@@ -224,6 +217,15 @@ class IssueTagSearchTest extends TestCase
         $this->expectException(ValidationException::class);
 
         IssueSearch::make($this->project, ['tag' => $tag]);
+    }
+
+    public function test_tags_gives_the_active_tag_filters_in_the_input_order(): void
+    {
+        $this->assertSame(['os:Linux', 'browser:Chrome'], IssueSearch::tags([' os : Linux ', 'browser:Chrome', 'os:Linux', '']));
+        $this->assertSame(['browser:Chrome'], IssueSearch::tags('browser:Chrome'));
+        $this->assertSame([], IssueSearch::tags(null));
+        $this->assertSame([], IssueSearch::tags(123));
+        $this->assertSame([], IssueSearch::tags([['browser:Chrome']]));
     }
 
     public function test_the_api_filters_by_tag_and_refuses_a_fourth_tag(): void
@@ -297,6 +299,23 @@ class IssueTagSearchTest extends TestCase
         $this->assertSame(1, $this->total("{$url}?tag[]=browser:Chrome"));
         $this->assertSame(2, $this->total("{$url}?tag[]=browser:Firefox"));
         $this->assertSame(3, $this->total($url));
+    }
+
+    public function test_the_same_tags_in_another_form_or_order_share_one_total(): void
+    {
+        $this->issueWithTags('First', ['browser' => 'Chrome', 'os' => 'Linux']);
+        $url = "/projects/{$this->project->id}/issues";
+
+        $this->assertSame(1, $this->total("{$url}?tag[]=browser:Chrome&tag[]=os:Linux"));
+        $this->issueWithTags('Second', ['browser' => 'Chrome', 'os' => 'Linux']);
+
+        // The cached total of the first request answers both.
+        $this->assertSame(1, $this->total("{$url}?tag[]=os:Linux&tag[]=%20browser%20:Chrome"));
+        $this->assertSame(1, $this->total("{$url}?tag[]=browser:Chrome&tag[]=os:Linux&tag[]=os:Linux"));
+
+        $this->assertSame(2, $this->total("{$url}?tag=browser:Chrome"));
+        $this->issueWithTags('Third', ['browser' => 'Chrome']);
+        $this->assertSame(2, $this->total("{$url}?tag[]=browser:Chrome"));
     }
 
     private function total(string $url): int

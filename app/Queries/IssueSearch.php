@@ -161,14 +161,16 @@ final class IssueSearch
     }
 
     /**
-     * The tag filters of a valid filter set as trimmed `key:value` strings,
-     * with no repeats. The issue list shows them as the active filters.
+     * The tag filters as trimmed `key:value` strings in the order of the
+     * input, with no repeats. A value that is not a string or a list gives
+     * no tags. The issue list shows them as the active filters.
      *
      * @return list<string>
      */
     public static function tags(mixed $tag): array
     {
-        $tags = array_filter(self::tagList($tag) ?? [], is_string(...));
+        $tags = self::tagList($tag);
+        $tags = is_array($tags) ? array_filter($tags, is_string(...)) : [];
 
         return array_values(array_unique(array_map(fn (string $tag): string => implode(':', self::parseTag($tag)), $tags)));
     }
