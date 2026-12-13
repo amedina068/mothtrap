@@ -50,6 +50,9 @@ final class IssueDetail
 
     public const TOP_TAG_VALUES = 5;
 
+    /** The format of time(): UTC with a `Z`, for example `2026-12-11T10:00:00Z`. */
+    public const TIME_FORMAT = 'Y-m-d\TH:i:s\Z';
+
     /**
      * @return array<string, mixed>
      *
@@ -118,7 +121,7 @@ final class IssueDetail
      */
     public static function time(?CarbonInterface $time): ?string
     {
-        return $time?->copy()->utc()->format('Y-m-d\TH:i:s\Z');
+        return $time?->copy()->utc()->format(self::TIME_FORMAT);
     }
 
     /**
