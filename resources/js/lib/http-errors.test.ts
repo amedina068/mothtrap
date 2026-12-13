@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { toast } from 'sonner';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     httpErrorMessage,
@@ -57,7 +57,34 @@ describe('registerHttpErrors', () => {
     beforeEach(() => {
         vi.mocked(router.on).mockReset();
         vi.mocked(toast.error).mockReset();
+        vi.stubEnv('DEV', false);
         registerHttpErrors();
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
+    it('keeps the debug page of a server error in development', () => {
+        vi.stubEnv('DEV', true);
+
+        const event = fire('httpException', {
+            response: { status: 500, data: '<html></html>', headers: {} },
+        });
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('replaces other error pages with a toast in development', () => {
+        vi.stubEnv('DEV', true);
+
+        const event = fire('httpException', {
+            response: { status: 403, data: '<html></html>', headers: {} },
+        });
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(toast.error).toHaveBeenCalledOnce();
     });
 
     it.each([403, 404, 429, 500])(

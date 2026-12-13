@@ -37,13 +37,19 @@ export function validationErrorMessage(errors: Errors): string {
  * pages of Laravel) and for a request that does not reach the server. It
  * shows a toast in place of the Inertia error dialog. A visit can return
  * false from its own `onHttpException` or `onNetworkError` to skip it.
- * Validation errors (422) go to the `onError` callback of the visit.
+ * Validation errors (422) go to the `onError` callback of the visit. In
+ * development, a server error keeps the Inertia dialog, so the developer
+ * sees the debug page.
  */
 export function registerHttpErrors(): () => void {
     const removeHttpException = router.on('httpException', (event) => {
-        event.preventDefault();
-
         const { status } = event.detail.response;
+
+        if (status >= 500 && import.meta.env.DEV) {
+            return;
+        }
+
+        event.preventDefault();
         toast.error(
             httpErrorMessage(status),
             status === 419
