@@ -132,6 +132,18 @@ class IssueSearchTest extends TestCase
         $this->assertSame([], $this->titles(['query' => '_one']));
     }
 
+    public function test_the_text_query_reads_backslash_and_exclamation_mark_as_text(): void
+    {
+        Issue::factory()->for($this->project)->create(['title' => 'Disk full!', 'culprit' => 'App\\Jobs\\Mail::handle']);
+        Issue::factory()->for($this->project)->create(['title' => 'Disk full', 'culprit' => 'x!ay']);
+
+        $this->assertSame(['Disk full!'], $this->titles(['query' => 'full!']));
+        $this->assertSame(['Disk full!'], $this->titles(['query' => 'app\\jobs\\']));
+        $this->assertSame(['Disk full'], $this->titles(['query' => 'x!a']));
+        $this->assertSame([], $this->titles(['query' => 'x!_y']));
+        $this->assertSame([], $this->titles(['query' => '!%']));
+    }
+
     public function test_the_sort_options(): void
     {
         Issue::factory()->for($this->project)->create(['title' => 'A', 'first_seen' => now()->subDays(3), 'last_seen' => now()->subHour(), 'times_seen' => 5, 'users_seen' => 9]);

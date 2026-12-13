@@ -82,11 +82,14 @@ final class IssueSearch
         }
 
         if (($filters['query'] ?? null) !== null) {
-            $pattern = '%'.addcslashes(mb_strtolower($filters['query']), '\\%_').'%';
+            // The escape character is "!", not a backslash. PDO on PHP 8.3
+            // reads a backslash in the SQL as an escape and loses the next
+            // placeholder on Postgres.
+            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($filters['query'])).'%';
 
             $query->where(function (Builder $query) use ($pattern): void {
-                $query->whereRaw("lower(issues.title) like ? escape '\\'", [$pattern])
-                    ->orWhereRaw("lower(issues.culprit) like ? escape '\\'", [$pattern]);
+                $query->whereRaw("lower(issues.title) like ? escape '!'", [$pattern])
+                    ->orWhereRaw("lower(issues.culprit) like ? escape '!'", [$pattern]);
             });
         }
 
