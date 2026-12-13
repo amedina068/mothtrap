@@ -1,27 +1,25 @@
 //! The HTTP server of the rustybar ingest.
 //!
 //! - `POST /api/{project_id}/envelope/` and `POST /api/{project_id}/store/`:
-//!   the Sentry routes (`sentry`).
-//! - `POST /api/1/item/`: the Rollbar route (`rollbar`).
+//!   the Sentry routes (`http::sentry`).
+//! - `POST /api/1/item/`: the Rollbar route (`http::rollbar`).
 //! - `GET /healthz`: the health of the database, the spool and the worker.
 //!
 //! A handler checks the key, decodes the body, applies the rate limits,
-//! writes the event to the spool, and answers. The worker (`worker`) writes
-//! the spooled events to the database.
+//! writes the event to the spool, and answers. The worker
+//! (`pipeline::worker`) writes the spooled events to the database.
 //!
 //! A handler checks the key before it decodes the body. The decompression
 //! and the parse run on the blocking threads, and a semaphore limits the
 //! decodes that run at the same time (`AppState::decode`).
 
-pub mod body;
 pub mod dead_letter;
-pub mod keys;
+pub mod http;
 pub mod metrics;
-pub mod ratelimit;
-pub mod rollbar;
-pub mod sentry;
-pub mod spool;
-pub mod worker;
+pub mod pipeline;
+
+/// The integration tests read the worker by this short path.
+pub use pipeline::worker;
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -39,11 +37,12 @@ use ingest_db::Db;
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, watch};
 
-use crate::keys::KeyCache;
+use crate::http::keys::KeyCache;
+use crate::http::ratelimit::{FailureLimiter, RateLimiter};
+use crate::http::{rollbar, sentry};
 use crate::metrics::Metrics;
-use crate::ratelimit::{FailureLimiter, RateLimiter};
-use crate::spool::Spool;
-use crate::worker::Worker;
+use crate::pipeline::spool::Spool;
+use crate::pipeline::worker::Worker;
 
 /// The address when RUSTYBAR_INGEST_ADDR is not set. NGINX in the Docker
 /// image sends the ingest routes to this address.

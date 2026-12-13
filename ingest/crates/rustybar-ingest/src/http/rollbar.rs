@@ -27,11 +27,11 @@ use ingest_core::normalize;
 use ingest_db::KeyRow;
 use serde_json::{Map, Value, json};
 
-use crate::body::{self, BodyError};
-use crate::keys::Snapshot;
-use crate::sentry::UNKNOWN_ADDRESS;
-use crate::spool::SpoolError;
-use crate::worker::{Meta, Source};
+use crate::http::body::{self, BodyError};
+use crate::http::keys::Snapshot;
+use crate::http::sentry::UNKNOWN_ADDRESS;
+use crate::pipeline::spool::SpoolError;
+use crate::pipeline::worker::{Meta, Source};
 use crate::{AppState, DecodeError, client_ip};
 
 /// The platforms that a `post_client_item` token accepts.

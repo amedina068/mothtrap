@@ -32,10 +32,10 @@ use ingest_core::normalize;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::body::{self, BodyError};
-use crate::ratelimit::Limited;
-use crate::spool::SpoolError;
-use crate::worker::{Meta, Source};
+use crate::http::body::{self, BodyError};
+use crate::http::ratelimit::Limited;
+use crate::pipeline::spool::SpoolError;
+use crate::pipeline::worker::{Meta, Source};
 use crate::{AppState, DecodeError, client_ip};
 
 /// The seconds that an SDK waits after a 429 for a full spool.
