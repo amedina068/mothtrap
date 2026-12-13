@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Issues\ChangeIssueState;
 use App\Actions\Issues\CommentOnIssue;
-use App\Http\Controllers\Api\V1\Concerns\ApiHelpers;
 use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ChangeIssueStateRequest;
@@ -14,6 +13,7 @@ use App\Models\IssueComment;
 use App\Models\Project;
 use App\Queries\IssueSearch;
 use App\Support\IssueDetail;
+use App\Support\Page;
 use Dedoc\Scramble\Attributes\Group;
 use Dedoc\Scramble\Attributes\QueryParameter;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +22,7 @@ use Illuminate\Http\Request;
 #[Group('Issues', 'An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues.', weight: 2)]
 class IssueController extends Controller
 {
-    use ApiHelpers, AuthorizesProjects;
+    use AuthorizesProjects;
 
     /**
      * List issues.
@@ -38,20 +38,18 @@ class IssueController extends Controller
     #[QueryParameter('query', 'Text in the title or the culprit. The case does not matter.', type: 'string')]
     #[QueryParameter('sort', 'last_seen, first_seen, events or users.', type: 'string', default: 'last_seen')]
     #[QueryParameter('per_page', 'From 1 to 100.', type: 'int', default: 25)]
-    #[QueryParameter('cursor', 'The `meta.next_cursor` value of the previous page.', type: 'string')]
+    #[QueryParameter('cursor', 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.', type: 'string')]
     public function index(Request $request, Project $project): JsonResponse
     {
         $this->ensureCanView($request, $project);
 
-        $issues = IssueSearch::make($project, $request->only(['status', 'level', 'environment', 'release', 'query', 'sort']))
-            ->with('assignee:id,name,email')
-            ->cursorPaginate($this->perPage($request))
-            ->withQueryString();
+        $issues = Page::cursorPaginate(
+            IssueSearch::make($project, $request->only(['status', 'level', 'environment', 'release', 'query', 'sort']))->with('assignee:id,name,email'),
+            Page::perPage($request->query('per_page')),
+            $request->query('cursor'),
+        );
 
-        return response()->json([
-            'data' => collect($issues->items())->map(fn (Issue $issue): array => IssueDetail::issue($issue))->all(),
-            'meta' => $this->cursorMeta($issues),
-        ]);
+        return response()->json(Page::fromCursor($issues, collect($issues->items())->map(fn (Issue $issue): array => IssueDetail::issue($issue))->all()));
     }
 
     /**
@@ -137,20 +135,20 @@ class IssueController extends Controller
      * list uses cursor pagination.
      */
     #[QueryParameter('per_page', 'From 1 to 100.', type: 'int', default: 25)]
-    #[QueryParameter('cursor', 'The `meta.next_cursor` value of the previous page.', type: 'string')]
+    #[QueryParameter('cursor', 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.', type: 'string')]
     public function events(Request $request, Issue $issue): JsonResponse
     {
         $this->ensureCanView($request, $issue);
 
-        $events = $issue->events()
-            ->select(['id', 'project_id', 'issue_id', 'event_id', 'received_at', 'occurred_at', 'environment', 'release', 'level', 'platform', 'user_id', 'payload_size'])
-            ->orderByDesc('id')
-            ->cursorPaginate($this->perPage($request));
+        $events = Page::cursorPaginate(
+            $issue->events()->getQuery()
+                ->select(['id', 'project_id', 'issue_id', 'event_id', 'received_at', 'occurred_at', 'environment', 'release', 'level', 'platform', 'user_id', 'payload_size'])
+                ->orderByDesc('id'),
+            Page::perPage($request->query('per_page')),
+            $request->query('cursor'),
+        );
 
-        return response()->json([
-            'data' => collect($events->items())->map(fn (Event $event): array => self::eventData($event))->all(),
-            'meta' => $this->cursorMeta($events),
-        ]);
+        return response()->json(Page::fromCursor($events, collect($events->items())->map(fn (Event $event): array => self::eventData($event))->all()));
     }
 
     /**
