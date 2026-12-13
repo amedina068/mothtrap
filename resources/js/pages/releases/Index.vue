@@ -6,7 +6,7 @@ import PageHeader from '@/components/common/PageHeader.vue';
 import Pagination from '@/components/common/Pagination.vue';
 import { formatCount, formatDateTime, timeAgo } from '@/lib/format';
 import { index as issuesIndex } from '@/routes/projects/issues';
-import type { ProjectRef } from '@/types/rustybar';
+import type { Page, ProjectRef } from '@/types/rustybar';
 
 type ReleaseRow = {
     id: number;
@@ -21,14 +21,7 @@ type ReleaseRow = {
 
 defineProps<{
     project: ProjectRef;
-    releases: ReleaseRow[];
-    meta: {
-        current_page: number;
-        last_page: number;
-        total: number;
-        prev_page_url: string | null;
-        next_page_url: string | null;
-    };
+    releases: Page<ReleaseRow>;
 }>();
 </script>
 
@@ -42,7 +35,7 @@ defineProps<{
         />
 
         <div
-            v-if="releases.length"
+            v-if="releases.data.length"
             class="overflow-x-auto rounded-xl border bg-card shadow-sm"
         >
             <table class="w-full text-sm">
@@ -78,7 +71,7 @@ defineProps<{
                 </thead>
                 <tbody class="divide-y">
                     <tr
-                        v-for="release in releases"
+                        v-for="release in releases.data"
                         :key="release.id"
                         class="hover:bg-muted/40"
                     >
@@ -141,6 +134,6 @@ defineProps<{
             description="Set the release option of the SDK, for example the git commit or the version of your app. Each new version shows here."
         />
 
-        <Pagination :meta="meta" />
+        <Pagination :meta="releases.meta" />
     </div>
 </template>

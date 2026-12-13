@@ -11,17 +11,19 @@ export type ProjectRef = { id: number; name: string };
 
 export type Member = { id: number; name: string };
 
-export type Paginated<T> = {
+/** The meta of every list. A key with no value is null. A cursor is opaque. */
+export type PageMeta = {
+    per_page: number;
+    total: number | null;
+    next_cursor: string | null;
+    prev_cursor: string | null;
+    from: number | null;
+    to: number | null;
+};
+
+export type Page<T> = {
     data: T[];
-    meta: {
-        current_page: number;
-        last_page: number;
-        total: number;
-        from?: number | null;
-        to?: number | null;
-        prev_page_url: string | null;
-        next_page_url: string | null;
-    };
+    meta: PageMeta;
 };
 
 export type IssueRow = {

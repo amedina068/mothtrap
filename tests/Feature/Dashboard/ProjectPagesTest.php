@@ -249,13 +249,13 @@ class ProjectPagesTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('releases/Index')
-                ->has('releases', 2)
-                ->where('releases.0.version', '1.1.0')
-                ->where('releases.0.events', 2)
-                ->where('releases.0.new_issues', 1)
-                ->where('releases.0.first_event', '2026-12-10T10:00:00Z')
-                ->where('releases.0.last_event', '2026-12-11T10:00:00Z')
-                ->where('releases.1.events', 0));
+                ->has('releases.data', 2)
+                ->where('releases.data.0.version', '1.1.0')
+                ->where('releases.data.0.events', 2)
+                ->where('releases.data.0.new_issues', 1)
+                ->where('releases.data.0.first_event', '2026-12-10T10:00:00Z')
+                ->where('releases.data.0.last_event', '2026-12-11T10:00:00Z')
+                ->where('releases.data.1.events', 0));
     }
 
     public function test_the_dashboard_route_redirects_to_the_projects(): void

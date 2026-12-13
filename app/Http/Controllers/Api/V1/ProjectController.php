@@ -3,15 +3,17 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Projects\CreateProject;
-use App\Http\Controllers\Api\V1\Concerns\ApiHelpers;
 use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Support\CurrentOrganization;
 use App\Support\IssueDetail;
+use App\Support\Page;
 use App\Support\Platforms;
 use App\Support\ServerTokens;
 use Dedoc\Scramble\Attributes\Group;
+use Dedoc\Scramble\Attributes\QueryParameter;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -20,23 +22,29 @@ use Illuminate\Validation\Rule;
 #[Group('Projects', 'A project receives the errors of one app. Each project has a Sentry DSN and Rollbar access tokens.', weight: 1)]
 class ProjectController extends Controller
 {
-    use ApiHelpers, AuthorizesProjects;
+    use AuthorizesProjects;
 
     /**
      * List projects.
      *
      * Returns the projects of each organization of the token user, by name.
-     * This list has no pagination.
+     * The list uses cursor pagination.
      */
+    #[QueryParameter('per_page', 'From 1 to 100.', type: 'int', default: 25)]
+    #[QueryParameter('cursor', 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.', type: 'string')]
     public function index(Request $request): JsonResponse
     {
-        $projects = Project::query()
-            ->whereIn('organization_id', $request->user()->organizations()->select('organizations.id'))
-            ->orderBy('name')
-            ->orderBy('id')
-            ->get();
+        $projects = Page::cursorPaginate(
+            Project::query()
+                ->whereIn('organization_id', $request->user()->organizations()->select('organizations.id'))
+                ->orderBy('name')
+                ->orderBy('id'),
+            Page::perPage($request->query('per_page')),
+            $request->query('cursor'),
+        );
 
-        return response()->json(['data' => $projects->map(fn (Project $project): array => self::project($project))->all()]);
+        // Scramble needs an Eloquent collection here, or other list schemas of the OpenAPI document lose their item types.
+        return response()->json(Page::fromCursor($projects, Collection::make($projects->items())->map(fn (Project $project): array => self::project($project))->all()));
     }
 
     /**

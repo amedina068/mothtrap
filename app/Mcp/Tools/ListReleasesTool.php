@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Models\Release;
 use App\Models\User;
 use App\Support\IssueDetail;
+use App\Support\Page;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -37,7 +38,8 @@ class ListReleasesTool extends ProductTool
         return $this->run($request, function (User $user) use ($request): Response|ResponseFactory {
             $input = $request->validate([
                 'project' => ['required', 'string', 'max:255'],
-                'limit' => ['nullable', 'integer', 'min:1', 'max:100'],
+                'per_page' => ['nullable', 'integer'],
+                'cursor' => ['nullable', 'string'],
             ]);
 
             $project = self::findProject($user, $input['project']);
@@ -46,22 +48,21 @@ class ListReleasesTool extends ProductTool
                 return self::projectNotFound($input['project']);
             }
 
-            $releases = $project->releases()->orderByDesc('id')->limit((int) ($input['limit'] ?? 25))->get();
+            $page = Page::cursorPaginate($project->releases()->getQuery()->orderByDesc('id'), Page::perPage($input['per_page'] ?? null), $input['cursor'] ?? null);
+            $releases = collect($page->items());
             $newIssues = $project->issues()
                 ->whereIn('first_release', $releases->pluck('version'))
                 ->selectRaw('first_release, count(*) as aggregate')
                 ->groupBy('first_release')
                 ->pluck('aggregate', 'first_release');
 
-            return self::ok([
-                'project' => ['id' => $project->id, 'slug' => $project->slug],
-                'releases' => $releases->map(fn (Release $release): array => [
+            return self::ok(['project' => ['id' => $project->id, 'slug' => $project->slug]]
+                + Page::fromCursor($page, $releases->map(fn (Release $release): array => [
                     'version' => $release->version,
                     'released_at' => IssueDetail::time($release->released_at),
                     'created_at' => IssueDetail::time($release->created_at),
                     'new_issues' => (int) ($newIssues[$release->version] ?? 0),
-                ])->values()->all(),
-            ]);
+                ])->all()));
         });
     }
 
@@ -72,7 +73,8 @@ class ListReleasesTool extends ProductTool
     {
         return [
             'project' => $schema->string()->description('The project id or slug from list-projects.')->required(),
-            'limit' => $schema->integer()->description('The maximum number of releases (1 to 100, default 25).'),
+            'per_page' => $schema->integer()->description('The page size, from 1 to 100. The default is 25.'),
+            'cursor' => $schema->string()->description('The meta.next_cursor or meta.prev_cursor value of the last call. Send it to read that page.'),
         ];
     }
 }

@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Models\Project;
 use App\Models\User;
 use App\Support\Instance\Projects;
+use App\Support\Page;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -34,11 +35,16 @@ class ListProjectsTool extends ProductTool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->run($request, fn (User $user) => self::ok([
-            'projects' => self::projects($user)->with('organization')->orderBy('id')->get()
-                ->map(fn (Project $project): array => Projects::describe($project, $user))
-                ->values()->all(),
-        ]));
+        return $this->run($request, function (User $user) use ($request): ResponseFactory {
+            $input = $request->validate([
+                'per_page' => ['nullable', 'integer'],
+                'cursor' => ['nullable', 'string'],
+            ]);
+
+            $projects = Page::cursorPaginate(self::projects($user)->with('organization')->orderBy('id'), Page::perPage($input['per_page'] ?? null), $input['cursor'] ?? null);
+
+            return self::ok(Page::fromCursor($projects, collect($projects->items())->map(fn (Project $project): array => Projects::describe($project, $user))->all()));
+        });
     }
 
     /**
@@ -46,6 +52,9 @@ class ListProjectsTool extends ProductTool
      */
     public function schema(JsonSchema $schema): array
     {
-        return [];
+        return [
+            'per_page' => $schema->integer()->description('The page size, from 1 to 100. The default is 25.'),
+            'cursor' => $schema->string()->description('The meta.next_cursor or meta.prev_cursor value of the last call. Send it to read that page.'),
+        ];
     }
 }

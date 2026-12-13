@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Queries\IssueSearch;
 use App\Support\IssueCharts;
 use App\Support\IssueDetail;
+use App\Support\Page;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -49,8 +50,7 @@ class IssueController extends Controller
         try {
             $issues = IssueSearch::make($project, $filters)
                 ->with('assignee:id,name')
-                ->paginate(self::PER_PAGE)
-                ->withQueryString();
+                ->paginate(self::PER_PAGE);
         } catch (ValidationException) {
             // A bad value in the URL shows the default list.
             return redirect()->route('projects.issues.index', $project);
@@ -68,31 +68,20 @@ class IssueController extends Controller
                 'query' => is_string($filters['query']) ? $filters['query'] : '',
                 'sort' => $filters['sort'],
             ],
-            'issues' => [
-                'data' => $issues->getCollection()->map(fn (Issue $issue): array => [
-                    'id' => $issue->id,
-                    'title' => $issue->title,
-                    'culprit' => $issue->culprit,
-                    'level' => $issue->level->value,
-                    'status' => $issue->status->value,
-                    'is_regression' => $issue->is_regression,
-                    'times_seen' => $issue->times_seen,
-                    'users_seen' => $issue->users_seen,
-                    'first_seen' => IssueDetail::time($issue->first_seen),
-                    'last_seen' => IssueDetail::time($issue->last_seen),
-                    'assignee' => $issue->assignee === null ? null : ['id' => $issue->assignee->id, 'name' => $issue->assignee->name],
-                    'sparkline' => $sparklines[$issue->id],
-                ])->all(),
-                'meta' => [
-                    'current_page' => $issues->currentPage(),
-                    'last_page' => $issues->lastPage(),
-                    'total' => $issues->total(),
-                    'from' => $issues->firstItem(),
-                    'to' => $issues->lastItem(),
-                    'prev_page_url' => $issues->previousPageUrl(),
-                    'next_page_url' => $issues->nextPageUrl(),
-                ],
-            ],
+            'issues' => Page::fromOffset($issues, $issues->getCollection()->map(fn (Issue $issue): array => [
+                'id' => $issue->id,
+                'title' => $issue->title,
+                'culprit' => $issue->culprit,
+                'level' => $issue->level->value,
+                'status' => $issue->status->value,
+                'is_regression' => $issue->is_regression,
+                'times_seen' => $issue->times_seen,
+                'users_seen' => $issue->users_seen,
+                'first_seen' => IssueDetail::time($issue->first_seen),
+                'last_seen' => IssueDetail::time($issue->last_seen),
+                'assignee' => $issue->assignee === null ? null : ['id' => $issue->assignee->id, 'name' => $issue->assignee->name],
+                'sparkline' => $sparklines[$issue->id],
+            ])->all()),
             'counts' => $this->statusCounts($project),
             'environments' => $project->environments()->where('is_hidden', false)->orderBy('name')->pluck('name')->all(),
             'releases' => $project->releases()->orderByDesc('id')->limit(50)->pluck('version')->all(),
