@@ -71,3 +71,7 @@ CREATE INDEX "personal_access_tokens_expires_at_index" on "personal_access_token
 CREATE TABLE "organization_invitations" ("id" integer primary key autoincrement not null, "organization_id" integer not null, "email" varchar not null, "role" varchar not null default 'member', "token_hash" varchar not null, "invited_by_user_id" integer, "expires_at" datetime not null, "accepted_at" datetime, "created_at" datetime, "updated_at" datetime, foreign key("organization_id") references "organizations"("id") on delete cascade, foreign key("invited_by_user_id") references "users"("id") on delete set null);
 CREATE INDEX "organization_invitations_organization_id_email_index" on "organization_invitations" ("organization_id", "email");
 CREATE UNIQUE INDEX "organization_invitations_token_hash_unique" on "organization_invitations" ("token_hash");
+CREATE TABLE "issue_environments" ("project_id" integer not null, "issue_id" integer not null, "environment" varchar not null, foreign key("issue_id") references "issues"("id") on delete cascade, primary key ("issue_id", "environment"));
+CREATE INDEX "issue_environments_project_id_environment_issue_id_index" on "issue_environments" ("project_id", "environment", "issue_id");
+CREATE TABLE "issue_releases" ("project_id" integer not null, "issue_id" integer not null, "release" varchar not null, foreign key("issue_id") references "issues"("id") on delete cascade, primary key ("issue_id", "release"));
+CREATE INDEX "issue_releases_project_id_release_issue_id_index" on "issue_releases" ("project_id", "release", "issue_id");

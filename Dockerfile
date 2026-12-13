@@ -220,7 +220,8 @@ ENV APP_NAME=rustybar \
     RUSTYBAR_INGEST_HEALTH_URL=http://127.0.0.1:8081/healthz \
     PHP_OPCACHE_ENABLE=1 \
     HEALTHCHECK_PATH=/up \
-    SHOW_WELCOME_MESSAGE=false
+    SHOW_WELCOME_MESSAGE=false \
+    S6_KILL_GRACETIME=500
 
 COPY --chown=www-data:www-data . .
 COPY --from=vendor --chown=www-data:www-data /var/www/html/vendor ./vendor
@@ -232,7 +233,20 @@ RUN composer dump-autoload --no-dev --optimize \
 VOLUME ["/data"]
 EXPOSE 8080 80 443
 
-# /up also checks the ingest. A new Postgres database runs each migration,
-# so the start period allows for a slow disk.
+# `docker stop` sends SIGTERM. s6 stops each service with its own signal
+# (SIGQUIT for NGINX and PHP-FPM, SIGTERM for the others), and each one
+# stops in less than one second. The ingest writes its spool position
+# first. The base image uses SIGQUIT, but s6 does not stop on SIGQUIT, so
+# Docker killed the container after 10 seconds. After the services stop,
+# s6 waits S6_KILL_GRACETIME (500 ms, not 3 s) for the other processes.
+STOPSIGNAL SIGTERM
+
+# /up also checks the ingest. The entrypoint runs the migrations before the
+# web server starts, with no time limit. During an upgrade of a large
+# database, they can run for many minutes. While the entrypoint runs (it is
+# process 1 until it starts s6), the check passes with the output
+# "waiting: the entrypoint runs the migrations", so the container does not
+# become unhealthy. AUTORUN_LARAVEL_MIGRATION_TIMEOUT is only the wait for
+# the database connection.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=300s --start-interval=2s --retries=3 \
-    CMD ["sh", "-c", "curl --silent --fail --output /dev/null http://127.0.0.1:${NGINX_HTTP_PORT:-8080}${HEALTHCHECK_PATH} || exit 1"]
+    CMD ["sh", "-c", "curl --silent --fail --output /dev/null http://127.0.0.1:${NGINX_HTTP_PORT:-8080}${HEALTHCHECK_PATH} && exit 0; grep -q serversideup-entrypoint /proc/1/cmdline || exit 1; echo 'waiting: the entrypoint runs the migrations'"]

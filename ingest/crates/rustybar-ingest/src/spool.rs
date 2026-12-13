@@ -22,6 +22,10 @@
 //! counts the bytes of the records of each project that the worker did not
 //! acknowledge. A project at or over its share gets `ProjectFull`, and the
 //! other projects can still write.
+//!
+//! The spool logs one warning line when its size reaches 80 percent of the
+//! limit, and one line when the size goes below 70 percent again
+//! (`SizeAlarm`).
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -42,6 +46,35 @@ const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 const HEADER_BYTES: usize = 8;
 /// The name of the file that keeps the read position.
 const CURSOR_FILE: &str = "cursor";
+/// The spool logs a warning when its size reaches this part of the limit.
+const HIGH_PERCENT: u64 = 80;
+/// After the warning, the spool logs a recovery line when its size goes
+/// below this part of the limit. The gap stops a flood of log lines when
+/// the size stays near 80 percent.
+const NORMAL_PERCENT: u64 = 70;
+
+/// Finds the crossings of the 80 percent and 70 percent marks.
+#[derive(Debug, Default)]
+pub struct SizeAlarm {
+    high: bool,
+}
+
+impl SizeAlarm {
+    /// Returns `Some(true)` when the size reaches 80 percent, `Some(false)`
+    /// when it goes below 70 percent after that, and None for no crossing.
+    /// `percent` is the size of the spool as a percent of the limit.
+    pub fn update(&mut self, percent: u64) -> Option<bool> {
+        let high = if self.high {
+            percent >= NORMAL_PERCENT
+        } else {
+            percent >= HIGH_PERCENT
+        };
+        (high != self.high).then(|| {
+            self.high = high;
+            high
+        })
+    }
+}
 
 /// A place in the spool: a segment id and a byte offset in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -66,7 +99,32 @@ struct Inner {
     size: AtomicU64,
     /// The records on the disk that the worker did not acknowledge.
     pending: AtomicU64,
+    alarm: Mutex<SizeAlarm>,
     sender: mpsc::Sender<Request>,
+}
+
+impl Inner {
+    /// Logs one line when the size crosses the 80 percent or the 70 percent
+    /// mark. Call it after each change of `size`.
+    fn size_changed(&self) {
+        let mut alarm = self.alarm.lock().unwrap_or_else(|p| p.into_inner());
+        let size = self.size.load(Ordering::Relaxed);
+        let max = self.max_bytes;
+        let percent = size.saturating_mul(100) / max.max(1);
+        match alarm.update(percent) {
+            Some(true) => tracing::warn!(
+                size,
+                max,
+                "The spool is at {percent} percent of its limit. At 100 percent the ingest answers 429. The worker writes the events slower than they arrive, or it waits for the database or the schema."
+            ),
+            Some(false) => tracing::info!(
+                size,
+                max,
+                "The spool is below {NORMAL_PERCENT} percent of its limit again ({percent} percent)."
+            ),
+            None => {}
+        }
+    }
 }
 
 /// The write side of the spool. It is cheap to clone.
@@ -213,8 +271,10 @@ impl Spool {
             projects: Mutex::new(projects),
             size: AtomicU64::new(size),
             pending: AtomicU64::new(pending),
+            alarm: Mutex::new(SizeAlarm::default()),
             sender,
         });
+        inner.size_changed();
 
         let writer_inner = Arc::downgrade(&inner);
         let writer_dir = dir.clone();
@@ -262,6 +322,17 @@ impl Spool {
     /// True when the spool is at its limit. The handler answers 429.
     pub fn is_full(&self) -> bool {
         self.size() >= self.inner.max_bytes
+    }
+
+    /// True after the size reached 80 percent of the limit, until it goes
+    /// below 70 percent.
+    #[cfg(test)]
+    fn is_high(&self) -> bool {
+        self.inner
+            .alarm
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .high
     }
 
     /// The records that the worker did not acknowledge.
@@ -359,6 +430,7 @@ impl Writer {
                         inner
                             .pending
                             .fetch_add(group.len() as u64, Ordering::Relaxed);
+                        inner.size_changed();
                     }
                     self.committed.send_replace(Position {
                         segment: self.segment,
@@ -624,6 +696,7 @@ impl Reader {
                             .try_update(Ordering::Relaxed, Ordering::Relaxed, |s| {
                                 Some(s.saturating_sub(size))
                             });
+                        inner.size_changed();
                     }
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error),
@@ -776,6 +849,32 @@ mod tests {
         reader.ack(again[2].end, 3).unwrap();
         assert_eq!(spool.project_bytes(7), 0);
         assert_eq!(spool.project_bytes(8), 0);
+    }
+
+    #[test]
+    fn the_size_alarm_fires_one_time_for_each_crossing() {
+        let mut alarm = SizeAlarm::default();
+        let changes: Vec<Option<bool>> = [79, 80, 81, 80, 81, 75, 70, 69, 81, 82]
+            .iter()
+            .map(|percent| alarm.update(*percent))
+            .collect();
+        let (high, normal) = (Some(true), Some(false));
+        assert_eq!(
+            changes,
+            [None, high, None, None, None, None, None, normal, high, None]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_spool_marks_81_percent_as_high() {
+        let dir = tempfile::tempdir().unwrap();
+        let (spool, _reader) = Spool::open(dir.path(), 1000, 1 << 30).unwrap();
+        // 792 bytes with the record header: 79 percent.
+        spool.append(1, vec![vec![0; 784]]).await.unwrap();
+        assert!(!spool.is_high());
+        // 810 bytes: 81 percent.
+        spool.append(1, vec![vec![0; 10]]).await.unwrap();
+        assert!(spool.is_high());
     }
 
     #[tokio::test]

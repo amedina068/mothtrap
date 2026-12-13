@@ -512,7 +512,7 @@ docker rm -f rustybar
 docker run -d --name rustybar ...   # the same command as before
 ```
 
-The container runs the new migrations when it starts. The Rust ingest starts only when the database has the migrations that it expects.
+The container runs the new migrations when it starts. On a large database, they can take minutes. During that time, the health check shows "waiting" and the container does not become unhealthy. If the Rust ingest starts before the migrations are complete, it does not exit. It keeps the events in its spool and logs "waiting for the schema". When the migrations are complete, it writes the events to the database.
 
 ## Backup
 

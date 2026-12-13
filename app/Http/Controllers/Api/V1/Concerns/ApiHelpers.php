@@ -2,33 +2,16 @@
 
 namespace App\Http\Controllers\Api\V1\Concerns;
 
-use App\Models\Issue;
-use App\Models\Project;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 
 /**
- * Shared checks of the REST API. A project or an issue of another
- * organization answers 404, as on the dashboard.
+ * The paging helpers of the REST API. AuthorizesProjects has the
+ * view-or-404 check.
  */
 trait ApiHelpers
 {
     public const MAX_PER_PAGE = 100;
-
-    protected function viewableProject(Request $request, Project $project): Project
-    {
-        abort_unless(Gate::forUser($request->user())->allows('view', $project), 404);
-
-        return $project;
-    }
-
-    protected function viewableIssue(Request $request, Issue $issue): Issue
-    {
-        abort_unless(Gate::forUser($request->user())->allows('view', $issue), 404);
-
-        return $issue;
-    }
 
     protected function perPage(Request $request): int
     {

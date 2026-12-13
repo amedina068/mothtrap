@@ -20,14 +20,25 @@ use Throwable;
  *   the issue has no stored event.
  * - `navigation`: the event ids of the older, newer, oldest and latest event.
  * - `exceptions`: the exception chain, the exception that the app raised
- *   last first. Each exception has its frames.
- * - `frames`: the frames of the first exception, or of the stack trace of a
- *   message. The most recent call is first.
+ *   last first. Each exception has its frames, the most recent call first.
+ *   The stack trace of a message is one entry with no type.
  * - `breadcrumbs`: the breadcrumbs, oldest first.
  * - `tags`: the top values of each tag in the last 5,000 events.
  * - `user`, `request`, `contexts`: from the payload.
  * - `laravel`: the route, the queue job or the Artisan command of a Laravel
  *   event, or null.
+ *
+ * The values from the payload are the data that the SDK sent, so their type
+ * is `mixed`.
+ *
+ * @phpstan-type AssigneeData array{id: int, name: string, email: string}
+ * @phpstan-type IssueData array{id: int, project_id: int, title: string, culprit: string|null, level: string, platform: string|null, status: string, is_regression: bool, regressed_at: string|null, resolved_at: string|null, resolved_in_release: string|null, muted_until: string|null, first_seen: string, last_seen: string, times_seen: int, users_seen: int, first_release: string|null, last_release: string|null, assignee: AssigneeData|null}
+ * @phpstan-type EventData array{id: int, event_id: string, received_at: string, occurred_at: string|null, environment: string|null, release: string|null, level: string, platform: string|null, user_id: string|null, payload_size: int, message: mixed, message_template: mixed, transaction: mixed, server_name: mixed, logger: mixed, dist: mixed, fingerprint: mixed, tags: array<string, mixed>, extra: array<string, mixed>|null, modules: array<string, mixed>|null, sdk: array<string, mixed>|null, source: array<string, mixed>|null}
+ * @phpstan-type FrameData array{filename: mixed, abs_path: mixed, module: mixed, function: mixed, lineno: mixed, colno: mixed, in_app: bool, pre_context: list<mixed>, context_line: mixed, post_context: list<mixed>, vars: array<string, mixed>|null}
+ * @phpstan-type ExceptionData array{type: mixed, value: mixed, module: mixed, mechanism: array<string, mixed>|null, frames: list<FrameData>}
+ * @phpstan-type BreadcrumbData array{timestamp: mixed, type: mixed, category: mixed, message: mixed, level: mixed, data: array<string, mixed>|null}
+ * @phpstan-type RequestData array{method: mixed, url: mixed, query_string: string|null, query: list<array{string, string}>, headers: array<string, mixed>, cookies: array<string, mixed>, data: mixed, env: array<string, mixed>}
+ * @phpstan-type DetailData array{issue: IssueData, event: EventData|null, navigation: array{older: string|null, newer: string|null, oldest: string|null, latest: string|null}|null, exceptions: list<ExceptionData>, breadcrumbs: list<BreadcrumbData>, tags: list<array{key: string, total: int, values: list<array{value: string, count: int, share: float}>}>, user: array<string, mixed>|null, request: RequestData|null, contexts: array<string, mixed>, laravel: array{kind: string|null, route: array<string, mixed>|null, queue_job: array<string, mixed>|null, command: array<string, mixed>|null, versions: array<string, string|null>}|null}
  */
 final class IssueDetail
 {
@@ -39,13 +50,10 @@ final class IssueDetail
 
     public const TOP_TAG_VALUES = 5;
 
-    private const FRAME_KEYS = [
-        'filename', 'abs_path', 'module', 'function', 'lineno', 'colno', 'in_app',
-        'pre_context', 'context_line', 'post_context', 'vars',
-    ];
-
     /**
      * @return array<string, mixed>
+     *
+     * @phpstan-return DetailData
      */
     public static function for(Issue $issue, ?Event $event = null): array
     {
@@ -61,7 +69,6 @@ final class IssueDetail
             'event' => $event === null ? null : self::event($event, $payload),
             'navigation' => $event === null ? null : self::navigation($issue, $event),
             'exceptions' => $exceptions,
-            'frames' => $exceptions[0]['frames'] ?? self::frames($payload['stacktrace']['frames'] ?? []),
             'breadcrumbs' => self::breadcrumbs($payload['breadcrumbs'] ?? []),
             'tags' => self::tags($issue),
             'user' => self::object($payload['user'] ?? null),
@@ -73,6 +80,8 @@ final class IssueDetail
 
     /**
      * @return array<string, mixed>
+     *
+     * @phpstan-return IssueData
      */
     public static function issue(Issue $issue): array
     {
@@ -103,6 +112,11 @@ final class IssueDetail
         ];
     }
 
+    /**
+     * The time in UTC with a `Z`, for example `2026-12-11T10:00:00Z`.
+     *
+     * @return ($time is null ? null : string)
+     */
     public static function time(?CarbonInterface $time): ?string
     {
         return $time?->copy()->utc()->format('Y-m-d\TH:i:s\Z');
@@ -128,6 +142,8 @@ final class IssueDetail
     /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
+     *
+     * @phpstan-return EventData
      */
     private static function event(Event $event, array $payload): array
     {
@@ -175,24 +191,30 @@ final class IssueDetail
     }
 
     /**
+     * The exception chain, the exception that the app raised last first. An
+     * event with no exception and with a stack trace, for example a message
+     * with `attach_stacktrace`, gives one entry with no type. Its value is
+     * the message.
+     *
      * @param  array<string, mixed>  $payload
      * @return list<array<string, mixed>>
+     *
+     * @phpstan-return list<ExceptionData>
      */
     private static function exceptions(array $payload): array
     {
-        $values = $payload['exception']['values'] ?? [];
+        $values = $payload['exception']['values'] ?? null;
+        $values = is_array($values) ? array_filter(array_reverse($values), is_array(...)) : [];
+        $stacktrace = $payload['stacktrace'] ?? null;
 
-        if (! is_array($values)) {
-            return [];
+        if ($values === [] && is_array($stacktrace) && is_array($stacktrace['frames'] ?? null) && $stacktrace['frames'] !== []) {
+            $message = $payload['message'] ?? null;
+            $values = [['value' => is_array($message) ? ($message['formatted'] ?? null) : null, 'stacktrace' => $stacktrace]];
         }
 
         $exceptions = [];
 
-        foreach (array_reverse($values) as $value) {
-            if (! is_array($value)) {
-                continue;
-            }
-
+        foreach ($values as $value) {
             $exceptions[] = [
                 'type' => $value['type'] ?? null,
                 'value' => $value['value'] ?? null,
@@ -210,6 +232,8 @@ final class IssueDetail
      * frame first.
      *
      * @return list<array<string, mixed>>
+     *
+     * @phpstan-return list<FrameData>
      */
     private static function frames(mixed $frames): array
     {
@@ -224,16 +248,19 @@ final class IssueDetail
                 continue;
             }
 
-            $item = [];
-
-            foreach (self::FRAME_KEYS as $key) {
-                $item[$key] = $frame[$key] ?? null;
-            }
-
-            $item['in_app'] = (bool) ($frame['in_app'] ?? false);
-            $item['pre_context'] = is_array($item['pre_context']) ? array_values($item['pre_context']) : [];
-            $item['post_context'] = is_array($item['post_context']) ? array_values($item['post_context']) : [];
-            $item['vars'] = self::object($item['vars']);
+            $item = [
+                'filename' => $frame['filename'] ?? null,
+                'abs_path' => $frame['abs_path'] ?? null,
+                'module' => $frame['module'] ?? null,
+                'function' => $frame['function'] ?? null,
+                'lineno' => $frame['lineno'] ?? null,
+                'colno' => $frame['colno'] ?? null,
+                'in_app' => (bool) ($frame['in_app'] ?? false),
+                'pre_context' => is_array($frame['pre_context'] ?? null) ? array_values($frame['pre_context']) : [],
+                'context_line' => $frame['context_line'] ?? null,
+                'post_context' => is_array($frame['post_context'] ?? null) ? array_values($frame['post_context']) : [],
+                'vars' => self::object($frame['vars'] ?? null),
+            ];
 
             $result[] = $item;
         }
@@ -243,6 +270,8 @@ final class IssueDetail
 
     /**
      * @return list<array<string, mixed>>
+     *
+     * @phpstan-return list<BreadcrumbData>
      */
     private static function breadcrumbs(mixed $breadcrumbs): array
     {
@@ -272,6 +301,8 @@ final class IssueDetail
 
     /**
      * @return array<string, mixed>|null
+     *
+     * @phpstan-return RequestData|null
      */
     private static function request(mixed $request): ?array
     {

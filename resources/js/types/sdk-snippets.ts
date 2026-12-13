@@ -29,19 +29,15 @@ export type TestEvent = {
     code: string;
 };
 
+// The setup page gets no Rollbar token here. The server token never
+// reaches this page, and the browser token is the client_token prop.
 export type ProjectConnection = {
-    id: number;
-    name: string;
-    slug: string;
     dsn: string | null;
     rollbar: {
         // For rollbar-php, rollbar-laravel and pyrollbar: <app url>/api/1/
         endpoint: string;
         // For rollbar.js: <app url>/api/1/item/
         item_url: string;
-        access_token: string | null;
-        // True when only an owner or an admin can see the token.
-        access_token_masked?: boolean;
     };
 };
 

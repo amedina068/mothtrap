@@ -147,16 +147,18 @@ class IssueController extends Controller
     }
 
     /**
-     * @return list<array{id: int, name: string, email: string}>
+     * The assignee choices. Only the members page shows an email, and only to an admin.
+     *
+     * @return list<array{id: int, name: string}>
      */
     private function members(Project $project): array
     {
-        return User::query()
+        return array_values(User::query()
             ->whereHas('organizations', fn ($query) => $query->whereKey($project->organization_id))
             ->orderBy('name')
-            ->get(['id', 'name', 'email'])
-            ->map(fn (User $user): array => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email])
-            ->all();
+            ->get(['id', 'name'])
+            ->map(fn (User $user): array => ['id' => $user->id, 'name' => $user->name])
+            ->all());
     }
 
     /**

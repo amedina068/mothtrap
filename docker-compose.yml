@@ -62,13 +62,8 @@ services:
       # the app must take traffic from other hosts with no proxy.
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
     stop_grace_period: 60s
-    healthcheck:
-      test: ["CMD", "curl", "--silent", "--fail", "--output", "/dev/null", "http://127.0.0.1:8080/up"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-      start_period: 300s
-      start_interval: 2s
+    # The health check comes from the image. It checks /up, and it passes
+    # with "waiting" while the entrypoint runs a long migration.
     # The web container waits for Postgres only when the "postgres" profile is
     # active. `up` does not wait for the web container itself, so it does not
     # fail while the migrations run.

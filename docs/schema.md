@@ -28,7 +28,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, and `issue_signals`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, and `issue_signals`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -168,6 +168,46 @@ ON CONFLICT (issue_id, hour) DO UPDATE SET count = issue_hourly_counts.count + e
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `hour` | `datetime` | `timestamp(0) without time zone` | no | Rust | The start of the hour in UTC, for example `2026-12-11 10:00:00`. |
 | `count` | `integer` | `integer` | no | Rust | Default `0`. |
+
+### `issue_environments`
+
+One row for each distinct (issue, environment) pair. The issue filter reads this table, not `events`, so the filter cost grows with the issue count and not with the event count. Rust writes a pair for a new issue and for an existing issue, in the transaction of the event, with this SQL on SQLite and on Postgres:
+
+```sql
+INSERT INTO issue_environments (project_id, issue_id, environment) VALUES (?, ?, ?)
+ON CONFLICT (issue_id, environment) DO NOTHING
+```
+
+- Rust runs the statement one time for each distinct pair in a batch, not one time for each event. An event with no environment writes no pair.
+- The value is the value of `events.environment`, with the same cut to 64 characters.
+- The primary key is `(issue_id, environment)`. It also serves the cascade delete of an issue. The index `(project_id, environment, issue_id)` serves the filter.
+- `issue_id` has a foreign key to `issues` with `ON DELETE CASCADE`. `project_id` has no foreign key, as in `event_tags`.
+- The rows stay when the retention job deletes the events, as in `issue_hourly_counts`. The filter shows each environment that the issue ever had, not only the environments of the kept events.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `project_id` | `integer` | `bigint` | no | Rust | A copy of `issues.project_id`. |
+| `issue_id` | `integer` | `bigint` | no | Rust | |
+| `environment` | `varchar` | `character varying(64)` | no | Rust | |
+
+### `issue_releases`
+
+One row for each distinct (issue, release) pair. Rust writes it with the rules of `issue_environments`, in the same transaction:
+
+```sql
+INSERT INTO issue_releases (project_id, issue_id, "release") VALUES (?, ?, ?)
+ON CONFLICT (issue_id, "release") DO NOTHING
+```
+
+- The value is the value of `events.release`, with the same cut to 200 characters. An event with no release writes no pair.
+- The primary key is `(issue_id, release)`. The index `(project_id, release, issue_id)` serves the filter.
+- The rows stay when the retention job deletes the events.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `project_id` | `integer` | `bigint` | no | Rust | A copy of `issues.project_id`. |
+| `issue_id` | `integer` | `bigint` | no | Rust | |
+| `release` | `varchar` | `character varying(200)` | no | Rust | |
 
 ### `issue_signals`
 

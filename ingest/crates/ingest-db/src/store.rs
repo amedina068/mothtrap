@@ -5,7 +5,7 @@
 //! macro makes one module for SQLite and one for Postgres, and
 //! `crate::sql` converts the placeholders for each dialect.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
 
@@ -104,6 +104,30 @@ struct IssueState {
 /// The issues of a batch: (project id, issue id) and the id of the last
 /// event. The threshold rules read them.
 type Touched = BTreeMap<(i64, i64), String>;
+
+/// The distinct (issue, value) pairs of a batch for `issue_environments` and
+/// `issue_releases`. Each pair is one `INSERT ... ON CONFLICT DO NOTHING`, so
+/// a batch writes one statement for each distinct pair, not one for each
+/// event. A row is `(issue_id, project_id, value)`. The values come from
+/// `NewEvent`, so they have the cut of the `events` columns.
+#[derive(Default)]
+struct Pairs<'a> {
+    environments: BTreeSet<(i64, i64, &'a str)>,
+    releases: BTreeSet<(i64, i64, &'a str)>,
+}
+
+impl<'a> Pairs<'a> {
+    /// Adds the pairs of one event. A null value adds no pair.
+    fn add(&mut self, project_id: i64, issue_id: i64, event: &'a NewEvent) {
+        if let Some(environment) = event.environment.as_deref() {
+            self.environments
+                .insert((issue_id, project_id, environment));
+        }
+        if let Some(release) = event.release.as_deref() {
+            self.releases.insert((issue_id, project_id, release));
+        }
+    }
+}
 
 /// The decision of the regression rule (`docs/schema.md`, `issues`).
 ///
@@ -282,6 +306,7 @@ macro_rules! backend {
                 let mut result = BatchResult::default();
                 let mut touched = Touched::new();
                 let mut hourly: BTreeMap<(i64, i64, String), i64> = BTreeMap::new();
+                let mut pairs = Pairs::default();
 
                 // The releases and the environments first, so the regression
                 // rule can compare the release ids.
@@ -411,6 +436,7 @@ macro_rules! backend {
                         .entry((issue_id, event.project_id, event.received_hour.clone()))
                         .or_default() += 1;
                     touched.insert((event.project_id, issue_id), event.event_id.clone());
+                    pairs.add(event.project_id, issue_id, event);
                     result.inserted += 1;
                 }
 
@@ -428,6 +454,21 @@ macro_rules! backend {
                     .await?;
                 }
 
+                insert_pairs(
+                    conn,
+                    "INSERT INTO issue_environments (project_id, issue_id, environment) \
+                     VALUES (?, ?, ?) ON CONFLICT (issue_id, environment) DO NOTHING",
+                    &pairs.environments,
+                )
+                .await?;
+                insert_pairs(
+                    conn,
+                    "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
+                     VALUES (?, ?, ?) ON CONFLICT (issue_id, \"release\") DO NOTHING",
+                    &pairs.releases,
+                )
+                .await?;
+
                 if !rules.is_empty() {
                     result.threshold_signals =
                         thresholds(conn, &touched, rules, now, &now_text).await?;
@@ -436,6 +477,23 @@ macro_rules! backend {
                 Ok(result)
             }
 
+            /// Writes each pair one time. A pair that the table has already
+            /// is a probe of the primary key, not a write.
+            async fn insert_pairs(
+                conn: &mut Conn,
+                template: &'static str,
+                rows: &BTreeSet<(i64, i64, &str)>,
+            ) -> Result<(), sqlx::Error> {
+                for (issue_id, project_id, value) in rows {
+                    sqlx::query(q(template))
+                        .bind(project_id)
+                        .bind(issue_id)
+                        .bind(*value)
+                        .execute(&mut *conn)
+                        .await?;
+                }
+                Ok(())
+            }
 
             async fn find_issue(
                 conn: &mut Conn,
@@ -730,7 +788,7 @@ impl Db {
 
     /// Writes a batch of events in one transaction: the events and their
     /// tags, the issues and their counters, the hourly counts, the new
-    /// releases and environments, and the signals. The error has a class
+    /// releases and environments, the issue filter pairs, and the signals. The error has a class
     /// (`WriteError`), so the worker can drop an event that the database
     /// refuses.
     pub async fn write_batch(
@@ -750,6 +808,57 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn event(environment: Option<&str>, release: Option<&str>) -> NewEvent {
+        NewEvent {
+            project_id: 1,
+            event_id: String::new(),
+            received_at: String::new(),
+            received_hour: String::new(),
+            occurred_at: None,
+            environment: environment.map(str::to_string),
+            release: release.map(str::to_string),
+            level: "error".to_string(),
+            platform: None,
+            user_id: None,
+            payload: Vec::new(),
+            payload_size: 0,
+            tags: Vec::new(),
+            fingerprint: String::new(),
+            secondary_hash: None,
+            grouping_version: 1,
+            title: String::new(),
+            culprit: None,
+        }
+    }
+
+    #[test]
+    fn a_batch_has_one_pair_for_each_distinct_value_of_an_issue() {
+        // 500 events over 30 issues, with 2 environments and 3 releases.
+        let events: Vec<NewEvent> = (0..500)
+            .map(|index| {
+                event(
+                    Some(["production", "staging"][index % 2]),
+                    Some(["1.0", "1.1", "1.2"][index % 3]),
+                )
+            })
+            .collect();
+        let mut pairs = Pairs::default();
+        for (index, event) in events.iter().enumerate() {
+            pairs.add(1, (index % 30) as i64, event);
+        }
+        // index % 30 sets index % 2 and index % 3, so each issue has one
+        // environment and one release: 30 statements for each table.
+        assert_eq!(pairs.environments.len(), 30);
+        assert_eq!(pairs.releases.len(), 30);
+
+        // A null value adds no pair.
+        let mut pairs = Pairs::default();
+        let bare = event(None, None);
+        pairs.add(1, 1, &bare);
+        assert!(pairs.environments.is_empty());
+        assert!(pairs.releases.is_empty());
+    }
 
     #[test]
     fn the_regression_rule() {

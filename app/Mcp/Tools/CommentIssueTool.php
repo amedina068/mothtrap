@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Actions\Issues\CommentOnIssue;
 use App\Models\User;
+use App\Support\IssueDetail;
 use App\Support\TokenAbilities;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -52,7 +53,7 @@ class CommentIssueTool extends ProductTool
                 'issue_id' => $created->issue_id,
                 'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email],
                 'body' => $created->body,
-                'created_at' => $created->created_at?->toIso8601String(),
+                'created_at' => IssueDetail::time($created->created_at),
             ]]);
         });
     }

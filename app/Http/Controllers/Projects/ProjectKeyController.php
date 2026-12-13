@@ -18,6 +18,10 @@ use Inertia\Response;
 /**
  * The client keys of a project: the Sentry DSN keys and the Rollbar access
  * tokens. The ingest reloads the keys within 5 seconds of a change.
+ *
+ * The page always masks a post_server_item token, also for an owner. The
+ * full value shows one time, in the `server_token` flash of the create,
+ * rotate or reveal action.
  */
 class ProjectKeyController extends Controller
 {
@@ -26,7 +30,6 @@ class ProjectKeyController extends Controller
     public function index(Request $request, Project $project): Response
     {
         $this->ensureCanView($request, $project);
-        $visible = ServerTokens::visibleTo($request->user(), $project);
 
         return Inertia::render('projects/Keys', [
             'project' => ['id' => $project->id, 'name' => $project->name],
@@ -34,9 +37,8 @@ class ProjectKeyController extends Controller
                 'id' => $key->id,
                 'name' => $key->name,
                 'kind' => $key->kind,
-                // A member sees a masked post_server_item token.
-                'public_key' => ServerTokens::hides($key, $visible) ? (string) ServerTokens::mask($key->public_key) : $key->public_key,
-                'masked' => ServerTokens::hides($key, $visible),
+                'public_key' => ServerTokens::hides($key, visible: false) ? (string) ServerTokens::mask($key->public_key) : $key->public_key,
+                'masked' => ServerTokens::hides($key, visible: false),
                 'scope' => $key->scope,
                 'is_active' => $key->is_active,
                 'rate_limit_per_minute' => $key->rate_limit_per_minute,
@@ -61,7 +63,7 @@ class ProjectKeyController extends Controller
             'rate_limit_per_minute' => ['nullable', 'integer', 'min:1', 'max:1000000'],
         ]);
 
-        $project->keys()->create([
+        $key = $project->keys()->create([
             'name' => trim($input['name']),
             'kind' => $input['kind'],
             'public_key' => ProjectKey::newPublicKey(),
@@ -69,6 +71,7 @@ class ProjectKeyController extends Controller
             'rate_limit_per_minute' => $input['rate_limit_per_minute'] ?? null,
         ]);
 
+        $this->flashServerToken($key);
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Key created.']);
 
         return back();
@@ -107,9 +110,35 @@ class ProjectKeyController extends Controller
         $this->ensureCan($request, 'manageKeys', $project);
 
         $key->forceFill(['public_key' => ProjectKey::newPublicKey()])->save();
+        $this->flashServerToken($key);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Key rotated. Update the SDKs that use the old value.']);
 
         return back();
+    }
+
+    /**
+     * Shows the existing server token one time, with no rotate. The route
+     * needs a recent password confirmation.
+     */
+    public function reveal(Request $request, Project $project, ProjectKey $key): RedirectResponse
+    {
+        $this->ensureCan($request, 'manageKeys', $project);
+        abort_unless(ServerTokens::hides($key, visible: false), 404);
+
+        $this->flashServerToken($key);
+
+        return back();
+    }
+
+    /**
+     * Shows a new server token one time. The DSN and a browser token show on
+     * the page, so they need no flash.
+     */
+    private function flashServerToken(ProjectKey $key): void
+    {
+        if (ServerTokens::hides($key, visible: false)) {
+            Inertia::flash('server_token', ['id' => $key->id, 'name' => $key->name, 'value' => $key->public_key]);
+        }
     }
 }

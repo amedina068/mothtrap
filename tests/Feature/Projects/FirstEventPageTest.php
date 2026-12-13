@@ -9,7 +9,6 @@ use App\Models\Organization;
 use App\Models\Project;
 use App\Models\ProjectKey;
 use App\Models\User;
-use App\Support\ServerTokens;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -75,7 +74,6 @@ class FirstEventPageTest extends TestCase
     public function test_the_page_shows_the_dsn_the_browser_token_and_the_snippets(): void
     {
         $sentry = $this->project->keys()->where('kind', ProjectKey::KIND_SENTRY)->sole();
-        $server = $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_SERVER_ITEM)->sole();
         $client = $this->project->keys()->where('scope', ProjectKey::SCOPE_POST_CLIENT_ITEM)->sole();
         $dsn = "http://{$sentry->public_key}@localhost:8080/{$this->project->id}";
 
@@ -86,8 +84,8 @@ class FirstEventPageTest extends TestCase
                 ->component('projects/FirstEvent')
                 ->where('project.name', 'Backend')
                 ->where('connection.dsn', $dsn)
-                ->where('connection.rollbar.access_token', ServerTokens::mask($server->public_key))
-                ->where('connection.rollbar.access_token_masked', true)
+                ->missing('connection.rollbar.access_token')
+                ->missing('connection.rollbar.access_token_masked')
                 ->where('connection.rollbar.endpoint', 'http://localhost:8080/api/1/')
                 ->where('connection.rollbar.item_url', 'http://localhost:8080/api/1/item/')
                 ->where('client_token', $client->public_key)
@@ -160,7 +158,7 @@ class FirstEventPageTest extends TestCase
                 ->where('firstEvent.issue_id', $issueId)
                 ->where('firstEvent.issue_url', route('projects.issues.show', [$this->project, $issueId]))
                 ->where('firstEvent.title', 'RuntimeException: rustybar test event')
-                ->has('firstEvent.received_at'));
+                ->where('firstEvent.received_at', '2026-12-11T10:00:00Z'));
     }
 
     public function test_a_partial_reload_returns_only_the_first_event(): void
@@ -209,6 +207,6 @@ class FirstEventPageTest extends TestCase
         $this->actingAs($this->owner)
             ->get($this->url($project))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('connection.rollbar.access_token', null));
+            ->assertInertia(fn (Assert $page) => $page->where('connection.rollbar.item_url', 'http://localhost:8080/api/1/item/'));
     }
 }

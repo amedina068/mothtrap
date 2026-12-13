@@ -59,8 +59,8 @@ const receivedAt = computed(() => {
         return '';
     }
 
-    // The database stores UTC text without a zone: "2026-12-11 10:00:00".
-    const date = new Date(`${props.firstEvent.received_at.replace(' ', 'T')}Z`);
+    // The server sends UTC with a zone: "2026-12-11T10:00:00Z".
+    const date = new Date(props.firstEvent.received_at);
 
     return Number.isNaN(date.getTime())
         ? props.firstEvent.received_at
