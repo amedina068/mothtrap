@@ -9,6 +9,7 @@ use App\Models\Issue;
 use App\Models\Project;
 use App\Queries\IssueSearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -80,6 +81,45 @@ class IssueSearchTest extends TestCase
         $this->assertSame(['In staging'], $this->titles(['environment' => 'production', 'release' => '1.1.0']));
     }
 
+    public function test_the_environment_and_release_filters_read_the_pair_tables(): void
+    {
+        $issue = Issue::factory()->for($this->project)->create(['title' => 'Events deleted by retention']);
+        Issue::factory()->for($this->project)->create(['title' => 'No pairs']);
+        DB::table('issue_environments')->insert(['project_id' => $this->project->id, 'issue_id' => $issue->id, 'environment' => 'production']);
+        DB::table('issue_releases')->insert(['project_id' => $this->project->id, 'issue_id' => $issue->id, 'release' => '1.0.0']);
+
+        $this->assertSame(['Events deleted by retention'], $this->titles(['environment' => 'production']));
+        $this->assertSame(['Events deleted by retention'], $this->titles(['release' => '1.0.0']));
+        $this->assertSame(['Events deleted by retention'], $this->titles(['environment' => 'production', 'release' => '1.0.0']));
+        $this->assertSame([], $this->titles(['environment' => 'staging']));
+        $this->assertSame([], $this->titles(['environment' => 'production', 'release' => '1.1.0']));
+    }
+
+    /**
+     * The filters must probe a pair index and must not read events. A small
+     * table gives a Seq Scan on Postgres, so the test seeds 10,000 pairs, runs
+     * ANALYZE, and turns off the Seq Scan inside its transaction. The plan of
+     * a 200,000 issue seed without that setting is in the PR.
+     */
+    public function test_the_filters_probe_the_pair_index_and_not_the_events(): void
+    {
+        $this->seedPairs(10_000);
+
+        foreach (['environment' => 'issue_environments', 'release' => 'issue_releases'] as $filter => $table) {
+            $plan = $this->plan([$filter => $filter === 'environment' ? 'env-3' : '1.0.3']);
+
+            $this->assertDoesNotMatchRegularExpression('/\bevents\b/', $plan, $plan);
+
+            if (DB::getDriverName() === 'pgsql') {
+                $this->assertStringNotContainsString("Seq Scan on {$table}", $plan, $plan);
+                $this->assertMatchesRegularExpression("/Index (Only )?Scan using {$table}_\w+ on {$table}/", $plan, $plan);
+            } else {
+                $this->assertMatchesRegularExpression("/SEARCH {$table} (EXISTS )?USING (COVERING )?INDEX \\w+/", $plan, $plan);
+                $this->assertDoesNotMatchRegularExpression("/SCAN {$table}\b/", $plan, $plan);
+            }
+        }
+    }
+
     public function test_the_text_query_matches_the_title_and_the_culprit_with_any_case(): void
     {
         Issue::factory()->for($this->project)->create(['title' => 'RuntimeException: Invoice has no email', 'culprit' => 'App\\Jobs\\Mail::handle']);
@@ -90,6 +130,18 @@ class IssueSearchTest extends TestCase
         $this->assertSame(['TypeError: x is undefined'], $this->titles(['query' => 'CHECKOUT']));
         $this->assertSame(['Progress 100% done'], $this->titles(['query' => '100%']));
         $this->assertSame([], $this->titles(['query' => '_one']));
+    }
+
+    public function test_the_text_query_reads_backslash_and_exclamation_mark_as_text(): void
+    {
+        Issue::factory()->for($this->project)->create(['title' => 'Disk full!', 'culprit' => 'App\\Jobs\\Mail::handle']);
+        Issue::factory()->for($this->project)->create(['title' => 'Disk full', 'culprit' => 'x!ay']);
+
+        $this->assertSame(['Disk full!'], $this->titles(['query' => 'full!']));
+        $this->assertSame(['Disk full!'], $this->titles(['query' => 'app\\jobs\\']));
+        $this->assertSame(['Disk full'], $this->titles(['query' => 'x!a']));
+        $this->assertSame([], $this->titles(['query' => 'x!_y']));
+        $this->assertSame([], $this->titles(['query' => '!%']));
     }
 
     public function test_the_sort_options(): void
@@ -139,5 +191,60 @@ class IssueSearchTest extends TestCase
     {
         $this->assertSame(['unresolved', 'resolved', 'muted', 'all'], IssueSearch::STATUSES);
         $this->assertSame(array_column(IssueStatus::cases(), 'value'), array_slice(IssueSearch::STATUSES, 0, 3));
+    }
+
+    /**
+     * The issues env-0 to env-9 and 1.0.0 to 1.0.9, one pair of each kind for
+     * each issue.
+     */
+    private function seedPairs(int $count): void
+    {
+        $rows = [];
+
+        foreach (range(1, $count) as $n) {
+            $rows[] = [
+                'project_id' => $this->project->id,
+                'fingerprint' => hash('sha256', "issue {$n}"),
+                'grouping_version' => 1,
+                'title' => "Issue {$n}",
+                'level' => 'error',
+                'status' => $n % 4 === 0 ? 'resolved' : 'unresolved',
+                'first_seen' => now(),
+                'last_seen' => now()->subMinutes($n),
+                'times_seen' => 1,
+                'users_seen' => 0,
+            ];
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            DB::table('issues')->insert($chunk);
+        }
+
+        $ids = DB::table('issues')->where('project_id', $this->project->id)->pluck('id');
+
+        foreach ($ids->chunk(500) as $chunk) {
+            DB::table('issue_environments')->insert($chunk->map(fn ($id): array => ['project_id' => $this->project->id, 'issue_id' => $id, 'environment' => 'env-'.($id % 10)])->values()->all());
+            DB::table('issue_releases')->insert($chunk->map(fn ($id): array => ['project_id' => $this->project->id, 'issue_id' => $id, 'release' => '1.0.'.($id % 10)])->values()->all());
+        }
+
+        DB::statement('ANALYZE');
+    }
+
+    /**
+     * The query plan of the first page of the issue list.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function plan(array $filters): string
+    {
+        $query = IssueSearch::make($this->project, $filters)->limit(25)->toBase();
+
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('SET LOCAL enable_seqscan = off');
+
+            return collect(DB::select('EXPLAIN '.$query->toSql(), $query->getBindings()))->pluck('QUERY PLAN')->implode("\n");
+        }
+
+        return collect(DB::select('EXPLAIN QUERY PLAN '.$query->toSql(), $query->getBindings()))->pluck('detail')->implode("\n");
     }
 }

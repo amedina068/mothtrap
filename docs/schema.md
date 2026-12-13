@@ -183,6 +183,7 @@ ON CONFLICT (issue_id, environment) DO NOTHING
 - The primary key is `(issue_id, environment)`. It also serves the cascade delete of an issue. The index `(project_id, environment, issue_id)` serves the filter.
 - `issue_id` has a foreign key to `issues` with `ON DELETE CASCADE`. `project_id` has no foreign key, as in `event_tags`.
 - The rows stay when the retention job deletes the events, as in `issue_hourly_counts`. The filter shows each environment that the issue ever had, not only the environments of the kept events.
+- The migration `2026_12_12_000200_backfill_issue_filter_pairs` writes the pairs of the events from before the pair tables, one time, in chunks of 200 issues. It is `EXPECTED_MIGRATION`, so the ingest waits until it is done.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -202,6 +203,7 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 - The value is the value of `events.release`, with the same cut to 200 characters. An event with no release writes no pair.
 - The primary key is `(issue_id, release)`. The index `(project_id, release, issue_id)` serves the filter.
 - The rows stay when the retention job deletes the events.
+- The backfill migration also writes a pair for `issues.first_release` and `issues.last_release`, because the retention job can delete the events of these releases.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
