@@ -100,6 +100,11 @@ events
 event_tags                    issue_hourly_counts
 └── event_id, project_id,     └── issue_id, project_id, hour, count
     issue_id, key, value          (primary key: issue_id, hour)
+
+issue_environments            issue_releases
+└── project_id, issue_id,     └── project_id, issue_id, release
+    environment                   (primary key: issue_id, release)
+    (primary key: issue_id, environment)
 ```
 
 ### Alerts and collaboration
@@ -123,7 +128,7 @@ issue_comments                issue_activity
 
 The model of `notification_channels` encrypts `config` with `APP_KEY`.
 
-The migration `2026_12_11_000900_ingest_schema_v1` changes no table. It is the schema marker. At start, Rust checks that the `migrations` table has its row (`EXPECTED_MIGRATION` in `ingest/crates/ingest-db/src/schema.rs`). If a new migration changes a table in `docs/schema.md`, set `EXPECTED_MIGRATION` to its name. `IngestSchemaContractTest` checks the two names.
+The schema marker is the last migration that the ingest needs (`EXPECTED_MIGRATION` in `ingest/crates/ingest-db/src/schema.rs`). At start, Rust waits until the `migrations` table has its row. The first marker, `2026_12_11_000900_ingest_schema_v1`, changes no table. If a new migration changes a table in `docs/schema.md`, set `EXPECTED_MIGRATION` to its name. `IngestSchemaContractTest` checks the two names.
 
 ### Framework tables
 
@@ -216,7 +221,7 @@ SDK ──HTTP──> NGINX :8080 ──/api/<id>/envelope|store/, /api/1/item/�
 3. A worker task reads the spool. It normalizes the Sentry event or the Rollbar item into one event model.
 4. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
 5. The worker computes the fingerprint (see "Grouping").
-6. The worker writes in batches, one transaction for each batch: insert the event and its tags, upsert the issue, and add to `issue_hourly_counts`.
+6. The worker writes in batches, one transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs.
 7. The worker writes an `issue_signals` row for a new issue, a regression or a threshold match.
 8. The Laravel alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
 

@@ -80,6 +80,8 @@ class DemoCommand extends Command
             DB::table('event_tags')->whereIn('project_id', $projects)->delete();
             DB::table('events')->whereIn('project_id', $projects)->delete();
             DB::table('issue_hourly_counts')->whereIn('project_id', $projects)->delete();
+            DB::table('issue_environments')->whereIn('project_id', $projects)->delete();
+            DB::table('issue_releases')->whereIn('project_id', $projects)->delete();
             DB::table('issue_signals')->whereIn('project_id', $projects)->delete();
             $organization->delete();
         });

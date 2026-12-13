@@ -607,3 +607,115 @@ async fn an_event_of_a_deleted_project_is_dropped() {
         assert_eq!(app.state.spool().pending(), 0);
     }
 }
+
+async fn pairs(app: &TestApp, table: &str) -> i64 {
+    app.count(&format!("SELECT COUNT(*) FROM {table}")).await
+}
+
+#[tokio::test]
+async fn the_worker_writes_the_issue_filter_pairs() {
+    for mut app in TestApp::all().await {
+        // A new issue: one pair in each table.
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        app.process().await;
+        let issue = app.count("SELECT id FROM issues").await;
+        assert_eq!(
+            app.count(&format!(
+                "SELECT COUNT(*) FROM issue_environments WHERE project_id = 1 AND issue_id = {issue} AND environment = 'production'"
+            ))
+            .await,
+            1
+        );
+        assert_eq!(
+            app.count(&format!(
+                "SELECT COUNT(*) FROM issue_releases WHERE project_id = 1 AND issue_id = {issue} AND \"release\" = 'shop@1.0.0'"
+            ))
+            .await,
+            1
+        );
+
+        // An existing issue gets its new pairs. A repeated pair, in the same
+        // batch or in a later batch, writes no second row.
+        let mut staging = sentry_event(&new_id(), "KeyError", "refund", 10);
+        staging["environment"] = json!("staging");
+        staging["release"] = json!("shop@1.0.1");
+        send_event(&app, &staging).await;
+        send_event(&app, &with_new_id(staging)).await;
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        assert_eq!(app.process().await, 3);
+        assert_eq!(pairs(&app, "issue_environments").await, 2);
+        assert_eq!(pairs(&app, "issue_releases").await, 2);
+        assert_eq!(
+            app.count(&format!(
+                "SELECT COUNT(*) FROM issue_environments WHERE issue_id = {issue} AND environment = 'staging'"
+            ))
+            .await,
+            1
+        );
+
+        // No environment and no release: no pair.
+        let mut bare = sentry_event(&new_id(), "KeyError", "refund", 10);
+        bare.as_object_mut().unwrap().remove("environment");
+        bare.as_object_mut().unwrap().remove("release");
+        send_event(&app, &bare).await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(pairs(&app, "issue_environments").await, 2);
+        assert_eq!(pairs(&app, "issue_releases").await, 2);
+    }
+}
+
+#[tokio::test]
+async fn a_long_value_has_the_same_pair_as_the_event_column() {
+    for mut app in TestApp::all().await {
+        let id = new_id();
+        let mut event = sentry_event(&id, "KeyError", "refund", 10);
+        event["environment"] = json!("e".repeat(65));
+        event["release"] = json!("r".repeat(201));
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 1);
+
+        let event_id = hyphens(&id);
+        let environment = app
+            .text(&format!(
+                "SELECT environment FROM events WHERE CAST(event_id AS TEXT) = '{event_id}'"
+            ))
+            .await
+            .unwrap();
+        let release = app
+            .text(&format!(
+                "SELECT \"release\" FROM events WHERE CAST(event_id AS TEXT) = '{event_id}'"
+            ))
+            .await
+            .unwrap();
+        assert_eq!(environment.chars().count(), 64);
+        assert_eq!(release.chars().count(), 200);
+        assert_eq!(
+            app.text("SELECT environment FROM issue_environments").await,
+            Some(environment)
+        );
+        assert_eq!(
+            app.text("SELECT \"release\" FROM issue_releases").await,
+            Some(release)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_batch_writes_one_row_for_each_distinct_pair() {
+    for mut app in TestApp::all().await {
+        // 500 events over 30 issues. index % 30 picks the issue. An even
+        // issue sees the environments 0 and 2, an odd issue sees 1 and 3:
+        // 60 pairs. Each issue has at least 16 events, so it sees each of
+        // the 7 releases: 210 pairs.
+        for index in 0..500u64 {
+            let mut event = sentry_event(&new_id(), "KeyError", &format!("f{}", index % 30), 1);
+            event["environment"] = json!(format!("env{}", index % 4));
+            event["release"] = json!(format!("shop@1.0.{}", index % 7));
+            send_event(&app, &event).await;
+        }
+        assert_eq!(app.process().await, 500);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 30);
+        assert_eq!(pairs(&app, "issue_environments").await, 60);
+        assert_eq!(pairs(&app, "issue_releases").await, 210);
+    }
+}
