@@ -1,7 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { home, logout } from '@/routes';
 import { index as projectsIndex } from '@/routes/projects';
 
@@ -45,11 +45,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                         <span className="hidden truncate text-sm text-muted-foreground sm:inline">
                             {props.auth.user.name}
                         </span>
-                        <Button variant="ghost" asChild>
-                            <Link href={logout()} as="button">
-                                Log out
-                            </Link>
-                        </Button>
+                        <Link
+                            href={logout()}
+                            as="button"
+                            className={buttonVariants({ variant: 'ghost' })}
+                        >
+                            Log out
+                        </Link>
                     </div>
                 </div>
             </header>
