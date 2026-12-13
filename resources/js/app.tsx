@@ -10,7 +10,8 @@ import { initializeTheme, resolveAppearance } from '@/lib/theme';
 // show "Laravel" in the title.
 const appName = 'rustybar';
 
-// A test next to its page is not a page.
+// A test file is not a page. Page tests live in test/pages, and this
+// pattern keeps a test out of the build if one lands in pages.
 const pages = import.meta.glob<{ default: ComponentType }>([
     './pages/**/*.tsx',
     '!./pages/**/*.test.tsx',
