@@ -6,6 +6,7 @@ use App\Enums\IssueStatus;
 use App\Enums\Level;
 use App\Models\Issue;
 use App\Models\Project;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Validator;
@@ -22,6 +23,9 @@ use Illuminate\Validation\Rule;
  * - `environment`, `release`: the issues with at least one event in this
  *   environment or release. The filters read the pair tables
  *   `issue_environments` and `issue_releases`, not the events.
+ * - `tag`: `key:value`, or a list of at most 3. The issues with at least
+ *   one event that has the tag. The key ends at the first colon, so a key
+ *   with a colon cannot be a filter. A list must match all of its tags.
  * - `query`: text in the title or the culprit. The case does not matter.
  * - `sort`: `last_seen` (the default), `first_seen`, `events`, or `users`.
  *   The order is always descending.
@@ -31,6 +35,13 @@ use Illuminate\Validation\Rule;
 final class IssueSearch
 {
     public const STATUSES = ['unresolved', 'resolved', 'muted', 'all'];
+
+    public const MAX_TAGS = 3;
+
+    /** The limits of the Rust ingest, in characters. */
+    public const MAX_TAG_KEY = 64;
+
+    public const MAX_TAG_VALUE = 200;
 
     public const SORTS = [
         'last_seen' => 'last_seen',
@@ -84,6 +95,22 @@ final class IssueSearch
             }
         }
 
+        foreach ($filters['tag'] ?? [] as [$key, $value]) {
+            // An exact match, so % and _ are text. For a common tag, Postgres
+            // probes the index (issue_id, key, value) for each issue of the
+            // page. For a rare tag, it reads the few matching rows from the
+            // index (project_id, key, value) first. That index needs the
+            // project_id: without it, a rare tag took 424 ms against 0.4 ms
+            // at 1M issues and 10M tags.
+            $query->whereExists(fn (QueryBuilder $tags) => $tags
+                ->selectRaw('1')
+                ->from('event_tags')
+                ->whereColumn('event_tags.issue_id', 'issues.id')
+                ->where('event_tags.project_id', $project->id)
+                ->where('event_tags.key', $key)
+                ->where('event_tags.value', $value));
+        }
+
         if (($filters['query'] ?? null) !== null) {
             // The escape character is "!", not a backslash. PDO on PHP 8.3
             // reads a backslash in the SQL as an escape and loses the next
@@ -103,7 +130,7 @@ final class IssueSearch
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{status?: string, level?: list<string>, environment?: string|null, release?: string|null, query?: string|null, sort?: string}
+     * @return array{status?: string, level?: list<string>, environment?: string|null, release?: string|null, tag?: list<array{0: string, 1: string}>, query?: string|null, sort?: string}
      */
     private static function validate(array $filters): array
     {
@@ -113,18 +140,84 @@ final class IssueSearch
             $filters['level'] = [$filters['level']];
         }
 
+        $filters['tag'] = self::tagList($filters['tag'] ?? null);
+
         $validated = Validator::make($filters, [
             'status' => ['nullable', Rule::in(self::STATUSES)],
             'level' => ['nullable', 'array'],
             'level.*' => [Rule::enum(Level::class)],
             'environment' => ['nullable', 'string', 'max:64'],
             'release' => ['nullable', 'string', 'max:200'],
+            'tag' => ['nullable', 'array', 'max:'.self::MAX_TAGS],
+            'tag.*' => ['string', self::validTag(...)],
             'query' => ['nullable', 'string', 'max:200'],
             'sort' => ['nullable', Rule::in(array_keys(self::SORTS))],
         ])->validate();
 
         $validated['level'] = array_values(array_unique($validated['level'] ?? []));
+        $validated['tag'] = array_values(array_unique(array_map(self::parseTag(...), $validated['tag'] ?? []), SORT_REGULAR));
 
         return array_filter($validated, fn (mixed $value): bool => $value !== null);
+    }
+
+    /**
+     * The tag filters as trimmed `key:value` strings in the order of the
+     * input, with no repeats. A value that is not a string or a list gives
+     * no tags. The issue list shows them as the active filters.
+     *
+     * @return list<string>
+     */
+    public static function tags(mixed $tag): array
+    {
+        $tags = self::tagList($tag);
+        $tags = is_array($tags) ? array_filter($tags, is_string(...)) : [];
+
+        return array_values(array_unique(array_map(fn (string $tag): string => implode(':', self::parseTag($tag)), $tags)));
+    }
+
+    /**
+     * One string is a list of one tag. An empty tag is no filter, as an
+     * empty value of the other filter keys.
+     */
+    private static function tagList(mixed $tag): mixed
+    {
+        if (is_string($tag)) {
+            $tag = [$tag];
+        }
+
+        if (! is_array($tag)) {
+            return $tag;
+        }
+
+        return array_values(array_filter($tag, fn (mixed $value): bool => $value !== null && ! (is_string($value) && trim($value) === '')));
+    }
+
+    /**
+     * Splits `key:value` at the first colon and trims both parts.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function parseTag(string $tag): array
+    {
+        $parts = explode(':', $tag, 2);
+
+        return [trim($parts[0]), trim($parts[1] ?? '')];
+    }
+
+    private static function validTag(string $attribute, mixed $tag, Closure $fail): void
+    {
+        if (! is_string($tag)) {
+            return;
+        }
+
+        [$key, $value] = self::parseTag($tag);
+
+        if (! str_contains($tag, ':') || $key === '' || $value === '') {
+            $fail('A tag filter must be key:value.');
+        } elseif (mb_strlen($key) > self::MAX_TAG_KEY) {
+            $fail('A tag key must have at most '.self::MAX_TAG_KEY.' characters.');
+        } elseif (mb_strlen($value) > self::MAX_TAG_VALUE) {
+            $fail('A tag value must have at most '.self::MAX_TAG_VALUE.' characters.');
+        }
     }
 }

@@ -11,7 +11,7 @@ pub mod sql;
 pub mod store;
 
 pub use config::{ConfigError, DbConfig};
-pub use error::{Backend, RefusedReason, WriteError};
+pub use error::{Backend, ConnectError, RefusedReason, WriteError};
 pub use store::{BatchResult, KeyRow, NewEvent, ProjectRow, Stamp, ThresholdRule};
 
 use std::time::Duration;
@@ -36,7 +36,16 @@ impl Db {
     /// Opens the pool and makes the first connection, so a wrong setting
     /// fails at start. A missing SQLite file is an error: Laravel makes the
     /// file and the schema, not this binary.
-    pub async fn connect(config: &DbConfig) -> Result<Self, sqlx::Error> {
+    pub async fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
+        Self::open(config)
+            .await
+            .map_err(|source| ConnectError::Connect {
+                driver: config.driver(),
+                source,
+            })
+    }
+
+    async fn open(config: &DbConfig) -> Result<Self, sqlx::Error> {
         match config {
             DbConfig::Sqlite { path } => {
                 let options = SqliteConnectOptions::new()
@@ -111,5 +120,38 @@ impl Db {
             Self::Sqlite(pool) => pool.close().await,
             Self::Postgres(pool) => pool.close().await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_failed_connection_names_the_driver() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("missing.sqlite");
+        let config = DbConfig::Sqlite {
+            path: path.to_string_lossy().into_owned(),
+        };
+
+        let error = Db::connect(&config).await.unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                ConnectError::Connect {
+                    driver: "sqlite",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        let text = error.to_string();
+        assert!(
+            text.contains("cannot connect to the sqlite database"),
+            "{text}"
+        );
+        assert!(text.contains("Check the DB_* variables"), "{text}");
     }
 }
