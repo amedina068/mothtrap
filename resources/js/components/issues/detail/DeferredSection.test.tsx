@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 
+// The mock proves the slots only. The e2e spec covers the real Inertia
+// contract (`deferredProps` and `rescuedProps`).
 const reload = vi.fn();
 let deferredState: 'loading' | 'loaded' | 'rescued' = 'loaded';
 
@@ -26,6 +28,7 @@ vi.mock('@inertiajs/react', () => ({
 }));
 
 afterEach(() => {
+    vi.restoreAllMocks();
     reload.mockClear();
     deferredState = 'loaded';
 });
@@ -99,6 +102,5 @@ describe('DeferredSection', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
         expect(screen.getByText('12 events')).toBeInTheDocument();
         expect(reload).not.toHaveBeenCalled();
-        vi.mocked(console.error).mockRestore();
     });
 });

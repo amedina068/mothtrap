@@ -4,13 +4,7 @@ import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
 import type { LivePoll } from '@/hooks/useLivePoll';
 import { formatNumber } from '@/lib/format';
-import type { IssueSummary } from '@/types/issues';
-
-/** The `counts` prop that the page polls. */
-export type IssueCounts = Pick<
-    IssueSummary,
-    'times_seen' | 'users_seen' | 'last_seen'
->;
+import type { IssueCounts, IssueSummary } from '@/types/issues';
 
 type IssueFactsProps = {
     issue: IssueSummary;

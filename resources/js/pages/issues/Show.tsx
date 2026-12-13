@@ -3,7 +3,6 @@ import { Head } from '@inertiajs/react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { EventNav } from '@/components/issues/detail/EventNav';
-import type { IssueCounts } from '@/components/issues/detail/IssueFacts';
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
 import { useLivePoll } from '@/hooks/useLivePoll';
@@ -14,8 +13,7 @@ import {
     show as issueShow,
     index as issuesIndex,
 } from '@/routes/projects/issues';
-import type { ActivityItem, ChartPoint, IssueDetail } from '@/types/issues';
-import type { Member } from '@/types/members';
+import type { ChartPoint, IssueCounts, IssueDetail } from '@/types/issues';
 import type { ProjectRef } from '@/types/projects';
 
 type IssueChart = { hours: ChartPoint[]; days: ChartPoint[] };
@@ -27,8 +25,6 @@ type ShowProps = {
     counts?: IssueCounts;
     /** Deferred: absent until it loads, and after a failure. */
     chart?: IssueChart;
-    activity: ActivityItem[];
-    members: Member[];
     can: { update: boolean };
 };
 
@@ -103,7 +99,7 @@ export default function Show({ project, detail, counts, chart }: ShowProps) {
                 ) : (
                     <EmptyState
                         title="No stored event."
-                        description="Old events are deleted after the retention period. The counts and the chart stay."
+                        description="The retention job deleted the old events of this issue. The counts and the chart stay."
                     />
                 )}
             </div>

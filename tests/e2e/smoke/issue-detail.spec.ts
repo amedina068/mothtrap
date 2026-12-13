@@ -59,6 +59,11 @@ function fact(page: Page, label: string) {
 }
 
 test.describe('issue page', () => {
+    // A route handler can still run when a test times out (B-037).
+    test.afterEach(async ({ page }) => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+
     test('shows the summary and steps through the events', async ({
         page,
         context,
@@ -75,6 +80,12 @@ test.describe('issue page', () => {
         await expect(main.getByText('Muted', { exact: true })).toBeVisible();
         await expect(fact(page, 'Events')).toHaveText(/^[\d,]+$/);
         await expect(fact(page, 'Users')).toHaveText(/^[\d,]+$/);
+        // A new count is announced.
+        await expect(
+            main
+                .locator('dl > div')
+                .filter({ has: page.locator('dt:text-is("Events")') }),
+        ).toHaveAttribute('aria-live', 'polite');
         await expect(fact(page, 'First seen').locator('time')).toBeVisible();
         await expect(fact(page, 'Last seen').locator('time')).toBeVisible();
         await expect(fact(page, 'Last seen')).toContainText(/\d{4}\.\d+\.\d+/);
@@ -208,13 +219,17 @@ test.describe('issue page', () => {
     test('answers 404 for an issue of another project or a missing event', async ({
         page,
     }) => {
-        await logInOnce(page, fixtures().users.owner);
+        await openIssue(page);
         const { path, otherProjectPath } = mutedIssue();
+        // An event id that no event has: the real id with a new last digit.
+        const latestId =
+            (await page
+                .getByRole('navigation', { name: 'Events of the issue' })
+                .locator('code')
+                .textContent()) ?? '';
+        const missingId = `${latestId.slice(0, -1)}${latestId.endsWith('0') ? '1' : '0'}`;
 
-        for (const url of [
-            otherProjectPath,
-            `${path}?event=00000000-0000-4000-8000-000000000000`,
-        ]) {
+        for (const url of [otherProjectPath, `${path}?event=${missingId}`]) {
             const response = await page.goto(url);
             expect(response?.status()).toBe(404);
             await expect(
