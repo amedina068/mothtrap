@@ -117,6 +117,9 @@ class IssueController extends Controller
      * Comment on an issue.
      *
      * Adds a plain text comment of 1 to 10,000 characters as the token user.
+     * Each request adds a new comment. The same body two times makes two
+     * comments. If a request times out, list the comments before you send it
+     * again.
      */
     public function comment(Request $request, Issue $issue, CommentOnIssue $commentOnIssue): JsonResponse
     {

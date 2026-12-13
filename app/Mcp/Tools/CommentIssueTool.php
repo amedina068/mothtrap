@@ -20,7 +20,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('comment-issue')]
 #[Title('Comment on an issue')]
-#[Description('Adds a comment to an issue as the owner of the token. The team sees it on the issue page. Write what you found: the cause, the file and line of the fix, and the pull request.')]
+#[Description('Adds a comment to an issue as the owner of the token. The team sees it on the issue page. Write what you found: the cause, the file and line of the fix, and the pull request. Each call adds a new comment. If a call times out, read the issue before you call it again.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
