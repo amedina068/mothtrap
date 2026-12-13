@@ -15,26 +15,68 @@ export function formatCount(value: number): string {
         : compactFormat.format(value);
 }
 
-/** A short age, for example "4m ago", or "in 3d" for a future time. */
-export function timeAgo(
-    iso: string | null | undefined,
+/**
+ * The styles of a time. "relative" is a short age ("4m ago"). "local" and
+ * "utc" are the full date and time ("2026-12-12 09:30:00 UTC"). "hour" and
+ * "day" are the labels of a chart axis, in local time.
+ */
+export type TimeStyle = 'relative' | 'local' | 'utc' | 'hour' | 'day';
+
+/**
+ * The one formatter for times. It gives an empty string for a missing or
+ * bad value. A date with no time ("2026-12-12") is a calendar day, so "day"
+ * does not move it into the local zone.
+ */
+export function formatTime(
+    value: string | null | undefined,
+    style: TimeStyle,
     now: number = Date.now(),
 ): string {
-    if (!iso) {
-        return '—';
+    if (!value) {
+        return '';
     }
 
-    const diff = Math.round((now - new Date(iso).getTime()) / 1000);
+    const time = Date.parse(value);
+
+    if (Number.isNaN(time)) {
+        return '';
+    }
+
+    switch (style) {
+        case 'relative':
+            return relative(time, now);
+        case 'local':
+            return dateTime(time);
+        case 'utc':
+            return dateTime(time, 'UTC');
+        case 'hour':
+            return formatter('hour', {
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23',
+            }).format(time);
+        case 'day':
+            return formatter(isCalendarDay(value) ? 'day-utc' : 'day', {
+                month: 'short',
+                day: 'numeric',
+                timeZone: isCalendarDay(value) ? 'UTC' : undefined,
+            }).format(time);
+    }
+}
+
+function relative(time: number, now: number): string {
+    const diff = Math.round((now - time) / 1000);
+
+    if (Math.abs(diff) < 60) {
+        return 'just now';
+    }
+
     const span = duration(Math.abs(diff));
 
     return diff < 0 ? `in ${span}` : `${span} ago`;
 }
 
 function duration(seconds: number): string {
-    if (seconds < 60) {
-        return `${seconds}s`;
-    }
-
     const minutes = Math.floor(seconds / 60);
 
     if (minutes < 60) {
@@ -52,17 +94,49 @@ function duration(seconds: number): string {
     return days < 60 ? `${days}d` : `${Math.floor(days / 30)}mo`;
 }
 
-/** The full date and time in UTC, for a title attribute. */
-export function formatDateTime(iso: string | null | undefined): string {
-    if (!iso) {
-        return '';
+/** "2026-12-12 03:30:00 CST" in the local zone, or "... UTC" in UTC. */
+function dateTime(time: number, timeZone?: 'UTC'): string {
+    const parts = Object.fromEntries(
+        formatter(timeZone ?? 'local', {
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+            timeZone,
+            timeZoneName: 'short',
+        })
+            .formatToParts(time)
+            .map((part) => [part.type, part.value]),
+    );
+
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} ${parts.timeZoneName}`;
+}
+
+function isCalendarDay(value: string): boolean {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+/**
+ * A list of 100 rows formats 200 times. Each formatter is made once, on the
+ * first call, so it reads the local zone of the browser at that time.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(
+    key: string,
+    options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+    let cached = formatters.get(key);
+
+    if (!cached) {
+        cached = new Intl.DateTimeFormat('en-US', options);
+        formatters.set(key, cached);
     }
 
-    return new Date(iso)
-        .toISOString()
-        .replace('T', ' ')
-        .replace(/\.\d+Z$/, ' UTC')
-        .replace(/Z$/, ' UTC');
+    return cached;
 }
 
 export function formatBytes(bytes: number): string {
