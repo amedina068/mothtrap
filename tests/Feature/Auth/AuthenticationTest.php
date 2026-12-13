@@ -79,17 +79,63 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_users_are_rate_limited()
+    public function test_the_sixth_wrong_password_shows_the_lockout_message_on_the_email_field()
+    {
+        $user = User::factory()->create();
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->from(route('login'))->post(route('login.store'), ['email' => $user->email, 'password' => 'wrong-password'])
+                ->assertRedirect(route('login'))
+                ->assertSessionHasErrors(['email' => 'These credentials do not match our records.']);
+        }
+
+        $response = $this->from(route('login'))->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'wrong-password',
+        ]);
+
+        $response->assertRedirect(route('login'));
+        $response->assertSessionHasErrors('email');
+        $this->assertMatchesRegularExpression(
+            '/^Too many login attempts\. Please try again in \d+ seconds\.$/',
+            (string) session('errors')->first('email'),
+        );
+        $response->assertSessionHasInput('email', $user->email);
+        $response->assertSessionMissing('_old_input.password');
+        $this->assertGuest();
+    }
+
+    public function test_a_json_login_lockout_answers_422_with_the_message()
     {
         $user = User::factory()->create();
 
         RateLimiter::increment(md5('login'.implode('|', [$user->email, '127.0.0.1'])), amount: 5);
 
-        $response = $this->post(route('login.store'), [
-            'email' => $user->email,
-            'password' => 'wrong-password',
-        ]);
+        $this->postJson(route('login.store'), ['email' => $user->email, 'password' => 'wrong-password'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.email.0', fn (string $message) => preg_match('/^Too many login attempts\. Please try again in \d+ seconds\.$/', $message) === 1);
+    }
 
-        $response->assertTooManyRequests();
+    public function test_the_lockout_ends_after_the_wait_and_does_not_block_another_email()
+    {
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+
+        RateLimiter::increment(md5('login'.implode('|', [$user->email, '127.0.0.1'])), amount: 5);
+
+        $this->post(route('login.store'), ['email' => $other->email, 'password' => 'password'])
+            ->assertRedirect(route('dashboard', absolute: false));
+        $this->assertAuthenticatedAs($other);
+        $this->post(route('logout'));
+
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        $this->travel(61)->seconds();
+
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])
+            ->assertRedirect(route('dashboard', absolute: false));
+        $this->assertAuthenticatedAs($user);
     }
 }

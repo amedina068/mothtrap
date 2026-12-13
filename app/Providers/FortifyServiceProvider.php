@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
@@ -84,7 +85,24 @@ class FortifyServiceProvider extends ServiceProvider
         RateLimiter::for('login', function (Request $request) {
             $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
 
-            return Limit::perMinute(5)->by($throttleKey);
+            return Limit::perMinute(5)->by($throttleKey)->response(self::loginLockout(...));
         });
+    }
+
+    /**
+     * The answer to a locked-out login: the documented message on the email
+     * field, with the seconds to wait. The form keeps the email. A JSON
+     * client gets 422 with the same message.
+     *
+     * @param  array<string, int|string>  $headers
+     */
+    private static function loginLockout(Request $request, array $headers): never
+    {
+        throw ValidationException::withMessages([
+            Fortify::username() => [trans('auth.throttle', [
+                'seconds' => $headers['Retry-After'],
+                'minutes' => (int) ceil((int) $headers['Retry-After'] / 60),
+            ])],
+        ]);
     }
 }
