@@ -130,7 +130,7 @@ test.describe('sidebar', () => {
         ).toHaveAttribute('href', /\/settings\/profile$/);
         await expect(
             menu.getByRole('menuitem', { name: 'Appearance' }),
-        ).toHaveAttribute('href', /\/settings\/appearance$/);
+        ).toHaveCount(0);
         await expect(
             menu.getByRole('menuitem', { name: 'Log out' }),
         ).toBeVisible();

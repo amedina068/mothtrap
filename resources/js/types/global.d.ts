@@ -1,4 +1,5 @@
 import type { Auth } from '@/types/auth';
+import type { Workspace } from '@/types/projects';
 import type { FlashToast } from '@/types/ui';
 
 // Extend ImportMeta interface for Vite...
@@ -23,6 +24,7 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             sidebarOpen: boolean;
+            workspace: Workspace | null;
             [key: string]: unknown;
         };
     }

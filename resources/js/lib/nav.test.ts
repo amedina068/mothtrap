@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     initials,
@@ -8,6 +8,7 @@ import {
     projectNav,
     readLastProject,
     rememberProject,
+    subscribeLastProject,
 } from '@/lib/nav';
 import type { Workspace } from '@/types/projects';
 
@@ -100,6 +101,18 @@ describe('the last project', () => {
         expect(readLastProject()).toBeNull();
         rememberProject(2);
         expect(readLastProject()).toBe(2);
+    });
+
+    it('tells each subscriber when it changes', () => {
+        const onChange = vi.fn();
+        const unsubscribe = subscribeLastProject(onChange);
+
+        rememberProject(3);
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        unsubscribe();
+        rememberProject(4);
+        expect(onChange).toHaveBeenCalledTimes(1);
     });
 
     it('ignores a value that is not a project id', () => {

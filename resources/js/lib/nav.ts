@@ -85,12 +85,25 @@ export function readLastProject(): number | null {
     }
 }
 
+const lastProjectListeners = new Set<() => void>();
+
+/** Calls `onChange` after each `rememberProject`. Returns the unsubscribe. */
+export function subscribeLastProject(onChange: () => void): () => void {
+    lastProjectListeners.add(onChange);
+
+    return () => {
+        lastProjectListeners.delete(onChange);
+    };
+}
+
 export function rememberProject(id: number): void {
     try {
         window.localStorage.setItem(LAST_PROJECT_KEY, String(id));
     } catch {
         // A private window can refuse storage. The nav still works.
     }
+
+    lastProjectListeners.forEach((onChange) => onChange());
 }
 
 export function initials(name: string): string {

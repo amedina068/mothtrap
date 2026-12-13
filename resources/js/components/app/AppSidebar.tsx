@@ -1,9 +1,10 @@
 import { Link, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 import AppLogo from '@/components/app/AppLogo';
 import NavUser from '@/components/app/NavUser';
 import ProjectSwitcher from '@/components/app/ProjectSwitcher';
+import { useIconRail } from '@/components/app/use-icon-rail';
 import {
     Sidebar,
     SidebarContent,
@@ -23,17 +24,15 @@ import {
     projectNav,
     readLastProject,
     rememberProject,
+    subscribeLastProject,
 } from '@/lib/nav';
 import { index as projectsIndex } from '@/routes/projects';
 import type { NavItem } from '@/types/navigation';
-import type { Workspace } from '@/types/projects';
 
 function NavGroup({ label, items }: { label: string; items: NavItem[] }) {
     const { url } = usePage();
-    const { isMobile, state, setOpenMobile } = useSidebar();
-    // A hidden tooltip still takes the first Escape, so add it only when
-    // the labels are hidden.
-    const showTooltip = !isMobile && state === 'collapsed';
+    const { setOpenMobile } = useSidebar();
+    const iconRail = useIconRail();
 
     return (
         <SidebarGroup>
@@ -47,7 +46,7 @@ function NavGroup({ label, items }: { label: string; items: NavItem[] }) {
                             <SidebarMenuButton
                                 asChild
                                 isActive={current}
-                                tooltip={showTooltip ? item.title : undefined}
+                                tooltip={iconRail ? item.title : undefined}
                                 className="[&>svg]:text-muted-foreground data-[active=true]:[&>svg]:text-primary"
                             >
                                 <Link
@@ -72,22 +71,23 @@ function NavGroup({ label, items }: { label: string; items: NavItem[] }) {
  * organization nav, and the user menu. Below 768 px it is a sheet.
  */
 export default function AppSidebar() {
-    const workspace = usePage().props.workspace as Workspace | null;
+    const { workspace } = usePage().props;
     const { setOpenMobile } = useSidebar();
-    const [lastProjectId, setLastProjectId] = useState(readLastProject);
+    const lastProjectId = useSyncExternalStore(
+        subscribeLastProject,
+        readLastProject,
+        () => null,
+    );
     const project = pickProject(workspace, lastProjectId);
     const pageProjectId = workspace?.project?.id;
 
+    // The project of a project page is also the last project, so the nav
+    // keeps it on a page with no project. The switcher saves it the same way.
     useEffect(() => {
         if (pageProjectId) {
             rememberProject(pageProjectId);
         }
     }, [pageProjectId]);
-
-    const pick = (id: number) => {
-        rememberProject(id);
-        setLastProjectId(id);
-    };
 
     return (
         <Sidebar collapsible="icon" variant="inset">
@@ -109,7 +109,7 @@ export default function AppSidebar() {
                         <ProjectSwitcher
                             workspace={workspace}
                             current={project}
-                            onPick={pick}
+                            onPick={rememberProject}
                         />
                     )}
                 </SidebarHeader>

@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { Check, ChevronsUpDown, FolderGit2, Plus } from 'lucide-react';
 
+import { useIconRail } from '@/components/app/use-icon-rail';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -27,7 +28,8 @@ type Props = {
 };
 
 export default function ProjectSwitcher({ workspace, current, onPick }: Props) {
-    const { isMobile, state, setOpenMobile } = useSidebar();
+    const { setOpenMobile } = useSidebar();
+    const iconRail = useIconRail();
     const canCreate = ['owner', 'admin'].includes(
         workspace.organization.role ?? '',
     );
@@ -39,9 +41,7 @@ export default function ProjectSwitcher({ workspace, current, onPick }: Props) {
                     <DropdownMenuTrigger asChild>
                         <SidebarMenuButton
                             tooltip={
-                                !isMobile && state === 'collapsed'
-                                    ? 'Switch the project'
-                                    : undefined
+                                iconRail ? 'Switch the project' : undefined
                             }
                             className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
                         >
@@ -63,11 +63,7 @@ export default function ProjectSwitcher({ workspace, current, onPick }: Props) {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                         className="w-(--radix-dropdown-menu-trigger-width) min-w-56"
-                        side={
-                            !isMobile && state === 'collapsed'
-                                ? 'right'
-                                : 'bottom'
-                        }
+                        side={iconRail ? 'right' : 'bottom'}
                         align="start"
                     >
                         <DropdownMenuLabel className="truncate text-xs font-medium text-muted-foreground">

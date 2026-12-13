@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
  * The rustybar mark: three bars, like the lines of a stack trace. It has
  * the color of its text, so the parent sets the color.
  */
-export function AppLogoMark({ className }: { className?: string }) {
+function AppLogoMark({ className }: { className?: string }) {
     return (
         <svg
             viewBox="0 0 32 32"

@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { ChevronsUpDown, LogOut, SunMoon, UserRound } from 'lucide-react';
+import { ChevronsUpDown, LogOut, UserRound } from 'lucide-react';
 
+import { useIconRail } from '@/components/app/use-icon-rail';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -17,13 +18,13 @@ import {
 } from '@/components/ui/sidebar';
 import { initials } from '@/lib/nav';
 import { logout } from '@/routes';
-import { edit as appearanceEdit } from '@/routes/appearance';
 import { edit as profileEdit } from '@/routes/profile';
 
 /** The user menu at the foot of the sidebar. It reads `name` and `email`. */
 export default function NavUser() {
     const { name, email } = usePage().props.auth.user;
-    const { isMobile, state, setOpenMobile } = useSidebar();
+    const { setOpenMobile } = useSidebar();
+    const iconRail = useIconRail();
     const closeSheet = () => setOpenMobile(false);
 
     return (
@@ -49,9 +50,7 @@ export default function NavUser() {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                         className="w-(--radix-dropdown-menu-trigger-width) min-w-56"
-                        side={
-                            !isMobile && state === 'collapsed' ? 'right' : 'top'
-                        }
+                        side={iconRail ? 'right' : 'top'}
                         align="end"
                     >
                         <DropdownMenuLabel className="grid font-normal">
@@ -67,12 +66,6 @@ export default function NavUser() {
                             <Link href={profileEdit()} onClick={closeSheet}>
                                 <UserRound />
                                 Profile
-                            </Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem asChild>
-                            <Link href={appearanceEdit()} onClick={closeSheet}>
-                                <SunMoon />
-                                Appearance
                             </Link>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
