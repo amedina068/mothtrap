@@ -34,7 +34,10 @@ use Illuminate\Validation\Rule;
  */
 final class IssueSearch
 {
-    public const STATUSES = ['unresolved', 'resolved', 'muted', 'all'];
+    /** The status filter value that shows the issues of every status. */
+    public const ALL_STATUSES = 'all';
+
+    public const STATUSES = ['unresolved', 'resolved', 'muted', self::ALL_STATUSES];
 
     public const MAX_TAGS = 3;
 
@@ -70,7 +73,7 @@ final class IssueSearch
 
         $status = $filters['status'] ?? IssueStatus::Unresolved->value;
 
-        if ($status !== 'all') {
+        if ($status !== self::ALL_STATUSES) {
             $query->where('issues.status', $status);
         }
 

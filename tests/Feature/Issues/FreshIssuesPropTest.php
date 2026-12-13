@@ -33,6 +33,9 @@ class FreshIssuesPropTest extends TestCase
 
     private const NOW_ISO = '2026-12-13T10:00:00Z';
 
+    /** One second before NOW. */
+    private const AS_OF = '2026-12-13T09:59:59Z';
+
     private User $user;
 
     private Project $project;
@@ -51,22 +54,31 @@ class FreshIssuesPropTest extends TestCase
 
     public function test_one_new_event_after_as_of_gives_fresh_1(): void
     {
-        $issue = Issue::factory()->for($this->project)->create();
+        $issue = Issue::factory()->for($this->project)->create(['last_seen' => '2026-12-13 09:00:00']);
 
-        $asOf = null;
+        // `fresh` runs only when a partial reload asks for it.
         $this->actingAs($this->user)->get($this->url())
-            ->assertInertia(function (Assert $page) use (&$asOf): void {
-                // `fresh` runs only when a partial reload asks for it.
-                $page->where('as_of', self::NOW_ISO)->missing('fresh');
-                $asOf = $page->toArray()['props']['as_of'];
-            });
+            ->assertInertia(fn (Assert $page) => $page->where('as_of', self::AS_OF)->missing('fresh'));
 
-        $this->assertSame(0, $this->freshCount("since={$asOf}"));
+        $this->assertSame(0, $this->freshCount('since='.self::AS_OF));
 
         $this->travel(5)->seconds();
         $issue->forceFill(['last_seen' => now()])->save();
 
-        $this->assertSame(1, $this->freshCount("since={$asOf}"));
+        $this->assertSame(1, $this->freshCount('since='.self::AS_OF));
+    }
+
+    public function test_an_event_in_the_same_second_as_the_page_load_counts(): void
+    {
+        // last_seen has no fractions of a second. An event at 10:00:00.6,
+        // after a page load at 10:00:00.2, is stored as 10:00:00. So as_of
+        // is one second back: a false positive, never a miss.
+        Issue::factory()->for($this->project)->create(['last_seen' => self::NOW]);
+
+        $this->actingAs($this->user)->get($this->url())
+            ->assertInertia(fn (Assert $page) => $page->where('as_of', self::AS_OF));
+
+        $this->assertSame(1, $this->freshCount('since='.self::AS_OF));
     }
 
     /**
@@ -172,7 +184,7 @@ class FreshIssuesPropTest extends TestCase
         $this->assertSame(0, $this->freshCount("{$since}&query=checkout&status=resolved"));
     }
 
-    public function test_the_count_lists_each_status_binds_the_project_and_stops_at_101(): void
+    public function test_the_sql_lists_the_statuses_binds_the_project_in_each_probe_and_has_limit_101(): void
     {
         $queries = $this->recordQueries(fn () => $this->freshCount('since=2026-12-13T09:00:00Z&status=all&environment=production&tag[]=browser:Chrome'));
         $counts = array_values(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'from "issues"')));
@@ -207,6 +219,37 @@ class FreshIssuesPropTest extends TestCase
         $this->fresh($this->user, 'since='.self::NOW_ISO)->assertOk();
     }
 
+    /**
+     * Inertia runs an optional prop in each partial reload of the page that
+     * does not filter the prop out.
+     *
+     * @return array<string, array{array<string, string>, bool}>
+     */
+    public static function partialHeaders(): array
+    {
+        return [
+            'except another prop' => [['X-Inertia-Partial-Except' => 'issues'], true],
+            'no data and no except' => [[], true],
+            'a path under fresh' => [['X-Inertia-Partial-Data' => 'issues,fresh.value'], true],
+            'only another prop' => [['X-Inertia-Partial-Data' => 'issues'], false],
+            'except fresh' => [['X-Inertia-Partial-Except' => 'fresh'], false],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     */
+    #[DataProvider('partialHeaders')]
+    public function test_the_throttle_counts_each_partial_reload_that_runs_fresh(array $headers, bool $counted): void
+    {
+        foreach (range(1, 60) as $request) {
+            $this->fresh($this->user, 'since='.self::NOW_ISO, $headers)->assertOk();
+        }
+
+        $response = $this->fresh($this->user, 'since='.self::NOW_ISO);
+        $counted ? $response->assertTooManyRequests() : $response->assertOk();
+    }
+
     public function test_a_member_reads_fresh_and_a_user_of_another_organization_gets_404(): void
     {
         Issue::factory()->for($this->project)->create(['last_seen' => '2026-12-13 09:30:00']);
@@ -229,16 +272,16 @@ class FreshIssuesPropTest extends TestCase
     }
 
     /**
+     * @param  array<string, string>  $partial  The partial reload headers.
      * @return TestResponse<Response>
      */
-    private function fresh(User $user, string $query): TestResponse
+    private function fresh(User $user, string $query, array $partial = ['X-Inertia-Partial-Data' => 'fresh']): TestResponse
     {
         return $this->actingAs($user)->get($this->url($query), [
             'X-Inertia' => 'true',
             'X-Inertia-Version' => $this->version(),
             'X-Inertia-Partial-Component' => 'issues/Index',
-            'X-Inertia-Partial-Data' => 'fresh',
-        ]);
+        ] + $partial);
     }
 
     private function version(): string

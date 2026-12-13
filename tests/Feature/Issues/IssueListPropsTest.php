@@ -6,6 +6,7 @@ use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\IssueDetail;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -150,7 +151,7 @@ class IssueListPropsTest extends TestCase
         [$user, $project] = $this->workspace();
         Issue::factory()->for($project)->create(['title' => 'Checkout failed']);
         // `since` is in the URL of every case, so each case proves that only a reload of `fresh` counts.
-        $url = "/projects/{$project->id}/issues?query=checkout&since=".now()->subMinute()->utc()->format('Y-m-d\\TH:i:s\\Z');
+        $url = "/projects/{$project->id}/issues?query=checkout&since=".IssueDetail::time(now()->subMinute());
         $version = $this->actingAs($user)->get($url)->viewData('page')['version'];
 
         $queries = [];

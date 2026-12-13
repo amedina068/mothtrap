@@ -4,6 +4,7 @@ namespace App\Queries;
 
 use App\Enums\IssueStatus;
 use App\Models\Issue;
+use App\Support\IssueDetail;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -24,9 +25,6 @@ final class FreshIssueCount
     /** The oldest `since`, in hours before now. */
     public const MAX_AGE_HOURS = 24;
 
-    /** The format of `as_of` and `since`, the same as IssueDetail::time(). */
-    public const FORMAT = 'Y-m-d\TH:i:s\Z';
-
     /**
      * @param  array<string, mixed>  $filters  The filters of IssueSearch.
      * @param  Builder<Issue>  $search  IssueSearch::make() of the same filters.
@@ -46,7 +44,7 @@ final class FreshIssueCount
 
         // IssueSearch adds no status filter for "all". An explicit list lets
         // the index read one range for each status.
-        if (($filters['status'] ?? null) === 'all') {
+        if (($filters['status'] ?? null) === IssueSearch::ALL_STATUSES) {
             $query->whereIn('issues.status', array_map(fn (IssueStatus $status): string => $status->value, IssueStatus::cases()));
         }
 
@@ -54,11 +52,14 @@ final class FreshIssueCount
     }
 
     /**
-     * The server time that the client sends back as `since`.
+     * The server time that the client sends back as `since`, one second
+     * before now. last_seen has no fractions of a second, so an event in
+     * the same second as the list query counts as fresh. The pill can then
+     * show an issue that the list already has, but it never misses one.
      */
     public static function asOf(): string
     {
-        return CarbonImmutable::now('UTC')->format(self::FORMAT);
+        return IssueDetail::time(CarbonImmutable::now()->subSecond());
     }
 
     /**
@@ -72,13 +73,13 @@ final class FreshIssueCount
         }
 
         try {
-            $time = CarbonImmutable::createFromFormat('!'.self::FORMAT, $since, 'UTC');
+            $time = CarbonImmutable::createFromFormat('!'.IssueDetail::TIME_FORMAT, $since, 'UTC');
         } catch (Throwable) {
             return null;
         }
 
         // A date such as 2026-13-45 rolls over into another date.
-        if (! $time instanceof CarbonImmutable || $time->format(self::FORMAT) !== $since) {
+        if (! $time instanceof CarbonImmutable || $time->format(IssueDetail::TIME_FORMAT) !== $since) {
             return null;
         }
 
