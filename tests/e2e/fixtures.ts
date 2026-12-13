@@ -172,7 +172,8 @@ export async function logIn(page: Page, user: E2eUser): Promise<void> {
         .getByLabel('Password', { exact: true })
         .fill(fixtures().password);
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByRole('banner')).toBeVisible();
+    // A fresh login can take more than 5 s on a busy runner (B-036).
+    await expect(page.getByRole('banner')).toBeVisible({ timeout: 15_000 });
 }
 
 const savedSessions = new Map<
@@ -201,13 +202,26 @@ export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
 
 export type E2eProject = { id: number; name: string };
 
-/** The headers of a JSON request that passes the CSRF check of Laravel. */
-async function jsonHeaders(page: Page): Promise<Record<string, string>> {
+async function xsrfCookie(page: Page) {
     const cookies = await page.context().cookies();
-    const xsrf = cookies.find((cookie) => cookie.name === 'XSRF-TOKEN');
+
+    return cookies.find((cookie) => cookie.name === 'XSRF-TOKEN');
+}
+
+/**
+ * The headers of a JSON request that passes the CSRF check of Laravel. With
+ * no XSRF-TOKEN cookie yet, a GET request gets one. The page does not move.
+ */
+async function jsonHeaders(page: Page): Promise<Record<string, string>> {
+    let xsrf = await xsrfCookie(page);
 
     if (!xsrf) {
-        throw new Error('No XSRF-TOKEN cookie. Open a page first.');
+        await page.request.get('/projects');
+        xsrf = await xsrfCookie(page);
+    }
+
+    if (!xsrf) {
+        throw new Error('No XSRF-TOKEN cookie. Log in first.');
     }
 
     return {
@@ -239,14 +253,33 @@ export async function createProject(
     return { id: Number(id[1]), name };
 }
 
-/** Deletes a project with a request, as the signed-in user. */
+/**
+ * Deletes a project with a request, as the signed-in user. It reads the
+ * current name from the settings page, so a test can rename the project.
+ * A project that is already gone is not an error.
+ */
 export async function deleteProject(
     page: Page,
     project: E2eProject,
 ): Promise<void> {
+    const settings = await page.request.get(`/projects/${project.id}/settings`);
+
+    if (settings.status() === 404) {
+        return;
+    }
+
+    const data =
+        /<script data-page="app" type="application\/json">(.*?)<\/script>/s.exec(
+            await settings.text(),
+        );
+    const name: string =
+        data === null
+            ? project.name
+            : (JSON.parse(data[1]).props.project?.name ?? project.name);
+
     const response = await page.request.delete(`/projects/${project.id}`, {
         headers: await jsonHeaders(page),
-        data: { confirm_name: project.name },
+        data: { confirm_name: name },
         maxRedirects: 0,
     });
 

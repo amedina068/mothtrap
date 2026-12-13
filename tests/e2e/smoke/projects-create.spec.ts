@@ -8,8 +8,34 @@ import {
     type E2eProject,
 } from '../fixtures';
 
+/** The projects that a test made. afterEach deletes them (B-037). */
+const created: E2eProject[] = [];
+
 test.describe('new project page', () => {
+    test.afterEach(async ({ page }) => {
+        // A held request must not block the cleanup.
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+        for (const project of created.splice(0)) {
+            await deleteProject(page, project);
+        }
+    });
+
     test('creates a project and opens its setup guide', async ({ page }) => {
+        test.slow();
+        // The create redirects to the setup guide. Keep the id at once, so
+        // afterEach deletes the project also after a timeout.
+        page.on('request', (request) => {
+            const id = /\/projects\/(\d+)\/first-event$/.exec(request.url());
+
+            if (
+                id &&
+                !created.some((project) => project.id === Number(id[1]))
+            ) {
+                created.push({ id: Number(id[1]), name: 'Checkout API' });
+            }
+        });
+
         await logInOnce(page, fixtures().users.owner);
         await page.goto('/projects/create');
 
@@ -41,35 +67,19 @@ test.describe('new project page', () => {
         });
 
         const submit = page.getByRole('button', { name: 'Create the project' });
-        let project: E2eProject | undefined;
+        await submit.click();
+        await expect(submit).toBeDisabled();
+        await expect(submit).toHaveAttribute('aria-busy', 'true');
+        release();
 
-        try {
-            await submit.click();
-            await expect(submit).toBeDisabled();
-            await expect(submit).toHaveAttribute('aria-busy', 'true');
-            release();
-
-            await expect(page).toHaveURL(/\/projects\/\d+\/first-event$/);
-            project = {
-                id: Number(/\/projects\/(\d+)\//.exec(page.url())?.[1]),
-                name: 'Checkout API',
-            };
-            expect(posts).toBe(1);
-            await expect(
-                page
-                    .getByRole('navigation', { name: 'Main' })
-                    .getByRole('button', {
-                        name: 'Current project: Checkout API',
-                    }),
-            ).toBeVisible();
-        } finally {
-            release();
-            await page.unrouteAll({ behavior: 'wait' });
-
-            if (project) {
-                await deleteProject(page, project);
-            }
-        }
+        await expect(page).toHaveURL(/\/projects\/\d+\/first-event$/);
+        expect(posts).toBe(1);
+        expect(created).toHaveLength(1);
+        await expect(
+            page.getByRole('navigation', { name: 'Main' }).getByRole('button', {
+                name: 'Current project: Checkout API',
+            }),
+        ).toBeVisible();
     });
 
     test('shows the server error under an empty name', async ({ page }) => {
