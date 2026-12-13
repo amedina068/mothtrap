@@ -47,6 +47,30 @@ class ApiDocsAccessTest extends TestCase
         $this->actingAs($member)->get($url)->assertOk();
     }
 
+    /**
+     * The docs are public, so the Scramble dev tools must not load on a debug
+     * instance. They show diagnostics of the code. Only SCRAMBLE_DEV_TOOLS=true
+     * turns them on.
+     */
+    public function test_the_dev_tools_stay_off_when_app_debug_is_on(): void
+    {
+        $saved = ['APP_DEBUG' => getenv('APP_DEBUG'), 'SCRAMBLE_DEV_TOOLS' => getenv('SCRAMBLE_DEV_TOOLS')];
+        $this->setEnv('APP_DEBUG', 'true');
+        $this->setEnv('SCRAMBLE_DEV_TOOLS', null);
+
+        try {
+            $this->refreshApplication();
+
+            $this->assertTrue(config('app.debug'));
+            $this->assertFalse(config('scramble.dev_tools.enabled'));
+            $this->get('/_scramble/dev-tools/devtools.js')->assertNotFound();
+        } finally {
+            foreach ($saved as $name => $value) {
+                $this->setEnv($name, $value === false ? null : $value);
+            }
+        }
+    }
+
     public function test_each_link_in_llms_txt_and_skill_md_opens(): void
     {
         $text = $this->get('/llms.txt')->assertOk()->getContent().$this->get('/skill.md')->assertOk()->getContent();
@@ -58,5 +82,19 @@ class ApiDocsAccessTest extends TestCase
         foreach (array_unique($matches[1]) as $link) {
             $this->get($link)->assertOk();
         }
+    }
+
+    private function setEnv(string $name, ?string $value): void
+    {
+        if ($value === null) {
+            putenv($name);
+            unset($_ENV[$name], $_SERVER[$name]);
+
+            return;
+        }
+
+        putenv("{$name}={$value}");
+        $_ENV[$name] = $value;
+        $_SERVER[$name] = $value;
     }
 }

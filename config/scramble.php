@@ -71,11 +71,12 @@ return [
     ],
 
     /*
-     * Load Scramble's development tools on documentation pages. An explicit
-     * SCRAMBLE_DEV_TOOLS value takes precedence over APP_DEBUG.
+     * Load Scramble's development tools on documentation pages. The docs are
+     * public, and the dev tools show diagnostics of the code. Thus only
+     * SCRAMBLE_DEV_TOOLS=true turns them on. APP_DEBUG does not.
      */
     'dev_tools' => [
-        'enabled' => env('SCRAMBLE_DEV_TOOLS', env('APP_DEBUG', false)),
+        'enabled' => env('SCRAMBLE_DEV_TOOLS', false),
     ],
 
     'renderer' => 'elements',
