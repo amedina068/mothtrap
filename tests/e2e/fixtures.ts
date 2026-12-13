@@ -54,10 +54,12 @@ export function fixtures(): E2eFixtures {
  */
 export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'];
 
-export async function expectNoAxeViolations(page: Page): Promise<void> {
-    // A color transition that runs during the scan gives a false contrast
-    // error. Wait until no finite animation or transition runs. A cancelled
-    // transition rejects `finished`, and a new one can start in its place.
+/**
+ * Waits until no finite animation or transition runs. A color transition
+ * that runs during a scan gives a false contrast error. A cancelled
+ * transition rejects `finished`, and a new one can start in its place.
+ */
+async function waitForAnimations(page: Page): Promise<void> {
     await page.evaluate(async () => {
         const running = () =>
             document
@@ -75,6 +77,10 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
             );
         }
     });
+}
+
+export async function expectNoAxeViolations(page: Page): Promise<void> {
+    await waitForAnimations(page);
 
     const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
     const violations = results.violations.map((violation) => ({
@@ -84,6 +90,27 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
     }));
 
     expect(violations, `axe violations on ${page.url()}`).toEqual([]);
+}
+
+/**
+ * axe on an open menu, with the same tags. Radix puts the menu in a portal
+ * at the end of <body>, outside the landmarks, and the menu button points
+ * to it with aria-controls. So scan the menu only, and run the full page
+ * scan with the menu closed. Open the menu with `modal={false}`: a modal
+ * menu hides the page from screen readers, and the page scan then fails.
+ */
+export async function expectMenuAxeClean(page: Page): Promise<void> {
+    await waitForAnimations(page);
+
+    const results = await new AxeBuilder({ page })
+        .withTags(AXE_TAGS)
+        .include('[role="menu"]')
+        .analyze();
+
+    expect(
+        results.violations.map((violation) => violation.id),
+        `axe violations in the menu on ${page.url()}`,
+    ).toEqual([]);
 }
 
 export const VIEWPORTS = [360, 1280] as const;

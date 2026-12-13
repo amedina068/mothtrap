@@ -1,9 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
-    AXE_TAGS,
     COLOR_SCHEMES,
+    expectMenuAxeClean,
     expectNoAxeViolations,
     fixtures,
     logInOnce,
@@ -24,28 +23,6 @@ function mainNav(page: Page) {
 
 function menuButton(page: Page) {
     return page.getByRole('button', { name: 'Menu', exact: true });
-}
-
-/**
- * axe on an open menu. Radix puts the menu in a portal at the end of
- * <body>, outside the landmarks, and the menu button points to it with
- * aria-controls. So scan the menu only. The full page scan runs with the
- * menu closed.
- */
-async function expectMenuAxeClean(page: Page): Promise<void> {
-    // The menu fades in. A scan during the fade gives false contrast errors.
-    await page.waitForFunction(() =>
-        document
-            .getAnimations()
-            .every((animation) => animation.playState !== 'running'),
-    );
-
-    const results = await new AxeBuilder({ page })
-        .withTags(AXE_TAGS)
-        .include('[role="menu"]')
-        .analyze();
-
-    expect(results.violations.map((violation) => violation.id)).toEqual([]);
 }
 
 test.describe('sidebar', () => {
@@ -206,7 +183,7 @@ test.describe('sidebar', () => {
 
         await menuButton(page).focus();
         await page.keyboard.press('Enter');
-        const sheet = page.getByRole('dialog');
+        const sheet = page.getByRole('dialog', { name: 'Navigation' });
         await expect(sheet).toBeVisible();
         await expect(
             sheet.getByRole('navigation', { name: 'Main' }),
