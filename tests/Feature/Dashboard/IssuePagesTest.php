@@ -78,9 +78,12 @@ class IssuePagesTest extends TestCase
                 ->component('issues/Show')
                 ->where('detail.event.event_id', $latest->event_id)
                 ->where('detail.navigation.older', $older->event_id)
-                ->has('chart.hours', 24)
-                ->has('chart.days', 14)
-                ->where('can.update', true));
+                ->where('can.update', true)
+                ->missing('counts')
+                ->missing('chart')
+                ->loadDeferredProps('chart', fn (Assert $reload) => $reload
+                    ->has('chart.hours', 24)
+                    ->has('chart.days', 14)));
 
         $this->actingAs($user)->get("/projects/{$project->id}/issues/{$issue->id}?event={$older->event_id}")
             ->assertOk()
@@ -92,6 +95,29 @@ class IssuePagesTest extends TestCase
 
         $this->actingAs($user)->get("/projects/{$project->id}/issues/{$issue->id}?event=00000000-0000-4000-8000-000000000000")
             ->assertNotFound();
+    }
+
+    /**
+     * The page polls the counts with a partial reload. The reload runs only
+     * the counts query, not the event, the trace or the tag summary.
+     */
+    public function test_a_poll_reloads_only_the_counts(): void
+    {
+        [$user, $project] = $this->workspace();
+        $issue = Issue::factory()->for($project)->create(['times_seen' => 3, 'users_seen' => 1]);
+        $event = Event::factory()->for($issue)->create();
+        $page = "/projects/{$project->id}/issues/{$issue->id}?event={$event->event_id}";
+
+        $issue->forceFill(['times_seen' => 7, 'users_seen' => 2, 'last_seen' => '2026-12-13 10:00:00'])->save();
+
+        $this->actingAs($user)->get($page)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('detail.issue.times_seen', 7)
+                ->missing('counts')
+                ->reloadOnly('counts', fn (Assert $reload) => $reload
+                    ->where('counts', ['times_seen' => 7, 'users_seen' => 2, 'last_seen' => '2026-12-13T10:00:00Z'])
+                    ->missing('detail')
+                    ->missing('members')));
     }
 
     public function test_an_issue_of_another_project_answers_404(): void

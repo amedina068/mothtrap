@@ -96,12 +96,19 @@ class IssueController extends Controller
             abort_if($event === null, 404);
         }
 
+        // The page polls `counts` with a partial reload. Each prop with a
+        // query is a closure, so that reload runs only the counts.
         return Inertia::render('issues/Show', [
             'project' => ['id' => $project->id, 'name' => $project->name],
-            'detail' => IssueDetail::for($issue, $event),
-            'chart' => IssueCharts::forIssue($issue->id),
-            'activity' => $this->activity($issue),
-            'members' => $this->members($project),
+            'detail' => fn (): array => IssueDetail::for($issue, $event),
+            'counts' => Inertia::optional(fn (): array => [
+                'times_seen' => $issue->times_seen,
+                'users_seen' => $issue->users_seen,
+                'last_seen' => IssueDetail::time($issue->last_seen),
+            ]),
+            'chart' => Inertia::defer(fn (): array => IssueCharts::forIssue($issue->id), 'chart', rescue: true),
+            'activity' => fn (): array => $this->activity($issue),
+            'members' => fn (): array => $this->members($project),
             'can' => ['update' => Gate::allows('update', $issue)],
         ]);
     }
