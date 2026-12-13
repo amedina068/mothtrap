@@ -11,6 +11,7 @@
         "format:check": "prettier --check resources/",
         "lint": "eslint . --fix",
         "lint:check": "eslint .",
+        "smoke": "vite build && playwright test",
         "types": "tsc --noEmit"
     },
     "dependencies": {
@@ -31,8 +32,10 @@
         "tw-animate-css": "^1.2.5"
     },
     "devDependencies": {
+        "@axe-core/playwright": "^4.14.1",
         "@eslint/js": "^10.0.1",
         "@laravel/vite-plugin-wayfinder": "^0.1.3",
+        "@playwright/test": "1.65.2",
         "@tailwindcss/vite": "^4.1.11",
         "@types/node": "^22.13.5",
         "@types/react": "^19.3.3",
@@ -67,6 +70,9 @@
         },
         "eslint-plugin-react": {
             "eslint": "$eslint"
+        },
+        "@axe-core/playwright": {
+            "playwright-core": "1.65.2"
         }
     }
 }
