@@ -28,7 +28,7 @@ class IngestHealth
 
     /**
      * The name of a spool segment file. The ingest counts only these files
-     * toward the spool limit (ingest/crates/rustybar-ingest/src/spool.rs).
+     * toward the spool limit (ingest/crates/rustybar-ingest/src/pipeline/spool.rs).
      */
     private const SEGMENT_FILE = '/^segment-\d+\.log$/';
 

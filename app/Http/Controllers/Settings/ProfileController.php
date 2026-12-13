@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\Organizations\LastOwner;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
@@ -45,15 +46,18 @@ class ProfileController extends Controller
     }
 
     /**
-     * Delete the user's profile.
+     * Delete the user's profile. The last owner of an organization or of the
+     * instance cannot delete the account.
      */
-    public function destroy(ProfileDeleteRequest $request): RedirectResponse
+    public function destroy(ProfileDeleteRequest $request, LastOwner $lastOwner): RedirectResponse
     {
         $user = $request->user();
 
-        Auth::logout();
+        $lastOwner->deleteAccount($user, function () use ($user): void {
+            Auth::logout();
 
-        $user->delete();
+            $user->delete();
+        });
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

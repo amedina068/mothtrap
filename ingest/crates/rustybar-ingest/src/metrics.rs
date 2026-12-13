@@ -171,7 +171,7 @@ impl Metrics {
     }
 
     /// The `ingest` object of `/healthz`.
-    pub fn report(&self, now: &DateTime<Utc>, spool: &crate::spool::Spool) -> Value {
+    pub fn report(&self, now: &DateTime<Utc>, spool: &crate::pipeline::spool::Spool) -> Value {
         let worker = self
             .worker
             .lock()
