@@ -5,8 +5,11 @@
 //! line and a payload. When the item header has `length`, the payload is
 //! that number of bytes. Otherwise the payload ends at the next newline.
 //!
-//! An envelope has at most `MAX_ENVELOPE_ITEMS` items. The parser stops at
-//! the next item, so a body of many small items costs little.
+//! An envelope has at least one item and at most `MAX_ENVELOPE_ITEMS` items.
+//! The parser stops at the next item, so a body of many small items costs
+//! little. The official SDKs send no envelope with no items. A body with no
+//! items is most often a raw event JSON that the client sent to the wrong
+//! endpoint.
 
 use serde_json::{Map, Value};
 
@@ -36,6 +39,8 @@ impl Item<'_> {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EnvelopeError {
+    #[error("the envelope is empty")]
+    Empty,
     #[error("the envelope header is not a JSON object")]
     Header,
     #[error("an item header is not a JSON object")]
@@ -44,9 +49,14 @@ pub enum EnvelopeError {
     ItemLength,
     #[error("the envelope has more than {MAX_ENVELOPE_ITEMS} items")]
     TooManyItems,
+    #[error("the envelope has no items")]
+    NoItems,
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Envelope<'_>, EnvelopeError> {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Err(EnvelopeError::Empty);
+    }
     let (line, mut rest) = next_line(bytes);
     let header = json_object(line).ok_or(EnvelopeError::Header)?;
     let mut items = Vec::new();
@@ -82,6 +92,9 @@ pub fn parse(bytes: &[u8]) -> Result<Envelope<'_>, EnvelopeError> {
             payload,
         });
     }
+    if items.is_empty() {
+        return Err(EnvelopeError::NoItems);
+    }
 
     Ok(Envelope { header, items })
 }
@@ -99,9 +112,6 @@ fn trim_cr(line: &[u8]) -> &[u8] {
 }
 
 fn json_object(line: &[u8]) -> Option<Map<String, Value>> {
-    if line.iter().all(u8::is_ascii_whitespace) {
-        return Some(Map::new());
-    }
     match serde_json::from_slice(line).ok()? {
         Value::Object(map) => Some(map),
         _ => None,
@@ -145,6 +155,14 @@ mod tests {
     #[test]
     fn errors() {
         assert_eq!(parse(b"nope\n"), Err(EnvelopeError::Header));
+        assert_eq!(parse(b"\n{}\n{}"), Err(EnvelopeError::Header));
+        assert_eq!(parse(b""), Err(EnvelopeError::Empty));
+        assert_eq!(parse(b" \r\n"), Err(EnvelopeError::Empty));
+        assert_eq!(parse(b"{}"), Err(EnvelopeError::NoItems));
+        assert_eq!(
+            parse(b"{\"message\":\"hi\"}\n\n"),
+            Err(EnvelopeError::NoItems)
+        );
         assert_eq!(parse(b"{}\n[1]\n{}"), Err(EnvelopeError::ItemHeader));
         assert_eq!(
             parse(b"{}\n{\"type\":\"event\",\"length\":50}\n{}"),

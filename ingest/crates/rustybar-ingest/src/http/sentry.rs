@@ -206,8 +206,12 @@ fn check_key(state: &AppState, public_key: &str, project_id: i64) -> Result<Acce
         .keys
         .get(public_key)
         .filter(|key| key.kind == "sentry" && key.project_id == project_id);
+    // One text for all these causes. Thus the answer does not tell a
+    // caller with no valid key that a key or a project exists.
     let Some(key) = key else {
-        return Err(no_valid_key("The key is not valid for this project."));
+        return Err(no_valid_key(
+            "The key is not valid for this project. The key is unknown, rotated or of another project. Copy the current DSN from the Keys page of the project.",
+        ));
     };
     if !key.is_active {
         return Err(no_valid_key("The key is disabled."));
@@ -286,15 +290,31 @@ async fn dsn_key(
     let header = match serde_json::from_slice::<Value>(&line) {
         Ok(Value::Object(header)) => header,
         _ if is_form(headers) => return Err(no_key()),
-        _ => {
-            return Err(Refusal::Other(error(
-                StatusCode::BAD_REQUEST,
-                &format!("The envelope is not valid: {}.", EnvelopeError::Header),
-            )));
-        }
+        _ if raw.is_empty() => return Err(Refusal::Other(not_valid(&EnvelopeError::Empty))),
+        _ => return Err(Refusal::Other(not_valid(&EnvelopeError::Header))),
     };
     let dsn = header.get("dsn").and_then(Value::as_str);
     request_key(query, headers, dsn, project_id).and_then(|key| check_key(state, &key, project_id))
+}
+
+/// The answer for an envelope that does not parse.
+fn not_valid(problem: &EnvelopeError) -> Response {
+    match problem {
+        EnvelopeError::TooManyItems => error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!("The envelope is not valid: {problem}."),
+        ),
+        EnvelopeError::NoItems => error(
+            StatusCode::BAD_REQUEST,
+            &format!(
+                "The envelope is not valid: {problem}. To send one event as JSON, use the /store/ endpoint."
+            ),
+        ),
+        other => error(
+            StatusCode::BAD_REQUEST,
+            &format!("The envelope is not valid: {other}."),
+        ),
+    }
 }
 
 /// The envelope after the decode and the parse.
@@ -316,16 +336,7 @@ fn prepare_envelope(
     let data = tokio::runtime::Handle::current()
         .block_on(body::payload(headers, data, &["envelope", "sentry"]))
         .map_err(|problem| body_error(&problem))?;
-    let parsed = envelope::parse(&data).map_err(|problem| match problem {
-        EnvelopeError::TooManyItems => error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            &format!("The envelope is not valid: {problem}."),
-        ),
-        other => error(
-            StatusCode::BAD_REQUEST,
-            &format!("The envelope is not valid: {other}."),
-        ),
-    })?;
+    let parsed = envelope::parse(&data).map_err(|problem| not_valid(&problem))?;
 
     let header_id = parsed.header.get("event_id").and_then(Value::as_str);
     let mut prepared = Prepared {
