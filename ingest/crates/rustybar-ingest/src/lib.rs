@@ -15,6 +15,7 @@
 
 pub mod dead_letter;
 pub mod http;
+pub mod keys;
 pub mod metrics;
 pub mod pipeline;
 
@@ -37,9 +38,9 @@ use ingest_db::Db;
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, watch};
 
-use crate::http::keys::KeyCache;
 use crate::http::ratelimit::{FailureLimiter, RateLimiter};
 use crate::http::{rollbar, sentry};
+use crate::keys::KeyCache;
 use crate::metrics::Metrics;
 use crate::pipeline::spool::Spool;
 use crate::pipeline::worker::Worker;

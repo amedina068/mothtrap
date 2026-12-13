@@ -27,11 +27,11 @@ use ingest_db::KeyRow;
 use serde_json::{Map, Value, json};
 
 use crate::http::body::{self, BodyError};
-use crate::http::keys::Snapshot;
 use crate::http::refusal::{
     Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked, rate_limited,
     refuse_unread, refused,
 };
+use crate::keys::Snapshot;
 use crate::pipeline::spool::SpoolError;
 use crate::pipeline::worker::{Meta, Source};
 use crate::{AppState, DecodeError, client_ip};

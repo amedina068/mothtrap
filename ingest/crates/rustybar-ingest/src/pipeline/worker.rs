@@ -17,7 +17,7 @@ use tokio::task::JoinError;
 
 use crate::AppState;
 use crate::dead_letter::{self, DeadLetter};
-use crate::http::keys::Snapshot;
+use crate::keys::Snapshot;
 use crate::metrics::Dropped;
 use crate::pipeline::spool::{Position, Reader, Record};
 
