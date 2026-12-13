@@ -137,8 +137,16 @@ mod tests {
 
         let error = Db::connect(&config).await.unwrap_err();
 
-        assert_eq!(error.driver(), "sqlite");
-        assert!(matches!(error, ConnectError::Connect { .. }), "{error:?}");
+        assert!(
+            matches!(
+                error,
+                ConnectError::Connect {
+                    driver: "sqlite",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
         let text = error.to_string();
         assert!(
             text.contains("cannot connect to the sqlite database"),

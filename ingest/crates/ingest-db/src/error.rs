@@ -17,21 +17,13 @@ use std::fmt;
 pub enum ConnectError {
     /// The first connection failed. The server does not answer, a setting
     /// is wrong, or the SQLite file does not exist.
+    // main.rs prints only this text, so it has `{source}`. A chain printer shows the source two times.
     #[error("cannot connect to the {driver} database: {source}. Check the DB_* variables.")]
     Connect {
         /// The Laravel name of the driver: `sqlite` or `pgsql`.
         driver: &'static str,
         source: sqlx::Error,
     },
-}
-
-impl ConnectError {
-    /// The Laravel name of the driver: `sqlite` or `pgsql`.
-    pub fn driver(&self) -> &'static str {
-        match self {
-            Self::Connect { driver, .. } => driver,
-        }
-    }
 }
 
 /// The database that returned an error. The error codes of SQLite and

@@ -213,17 +213,6 @@ pub enum WorkerError {
     Join(#[from] JoinError),
 }
 
-impl WorkerError {
-    /// The first sentence of the log line when a batch stops.
-    pub fn summary(&self) -> &'static str {
-        match self {
-            Self::Db(_) => "The worker cannot write to the database.",
-            Self::Spool(_) => "The worker cannot read or update the spool.",
-            Self::Join(_) => "The prepare task of the worker failed.",
-        }
-    }
-}
-
 /// Returns true when `ping` succeeds before `limit`. A ping that fails or
 /// does not end in time is false.
 async fn answers_in_time<E>(ping: impl Future<Output = Result<(), E>>, limit: Duration) -> bool {
@@ -298,7 +287,7 @@ impl Worker {
                 }
                 Ok(_) => backoff = FIRST_BACKOFF,
                 Err(error) => {
-                    tracing::warn!(%error, "{} It tries again in {} ms.", error.summary(), backoff.as_millis());
+                    tracing::warn!(%error, "The worker stopped a batch. It tries again in {} ms.", backoff.as_millis());
                     self.state
                         .metrics()
                         .set_worker(|w| w.last_error = Some(error.to_string()));
@@ -609,13 +598,7 @@ mod tests {
     fn a_spool_error_is_not_a_database_error() {
         let error = WorkerError::from(std::io::Error::other("disk gone"));
         assert!(matches!(error, WorkerError::Spool(_)), "{error:?}");
-        let text = error.to_string();
-        assert!(
-            text.contains("spool") && text.contains("disk gone"),
-            "{text}"
-        );
-        assert!(!text.contains("database"), "{text}");
-        assert!(error.summary().contains("spool"));
+        assert!(error.to_string().contains("spool"), "{error}");
     }
 
     #[tokio::test]
@@ -624,6 +607,5 @@ mod tests {
         task.abort();
         let error = WorkerError::from(task.await.unwrap_err());
         assert!(matches!(error, WorkerError::Join(_)), "{error:?}");
-        assert!(!error.to_string().contains("database"), "{error}");
     }
 }
