@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
 
+import { FieldShell } from '@/components/common/Field';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -32,7 +33,6 @@ export function PiiRules({
 }: PiiRulesProps) {
     // The text of the next key word. It is not a server value.
     const [draft, setDraft] = useState('');
-    const errorId = error ? 'new-rule-error' : undefined;
 
     function addRule(): void {
         const value = draft.trim().toLowerCase();
@@ -71,90 +71,90 @@ export function PiiRules({
                 </div>
             </div>
 
-            <div className="grid gap-2">
-                {/* Read-only, the label has no input. */}
-                <Label htmlFor={disabled ? undefined : 'new-rule'}>
-                    Extra key words
-                </Label>
-                <p id="new-rule-hint" className="text-sm text-muted-foreground">
-                    A key that contains one of these words gets the value{' '}
-                    <code className={code}>[Filtered]</code>, for example{' '}
-                    <code className={code}>iban</code> or{' '}
-                    <code className={code}>phone</code>.
-                </p>
-
-                {rules.length > 0 ? (
-                    <ul className="flex flex-wrap gap-2">
-                        {rules.map((rule) => (
-                            <li
-                                key={rule}
-                                className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-2.5 font-mono text-[0.8125rem] text-foreground"
-                            >
-                                <span className="truncate">{rule}</span>
-                                {!disabled && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        aria-label={`Remove ${rule}`}
-                                        onClick={() =>
-                                            onRulesChange(
-                                                rules.filter(
-                                                    (item) => item !== rule,
-                                                ),
-                                            )
-                                        }
+            <FieldShell
+                id="new-rule"
+                label="Extra key words"
+                hint={
+                    <>
+                        A key that contains one of these words gets the value{' '}
+                        <code className={code}>[Filtered]</code>, for example{' '}
+                        <code className={code}>iban</code> or{' '}
+                        <code className={code}>phone</code>.
+                    </>
+                }
+                error={error}
+            >
+                {(control) => (
+                    <div className="grid gap-3">
+                        {rules.length > 0 ? (
+                            <ul className="flex flex-wrap gap-2">
+                                {rules.map((rule) => (
+                                    <li
+                                        key={rule}
+                                        className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-2.5 font-mono text-[0.8125rem] text-foreground"
                                     >
-                                        <X aria-hidden />
-                                    </Button>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                ) : (
-                    <p className="text-sm text-muted-foreground">
-                        No extra key words.
-                    </p>
-                )}
+                                        <span className="truncate">{rule}</span>
+                                        {!disabled && (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon-xs"
+                                                aria-label={`Remove ${rule}`}
+                                                onClick={() =>
+                                                    onRulesChange(
+                                                        rules.filter(
+                                                            (item) =>
+                                                                item !== rule,
+                                                        ),
+                                                    )
+                                                }
+                                            >
+                                                <X aria-hidden />
+                                            </Button>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                No extra key words.
+                            </p>
+                        )}
 
-                {!disabled && (
-                    <div className="mt-2 flex gap-2">
-                        <Input
-                            id="new-rule"
-                            value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                    event.preventDefault();
-                                    addRule();
+                        <div className="flex gap-2">
+                            <Input
+                                {...control}
+                                value={draft}
+                                onChange={(event) =>
+                                    setDraft(event.target.value)
                                 }
-                            }}
-                            maxLength={64}
-                            placeholder="iban"
-                            autoComplete="off"
-                            spellCheck={false}
-                            aria-invalid={error ? true : undefined}
-                            aria-describedby={['new-rule-hint', errorId]
-                                .filter(Boolean)
-                                .join(' ')}
-                            className="font-mono"
-                        />
-                        <Button
-                            type="button"
-                            variant="outline"
-                            disabled={!draft.trim()}
-                            onClick={addRule}
-                        >
-                            Add the word
-                        </Button>
+                                onKeyDown={(event) => {
+                                    if (event.key === 'Enter') {
+                                        event.preventDefault();
+                                        addRule();
+                                    }
+                                }}
+                                maxLength={64}
+                                placeholder="iban"
+                                autoComplete="off"
+                                spellCheck={false}
+                                disabled={disabled}
+                                className="font-mono"
+                            />
+                            {!disabled && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={!draft.trim()}
+                                    onClick={addRule}
+                                >
+                                    Add the word
+                                </Button>
+                            )}
+                        </div>
                     </div>
                 )}
-                {error && (
-                    <p id={errorId} className="text-sm text-destructive">
-                        {error}
-                    </p>
-                )}
-            </div>
+            </FieldShell>
         </div>
     );
 }

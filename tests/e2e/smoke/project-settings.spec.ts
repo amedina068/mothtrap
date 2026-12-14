@@ -203,7 +203,10 @@ test.describe('project settings page', () => {
         await expect(
             main.getByRole('button', { name: 'Save the settings' }),
         ).toHaveCount(0);
-        await expect(main.getByLabel('Extra key words')).toHaveCount(0);
+        await expect(main.getByLabel('Extra key words')).toBeDisabled();
+        await expect(
+            main.getByRole('button', { name: 'Add the word' }),
+        ).toHaveCount(0);
         const production = main.getByRole('switch', { name: 'production' });
         await expect(production).toBeChecked();
         await expect(production).toBeDisabled();
