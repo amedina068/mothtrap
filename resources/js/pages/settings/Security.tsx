@@ -15,6 +15,7 @@ import { disable, enable, regenerateRecoveryCodes } from '@/routes/two-factor';
 
 type SecurityProps = {
     canManageTwoFactor: boolean;
+    passwordRules: string;
     twoFactorEnabled?: boolean;
     requiresConfirmation?: boolean;
 };
@@ -162,6 +163,7 @@ function TwoFactorSection({
 
 export default function Security({
     canManageTwoFactor,
+    passwordRules,
     twoFactorEnabled = false,
     requiresConfirmation = false,
 }: SecurityProps) {
@@ -183,7 +185,7 @@ export default function Security({
                     title="Password"
                     description="Use a long password that you do not use on other sites."
                 >
-                    <PasswordForm />
+                    <PasswordForm passwordRules={passwordRules} />
                 </Section>
 
                 {canManageTwoFactor && (

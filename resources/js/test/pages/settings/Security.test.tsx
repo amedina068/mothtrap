@@ -87,7 +87,12 @@ afterEach(async () => {
 
 describe('Security', () => {
     it('has one h1 and the password form', () => {
-        render(<Security canManageTwoFactor={false} />);
+        render(
+            <Security
+                canManageTwoFactor={false}
+                passwordRules="minlength: 8;"
+            />,
+        );
 
         expect(
             screen.getByRole('heading', { level: 1, name: 'Security' }),
@@ -99,6 +104,10 @@ describe('Security', () => {
         expect(screen.getByLabelText('New password')).toHaveAttribute(
             'autocomplete',
             'new-password',
+        );
+        expect(screen.getByLabelText('New password')).toHaveAttribute(
+            'passwordrules',
+            'minlength: 8;',
         );
         expect(button('Change the password').closest('form')?.action).toContain(
             '/settings/password',
@@ -114,7 +123,12 @@ describe('Security', () => {
         setFormState({
             errors: { current_password: 'The password is incorrect.' },
         });
-        render(<Security canManageTwoFactor={false} />);
+        render(
+            <Security
+                canManageTwoFactor={false}
+                passwordRules="minlength: 8;"
+            />,
+        );
 
         const field = screen.getByLabelText('Current password');
         expect(field).toHaveAttribute('aria-invalid', 'true');
@@ -127,6 +141,7 @@ describe('Security', () => {
     it('starts the setup and shows the QR code with the setup key as text', async () => {
         render(
             <Security
+                passwordRules=""
                 canManageTwoFactor
                 twoFactorEnabled={false}
                 requiresConfirmation
@@ -168,6 +183,7 @@ describe('Security', () => {
     it('drops the setup key on close and reopens the same setup with no new request', async () => {
         render(
             <Security
+                passwordRules=""
                 canManageTwoFactor
                 twoFactorEnabled={false}
                 requiresConfirmation
@@ -193,6 +209,7 @@ describe('Security', () => {
     it('does not open the setup when the account already has two-factor on', () => {
         render(
             <Security
+                passwordRules=""
                 canManageTwoFactor
                 twoFactorEnabled={false}
                 requiresConfirmation
@@ -207,7 +224,9 @@ describe('Security', () => {
     });
 
     it('asks before it turns two-factor off', () => {
-        render(<Security canManageTwoFactor twoFactorEnabled />);
+        render(
+            <Security canManageTwoFactor twoFactorEnabled passwordRules="" />,
+        );
 
         expect(
             screen.getByText('Two-factor authentication is on.'),
@@ -228,7 +247,9 @@ describe('Security', () => {
     });
 
     it('shows the new recovery codes one time after a confirm', async () => {
-        render(<Security canManageTwoFactor twoFactorEnabled />);
+        render(
+            <Security canManageTwoFactor twoFactorEnabled passwordRules="" />,
+        );
 
         fireEvent.click(button('Make new recovery codes'));
         screen.getByRole('alertdialog', { name: 'Make new recovery codes?' });
@@ -251,7 +272,9 @@ describe('Security', () => {
 
     it('offers a retry when the recovery codes do not load', async () => {
         mocks.request.mockRejectedValueOnce(new Error('offline'));
-        render(<Security canManageTwoFactor twoFactorEnabled />);
+        render(
+            <Security canManageTwoFactor twoFactorEnabled passwordRules="" />,
+        );
 
         fireEvent.click(button('Make new recovery codes'));
         fireEvent.click(button('Make new recovery codes'));

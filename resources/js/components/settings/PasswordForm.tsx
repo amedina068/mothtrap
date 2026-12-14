@@ -10,7 +10,15 @@ const PASSWORD_FIELDS = [
 ];
 
 /** Changes the password of the signed-in user. The server flashes a toast. */
-export function PasswordForm() {
+export function PasswordForm({
+    passwordRules,
+}: {
+    /** The rules for a password manager, in the `passwordrules` format. */
+    passwordRules: string;
+}) {
+    // React has no type for this attribute. It renders it as is.
+    const rules = { passwordrules: passwordRules };
+
     return (
         <AuthForm
             {...update.form()}
@@ -33,6 +41,7 @@ export function PasswordForm() {
                         label="New password"
                         type="password"
                         autoComplete="new-password"
+                        {...rules}
                         required
                         error={errors.password}
                     />
@@ -41,6 +50,7 @@ export function PasswordForm() {
                         label="Confirm the new password"
                         type="password"
                         autoComplete="new-password"
+                        {...rules}
                         required
                         error={errors.password_confirmation}
                     />
