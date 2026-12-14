@@ -2,7 +2,7 @@
 //! problem. A failed check exits with 1. A warning does not change the exit code.
 
 use laravel::console::{Console, command};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::console::envelope::{EXIT_FAILED, EXIT_OK, ErrorItem, Output, mask_tokens_in};
 use crate::console::projects::text;
@@ -47,7 +47,7 @@ pub async fn doctor(
                 text(&check["message"])
             ));
 
-            if check["fix"] != Value::from("") {
+            if check["fix"] != "" {
                 output.line(format!("    Fix: {}", text(&check["fix"])));
             }
         }

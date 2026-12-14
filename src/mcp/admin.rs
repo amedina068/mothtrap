@@ -12,9 +12,11 @@ use std::io::Write as _;
 
 use serde_json::{Map, Value, json};
 
-use super::args::Args;
 use super::{Caller, ToolOutput, protocol};
 use crate::models::User;
+
+pub mod redact;
+pub mod tools;
 
 /// The audit file, under `storage/logs`.
 pub const AUDIT_LOG: &str = "mcp-admin.log";
@@ -33,7 +35,7 @@ const SECRET_KEYS: [&str; 8] = [
 
 /// Runs one tool and writes its audit line.
 pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -> ToolOutput {
-    let output = match run(caller, name, arguments).await {
+    let output = match tools::run(caller, name, arguments).await {
         Ok(output) => output,
         Err(error) => {
             tracing::error!(tool = name, %error, "An instance-admin MCP tool failed.");
@@ -44,17 +46,6 @@ pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -
     audit(caller, name, arguments, !output.is_error());
 
     output
-}
-
-async fn run(caller: &Caller, name: &str, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
-    let args = Args::new(arguments);
-    let _ = (caller, &args);
-
-    Ok(error(
-        "not_implemented",
-        &format!("The tool {name} is not ready."),
-        "Use the command line of the server.",
-    ))
 }
 
 /// The success result: pretty JSON text.
@@ -162,7 +153,8 @@ fn append(line: &str) -> std::io::Result<()> {
         .append(true)
         .open(folder.join(AUDIT_LOG))?;
 
-    writeln!(file, "{line}")
+    // One write call for the whole line, so the lines of two calls at the same time never mix.
+    file.write_all(format!("{line}\n").as_bytes())
 }
 
 /// The arguments with the value of each secret key replaced, at each level.

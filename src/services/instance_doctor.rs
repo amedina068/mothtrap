@@ -276,7 +276,7 @@ async fn ingest() -> Check {
         );
     }
 
-    if health["status"] != Value::from("ok") {
+    if health["status"] != "ok" {
         return Check::fail(
             "ingest",
             format!(

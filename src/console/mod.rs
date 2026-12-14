@@ -2,10 +2,14 @@
 //! `schedule:work`.
 
 mod alerts_dispatch;
+mod demo;
+mod demo_data;
 mod doctor;
 pub mod envelope;
+mod install;
 mod mcp_connect;
 mod mcp_start;
+mod openapi;
 pub mod projects;
 mod prune;
 mod setup_url;

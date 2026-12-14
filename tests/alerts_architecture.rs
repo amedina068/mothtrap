@@ -32,7 +32,8 @@ fn only_the_webhook_client_makes_http_requests() {
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
         let name = file.to_string_lossy();
-        let allowed = name.ends_with("alerts/webhook_http.rs");
+        // The ingest health check calls the URL of the operator config, never a URL of a user.
+        let allowed = name.ends_with("alerts/webhook_http.rs") || name.ends_with("services/ingest_health.rs");
 
         for pattern in [
             "reqwest::Client",
