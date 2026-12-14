@@ -83,7 +83,9 @@ export default function Index({
                     )}
                 </header>
 
-                {can.manage && <InviteForm roles={assignable} />}
+                {can.manage && (
+                    <InviteForm roles={assignable} focusAfterDone={heading} />
+                )}
 
                 <section className="flex flex-col gap-2">
                     <p className="text-muted-foreground tabular-nums sm:text-sm">

@@ -1,12 +1,14 @@
 //! The profile page: the name and the email address.
 
-use laravel::auth::{Authenticated, MustVerifyEmail};
+use laravel::auth::{Auth, Authenticated, MustVerifyEmail};
+use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::json;
 
+use crate::actions::last_owner;
 use crate::models::User;
 
 #[laravel::input]
@@ -17,6 +19,13 @@ pub struct UpdateProfile {
     #[transform(lowercase)]
     #[validate(required, email, max_length(255), unique(User::email, ignore = user))]
     pub email: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct DeleteAccount {
+    #[validate(required, current_password)]
+    pub password: Password,
 }
 
 /// `GET /settings/profile`. An unverified user can open it and correct the email, so the route
@@ -51,4 +60,18 @@ pub async fn update(
     inertia::flash("toast", json!({ "type": "success", "message": "Profile updated." }))?;
 
     Ok(Redirect::to("/settings/profile"))
+}
+
+/// `DELETE /settings/profile`. The last owner of an organization or of the instance cannot delete
+/// the account: the error is on `password`. After the delete, the session ends and gets a new
+/// CSRF token.
+pub async fn destroy(
+    auth: Auth<User>,
+    Authenticated(user): Authenticated<User>,
+    Valid(_form): Valid<DeleteAccount>,
+) -> laravel::Result<Redirect> {
+    last_owner::delete_account(&user).await?;
+    auth.logout().await?;
+
+    Ok(Redirect::to("/"))
 }

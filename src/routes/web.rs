@@ -5,8 +5,8 @@ use laravel::prelude::*;
 
 use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
-    confirm_password, dashboard, email_verification, home, login_link, password_reset, projects, session, setup,
-    two_factor, two_factor_challenge,
+    confirm_password, dashboard, email_verification, home, invitations, login_link, member_invitations, members,
+    password_reset, projects, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -40,6 +40,14 @@ pub fn routes(route: &mut Router) {
     route
         .get("/login/link/{user}/{nonce}", login_link::show)
         .middleware(Throttle::per_minute(10).bucket("login-link"));
+
+    // The invitation link. A guest makes an account, and a logged-in user joins with one click.
+    route
+        .middleware(Throttle::per_minute(20).bucket("invitations"))
+        .group(|route| {
+            route.get("/invitations/{token}", invitations::show);
+            route.post("/invitations/{token}", invitations::store);
+        });
 
     route.middleware(flash_session_end).group(|route| {
         route.middleware(Authenticate).group(|route| {
@@ -78,6 +86,12 @@ pub fn routes(route: &mut Router) {
                 route.any("/dashboard", dashboard::show);
                 route.get("/projects", projects::index);
 
+                route.get("/members", members::index);
+                route.post("/members/invitations", member_invitations::store);
+                route.delete("/members/invitations/{invitation}", member_invitations::destroy);
+                route.patch("/members/{member}", members::update);
+                route.delete("/members/{member}", members::destroy);
+
                 route
                     .get("/settings/security", security::edit)
                     .middleware(require_password);
@@ -85,6 +99,7 @@ pub fn routes(route: &mut Router) {
                     .put("/settings/password", security::update)
                     .middleware(Throttle::per_minute(6).bucket("password-update"));
                 route.get("/settings/appearance", appearance::edit);
+                route.delete("/settings/profile", profile::destroy);
             });
         });
     });
