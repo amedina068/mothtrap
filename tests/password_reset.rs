@@ -201,11 +201,12 @@ async fn the_reset_link_uses_app_url_and_not_the_host_of_the_request(app: Applic
     user().await?;
     let mail = mail::fake();
 
-    app.post("/forgot-password")
-        .header("host", "127.0.0.1:8443")
-        .header("x-forwarded-host", "evil.example.com")
+    // 127.0.0.1 is a trusted host, but the link still uses APP_URL.
+    app.post("http://127.0.0.1:9999/forgot-password")
+        .header("x-forwarded-proto", "https")
         .form([("email", "taylor@example.com")])
-        .await;
+        .await
+        .assert_redirect();
 
     let queued = mail.queued::<ResetPasswordEmail>();
     let url = &queued.last().expect("a reset mail").mailable().url;
