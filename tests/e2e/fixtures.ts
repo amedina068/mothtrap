@@ -22,6 +22,8 @@ import {
  * - noProjects: the owner of an organization with no project.
  * - resets: 2 users with a valid password reset `token`. A reset uses up
  *   the token, so a test retry takes the next user.
+ * - unverified: a user who did not verify the email address. After the
+ *   login, each page sends this user to the verify email page.
  * - issues.muted: a muted issue of the Storefront project.
  * - issues.javascriptUrl: an issue whose event has `javascript:` URLs in
  *   `request.url` and in the Referer header.
@@ -38,6 +40,7 @@ export type E2eFixtures = {
         twoFactor: E2eUser & { secret: string };
         noProjects: E2eUser;
         resets: (E2eUser & { token: string })[];
+        unverified: E2eUser;
     };
     projects: { id: number; name: string }[];
     issues: { muted: number; javascriptUrl: number; systemFrames: number };

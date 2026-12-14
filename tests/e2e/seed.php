@@ -94,6 +94,9 @@ foreach (['Rae Example' => 'rae@example.com', 'Ray Example' => 'ray@example.com'
     $resets[] = ['email' => $user->email, 'name' => $user->name, 'token' => Password::broker()->createToken($user)];
 }
 
+// A user who did not verify the email address: the verify email page.
+$unverified = User::query()->create(['name' => 'Uma Example', 'email' => 'uma@example.com', 'password' => E2E_PASSWORD]);
+
 /**
  * Makes an issue with one event in the Storefront project.
  *
@@ -172,6 +175,7 @@ $fixtures = [
         'twoFactor' => ['email' => $twoFactor->email, 'name' => $twoFactor->name, 'secret' => E2E_TWO_FACTOR_SECRET],
         'noProjects' => ['email' => $noProjects->email, 'name' => $noProjects->name],
         'resets' => $resets,
+        'unverified' => ['email' => $unverified->email, 'name' => $unverified->name],
     ],
     'projects' => Project::query()->where('organization_id', $organization->id)->orderBy('name')->get(['id', 'name'])
         ->map(fn (Project $project): array => ['id' => $project->id, 'name' => $project->name])->all(),
