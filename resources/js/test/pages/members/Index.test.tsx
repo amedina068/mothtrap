@@ -413,8 +413,15 @@ describe('members page', () => {
         ).toBeVisible();
         // The expiry comes from the server, not from a fixed text.
         expect(
-            screen.getByText(/It works one time and expires/),
-        ).toHaveTextContent('It works one time and expires in 3d.');
+            screen.getByText(/The link works one time and expires/),
+        ).toHaveTextContent(
+            'The link works one time and expires in 3d. To get a new link, make a new invitation.',
+        );
+        expect(
+            screen.getByText(
+                'https://rustybar.example.com/invitations/una@example.com',
+            ),
+        ).toBeVisible();
 
         fireEvent.click(submit);
         expect(screen.queryByText(/Send this link to/)).not.toBeInTheDocument();
@@ -423,5 +430,51 @@ describe('members page', () => {
         expect(
             screen.getByText('Send this link to vic@example.com.'),
         ).toBeVisible();
+    });
+
+    it('shows the link one time, and Done removes it and moves the focus to the h1', () => {
+        renderPage([ana]);
+
+        const form = screen.getByRole('form', { name: 'Invite a person' });
+        fireEvent.change(within(form).getByLabelText('Email address'), {
+            target: { value: 'una@example.com' },
+        });
+        fireEvent.click(
+            within(form).getByRole('button', { name: 'Make a link' }),
+        );
+        act(() =>
+            inertia.visits[0].options.onFlash?.({
+                invitation: {
+                    email: 'una@example.com',
+                    url: 'https://rustybar.example.com/invitations/secret-token',
+                    expires_at: '2099-01-01T00:00:00Z',
+                },
+            }),
+        );
+
+        expect(screen.getByText(/rustybar shows it one time\./)).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+        expect(screen.queryByText(/secret-token/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Send this link to/)).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('heading', { level: 1, name: 'Members' }),
+        ).toHaveFocus();
+    });
+
+    it('ignores a flash with no invitation', () => {
+        renderPage([ana]);
+
+        const form = screen.getByRole('form', { name: 'Invite a person' });
+        fireEvent.click(
+            within(form).getByRole('button', { name: 'Make a link' }),
+        );
+        act(() =>
+            inertia.visits[0].options.onFlash?.({
+                toast: { type: 'success', message: 'Saved.' },
+            }),
+        );
+
+        expect(screen.queryByText(/Send this link to/)).not.toBeInTheDocument();
     });
 });
