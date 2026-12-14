@@ -1,14 +1,14 @@
-# The database contract between Laravel and the Rust ingest
+# The database contract between the dashboard and the ingest
 
-This document lists each table that the Rust ingest (`ingest/`) reads or writes. It is the contract between the two processes. `tests/Feature/Database/SchemaDocumentTest.php` compares each table here with the database on SQLite and on Postgres. If a column, a type, or a null rule is different, the test fails.
+This document lists each table that the ingest (`src/ingest/`) reads or writes. The dashboard code of the same app reads these tables. In the "Writer" column, "Rust" is the ingest and "Laravel" is the dashboard code of the app: its migrations, models and actions. The PHP test `SchemaDocumentTest` compared each table here with the database. It is not ported yet.
 
-## Rules for both processes
+## Rules for the ingest and the dashboard
 
-- Laravel owns the schema. Each change to a table is a Laravel migration. Rust never runs DDL.
-- At start, Rust checks that the `migrations` table has a row for `EXPECTED_MIGRATION` (`ingest/crates/ingest-db/src/schema.rs`). That name is the last migration file. If a migration changes a table in this document, set `EXPECTED_MIGRATION` to its name.
-- Rust reads the same `DB_*` variables as Laravel: `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
-- SQLite: both processes use WAL mode, a busy timeout of 5 seconds, and foreign keys on.
-- SQLite: both processes start each write transaction with `BEGIN IMMEDIATE`. Rust does this in `write_batch`. Laravel sets `transaction_mode` to `IMMEDIATE` (`DB_TRANSACTION_MODE`). In WAL mode, a `DEFERRED` transaction that reads and then writes gets `database is locked` at once when another process wrote after the read. The busy timeout does not apply to this case.
+- The app owns the schema. Each change to a table is a migration in `database/migrations/`. The ingest never runs DDL.
+- The ingest worker writes only when the `migrations` table has a row for `EXPECTED_MIGRATION` (`src/ingest/store/schema.rs`). If a migration changes a table in this document, set `EXPECTED_MIGRATION` to its name.
+- The ingest uses the default database connection of the app (`src/config/database.rs`): `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
+- SQLite: the connection uses WAL mode and foreign keys on.
+- SQLite: the framework starts each transaction with `BEGIN` (deferred). The first statement of each batch of the ingest is a write, so the batch takes the write lock at once and waits with the busy timeout. In WAL mode, a deferred transaction that reads and then writes gets `database is locked` at once when another connection wrote after the read. The busy timeout does not apply to this case. Other writers that read before they write have the same risk.
 - Postgres 17 is the second database. MySQL is not supported.
 
 ## Value formats
@@ -59,6 +59,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 | `scrub_rules` | `text` | `json` | yes | Laravel | Rust reads it. The extra PII rules of the project: a JSON array of lowercase key words, for example `["iban","phone"]`. A value under a key that contains one of the words becomes `[Filtered]`, as with PII rule 3. Rust also reads the items `{"type": "key", "value": "iban"}` (the same rule) and `{"type": "pattern", "value": "ACC-[0-9]+"}` (each match of the regular expression, in the places of PII rule 4). Rust ignores an item that it cannot read. |
 | `rate_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. The events that the project accepts each minute. Null means no project limit. The column has no default. `CreateProject` gives each new project `1000`. |
 | `event_retention_days` | `integer` | `smallint` | no | Laravel | The retention job of Laravel reads it. Default `90`. |
+| `deleted_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The ingest does not read it. A project delete sets it and deletes the keys of the project in the same transaction. The `PurgeProject` job then deletes the rows of the project in batches, and the project row last. The dashboard hides a project with a value, and the alert dispatcher sends nothing for its signals. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | Rust reads it to reload the cache. |
 
@@ -187,7 +188,7 @@ ON CONFLICT (issue_id, environment) DO NOTHING
 - The primary key is `(issue_id, environment)`. It also serves the cascade delete of an issue. The index `(project_id, environment, issue_id)` serves the filter.
 - `issue_id` has a foreign key to `issues` with `ON DELETE CASCADE`. `project_id` has no foreign key, as in `event_tags`.
 - The rows stay when the retention job deletes the events, as in `issue_hourly_counts`. The filter shows each environment that the issue ever had, not only the environments of the kept events.
-- The migration `2026_12_12_000200_backfill_issue_filter_pairs` writes the pairs of the events from before the pair tables, one time, in chunks of 200 issues. It is `EXPECTED_MIGRATION`, so the ingest waits until it is done.
+- The migration `2026_12_12_000200_backfill_issue_filter_pairs` writes the pairs of the events from before the pair tables, one time, in chunks of 200 issues. The ingest waits until it is done, because `EXPECTED_MIGRATION` is a later migration.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|

@@ -66,7 +66,7 @@ async fn workspace(user: Option<User>, current_project: Option<i64>) -> laravel:
     };
 
     let projects = Project::query()
-        .filter(Project::organization_id.eq(membership.organization.id))
+        .filter(Project::organization_id.eq(membership.organization.id) & Project::is_live())
         .order_by(Project::name.asc())
         .get()
         .await?;

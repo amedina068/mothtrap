@@ -27,9 +27,6 @@ yarn-error.log
 /opencode.json
 /opencode.jsonc
 
-# The Rust build output of the ingest workspace.
-/ingest/target
-
 # The e2e smoke: the seeded database, the fixture ids and the results.
 /tests/e2e/.state
 /test-results

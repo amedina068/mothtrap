@@ -1,4 +1,4 @@
-import { Eye, RefreshCw } from 'lucide-react';
+import { Eye, Pencil, RefreshCw } from 'lucide-react';
 
 import { CopyField } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
@@ -13,6 +13,7 @@ type KeyListProps = {
     keys: ProjectKey[];
     canManage: boolean;
     onRotate: (key: ProjectKey) => void;
+    onEdit: (key: ProjectKey) => void;
     onToggle: (key: ProjectKey) => void;
     onReveal: (key: ProjectKey) => void;
     /** True while the request of this action of this key runs. */
@@ -80,6 +81,7 @@ export function KeyList({
     keys,
     canManage,
     onRotate,
+    onEdit,
     onToggle,
     onReveal,
     busy,
@@ -127,6 +129,16 @@ export function KeyList({
                         </div>
                         {canManage && (
                             <div className="flex shrink-0 flex-wrap gap-2">
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className={KEY_BUTTON_CLASS}
+                                    onClick={() => onEdit(key)}
+                                >
+                                    <Pencil aria-hidden />
+                                    Edit{' '}
+                                    <span className="sr-only">{key.name}</span>
+                                </Button>
                                 <Button
                                     size="sm"
                                     variant="outline"

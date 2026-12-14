@@ -7,7 +7,8 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::actions::invitations;
-use crate::http::handlers::members::{managing_membership, toast};
+use crate::http::handlers::members::managing_membership;
+use crate::http::toast_success as toast;
 use crate::models::{OrganizationInvitation, Role, User};
 use crate::queries::members::utc;
 use crate::services::current_organization;

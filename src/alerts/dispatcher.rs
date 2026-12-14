@@ -167,9 +167,14 @@ async fn issues(signals: &[SignalRow]) -> laravel::Result<HashMap<i64, Issue>> {
     Ok(issues.into_iter().map(|issue| (issue.id, issue)).collect())
 }
 
+/// The projects of the issues. A project with a started delete is left out, so its signals send
+/// nothing.
 async fn projects(issues: &HashMap<i64, Issue>) -> laravel::Result<HashMap<i64, Project>> {
     let ids: HashSet<i64> = issues.values().map(|issue| issue.project_id).collect();
-    let projects = Project::query().filter(Project::id.is_in(ids)).get().await?;
+    let projects = Project::query()
+        .filter(Project::id.is_in(ids) & Project::is_live())
+        .get()
+        .await?;
 
     Ok(projects.into_iter().map(|project| (project.id, project)).collect())
 }

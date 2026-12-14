@@ -1,11 +1,14 @@
 use laravel::cookie::EncryptCookies;
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::middleware::TokenMismatch;
+use laravel::http::middleware::{SpoofMethods, TokenMismatch};
+use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
 use crate::http::error_pages;
 use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, security, share_appearance};
+use crate::ingest::Ingest;
+use crate::ingest::http::except_ingest::ExceptIngest;
 use crate::models::User;
 use crate::{routes, view};
 
@@ -25,14 +28,40 @@ pub fn configure() -> ApplicationBuilder {
             let rule = password_rule(app.config().app.env.is_production());
             app.instance(rule);
             crate::mail::smtp::register(app);
+            app.singleton(async |app| Ingest::from_config(app.config()).await);
+        })
+        .with_ticks(|ticks, _| {
+            // The ingest worker writes the spooled events to the database. Each run writes until
+            // the spool is empty, and runs one last time at shutdown.
+            ticks
+                .every(50.milliseconds(), async |ingest: Inject<Ingest>| {
+                    ingest.run_worker().await
+                })
+                .name(crate::ingest::WORKER_TICK)
+                .when(|host| host.is_server())
+                .immediately()
+                .run_on_shutdown();
+            ticks
+                .every(5.seconds(), async |ingest: Inject<Ingest>| ingest.refresh_keys().await)
+                .name(crate::ingest::KEYS_TICK)
+                .when(|host| host.is_server());
         })
         .with_views(|views, _| {
             views.minijinja(view::register);
         })
         .with_routing(|routing, _| {
-            routing.web(routes::web::routes).api(routes::api::routes).health("/up");
+            routing
+                .web(routes::web::routes)
+                .api(routes::api::routes)
+                .routes(routes::ingest::routes)
+                .health("/up");
         })
         .with_middleware(|middleware, config| {
+            // The SDKs send bodies that are compressed or are not forms, so the method spoofing
+            // (which reads form bodies) skips the ingest routes. `security::configure` then puts
+            // the host check in front of it.
+            middleware.remove::<SpoofMethods>().prepend(ExceptIngest(SpoofMethods));
+
             security::configure(middleware, config);
 
             // The frontend writes these cookies, so they stay plain text.

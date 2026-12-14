@@ -30,11 +30,11 @@ The screenshots show the demo data of `php artisan rustybar:demo`.
 
 - **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
 - **A Laravel dashboard.** Laravel for Rust, Inertia and React serve the dashboard. The PHP app served the API, the CLI and the MCP server. These parts are not ported yet.
-- **A Rust ingest.** A Rust binary receives the events, writes them to a spool on disk, and answers at once. A worker groups the events into issues.
+- **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
 - **One container.** NGINX, PHP-FPM, the Rust ingest, the queue worker and the scheduler run in one image with SQLite in the `/data` volume. Postgres 17 is an option for high volume.
 - **MIT license.**
 
-`docs/schema.md` is the database contract between Laravel and the Rust ingest. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
+`docs/schema.md` is the contract of the tables that the ingest writes and the dashboard reads. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
 
 ## Features of v0.1
 
@@ -439,7 +439,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked.
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log.
-- To run the ingest in a separate container, set `RUSTYBAR_INGEST=false` in the app container. To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
+- To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. Before the first tag, build the image from a clone: `docker build -t ghcr.io/amedina068/rustybar .`
 
@@ -485,7 +485,7 @@ claude mcp add rustybar-admin -- ssh my-server docker exec -i rustybar php artis
 
 ## Postgres
 
-The default database is SQLite in the `/data` volume, with WAL mode. The Rust ingest writes in batches, so SQLite is enough for one server. For a high volume of events, use Postgres 17. rustybar does not support MySQL.
+The default database is SQLite in the `/data` volume, with WAL mode. The ingest writes in batches, so SQLite is enough for one server. For a high volume of events, use Postgres 17. rustybar does not support MySQL.
 
 The Compose file has a `postgres` profile:
 
@@ -508,7 +508,7 @@ docker compose up -d --build
 docker compose logs -f web
 ```
 
-The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a reverse proxy with TLS on the host in front of it. The Rust ingest reads the same `DB_*` variables as Laravel.
+The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a reverse proxy with TLS on the host in front of it. The ingest uses the database connection of the app.
 
 ## Upgrade
 
@@ -520,7 +520,7 @@ docker rm -f rustybar
 docker run -d --name rustybar ...   # the same command as before
 ```
 
-The container runs the new migrations when it starts. On a large database, they can take minutes. During that time, the health check shows "waiting" and the container does not become unhealthy. If the Rust ingest starts before the migrations are complete, it does not exit. It keeps the events in its spool and logs "waiting for the schema". When the migrations are complete, it writes the events to the database.
+The container runs the new migrations when it starts. On a large database, they can take minutes. During that time, the health check shows "waiting" and the container does not become unhealthy. If the app serves before the migrations are complete, the ingest keeps the events in its spool and logs "waiting for the schema". When the migrations are complete, it writes the events to the database.
 
 ## Backup
 
@@ -560,7 +560,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 
 Run a command in the container: `docker exec rustybar php artisan rustybar:doctor`.
 
-The ingest has its own health route: `curl http://localhost:8080/ingest/healthz`. The `/up` route of the app also checks the ingest.
+The ingest has its own health route: `curl http://localhost:8000/healthz`. It answers `503` when the database does not answer.
 
 ## Contributing
 

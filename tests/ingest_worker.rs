@@ -1,0 +1,726 @@
+//! The full path: an HTTP route, the spool, the worker and the database.
+//! Each test runs on SQLite, or on Postgres when TEST_DATABASE_URL is set.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
+mod ingest_support;
+
+use std::path::Path;
+
+use axum::http::StatusCode;
+use ingest_support::*;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+fn hyphens(id: &str) -> String {
+    format!(
+        "{}-{}-{}-{}-{}",
+        &id[0..8],
+        &id[8..12],
+        &id[12..16],
+        &id[16..20],
+        &id[20..32]
+    )
+}
+
+/// The same event with a new id.
+fn with_new_id(mut event: Value) -> Value {
+    event["event_id"] = json!(new_id());
+    event
+}
+
+/// Each pair of `tests/fixtures/raw/pairs.json` goes through the HTTP route
+/// and the worker. The stored payload must equal the expected event.
+#[laravel::test]
+async fn the_golden_pairs_store_the_expected_events(laravel: Application) {
+    let pairs: Value = serde_json::from_slice(&fixture("raw/pairs.json")).unwrap();
+    for mut app in TestApp::all(&laravel).await {
+        for pair in pairs["pairs"].as_array().unwrap() {
+            let raw_name = pair["raw"].as_str().unwrap();
+            let expected_name = format!("events/{}", pair["expected"].as_str().unwrap());
+            let expected: Value = serde_json::from_slice(&fixture(&expected_name)).unwrap();
+            app.set_time(pair["received_at"].as_str().unwrap());
+            let uri = match pair["endpoint"].as_str().unwrap() {
+                // The browser SDK sends the key in the query. sentry-php
+                // sends the DSN in the envelope and the auth header.
+                "envelope" if raw_name.contains("browser") => {
+                    format!("/api/1/envelope/?sentry_key={SENTRY_KEY}")
+                }
+                "envelope" => "/api/1/envelope/".to_string(),
+                "item" => "/api/1/item/".to_string(),
+                other => panic!("unknown endpoint {other}"),
+            };
+            let auth = format!("Sentry sentry_version=7, sentry_key={SENTRY_KEY}");
+            let mut headers = vec![
+                ("content-type", pair["content_type"].as_str().unwrap()),
+                ("x-forwarded-for", pair["client_ip"].as_str().unwrap()),
+            ];
+            if raw_name.contains("php") {
+                headers.push(("x-sentry-auth", &auth));
+            }
+            let answer = app
+                .send(post_with(&uri, &headers, fixture(&format!("raw/{raw_name}"))))
+                .await;
+            assert_eq!(answer.status, StatusCode::OK, "{raw_name}: {}", answer.json);
+            assert_eq!(app.process().await, 1, "{raw_name}");
+
+            let event_id = expected["event_id"].as_str().unwrap();
+            let stored = app.payload(event_id).await;
+            assert_eq!(
+                stored,
+                expected,
+                "{raw_name} on {:?}\nstored:   {}\nexpected: {}",
+                app.backend,
+                serde_json::to_string(&stored).unwrap(),
+                serde_json::to_string(&expected).unwrap()
+            );
+        }
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 4);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 4);
+    }
+}
+
+#[laravel::test]
+async fn the_worker_writes_the_event_columns_and_the_issue(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let id = new_id();
+        let answer = send_event(&app, &sentry_event(&id, "KeyError", "refund", 10)).await;
+        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(app.process().await, 1);
+
+        let event_id = hyphens(&id);
+        let row = |column: &str| {
+            format!("SELECT CAST({column} AS TEXT) FROM events WHERE CAST(event_id AS TEXT) = '{event_id}'")
+        };
+        let text = |sql: String| {
+            let app = &app;
+            async move { app.text(&sql).await }
+        };
+        assert_eq!(text(row("received_at")).await.as_deref(), Some("2026-12-11 10:00:00"));
+        assert_eq!(text(row("environment")).await.as_deref(), Some("production"));
+        assert_eq!(text(row("\"release\"")).await.as_deref(), Some("shop@1.0.0"));
+        assert_eq!(text(row("level")).await.as_deref(), Some("error"));
+        assert_eq!(text(row("platform")).await.as_deref(), Some("python"));
+        assert_eq!(text(row("user_id")).await.as_deref(), Some("42"));
+        assert!(app.count("SELECT payload_size FROM events").await > 100);
+
+        assert_eq!(
+            app.text("SELECT title FROM issues").await.as_deref(),
+            Some("KeyError: KeyError in refund")
+        );
+        assert_eq!(app.text("SELECT culprit FROM issues").await.as_deref(), Some("refund"));
+        assert_eq!(
+            app.text("SELECT status FROM issues").await.as_deref(),
+            Some("unresolved")
+        );
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 1);
+        assert_eq!(app.count("SELECT users_seen FROM issues").await, 1);
+        assert_eq!(app.count("SELECT grouping_version FROM issues").await, 1);
+        assert_eq!(
+            app.text("SELECT CAST(first_seen AS TEXT) FROM issues").await.as_deref(),
+            Some("2026-12-11 10:00:00")
+        );
+        assert_eq!(
+            app.text("SELECT first_release FROM issues").await.as_deref(),
+            Some("shop@1.0.0")
+        );
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM releases WHERE version = 'shop@1.0.0'")
+                .await,
+            1
+        );
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM environments WHERE name = 'production'")
+                .await,
+            1
+        );
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM event_tags WHERE \"key\" = 'tenant' AND \"value\" = 'acme'")
+                .await,
+            1
+        );
+        assert_eq!(
+            app.count("SELECT count FROM issue_hourly_counts WHERE CAST(hour AS TEXT) = '2026-12-11 10:00:00'")
+                .await,
+            1
+        );
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_signals WHERE kind = 'new_issue' AND processed_at IS NULL")
+                .await,
+            1
+        );
+        assert_eq!(
+            app.text("SELECT CAST(event_id AS TEXT) FROM issue_signals").await,
+            Some(event_id.clone())
+        );
+
+        // Two events of the same issue, one hour later, by another user.
+        app.set_time("2026-12-11T11:05:00Z");
+        let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
+        event["user"] = json!({"id": "43"});
+        event["release"] = json!("shop@1.0.1");
+        send_event(&app, &event).await;
+        send_event(&app, &with_new_id(event)).await;
+        assert_eq!(app.process().await, 2);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 3);
+        assert_eq!(app.count("SELECT users_seen FROM issues").await, 2);
+        assert_eq!(
+            app.text("SELECT CAST(last_seen AS TEXT) FROM issues").await.as_deref(),
+            Some("2026-12-11 11:05:00")
+        );
+        assert_eq!(
+            app.text("SELECT last_release FROM issues").await.as_deref(),
+            Some("shop@1.0.1")
+        );
+        assert_eq!(
+            app.text("SELECT first_release FROM issues").await.as_deref(),
+            Some("shop@1.0.0")
+        );
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_hourly_counts").await, 2);
+        assert_eq!(app.count("SELECT COUNT(*) FROM releases").await, 2);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 1);
+    }
+}
+
+#[laravel::test]
+async fn a_repeated_event_id_is_stored_one_time(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event = sentry_event(&new_id(), "KeyError", "refund", 10);
+        send_event(&app, &event).await;
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 2);
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 1);
+
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 1);
+
+        // A Rollbar uuid is the event id too.
+        let item = json!({"data": {
+            "uuid": "3f0c5e1a-8b2d-4c7e-9a61-2d4b8f0e7c35",
+            "body": {"message": {"body": "x"}}
+        }});
+        for _ in 0..2 {
+            let answer = app
+                .send(post_with(
+                    "/api/1/item/",
+                    &[("x-rollbar-access-token", ROLLBAR_SERVER)],
+                    serde_json::to_vec(&item).unwrap(),
+                ))
+                .await;
+            assert_eq!(answer.status, StatusCode::OK);
+        }
+        app.process().await;
+        assert_eq!(
+            app.count(
+                "SELECT COUNT(*) FROM events WHERE CAST(event_id AS TEXT) = '3f0c5e1a-8b2d-4c7e-9a61-2d4b8f0e7c35'"
+            )
+            .await,
+            1
+        );
+        let report = app.state.metrics().report(&app.state.now(), app.state.spool());
+        assert_eq!(report["totals"]["duplicates"], 3);
+    }
+}
+
+#[laravel::test]
+async fn a_restart_writes_the_events_that_the_last_process_did_not_write(laravel: Application) {
+    for app in TestApp::all(&laravel).await {
+        for _ in 0..3 {
+            let answer = send_event(&app, &sentry_event(&new_id(), "E", "f", 1)).await;
+            assert_eq!(answer.status, StatusCode::OK);
+        }
+        // The process stops before the worker runs.
+        let mut app = app.restart().await;
+        assert_eq!(app.state.spool().pending(), 3);
+        assert_eq!(app.process().await, 3);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 3);
+        assert_eq!(app.state.spool().pending(), 0);
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+    }
+}
+
+#[laravel::test]
+async fn a_stop_after_the_commit_and_before_the_ack_writes_no_event_twice(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        for _ in 0..3 {
+            send_event(&app, &sentry_event(&new_id(), "E", "f", 1)).await;
+        }
+        // Keep a copy of the spool. The worker writes the events. Then the
+        // copy goes back in place: this is the disk of a process that
+        // stopped after the commit and before the spool deleted the
+        // records.
+        let spool = app.spool_dir();
+        let copy = spool.with_extension("copy");
+        copy_dir(&spool, &copy);
+        assert_eq!(app.process().await, 3);
+        let stopped = app.restart().await;
+        std::fs::remove_dir_all(&spool).unwrap();
+        std::fs::rename(&copy, &spool).unwrap();
+
+        let mut app = stopped.restart().await;
+        assert_eq!(app.state.spool().pending(), 3);
+        assert_eq!(app.process().await, 3);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 3);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 3);
+    }
+}
+
+#[laravel::test]
+async fn the_same_error_1000_times_is_one_issue(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        for _ in 0..1000 {
+            let answer = send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+            assert_eq!(answer.status, StatusCode::OK);
+        }
+        assert_eq!(app.process().await, 1000);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 1000);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1000);
+        assert_eq!(app.count("SELECT SUM(count) FROM issue_hourly_counts").await, 1000);
+    }
+}
+
+#[laravel::test]
+async fn grouping_ignores_line_numbers_and_splits_functions(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 99)).await;
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "charge", 10)).await;
+        assert_eq!(app.process().await, 3);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 2);
+        assert_eq!(
+            app.count("SELECT times_seen FROM issues WHERE culprit = 'refund'")
+                .await,
+            2
+        );
+    }
+}
+
+#[laravel::test]
+async fn the_secondary_hash_joins_an_event_with_other_in_app_flags(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        // The same frames, but the SDK marks the library frame as in-app.
+        let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
+        event["exception"]["values"][0]["stacktrace"]["frames"][0]["in_app"] = json!(true);
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 2);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 2);
+    }
+}
+
+#[laravel::test]
+async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec(r#"UPDATE projects SET scrub_rules = '["iban","phone"]' WHERE id = 1"#)
+            .await;
+        app.reload().await;
+        let id = new_id();
+        let event = json!({
+            "event_id": id,
+            "message": "Card 4111 1111 1111 1111 declined",
+            "request": {
+                "url": "https://shop.example.com/pay?token=abc&page=2",
+                "headers": {"Authorization": "Bearer x", "Accept": "a"},
+                "cookies": "laravel_session=abc",
+                "data": {"password": "p", "email": "ana@example.com"}
+            },
+            "extra": {"iban": "DE00", "phone_number": "555-0100", "cookie": "a=b", "retry": 1},
+            "user": {"id": "42", "email": "ana@example.com"}
+        });
+        send_event(&app, &event).await;
+        app.process().await;
+
+        let stored = app.payload(&hyphens(&id)).await;
+        assert_eq!(stored["message"]["formatted"], "Card [Filtered] declined");
+        assert_eq!(stored["request"]["query_string"], "token=[Filtered]&page=2");
+        assert_eq!(stored["request"]["headers"]["Authorization"], "[Filtered]");
+        assert_eq!(stored["request"]["headers"]["Accept"], "a");
+        assert_eq!(stored["request"]["cookies"]["laravel_session"], "[Filtered]");
+        assert_eq!(stored["request"]["data"]["password"], "[Filtered]");
+        assert_eq!(stored["request"]["data"]["email"], "ana@example.com");
+        assert_eq!(stored["extra"]["iban"], "[Filtered]");
+        assert_eq!(stored["extra"]["phone_number"], "[Filtered]");
+        assert_eq!(stored["extra"]["cookie"], "[Filtered]");
+        assert_eq!(stored["extra"]["retry"], 1);
+        assert_eq!(stored["user"]["email"], "ana@example.com");
+    }
+}
+
+/// Marks the issue resolved, as Laravel does.
+async fn resolve(app: &TestApp, release: Option<&str>) {
+    let release = release.map_or("NULL".to_string(), |r| format!("'{r}'"));
+    app.exec(&format!(
+        "UPDATE issues SET status = 'resolved', resolved_at = '2026-12-11 10:30:00', is_regression = '0', resolved_in_release = {release}"
+    ))
+    .await;
+}
+
+fn released(release: &str) -> Value {
+    let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
+    event["release"] = json!(release);
+    event
+}
+
+async fn regressions(app: &TestApp) -> i64 {
+    app.count("SELECT COUNT(*) FROM issue_signals WHERE kind = 'regression'")
+        .await
+}
+
+#[laravel::test]
+async fn an_event_for_a_resolved_issue_is_a_regression(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        send_event(&app, &released("1.0")).await;
+        app.process().await;
+        resolve(&app, None).await;
+
+        app.set_time("2026-12-11T11:00:00Z");
+        send_event(&app, &released("1.0")).await;
+        app.process().await;
+
+        assert_eq!(
+            app.text("SELECT status FROM issues").await.as_deref(),
+            Some("unresolved")
+        );
+        assert_eq!(app.count("SELECT CAST(is_regression AS INTEGER) FROM issues").await, 1);
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issues WHERE resolved_at IS NULL").await,
+            1
+        );
+        assert_eq!(
+            app.text("SELECT CAST(regressed_at AS TEXT) FROM issues")
+                .await
+                .as_deref(),
+            Some("2026-12-11 11:00:00")
+        );
+        assert_eq!(regressions(&app).await, 1);
+
+        // A muted issue gets its events, and no state change.
+        app.exec("UPDATE issues SET status = 'muted'").await;
+        send_event(&app, &released("1.0")).await;
+        app.process().await;
+        assert_eq!(app.text("SELECT status FROM issues").await.as_deref(), Some("muted"));
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 3);
+        assert_eq!(regressions(&app).await, 1);
+    }
+}
+
+#[laravel::test]
+async fn resolved_in_release_respects_the_release_order(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        // The releases in order: 1.0, 1.1, then 1.2 later.
+        send_event(&app, &released("1.0")).await;
+        app.process().await;
+        send_event(&app, &released("1.1")).await;
+        app.process().await;
+        resolve(&app, Some("1.1")).await;
+
+        // The same release and an older release: no regression.
+        send_event(&app, &released("1.1")).await;
+        send_event(&app, &released("1.0")).await;
+        // An event with no release: no regression.
+        let mut no_release = released("x");
+        no_release.as_object_mut().unwrap().remove("release");
+        send_event(&app, &no_release).await;
+        app.process().await;
+        assert_eq!(app.text("SELECT status FROM issues").await.as_deref(), Some("resolved"));
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 5);
+        assert_eq!(regressions(&app).await, 0);
+
+        // A newer release: a regression.
+        send_event(&app, &released("1.2")).await;
+        app.process().await;
+        assert_eq!(
+            app.text("SELECT status FROM issues").await.as_deref(),
+            Some("unresolved")
+        );
+        assert_eq!(regressions(&app).await, 1);
+    }
+}
+
+async fn thresholds(app: &TestApp) -> i64 {
+    app.count("SELECT COUNT(*) FROM issue_signals WHERE kind = 'threshold'")
+        .await
+}
+
+#[laravel::test]
+async fn a_threshold_rule_writes_one_signal_in_each_window(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec(
+            "INSERT INTO alert_rules (project_id, name, \"trigger\", threshold_count, threshold_window_minutes, environment, cooldown_minutes, is_active, created_at, updated_at)
+             VALUES (1, 'Spike', 'threshold', 3, 60, 'production', 60, '1', '2026-12-11 09:00:00', '2026-12-11 09:00:00')",
+        )
+        .await;
+        app.reload().await;
+
+        for _ in 0..2 {
+            send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        }
+        // An event of another environment does not count.
+        let mut staging = sentry_event(&new_id(), "KeyError", "refund", 10);
+        staging["environment"] = json!("staging");
+        send_event(&app, &staging).await;
+        app.process().await;
+        assert_eq!(thresholds(&app).await, 0);
+
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        app.process().await;
+        assert_eq!(thresholds(&app).await, 1);
+        let data: Value = serde_json::from_str(
+            &app.text("SELECT CAST(data AS TEXT) FROM issue_signals WHERE kind = 'threshold'")
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(data, json!({"count": 3, "window_minutes": 60}));
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_signals WHERE kind = 'threshold' AND alert_rule_id IS NOT NULL")
+                .await,
+            1
+        );
+
+        // More events in the same window: no second signal.
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        app.process().await;
+        assert_eq!(thresholds(&app).await, 1);
+
+        // In the next window, 3 new events give a new signal.
+        app.set_time("2026-12-11T11:30:00Z");
+        for _ in 0..3 {
+            send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        }
+        app.process().await;
+        assert_eq!(thresholds(&app).await, 2);
+    }
+}
+
+#[laravel::test]
+async fn last_used_at_is_written_at_most_one_time_each_minute(laravel: Application) {
+    for app in TestApp::all(&laravel).await {
+        let last_used = "SELECT CAST(last_used_at AS TEXT) FROM project_keys WHERE id = 1";
+        let flush = || app.state.keys().flush_used(app.state.now());
+
+        send_event(&app, &json!({"message": "x"})).await;
+        assert_eq!(flush().await.unwrap(), 1);
+        assert_eq!(app.text(last_used).await.as_deref(), Some("2026-12-11 10:00:00"));
+        // The write does not change updated_at.
+        assert_eq!(
+            app.text("SELECT CAST(updated_at AS TEXT) FROM project_keys WHERE id = 1")
+                .await
+                .as_deref(),
+            Some("2026-12-11 09:00:00")
+        );
+
+        app.set_time("2026-12-11T10:00:30Z");
+        send_event(&app, &json!({"message": "x"})).await;
+        assert_eq!(flush().await.unwrap(), 0);
+
+        app.set_time("2026-12-11T10:01:00Z");
+        assert_eq!(flush().await.unwrap(), 1);
+        assert_eq!(app.text(last_used).await.as_deref(), Some("2026-12-11 10:00:30"));
+
+        // No new use: no write.
+        app.set_time("2026-12-11T10:05:00Z");
+        assert_eq!(flush().await.unwrap(), 0);
+    }
+}
+
+#[laravel::test]
+async fn an_event_of_a_deleted_project_is_dropped(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        send_event(&app, &json!({"message": "x"})).await;
+        app.exec("DELETE FROM projects WHERE id = 1").await;
+        app.reload().await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 0);
+        assert_eq!(app.state.spool().pending(), 0);
+    }
+}
+
+async fn pairs(app: &TestApp, table: &str) -> i64 {
+    app.count(&format!("SELECT COUNT(*) FROM {table}")).await
+}
+
+#[laravel::test]
+async fn the_worker_writes_the_issue_filter_pairs(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        // A new issue: one pair in each table.
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        app.process().await;
+        let issue = app.count("SELECT id FROM issues").await;
+        assert_eq!(
+            app.count(&format!(
+                "SELECT COUNT(*) FROM issue_environments WHERE project_id = 1 AND issue_id = {issue} AND environment = 'production'"
+            ))
+            .await,
+            1
+        );
+        assert_eq!(
+            app.count(&format!(
+                "SELECT COUNT(*) FROM issue_releases WHERE project_id = 1 AND issue_id = {issue} AND \"release\" = 'shop@1.0.0'"
+            ))
+            .await,
+            1
+        );
+
+        // An existing issue gets its new pairs. A repeated pair, in the same
+        // batch or in a later batch, writes no second row.
+        let mut staging = sentry_event(&new_id(), "KeyError", "refund", 10);
+        staging["environment"] = json!("staging");
+        staging["release"] = json!("shop@1.0.1");
+        send_event(&app, &staging).await;
+        send_event(&app, &with_new_id(staging)).await;
+        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        assert_eq!(app.process().await, 3);
+        assert_eq!(pairs(&app, "issue_environments").await, 2);
+        assert_eq!(pairs(&app, "issue_releases").await, 2);
+        assert_eq!(
+            app.count(&format!(
+                "SELECT COUNT(*) FROM issue_environments WHERE issue_id = {issue} AND environment = 'staging'"
+            ))
+            .await,
+            1
+        );
+
+        // No environment and no release: no pair.
+        let mut bare = sentry_event(&new_id(), "KeyError", "refund", 10);
+        bare.as_object_mut().unwrap().remove("environment");
+        bare.as_object_mut().unwrap().remove("release");
+        send_event(&app, &bare).await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(pairs(&app, "issue_environments").await, 2);
+        assert_eq!(pairs(&app, "issue_releases").await, 2);
+    }
+}
+
+#[laravel::test]
+async fn a_long_value_has_the_same_pair_as_the_event_column(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let id = new_id();
+        let mut event = sentry_event(&id, "KeyError", "refund", 10);
+        event["environment"] = json!("e".repeat(65));
+        event["release"] = json!("r".repeat(201));
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 1);
+
+        let event_id = hyphens(&id);
+        let environment = app
+            .text(&format!(
+                "SELECT environment FROM events WHERE CAST(event_id AS TEXT) = '{event_id}'"
+            ))
+            .await
+            .unwrap();
+        let release = app
+            .text(&format!(
+                "SELECT \"release\" FROM events WHERE CAST(event_id AS TEXT) = '{event_id}'"
+            ))
+            .await
+            .unwrap();
+        assert_eq!(environment.chars().count(), 64);
+        assert_eq!(release.chars().count(), 200);
+        assert_eq!(
+            app.text("SELECT environment FROM issue_environments").await,
+            Some(environment)
+        );
+        assert_eq!(app.text("SELECT \"release\" FROM issue_releases").await, Some(release));
+    }
+}
+
+#[laravel::test]
+async fn a_batch_writes_one_row_for_each_distinct_pair(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        // 500 events over 30 issues. index % 30 picks the issue. An even
+        // issue sees the environments 0 and 2, an odd issue sees 1 and 3:
+        // 60 pairs. Each issue has at least 16 events, so it sees each of
+        // the 7 releases: 210 pairs.
+        for index in 0..500u64 {
+            let mut event = sentry_event(&new_id(), "KeyError", &format!("f{}", index % 30), 1);
+            event["environment"] = json!(format!("env{}", index % 4));
+            event["release"] = json!(format!("shop@1.0.{}", index % 7));
+            send_event(&app, &event).await;
+        }
+        assert_eq!(app.process().await, 500);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 30);
+        assert_eq!(pairs(&app, "issue_environments").await, 60);
+        assert_eq!(pairs(&app, "issue_releases").await, 210);
+    }
+}
+
+/// The event of `count_on_issue`: issue 1 of project 1, with no release.
+fn plain_event() -> app::ingest::store::NewEvent {
+    app::ingest::store::NewEvent {
+        project_id: 1,
+        event_id: String::new(),
+        received_at: "2026-12-12 11:00:00".into(),
+        received_hour: "2026-12-12 11:00:00".into(),
+        occurred_at: None,
+        environment: None,
+        release: None,
+        level: "error".into(),
+        platform: None,
+        user_id: None,
+        payload: Vec::new(),
+        payload_size: 0,
+        tags: Vec::new(),
+        fingerprint: String::new(),
+        secondary_hash: None,
+        grouping_version: 1,
+        title: String::new(),
+        culprit: None,
+    }
+}
+
+/// Issue 1 in `status`, and the worker read it as resolved. Returns the return value of the
+/// regression UPDATE and the status, `times_seen` and `is_regression` of the issue after it.
+async fn regress_issue_in(app: &TestApp, status: &str) -> (bool, Option<String>, i64, i64) {
+    let at = "'2026-12-12 10:00:00'";
+    app.exec(&format!(
+        "INSERT INTO issues (id, project_id, fingerprint, title, level, status, first_seen, last_seen, times_seen, created_at, updated_at) \
+         VALUES (1, 1, 'f1', 'Error', 'error', '{status}', {at}, {at}, 1, {at}, {at})"
+    ))
+    .await;
+    let regressed = app::ingest::store::count_on_issue(&plain_event(), 1, true, "2026-12-12 11:00:00")
+        .await
+        .expect("count the event");
+    (
+        regressed,
+        app.text("SELECT status FROM issues WHERE id = 1").await,
+        app.count("SELECT times_seen FROM issues WHERE id = 1").await,
+        app.count("SELECT CAST(is_regression AS INTEGER) FROM issues WHERE id = 1")
+            .await,
+    )
+}
+
+/// A user mutes the issue after the worker read it as resolved. The regression must not
+/// overwrite the mute (B-010). The event still counts.
+#[laravel::test]
+async fn a_regression_does_not_overwrite_a_status_that_a_user_changed(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let (regressed, status, times_seen, is_regression) = regress_issue_in(&app, "muted").await;
+    assert!(!regressed);
+    assert_eq!(status.as_deref(), Some("muted"));
+    assert_eq!((times_seen, is_regression), (2, 0));
+}
+
+#[laravel::test]
+async fn a_regression_reopens_a_resolved_issue(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let (regressed, status, times_seen, is_regression) = regress_issue_in(&app, "resolved").await;
+    assert!(regressed);
+    assert_eq!(status.as_deref(), Some("unresolved"));
+    assert_eq!((times_seen, is_regression), (2, 1));
+}

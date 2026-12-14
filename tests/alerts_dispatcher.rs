@@ -231,6 +231,26 @@ async fn a_muted_issue_sends_nothing(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn a_deleted_project_sends_nothing(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "All", SignalKind::NewIssue, &[&s.email]).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let signal = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+    let (project_id, now) = (s.project.id, laravel::now());
+    db::query!("UPDATE projects SET deleted_at = {now} WHERE id = {project_id}")
+        .update()
+        .await?;
+
+    app.command("rustybar:alerts:dispatch").await.assert_successful();
+
+    queue.assert_nothing_pushed();
+    assert!(fresh(&signal).await.processed_at.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn inactive_rules_and_channels_send_nothing(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let s = setup().await?;

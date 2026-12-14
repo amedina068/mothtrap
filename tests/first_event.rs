@@ -1,0 +1,312 @@
+//! The first-run page of a project. Ports `FirstEventPageTest` and
+//! `ServerTokenVisibilityTest::test_the_first_run_page_never_holds_the_server_token` of the PHP
+//! app. The test APP_URL is `http://localhost`, not `http://localhost:8080`.
+
+mod support;
+
+use app::actions::create_project::create_project;
+use app::models::{KeyKind, KeyScope, Organization, OrganizationUser, Project, ProjectKey, Role, User};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use support::{event, issue, member_of, other_project, utc, workspace};
+
+/// A project made by `CreateProject`, with its three keys, and its owner.
+async fn new_project() -> laravel::Result<(User, Project, Organization)> {
+    let (owner, _, organization) = workspace(Role::Owner).await?;
+    let project = create_project(&organization, "Backend", Some("laravel")).await?;
+
+    Ok((owner, project, organization))
+}
+
+/// The keys of the project of one kind. `scope: None` takes every scope.
+async fn keys(project: &Project, kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<Vec<ProjectKey>> {
+    let mut keys = ProjectKey::query()
+        .filter(ProjectKey::project_id.eq(project.id) & ProjectKey::kind.eq(kind))
+        .get()
+        .await?;
+    keys.retain(|key| scope.is_none() || key.scope == scope);
+
+    Ok(keys)
+}
+
+async fn delete_keys(project: &Project, kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<()> {
+    for key in keys(project, kind, scope).await? {
+        key.delete().await?;
+    }
+
+    Ok(())
+}
+
+fn url(project: &Project) -> String {
+    format!("/projects/{}/first-event", project.id)
+}
+
+fn contains(code: Option<&serde_json::Value>, needle: &str) -> bool {
+    code.and_then(serde_json::Value::as_str)
+        .is_some_and(|code| code.contains(needle))
+}
+
+#[laravel::test]
+async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    let sentry = keys(&project, KeyKind::Sentry, None).await?.remove(0);
+    let client = keys(&project, KeyKind::Rollbar, Some(KeyScope::PostClientItem))
+        .await?
+        .remove(0);
+    let dsn = format!("http://{}@localhost/{}", sentry.public_key, project.id);
+
+    let page = app
+        .get(url(&project))
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia();
+
+    page.component("projects/FirstEvent")
+        .equals("project", json!({ "id": project.id, "name": "Backend" }))
+        .equals("connection.dsn", &dsn)
+        .missing("connection.rollbar.access_token")
+        .missing("connection.rollbar.access_token_masked")
+        .equals("connection.rollbar.endpoint", "http://localhost/api/1/")
+        .equals("connection.rollbar.item_url", "http://localhost/api/1/item/")
+        .equals("client_token", &client.public_key)
+        .equals("can.manageKeys", true)
+        .has_count("snippets.groups", 2)
+        .equals(
+            "snippets.groups.0.snippets.0.steps.1.code",
+            format!("SENTRY_LARAVEL_DSN={dsn}"),
+        )
+        .equals(
+            "snippets.groups.1.snippets.0.steps.1.code",
+            "ROLLBAR_TOKEN=<post_server_item token>\nLOG_STACK=single,rollbar",
+        )
+        .equals("snippets.groups.1.snippets.2.id", "rollbar-js")
+        .equals("firstEvent", json!(null));
+
+    assert!(contains(
+        page.prop("snippets.groups.1.snippets.0.steps.2.code"),
+        "'endpoint' => 'http://localhost/api/1/',"
+    ));
+    assert!(contains(
+        page.prop("snippets.groups.1.snippets.2.steps.1.code"),
+        &format!("accessToken: '{}'", client.public_key)
+    ));
+    assert!(contains(
+        page.prop("snippets.groups.1.snippets.3.steps.1.code"),
+        "endpoint: 'http://localhost/api/1/item/',"
+    ));
+    assert!(contains(
+        page.prop("snippets.groups.1.snippets.4.steps.1.code"),
+        "endpoint='http://localhost/api/1/',"
+    ));
+    let test_event = page.prop("snippets.test_event.code");
+    assert!(contains(
+        test_event,
+        &format!("'http://localhost/api/{}/envelope/'", project.id)
+    ));
+    assert!(contains(test_event, &format!("sentry_key={},", sentry.public_key)));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_old_project_without_a_browser_token_gets_a_placeholder_and_no_fallback(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    delete_keys(&project, KeyKind::Rollbar, Some(KeyScope::PostClientItem)).await?;
+
+    let page = app.get(url(&project)).acting_as(&owner).await.assert_inertia();
+
+    page.equals("client_token", json!(null))
+        .equals("snippets.groups.1.snippets.2.id", "rollbar-js");
+    assert!(contains(
+        page.prop("snippets.groups.1.snippets.2.steps.1.code"),
+        "accessToken: '<post_client_item token>'"
+    ));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_create_browser_token_button_adds_one_browser_token(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    delete_keys(&project, KeyKind::Rollbar, Some(KeyScope::PostClientItem)).await?;
+
+    app.post(format!("/projects/{}/keys", project.id))
+        .acting_as(&owner)
+        .from(&url(&project))
+        .form([
+            ("name", "Browser token"),
+            ("kind", "rollbar"),
+            ("scope", "post_client_item"),
+        ])
+        .await
+        .assert_redirect_to(url(&project));
+
+    let client = keys(&project, KeyKind::Rollbar, Some(KeyScope::PostClientItem)).await?;
+    assert_eq!(client.len(), 1);
+
+    app.get(url(&project))
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .equals("client_token", &client[0].public_key);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_member_cannot_create_a_browser_token(app: Application) -> laravel::Result<()> {
+    let (_, project, organization) = new_project().await?;
+    delete_keys(&project, KeyKind::Rollbar, Some(KeyScope::PostClientItem)).await?;
+    let member = member_of(&organization, Role::Member).await?;
+
+    app.get(url(&project))
+        .acting_as(&member)
+        .await
+        .assert_inertia()
+        .equals("client_token", json!(null))
+        .equals("can.manageKeys", false);
+
+    app.post(format!("/projects/{}/keys", project.id))
+        .acting_as(&member)
+        .form([
+            ("name", "Browser token"),
+            ("kind", "rollbar"),
+            ("scope", "post_client_item"),
+        ])
+        .await
+        .assert_forbidden();
+
+    assert!(
+        keys(&project, KeyKind::Rollbar, Some(KeyScope::PostClientItem))
+            .await?
+            .is_empty()
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_page_reports_the_first_event(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    let issue_id = issue(&project, "RuntimeException: rustybar test event", None).await?;
+    let later = issue(&project, "A later issue", None).await?;
+    event(&project, later, None, utc(2026, 12, 12, 9)).await?;
+    event(&project, issue_id, None, utc(2026, 12, 11, 10)).await?;
+
+    app.get(url(&project)).acting_as(&owner).await.assert_inertia().equals(
+        "firstEvent",
+        json!({
+            "issue_id": issue_id,
+            "issue_url": format!("http://localhost/projects/{}/issues/{issue_id}", project.id),
+            "title": "RuntimeException: rustybar test event",
+            "received_at": "2026-12-11T10:00:00Z",
+        }),
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_partial_reload_returns_only_the_first_event(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    let issue_id = issue(&project, "RuntimeException: rustybar test event", None).await?;
+    event(&project, issue_id, None, utc(2026, 12, 11, 10)).await?;
+
+    app.get(url(&project))
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .reload_only(&["firstEvent"])
+        .await
+        .equals("firstEvent.title", "RuntimeException: rustybar test event")
+        .missing("snippets")
+        .missing("connection")
+        .missing("client_token");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_guest_goes_to_the_login_page(app: Application) -> laravel::Result<()> {
+    let (_, project, _) = new_project().await?;
+
+    app.get(url(&project)).await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_user_of_another_organization_gets_404(app: Application) -> laravel::Result<()> {
+    let (_, project, _) = new_project().await?;
+    let other = other_project().await?;
+    let stranger = User::factory().create().await?;
+    create!(OrganizationUser {
+        organization_id: other.organization_id,
+        user_id: stranger.id,
+        role: Role::Owner,
+    })
+    .await?;
+
+    app.get(url(&project)).acting_as(&stranger).await.assert_not_found();
+    app.get("/projects/abc/first-event")
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+    app.get("/projects/999999/first-event")
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_member_of_the_organization_can_open_the_page(app: Application) -> laravel::Result<()> {
+    let (_, project, organization) = new_project().await?;
+    let member = member_of(&organization, Role::Member).await?;
+
+    app.get(url(&project))
+        .acting_as(&member)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("workspace.project.id", project.id);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_project_with_no_rollbar_token_still_shows_the_page(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    delete_keys(&project, KeyKind::Rollbar, None).await?;
+
+    app.get(url(&project))
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("connection.rollbar.item_url", "http://localhost/api/1/item/");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_first_run_page_never_holds_the_server_token(app: Application) -> laravel::Result<()> {
+    let (_, project, organization) = new_project().await?;
+    let server = keys(&project, KeyKind::Rollbar, Some(KeyScope::PostServerItem))
+        .await?
+        .remove(0);
+
+    for role in [Role::Owner, Role::Admin, Role::Member] {
+        let user = member_of(&organization, role).await?;
+        let response = app.get(url(&project)).acting_as(&user).await;
+
+        response.assert_ok();
+        assert!(!response.text().contains(&server.public_key), "{role:?} page");
+    }
+
+    Ok(())
+}

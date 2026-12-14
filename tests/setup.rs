@@ -70,10 +70,8 @@ async fn a_wrong_token_flashes_a_notice(app: Application) {
 async fn the_form_creates_the_owner_the_organization_and_the_project(app: Application) -> laravel::Result<()> {
     let token = instance_setup::token()?;
 
-    app.post("/setup")
-        .form(owner_form(&token))
-        .await
-        .assert_redirect_to("/dashboard")
+    let response = app.post("/setup").form(owner_form(&token)).await;
+    response
         .assert_header("cache-control", "no-store, private")
         .assert_session_missing("setup_token");
 
@@ -104,6 +102,8 @@ async fn the_form_creates_the_owner_the_organization_and_the_project(app: Applic
         .await?
         .expect("the project exists");
     assert_eq!(project.name, "Backend");
+    // The first-run page of the first project shows the DSN and the SDK snippets.
+    response.assert_redirect_to(format!("/projects/{}/first-event", project.id));
     assert_eq!(project.slug, "backend");
     assert_eq!(project.rate_limit_per_minute, Some(1000));
     assert_eq!(
@@ -153,7 +153,7 @@ async fn the_form_uses_the_token_in_the_session(app: Application) -> laravel::Re
         .with_session(json!({ "setup_token": token }))
         .form(form)
         .await
-        .assert_redirect_to("/dashboard");
+        .assert_redirect();
 
     assert!(User::query().exists().await?);
 

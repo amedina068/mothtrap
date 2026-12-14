@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::actions::members;
 use crate::http::handlers::home;
+use crate::http::toast_success as toast;
 use crate::models::{OrganizationUser, Role, User};
 use crate::queries::members as rows;
 use crate::services::current_organization::{self, Membership};
@@ -97,11 +98,6 @@ pub(crate) async fn managing_membership(user: &User) -> laravel::Result<Membersh
     }
 
     Ok(membership)
-}
-
-/// A success toast on the next page.
-pub(crate) fn toast(message: String) -> laravel::Result<()> {
-    inertia::flash("toast", json!({ "type": "success", "message": message }))
 }
 
 /// The member and the role. 404 when the user is not a member of the organization.
