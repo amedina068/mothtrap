@@ -18,9 +18,11 @@ import {
  * - member: a member of "Example Inc". Not an admin, so the project
  *   settings, the keys and the members pages are read-only for this user.
  *   No role is read-only for issues yet: every member can change them.
- * - twoFactor: a member with two-factor authentication on. Make the code
- *   from `secret` (base32, TOTP, 30 seconds, 6 digits).
- *   `loginLinks` are 2 one-time login links (a path) for this user.
+ * - twoFactor: 2 users with two-factor authentication on. The first one is
+ *   a member of "Example Inc". A login uses up the code of the current
+ *   window, so a test retry takes the second user. Make the code from
+ *   `secret` (base32, TOTP, 30 seconds, 6 digits). `loginLink` is a
+ *   one-time login link (a path).
  * - noProjects: the owner of an organization with no project.
  * - resets: 2 users with a valid password reset `token`. A reset uses up
  *   the token, so a test retry takes the next user.
@@ -39,7 +41,7 @@ export type E2eFixtures = {
     users: {
         owner: E2eUser;
         member: E2eUser;
-        twoFactor: E2eUser & { secret: string; loginLinks: string[] };
+        twoFactor: (E2eUser & { secret: string; loginLink: string })[];
         noProjects: E2eUser;
         resets: (E2eUser & { token: string })[];
         unverified: E2eUser;

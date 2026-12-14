@@ -13,8 +13,7 @@ import {
 } from '../fixtures';
 
 /** Opens the security page. It confirms the password when the app asks. */
-async function openSecurity(page: Page, user: E2eUser): Promise<void> {
-    await logInOnce(page, user);
+async function goToSecurity(page: Page): Promise<void> {
     await page.goto('/settings/security');
 
     if (page.url().endsWith('/user/confirm-password')) {
@@ -30,6 +29,11 @@ async function openSecurity(page: Page, user: E2eUser): Promise<void> {
     await expect(
         page.getByRole('heading', { level: 1, name: 'Security' }),
     ).toBeVisible();
+}
+
+async function openSecurity(page: Page, user: E2eUser): Promise<void> {
+    await logInOnce(page, user);
+    await goToSecurity(page);
 }
 
 /** axe on the open dialog only. Radix hides the page behind it. */
@@ -75,19 +79,34 @@ test.describe('security settings', () => {
     });
 
     test.describe('two-factor authentication', () => {
-        // Turn it off again, also when the test fails (B-037).
+        // Turn it off again, also when the test fails (B-037). The test
+        // clears the cookies, but the saved session of logInOnce is still
+        // valid on the server.
         test.afterEach(async ({ page }) => {
-            await page.request.delete('/user/two-factor-authentication', {
-                headers: await jsonHeaders(page),
+            const { password, users } = fixtures();
+
+            await page.context().clearCookies();
+            await logInOnce(page, users.noProjects);
+            const headers = await jsonHeaders(page);
+            await page.request.post('/user/confirm-password', {
+                headers,
+                data: { password },
                 maxRedirects: 0,
             });
+            const response = await page.request.delete(
+                '/user/two-factor-authentication',
+                { headers, maxRedirects: 0 },
+            );
+
+            expect(response.status(), 'turn off two-factor').toBeLessThan(300);
         });
 
-        test('turns on, shows the recovery codes one time, makes new codes and turns off', async ({
+        test('turns on, shows the recovery codes one time, logs in with a new code and turns off', async ({
             page,
         }) => {
             test.slow();
-            await openSecurity(page, fixtures().users.noProjects);
+            const { password, users } = fixtures();
+            await openSecurity(page, users.noProjects);
             await expect(
                 page.getByText('Two-factor authentication is off.'),
             ).toBeVisible();
@@ -99,13 +118,13 @@ test.describe('security settings', () => {
                 .click();
             const dialog = page.getByRole('dialog');
             await expect(dialog).toContainText('Google Authenticator');
-            const qr = dialog.getByRole('img', { name: /^QR code/ });
-            await expect(qr).toBeVisible();
+            await expect(
+                dialog.getByRole('img', {
+                    name: 'QR code for the authenticator app',
+                }),
+            ).toBeVisible();
             const key = (await dialog.locator('code').textContent()) ?? '';
             expect(key).toMatch(/^[A-Z2-7]{16,}$/);
-            await expect(qr).toHaveAccessibleName(
-                `QR code for the setup key ${key}`,
-            );
             await expect(
                 dialog.getByRole('link', {
                     name: /Read a guide to two-factor authentication/,
@@ -188,10 +207,31 @@ test.describe('security settings', () => {
             ).toBeVisible();
             await expect(codes.getByRole('listitem')).toHaveCount(8);
             await expect(codes).not.toContainText(first);
+            const kept =
+                (await codes.getByRole('listitem').first().textContent()) ?? '';
             await dialog
                 .getByRole('button', { name: 'I saved the codes' })
                 .click();
             await expect(dialog).toBeHidden();
+
+            // A new login asks for the second step, and a new recovery
+            // code passes it.
+            await page.context().clearCookies();
+            await page.goto('/login');
+            await page.getByLabel('Email address').fill(users.noProjects.email);
+            await page.getByLabel('Password', { exact: true }).fill(password);
+            await page.getByRole('button', { name: 'Log in' }).click();
+            await expect(page).toHaveURL(/\/two-factor-challenge$/);
+            await page
+                .getByRole('button', { name: 'Use a recovery code' })
+                .click();
+            await page.getByLabel('Recovery code').fill(kept);
+            await page.getByRole('button', { name: 'Continue' }).click();
+            await expect(page.getByRole('banner')).toBeVisible({
+                timeout: 15_000,
+            });
+
+            await goToSecurity(page);
 
             await page
                 .getByRole('button', {
