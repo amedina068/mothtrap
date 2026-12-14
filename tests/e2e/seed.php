@@ -94,6 +94,9 @@ foreach (['Rae Example' => 'rae@example.com', 'Ray Example' => 'ray@example.com'
     $resets[] = ['email' => $user->email, 'name' => $user->name, 'token' => Password::broker()->createToken($user)];
 }
 
+// A user who did not verify the email address: the verify email page.
+$unverified = User::query()->create(['name' => 'Uma Example', 'email' => 'uma@example.com', 'password' => E2E_PASSWORD]);
+
 /**
  * Makes an issue with one event in the Storefront project.
  *
@@ -162,6 +165,14 @@ $systemFrames = $issueWithEvent('RuntimeException: trace with 12 system frames',
     'exception' => ['values' => [['type' => 'RuntimeException', 'value' => 'trace with 12 system frames', 'stacktrace' => ['frames' => $frames]]]],
 ]);
 
+// The demo has 4 releases per project. 22 more releases with no events give
+// the releases page of "Checkout web" a second page (25 rows per page).
+$checkout = Project::query()->where('organization_id', $organization->id)->where('name', 'Checkout web')->firstOrFail();
+
+for ($n = 2; $n <= 23; $n++) {
+    $checkout->releases()->create(['version' => "2026.12.{$n}"])->forceFill(['created_at' => $now->subHours(24 - $n)])->save();
+}
+
 $muted = Issue::query()->where('project_id', $storefront->id)->where('status', 'muted')->orderBy('id')->firstOrFail();
 
 $fixtures = [
@@ -172,6 +183,7 @@ $fixtures = [
         'twoFactor' => ['email' => $twoFactor->email, 'name' => $twoFactor->name, 'secret' => E2E_TWO_FACTOR_SECRET],
         'noProjects' => ['email' => $noProjects->email, 'name' => $noProjects->name],
         'resets' => $resets,
+        'unverified' => ['email' => $unverified->email, 'name' => $unverified->name],
     ],
     'projects' => Project::query()->where('organization_id', $organization->id)->orderBy('name')->get(['id', 'name'])
         ->map(fn (Project $project): array => ['id' => $project->id, 'name' => $project->name])->all(),
