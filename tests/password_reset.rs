@@ -195,3 +195,22 @@ async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> larav
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_reset_link_uses_app_url_and_not_the_host_of_the_request(app: Application) -> laravel::Result<()> {
+    user().await?;
+    let mail = mail::fake();
+
+    app.post("/forgot-password")
+        .header("host", "127.0.0.1:8443")
+        .header("x-forwarded-host", "evil.example.com")
+        .form([("email", "taylor@example.com")])
+        .await;
+
+    let queued = mail.queued::<ResetPasswordEmail>();
+    let url = &queued.last().expect("a reset mail").mailable().url;
+    assert!(url.starts_with("http://localhost/reset-password/"), "{url}");
+    assert!(url.ends_with("?email=taylor%40example.com"), "{url}");
+
+    Ok(())
+}

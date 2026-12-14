@@ -1,0 +1,8 @@
+{% extends "errors.layout" %}
+
+{% block title %}Log in to see this page{% endblock %}
+
+{% block message %}
+    <p>This page is only for signed-in users.</p>
+    <a class="action" href="/login">Log in</a>
+{% endblock %}

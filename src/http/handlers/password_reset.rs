@@ -4,15 +4,16 @@
 //! minutes, and only the newest link of a user works. The answer to a request is the same for
 //! each email, so it does not show who has an account.
 
-use laravel::auth::Passwords;
+use laravel::auth::{Passwords, ResetPasswordEmail};
 use laravel::cache;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
+use laravel::mail;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::models::User;
-use crate::services::password_rules;
+use crate::services::{app_url, password_rules};
 
 pub const LINK_SENT: &str = "We have emailed your password reset link.";
 
@@ -65,9 +66,28 @@ pub async fn store(passwords: Passwords<User>, Valid(form): Valid<ForgotPassword
         invalid!(email => WAIT);
     }
 
-    passwords.send_reset_link(&form.email).await?;
+    // The link uses APP_URL, never the host of the request (N6).
+    let email = form.email.clone();
+    passwords
+        .send_reset_link_with(&form.email, async move |user, token| {
+            let url = app_url::to(&format!("/reset-password/{token}?email={}", query_encode(&email)));
+
+            mail::to(&user).queue(ResetPasswordEmail { url, token }).await
+        })
+        .await?;
 
     Ok(Redirect::back().with("status", LINK_SENT))
+}
+
+/// Percent-encodes a query value: each byte that is not a letter, a digit or `-_.~`.
+fn query_encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(byte).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }
 
 /// `GET /reset-password/{token}`: the form for a new password.
