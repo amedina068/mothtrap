@@ -3,8 +3,18 @@
 
 pub mod alert_rules;
 pub mod channels;
+pub mod confirm_password;
 pub mod dashboard;
+pub mod email_verification;
 pub mod home;
+pub mod invitations;
+pub mod login_link;
+pub mod member_invitations;
+pub mod members;
+pub mod password_reset;
 pub mod projects;
 pub mod session;
+pub mod settings;
 pub mod setup;
+pub mod two_factor;
+pub mod two_factor_challenge;

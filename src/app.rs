@@ -4,7 +4,8 @@ use laravel::http::middleware::TokenMismatch;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, share_appearance};
+use crate::http::error_pages;
+use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, security, share_appearance};
 use crate::models::User;
 use crate::{routes, view};
 
@@ -31,7 +32,9 @@ pub fn configure() -> ApplicationBuilder {
         .with_routing(|routing, _| {
             routing.web(routes::web::routes).api(routes::api::routes).health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            security::configure(middleware, config);
+
             // The frontend writes these cookies, so they stay plain text.
             middleware.replace(EncryptCookies::except(["appearance", "sidebar_state"]));
 
@@ -45,6 +48,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_errors(|errors, _| {
             // The React app shows "Reload page" for a 419, as Laravel PHP answers an expired form.
             errors.status::<TokenMismatch>(419);
+            error_pages::configure(errors);
         })
 }
 

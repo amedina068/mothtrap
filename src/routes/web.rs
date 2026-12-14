@@ -1,10 +1,14 @@
-use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail};
 use laravel::http::Method;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{alert_rules, channels, dashboard, home, projects, session, setup};
-use crate::http::middleware::flash_session_end;
+use crate::http::handlers::settings::{appearance, profile, security};
+use crate::http::handlers::{
+    alert_rules, channels, confirm_password, dashboard, email_verification, home, invitations, login_link,
+    member_invitations, members, password_reset, projects, session, setup, two_factor, two_factor_challenge,
+};
+use crate::http::middleware::{flash_session_end, require_password};
 
 pub fn routes(route: &mut Router) {
     route.get("/", home::show);
@@ -22,29 +26,95 @@ pub fn routes(route: &mut Router) {
 
         route.get("/login", session::create);
         route.post("/login", session::store);
+
+        route.get("/forgot-password", password_reset::create);
+        route.post("/forgot-password", password_reset::store);
+        route.get("/reset-password/{token}", password_reset::edit);
+        route.post("/reset-password", password_reset::update);
+
+        route.get("/two-factor-challenge", two_factor_challenge::create);
+        route.post("/two-factor-challenge", two_factor_challenge::store);
     });
+
+    // The one-time login link of the CLI. No guest middleware, as in the PHP app.
+    route
+        .get("/login/link/{user}/{nonce}", login_link::show)
+        .middleware(Throttle::per_minute(10).bucket("login-link"));
+
+    // The invitation link. A guest makes an account, and a logged-in user joins with one click.
+    route
+        .middleware(Throttle::per_minute(20).bucket("invitations"))
+        .group(|route| {
+            route.get("/invitations/{token}", invitations::show);
+            route.post("/invitations/{token}", invitations::store);
+        });
 
     route.middleware(flash_session_end).group(|route| {
         route.middleware(Authenticate).group(|route| {
             route.post("/logout", session::destroy);
-            route.any("/dashboard", dashboard::show);
-            route.get("/projects", projects::index);
 
-            // The notification channels of the organization, and the alert rules of a project.
-            route.get("/channels", channels::index);
-            route.post("/channels", channels::store);
-            route.patch("/channels/{channel}", channels::update);
-            route.delete("/channels/{channel}", channels::destroy);
+            route.get("/email/verify", email_verification::notice);
             route
-                .middleware(Throttle::per_minute(10).bucket("channel-test"))
-                .group(|route| {
-                    route.post("/channels/{channel}/test", channels::test);
-                });
+                .get("/email/verify/{id}/{hash}", email_verification::verify)
+                .middleware(Throttle::per_minute(6).bucket("verification-verify"));
+            route
+                .post("/email/verification-notification", email_verification::store)
+                .middleware(Throttle::per_minute(6).bucket("verification-send"));
 
-            route.get("/projects/{project}/alerts", alert_rules::index);
-            route.post("/projects/{project}/alerts", alert_rules::store);
-            route.patch("/projects/{project}/alerts/{rule}", alert_rules::update);
-            route.delete("/projects/{project}/alerts/{rule}", alert_rules::destroy);
+            route.get("/user/confirm-password", confirm_password::show);
+            route
+                .post("/user/confirm-password", confirm_password::store)
+                .middleware(Throttle::per_minute(6).bucket("confirm-password"));
+            route.get("/user/confirmed-password-status", confirm_password::status);
+
+            route.middleware(require_password).group(|route| {
+                route.post("/user/two-factor-authentication", two_factor::enable);
+                route.post("/user/confirmed-two-factor-authentication", two_factor::confirm);
+                route.delete("/user/two-factor-authentication", two_factor::disable);
+                route.get("/user/two-factor-qr-code", two_factor::qr_code);
+                route.get("/user/two-factor-secret-key", two_factor::secret_key);
+                route.get("/user/two-factor-recovery-codes", two_factor::recovery_codes);
+                route.post("/user/two-factor-recovery-codes", two_factor::regenerate_recovery_codes);
+            });
+
+            // An unverified user can still correct the email address.
+            route.redirect("/settings", "/settings/profile");
+            route.get("/settings/profile", profile::edit);
+            route.patch("/settings/profile", profile::update);
+
+            route.middleware(RequireVerifiedEmail).group(|route| {
+                route.any("/dashboard", dashboard::show);
+                route.get("/projects", projects::index);
+
+                route.get("/members", members::index);
+                route.post("/members/invitations", member_invitations::store);
+                route.delete("/members/invitations/{invitation}", member_invitations::destroy);
+                route.patch("/members/{member}", members::update);
+                route.delete("/members/{member}", members::destroy);
+
+                // The notification channels of the organization, and the alert rules of a project.
+                route.get("/channels", channels::index);
+                route.post("/channels", channels::store);
+                route.patch("/channels/{channel}", channels::update);
+                route.delete("/channels/{channel}", channels::destroy);
+                route
+                    .post("/channels/{channel}/test", channels::test)
+                    .middleware(Throttle::per_minute(10).bucket("channel-test"));
+
+                route.get("/projects/{project}/alerts", alert_rules::index);
+                route.post("/projects/{project}/alerts", alert_rules::store);
+                route.patch("/projects/{project}/alerts/{rule}", alert_rules::update);
+                route.delete("/projects/{project}/alerts/{rule}", alert_rules::destroy);
+
+                route
+                    .get("/settings/security", security::edit)
+                    .middleware(require_password);
+                route
+                    .put("/settings/password", security::update)
+                    .middleware(Throttle::per_minute(6).bucket("password-update"));
+                route.get("/settings/appearance", appearance::edit);
+                route.delete("/settings/profile", profile::destroy);
+            });
         });
     });
 

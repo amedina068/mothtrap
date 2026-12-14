@@ -1,11 +1,10 @@
 import { useForm } from '@inertiajs/react';
 import { UserPlus } from 'lucide-react';
-import type { FormEvent } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import { useState } from 'react';
 
-import { Banner } from '@/components/common/Banner';
-import { CopyField } from '@/components/common/CopyButton';
 import { Field } from '@/components/common/Field';
+import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
 import { SelectField } from '@/components/common/SelectField';
 import { Time } from '@/components/common/Time';
@@ -19,6 +18,8 @@ import type { InvitationLink } from '@/types/members';
 type InviteFormProps = {
     /** The roles that the user can give. */
     roles: string[];
+    /** Gets the focus after Done removes the link, for example the page h1. */
+    focusAfterDone: RefObject<HTMLElement | null>;
 };
 
 /**
@@ -27,7 +28,7 @@ type InviteFormProps = {
  * time, and never in the page props. A new submit removes the old link
  * first, so the user cannot send the old link by mistake.
  */
-export function InviteForm({ roles }: InviteFormProps) {
+export function InviteForm({ roles, focusAfterDone }: InviteFormProps) {
     const form = useForm({ email: '', role: 'member' });
     const [link, setLink] = useState<InvitationLink | null>(null);
     const { failure, clear, handlers } = useSaveFailure();
@@ -115,22 +116,20 @@ export function InviteForm({ roles }: InviteFormProps) {
                 </div>
             </form>
             {link && (
-                <Banner
-                    variant="success"
+                <OneTimeSecretBanner
                     title={`Send this link to ${link.email}.`}
-                >
-                    <div className="flex flex-col gap-2">
-                        <p>
-                            It works one time and expires{' '}
-                            <Time value={link.expires_at} />. rustybar shows it
-                            only now.
-                        </p>
-                        <CopyField
-                            value={link.url}
-                            label="Copy the invitation link"
-                        />
-                    </div>
-                </Banner>
+                    hint={
+                        <>
+                            The link works one time and expires{' '}
+                            <Time value={link.expires_at} />. To get a new link,
+                            make a new invitation.
+                        </>
+                    }
+                    copyLabel="Copy the invitation link"
+                    value={link.url}
+                    onDone={() => setLink(null)}
+                    focusAfterDone={focusAfterDone}
+                />
             )}
         </section>
     );

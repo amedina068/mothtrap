@@ -1,0 +1,79 @@
+//! The password confirmation: some pages and actions need the password again, at most
+//! `AUTH_PASSWORD_TIMEOUT` seconds (3 hours) before the request.
+//!
+//! The session keeps the time of the last confirmation under `auth.password_confirmed_at`, as
+//! Unix seconds, the same key as Laravel PHP. The intended URL is kept only as a relative path
+//! that starts with one `/`, so the redirect after the confirmation never leaves the app.
+
+use laravel::prelude::*;
+
+use crate::config::account::Account;
+
+pub const CONFIRMED_AT: &str = "auth.password_confirmed_at";
+
+/// The session key that `Redirect::intended` reads.
+pub const INTENDED: &str = "url.intended";
+
+/// Records a confirmation now.
+pub fn confirm(session: &Session) {
+    session.put(CONFIRMED_AT, laravel::now().timestamp().as_second());
+}
+
+/// Ends the confirmation, for example after a login.
+pub fn forget(session: &Session) {
+    session.forget(CONFIRMED_AT);
+}
+
+/// Whether the last confirmation is recent enough. A time in the future does not count, so a
+/// clock that moves back cannot extend a confirmation.
+pub fn is_recent(session: &Session) -> bool {
+    let Some(confirmed_at) = session.get::<i64>(CONFIRMED_AT) else {
+        return false;
+    };
+    let age = laravel::now().timestamp().as_second() - confirmed_at;
+    let timeout = laravel::config().section::<Account>().password_timeout;
+
+    (0..timeout).contains(&age)
+}
+
+/// Keeps the path and the query of the request as the intended URL.
+pub fn remember_intended(session: &Session, request: &Request) {
+    let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
+
+    if let Some(path) = safe_path(path) {
+        session.put(INTENDED, path);
+    }
+}
+
+/// Takes the intended URL from the session as a safe relative path. An absolute URL of the
+/// request origin becomes its path. Any other value is dropped.
+pub fn pull_intended(session: &Session, origin: &str) -> Option<String> {
+    let intended = session.pull::<String>(INTENDED)?;
+    let path = intended.strip_prefix(origin.trim_end_matches('/')).unwrap_or(&intended);
+
+    safe_path(path).map(str::to_owned)
+}
+
+/// The path when it is a relative path that starts with exactly one `/` and has no backslash.
+/// `//host`, `/\host` and `https://host` are refused.
+pub fn safe_path(path: &str) -> Option<&str> {
+    let relative = path.starts_with('/') && !path.starts_with("//");
+    let clean = !path.contains('\\') && !path.chars().any(char::is_control);
+
+    (relative && clean).then_some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_path;
+
+    #[test]
+    fn only_a_local_path_is_safe() {
+        assert_eq!(safe_path("/settings/security?x=1"), Some("/settings/security?x=1"));
+        assert_eq!(safe_path("//evil.test/a"), None);
+        assert_eq!(safe_path("/\\evil.test"), None);
+        assert_eq!(safe_path("https://evil.test"), None);
+        assert_eq!(safe_path("evil"), None);
+        assert_eq!(safe_path("/a\nb"), None);
+    }
+}

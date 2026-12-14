@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import { Banner } from '@/components/common/Banner';
 import { CopyField } from '@/components/common/CopyButton';
@@ -8,7 +8,7 @@ type OneTimeSecretBannerProps = {
     /** What to copy, for example "Copy the signing secret now." */
     title: string;
     /** How to get a new value, for example "Rotate the token." */
-    hint: string;
+    hint: ReactNode;
     /** A verb and an object, for example "Copy the signing secret". */
     copyLabel: string;
     value: string;
