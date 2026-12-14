@@ -7,8 +7,10 @@ use App\Models\Event;
 use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\Project;
+use App\Models\User;
 use Database\Factories\EventFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\CreatesWorkspace;
 use Tests\TestCase;
@@ -84,9 +86,14 @@ class IssuePagesTest extends TestCase
                 ->component('issues/Show')
                 ->where('detail.event.event_id', $latest->event_id)
                 ->where('detail.navigation.older', $older->event_id)
-                ->has('chart.hours', 24)
-                ->has('chart.days', 14)
-                ->where('can.update', true));
+                ->where('can.update', true)
+                ->missing('activity')
+                ->missing('members')
+                ->missing('counts')
+                ->missing('chart')
+                ->loadDeferredProps('chart', fn (Assert $reload) => $reload
+                    ->has('chart.hours', 24)
+                    ->has('chart.days', 14)));
 
         $this->actingAs($user)->get("/projects/{$project->id}/issues/{$issue->id}?event={$older->event_id}")
             ->assertOk()
@@ -98,6 +105,46 @@ class IssuePagesTest extends TestCase
 
         $this->actingAs($user)->get("/projects/{$project->id}/issues/{$issue->id}?event=00000000-0000-4000-8000-000000000000")
             ->assertNotFound();
+    }
+
+    /**
+     * The page polls the counts with a partial reload. The reload runs only
+     * the counts query, not the event, the trace or the tag summary.
+     */
+    public function test_a_poll_reloads_only_the_counts(): void
+    {
+        [$user, $project] = $this->workspace();
+        $issue = Issue::factory()->for($project)->create(['times_seen' => 3, 'users_seen' => 1]);
+        $event = Event::factory()->for($issue)->create();
+        $page = "/projects/{$project->id}/issues/{$issue->id}?event={$event->event_id}";
+
+        $issue->forceFill(['times_seen' => 7, 'users_seen' => 2, 'last_seen' => '2026-12-13 10:00:00'])->save();
+        $counts = ['times_seen' => 7, 'users_seen' => 2, 'last_seen' => '2026-12-13T10:00:00Z'];
+
+        $abilities = [];
+        Gate::before(function (User $user, string $ability) use (&$abilities): ?bool {
+            $abilities[] = $ability;
+
+            return null;
+        });
+
+        $this->actingAs($user)->get($page)
+            ->assertInertia(function (Assert $page) use ($counts, &$abilities): void {
+                $page->where('detail.issue.times_seen', 7)
+                    ->where('detail.issue.users_seen', 2)
+                    ->where('detail.issue.last_seen', $counts['last_seen'])
+                    ->where('can.update', true)
+                    ->missing('counts');
+
+                $abilities = [];
+                $page->reloadOnly('counts', fn (Assert $reload) => $reload
+                    ->where('counts', $counts)
+                    ->missing('detail')
+                    ->missing('can'));
+
+                // The poll checks no ability for the `can` prop.
+                $this->assertNotContains('update', $abilities);
+            });
     }
 
     public function test_an_issue_of_another_project_answers_404(): void
@@ -153,12 +200,7 @@ class IssuePagesTest extends TestCase
 
         $this->actingAs($user)->post("/projects/{$project->id}/issues/{$issue->id}/comments", ['body' => 'Look at the import job.'])->assertRedirect();
         $this->assertSame('Look at the import job.', $issue->comments()->sole()->body);
-
-        $this->actingAs($user)->get("/projects/{$project->id}/issues/{$issue->id}")
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('activity', 2)
-                ->where('activity.0.type', 'comment')
-                ->where('activity.1.type', 'assigned'));
+        $this->assertSame(['assigned'], $issue->activity()->where('type', '!=', 'commented')->pluck('type')->all());
     }
 
     public function test_a_large_payload_keeps_the_issue_page_fast(): void

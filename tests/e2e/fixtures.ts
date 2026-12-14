@@ -172,7 +172,8 @@ export async function logIn(page: Page, user: E2eUser): Promise<void> {
         .getByLabel('Password', { exact: true })
         .fill(fixtures().password);
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByRole('banner')).toBeVisible();
+    // A fresh login can take more than 5 s on a busy runner (B-036).
+    await expect(page.getByRole('banner')).toBeVisible({ timeout: 15_000 });
 }
 
 const savedSessions = new Map<
@@ -197,4 +198,90 @@ export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
 
     await logIn(page, user);
     savedSessions.set(user.email, await page.context().cookies());
+}
+
+export type E2eProject = { id: number; name: string };
+
+async function xsrfCookie(page: Page) {
+    const cookies = await page.context().cookies();
+
+    return cookies.find((cookie) => cookie.name === 'XSRF-TOKEN');
+}
+
+/**
+ * The headers of a JSON request that passes the CSRF check of Laravel. With
+ * no XSRF-TOKEN cookie yet, a GET request gets one. The page does not move.
+ */
+async function jsonHeaders(page: Page): Promise<Record<string, string>> {
+    let xsrf = await xsrfCookie(page);
+
+    if (!xsrf) {
+        await page.request.get('/projects');
+        xsrf = await xsrfCookie(page);
+    }
+
+    if (!xsrf) {
+        throw new Error('No XSRF-TOKEN cookie. Log in first.');
+    }
+
+    return {
+        Accept: 'application/json',
+        'X-XSRF-TOKEN': decodeURIComponent(xsrf.value),
+    };
+}
+
+/**
+ * Creates a project with a request, as the signed-in user. Delete it with
+ * `deleteProject` in a `finally` block.
+ */
+export async function createProject(
+    page: Page,
+    name: string,
+    platform = 'node',
+): Promise<E2eProject> {
+    const response = await page.request.post('/projects', {
+        headers: await jsonHeaders(page),
+        data: { name, platform },
+        maxRedirects: 0,
+    });
+    const id = /\/projects\/(\d+)\//.exec(response.headers().location ?? '');
+
+    if (!id) {
+        throw new Error(`The project was not created: ${response.status()}`);
+    }
+
+    return { id: Number(id[1]), name };
+}
+
+/**
+ * Deletes a project with a request, as the signed-in user. It reads the
+ * current name from the settings page, so a test can rename the project.
+ * A project that is already gone is not an error.
+ */
+export async function deleteProject(
+    page: Page,
+    project: E2eProject,
+): Promise<void> {
+    const settings = await page.request.get(`/projects/${project.id}/settings`);
+
+    if (settings.status() === 404) {
+        return;
+    }
+
+    const data =
+        /<script data-page="app" type="application\/json">(.*?)<\/script>/s.exec(
+            await settings.text(),
+        );
+    const name: string =
+        data === null
+            ? project.name
+            : (JSON.parse(data[1]).props.project?.name ?? project.name);
+
+    const response = await page.request.delete(`/projects/${project.id}`, {
+        headers: await jsonHeaders(page),
+        data: { confirm_name: name },
+        maxRedirects: 0,
+    });
+
+    expect(response.status(), `delete project ${project.id}`).toBe(302);
 }
