@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import {
+    expect,
+    type APIResponse,
+    type BrowserContext,
+    type Page,
+} from '@playwright/test';
 
 /**
  * The records that tests/e2e/seed.php writes on top of `rustybar:demo`.
@@ -46,6 +51,33 @@ export function fixtures(): E2eFixtures {
     ) as E2eFixtures;
 
     return cached;
+}
+
+/** The Inertia props of the page that the browser shows now. */
+export async function pageProps<T>(page: Page): Promise<T> {
+    const json = await page.evaluate(
+        () => document.querySelector('script[data-page]')?.textContent,
+    );
+
+    return (JSON.parse(json ?? '{}') as { props: T }).props;
+}
+
+/**
+ * Sends a JSON request as the signed-in user, with the CSRF header. It
+ * does not follow a redirect.
+ */
+export async function sendJson(
+    page: Page,
+    method: 'POST' | 'PATCH' | 'DELETE',
+    url: string,
+    data: Record<string, unknown>,
+): Promise<APIResponse> {
+    return page.request.fetch(url, {
+        method,
+        headers: await jsonHeaders(page),
+        data,
+        maxRedirects: 0,
+    });
 }
 
 /**

@@ -106,6 +106,18 @@ class Project extends Model
     }
 
     /**
+     * The names of the environments that are not hidden, in name order. The
+     * issue filters and the alert rule choices use this list.
+     *
+     * @return list<string>
+     */
+    public function visibleEnvironmentNames(): array
+    {
+        return array_values($this->environments()->where('is_hidden', false)->orderBy('name')->get(['name'])
+            ->map(fn (Environment $environment): string => $environment->name)->all());
+    }
+
+    /**
      * @return HasMany<AlertRule, $this>
      */
     public function alertRules(): HasMany
