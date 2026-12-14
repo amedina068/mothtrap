@@ -14,7 +14,7 @@ use crate::alerts::message::time;
 use crate::models::{
     AlertRule, AlertRuleChannel, Environment, Level, NotificationChannel, Project, Role, SignalKind, User,
 };
-use crate::services::current_organization::{self, Membership};
+use crate::services::project_access;
 
 /// One row of the rule list.
 #[derive(Debug, Serialize)]
@@ -43,7 +43,7 @@ struct ChannelChoice {
 
 /// `GET /projects/{project}/alerts`.
 pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id): Params<i64>) -> laravel::Result<Page> {
-    let (project, membership) = visible_project(&user, project_id).await?;
+    let (project, role) = visible_project(&user, project_id).await?;
 
     let rules = AlertRule::query()
         .filter(AlertRule::project_id.eq(project.id))
@@ -107,7 +107,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id):
             environments => environments,
             levels => ["fatal", "error", "warning", "info", "debug"],
             triggers => ["new_issue", "regression", "threshold"],
-            can => json!({ "manage": membership.has_role(Role::Admin) }),
+            can => json!({ "manage": role >= Role::Admin }),
         },
     ))
 }
@@ -137,9 +137,9 @@ impl ValidatesRequest for SaveAlertRule {
     async fn authorize(request: &Request) -> laravel::Result<bool> {
         let user = request.user::<User>().await?.or_abort(401)?;
         let project_id: i64 = request.route_as("project").map_err(|_| laravel::abort(404))?;
-        let (_, membership) = visible_project(&user, project_id).await?;
+        let (_, role) = visible_project(&user, project_id).await?;
 
-        Ok(membership.has_role(Role::Admin))
+        Ok(role >= Role::Admin)
     }
 }
 
@@ -251,26 +251,21 @@ fn toast(message: &str) -> laravel::Result<()> {
 
 /// The project, when the user is a member of its organization. Else 404, the same answer as for a
 /// project that does not exist.
-async fn visible_project(user: &User, project_id: i64) -> laravel::Result<(Project, Membership)> {
-    let membership = current_organization::for_user_or_fail(user).await?;
-    let project = Project::find(project_id).await?.or_abort(404)?;
+async fn visible_project(user: &User, project_id: i64) -> laravel::Result<(Project, Role)> {
+    let member = project_access::project(user, project_id).await?;
 
-    if project.organization_id != membership.organization.id {
-        return Err(laravel::abort(404));
-    }
-
-    Ok((project, membership))
+    Ok((member.project, member.role))
 }
 
 /// Like [`visible_project`], and 403 for a user who is not an admin or an owner.
-async fn manageable_project(user: &User, project_id: i64) -> laravel::Result<(Project, Membership)> {
-    let (project, membership) = visible_project(user, project_id).await?;
+async fn manageable_project(user: &User, project_id: i64) -> laravel::Result<(Project, Role)> {
+    let (project, role) = visible_project(user, project_id).await?;
 
-    if !membership.has_role(Role::Admin) {
+    if role < Role::Admin {
         return Err(laravel::abort(403));
     }
 
-    Ok((project, membership))
+    Ok((project, role))
 }
 
 /// The rule of the route, scoped to the project: a rule of another project answers 404.

@@ -197,9 +197,7 @@ pub fn time(timestamp: Timestamp) -> String {
 
 /// The URL of the issue page.
 pub fn issue_url(project_id: i64, issue_id: i64) -> String {
-    let app_url = laravel::config().app.url.trim_end_matches('/').to_owned();
-
-    format!("{app_url}/projects/{project_id}/issues/{issue_id}")
+    crate::services::app_url::to(&format!("/projects/{project_id}/issues/{issue_id}"))
 }
 
 /// The snake_case name of an enum value, as the database stores it.

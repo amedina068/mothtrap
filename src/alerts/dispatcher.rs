@@ -14,10 +14,9 @@
 use std::collections::{HashMap, HashSet};
 
 use laravel::cache;
-use laravel::db;
+use laravel::db::{self, Values, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -25,6 +24,7 @@ use crate::alerts::json::php_decoded;
 use crate::alerts::message::{AlertMessage, SignalParts};
 use crate::jobs::send_alert_notification::SendAlertNotification;
 use crate::models::{AlertRule, AlertRuleChannel, Issue, IssueStatus, Level, NotificationChannel, Project, SignalKind};
+use crate::support::utc;
 
 /// The most signals of one pass.
 pub const BATCH: usize = 500;
@@ -150,7 +150,7 @@ async fn run_locked(limit: usize) -> laravel::Result<DispatchResult> {
 /// Adds one attempt, and sets `processed_at` when `done`.
 async fn mark(signal: &SignalRow, done: bool) -> laravel::Result<()> {
     let attempts = signal.attempts.saturating_add(1);
-    let processed_at: Option<Timestamp> = done.then(|| laravel::now().timestamp());
+    let processed_at = done.then(utc::now);
     let id = signal.id;
 
     db::query!("UPDATE issue_signals SET processed_at = {processed_at}, attempts = {attempts} WHERE id = {id}")
@@ -283,10 +283,13 @@ async fn dispatch(
             .await?;
         }
 
-        AlertRule::query()
-            .filter(AlertRule::id.is_in(rule_ids.clone()))
-            .update()
-            .last_fired_at(Some(laravel::now().timestamp()))
+        db::table("alert_rules")
+            .filter(col("id").is_in(rule_ids.clone()))
+            .update(
+                Values::new()
+                    .set("last_fired_at", utc::now())
+                    .set("updated_at", utc::now()),
+            )
             .await?;
 
         Ok(())

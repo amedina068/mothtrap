@@ -5,12 +5,13 @@
 //! holds only a status code of the destination. The body of an HTTP answer and the text of a mail
 //! server can hold a token or data of an internal service, so the text never shows them.
 
-use laravel::model::update;
+use laravel::db::{self, Values, col};
 
 use crate::alerts::message::AlertMessage;
 use crate::alerts::senders::{ChannelType, SendError};
 use crate::alerts::webhook_http::HttpFailure;
 use crate::models::NotificationChannel;
+use crate::support::utc;
 
 /// The most characters of `last_error`.
 const MAX_ERROR_CHARS: usize = 1000;
@@ -42,11 +43,7 @@ pub async fn deliver(
     match result {
         Ok(()) => {
             if channel.last_error.is_some() {
-                update!(channel {
-                    last_error: None::<String>,
-                    last_error_at: None::<laravel::time::Timestamp>,
-                })
-                .await?;
+                save_error(channel, None).await?;
             }
 
             Ok(Ok(()))
@@ -56,15 +53,32 @@ pub async fn deliver(
             let stored: String = message.chars().take(MAX_ERROR_CHARS).collect();
             let permanent = matches!(&error, SendError::Mail(failure) if failure.permanent);
 
-            update!(channel {
-                last_error: Some(stored),
-                last_error_at: Some(laravel::now().timestamp()),
-            })
-            .await?;
+            save_error(channel, Some(stored)).await?;
 
             Ok(Err(ChannelSendFailed { message, permanent }))
         }
     }
+}
+
+/// Writes `last_error` and `last_error_at`, or clears both. The time binds through `support::utc`.
+async fn save_error(channel: &mut NotificationChannel, error: Option<String>) -> laravel::Result<()> {
+    let now = utc::now();
+    let at = error.is_some().then_some(now);
+
+    db::table("notification_channels")
+        .filter(col("id").eq(channel.id))
+        .update(
+            Values::new()
+                .set("last_error", error.clone())
+                .set("last_error_at", at)
+                .set("updated_at", now),
+        )
+        .await?;
+
+    channel.last_error_at = error.is_some().then(|| laravel::now().timestamp());
+    channel.last_error = error;
+
+    Ok(())
 }
 
 /// The one safe text of a failure.

@@ -8,7 +8,10 @@ use alerts_support::{issue, signal, workspace};
 use app::actions::prune_events::BATCH;
 use app::jobs::record_queue_heartbeat::RecordQueueHeartbeat;
 use app::models::{Issue, IssueActivity, IssueStatus, Level, Project, Role, SignalKind};
+use app::queries::issue_list;
+use app::queries::issue_search::IssueFilters;
 use app::services::heartbeats;
+use app::support::utc;
 use laravel::db;
 use laravel::model::update;
 use laravel::testing::prelude::*;
@@ -131,18 +134,12 @@ async fn it_deletes_in_batches(app: Application) -> laravel::Result<()> {
 async fn it_deletes_old_processed_signals_only(app: Application) -> laravel::Result<()> {
     let (_, project, _) = workspace(Role::Owner).await?;
     let issue = issue(&project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
-    let mut old_processed = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+    let old_processed = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
     let waiting = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
-    let mut recent = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+    let recent = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
     let now = laravel::now().timestamp().as_second();
-    update!(old_processed {
-        processed_at: Some(Timestamp::from_second(now - 31 * 86_400)?)
-    })
-    .await?;
-    update!(recent {
-        processed_at: Some(Timestamp::from_second(now - 86_400)?)
-    })
-    .await?;
+    processed(&old_processed, now - 31 * 86_400).await?;
+    processed(&recent, now - 86_400).await?;
 
     let data = prune_json(&app).await;
 
@@ -162,26 +159,48 @@ async fn the_prune_command_prints_the_counts(app: Application) {
         .assert_error_output_contains("Deleted 0 events and 0 processed signals.");
 }
 
+/// Sets `processed_at` in the format of the dispatcher.
+async fn processed(signal: &app::models::IssueSignal, second: i64) -> laravel::Result<()> {
+    let at = utc::civil(Timestamp::from_second(second)?);
+    let id = signal.id;
+
+    db::query!("UPDATE issue_signals SET processed_at = {at} WHERE id = {id}")
+        .update()
+        .await?;
+
+    Ok(())
+}
+
+/// Sets `muted_until` in the format of the issues slice.
+async fn mute_until(issue: &Issue, second: i64) -> laravel::Result<()> {
+    let until = utc::civil(Timestamp::from_second(second)?);
+    let id = issue.id;
+
+    db::query!("UPDATE issues SET muted_until = {until} WHERE id = {id}")
+        .update()
+        .await?;
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn unmute_opens_the_issues_whose_mute_ended(app: Application) -> laravel::Result<()> {
     let (_, project, _) = workspace(Role::Owner).await?;
     let now = laravel::now().timestamp().as_second();
-    let mut ended = issue(&project, "Ended", Level::Error, IssueStatus::Muted).await?;
-    update!(ended {
-        muted_until: Some(Timestamp::from_second(now - 60)?)
-    })
-    .await?;
-    let mut later = issue(&project, "Later", Level::Error, IssueStatus::Muted).await?;
-    update!(later {
-        muted_until: Some(Timestamp::from_second(now + 3600)?)
-    })
-    .await?;
+    let ended = issue(&project, "Ended", Level::Error, IssueStatus::Muted).await?;
+    mute_until(&ended, now - 60).await?;
+    let later = issue(&project, "Later", Level::Error, IssueStatus::Muted).await?;
+    mute_until(&later, now + 3600).await?;
     let forever = issue(&project, "Forever", Level::Error, IssueStatus::Muted).await?;
+    // The issue list caches its total. The unmute makes the cached total of the project old.
+    let filters = IssueFilters::default();
+    let before = issue_list::total(project.id, &filters).await?;
 
     let run = app.command("rustybar:issues:unmute --json").await;
     run.assert_successful();
     let output: Value = serde_json::from_str(run.output()).unwrap();
     assert_eq!(output["data"], json!({ "unmuted": 1 }));
+    assert_eq!(issue_list::total(project.id, &filters).await?, before + 1);
 
     let ended = ended.fresh().await?.unwrap();
     assert_eq!(ended.status, IssueStatus::Unresolved);

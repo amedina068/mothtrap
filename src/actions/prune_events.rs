@@ -3,10 +3,11 @@
 //! deletes the processed issue signals that are older than 30 days.
 
 use laravel::db;
-use laravel::time::{Timestamp, civil, tz};
+use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::models::Project;
+use crate::support::utc;
 
 /// The most events of one delete.
 pub const BATCH: i64 = 5000;
@@ -47,9 +48,9 @@ pub async fn prune_events() -> laravel::Result<PruneResult> {
         }
     }
 
-    // The app writes processed_at, so the cutoff binds in the time format of the app.
-    let signal_cutoff = laravel::now().timestamp().as_second() - SIGNAL_DAYS * 86_400;
-    let signal_cutoff = Timestamp::from_second(signal_cutoff)?;
+    let signal_cutoff = utc::civil(Timestamp::from_second(
+        laravel::now().timestamp().as_second() - SIGNAL_DAYS * 86_400,
+    )?);
     result.deleted_signals =
         db::query!("DELETE FROM issue_signals WHERE processed_at IS NOT NULL AND processed_at < {signal_cutoff}")
             .delete()
@@ -60,10 +61,10 @@ pub async fn prune_events() -> laravel::Result<PruneResult> {
 
 /// Deletes the old events of one project, with their tags, and returns the count.
 async fn prune_project(project: &Project) -> laravel::Result<u64> {
-    // The ingest writes received_at as `YYYY-MM-DD HH:MM:SS` text in UTC, so the cutoff binds as a
-    // civil date-time in UTC.
+    // The times are `YYYY-MM-DD HH:MM:SS` text in UTC on SQLite, so the cutoff binds through
+    // `support::utc`.
     let cutoff_second = laravel::now().timestamp().as_second() - i64::from(project.event_retention_days) * 86_400;
-    let cutoff: civil::DateTime = tz::Offset::UTC.to_datetime(Timestamp::from_second(cutoff_second)?);
+    let cutoff = utc::civil(Timestamp::from_second(cutoff_second)?);
     let project_id = project.id;
     let mut deleted = 0;
 
