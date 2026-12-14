@@ -3,55 +3,16 @@ import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '@/pages/channels/Index';
+import {
+    resetInertiaMock,
+    router,
+    setFlash,
+    setPageProps,
+    submitted,
+} from '@/test/inertia-mock';
 import type { Channel, ChannelField } from '@/types/channels';
 
-type SubmitOptions = {
-    onFlash?: (flash: Record<string, unknown>) => void;
-    onSuccess?: () => void;
-};
-
-type VisitOptions = { preserveState?: boolean; onFinish?: () => void };
-
-// The flash of the next submit, the payloads that the form sent, the
-// shared mail_health prop and the router visits.
-const inertia = vi.hoisted(() => ({
-    flash: {} as Record<string, unknown>,
-    sent: [] as Record<string, unknown>[],
-    mailHealth: null as string | null,
-    visit: vi.fn<(route: { url: string }, options: VisitOptions) => void>(),
-}));
-
-vi.mock('@inertiajs/react', async () => {
-    const { useRef, useState } = await import('react');
-
-    return {
-        Head: () => null,
-        router: { visit: inertia.visit },
-        usePage: () => ({ props: { mail_health: inertia.mailHealth } }),
-        useForm: <T extends Record<string, unknown>>(initial: T) => {
-            const [data, setState] = useState(initial);
-            const transform = useRef((value: T): object => value);
-
-            return {
-                data,
-                errors: {},
-                processing: false,
-                setData: (key: keyof T, value: unknown) =>
-                    setState((current) => ({ ...current, [key]: value })),
-                transform: (callback: (value: T) => object) => {
-                    transform.current = callback;
-                },
-                submit: (_route: unknown, options: SubmitOptions) => {
-                    inertia.sent.push(
-                        transform.current(data) as Record<string, unknown>,
-                    );
-                    options.onFlash?.(inertia.flash);
-                    options.onSuccess?.();
-                },
-            };
-        },
-    };
-});
+vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
 vi.mock('@/layouts/AppLayout', () => ({
     default: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -115,10 +76,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-    inertia.flash = {};
-    inertia.sent = [];
-    inertia.mailHealth = null;
-    inertia.visit.mockReset();
+    resetInertiaMock();
 });
 
 const email: Channel = {
@@ -155,7 +113,7 @@ describe('channels page', () => {
     });
 
     it('shows a new signing secret one time, and Done removes it', () => {
-        inertia.flash = { channel_secret: 'whsec_example_value' };
+        setFlash({ channel_secret: 'whsec_example_value' });
         renderPage([webhook]);
 
         fireEvent.click(
@@ -189,7 +147,7 @@ describe('channels page', () => {
             screen.getByRole('button', { name: 'Save the channel' }),
         );
 
-        expect(inertia.sent).toEqual([
+        expect(submitted).toEqual([
             {
                 name: 'Incident bot',
                 url: '',
@@ -214,7 +172,7 @@ describe('channels page', () => {
     });
 
     it('shows the mail banner as a status when an email channel stays on this server', () => {
-        inertia.mailHealth = LOGGING;
+        setPageProps({ mail_health: LOGGING });
         renderPage([email]);
 
         const banner = screen.getByRole('status');
@@ -223,7 +181,7 @@ describe('channels page', () => {
     });
 
     it('shows no mail banner without an email channel or when mail leaves the server', () => {
-        inertia.mailHealth = LOGGING;
+        setPageProps({ mail_health: LOGGING });
         const { unmount } = render(
             <Index
                 channels={[webhook]}
@@ -235,7 +193,7 @@ describe('channels page', () => {
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
         unmount();
 
-        inertia.mailHealth = null;
+        setPageProps({ mail_health: null });
         renderPage([email]);
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
@@ -248,8 +206,8 @@ describe('channels page', () => {
         });
         fireEvent.click(button);
 
-        expect(inertia.visit).toHaveBeenCalledTimes(1);
-        const [route, options] = inertia.visit.mock.calls[0];
+        expect(router.visit).toHaveBeenCalledTimes(1);
+        const [route, options] = router.visit.mock.calls[0];
         expect(route.url).toBe('/channels/8/test');
         expect(options.preserveState).toBe(true);
         expect(button).toHaveAttribute('aria-busy', 'true');
@@ -260,7 +218,7 @@ describe('channels page', () => {
 
         // A second click while the test runs sends nothing.
         fireEvent.click(button);
-        expect(inertia.visit).toHaveBeenCalledTimes(1);
+        expect(router.visit).toHaveBeenCalledTimes(1);
 
         act(() => options.onFinish?.());
         expect(button).not.toHaveAttribute('aria-busy');
