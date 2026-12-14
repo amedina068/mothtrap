@@ -14,9 +14,9 @@ use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
 
 use crate::actions::create_instance_owner::{self, NewOwner};
-use crate::http::handlers::dashboard;
-use crate::models::User;
-use crate::services::instance_setup;
+use crate::http::handlers::{dashboard, first_event};
+use crate::models::{Project, User};
+use crate::services::{current_organization, instance_setup};
 
 const SESSION_TOKEN: &str = "setup_token";
 
@@ -138,11 +138,13 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
     auth.login(&owner).await?;
     session.forget(SESSION_TOKEN);
 
-    // TODO(projects slice): send the owner to the first-event page of the first project, as the
-    // PHP app does, when that route exists.
-    Ok(redirect!(dashboard::show)
-        .into_response()
-        .with_header("cache-control", NO_STORE))
+    // The first-run page of the first project shows the DSN and the SDK snippets.
+    let redirect = match first_project(&owner).await? {
+        Some(project) => redirect!(first_event::show, &project),
+        None => redirect!(dashboard::show),
+    };
+
+    Ok(redirect.into_response().with_header("cache-control", NO_STORE))
 }
 
 /// `GET` and `POST /register`. There is no public sign-up: a new instance sends the visitor to the
@@ -153,6 +155,19 @@ pub async fn register() -> laravel::Result<Redirect> {
     }
 
     laravel::abort!(404);
+}
+
+/// The first project of the organization of the new owner.
+async fn first_project(owner: &User) -> laravel::Result<Option<Project>> {
+    let Some(membership) = current_organization::for_user(owner).await? else {
+        return Ok(None);
+    };
+
+    Project::query()
+        .filter(Project::organization_id.eq(membership.organization.id))
+        .order_by(Project::id.asc())
+        .first()
+        .await
 }
 
 /// An operator can paste the full setup URL into the token field, so this also reads the token

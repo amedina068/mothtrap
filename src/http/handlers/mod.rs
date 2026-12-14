@@ -4,6 +4,7 @@
 pub mod confirm_password;
 pub mod dashboard;
 pub mod email_verification;
+pub mod first_event;
 pub mod home;
 pub mod invitations;
 pub mod issue_comments;
@@ -13,7 +14,10 @@ pub mod login_link;
 pub mod member_invitations;
 pub mod members;
 pub mod password_reset;
+pub mod project_keys;
+pub mod project_settings;
 pub mod projects;
+pub mod releases;
 pub mod session;
 pub mod settings;
 pub mod setup;

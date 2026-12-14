@@ -10,8 +10,8 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::actions::invitations::{self, Joiner, NOT_VALID};
-use crate::http::handlers::members::toast;
 use crate::http::handlers::{projects, session};
+use crate::http::toast_success as toast;
 use crate::models::{Organization, OrganizationInvitation, User};
 use crate::queries::members::utc;
 

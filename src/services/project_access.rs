@@ -1,10 +1,18 @@
-//! The one view-or-404 check of the project pages. A project or an issue of another organization
-//! answers the same 404 as a record that does not exist, so the answer never shows that the record
-//! exists. A member without the role for an action gets 403.
+//! The one view-or-404 check of the project pages, as `AuthorizesProjects` in the PHP app.
+//!
+//! A project or an issue of another organization answers the same 404 as a record that does not
+//! exist, so the answer never shows that the record exists. A deleted project also answers 404. A
+//! member without the role for an action gets 403.
+//!
+//! The role comes from the organization of the project, not from the current organization: a
+//! user in two organizations can open the projects of both.
 
 use laravel::prelude::*;
 
 use crate::models::{Issue, OrganizationUser, Project, Role, User};
+
+/// The role that `ProjectPolicy::update`, `delete`, `manageKeys` and `manageAlerts` need.
+pub const MANAGE: Role = Role::Admin;
 
 /// A project that the user can see, and the role of the user in its organization.
 #[derive(Debug, Clone)]
@@ -20,10 +28,10 @@ impl ProjectMember {
     }
 }
 
-/// The project, when the user is a member of its organization. Else 404.
+/// The project, when the user is a member of its organization and no delete has started on it.
+/// Else 404.
 pub async fn project(user: &User, project_id: i64) -> laravel::Result<ProjectMember> {
-    let project = Project::find(project_id).await?.or_abort(404)?;
-    let role = role_in(user.id, project.organization_id).await?.or_abort(404)?;
+    let (project, role) = find(user, project_id).await?;
 
     Ok(ProjectMember { project, role })
 }
@@ -45,4 +53,44 @@ pub async fn role_in(user_id: i64, organization_id: i64) -> laravel::Result<Opti
         .await?;
 
     Ok(membership.map(|membership| membership.role))
+}
+
+/// The role of the user in the organization of the project. Answers 404 when the user is not a
+/// member, or when a delete has started on the project.
+pub async fn view(user: &User, project: &Project) -> laravel::Result<Role> {
+    if project.deleted_at.is_some() {
+        laravel::abort!(404);
+    }
+
+    role_in(user.id, project.organization_id).await?.or_abort(404)
+}
+
+/// Like `view`, then answers 403 when the role is lower than `minimum`.
+pub async fn require(user: &User, project: &Project, minimum: Role) -> laravel::Result<Role> {
+    let role = view(user, project).await?;
+
+    if role < minimum {
+        laravel::abort!(403);
+    }
+
+    Ok(role)
+}
+
+/// The `authorize` hook of a form on a project route: answers 404 or 403 before the input is
+/// validated, as the PHP controllers check the project first.
+pub async fn authorize_request(request: &Request, minimum: Role) -> laravel::Result<bool> {
+    let user: User = request.user().await?.or_abort(404)?;
+    let project: Project = request.model("project").await?;
+
+    require(&user, &project, minimum).await?;
+
+    Ok(true)
+}
+
+/// Finds a project by the id of the URL and checks that the user can view it.
+pub async fn find(user: &User, project_id: i64) -> laravel::Result<(Project, Role)> {
+    let project = Project::find(project_id).await?.or_abort(404)?;
+    let role = view(user, &project).await?;
+
+    Ok((project, role))
 }

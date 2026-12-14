@@ -16,7 +16,7 @@ use crate::Db;
 /// migration changes a table that the ingest reads or writes, set this name
 /// to that migration. The PHP test `IngestSchemaContractTest` checks that the
 /// migration file exists.
-pub const EXPECTED_MIGRATION: &str = "2026_12_12_000200_backfill_issue_filter_pairs";
+pub const EXPECTED_MIGRATION: &str = "2026_12_14_000100_add_deleted_at_to_projects_table";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SchemaError {

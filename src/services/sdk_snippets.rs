@@ -1,0 +1,184 @@
+//! The setup snippets of the official Sentry and Rollbar SDKs, as `SdkSnippets` in the PHP app.
+//!
+//! `resources/data/sdk-snippets.json` holds the text. The first-run page of a project shows it with
+//! the values of the project. README.md shows it with example values, between the sdk-snippets
+//! markers. A test makes sure that the two copies are the same.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+pub const README_START: &str = "<!-- sdk-snippets:start -->";
+
+pub const README_END: &str = "<!-- sdk-snippets:end -->";
+
+const DATA: &str = include_str!("../../resources/data/sdk-snippets.json");
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Data {
+    pub placeholders: BTreeMap<String, Placeholder>,
+    pub groups: Vec<Group>,
+    pub test_event: TestEvent,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Placeholder {
+    pub description: String,
+    pub readme: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub label: String,
+    pub summary: String,
+    pub snippets: Vec<Snippet>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Snippet {
+    pub id: String,
+    pub label: String,
+    pub package: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Step {
+    pub title: String,
+    pub language: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TestEvent {
+    pub title: String,
+    pub description: String,
+    pub language: String,
+    pub code: String,
+}
+
+/// The `snippets` prop: the groups and the test event with each placeholder replaced.
+#[derive(Debug, Clone, Serialize)]
+pub struct Rendered {
+    pub groups: Vec<Group>,
+    pub test_event: TestEvent,
+}
+
+/// The data file. The build embeds it, so a broken file fails the tests, not a page.
+pub fn data() -> laravel::Result<Data> {
+    serde_json::from_str(DATA).map_err(|error| {
+        laravel::Error::msg(format!(
+            "The file resources/data/sdk-snippets.json is not valid: {error}"
+        ))
+    })
+}
+
+/// The groups and the test event, with each `{{NAME}}` replaced by its value.
+pub fn render(values: &BTreeMap<&str, String>) -> laravel::Result<Rendered> {
+    let data = data()?;
+    let replace = |code: &str| {
+        values.iter().fold(code.to_owned(), |code, (name, value)| {
+            code.replace(&format!("{{{{{name}}}}}"), value)
+        })
+    };
+
+    let groups = data
+        .groups
+        .into_iter()
+        .map(|group| Group {
+            snippets: group
+                .snippets
+                .into_iter()
+                .map(|snippet| Snippet {
+                    steps: snippet
+                        .steps
+                        .into_iter()
+                        .map(|step| Step {
+                            code: replace(&step.code),
+                            ..step
+                        })
+                        .collect(),
+                    ..snippet
+                })
+                .collect(),
+            ..group
+        })
+        .collect();
+    let test_event = TestEvent {
+        code: replace(&data.test_event.code),
+        ..data.test_event
+    };
+
+    Ok(Rendered { groups, test_event })
+}
+
+/// The README block, markers included, with the example values.
+pub fn readme_block() -> laravel::Result<String> {
+    let data = data()?;
+    let values = data
+        .placeholders
+        .iter()
+        .map(|(name, placeholder)| (name.as_str(), placeholder.readme.clone()))
+        .collect();
+    let rendered = render(&values)?;
+
+    let mut lines = vec![
+        README_START.to_owned(),
+        "<!-- resources/data/sdk-snippets.json makes this block. To change it, edit the file and run: php scripts/sync-readme-snippets.php -->".to_owned(),
+        String::new(),
+    ];
+
+    for group in &rendered.groups {
+        lines.extend([
+            format!("### {}", group.label),
+            String::new(),
+            group.summary.clone(),
+            String::new(),
+        ]);
+
+        for snippet in &group.snippets {
+            lines.push("<details>".to_owned());
+            lines.push(format!(
+                "<summary><b>{}</b> (<code>{}</code>)</summary>",
+                snippet.label, snippet.package
+            ));
+            lines.push(String::new());
+
+            if let Some(note) = &snippet.note {
+                lines.extend([note.clone(), String::new()]);
+            }
+
+            for (number, step) in snippet.steps.iter().enumerate() {
+                lines.extend([format!("{}. {}", number + 1, step.title), String::new()]);
+                lines.push(format!("   ```{}", step.language));
+                lines.extend(step.code.split('\n').map(|line| {
+                    if line.is_empty() {
+                        String::new()
+                    } else {
+                        format!("   {line}")
+                    }
+                }));
+                lines.extend(["   ```".to_owned(), String::new()]);
+            }
+
+            lines.extend(["</details>".to_owned(), String::new()]);
+        }
+    }
+
+    let test = &rendered.test_event;
+    lines.extend([
+        format!("### {}", test.title),
+        String::new(),
+        test.description.clone(),
+        String::new(),
+        format!("```{}", test.language),
+        test.code.clone(),
+        "```".to_owned(),
+        README_END.to_owned(),
+    ]);
+
+    Ok(lines.join("\n"))
+}

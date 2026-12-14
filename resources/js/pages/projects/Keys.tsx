@@ -1,13 +1,17 @@
 import { Head } from '@inertiajs/react';
+import { Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/common/EmptyState';
 import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
+import type { KeyFormTarget } from '@/components/projects/keys/KeyForm';
+import { KeyForm } from '@/components/projects/keys/KeyForm';
 import { KeyList } from '@/components/projects/keys/KeyList';
 import { RollbarScopeHelp } from '@/components/projects/keys/RollbarScopeHelp';
 import { RotateKeyDialog } from '@/components/projects/keys/RotateKeyDialog';
 import { SecretField } from '@/components/setup/SecretField';
+import { Button } from '@/components/ui/button';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
@@ -23,6 +27,7 @@ type KeysProps = {
     project: ProjectRef;
     keys: ProjectKey[];
     rollbar: { endpoint: string; item_url: string };
+    scopes: string[];
     can: { manage: boolean };
 };
 
@@ -35,19 +40,28 @@ function Section({
     id,
     title,
     description,
+    action,
     children,
 }: {
     id: string;
     title: string;
     description: ReactNode;
+    /** A button at the end of the title row, for example "Add a DSN key". */
+    action?: ReactNode;
     children: ReactNode;
 }) {
     return (
         <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-col gap-1">
-                <h2 id={id} className="text-base font-semibold text-foreground">
-                    {title}
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2
+                        id={id}
+                        className="text-base font-semibold text-foreground"
+                    >
+                        {title}
+                    </h2>
+                    {action}
+                </div>
                 <div className="flex flex-col gap-2 text-muted-foreground sm:text-sm">
                     {description}
                 </div>
@@ -57,13 +71,27 @@ function Section({
     );
 }
 
-export default function Keys({ project, keys, rollbar, can }: KeysProps) {
+export default function Keys({
+    project,
+    keys,
+    rollbar,
+    scopes,
+    can,
+}: KeysProps) {
     const heading = useRef<HTMLHeadingElement>(null);
     const { run, processing } = useMutation();
     const [rotating, setRotating] = useState({
         open: false,
         key: null as ProjectKey | null,
     });
+    // A new key for each open gives the form fresh values.
+    const [form, setForm] = useState({
+        open: false,
+        key: 0,
+        target: { mode: 'create', kind: 'sentry' } as KeyFormTarget,
+    });
+    const openForm = (target: KeyFormTarget) =>
+        setForm((current) => ({ open: true, key: current.key + 1, target }));
     // A new or revealed server token, from a flash. It shows one time.
     const [serverToken, setServerToken] = useState<ServerToken | null>(null);
 
@@ -82,6 +110,7 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
     const listProps = {
         canManage: can.manage,
         onRotate: (key: ProjectKey) => setRotating({ open: true, key }),
+        onEdit: (key: ProjectKey) => openForm({ mode: 'edit', key }),
         onToggle: (key: ProjectKey) =>
             run(
                 busyKey('toggle', key),
@@ -98,6 +127,19 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
         busy: (action: KeyAction, key: ProjectKey) =>
             processing(busyKey(action, key)),
     };
+
+    const addButton = (kind: ProjectKey['kind'], label: string) =>
+        can.manage && (
+            <Button
+                size="sm"
+                variant="outline"
+                className="pointer-coarse:h-11"
+                onClick={() => openForm({ mode: 'create', kind })}
+            >
+                <Plus aria-hidden />
+                {label}
+            </Button>
+        );
 
     const empty = (title: string) => (
         <EmptyState
@@ -130,8 +172,8 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                     </p>
                     {!can.manage && (
                         <p className="text-muted-foreground sm:text-sm">
-                            Only an owner or an admin can rotate or disable a
-                            key.
+                            Only an owner or an admin can add, edit, rotate or
+                            disable a key.
                         </p>
                     )}
                 </div>
@@ -139,6 +181,7 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                 <Section
                     id="sentry-keys"
                     title="Sentry DSN"
+                    action={addButton('sentry', 'Add a DSN key')}
                     description={
                         <p>
                             A DSN (Data Source Name) is the address that a
@@ -158,6 +201,7 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                 <Section
                     id="rollbar-keys"
                     title="Rollbar access tokens"
+                    action={addButton('rollbar', 'Add a Rollbar token')}
                     description={
                         <>
                             <p>
@@ -199,6 +243,20 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                     )}
                 </Section>
             </div>
+
+            {can.manage && (
+                <KeyForm
+                    key={form.key}
+                    open={form.open}
+                    onOpenChange={(open) =>
+                        setForm((current) => ({ ...current, open }))
+                    }
+                    projectId={project.id}
+                    target={form.target}
+                    scopes={scopes}
+                    onFlash={readServerToken}
+                />
+            )}
 
             {can.manage && (
                 <RotateKeyDialog
