@@ -1,3 +1,4 @@
+import type { Page } from '@inertiajs/core';
 import type { RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -7,7 +8,10 @@ import { CopyField } from '@/components/common/CopyButton';
 import { ErrorState } from '@/components/common/ErrorState';
 import { Field } from '@/components/common/Field';
 import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
-import { RecoveryCodesStep } from '@/components/settings/RecoveryCodes';
+import {
+    flashedRecoveryCodes,
+    RecoveryCodesStep,
+} from '@/components/settings/RecoveryCodes';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -144,7 +148,8 @@ function CodeStep({
     onConfirmed,
 }: {
     onBack: () => void;
-    onConfirmed: () => void;
+    /** Gets the recovery codes from the flash of the confirm. */
+    onConfirmed: (codes: string[] | null) => void;
 }) {
     const { failure, clear, handlers } = useSaveFailure();
     const input = useRef<HTMLInputElement>(null);
@@ -158,7 +163,7 @@ function CodeStep({
             resetOnError
             options={{ preserveScroll: true, preserveState: true }}
             onStart={clear}
-            onSuccess={onConfirmed}
+            onSuccess={(page: Page) => onConfirmed(flashedRecoveryCodes(page))}
             {...handlers}
         >
             {({ errors, processing }) => (
@@ -213,8 +218,9 @@ type TwoFactorSetupDialogProps = {
 
 /**
  * The setup of two-factor authentication: scan the QR code, confirm a
- * code, then save the recovery codes. The setup key and the codes live
- * only in the steps, so they leave the DOM when the dialog closes.
+ * code, then save the recovery codes from the flash of the confirm. The
+ * setup key and the codes live only in the dialog, so they leave the DOM
+ * when the dialog closes.
  */
 export function TwoFactorSetupDialog({
     open,
@@ -224,14 +230,18 @@ export function TwoFactorSetupDialog({
     focusAfterClose,
 }: TwoFactorSetupDialogProps) {
     const [step, setStep] = useState<Step>('scan');
+    // The server sends the codes one time, in the flash of the confirm.
+    const [codes, setCodes] = useState<string[] | null>(null);
 
     function close(): void {
         setStep('scan');
+        setCodes(null);
         onClose();
     }
 
-    function finish(): void {
+    function finish(flashed: string[] | null): void {
         onSetupDone();
+        setCodes(flashed);
         setStep('codes');
     }
 
@@ -250,6 +260,7 @@ export function TwoFactorSetupDialog({
                     <RecoveryCodesStep
                         title="Save your recovery codes"
                         description="Two-factor authentication is on."
+                        codes={codes}
                         onDone={close}
                     />
                 ) : (
@@ -274,7 +285,7 @@ export function TwoFactorSetupDialog({
                                 onNext={() =>
                                     requiresConfirmation
                                         ? setStep('code')
-                                        : finish()
+                                        : finish(null)
                                 }
                                 onCancel={close}
                                 onSetupEnded={onSetupDone}

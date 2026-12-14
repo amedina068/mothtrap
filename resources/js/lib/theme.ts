@@ -3,8 +3,14 @@ import type { Appearance, ResolvedAppearance } from '@/types/ui';
 const darkQuery = (): MediaQueryList =>
     window.matchMedia('(prefers-color-scheme: dark)');
 
-function storedAppearance(): Appearance {
-    const value = localStorage.getItem('appearance');
+export function storedAppearance(): Appearance {
+    let value: string | null = null;
+
+    try {
+        value = localStorage.getItem('appearance');
+    } catch {
+        // A private window can block the storage.
+    }
 
     return value === 'light' || value === 'dark' ? value : 'system';
 }

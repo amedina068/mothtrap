@@ -1,6 +1,11 @@
 //! Shared logic that more than one handler, command or job uses.
 
+pub mod app_url;
 pub mod current_organization;
 pub mod instance_setup;
+pub mod login_link;
 pub mod mail_health;
+pub mod password_confirmation;
+pub mod password_rules;
 pub mod random;
+pub mod two_factor;

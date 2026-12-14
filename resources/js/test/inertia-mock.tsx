@@ -1,6 +1,6 @@
 import { act } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { vi } from 'vitest';
 
 /**
@@ -65,17 +65,31 @@ export function Link({
     );
 }
 
-export function Form({
-    action,
-    method,
-    className,
-    children,
-}: {
+type FormProps = {
     action: string;
     method: string;
     className?: string;
+    onSuccess?: (page: MockPage) => void;
     children: ReactNode | ((state: FormState) => ReactNode);
-}) {
+};
+
+const rendered: { form: FormProps | null } = { form: null };
+
+/**
+ * Ends a submit of the last rendered `Form` with success: it calls its
+ * `onSuccess` with the page, for example a page with a flash.
+ */
+export function succeedLastForm(page: MockPage = { props: {} }): void {
+    act(() => rendered.form?.onSuccess?.(page));
+}
+
+export function Form(props: FormProps) {
+    const { action, method, className, children } = props;
+
+    useEffect(() => {
+        rendered.form = props;
+    });
+
     return (
         <form action={action} method={method} className={className}>
             {typeof children === 'function' ? children(formState) : children}
@@ -115,9 +129,15 @@ export function usePage() {
     };
 }
 
+/** The page that a finished visit gives to `onSuccess`. */
+export type MockPage = {
+    props: Record<string, unknown>;
+    flash?: Record<string, unknown>;
+};
+
 export type VisitOptions = {
     preserveState?: boolean;
-    onSuccess?: (page: { props: Record<string, unknown> }) => void;
+    onSuccess?: (page: MockPage) => void;
     onFinish?: () => void;
     [option: string]: unknown;
 };
@@ -153,9 +173,7 @@ export const router = {
  * Ends the last visit with success: it calls `onSuccess` with the page,
  * then `onFinish`.
  */
-export function finishLastVisit(
-    page: { props: Record<string, unknown> } = { props: {} },
-): void {
+export function finishLastVisit(page: MockPage = { props: {} }): void {
     const visit = visits.at(-1);
 
     act(() => {

@@ -1,9 +1,19 @@
 //! One module for each resource. A handler validates the input, calls an action or a query, and
 //! answers. Shared logic goes in `crate::actions`, `crate::services` or `crate::queries`.
 
+pub mod confirm_password;
 pub mod dashboard;
+pub mod email_verification;
 pub mod home;
 pub mod ingest;
+pub mod invitations;
+pub mod login_link;
+pub mod member_invitations;
+pub mod members;
+pub mod password_reset;
 pub mod projects;
 pub mod session;
+pub mod settings;
 pub mod setup;
+pub mod two_factor;
+pub mod two_factor_challenge;

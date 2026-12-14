@@ -1,11 +1,12 @@
 use laravel::cookie::EncryptCookies;
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::middleware::{SecurityHeaders, SpoofMethods, TokenMismatch, TrustHosts};
+use laravel::http::middleware::{SpoofMethods, TokenMismatch};
 use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, share_appearance};
+use crate::http::error_pages;
+use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, security, share_appearance};
 use crate::ingest::Ingest;
 use crate::ingest::http::except_ingest::ExceptIngest;
 use crate::models::User;
@@ -51,24 +52,16 @@ pub fn configure() -> ApplicationBuilder {
                 .routes(routes::ingest::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            // The SDKs send bodies that are compressed or are not forms, so the method spoofing
+            // (which reads form bodies) skips the ingest routes. `security::configure` then puts
+            // the host check in front of it.
+            middleware.remove::<SpoofMethods>().prepend(ExceptIngest(SpoofMethods));
+
+            security::configure(middleware, config);
+
             // The frontend writes these cookies, so they stay plain text.
             middleware.replace(EncryptCookies::except(["appearance", "sidebar_state"]));
-
-            // NGINX and Caddy in the container connect from the loopback. The ingest reads the
-            // client address of `X-Forwarded-For` from them, as the PHP app did.
-            middleware.trust_proxies(["127.0.0.0/8", "::1"]);
-
-            // The SDKs send events with the host of their DSN and with any body. The host check
-            // and the method spoofing (which reads form bodies) skip the ingest routes. The order
-            // stays: SecurityHeaders, TrustHosts, SpoofMethods, then the other global middleware.
-            middleware
-                .remove::<SecurityHeaders>()
-                .remove::<TrustHosts>()
-                .remove::<SpoofMethods>()
-                .prepend(ExceptIngest(SpoofMethods))
-                .prepend(ExceptIngest(TrustHosts::new()))
-                .prepend(SecurityHeaders);
 
             middleware.web(|web| {
                 web.append(share_appearance)
@@ -80,6 +73,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_errors(|errors, _| {
             // The React app shows "Reload page" for a 419, as Laravel PHP answers an expired form.
             errors.status::<TokenMismatch>(419);
+            error_pages::configure(errors);
         })
 }
 
