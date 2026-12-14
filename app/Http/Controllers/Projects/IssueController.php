@@ -9,6 +9,7 @@ use App\Models\Event;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Models\User;
+use App\Queries\FreshIssueCount;
 use App\Queries\IssueFilterOptions;
 use App\Queries\IssueSearch;
 use App\Queries\IssueTotal;
@@ -81,6 +82,9 @@ class IssueController extends Controller
             'filters_options' => Inertia::defer(fn (): array => IssueFilterOptions::for($project, $filters), 'options', rescue: true),
             'members' => Inertia::defer(fn (): array => $this->members($project), 'options', rescue: true),
             'can' => fn (): array => ['update' => Gate::allows('update', (new Issue)->setRelation('project', $project))],
+            // The client polls `fresh` with `since` set to this `as_of`.
+            'as_of' => FreshIssueCount::asOf(),
+            'fresh' => Inertia::optional(fn (): int => FreshIssueCount::count($filters, $search, $request->query('since'))),
         ]);
     }
 

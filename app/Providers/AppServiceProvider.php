@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Inertia\Support\Header;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -47,6 +48,37 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureApi();
+        $this->configureFreshIssues();
+    }
+
+    /**
+     * A partial reload of the issue list that runs the optional `fresh` prop
+     * gets 60 requests a minute for each user. The other loads have no
+     * limit. The route is behind `auth`, so each request has a user.
+     */
+    protected function configureFreshIssues(): void
+    {
+        RateLimiter::for('issues-fresh', fn (Request $request): Limit => self::runsFreshIssues($request)
+            ? Limit::perMinute(60)->by('issues-fresh:'.$request->user()?->id)
+            : Limit::none());
+    }
+
+    /**
+     * Inertia runs an optional prop in each partial reload that does not
+     * filter it out: no `only` list, or an `only` path at or under the prop,
+     * and no `except` path at or above it.
+     */
+    private static function runsFreshIssues(Request $request): bool
+    {
+        if (! $request->hasHeader(Header::PARTIAL_COMPONENT)) {
+            return false;
+        }
+
+        $paths = fn (string $header): array => array_filter(explode(',', (string) $request->header($header, '')));
+        $only = $paths(Header::PARTIAL_ONLY);
+
+        return ($only === [] || array_filter($only, fn (string $path): bool => $path === 'fresh' || str_starts_with($path, 'fresh.')) !== [])
+            && ! in_array('fresh', $paths(Header::PARTIAL_EXCEPT), true);
     }
 
     /**

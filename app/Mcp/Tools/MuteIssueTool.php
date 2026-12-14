@@ -41,7 +41,7 @@ class MuteIssueTool extends ProductTool
         return $this->run($request, function (User $user) use ($request, $changeState): Response|ResponseFactory {
             // `until` was the old name of muted_until. A call that still sends
             // it gets an error, so the issue does not stay muted with no end.
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'issue_id' => ['required', 'integer'],
                 'until' => ['prohibited'],
                 'for_hours' => ['nullable', 'integer', 'min:1', 'max:8760', 'prohibits:muted_until'],

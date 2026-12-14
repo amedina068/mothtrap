@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * A release that an event names, or that the deploy API adds. The Rust
- * ingest inserts a row for each new version.
+ * A release that an event names. The Rust ingest inserts a row for each new
+ * version. No code writes `released_at` yet. A later deploy API will set it.
  *
  * @property int $id
  * @property int $project_id

@@ -501,6 +501,9 @@ mod tests {
     }
 
     fn event(json: Value) -> Event {
+        let Value::Object(fields) = json else {
+            panic!("the test event is not an object");
+        };
         let mut base = json!({
             "event_id": "f0e1d2c3-b4a5-4968-8776-655443322110",
             "timestamp": "2026-12-11T10:40:00.000000Z",
@@ -509,8 +512,8 @@ mod tests {
             "level": "error",
             "source": {"protocol": "sentry", "endpoint": "envelope"},
         });
-        for (key, value) in json.as_object().unwrap() {
-            base[key] = value.clone();
+        for (key, value) in fields {
+            base[key] = value;
         }
         serde_json::from_value(base).unwrap()
     }

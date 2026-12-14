@@ -103,7 +103,7 @@ Each dropped event counts one time, under one reason. The set of reasons is fixe
 |---|---|
 | `damaged` | The spool record cannot be read. |
 | `no_project` | The project was deleted after the ingest accepted the event. |
-| `invalid` | The event is not valid JSON, or it is not a JSON object. |
+| `invalid` | The event is not valid JSON, it is not a JSON object, the normalization refuses it, or the worker cannot encode it. |
 | `too_large` | The event stays larger than 1 MiB after the trim steps. |
 | `db_refused` | The database refused the event. The cause is a value that a column cannot hold (Postgres SQLSTATE class 22, SQLite `TOOBIG` or `MISMATCH`, or a value that the driver cannot encode), or a constraint (Postgres SQLSTATE class 23, SQLite `CONSTRAINT`). The log line gives the cause in the `reason` field: `Data` or `Constraint`. |
 | `db_unknown` | The database returned an unknown error for the event 5 times. The worker moved the event to the dead-letter folder. |
