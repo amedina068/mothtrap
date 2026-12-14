@@ -9,6 +9,7 @@ type VisitOptions = {
     data?: Record<string, unknown>;
     preserveState?: boolean;
     onSuccess?: () => void;
+    onError?: (errors: Record<string, string>) => void;
     onFinish?: () => void;
 };
 
@@ -27,6 +28,10 @@ vi.mock('@inertiajs/react', () => ({
         ) => inertia.visits.push({ ...route, options }),
     },
 }));
+
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+
+vi.mock('sonner', () => ({ toast }));
 
 vi.mock('@/layouts/AppLayout', () => ({
     default: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -85,7 +90,18 @@ beforeAll(() => {
 
 beforeEach(() => {
     inertia.visits = [];
+    toast.error.mockClear();
 });
+
+const LAST_OWNER = 'The organization must keep at least one owner.';
+
+/** The server refuses the visit with a 422, then the visit ends. */
+function refuse(visit: number, message: string): void {
+    act(() => {
+        inertia.visits[visit].options.onError?.({ role: message });
+        inertia.visits[visit].options.onFinish?.();
+    });
+}
 
 describe('members page', () => {
     it('shows names and roles, with no controls and no email for a member', () => {
@@ -222,5 +238,48 @@ describe('members page', () => {
                 name: 'Leave the organization',
             }),
         ).toBeVisible();
+    });
+
+    it('a refused role change shows the server message and the old role', () => {
+        renderPage([ana, { ...ben, role: 'owner' }]);
+
+        const role = screen.getByRole('combobox', {
+            name: 'Role of Ben Example',
+        });
+        fireEvent.change(role, { target: { value: 'member' } });
+        expect(role).toHaveValue('member');
+
+        refuse(0, LAST_OWNER);
+
+        expect(toast.error).toHaveBeenCalledWith(LAST_OWNER);
+        expect(
+            screen.getByRole('combobox', { name: 'Role of Ben Example' }),
+        ).toHaveValue('owner');
+    });
+
+    it('a refused remove keeps the dialog open, so the user can try again', () => {
+        renderPage([ana, ben, cleo]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Remove Cleo Example' }),
+        );
+        const dialog = screen.getByRole('alertdialog', {
+            name: 'Remove Cleo Example from the organization?',
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Remove the member' }),
+        );
+
+        refuse(0, LAST_OWNER);
+
+        expect(toast.error).toHaveBeenCalledWith(LAST_OWNER);
+        expect(
+            screen.getByRole('alertdialog', {
+                name: 'Remove Cleo Example from the organization?',
+            }),
+        ).toBeVisible();
+        expect(
+            within(dialog).getByRole('button', { name: 'Remove the member' }),
+        ).toBeEnabled();
     });
 });
