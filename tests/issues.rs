@@ -651,3 +651,22 @@ async fn a_user_of_another_organization_gets_404(app: Application) -> laravel::R
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_unverified_user_must_verify_the_email_first(app: Application) -> laravel::Result<()> {
+    let (_, organization, project) = workspace(Role::Owner).await?;
+    let user = User::factory().unverified().create().await?;
+    laravel::model::create!(app::models::OrganizationUser {
+        organization_id: organization.id,
+        user_id: user.id,
+        role: Role::Owner,
+    })
+    .await?;
+
+    app.get(list(project.id, ""))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/email/verify");
+
+    Ok(())
+}

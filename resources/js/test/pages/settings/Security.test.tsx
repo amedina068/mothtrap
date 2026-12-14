@@ -14,6 +14,7 @@ import {
     finishLastVisit,
     resetVisits,
     setFormState,
+    succeedLastForm,
     visits,
 } from '@/test/inertia-mock';
 
@@ -33,13 +34,15 @@ vi.mock('@/layouts/SettingsLayout', () => ({
 const SETUP_KEY = 'JBSWY3DPEHPK3PXP';
 const CODES = ['abcde-12345', 'fghij-67890'];
 
-/** Answers the JSON requests of the two-factor endpoints. */
+/**
+ * Answers the JSON requests of the setup endpoints. The recovery codes
+ * never come from a request: the server sends them in a flash.
+ */
 function answerRequests(): void {
     mocks.request.mockImplementation(({ url }: { url: string }) => {
         const body: Record<string, unknown> = {
             '/user/two-factor-qr-code': { svg: '<svg></svg>', url: '' },
             '/user/two-factor-secret-key': { secretKey: SETUP_KEY },
-            '/user/two-factor-recovery-codes': CODES,
         };
 
         return Promise.resolve({
@@ -50,9 +53,12 @@ function answerRequests(): void {
     });
 }
 
-/** Ends the last router visit with success and the new page props. */
-function succeedLastVisit(props: Record<string, unknown> = {}): void {
-    finishLastVisit({ props: { twoFactorEnabled: false, ...props } });
+/** Ends the last router visit with success, the new page props and a flash. */
+function succeedLastVisit(
+    props: Record<string, unknown> = {},
+    flash: Record<string, unknown> = {},
+): void {
+    finishLastVisit({ props: { twoFactorEnabled: false, ...props }, flash });
 }
 
 function button(name: string): HTMLElement {
@@ -240,14 +246,7 @@ describe('Security', () => {
         expect(await screen.findByText(SETUP_KEY)).toBeInTheDocument();
     });
 
-    it('offers no Try again when the recovery codes are gone (404)', async () => {
-        mocks.request.mockRejectedValueOnce(
-            new HttpResponseError(
-                'Request failed with status 404',
-                { status: 404, data: '', headers: {} },
-                '/user/two-factor-recovery-codes',
-            ),
-        );
+    it('says that the codes are not available when the flash has none', async () => {
         render(
             <Security canManageTwoFactor twoFactorEnabled passwordRules="" />,
         );
@@ -264,6 +263,43 @@ describe('Security', () => {
         expect(
             screen.queryByRole('button', { name: 'Try again' }),
         ).not.toBeInTheDocument();
+        expect(mocks.request).not.toHaveBeenCalled();
+    });
+
+    it('shows the recovery codes from the flash of the setup confirm', async () => {
+        render(
+            <Security
+                passwordRules=""
+                canManageTwoFactor
+                twoFactorEnabled={false}
+                requiresConfirmation
+            />,
+        );
+
+        fireEvent.click(button('Turn on two-factor authentication'));
+        succeedLastVisit();
+        await screen.findByText(SETUP_KEY);
+        fireEvent.click(button('Enter the code'));
+        succeedLastForm({
+            props: { twoFactorEnabled: true },
+            flash: { recovery_codes: CODES },
+        });
+
+        expect(
+            await screen.findByRole('heading', {
+                name: 'Save your recovery codes',
+            }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(CODES[0])).toBeInTheDocument();
+        expect(screen.getByText(CODES[1])).toBeInTheDocument();
+        expect(mocks.request).not.toHaveBeenCalledWith(
+            expect.objectContaining({ url: '/user/two-factor-recovery-codes' }),
+        );
+
+        fireEvent.click(button('I saved the codes'));
+        await waitFor(() =>
+            expect(screen.queryByText(CODES[0])).not.toBeInTheDocument(),
+        );
     });
 
     it('does not open the setup when the account already has two-factor on', () => {
@@ -306,7 +342,7 @@ describe('Security', () => {
         });
     });
 
-    it('shows the new recovery codes one time after a confirm', async () => {
+    it('shows the new recovery codes from the flash one time after a regenerate', async () => {
         render(
             <Security canManageTwoFactor twoFactorEnabled passwordRules="" />,
         );
@@ -318,32 +354,16 @@ describe('Security', () => {
             url: '/user/two-factor-recovery-codes',
             method: 'post',
         });
-        succeedLastVisit({ twoFactorEnabled: true });
+        succeedLastVisit({ twoFactorEnabled: true }, { recovery_codes: CODES });
 
         expect(await screen.findByText(CODES[0])).toBeInTheDocument();
         expect(screen.getByText(CODES[1])).toBeInTheDocument();
         expect(button('Copy the recovery codes')).toBeInTheDocument();
+        expect(mocks.request).not.toHaveBeenCalled();
 
         fireEvent.click(button('I saved the codes'));
         await waitFor(() =>
             expect(screen.queryByText(CODES[0])).not.toBeInTheDocument(),
         );
-    });
-
-    it('offers a retry when the recovery codes do not load', async () => {
-        mocks.request.mockRejectedValueOnce(new Error('offline'));
-        render(
-            <Security canManageTwoFactor twoFactorEnabled passwordRules="" />,
-        );
-
-        fireEvent.click(button('Make new recovery codes'));
-        fireEvent.click(button('Make new recovery codes'));
-        succeedLastVisit({ twoFactorEnabled: true });
-
-        expect(await screen.findByRole('alert')).toHaveTextContent(
-            'The recovery codes did not load.',
-        );
-        fireEvent.click(button('Try again'));
-        expect(await screen.findByText(CODES[0])).toBeInTheDocument();
     });
 });

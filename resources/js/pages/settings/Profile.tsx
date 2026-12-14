@@ -1,0 +1,105 @@
+import { Head, Link, usePage } from '@inertiajs/react';
+
+import { AuthForm } from '@/components/common/AuthForm';
+import { Banner } from '@/components/common/Banner';
+import { Field } from '@/components/common/Field';
+import { Section } from '@/components/projects/settings/Section';
+import { DeleteAccountDialog } from '@/components/settings/DeleteAccountDialog';
+import { Button } from '@/components/ui/button';
+import SettingsLayout from '@/layouts/SettingsLayout';
+import { update } from '@/routes/profile';
+import { send } from '@/routes/verification';
+
+type ProfileProps = {
+    /** The email address is not verified. */
+    mustVerifyEmail: boolean;
+    status?: string | null;
+};
+
+/** The status that the server flashes after it sends a verification link. */
+const LINK_SENT = 'verification-link-sent';
+
+type SharedUser = { name: string; email: string };
+
+export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
+    const user = (usePage().props.auth as { user: SharedUser }).user;
+
+    return (
+        <SettingsLayout>
+            <Head title="Profile settings" />
+
+            <div className="flex flex-col gap-12">
+                <div className="flex flex-col gap-1">
+                    <h1 className="text-xl font-semibold">Profile settings</h1>
+                    <p className="text-muted-foreground sm:text-sm">
+                        Change your name and your email address.
+                    </p>
+                </div>
+
+                <Section id="profile-heading" title="Profile">
+                    <AuthForm
+                        {...update.form()}
+                        options={{ preserveScroll: true }}
+                    >
+                        {({ errors, processing }) => (
+                            <>
+                                <Field
+                                    name="name"
+                                    label="Name"
+                                    defaultValue={user.name}
+                                    autoComplete="name"
+                                    required
+                                    error={errors.name}
+                                />
+                                <Field
+                                    name="email"
+                                    label="Email address"
+                                    type="email"
+                                    defaultValue={user.email}
+                                    autoComplete="username"
+                                    required
+                                    error={errors.email}
+                                />
+                                <div>
+                                    <Button type="submit" loading={processing}>
+                                        Save the profile
+                                    </Button>
+                                </div>
+                            </>
+                        )}
+                    </AuthForm>
+
+                    {mustVerifyEmail && (
+                        <Banner title="Your email address is not verified.">
+                            <p>
+                                Open the link in the email that rustybar sent
+                                you.{' '}
+                                <Link
+                                    href={send()}
+                                    as="button"
+                                    className="font-medium text-primary underline underline-offset-4 focus-ring outline-none"
+                                >
+                                    Send the verification email again
+                                </Link>
+                            </p>
+                            {status === LINK_SENT && (
+                                <p className="mt-2 font-medium">
+                                    rustybar sent a new verification link to
+                                    your email address.
+                                </p>
+                            )}
+                        </Banner>
+                    )}
+                </Section>
+
+                <Section
+                    id="delete-account-heading"
+                    title="Delete account"
+                    description="Delete your account and leave each organization."
+                >
+                    <DeleteAccountDialog />
+                </Section>
+            </div>
+        </SettingsLayout>
+    );
+}
