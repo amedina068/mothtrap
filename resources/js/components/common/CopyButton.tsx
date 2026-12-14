@@ -29,9 +29,15 @@ type CopyButtonProps = {
     value: string;
     /** A verb and an object, for example "Copy the DSN". */
     label?: string;
+    /** Show the label next to the icon, for an action that people look for. */
+    showLabel?: boolean;
 };
 
-export function CopyButton({ value, label = 'Copy' }: CopyButtonProps) {
+export function CopyButton({
+    value,
+    label = 'Copy',
+    showLabel = false,
+}: CopyButtonProps) {
     const [result, setResult] = useState<'copied' | 'failed' | null>(null);
 
     useEffect(() => {
@@ -47,11 +53,15 @@ export function CopyButton({ value, label = 'Copy' }: CopyButtonProps) {
     return (
         <>
             <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={label}
-                title={label}
-                className="text-muted-foreground hover:text-foreground"
+                variant={showLabel ? 'outline' : 'ghost'}
+                size={showLabel ? 'sm' : 'icon-sm'}
+                aria-label={showLabel ? undefined : label}
+                title={showLabel ? undefined : label}
+                className={
+                    showLabel
+                        ? 'pointer-coarse:h-11'
+                        : 'text-muted-foreground hover:text-foreground'
+                }
                 onClick={async () => {
                     setResult((await copyText(value)) ? 'copied' : 'failed');
                 }}
@@ -61,6 +71,7 @@ export function CopyButton({ value, label = 'Copy' }: CopyButtonProps) {
                 ) : (
                     <Copy />
                 )}
+                {showLabel && label}
             </Button>
             <span role="status" className="sr-only">
                 {result === 'copied'

@@ -221,4 +221,18 @@ class BulkIssueStateTest extends TestCase
         $this->assertSame(0, Issue::query()->whereNotNull('assigned_user_id')->count());
         $this->assertSame([], $this->activityTypes());
     }
+
+    public function test_an_issue_and_an_assignee_of_another_organization_change_nothing(): void
+    {
+        [$foreignUser, $foreignProject] = $this->workspace();
+        $foreignIssue = Issue::factory()->for($foreignProject)->create();
+
+        $this->actingAs($this->user)->post($this->url(), ['ids' => [...$this->issues->modelKeys(), $foreignIssue->id], 'assignee_id' => $foreignUser->id])
+            ->assertSessionHasErrors('assignee_id');
+
+        $this->assertNull($foreignIssue->fresh()->assigned_user_id);
+        $this->assertSame(IssueStatus::Unresolved, $foreignIssue->fresh()->status);
+        $this->assertSame(0, Issue::query()->whereNotNull('assigned_user_id')->count());
+        $this->assertSame([], $this->activityTypes());
+    }
 }

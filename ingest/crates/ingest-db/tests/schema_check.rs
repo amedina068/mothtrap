@@ -1,6 +1,13 @@
 //! The schema check against a real SQLite file, and against Postgres when the
 //! TEST_PG_HOST variable is set (the CI and the local Postgres run set it).
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 use std::time::{Duration, Instant};
 
 use ingest_db::schema::{self, SchemaError};
@@ -35,7 +42,7 @@ async fn assert_schema_states(db: &Db, create_table: &str) {
     let result = schema::check(db, "2026_01_01_000000_example").await;
     match result {
         Err(SchemaError::MissingMigration { expected }) => {
-            assert_eq!(expected, "2026_01_01_000000_example")
+            assert_eq!(expected, "2026_01_01_000000_example");
         }
         other => panic!("expected MissingMigration, got {other:?}"),
     }

@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { NativeSelectOption } from '@/components/ui/native-select';
 import { useBackCloses } from '@/hooks/use-back-closes';
-import { useSaveFailure } from '@/hooks/use-save-failure';
+import { useSaveFailure } from '@/hooks/use-request-failure';
 import { store, update } from '@/routes/projects/alerts';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
 import type { ProjectRef } from '@/types/projects';

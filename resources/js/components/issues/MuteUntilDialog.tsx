@@ -1,3 +1,4 @@
+import type { Errors } from '@inertiajs/core';
 import { useState, type FormEvent } from 'react';
 
 import { Field } from '@/components/common/Field';
@@ -10,6 +11,14 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { validationErrorMessage } from '@/lib/http-errors';
+
+/** The error of the date input after the server refuses a mute. */
+export function muteUntilError(errors: Errors): string {
+    return errors.muted_until
+        ? 'Choose a time in the future.'
+        : validationErrorMessage(errors);
+}
 
 type MuteUntilDialogProps = {
     open: boolean;

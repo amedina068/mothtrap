@@ -5,9 +5,10 @@ import { useRef, useState } from 'react';
 import { ChannelForm } from '@/components/channels/ChannelForm';
 import { ChannelList } from '@/components/channels/ChannelList';
 import { DeleteChannelDialog } from '@/components/channels/DeleteChannelDialog';
-import { Banner } from '@/components/common/Banner';
-import { CopyField } from '@/components/common/CopyButton';
+import { MailLoggingBanner } from '@/components/channels/MailLoggingBanner';
+import { TestChannelButton } from '@/components/channels/TestChannelButton';
 import { EmptyState } from '@/components/common/EmptyState';
+import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { Button } from '@/components/ui/button';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import AppLayout from '@/layouts/AppLayout';
@@ -23,13 +24,13 @@ type IndexProps = {
 };
 
 export default function Index({ channels, types, fields, can }: IndexProps) {
+    const heading = useRef<HTMLHeadingElement>(null);
     // A new key for each open gives the form fresh values.
     const [form, setForm] = useState({
         open: false,
         key: 0,
         channel: null as Channel | null,
     });
-    const heading = useRef<HTMLHeadingElement>(null);
     const removal = useConfirmRemoval((channel: Channel) =>
         destroyChannel(channel.id),
     );
@@ -56,7 +57,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                         <h1
                             ref={heading}
                             tabIndex={-1}
-                            className="text-xl font-semibold"
+                            className="text-xl font-semibold outline-none"
                         >
                             Notification channels
                         </h1>
@@ -69,37 +70,28 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                     {can.manage && channels.length > 0 && addButton}
                 </div>
 
+                {channels.some((channel) => channel.type === 'email') && (
+                    <MailLoggingBanner />
+                )}
+
                 {newSecret && (
-                    <Banner
-                        variant="success"
+                    <OneTimeSecretBanner
                         title="Copy the signing secret now."
-                        action={
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setNewSecret(null)}
-                            >
-                                Done
-                            </Button>
-                        }
-                    >
-                        <div className="flex flex-col gap-2">
-                            <p>
-                                rustybar shows it one time. To get a new secret,
-                                edit the channel and make a new signing secret.
-                            </p>
-                            <CopyField
-                                value={newSecret}
-                                label="Copy the signing secret"
-                            />
-                        </div>
-                    </Banner>
+                        hint="To get a new secret, edit the channel and make a new signing secret."
+                        copyLabel="Copy the signing secret"
+                        value={newSecret}
+                        onDone={() => setNewSecret(null)}
+                        focusAfterDone={heading}
+                    />
                 )}
 
                 {channels.length > 0 ? (
                     <ChannelList
                         channels={channels}
                         canManage={can.manage}
+                        actions={(channel) => (
+                            <TestChannelButton channel={channel} />
+                        )}
                         onEdit={openForm}
                         onDelete={removal.ask}
                     />

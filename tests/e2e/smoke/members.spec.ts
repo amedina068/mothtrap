@@ -144,7 +144,7 @@ test.describe('members page', () => {
 
     test('changes the role of a member', async ({ page }) => {
         const { users } = fixtures();
-        const name = users.twoFactor.name;
+        const name = users.twoFactor[0].name;
         await openMembers(page, users.owner);
 
         const id = (await members(page)).find((row) => row.name === name)!.id;

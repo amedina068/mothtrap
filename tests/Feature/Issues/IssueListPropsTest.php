@@ -6,6 +6,7 @@ use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\IssueDetail;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -37,12 +38,23 @@ class IssueListPropsTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('issues.meta.total', null)
                 ->missingAll(self::DEFERRED)
+                ->has('as_of')
+                ->missing('fresh')
                 // A row has the state that the bulk undo needs.
                 ->where('issues.data', fn ($rows): bool => collect($rows)->pluck('resolved_in_release')->contains('2026.12.1')
                     && collect($rows)->pluck('muted_until')->contains('2030-01-01T10:00:00Z')));
 
         $deferred = collect($response->viewData('page')['deferredProps'])->flatten()->sort()->values()->all();
         $this->assertSame(self::DEFERRED, $deferred);
+    }
+
+    public function test_the_page_says_if_the_user_can_change_the_issues(): void
+    {
+        [$user, $project] = $this->workspace(Organization::ROLE_MEMBER);
+
+        // The bulk bar shows only for a user who can change the issues.
+        $this->actingAs($user)->get("/projects/{$project->id}/issues")
+            ->assertInertia(fn (Assert $page) => $page->where('can', ['update' => true]));
     }
 
     public function test_the_deferred_props_hold_the_counts_the_options_the_members_and_the_total(): void
@@ -133,6 +145,9 @@ class IssueListPropsTest extends TestCase
             'the status counts' => [['statusCounts'], ['statusCounts']],
             'the total' => [['issues_total'], ['total']],
             'the options and the members' => [['filters_options', 'members'], ['options', 'members']],
+            'the fresh count' => [['fresh'], ['fresh']],
+            // The page load runs no deferred prop and no `fresh` count.
+            'the first response' => [[], ['list']],
         ];
     }
 
@@ -145,7 +160,8 @@ class IssueListPropsTest extends TestCase
     {
         [$user, $project] = $this->workspace();
         Issue::factory()->for($project)->create(['title' => 'Checkout failed']);
-        $url = "/projects/{$project->id}/issues?query=checkout";
+        // `since` is in the URL of every case, so each case proves that only a reload of `fresh` counts.
+        $url = "/projects/{$project->id}/issues?query=checkout&since=".IssueDetail::time(now()->subMinute());
         $version = $this->actingAs($user)->get($url)->viewData('page')['version'];
 
         $queries = [];
@@ -153,12 +169,13 @@ class IssueListPropsTest extends TestCase
             $queries[] = strtolower($query->sql);
         });
 
-        $this->actingAs($user)->get($url, [
-            'X-Inertia' => 'true',
-            'X-Inertia-Version' => (string) $version,
-            'X-Inertia-Partial-Component' => 'issues/Index',
-            'X-Inertia-Partial-Data' => implode(',', $only),
-        ])->assertOk()->assertJsonPath('component', 'issues/Index');
+        $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) $version];
+
+        if ($only !== []) {
+            $headers += ['X-Inertia-Partial-Component' => 'issues/Index', 'X-Inertia-Partial-Data' => implode(',', $only)];
+        }
+
+        $this->actingAs($user)->get($url, $headers)->assertOk()->assertJsonPath('component', 'issues/Index');
 
         $ran = array_keys(array_filter(self::shapes(), fn (callable $shape): bool => array_filter($queries, $shape) !== []));
         $this->assertEqualsCanonicalizing($expected, $ran);
@@ -218,7 +235,8 @@ class IssueListPropsTest extends TestCase
         return [
             'list' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && ! str_contains($sql, 'count('),
             'statusCounts' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && str_contains($sql, 'group by "status"'),
-            'total' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && str_contains($sql, 'count(') && ! str_contains($sql, 'group by'),
+            'total' => fn (string $sql): bool => str_starts_with($sql, 'select count(*) as "aggregate" from "issues"'),
+            'fresh' => fn (string $sql): bool => str_contains($sql, 'from (select 1 from "issues"') && str_contains($sql, 'limit 101'),
             'options' => fn (string $sql): bool => str_contains($sql, 'from "environments"') || str_contains($sql, 'from "releases"'),
             'members' => fn (string $sql): bool => str_contains($sql, 'from "users" where exists'),
         ];

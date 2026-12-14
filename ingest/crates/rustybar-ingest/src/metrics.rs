@@ -1,8 +1,8 @@
 //! The counters that `/healthz` reports. `docs/ingest-health.md` describes
 //! the JSON.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -29,6 +29,12 @@ impl Default for Window {
     }
 }
 
+/// The index of the bucket of a Unix second.
+fn bucket(second: i64) -> usize {
+    // `rem_euclid` gives 0 to 59, so the conversion cannot fail.
+    usize::try_from(second.rem_euclid(60)).unwrap_or_default()
+}
+
 impl Window {
     /// Clears the buckets of the seconds after `self.second` up to `now`.
     fn advance(&mut self, now: i64) {
@@ -37,8 +43,7 @@ impl Window {
         }
         let steps = (now - self.second).min(60);
         for step in 1..=steps {
-            let index = (self.second + step).rem_euclid(60) as usize;
-            self.buckets[index] = 0;
+            self.buckets[bucket(self.second + step)] = 0;
         }
         self.second = now;
     }
@@ -51,10 +56,9 @@ impl Counter {
         }
         self.total.fetch_add(count, Ordering::Relaxed);
         let second = now.timestamp();
-        let mut window = self.window.lock().unwrap_or_else(|p| p.into_inner());
+        let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
         window.advance(second);
-        let index = second.rem_euclid(60) as usize;
-        window.buckets[index] += count;
+        window.buckets[bucket(second)] += count;
     }
 
     pub fn total(&self) -> u64 {
@@ -63,7 +67,7 @@ impl Counter {
 
     /// The count of the last 60 seconds.
     pub fn last_minute(&self, now: &DateTime<Utc>) -> u64 {
-        let mut window = self.window.lock().unwrap_or_else(|p| p.into_inner());
+        let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
         window.advance(now.timestamp());
         window.buckets.iter().sum()
     }
@@ -166,7 +170,7 @@ impl Metrics {
     }
 
     pub fn set_worker(&self, change: impl FnOnce(&mut WorkerState)) {
-        let mut state = self.worker.lock().unwrap_or_else(|p| p.into_inner());
+        let mut state = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
         change(&mut state);
     }
 
@@ -175,7 +179,7 @@ impl Metrics {
         let worker = self
             .worker
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let pending = spool.pending();
         let lag = match worker.oldest_pending {

@@ -11,7 +11,7 @@ import { SelectField } from '@/components/common/SelectField';
 import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
 import { NativeSelectOption } from '@/components/ui/native-select';
-import { useSaveFailure } from '@/hooks/use-save-failure';
+import { useSaveFailure } from '@/hooks/use-request-failure';
 import { ROLE_DESCRIPTIONS, roleLabel } from '@/lib/members';
 import { invite } from '@/routes/members';
 import type { InvitationLink } from '@/types/members';

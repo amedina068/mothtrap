@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { DeleteRuleDialog } from '@/components/alerts/DeleteRuleDialog';
 import { RuleForm } from '@/components/alerts/RuleForm';
 import { RuleList } from '@/components/alerts/RuleList';
+import { MailLoggingBanner } from '@/components/channels/MailLoggingBanner';
 import { Banner } from '@/components/common/Banner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
@@ -128,6 +129,8 @@ export default function Index({
                         A rule sends nothing until it has a channel.
                     </Banner>
                 )}
+
+                <MailLoggingBanner />
 
                 {rules.length > 0 ? (
                     <RuleList

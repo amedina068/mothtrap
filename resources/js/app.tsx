@@ -2,7 +2,7 @@ import { createInertiaApp } from '@inertiajs/react';
 import type { ComponentType } from 'react';
 
 import { Toaster } from '@/components/ui/sonner';
-import { initializeFlashToast } from '@/lib/flashToast';
+import { initializeFlashToast, TOASTER_OFFSETS } from '@/lib/flashToast';
 import { registerHttpErrors } from '@/lib/http-errors';
 import { initializeTheme, resolveAppearance } from '@/lib/theme';
 
@@ -102,7 +102,7 @@ void createInertiaApp({
     withApp: (app) => (
         <>
             {app}
-            <Toaster theme={resolveAppearance()} />
+            <Toaster theme={resolveAppearance()} {...TOASTER_OFFSETS} />
         </>
     ),
     strictMode: true,
