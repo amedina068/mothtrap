@@ -211,6 +211,31 @@ describe('changeIssueState', () => {
         });
     });
 
+    it('calls onUndo when the user clicks Undo, and does not send it to Inertia', () => {
+        const { result } = renderHook(() => useMutation());
+        const onUndo = vi.fn();
+
+        act(() => {
+            result.current.changeIssueState(
+                'status',
+                2,
+                [issues[0]],
+                { status: 'resolved' },
+                { onUndo },
+            );
+        });
+
+        expect(visits()[0].options).not.toHaveProperty('onUndo');
+        flash(0, 'Issue resolved.');
+        finish(0);
+        expect(onUndo).not.toHaveBeenCalled();
+
+        clickUndo();
+
+        expect(onUndo).toHaveBeenCalledTimes(1);
+        expect(visits()[1].options).not.toHaveProperty('onUndo');
+    });
+
     it('shows a plain message when the server refuses an expired mute, and still sends the other groups', () => {
         const { result } = renderHook(() => useMutation());
 

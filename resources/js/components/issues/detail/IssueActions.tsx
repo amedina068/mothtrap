@@ -52,6 +52,8 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
     const stateButton = useRef<HTMLButtonElement>(null);
     const muteButton = useRef<HTMLButtonElement>(null);
     const shownStatus = useRef(issue.status);
+    // The user clicked Undo in the toast of a change of this toolbar.
+    const undoClicked = useRef(false);
     const [dateOpen, setDateOpen] = useState(false);
     const [dateError, setDateError] = useState<string>();
     const busy = processing();
@@ -63,9 +65,14 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
 
         shownStatus.current = issue.status;
         const active = document.activeElement;
+        // The Undo answer can come before the clicked toast unmounts, so
+        // the focus can still be on Undo. Keep a focus that the user moved
+        // to another part of the page.
+        const fromUndo = undoClicked.current;
+        undoClicked.current = false;
 
-        // Keep a focus that the user moved to another part of the page.
         if (
+            fromUndo ||
             active === null ||
             active === document.body ||
             group.current?.contains(active)
@@ -82,8 +89,15 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
         );
     }
 
+    const onUndo = () => {
+        undoClicked.current = true;
+    };
+
+    // Only an Undo of a status change moves the focus.
     const change = (key: string, next: IssueStateChange) =>
-        changeIssueState(key, issue.project_id, [issue], next);
+        changeIssueState(key, issue.project_id, [issue], next, {
+            onUndo: key === 'status' ? onUndo : undefined,
+        });
 
     const mute = (mutedUntil: string | null) =>
         change('status', { status: 'muted', muted_until: mutedUntil });
@@ -233,6 +247,7 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                         [issue],
                         { status: 'muted', muted_until: mutedUntil },
                         {
+                            onUndo,
                             onSuccess: () => setDateOpen(false),
                             onError: (errors) =>
                                 setDateError(muteError(errors)),

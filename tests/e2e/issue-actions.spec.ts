@@ -127,6 +127,7 @@ test.describe('issue actions', () => {
     test('resolves the issue, then Undo makes it unresolved again', async ({
         page,
     }) => {
+        await page.clock.install();
         changedIssue = await openUnresolvedIssue(page);
 
         await button(page, 'Resolve').click();
@@ -134,8 +135,14 @@ test.describe('issue actions', () => {
         // QA-a11y-4: focus moves to the button of the new state.
         await expect(button(page, 'Unresolve')).toBeFocused();
 
+        // A clicked toast stays on screen for 200 ms. On a fast server the
+        // Undo answer comes first, while the focus is still on Undo. The
+        // paused clock keeps the toast, so the test does not depend on
+        // the speed of the server.
+        await page.clock.pauseAt(Date.now() + 1_000);
         await clickUndo(page, 'Issue resolved.');
         await expect(button(page, 'Resolve')).toBeFocused();
+        await page.clock.resume();
     });
 
     test('mutes until a date with the keyboard, and shows the error of a past date', async ({

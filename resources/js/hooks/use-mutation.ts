@@ -24,6 +24,12 @@ export type MutationOptions = Omit<VisitOptions, 'method' | 'data'> & {
     data?: RequestPayload;
 };
 
+/** The options of changeIssueState. */
+export type IssueStateOptions = MutationOptions & {
+    /** Runs when the user clicks Undo, before the Undo request starts. */
+    onUndo?: () => void;
+};
+
 const UNDO_DURATION = 10_000;
 
 /**
@@ -109,7 +115,7 @@ export function useMutation() {
      * from the props before the change. The success toast of the server
      * then gets an Undo action that restores these values. The change and
      * its Undo keep the page state, so the page keeps its focus (B-040).
-     * `options` can add callbacks, for example `onSuccess`.
+     * `options` can add callbacks, for example `onSuccess` and `onUndo`.
      */
     const changeIssueState = useCallback(
         (
@@ -117,7 +123,7 @@ export function useMutation() {
             project: number,
             issues: IssueStateSnapshot[],
             change: IssueStateChange,
-            options: MutationOptions = {},
+            { onUndo, ...options }: IssueStateOptions = {},
         ) => {
             const undo = undoGroups(issues, change);
             const { route, data } = issueStateRequest(
@@ -140,7 +146,10 @@ export function useMutation() {
                         duration: UNDO_DURATION,
                         action: {
                             label: 'Undo',
-                            onClick: () => sendUndo(key, project, undo),
+                            onClick: () => {
+                                onUndo?.();
+                                sendUndo(key, project, undo);
+                            },
                         },
                     });
                 },
