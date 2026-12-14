@@ -3,6 +3,7 @@ import { Fragment, type ComponentProps } from 'react';
 
 import { Time } from '@/components/common/Time';
 import { LevelBadge } from '@/components/issues/LevelBadge';
+import { ISSUE_LINK_ATTRIBUTE } from '@/components/issues/list/rowFocus';
 import { Sparkline } from '@/components/issues/Sparkline';
 import { StatusBadge } from '@/components/issues/StatusBadge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -209,6 +210,7 @@ function IssueTableRow({
                 <Link
                     href={issueShow({ project: projectId, issue: issue.id })}
                     title={issue.title}
+                    {...{ [ISSUE_LINK_ATTRIBUTE]: issue.id }}
                     className="line-clamp-2 rounded-sm font-medium break-words text-foreground underline-offset-2 focus-ring hover:underline"
                 >
                     {withBreakPoints(issue.title)}

@@ -1,0 +1,107 @@
+import { Time } from '@/components/common/Time';
+import { CommentForm } from '@/components/issues/detail/CommentForm';
+import { DeferredSection } from '@/components/issues/detail/DeferredSection';
+import { asText, formatTime } from '@/lib/format';
+import type { ActivityItem } from '@/types/issues';
+
+/** One activity row in words. The actor goes before it. */
+export function describeActivity(item: ActivityItem): string {
+    const data = item.data ?? {};
+
+    switch (item.type) {
+        case 'resolved':
+            return 'resolved the issue';
+        case 'resolved_in_release':
+            return `resolved the issue in ${asText(data.release) ?? 'a release'}`;
+        case 'unresolved':
+            return 'unresolved the issue';
+        case 'muted':
+            return data.until
+                ? `muted the issue until ${formatTime(String(data.until), 'local')}`
+                : 'muted the issue';
+        case 'unmuted':
+            return 'the mute ended';
+        case 'assigned':
+            return `assigned the issue to ${asText(data.assignee_name) ?? 'a member'}`;
+        case 'unassigned':
+            return 'removed the assignee';
+        default:
+            return item.type.replaceAll('_', ' ');
+    }
+}
+
+type ActivityFeedProps = {
+    activity: ActivityItem[];
+    projectId: number;
+    issueId: number;
+    canComment: boolean;
+};
+
+/**
+ * The comments and the state changes of the issue, newest first. Comments
+ * are plain text. A member who cannot change the issue sees why there is
+ * no comment input.
+ */
+export function ActivityFeed({
+    activity,
+    projectId,
+    issueId,
+    canComment,
+}: ActivityFeedProps) {
+    return (
+        <DeferredSection
+            title="Activity"
+            errorTitle="The activity did not show."
+        >
+            {() => (
+                <div className="flex flex-col gap-4">
+                    {canComment ? (
+                        <CommentForm projectId={projectId} issueId={issueId} />
+                    ) : (
+                        <p className="text-muted-foreground sm:text-sm">
+                            You can read this issue. Ask an admin of the
+                            organization for access to comment.
+                        </p>
+                    )}
+                    {activity.length === 0 ? (
+                        <p className="text-muted-foreground sm:text-sm">
+                            No activity yet.
+                        </p>
+                    ) : (
+                        <ol className="flex flex-col divide-y divide-border">
+                            {activity.map((item) => (
+                                <li
+                                    key={item.key}
+                                    className="flex flex-col gap-1 py-2.5 text-sm"
+                                >
+                                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                                        <span className="min-w-0 text-body">
+                                            <span className="font-medium text-foreground">
+                                                {item.user ??
+                                                    (item.type === 'comment'
+                                                        ? 'A removed user'
+                                                        : 'rustybar')}
+                                            </span>{' '}
+                                            {item.type === 'comment'
+                                                ? 'commented'
+                                                : describeActivity(item)}
+                                        </span>
+                                        <Time
+                                            value={item.created_at}
+                                            className="text-xs text-muted-foreground"
+                                        />
+                                    </div>
+                                    {item.type === 'comment' && (
+                                        <p className="break-words whitespace-pre-wrap text-foreground">
+                                            {item.body}
+                                        </p>
+                                    )}
+                                </li>
+                            ))}
+                        </ol>
+                    )}
+                </div>
+            )}
+        </DeferredSection>
+    );
+}
