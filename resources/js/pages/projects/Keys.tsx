@@ -158,7 +158,7 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                                 send from:
                             </p>
                             <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[auto_1fr]">
-                                <dt className="font-mono text-foreground">
+                                <dt className="font-mono text-[0.8125rem] text-foreground">
                                     post_server_item
                                 </dt>
                                 <dd>
@@ -166,7 +166,7 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                                     rollbar-laravel and pyrollbar. Keep it
                                     secret. This page masks it.
                                 </dd>
-                                <dt className="font-mono text-foreground">
+                                <dt className="font-mono text-[0.8125rem] text-foreground">
                                     post_client_item
                                 </dt>
                                 <dd>
