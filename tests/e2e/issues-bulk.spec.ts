@@ -171,6 +171,61 @@ test.describe('bulk actions on the issue list', () => {
         await expect(checkbox(page, ids[1])).toBeVisible();
     });
 
+    test('the Undo toast does not cover the bulk bar at 360 and 1280 px', async ({
+        page,
+    }) => {
+        // T-061a
+        test.slow();
+        const { demo } = await openList(page);
+        const ids = demo.slice(0, 2);
+        const owner = fixtures().users.owner.name;
+        await select(page, ids);
+
+        for (const width of [360, 1280]) {
+            await page.setViewportSize({ width, height: 740 });
+            await bar(page).getByRole('button', { name: 'Assign' }).click();
+            await page.getByRole('menuitemradio', { name: owner }).click();
+            const toast = page
+                .locator('[data-sonner-toast]')
+                .filter({ hasText: '2 issues assigned.' });
+            await expect(toast).toBeVisible();
+
+            for (const button of await bar(page).getByRole('button').all()) {
+                const name = await button.textContent();
+                // The toast slides in, so poll until it rests.
+                await expect
+                    .poll(
+                        async () => {
+                            const box = await button.boundingBox();
+
+                            return button.evaluate(
+                                (element, point) =>
+                                    element.contains(
+                                        document.elementFromPoint(
+                                            point.x,
+                                            point.y,
+                                        ),
+                                    ),
+                                {
+                                    x: box!.x + box!.width / 2,
+                                    y: box!.y + box!.height / 2,
+                                },
+                            );
+                        },
+                        { message: `${name} at ${width} px` },
+                    )
+                    .toBe(true);
+            }
+
+            await clickUndo(page, '2 issues assigned.');
+            await expect(
+                checkbox(page, ids[0])
+                    .locator('xpath=ancestor::tr')
+                    .getByText('Nobody'),
+            ).toBeAttached();
+        }
+    });
+
     test('shows the bar on every viewport, axe clean, and clears the selection', async ({
         page,
     }) => {

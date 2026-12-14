@@ -1,5 +1,5 @@
 import { BellOff, Check, ChevronDown, RotateCcw, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { BulkAssignMenu } from '@/components/issues/list/BulkAssignMenu';
 import { MuteMenuItems } from '@/components/issues/MuteMenuItems';
@@ -14,6 +14,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useMutation, type IssueStateOptions } from '@/hooks/use-mutation';
+import { TOAST_LIFT } from '@/lib/flashToast';
 import type { IssueStatusFilter } from '@/lib/issue-filters';
 import type { IssueStateChange } from '@/lib/issue-state';
 import { TOUCH } from '@/lib/touch';
@@ -60,6 +61,29 @@ export function BulkBar({
     const [dateError, setDateError] = useState<string>();
     const busy = processing();
     const count = issueCount(issues.length);
+    const section = useRef<HTMLElement>(null);
+    const shown = issues.length > 0;
+
+    // While the bar shows, the toasts show above it (T-061a). The bar
+    // wraps to two rows on a phone, so its height can change.
+    useEffect(() => {
+        const element = section.current;
+        const root = document.documentElement.style;
+
+        if (!shown || !element || typeof ResizeObserver === 'undefined') {
+            return;
+        }
+
+        const observer = new ResizeObserver(() =>
+            root.setProperty(TOAST_LIFT, `${element.offsetHeight}px`),
+        );
+        observer.observe(element);
+
+        return () => {
+            observer.disconnect();
+            root.removeProperty(TOAST_LIFT);
+        };
+    }, [shown]);
 
     const change = (
         key: string,
@@ -100,8 +124,9 @@ export function BulkBar({
             <p role="status" className="sr-only">
                 {issues.length > 0 ? `${count} selected.` : ''}
             </p>
-            {issues.length > 0 && (
+            {shown && (
                 <section
+                    ref={section}
                     aria-label="Bulk actions"
                     className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-lg"
                 >
