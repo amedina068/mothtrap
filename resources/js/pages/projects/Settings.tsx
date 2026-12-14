@@ -1,6 +1,8 @@
 import { Head, useForm } from '@inertiajs/react';
 
 import { Field } from '@/components/common/Field';
+import { DeleteProjectDialog } from '@/components/projects/settings/DeleteProjectDialog';
+import { EnvironmentList } from '@/components/projects/settings/EnvironmentList';
 import { GeneralForm } from '@/components/projects/settings/GeneralForm';
 import { GroupingVersion } from '@/components/projects/settings/GroupingVersion';
 import { PiiRules } from '@/components/projects/settings/PiiRules';
@@ -145,7 +147,12 @@ function SettingsForm({
     );
 }
 
-export default function Settings({ project, platforms, can }: SettingsProps) {
+export default function Settings({
+    project,
+    platforms,
+    environments,
+    can,
+}: SettingsProps) {
     return (
         <AppLayout>
             <Head title={`Settings - ${project.name}`} />
@@ -172,6 +179,28 @@ export default function Settings({ project, platforms, can }: SettingsProps) {
                     platforms={platforms}
                     canUpdate={can.update}
                 />
+
+                <Section
+                    id="environments-heading"
+                    title="Environments"
+                    description="Turn off an environment to hide it from the issue filters. Its events stay."
+                >
+                    <EnvironmentList
+                        projectId={project.id}
+                        environments={environments}
+                        canUpdate={can.update}
+                    />
+                </Section>
+
+                {can.delete && (
+                    <Section
+                        id="delete-heading"
+                        title="Delete the project"
+                        description="This deletes the keys, the issues, the events and the alert rules of the project. The SDKs get 403 at once."
+                    >
+                        <DeleteProjectDialog project={project} />
+                    </Section>
+                )}
             </div>
         </AppLayout>
     );

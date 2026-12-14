@@ -12,6 +12,9 @@ import {
 /** The projects that a test made. afterEach deletes them (B-037). */
 const created: E2eProject[] = [];
 
+/** An environment that a test hid. afterEach shows it again (B-037). */
+let hidden: { projectId: number; name: string } | null = null;
+
 /** Logs in as the owner and makes a project for one test. */
 async function ownerProject(page: Page, name: string): Promise<E2eProject> {
     await logInOnce(page, fixtures().users.owner);
@@ -33,6 +36,18 @@ test.describe('project settings page', () => {
         // deleteProject reads the current name, so a rename is no problem.
         for (const project of created.splice(0)) {
             await deleteProject(page, project);
+        }
+
+        if (hidden) {
+            const { projectId, name } = hidden;
+            hidden = null;
+            await openSettings(page, projectId);
+            const toggle = page.getByRole('switch', { name });
+
+            if (!(await toggle.isChecked())) {
+                await toggle.click();
+                await expect(toggle).toBeChecked();
+            }
         }
     });
 
@@ -56,6 +71,10 @@ test.describe('project settings page', () => {
         // QA-non-technical-6: grouping and PII have a short explanation.
         await expect(main.getByText(/same fingerprint/)).toBeVisible();
         await expect(main.getByText(/can identify a person/)).toBeVisible();
+        await expect(
+            main.getByRole('heading', { level: 2, name: 'Environments' }),
+        ).toBeVisible();
+        await expect(main.getByText('No environments yet')).toBeVisible();
         await checkEveryViewport(page, 'project-settings');
 
         const save = main.getByRole('button', {
@@ -135,6 +154,39 @@ test.describe('project settings page', () => {
         );
     });
 
+    test('hides an environment from the filters and shows it again', async ({
+        page,
+    }) => {
+        const { users, projects } = fixtures();
+        await logInOnce(page, users.owner);
+        await openSettings(page, projects[0].id);
+
+        const toggle = page
+            .getByRole('main')
+            .getByRole('switch', { name: 'staging' });
+        await expect(toggle).toBeChecked();
+        await expect(toggle).toHaveAccessibleDescription(
+            'Shown in the filters',
+        );
+
+        hidden = { projectId: projects[0].id, name: 'staging' };
+        await toggle.click();
+        await expect(toggle).not.toBeChecked();
+        await expect(toggle).toHaveAccessibleDescription(
+            'Hidden from the filters',
+        );
+        await expect(toggle).toBeFocused();
+
+        await page.reload();
+        await expect(toggle).not.toBeChecked();
+
+        await toggle.click();
+        await expect(toggle).toBeChecked();
+        await page.reload();
+        await expect(toggle).toBeChecked();
+        hidden = null;
+    });
+
     test('a member sees the settings read-only', async ({ page }) => {
         const { users, projects } = fixtures();
         await logInOnce(page, users.member);
@@ -151,7 +203,16 @@ test.describe('project settings page', () => {
         await expect(
             main.getByRole('button', { name: 'Save the settings' }),
         ).toHaveCount(0);
-        await expect(main.getByLabel('Extra key words')).toHaveCount(0);
+        await expect(main.getByLabel('Extra key words')).toBeDisabled();
+        await expect(
+            main.getByRole('button', { name: 'Add the word' }),
+        ).toHaveCount(0);
+        const production = main.getByRole('switch', { name: 'production' });
+        await expect(production).toBeChecked();
+        await expect(production).toBeDisabled();
+        await expect(
+            main.getByRole('button', { name: 'Delete the project' }),
+        ).toHaveCount(0);
         await checkEveryViewport(page, 'project-settings-read-only');
     });
 });

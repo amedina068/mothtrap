@@ -13,8 +13,8 @@ export type FieldControlProps = {
 export type FieldShellProps = {
     id: string;
     label: string;
-    /** A short help text under the control. */
-    hint?: string;
+    /** A short help text under the control. It can hold inline code. */
+    hint?: ReactNode;
     /** The validation message of the server. */
     error?: string;
     /** An item at the end of the label row, for example a link. */
