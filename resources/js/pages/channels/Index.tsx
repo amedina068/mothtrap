@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { ChannelForm } from '@/components/channels/ChannelForm';
 import { ChannelList } from '@/components/channels/ChannelList';
@@ -35,6 +35,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
     });
     // A new signing secret from the flash. It is not in the props.
     const [newSecret, setNewSecret] = useState<string | null>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
 
     const openForm = (channel: Channel | null) =>
         setForm((current) => ({ open: true, key: current.key + 1, channel }));
@@ -53,7 +54,11 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
             <div className="flex flex-col gap-8">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="flex flex-col gap-1">
-                        <h1 className="text-xl font-semibold">
+                        <h1
+                            ref={heading}
+                            tabIndex={-1}
+                            className="text-xl font-semibold"
+                        >
                             Notification channels
                         </h1>
                         <p className="text-muted-foreground sm:text-sm">
@@ -142,6 +147,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                             setDeleting((current) => ({ ...current, open }))
                         }
                         channel={deleting.channel}
+                        fallbackFocus={heading}
                     />
                 </>
             )}

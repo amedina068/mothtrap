@@ -1,3 +1,5 @@
+import type { RefObject } from 'react';
+
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { useMutation } from '@/hooks/use-mutation';
 import { destroy } from '@/routes/channels';
@@ -8,6 +10,8 @@ type DeleteChannelDialogProps = {
     onOpenChange: (open: boolean) => void;
     /** Stays set while the dialog closes, so the title keeps the name. */
     channel: Channel | null;
+    /** Gets the focus after the delete, because the row and its button are gone. */
+    fallbackFocus: RefObject<HTMLElement | null>;
 };
 
 function result(rules: number): string {
@@ -25,6 +29,7 @@ export function DeleteChannelDialog({
     open,
     onOpenChange,
     channel,
+    fallbackFocus,
 }: DeleteChannelDialogProps) {
     const { run, processing } = useMutation();
 
@@ -36,9 +41,12 @@ export function DeleteChannelDialog({
             description={result(channel?.rules_count ?? 0)}
             confirmLabel="Delete the channel"
             processing={processing('delete')}
+            fallbackFocus={fallbackFocus}
             onConfirm={() => {
                 if (channel) {
+                    // preserveState keeps the page mounted, so the h1 ref stays valid.
                     run('delete', destroy(channel.id), {
+                        preserveState: true,
                         onSuccess: () => onOpenChange(false),
                     });
                 }

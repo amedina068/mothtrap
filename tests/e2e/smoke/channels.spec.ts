@@ -152,6 +152,13 @@ test.describe('notification channels page', () => {
             .getByRole('button', { name: 'Delete the channel' })
             .click();
         await expect(item).toHaveCount(0);
+        // T-075a: the delete button left with its row. Focus goes to the h1.
+        await expect(
+            page.getByRole('heading', {
+                level: 1,
+                name: 'Notification channels',
+            }),
+        ).toBeFocused();
     });
 
     test('a failed save keeps the form and offers Try again', async ({
