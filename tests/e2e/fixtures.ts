@@ -258,6 +258,15 @@ export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
     savedSessions.set(user.email, await page.context().cookies());
 }
 
+/**
+ * Saves the current session cookies of the page as the session of `user`.
+ * A password change starts a new session and ends the other sessions of
+ * the user, so the session that `logInOnce` saved stops working.
+ */
+export async function keepSession(page: Page, user: E2eUser): Promise<void> {
+    savedSessions.set(user.email, await page.context().cookies());
+}
+
 export type E2eProject = { id: number; name: string };
 
 async function xsrfCookie(page: Page) {
