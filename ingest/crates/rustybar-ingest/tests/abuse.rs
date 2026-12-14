@@ -2,6 +2,13 @@
 //! default rate limit, the limit on invalid keys for each client IP, the
 //! share of the spool for each project, and the public health answer.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 mod support;
 
 use std::io::Write;
@@ -391,6 +398,53 @@ async fn invalid_keys_from_one_ip_get_429_after_60() {
     app.set_time("2026-12-11T10:01:00Z");
     let answer = app.send(store_from(scanner, UNKNOWN_KEY)).await;
     assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_blocked_address_with_no_key_gets_413_before_429() {
+    let app = TestApp::sqlite().await;
+    let scanner = "203.0.113.9";
+    for _ in 0..61 {
+        app.send(store_from(scanner, UNKNOWN_KEY)).await;
+    }
+    let rollbar = |body: Vec<u8>| {
+        post_with(
+            "/api/1/item/",
+            &[
+                ("content-type", "application/json"),
+                ("x-forwarded-for", scanner),
+            ],
+            body,
+        )
+    };
+    let sentry = |body: Vec<u8>| {
+        post_with(
+            "/api/1/envelope/",
+            &[("content-type", "text/plain"), ("x-forwarded-for", scanner)],
+            body,
+        )
+    };
+
+    // A body over the limit of the route gets 413 first.
+    let answer = app
+        .send(rollbar(vec![b' '; http::MAX_EVENT_BODY_BYTES + 1]))
+        .await;
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(answer.json["err"], 1);
+    let answer = app
+        .send(sentry(vec![b' '; http::MAX_ENVELOPE_BYTES + 1]))
+        .await;
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(answer.header("x-sentry-error").is_some());
+
+    // A body in the limit gets the 429 of the protocol.
+    let answer = app.send(rollbar(b"{}".to_vec())).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer.json["err"], 1);
+    assert!(answer.header("retry-after").is_some());
+    let answer = app.send(sentry(envelope(&json!({}), &small_event()))).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(answer.header("x-sentry-rate-limits").is_some());
 }
 
 #[tokio::test]

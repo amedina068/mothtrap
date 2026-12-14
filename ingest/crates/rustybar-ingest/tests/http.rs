@@ -1,6 +1,13 @@
 //! The HTTP layer: the health route, the auth of each route, the
 //! encodings, the content types, CORS, the limits and the rate limits.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 mod support;
 
 use std::io::Write;
