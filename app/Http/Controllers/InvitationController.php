@@ -15,7 +15,8 @@ use Inertia\Response;
 
 /**
  * The invitation link. A new person sets a name and a password. A person
- * with an account logs in, and then joins with one click.
+ * with an account logs in, and then joins with one click. The page posts
+ * to its own URL, so no page prop holds the token.
  */
 class InvitationController extends Controller
 {
@@ -24,10 +25,7 @@ class InvitationController extends Controller
         $invitation = OrganizationInvitation::findByToken($token);
 
         if ($invitation === null || ! $invitation->isPending()) {
-            return Inertia::render('auth/AcceptInvitation', [
-                'invitation' => null,
-                'token' => $token,
-            ]);
+            return Inertia::render('auth/AcceptInvitation', ['invitation' => null]);
         }
 
         $user = $request->user();
@@ -40,7 +38,6 @@ class InvitationController extends Controller
                 'organization' => $invitation->organization->name,
                 'expires_at' => $invitation->expires_at->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
             ],
-            'token' => $token,
             // new: make an account. login: log in first. join: the logged-in
             // user is the invited person. other: another user is logged in.
             'mode' => match (true) {
