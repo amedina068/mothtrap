@@ -204,6 +204,18 @@ class ChannelsAndRulesTest extends TestCase
         $this->assertModelMissing($rule);
     }
 
+    public function test_the_rule_environment_choices_leave_out_hidden_environments(): void
+    {
+        [$user, $project] = $this->workspace(Organization::ROLE_ADMIN);
+        $project->environments()->forceCreate(['name' => 'staging']);
+        $project->environments()->forceCreate(['name' => 'production']);
+        $project->environments()->forceCreate(['name' => 'ci', 'is_hidden' => true]);
+
+        $this->actingAs($user)->get("/projects/{$project->id}/alerts")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('environments', ['production', 'staging']));
+    }
+
     public function test_a_member_cannot_change_alert_rules(): void
     {
         [$user, $project] = $this->workspace(Organization::ROLE_MEMBER);

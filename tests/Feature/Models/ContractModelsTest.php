@@ -128,6 +128,17 @@ class ContractModelsTest extends TestCase
         $this->assertTrue($team->organization->teams->first()->is($team));
     }
 
+    public function test_a_project_names_its_visible_environments(): void
+    {
+        $project = Project::factory()->create();
+        Environment::factory()->for($project)->create(['name' => 'staging']);
+        Environment::factory()->for($project)->create(['name' => 'production']);
+        Environment::factory()->for($project)->create(['name' => 'ci', 'is_hidden' => true]);
+        Environment::factory()->create(['name' => 'other-project']);
+
+        $this->assertSame(['production', 'staging'], $project->visibleEnvironmentNames());
+    }
+
     public function test_an_alert_rule_sends_to_its_channels_and_the_config_is_encrypted(): void
     {
         $rule = AlertRule::factory()->create();
