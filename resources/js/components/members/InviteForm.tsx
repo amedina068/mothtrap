@@ -8,6 +8,7 @@ import { CopyField } from '@/components/common/CopyButton';
 import { Field } from '@/components/common/Field';
 import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
 import { SelectField } from '@/components/common/SelectField';
+import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
 import { NativeSelectOption } from '@/components/ui/native-select';
 import { useSaveFailure } from '@/hooks/use-save-failure';
@@ -120,7 +121,8 @@ export function InviteForm({ roles }: InviteFormProps) {
                 >
                     <div className="flex flex-col gap-2">
                         <p>
-                            It works one time, for 7 days. rustybar shows it
+                            It works one time and expires{' '}
+                            <Time value={link.expires_at} />. rustybar shows it
                             only now.
                         </p>
                         <CopyField

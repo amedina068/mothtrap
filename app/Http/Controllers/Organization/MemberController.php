@@ -86,6 +86,7 @@ class MemberController extends Controller
         Inertia::flash('invitation', [
             'email' => $invitation['invitation']->email,
             'url' => $invitation['url'],
+            'expires_at' => IssueDetail::time($invitation['invitation']->expires_at),
         ]);
 
         return back();

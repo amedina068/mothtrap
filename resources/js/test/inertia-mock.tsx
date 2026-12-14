@@ -76,7 +76,22 @@ export function Form({
     );
 }
 
-/** The page object. `url` is the path of the test window. */
+/**
+ * The page object. `url` is the path of the test window. User 1 is signed
+ * in, so a page that reads `auth.user` renders.
+ */
 export function usePage() {
-    return { url: window.location.pathname, props: {} };
+    return {
+        url: window.location.pathname,
+        props: {
+            auth: {
+                user: {
+                    id: 1,
+                    name: 'Ana Example',
+                    email: 'ana@example.com',
+                    two_factor_enabled: false,
+                },
+            },
+        },
+    };
 }

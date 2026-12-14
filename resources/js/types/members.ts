@@ -20,4 +20,9 @@ export type InvitationRow = {
 };
 
 // The flash of a new invitation. The server shows the link one time.
-export type InvitationLink = { email: string; url: string };
+export type InvitationLink = {
+    email: string;
+    url: string;
+    /** An ISO 8601 time in UTC. */
+    expires_at: string;
+};

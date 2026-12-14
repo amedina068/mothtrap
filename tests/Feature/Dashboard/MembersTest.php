@@ -68,6 +68,11 @@ class MembersTest extends TestCase
 
         // The link holds the token, and the table holds only its hash.
         $url = session(SessionKey::FLASH_DATA)['invitation']['url'];
+        // The page shows the expiry of the server, not a fixed text.
+        $this->assertSame(
+            $invitation->expires_at->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+            session(SessionKey::FLASH_DATA)['invitation']['expires_at'],
+        );
         $token = basename((string) parse_url($url, PHP_URL_PATH));
         $this->assertSame(OrganizationInvitation::hashToken($token), $invitation->token_hash);
         $this->get($url)->assertOk();

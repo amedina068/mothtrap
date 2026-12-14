@@ -19,12 +19,12 @@ const inertia = vi.hoisted(() => ({
     visits: [] as { url: string; method: string; options: VisitOptions }[],
 }));
 
+// The shared mock gives Head and usePage (user 1 is signed in).
 vi.mock('@inertiajs/react', async () => {
     const { useState } = await import('react');
 
     return {
-        Head: () => null,
-        usePage: () => ({ props: { auth: { user: { id: 1 } } } }),
+        ...(await import('@/test/inertia-mock')),
         router: {
             visit: (
                 route: { url: string; method: string },
@@ -390,6 +390,10 @@ describe('members page', () => {
             invitation: {
                 email: address,
                 url: `https://rustybar.example.com/invitations/${address}`,
+                // Three days and one minute from now.
+                expires_at: new Date(
+                    Date.now() + 3 * 86_400_000 + 60_000,
+                ).toISOString(),
             },
         });
 
@@ -407,6 +411,10 @@ describe('members page', () => {
         expect(
             screen.getByRole('button', { name: 'Copy the invitation link' }),
         ).toBeVisible();
+        // The expiry comes from the server, not from a fixed text.
+        expect(
+            screen.getByText(/It works one time and expires/),
+        ).toHaveTextContent('It works one time and expires in 3d.');
 
         fireEvent.click(submit);
         expect(screen.queryByText(/Send this link to/)).not.toBeInTheDocument();
