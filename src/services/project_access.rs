@@ -1,23 +1,54 @@
 //! The one view-or-404 check of the project pages, as `AuthorizesProjects` in the PHP app.
 //!
-//! A project of another organization answers the same 404 as a project that does not exist, so
-//! the answer never shows that the project exists. A deleted project also answers 404. A member
-//! without the role for an action gets 403.
+//! A project or an issue of another organization answers the same 404 as a record that does not
+//! exist, so the answer never shows that the record exists. A deleted project also answers 404. A
+//! member without the role for an action gets 403.
 //!
 //! The role comes from the organization of the project, not from the current organization: a
 //! user in two organizations can open the projects of both.
 
 use laravel::prelude::*;
 
-use crate::models::{OrganizationUser, Project, Role, User};
+use crate::models::{Issue, OrganizationUser, Project, Role, User};
 
 /// The role that `ProjectPolicy::update`, `delete`, `manageKeys` and `manageAlerts` need.
 pub const MANAGE: Role = Role::Admin;
 
-/// The role of the user in the organization, or `None` when the user is not a member.
-pub async fn role_in(user: &User, organization_id: i64) -> laravel::Result<Option<Role>> {
+/// A project that the user can see, and the role of the user in its organization.
+#[derive(Debug, Clone)]
+pub struct ProjectMember {
+    pub project: Project,
+    pub role: Role,
+}
+
+impl ProjectMember {
+    /// Each member of the organization can change the state of an issue and comment on it.
+    pub fn can_update_issues(&self) -> bool {
+        self.role >= Role::Member
+    }
+}
+
+/// The project, when the user is a member of its organization and no delete has started on it.
+/// Else 404.
+pub async fn project(user: &User, project_id: i64) -> laravel::Result<ProjectMember> {
+    let (project, role) = find(user, project_id).await?;
+
+    Ok(ProjectMember { project, role })
+}
+
+/// The issue of the project. An issue of another project is 404.
+pub async fn issue(project: &Project, issue_id: i64) -> laravel::Result<Issue> {
+    Issue::query()
+        .filter(Issue::id.eq(issue_id) & Issue::project_id.eq(project.id))
+        .first()
+        .await?
+        .or_abort(404)
+}
+
+/// The role of the user in the organization, or `None` for a user who is not a member.
+pub async fn role_in(user_id: i64, organization_id: i64) -> laravel::Result<Option<Role>> {
     let membership = OrganizationUser::query()
-        .filter(OrganizationUser::user_id.eq(user.id) & OrganizationUser::organization_id.eq(organization_id))
+        .filter(OrganizationUser::user_id.eq(user_id) & OrganizationUser::organization_id.eq(organization_id))
         .first()
         .await?;
 
@@ -31,7 +62,7 @@ pub async fn view(user: &User, project: &Project) -> laravel::Result<Role> {
         laravel::abort!(404);
     }
 
-    role_in(user, project.organization_id).await?.or_abort(404)
+    role_in(user.id, project.organization_id).await?.or_abort(404)
 }
 
 /// Like `view`, then answers 403 when the role is lower than `minimum`.

@@ -3,8 +3,8 @@
 
 mod support;
 
-use app::http::middleware::PASSWORD_CONFIRMED_AT;
 use app::models::{KeyKind, KeyScope, ProjectKey, Role};
+use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::{key, member_of, workspace};
@@ -406,7 +406,7 @@ async fn an_admin_reveals_the_server_token_after_a_password_confirmation(app: Ap
         .from(&keys)
         .await
         .assert_redirect_to("/user/confirm-password")
-        .assert_session_has("url.intended", format!("http://localhost{keys}"));
+        .assert_session_has("url.intended", keys.as_str());
 
     // An old confirmation does not count.
     let expired = laravel::now().timestamp().as_second() - 10_801;
