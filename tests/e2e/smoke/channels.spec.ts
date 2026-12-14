@@ -214,14 +214,17 @@ test.describe('notification channels on a touch screen', () => {
         await page.setViewportSize({ width: 360, height: 740 });
         await openChannels(page);
 
-        // QA-mobile-2: Add a channel and the row buttons.
+        // QA-mobile-2: Add a channel and the row buttons, Send a test included.
         const buttons = [
             page.getByRole('button', { name: 'Add a channel' }),
             ...(await channelItem(page, 'Incident bot')
                 .getByRole('button')
                 .all()),
         ];
-        expect(buttons).toHaveLength(3);
+        expect(buttons).toHaveLength(4);
+        await expect(
+            page.getByRole('button', { name: 'Send a test to Incident bot' }),
+        ).toBeVisible();
 
         for (const button of buttons) {
             const box = await button.boundingBox();
