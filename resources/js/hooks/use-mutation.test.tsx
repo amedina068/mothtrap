@@ -113,11 +113,12 @@ describe('useMutation', () => {
         fireEvent.click(button);
 
         expect(router.visit).toHaveBeenCalledTimes(1);
-        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
         expect(button).toHaveAttribute('aria-busy', 'true');
 
         finish(0);
-        expect(button).toBeEnabled();
+        expect(button).not.toHaveAttribute('aria-disabled');
+        expect(button).not.toHaveAttribute('aria-busy');
     });
 
     it('shows the first validation message when the caller has no onError', () => {
