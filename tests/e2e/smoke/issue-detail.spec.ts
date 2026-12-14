@@ -78,6 +78,11 @@ test.describe('issue page', () => {
         const main = page.getByRole('main');
         await expect(main.getByText(/^Level /)).toBeAttached();
         await expect(main.getByText('Muted', { exact: true })).toBeVisible();
+        await expect(
+            main
+                .getByRole('group', { name: 'Issue actions' })
+                .getByRole('button', { name: 'Unmute' }),
+        ).toBeVisible();
         await expect(fact(page, 'Events')).toHaveText(/^[\d,]+$/);
         await expect(fact(page, 'Users')).toHaveText(/^[\d,]+$/);
         // A new count is announced.
