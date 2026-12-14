@@ -52,7 +52,7 @@ pub(crate) fn rate_limited(state: &AppState, response: Response) -> Response {
 }
 
 /// The 429 answer for an address over its failure limit.
-pub(crate) fn blocked(state: &AppState, answers: &Answers, retry_after: u64) -> Response {
+fn blocked(state: &AppState, answers: &Answers, retry_after: u64) -> Response {
     rate_limited(state, (answers.blocked)(retry_after))
 }
 
@@ -89,4 +89,25 @@ pub(crate) async fn refuse_unread(
         return (answers.too_large)();
     }
     refused(state, answers, address, refusal)
+}
+
+/// The check of the failure limit before the body is read, for a request
+/// with no key before the body. It gives the body back when the address is
+/// not over its limit. Over the limit, the handler discards the body with no
+/// decode. A body over the limit of the route gets 413, else the answer is
+/// 429.
+pub(crate) async fn blocked_unread(
+    state: &AppState,
+    answers: &Answers,
+    address: &str,
+    body: Body,
+    limit: usize,
+) -> Result<Body, Response> {
+    let Some(retry_after) = state.failures().blocked(address, state.now()) else {
+        return Ok(body);
+    };
+    if body::drain(body).await > limit {
+        return Err((answers.too_large)());
+    }
+    Err(blocked(state, answers, retry_after))
 }

@@ -79,11 +79,11 @@ impl Meta {
     }
 
     /// The spool record: the meta JSON, a newline, and the event.
-    pub fn record(&self, event: &[u8]) -> Vec<u8> {
-        let mut bytes = serde_json::to_vec(self).expect("the meta serializes");
+    pub fn record(&self, event: &[u8]) -> serde_json::Result<Vec<u8>> {
+        let mut bytes = serde_json::to_vec(self)?;
         bytes.push(b'\n');
         bytes.extend_from_slice(event);
-        bytes
+        Ok(bytes)
     }
 }
 
@@ -143,12 +143,12 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason
     if !trim::fit(&mut event) {
         return Err(DropReason::TooLarge);
     }
-    Ok(new_event(
+    new_event(
         &event,
         meta.project_id,
         project.grouping_version,
         &received_at,
-    ))
+    )
 }
 
 fn new_event(
@@ -156,10 +156,10 @@ fn new_event(
     project_id: i64,
     grouping_version: i64,
     received_at: &DateTime<Utc>,
-) -> NewEvent {
+) -> Result<NewEvent, DropReason> {
     let grouping = grouping::group(event);
-    let encoded = payload::encode(event).expect("a model event serializes");
-    NewEvent {
+    let encoded = payload::encode(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    Ok(NewEvent {
         project_id,
         event_id: event.event_id.clone(),
         received_at: time::to_db(received_at),
@@ -183,7 +183,7 @@ fn new_event(
         grouping_version,
         title: grouping.title,
         culprit: grouping.culprit,
-    }
+    })
 }
 
 impl DropReason {

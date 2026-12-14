@@ -101,7 +101,7 @@ Read these fields from `data`:
 | Field | Use |
 |---|---|
 | `status` | `created` for a new owner. `exists` if the instance has an owner. Both exit with `0`. |
-| `login_url` | A one-time login link for the human. It works for 15 minutes. |
+| `login_url` | A one-time login link for the human. It works for 15 minutes. If the owner has two-factor authentication on, the link asks for the two-factor code. |
 | `app_url` | The URL of the dashboard. |
 | `project.dsn` | The Sentry DSN of the first project. |
 | `project.rollbar.endpoint` | The Rollbar endpoint for rollbar-php, rollbar-laravel and pyrollbar: `<app_url>/api/1/`. |

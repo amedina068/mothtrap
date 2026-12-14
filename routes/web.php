@@ -84,7 +84,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // It polls until the first event arrives.
         Route::get('first-event', FirstEventController::class)->name('projects.first-event');
 
-        Route::get('issues', [IssueController::class, 'index'])->name('projects.issues.index');
+        Route::get('issues', [IssueController::class, 'index'])->middleware('throttle:issues-fresh')->name('projects.issues.index');
         Route::post('issues/bulk', [IssueStateController::class, 'bulk'])->name('projects.issues.bulk');
         Route::get('issues/{issue}', [IssueController::class, 'show'])->whereNumber('issue')->name('projects.issues.show');
         Route::post('issues/{issue}/status', [IssueStateController::class, 'status'])->name('projects.issues.status');

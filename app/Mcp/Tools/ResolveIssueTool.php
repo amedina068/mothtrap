@@ -38,7 +38,7 @@ class ResolveIssueTool extends ProductTool
     {
         return $this->run($request, function (User $user) use ($request, $changeState): Response|ResponseFactory {
             $fields = ['in_release', 'in_next_release'];
-            $input = $request->validate(['issue_id' => ['required', 'integer']] + Arr::only(IssueStateChange::rules(), $fields));
+            $input = self::validateArguments($request, ['issue_id' => ['required', 'integer']] + Arr::only(IssueStateChange::rules(), $fields));
             $issue = self::findIssue($user, (int) $input['issue_id']);
 
             if (! $issue) {

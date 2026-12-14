@@ -1,6 +1,13 @@
 //! The HTTP layer: the health route, the auth of each route, the
 //! encodings, the content types, CORS, the limits and the rate limits.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 mod support;
 
 use std::io::Write;
@@ -228,6 +235,52 @@ async fn sentry_auth_refusals_are_403() {
         assert!(answer.json["detail"].is_string(), "{name}");
         assert!(answer.header("x-sentry-error").is_some(), "{name}");
     }
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
+/// One text for each key that is not valid for the project. A different
+/// text for each cause tells a caller with no valid key that a key or a
+/// project exists.
+const KEY_NOT_VALID: &str = "The key is not valid for this project. The key is unknown, rotated or of another project. Copy the current DSN from the Keys page of the project.";
+
+#[tokio::test]
+async fn a_key_that_is_not_valid_gets_one_text_that_names_the_fix() {
+    let app = TestApp::sqlite().await;
+    let event = serde_json::to_vec(&small_event()).unwrap();
+    let cases = [
+        (
+            "an unknown key",
+            "/api/1/store/?sentry_key=deadbeef".to_string(),
+        ),
+        (
+            "a key of another project",
+            format!("/api/1/store/?sentry_key={OTHER_PROJECT_KEY}"),
+        ),
+        (
+            "a project that does not exist",
+            format!("/api/999/store/?sentry_key={SENTRY_KEY}"),
+        ),
+    ];
+    for (name, uri) in &cases {
+        let answer = app.send(post(uri, "application/json", event.clone())).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{name}");
+        assert_eq!(answer.json["detail"], KEY_NOT_VALID, "{name}");
+        assert_eq!(
+            answer.header("x-sentry-error"),
+            Some(KEY_NOT_VALID),
+            "{name}"
+        );
+    }
+
+    // A rotated key: the keys page gives the key a new public key.
+    app.exec(
+        "UPDATE project_keys SET public_key = '00000000000000000000000000000001' WHERE id = 1",
+    )
+    .await;
+    app.reload().await;
+    let answer = send_event(&app, &small_event()).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_eq!(answer.json["detail"], KEY_NOT_VALID);
     assert_eq!(app.state.spool().pending(), 0);
 }
 
@@ -565,6 +618,46 @@ async fn bad_bodies_are_400() {
     assert_eq!(answer.status, StatusCode::BAD_REQUEST);
 }
 
+#[tokio::test]
+async fn a_broken_envelope_is_400_with_each_content_type() {
+    let app = TestApp::sqlite().await;
+    let uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+    let header = "The envelope is not valid: the envelope header is not a JSON object.";
+    let empty = "The envelope is not valid: the envelope is empty.";
+    let no_items = "The envelope is not valid: the envelope has no items. To send one event as JSON, use the /store/ endpoint.";
+    let cases = [
+        ("not json\nfoo", header),
+        ("\n{\"type\":\"event\"}\n{}\n", header),
+        ("", empty),
+        ("\n", empty),
+        (r#"{"message":"hi"}"#, no_items),
+        ("{}\n", no_items),
+    ];
+    for content_type in [
+        "application/x-www-form-urlencoded",
+        "application/x-sentry-envelope",
+        "text/plain",
+        "application/json",
+    ] {
+        for (body, detail) in cases {
+            let answer = app.send(post(&uri, content_type, body)).await;
+            assert_eq!(
+                answer.status,
+                StatusCode::BAD_REQUEST,
+                "{content_type} {body:?}: {}",
+                answer.json
+            );
+            assert_eq!(answer.json["detail"], detail, "{content_type} {body:?}");
+            assert_eq!(
+                answer.header("x-sentry-error"),
+                Some(detail),
+                "{content_type} {body:?}"
+            );
+        }
+    }
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
 // ---- CORS ----
 
 #[tokio::test]
@@ -782,13 +875,14 @@ async fn a_key_over_its_limit_gets_429() {
     assert_eq!(answer.json["err"], 1);
     assert_eq!(answer.header("x-rate-limit-limit"), Some("2"));
     assert_eq!(answer.header("x-rate-limit-remaining"), Some("0"));
-    assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("60"));
+    assert_eq!(answer.header("retry-after"), Some("30"));
+    assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("30"));
     let reset: i64 = answer
         .header("x-rate-limit-reset")
         .unwrap()
         .parse()
         .unwrap();
-    assert_eq!(reset, time(T0).timestamp() + 60);
+    assert_eq!(reset, time(T0).timestamp() + 30);
 
     // 30 seconds later the key has one event again.
     app.set_time("2026-12-11T10:00:30Z");
@@ -801,6 +895,29 @@ async fn a_key_over_its_limit_gets_429() {
         health(&app).await["ingest"]["last_minute"]["rate_limited"],
         2
     );
+}
+
+#[tokio::test]
+async fn the_rollbar_429_headers_give_the_same_wait() {
+    let app = TestApp::sqlite().await;
+    app.exec("UPDATE projects SET rate_limit_per_minute = 3 WHERE id = 1")
+        .await;
+    app.reload().await;
+    let send = || app.send(item_request(Some(ROLLBAR_SERVER), &rollbar_item("linux")));
+    for _ in 0..3 {
+        assert_eq!(send().await.status, StatusCode::OK);
+    }
+    let answer = send().await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    // One event comes back each 20 seconds.
+    assert_eq!(answer.header("retry-after"), Some("20"));
+    assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("20"));
+    let reset: i64 = answer
+        .header("x-rate-limit-reset")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(reset, time(T0).timestamp() + 20);
 }
 
 #[tokio::test]

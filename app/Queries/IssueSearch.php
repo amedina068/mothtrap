@@ -34,7 +34,10 @@ use Illuminate\Validation\Rule;
  */
 final class IssueSearch
 {
-    public const STATUSES = ['unresolved', 'resolved', 'muted', 'all'];
+    /** The status filter value that shows the issues of every status. */
+    public const ALL_STATUSES = 'all';
+
+    public const STATUSES = ['unresolved', 'resolved', 'muted', self::ALL_STATUSES];
 
     public const MAX_TAGS = 3;
 
@@ -70,7 +73,7 @@ final class IssueSearch
 
         $status = $filters['status'] ?? IssueStatus::Unresolved->value;
 
-        if ($status !== 'all') {
+        if ($status !== self::ALL_STATUSES) {
             $query->where('issues.status', $status);
         }
 
@@ -152,12 +155,27 @@ final class IssueSearch
             'tag.*' => ['string', self::validTag(...)],
             'query' => ['nullable', 'string', 'max:200'],
             'sort' => ['nullable', Rule::in(array_keys(self::SORTS))],
-        ])->validate();
+        ], [
+            'status' => self::oneOf('status', self::STATUSES),
+            'level.*' => self::oneOf('level', array_column(Level::cases(), 'value')),
+            'sort' => self::oneOf('sort', array_keys(self::SORTS)),
+        ], ['level.*' => 'level', 'tag.*' => 'tag'])->validate();
 
         $validated['level'] = array_values(array_unique($validated['level'] ?? []));
         $validated['tag'] = array_values(array_unique(array_map(self::parseTag(...), $validated['tag'] ?? []), SORT_REGULAR));
 
         return array_filter($validated, fn (mixed $value): bool => $value !== null);
+    }
+
+    /**
+     * The message for a value that is not in the list. It names the filter
+     * and gives the values that it accepts.
+     *
+     * @param  list<string>  $values
+     */
+    private static function oneOf(string $filter, array $values): string
+    {
+        return "The {$filter} must be one of: ".implode(', ', $values).'.';
     }
 
     /**

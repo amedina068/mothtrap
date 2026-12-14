@@ -13,7 +13,9 @@ use Symfony\Component\HttpFoundation\Response;
  * The CSP allows the scripts of the app origin and the inline scripts with
  * the nonce of the request. `@vite` and the inline script of app.blade.php
  * use that nonce. The inline styles stay allowed, because Vue sets style
- * attributes. HSTS goes only on an HTTPS response.
+ * attributes. HSTS goes only on an HTTPS response. A response to a signed-in
+ * user is not stored in the browser cache, so Back after log out does not
+ * show it.
  */
 class SecurityHeaders
 {
@@ -35,6 +37,10 @@ class SecurityHeaders
 
         if ($request->isSecure()) {
             $response->headers->set('Strict-Transport-Security', self::HSTS);
+        }
+
+        if ($request->user() !== null) {
+            $response->headers->set('Cache-Control', 'no-store, private');
         }
 
         return $response;

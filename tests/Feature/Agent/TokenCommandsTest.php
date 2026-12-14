@@ -117,7 +117,7 @@ class TokenCommandsTest extends TestCase
         $this->assertSame(2, $exit);
     }
 
-    public function test_revoke_is_idempotent(): void
+    public function test_revoke_refuses_an_id_that_no_token_has(): void
     {
         $token = $this->owner->createToken('agent', ['issues:read']);
 
@@ -126,9 +126,14 @@ class TokenCommandsTest extends TestCase
         $this->assertSame('revoked', $json['data']['status']);
         $this->assertDatabaseCount('personal_access_tokens', 0);
 
-        [$exit, $json] = $this->runJson('rustybar:token:revoke', ['id' => (string) $token->accessToken->id]);
-        $this->assertSame(0, $exit);
-        $this->assertSame('absent', $json['data']['status']);
+        // A script must see a mistyped id or a second run as a failure, not as a revoke.
+        foreach ([(string) $token->accessToken->id, '9999'] as $id) {
+            [$exit, $json] = $this->runJson('rustybar:token:revoke', ['id' => $id]);
+            $this->assertSame(2, $exit);
+            $this->assertFalse($json['ok']);
+            $this->assertSame('token_not_found', $json['errors'][0]['code']);
+            $this->assertStringContainsString("No token has the id {$id}.", $json['errors'][0]['message']);
+        }
 
         [$exit, $json] = $this->runJson('rustybar:token:revoke', ['id' => 'abc']);
         $this->assertSame(2, $exit);

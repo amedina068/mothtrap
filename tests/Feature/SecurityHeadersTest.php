@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
@@ -66,5 +68,43 @@ class SecurityHeadersTest extends TestCase
         $this->get('https://localhost:8080/login')
             ->assertOk()
             ->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+    }
+
+    public function test_a_signed_in_page_is_not_kept_in_the_browser_cache(): void
+    {
+        // Back after log out must not show a page of the signed-in user from
+        // the browser cache.
+        $user = User::factory()->create();
+
+        $cacheControl = (string) $this->actingAs($user)->get('/settings/profile')->assertOk()->headers->get('Cache-Control');
+
+        $this->assertStringContainsString('no-store', $cacheControl);
+        $this->assertStringContainsString('private', $cacheControl);
+    }
+
+    public function test_the_history_is_encrypted_when_the_browser_can_decrypt_it(): void
+    {
+        $user = User::factory()->create();
+
+        $overHttps = AssertableInertia::fromTestResponse($this->actingAs($user)->get('https://localhost:8080/settings/profile'))->toArray();
+        $this->assertTrue($overHttps['encryptHistory'] ?? false);
+
+        // A browser treats http://localhost as a secure context.
+        $overLocalhost = AssertableInertia::fromTestResponse($this->actingAs($user)->get('http://localhost:8080/settings/profile'))->toArray();
+        $this->assertTrue($overLocalhost['encryptHistory'] ?? false);
+    }
+
+    public function test_the_history_is_not_encrypted_on_a_plain_http_lan_address(): void
+    {
+        // A plain HTTP address on the LAN has no crypto.subtle in the browser.
+        config(['app.url' => 'http://192.0.2.10:8080']);
+        // The trusted host list of an earlier test is static. Clear it, so
+        // TrustHosts sets the list for the new APP_URL.
+        Request::setTrustedHosts([]);
+        $user = User::factory()->create();
+
+        $page = AssertableInertia::fromTestResponse($this->actingAs($user)->get('http://192.0.2.10:8080/settings/profile'))->toArray();
+
+        $this->assertArrayNotHasKey('encryptHistory', $page);
     }
 }
