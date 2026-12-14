@@ -8,8 +8,10 @@ type AuthFormState = {
     processing: boolean;
 };
 
+// The form fields are strings. A generic `typeof Form` loses the field
+// names, and then `resetOnSuccess` accepts no field.
 type AuthFormProps = Omit<
-    ComponentProps<typeof Form>,
+    ComponentProps<typeof Form<Record<string, string>>>,
     'children' | 'className'
 > & {
     children: (state: AuthFormState) => ReactNode;
