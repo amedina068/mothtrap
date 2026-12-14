@@ -10,6 +10,17 @@ pub enum Role {
     Owner,
 }
 
+impl Role {
+    /// The name that the pages and the database use, for example `admin`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Member => "member",
+            Self::Admin => "admin",
+            Self::Owner => "owner",
+        }
+    }
+}
+
 /// The level of an event or an issue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
