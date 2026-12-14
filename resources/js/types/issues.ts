@@ -80,6 +80,12 @@ export type IssueSummary = {
     assignee: Member | null;
 };
 
+/** The values that change with each new event. The issue page polls them. */
+export type IssueCounts = Pick<
+    IssueSummary,
+    'times_seen' | 'users_seen' | 'last_seen'
+>;
+
 export type EventSummary = {
     id: number;
     event_id: string;
