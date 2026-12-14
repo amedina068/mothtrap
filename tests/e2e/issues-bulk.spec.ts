@@ -35,7 +35,7 @@ let changedIds: number[] = [];
  * Opens the unresolved list as the owner and gives the ids of the rows in
  * the page order. `demo` has only the demo issues with no assignee, so
  * afterEach can put them back as they were. The issues that
- * tests/e2e/seed.php adds are not in it, because other specs read them.
+ * `rustybar e2e:seed` adds are not in it, because other specs read them.
  */
 async function openList(
     page: Page,

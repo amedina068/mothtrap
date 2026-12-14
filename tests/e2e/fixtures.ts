@@ -11,7 +11,8 @@ import {
 } from '@playwright/test';
 
 /**
- * The records that tests/e2e/seed.php writes on top of `rustybar:demo`.
+ * The records that `rustybar e2e:seed` writes on top of the demo data
+ * (`src/services/demo_data.rs`).
  * Every user has the same password.
  *
  * - owner: the demo owner of "Example Inc" with 2 projects.

@@ -235,8 +235,10 @@ test.describe('shell', () => {
         await expect(
             page.getByRole('heading', { level: 1, name: 'Profile' }),
         ).toBeFocused();
+        // The old layout heading "Account" is gone. The section "Delete
+        // account" stays, so the name must match exactly.
         await expect(
-            page.getByRole('heading', { name: 'Account' }),
+            page.getByRole('heading', { name: 'Account', exact: true }),
         ).toHaveCount(0);
 
         const account = page.getByRole('navigation', { name: 'Account' });

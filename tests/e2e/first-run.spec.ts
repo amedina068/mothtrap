@@ -5,7 +5,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations } from './fixtures';
-import { servers } from './servers';
+import { binary, servers } from './servers';
 
 /**
  * The first-run journey on a new instance (T-079): Setup, create a
@@ -31,7 +31,7 @@ function setupUrl(): string {
 
 /** Writes the first event of the project, as the ingest does. */
 function sendFirstEvent(projectId: number): void {
-    execFileSync('php', ['tests/e2e/first-run.php', 'event', `${projectId}`], {
+    execFileSync(binary, ['e2e:first-run', 'event', `${projectId}`], {
         env: { ...process.env, ...firstRun.env },
     });
 }

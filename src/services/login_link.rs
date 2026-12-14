@@ -22,10 +22,16 @@ const CACHE_PREFIX: &str = "rustybar:login-link:";
 
 /// Makes a link for the user, on `APP_URL`.
 pub async fn create(user: &User) -> laravel::Result<String> {
-    let nonce = random_alphanumeric(40)?;
-    let expires = laravel::now().timestamp().as_second() + MINUTES * 60;
+    create_for(user, MINUTES).await
+}
 
-    cache::put(&format!("{CACHE_PREFIX}{nonce}"), user.id, MINUTES.minutes()).await?;
+/// Makes a link that works for `minutes`. The e2e seed uses a longer time than [`MINUTES`],
+/// because the suite runs for more than 15 minutes.
+pub async fn create_for(user: &User, minutes: i64) -> laravel::Result<String> {
+    let nonce = random_alphanumeric(40)?;
+    let expires = laravel::now().timestamp().as_second() + minutes * 60;
+
+    cache::put(&format!("{CACHE_PREFIX}{nonce}"), user.id, minutes.minutes()).await?;
 
     let path = format!("/login/link/{}/{nonce}?expires={expires}", user.id);
     let key = laravel::config().app.key.clone().unwrap_or_default();

@@ -2,6 +2,7 @@
 
 pub mod app_url;
 pub mod current_organization;
+pub mod demo_data;
 pub mod heartbeats;
 pub mod instance_setup;
 pub mod login_link;

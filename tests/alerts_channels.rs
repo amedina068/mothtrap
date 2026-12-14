@@ -811,3 +811,33 @@ fn base64_decode(text: &str) -> Vec<u8> {
 
     bytes
 }
+
+fn database_cache_app() -> Application {
+    app::testing::configure().with_env("CACHE_STORE", "database").create()
+}
+
+/// The route allows 10 tests in one minute, as `throttle:10,1` in the PHP app. The e2e spec
+/// `channel-test.spec.ts` checks the toast of the 429. The image uses the database cache.
+#[laravel::test(app = database_cache_app)]
+async fn the_eleventh_test_in_one_minute_gets_429(app: Application) -> laravel::Result<()> {
+    let (user, _, organization) = workspace(Role::Admin).await?;
+    let saved = channel(
+        &organization,
+        "email",
+        "On call",
+        json!({ "address": "alerts@example.com" }),
+    )
+    .await?;
+
+    for _ in 0..10 {
+        let response = app.post(format!("/channels/{}/test", saved.id)).acting_as(&user).await;
+        assert_ne!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    app.post(format!("/channels/{}/test", saved.id))
+        .acting_as(&user)
+        .await
+        .assert_status(429);
+
+    Ok(())
+}

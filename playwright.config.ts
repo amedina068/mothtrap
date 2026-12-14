@@ -1,13 +1,17 @@
 import { defineConfig, devices } from '@playwright/test';
 
-import { servers } from './tests/e2e/servers';
+import { binary, servers } from './tests/e2e/servers';
 
 /**
  * The e2e smoke. `npm run smoke` builds the frontend, then this config
- * starts `php artisan serve` two times, each on a database that only the
- * smoke uses (see tests/e2e/servers.ts). `tests/e2e/seed.php` deletes and
- * seeds the main database first. `tests/e2e/first-run.php fresh` makes the
- * empty database of the first-run journey.
+ * starts the app binary two times, each on a database that only the smoke
+ * uses (see tests/e2e/servers.ts). `rustybar e2e:seed` deletes and seeds
+ * the main database first. `rustybar e2e:first-run fresh` makes the empty
+ * database of the first-run journey. Both commands are hidden and refuse
+ * to run without RUSTYBAR_E2E=1.
+ *
+ * Set E2E_BINARY to the binary to test. The default is
+ * target/debug/rustybar, so run `cargo build` first.
  *
  * Set E2E_CHROMIUM_PATH to use a system Chromium in place of the browser
  * that `npx playwright install chromium` downloads.
@@ -40,7 +44,7 @@ export default defineConfig({
     ],
     webServer: [
         {
-            command: `php tests/e2e/seed.php && php artisan serve --no-reload --host=127.0.0.1 --port=${main.port}`,
+            command: `${binary} e2e:seed && exec ${binary}`,
             url: `${main.url}/up`,
             reuseExistingServer: false,
             timeout: 120_000,
@@ -49,7 +53,7 @@ export default defineConfig({
             env: main.env,
         },
         {
-            command: `php tests/e2e/first-run.php fresh && php artisan serve --no-reload --host=127.0.0.1 --port=${firstRun.port}`,
+            command: `${binary} e2e:first-run fresh && exec ${binary}`,
             url: `${firstRun.url}/up`,
             reuseExistingServer: false,
             timeout: 120_000,

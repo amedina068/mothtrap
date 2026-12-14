@@ -2,6 +2,7 @@
 //! `schedule:work`.
 
 mod alerts_dispatch;
+pub mod e2e;
 pub mod envelope;
 mod prune;
 mod setup_url;

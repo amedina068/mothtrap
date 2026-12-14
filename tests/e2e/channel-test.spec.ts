@@ -78,11 +78,13 @@ test.describe('send a test notification', () => {
                 name: `Send a test to ${name}`,
             });
 
-            // The route allows 10 tests in one minute. A retry in the same
-            // minute gets the 429 earlier.
+            // The route allows 10 tests in one minute. The limit is a token
+            // bucket: it gives back one test each 6 seconds, so a slow
+            // server needs more than 11 clicks. A retry in the same minute
+            // gets the 429 earlier.
             let status = 0;
 
-            for (let n = 1; n <= 11 && status !== 429; n++) {
+            for (let n = 1; n <= 30 && status !== 429; n++) {
                 const [response] = await Promise.all([
                     page.waitForResponse(
                         (r) =>

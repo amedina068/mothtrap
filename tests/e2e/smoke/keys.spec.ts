@@ -114,7 +114,7 @@ test.describe('project keys page', () => {
 
         await expect(
             page.getByText(
-                'Only an owner or an admin can rotate or disable a key.',
+                'Only an owner or an admin can add, edit, rotate or disable a key.',
             ),
         ).toBeVisible();
         await expect(
