@@ -2,7 +2,6 @@ import type { RefObject } from 'react';
 
 import { Banner } from '@/components/common/Banner';
 import { CopyButton } from '@/components/common/CopyButton';
-import { ErrorState } from '@/components/common/ErrorState';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -12,31 +11,45 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
-import { useSecretRequest } from '@/hooks/use-secret-request';
-import { requestJson } from '@/lib/two-factor-requests';
-import { recoveryCodes } from '@/routes/two-factor';
+
+/** The flash key of the recovery codes. */
+export const RECOVERY_CODES_FLASH = 'recovery_codes';
+
+/**
+ * The recovery codes in the flash of a page: the server sends them one
+ * time, after the setup confirm and after "Make new recovery codes".
+ */
+export function flashedRecoveryCodes(page: {
+    flash?: Record<string, unknown>;
+}): string[] | null {
+    const codes = page.flash?.[RECOVERY_CODES_FLASH];
+
+    return Array.isArray(codes) &&
+        codes.length > 0 &&
+        codes.every((code) => typeof code === 'string')
+        ? codes
+        : null;
+}
 
 type RecoveryCodesStepProps = {
     title: string;
     description: string;
+    /** The codes from the flash, or null when the flash had none. */
+    codes: string[] | null;
     onDone: () => void;
 };
 
 /**
- * The recovery codes in a dialog. It loads the codes when it mounts, so
- * only the flow that makes the codes shows them. The codes leave the DOM
- * when the dialog closes.
+ * The recovery codes in a dialog. The server shows the codes one time, in
+ * the flash of the request that made them. The page keeps them only in
+ * state, so they leave the DOM when the dialog closes.
  */
 export function RecoveryCodesStep({
     title,
     description,
+    codes,
     onDone,
 }: RecoveryCodesStepProps) {
-    const codes = useSecretRequest(() =>
-        requestJson<string[]>(recoveryCodes()),
-    );
-
     return (
         <>
             <DialogHeader>
@@ -49,7 +62,22 @@ export function RecoveryCodesStep({
                     code works one time. Save the codes in a password manager
                     now. rustybar does not show them again.
                 </p>
-                {codes.missing ? (
+                {codes ? (
+                    <div className="flex items-start gap-1 rounded-md bg-muted py-2 pr-0.5 pl-3">
+                        <ul
+                            aria-label="Recovery codes"
+                            className="grid flex-1 gap-1 font-mono text-[0.8125rem] text-foreground sm:grid-cols-2"
+                        >
+                            {codes.map((code) => (
+                                <li key={code}>{code}</li>
+                            ))}
+                        </ul>
+                        <CopyButton
+                            value={codes.join('\n')}
+                            label="Copy the recovery codes"
+                        />
+                    </div>
+                ) : (
                     <Banner
                         variant="destructive"
                         title="The recovery codes are not available now."
@@ -57,29 +85,6 @@ export function RecoveryCodesStep({
                         rustybar shows the codes only right after it makes them.
                         Close this window, then make new recovery codes.
                     </Banner>
-                ) : codes.failure ? (
-                    <ErrorState
-                        title="The recovery codes did not load."
-                        description={codes.failure}
-                        onRetry={codes.retry}
-                    />
-                ) : codes.data ? (
-                    <div className="flex items-start gap-1 rounded-md bg-muted py-2 pr-0.5 pl-3">
-                        <ul
-                            aria-label="Recovery codes"
-                            className="grid flex-1 gap-1 font-mono text-[0.8125rem] text-foreground sm:grid-cols-2"
-                        >
-                            {codes.data.map((code) => (
-                                <li key={code}>{code}</li>
-                            ))}
-                        </ul>
-                        <CopyButton
-                            value={codes.data.join('\n')}
-                            label="Copy the recovery codes"
-                        />
-                    </div>
-                ) : (
-                    <Skeleton className="h-28" />
                 )}
                 <p className="text-muted-foreground">
                     If you lose the phone and the codes, an admin of the server
@@ -95,6 +100,8 @@ export function RecoveryCodesStep({
 
 type RecoveryCodesDialogProps = {
     open: boolean;
+    /** The new codes from the flash of the regenerate request. */
+    codes: string[] | null;
     onClose: () => void;
     /** Gets the focus when the dialog closes. */
     focusAfterClose: RefObject<HTMLElement | null>;
@@ -103,6 +110,7 @@ type RecoveryCodesDialogProps = {
 /** Shows the new codes after "Make new recovery codes". */
 export function RecoveryCodesDialog({
     open,
+    codes,
     onClose,
     focusAfterClose,
 }: RecoveryCodesDialogProps) {
@@ -118,6 +126,7 @@ export function RecoveryCodesDialog({
                 <RecoveryCodesStep
                     title="Save your new recovery codes"
                     description="The old recovery codes do not work now."
+                    codes={codes}
                     onDone={onClose}
                 />
             </DialogContent>

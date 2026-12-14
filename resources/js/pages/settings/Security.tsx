@@ -6,7 +6,10 @@ import { useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Section } from '@/components/projects/settings/Section';
 import { PasswordForm } from '@/components/settings/PasswordForm';
-import { RecoveryCodesDialog } from '@/components/settings/RecoveryCodes';
+import {
+    flashedRecoveryCodes,
+    RecoveryCodesDialog,
+} from '@/components/settings/RecoveryCodes';
 import { TwoFactorSetupDialog } from '@/components/settings/TwoFactorSetupDialog';
 import { Button } from '@/components/ui/button';
 import { useMutation } from '@/hooks/use-mutation';
@@ -34,8 +37,13 @@ function TwoFactorSection({
     // The enable request made a setup key that is not confirmed yet. A new
     // page visit ends that setup on the server, and this state ends with it.
     const [setupStarted, setSetupStarted] = useState(false);
+    // The new recovery codes from the flash of the regenerate request.
+    const [newCodes, setNewCodes] = useState<string[] | null>(null);
     const heading = useRef<HTMLHeadingElement>(null);
-    const close = () => setDialog(null);
+    const close = () => {
+        setDialog(null);
+        setNewCodes(null);
+    };
 
     function turnOn(): void {
         if (setupStarted) {
@@ -147,12 +155,16 @@ function TwoFactorSection({
                 onConfirm={() =>
                     run('regenerate', regenerateRecoveryCodes(), {
                         preserveState: true,
-                        onSuccess: () => setDialog('codes'),
+                        onSuccess: (page: Page) => {
+                            setNewCodes(flashedRecoveryCodes(page));
+                            setDialog('codes');
+                        },
                     })
                 }
             />
             <RecoveryCodesDialog
                 open={dialog === 'codes'}
+                codes={newCodes}
                 onClose={close}
                 focusAfterClose={heading}
             />

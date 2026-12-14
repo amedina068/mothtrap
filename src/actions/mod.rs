@@ -6,3 +6,4 @@ pub mod create_project;
 pub mod invitations;
 pub mod last_owner;
 pub mod members;
+pub mod two_factor;
