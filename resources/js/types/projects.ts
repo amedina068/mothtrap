@@ -31,3 +31,23 @@ export type ProjectEnvironment = {
     name: string;
     is_hidden: boolean;
 };
+
+/** A key of the `keys` prop of the project keys page. */
+export type ProjectKey = {
+    id: number;
+    name: string;
+    kind: 'sentry' | 'rollbar';
+    /** Masked for a post_server_item token. See `masked`. */
+    public_key: string;
+    /** True for a post_server_item token. The page always masks it. */
+    masked: boolean;
+    scope: 'post_server_item' | 'post_client_item' | null;
+    is_active: boolean;
+    rate_limit_per_minute: number | null;
+    last_used_at: string | null;
+    created_at: string | null;
+    dsn: string | null;
+};
+
+/** The `server_token` flash of a create, rotate or reveal. It shows one time. */
+export type ServerToken = { id: number; name: string; value: string };
