@@ -15,6 +15,7 @@ use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Instance\LoginLink;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
@@ -175,12 +176,29 @@ for ($n = 2; $n <= 23; $n++) {
 
 $muted = Issue::query()->where('project_id', $storefront->id)->where('status', 'muted')->orderBy('id')->firstOrFail();
 
+/**
+ * A one-time login link as a path and a query. The e2e server can run on a
+ * different host than APP_URL of this script.
+ */
+function e2eLoginLink(User $user): string
+{
+    $url = LoginLink::create($user, 120);
+
+    return parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+}
+
 $fixtures = [
     'password' => E2E_PASSWORD,
     'users' => [
         'owner' => ['email' => $owner->email, 'name' => $owner->name],
         'member' => ['email' => $member->email, 'name' => $member->name],
-        'twoFactor' => ['email' => $twoFactor->email, 'name' => $twoFactor->name, 'secret' => E2E_TWO_FACTOR_SECRET],
+        'twoFactor' => [
+            'email' => $twoFactor->email,
+            'name' => $twoFactor->name,
+            'secret' => E2E_TWO_FACTOR_SECRET,
+            // One-time login links (path and query). A link works one time, so a test retry takes the next one.
+            'loginLinks' => [e2eLoginLink($twoFactor), e2eLoginLink($twoFactor)],
+        ],
         'noProjects' => ['email' => $noProjects->email, 'name' => $noProjects->name],
         'resets' => $resets,
         'unverified' => ['email' => $unverified->email, 'name' => $unverified->name],

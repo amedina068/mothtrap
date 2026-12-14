@@ -20,6 +20,7 @@ import {
  *   No role is read-only for issues yet: every member can change them.
  * - twoFactor: a member with two-factor authentication on. Make the code
  *   from `secret` (base32, TOTP, 30 seconds, 6 digits).
+ *   `loginLinks` are 2 one-time login links (a path) for this user.
  * - noProjects: the owner of an organization with no project.
  * - resets: 2 users with a valid password reset `token`. A reset uses up
  *   the token, so a test retry takes the next user.
@@ -38,7 +39,7 @@ export type E2eFixtures = {
     users: {
         owner: E2eUser;
         member: E2eUser;
-        twoFactor: E2eUser & { secret: string };
+        twoFactor: E2eUser & { secret: string; loginLinks: string[] };
         noProjects: E2eUser;
         resets: (E2eUser & { token: string })[];
         unverified: E2eUser;

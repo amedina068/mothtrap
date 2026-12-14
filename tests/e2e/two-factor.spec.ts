@@ -67,4 +67,24 @@ test.describe('two-factor challenge', () => {
         await page.getByRole('button', { name: 'Continue' }).click();
         await expect(page.getByRole('banner')).toBeVisible({ timeout: 15_000 });
     });
+
+    test('a login link of a two-factor user opens the challenge and logs in nobody (S-08)', async ({
+        page,
+    }, testInfo) => {
+        const link = fixtures().users.twoFactor.loginLinks[testInfo.retry];
+
+        await page.goto(link);
+        await expect(page).toHaveURL(/\/two-factor-challenge$/);
+        await expect(
+            page.getByRole('heading', {
+                level: 1,
+                name: 'Two-factor authentication',
+            }),
+        ).toBeVisible();
+        await expect(page.getByLabel('6-digit code')).toBeVisible();
+
+        // No session yet: a page of the app sends the person to log in.
+        await page.goto('/projects');
+        await expect(page).toHaveURL(/\/login$/);
+    });
 });
