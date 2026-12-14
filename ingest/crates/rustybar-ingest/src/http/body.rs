@@ -54,10 +54,10 @@ pub async fn read(body: Body, limit: usize) -> Result<Bytes, BodyError> {
         }
         chunks.push(chunk);
     }
-    Ok(match chunks.len() {
-        0 => Bytes::new(),
-        1 => chunks.pop().expect("one chunk"),
-        _ => Bytes::from(chunks.concat()),
+    // One chunk needs no copy.
+    Ok(match <[Bytes; 1]>::try_from(chunks) {
+        Ok([chunk]) => chunk,
+        Err(chunks) => Bytes::from(chunks.concat()),
     })
 }
 
@@ -106,6 +106,10 @@ fn is_zlib(head: &[u8]) -> bool {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "`map_err` gives the error by value"
+)]
 fn decode_error(error: impl ToString) -> BodyError {
     BodyError::Decode(error.to_string())
 }
@@ -227,7 +231,8 @@ fn starts_with_json(body: &[u8]) -> bool {
 
 /// Returns the payload of the request. `fields` are the form field names
 /// that can hold the payload, in order. When no field matches, the first
-/// field is the payload.
+/// field with a value is the payload. With no such field, the body is the
+/// payload.
 pub async fn payload(
     headers: &HeaderMap,
     body: Bytes,
@@ -242,10 +247,12 @@ pub async fn payload(
             let pairs: Vec<(String, String)> = form_urlencoded::parse(&body)
                 .map(|(key, value)| (key.into_owned(), value.into_owned()))
                 .collect();
+            // A body that is not a form parses as one field with no value.
+            // Then the body itself is the payload.
             let found = fields
                 .iter()
                 .find_map(|field| pairs.iter().find(|(key, _)| key == field))
-                .or_else(|| pairs.first());
+                .or_else(|| pairs.first().filter(|(_, value)| !value.is_empty()));
             match found {
                 Some((_, value)) => Ok(Bytes::from(value.clone())),
                 None => Ok(body),
@@ -418,6 +425,13 @@ mod tests {
         assert_eq!(
             payload(&headers, body, &["payload"]).await.unwrap(),
             "{\"a\":1}"
+        );
+
+        // A body that is not a form is the payload.
+        let body = Bytes::from("not json\nfoo");
+        assert_eq!(
+            payload(&headers, body, &["payload"]).await.unwrap(),
+            "not json\nfoo"
         );
 
         // A browser SDK sends JSON with a form content type.

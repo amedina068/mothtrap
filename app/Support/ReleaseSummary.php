@@ -17,7 +17,7 @@ final class ReleaseSummary
 {
     /**
      * @param  Collection<int, Release>  $releases
-     * @return list<array{id: int, version: string, released_at: string|null, created_at: string|null, first_event: string|null, last_event: string|null, events: int, new_issues: int}>
+     * @return list<array{id: int, version: string, created_at: string|null, first_event: string|null, last_event: string|null, events: int, new_issues: int}>
      */
     public static function for(Project $project, Collection $releases): array
     {
@@ -49,7 +49,6 @@ final class ReleaseSummary
             return [
                 'id' => $release->id,
                 'version' => $release->version,
-                'released_at' => IssueDetail::time($release->released_at),
                 'created_at' => IssueDetail::time($release->created_at),
                 'first_event' => self::time($row?->first_event),
                 'last_event' => self::time($row?->last_event),

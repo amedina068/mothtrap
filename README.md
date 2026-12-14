@@ -48,10 +48,15 @@ The screenshots show the demo data of `php artisan rustybar:demo`.
 
 ### Planned
 
-These features are not in v0.1:
+These features are not in v0.2.0:
 
-- **v0.2:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`).
-- **v0.3:** the deploy API, suspect commits, and GitHub, Linear and Jira integrations.
+- **v0.3:** the React dashboard.
+- **v0.4:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`). v0.4 also adds these integrations:
+  - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
+  - Ticket creation in Linear, GitHub Issues and Jira.
+  - Alert channels for Microsoft Teams and PagerDuty.
+  - Notification settings for each user, and a digest email.
+  - A deploy API.
 - **Later:** a query language, tracing, logs, uptime checks, and SSO.
 
 rustybar accepts the other Sentry item types (transactions, sessions, replays, profiles) with `200` and drops them. Session replay and profiling are not in the plan.
@@ -402,7 +407,7 @@ Keep your Sentry SDK and your code. Change only the DSN:
 2. Replace the Sentry DSN of your app with the rustybar DSN. Most SDKs read it from `SENTRY_DSN`. The Laravel SDK reads `SENTRY_LARAVEL_DSN`.
 3. Deploy the app. Then send an error, for example with `php artisan sentry:test`.
 
-rustybar drops the performance data. To save bandwidth, set `traces_sample_rate` (or `tracesSampleRate`) to `0`. The upload of source maps with `sentry-cli` is planned for v0.2. Until then, a minified JavaScript stack trace stays minified. rustybar does not import your old Sentry events.
+rustybar drops the performance data. To save bandwidth, set `traces_sample_rate` (or `tracesSampleRate`) to `0`. The upload of source maps with `sentry-cli` is planned for v0.4. Until then, a minified JavaScript stack trace stays minified. rustybar does not import your old Sentry events.
 
 ## Run in production
 

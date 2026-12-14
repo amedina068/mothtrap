@@ -25,6 +25,10 @@ pub fn hour_to_db(time: &Time) -> String {
 
 /// Converts a Unix time in seconds to a time. It rounds to the nearest
 /// microsecond.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`micros` is a whole number in the range of i64"
+)]
 pub fn from_unix_seconds(seconds: f64) -> Option<Time> {
     if !seconds.is_finite() {
         return None;

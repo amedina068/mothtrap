@@ -123,6 +123,10 @@ pub fn text(value: Option<&Value>, max: usize) -> Option<String> {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a count can come as a float: `as` drops the fraction and saturates a value out of range"
+)]
 pub fn unsigned(value: Option<&Value>) -> Option<u64> {
     match value? {
         Value::Number(number) => number

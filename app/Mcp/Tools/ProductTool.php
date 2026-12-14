@@ -77,6 +77,26 @@ abstract class ProductTool extends Tool
     }
 
     /**
+     * Validates the arguments of a tool call. An error message names each
+     * argument as the caller wrote it, for example `for_hours`, not
+     * "for hours".
+     *
+     * @param  array<string, mixed>  $rules
+     * @param  array<string, string>  $messages
+     * @return array<string, mixed>
+     */
+    protected static function validateArguments(Request $request, array $rules, array $messages = []): array
+    {
+        $names = [];
+
+        foreach (array_keys($rules) as $argument) {
+            $names[$argument] = explode('.', $argument)[0];
+        }
+
+        return $request->validate($rules, $messages, $names);
+    }
+
+    /**
      * The projects of the organizations of the user.
      *
      * @return Builder<Project>
@@ -142,7 +162,7 @@ abstract class ProductTool extends Tool
      */
     protected static function summary(Issue $issue): array
     {
-        $issue->loadMissing('assignee:id,name,email');
+        $issue->loadMissing('assignee:id,name');
 
         return IssueDetail::issue($issue);
     }

@@ -283,6 +283,39 @@ class ProductToolsTest extends TestCase
         $response->assertSee('invalid_arguments');
     }
 
+    /**
+     * @return array<string, array{class-string, array<string, mixed>, string}>
+     */
+    public static function badArguments(): array
+    {
+        return [
+            'a level that does not exist' => [ListIssuesTool::class, ['project' => 'shop', 'level' => 'bogus'], 'The level must be one of: fatal, error, warning, info, debug.'],
+            'a status that does not exist' => [ListIssuesTool::class, ['project' => 'shop', 'status' => 'open'], 'The status must be one of: unresolved, resolved, muted, all.'],
+            'a sort that does not exist' => [ListIssuesTool::class, ['project' => 'shop', 'sort' => 'random'], 'The sort must be one of: last_seen, first_seen, events, users.'],
+            'a mute of 0 hours' => [MuteIssueTool::class, ['issue_id' => 1, 'for_hours' => 0], 'The for_hours field must be at least 1.'],
+            'a page size of 0' => [ListEventsTool::class, ['issue_id' => 1, 'per_page' => 0], 'The per_page field must be at least 1.'],
+            'no issue id' => [UnresolveIssueTool::class, [], 'The issue_id field is required.'],
+        ];
+    }
+
+    /**
+     * An agent sends the argument names of the tool schema. The error must use
+     * the same names, and must list the values that the tool accepts.
+     *
+     * @param  class-string  $tool
+     * @param  array<string, mixed>  $arguments
+     */
+    #[DataProvider('badArguments')]
+    public function test_an_invalid_argument_error_names_the_argument_as_the_caller_wrote_it(string $tool, array $arguments, string $message): void
+    {
+        $response = RustybarServer::actingAs($this->actingWith())->tool($tool, $arguments);
+
+        $this->assertTrue($this->isError($response));
+        $error = $this->payload($response)['error'];
+        $this->assertSame('invalid_arguments', $error['code']);
+        $this->assertSame($message, $error['message']);
+    }
+
     public function test_list_issues_refuses_a_project_of_another_organization(): void
     {
         $other = Project::factory()->create(['organization_id' => Organization::query()->create(['name' => 'Other', 'slug' => 'other'])->id]);
@@ -437,7 +470,7 @@ class ProductToolsTest extends TestCase
         $outsider = User::factory()->create(['email' => 'outsider@example.com']);
 
         $data = $this->toolData(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_email' => 'dev@example.com']);
-        $this->assertSame('dev@example.com', $data['issue']['assignee']['email']);
+        $this->assertSame(['id' => $member->id, 'name' => $member->name], $data['issue']['assignee']);
         $this->assertSame($member->id, $this->issue->fresh()->assigned_user_id);
 
         $data = $this->toolData(AssignIssueTool::class, ['issue_id' => $this->issue->id, 'assignee_email' => null]);
@@ -463,7 +496,7 @@ class ProductToolsTest extends TestCase
         $data = $this->toolData(CommentIssueTool::class, ['issue_id' => $this->issue->id, 'body' => 'The fix is in PR 42.']);
 
         $this->assertSame('The fix is in PR 42.', $data['comment']['body']);
-        $this->assertSame('owner@example.com', $data['comment']['user']['email']);
+        $this->assertSame(['id' => $this->owner->id, 'name' => 'Olive Owner'], $data['comment']['user']);
         $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['comment']['created_at']);
         $this->assertSame(1, $this->issue->comments()->count());
 
@@ -491,6 +524,8 @@ class ProductToolsTest extends TestCase
 
         $this->assertSame(['2026.12.2', '2026.12.1'], array_column($data['data'], 'version'));
         $this->assertSame(1, $data['data'][1]['new_issues']);
-        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $data['data'][1]['released_at']);
+        // rustybar has no deploy API yet, so no code sets a deploy time.
+        $this->assertArrayNotHasKey('released_at', $data['data'][1]);
+        $this->assertStringNotContainsString('deploy', app(ListReleasesTool::class)->description());
     }
 }

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/rustybar-ingest", "crates/ingest-core", "crates/ingest-db"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -44,6 +44,15 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+cast_possible_truncation = "warn"
+expect_used = "warn"
+explicit_iter_loop = "warn"
+needless_pass_by_value = "warn"
+panic = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+unwrap_used = "warn"
 
 [profile.release]
 codegen-units = 1

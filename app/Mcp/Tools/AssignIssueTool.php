@@ -38,7 +38,7 @@ class AssignIssueTool extends ProductTool
     public function handle(Request $request, ChangeIssueState $changeState): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request, $changeState): Response|ResponseFactory {
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'issue_id' => ['required', 'integer'],
                 'assignee_email' => ['nullable', 'string', 'max:255', 'prohibits:assignee_id'],
             ] + Arr::only(IssueStateChange::rules(), ['assignee_id']));
