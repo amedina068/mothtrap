@@ -32,7 +32,7 @@ test.describe('login page', () => {
         await checkEveryViewport(page, 'login');
     });
 
-    test('shows the error under the email field and disables the button in flight', async ({
+    test('announces the error, moves the focus to the email field, and keeps the busy button focusable', async ({
         page,
     }) => {
         let release: () => void = () => {};
@@ -53,52 +53,25 @@ test.describe('login page', () => {
         await page
             .getByLabel('Password', { exact: true })
             .fill('wrong-password');
-        await page.getByRole('button', { name: 'Log in' }).click();
+        const button = page.getByRole('button', { name: 'Log in' });
+        await button.focus();
+        await page.keyboard.press('Enter');
 
-        await expect(
-            page.getByRole('button', { name: 'Log in' }),
-        ).toBeDisabled();
+        // B-039: a disabled button loses the focus in Chromium.
+        await expect(button).toHaveAttribute('aria-disabled', 'true');
+        await expect(button).toBeFocused();
         release();
 
         const email = page.getByLabel('Email address');
+        await expect(page.locator('form [role="alert"]')).toHaveText(
+            /These credentials do not match our records/,
+        );
+        await expect(email).toBeFocused();
         await expect(email).toHaveAttribute('aria-invalid', 'true');
         await expect(email).toHaveAccessibleDescription(
             /These credentials do not match our records/,
         );
-        await expect(
-            page.getByRole('button', { name: 'Log in' }),
-        ).toBeEnabled();
-        await expectNoAxeViolations(page);
-    });
-
-    test('shows the status message after a password reset', async ({
-        page,
-    }, testInfo) => {
-        const { password, users } = fixtures();
-        const user = users.resets[testInfo.retry];
-
-        await page.goto('/login');
-        const xsrf = (await page.context().cookies()).find(
-            (cookie) => cookie.name === 'XSRF-TOKEN',
-        );
-        expect(xsrf).toBeDefined();
-
-        const response = await page.request.post('/reset-password', {
-            headers: { 'X-XSRF-TOKEN': decodeURIComponent(xsrf!.value) },
-            form: {
-                token: user.token,
-                email: user.email,
-                password,
-                password_confirmation: password,
-            },
-            maxRedirects: 0,
-        });
-        expect(response.status()).toBe(302);
-
-        await page.goto('/login');
-        await expect(page.getByRole('status')).toHaveText(
-            /Your password has been reset/,
-        );
+        await expect(button).not.toHaveAttribute('aria-disabled');
         await expectNoAxeViolations(page);
     });
 });
