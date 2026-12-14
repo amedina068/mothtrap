@@ -3,6 +3,7 @@ import { Head } from '@inertiajs/react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { EventNav } from '@/components/issues/detail/EventNav';
+import { IssueActions } from '@/components/issues/detail/IssueActions';
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
 import { useLivePoll } from '@/hooks/useLivePoll';
@@ -14,6 +15,7 @@ import {
     index as issuesIndex,
 } from '@/routes/projects/issues';
 import type { ChartPoint, IssueCounts, IssueDetail } from '@/types/issues';
+import type { Member } from '@/types/members';
 import type { ProjectRef } from '@/types/projects';
 
 type IssueChart = { hours: ChartPoint[]; days: ChartPoint[] };
@@ -26,6 +28,8 @@ type ShowProps = {
     /** Deferred: absent until it loads, and after a failure. */
     chart?: IssueChart;
     can: { update: boolean };
+    /** The assignee choices. */
+    members: Member[];
 };
 
 // A module constant, so the poll gets the same array on each render.
@@ -49,7 +53,14 @@ function ChartSummary({ chart }: { chart: IssueChart }) {
     );
 }
 
-export default function Show({ project, detail, counts, chart }: ShowProps) {
+export default function Show({
+    project,
+    detail,
+    counts,
+    chart,
+    can,
+    members,
+}: ShowProps) {
     const { issue, event } = detail;
     const live = useLivePoll({ only: POLL_PROPS });
 
@@ -73,7 +84,17 @@ export default function Show({ project, detail, counts, chart }: ShowProps) {
 
             <div className="flex flex-col gap-8">
                 <div className="flex flex-col gap-6">
-                    <IssueHeader issue={issue} link={link} />
+                    <IssueHeader
+                        issue={issue}
+                        link={link}
+                        actions={
+                            <IssueActions
+                                issue={issue}
+                                members={members}
+                                canUpdate={can.update}
+                            />
+                        }
+                    />
                     <IssueFacts
                         issue={issue}
                         counts={counts ?? issue}
