@@ -1,35 +1,18 @@
-import path from 'node:path';
-
 import { defineConfig, devices } from '@playwright/test';
+
+import { servers } from './tests/e2e/servers';
 
 /**
  * The e2e smoke. `npm run smoke` builds the frontend, then this config
- * starts `php artisan serve` on a database that only the smoke uses.
- * `tests/e2e/seed.php` deletes and seeds that database first.
+ * starts `php artisan serve` two times, each on a database that only the
+ * smoke uses (see tests/e2e/servers.ts). `tests/e2e/seed.php` deletes and
+ * seeds the main database first. `tests/e2e/first-run.php fresh` makes the
+ * empty database of the first-run journey.
  *
- * The default database is SQLite in `tests/e2e/.state`. CI uses Postgres:
- * set E2E_DB_CONNECTION=pgsql and the E2E_DB_* values to do the same.
  * Set E2E_CHROMIUM_PATH to use a system Chromium in place of the browser
  * that `npx playwright install chromium` downloads.
  */
-const port = Number(process.env.E2E_PORT ?? 8765);
-const baseURL = `http://127.0.0.1:${port}`;
-const connection = process.env.E2E_DB_CONNECTION ?? 'sqlite';
-
-const database: Record<string, string> =
-    connection === 'sqlite'
-        ? {
-              DB_CONNECTION: 'sqlite',
-              DB_DATABASE: path.resolve('tests/e2e/.state/e2e.sqlite'),
-          }
-        : {
-              DB_CONNECTION: connection,
-              DB_HOST: process.env.E2E_DB_HOST ?? '127.0.0.1',
-              DB_PORT: process.env.E2E_DB_PORT ?? '5432',
-              DB_DATABASE: process.env.E2E_DB_DATABASE ?? 'rustybar_e2e',
-              DB_USERNAME: process.env.E2E_DB_USERNAME ?? 'postgres',
-              DB_PASSWORD: process.env.E2E_DB_PASSWORD ?? 'postgres',
-          };
+const { main, firstRun } = servers;
 
 export default defineConfig({
     testDir: 'tests/e2e',
@@ -40,7 +23,7 @@ export default defineConfig({
     workers: 1,
     reporter: process.env.CI ? [['github'], ['list']] : 'list',
     use: {
-        baseURL,
+        baseURL: main.url,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
     },
@@ -55,17 +38,24 @@ export default defineConfig({
             },
         },
     ],
-    webServer: {
-        command: `php tests/e2e/seed.php && php artisan serve --no-reload --host=127.0.0.1 --port=${port}`,
-        url: `${baseURL}/up`,
-        reuseExistingServer: false,
-        timeout: 120_000,
-        stdout: 'ignore',
-        stderr: 'pipe',
-        env: {
-            ...database,
-            RUSTYBAR_E2E: '1',
-            APP_URL: baseURL,
+    webServer: [
+        {
+            command: `php tests/e2e/seed.php && php artisan serve --no-reload --host=127.0.0.1 --port=${main.port}`,
+            url: `${main.url}/up`,
+            reuseExistingServer: false,
+            timeout: 120_000,
+            stdout: 'ignore',
+            stderr: 'pipe',
+            env: main.env,
         },
-    },
+        {
+            command: `php tests/e2e/first-run.php fresh && php artisan serve --no-reload --host=127.0.0.1 --port=${firstRun.port}`,
+            url: `${firstRun.url}/up`,
+            reuseExistingServer: false,
+            timeout: 120_000,
+            stdout: 'ignore',
+            stderr: 'pipe',
+            env: firstRun.env,
+        },
+    ],
 });
