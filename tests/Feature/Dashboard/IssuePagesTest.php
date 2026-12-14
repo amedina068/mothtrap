@@ -82,7 +82,7 @@ class IssuePagesTest extends TestCase
                 ->where('detail.navigation.older', $older->event_id)
                 ->where('can.update', true)
                 ->missing('activity')
-                ->missing('members')
+                ->where('members', [['id' => $user->id, 'name' => $user->name]])
                 ->missing('counts')
                 ->missing('chart')
                 ->loadDeferredProps('chart', fn (Assert $reload) => $reload
@@ -134,6 +134,7 @@ class IssuePagesTest extends TestCase
                 $page->reloadOnly('counts', fn (Assert $reload) => $reload
                     ->where('counts', $counts)
                     ->missing('detail')
+                    ->missing('members')
                     ->missing('can'));
 
                 // The poll checks no ability for the `can` prop.

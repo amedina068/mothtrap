@@ -104,6 +104,7 @@ class IssueController extends Controller
             'counts' => Inertia::optional(fn (): array => IssueDetail::counts($issue)),
             'chart' => Inertia::defer(fn (): array => IssueCharts::forIssue($issue->id), 'chart', rescue: true),
             'can' => fn (): array => ['update' => Gate::allows('update', $issue)],
+            'members' => fn (): array => $this->members($project),
         ]);
     }
 

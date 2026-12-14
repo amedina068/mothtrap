@@ -212,7 +212,7 @@ async function xsrfCookie(page: Page) {
  * The headers of a JSON request that passes the CSRF check of Laravel. With
  * no XSRF-TOKEN cookie yet, a GET request gets one. The page does not move.
  */
-async function jsonHeaders(page: Page): Promise<Record<string, string>> {
+export async function jsonHeaders(page: Page): Promise<Record<string, string>> {
     let xsrf = await xsrfCookie(page);
 
     if (!xsrf) {
