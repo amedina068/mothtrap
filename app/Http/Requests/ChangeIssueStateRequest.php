@@ -34,6 +34,20 @@ class ChangeIssueStateRequest extends FormRequest
         return IssueStateChange::rules();
     }
 
+    /**
+     * The messages name each field as the client sends it, for example
+     * `in_release`. The MCP tools use the same names, so the three entry
+     * points give the same messages.
+     *
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        $fields = array_keys(IssueStateChange::rules());
+
+        return array_combine($fields, $fields);
+    }
+
     public function change(): IssueStateChange
     {
         return IssueStateChange::from($this->validated());

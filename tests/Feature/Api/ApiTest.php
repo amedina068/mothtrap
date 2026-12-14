@@ -199,6 +199,10 @@ class ApiTest extends TestCase
         $this->postJson("/api/v1/issues/{$issue->id}/comments", ['body' => ''])->assertUnprocessable();
 
         $this->getJson("/api/v1/issues/{$issue->id}/comments")->assertOk()->assertJsonCount(1, 'data');
+
+        // A comment POST is not idempotent: the same body two times makes two comments.
+        $this->postJson("/api/v1/issues/{$issue->id}/comments", ['body' => 'Fixed in #42.'])->assertCreated();
+        $this->getJson("/api/v1/issues/{$issue->id}/comments")->assertOk()->assertJsonCount(2, 'data');
     }
 
     public function test_the_events(): void
@@ -232,6 +236,7 @@ class ApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.version', '1.0.0')
             ->assertJsonPath('data.0.new_issues', 0)
+            ->assertJsonMissingPath('data.0.released_at')
             ->assertJsonPath('meta.next_cursor', null);
     }
 

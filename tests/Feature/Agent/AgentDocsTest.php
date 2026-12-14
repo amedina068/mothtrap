@@ -4,6 +4,8 @@ namespace Tests\Feature\Agent;
 
 use App\Mcp\Servers\InstanceAdminServer;
 use App\Mcp\Servers\RustybarServer;
+use App\Mcp\Tools\CommentIssueTool;
+use App\Support\TokenAbilities;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use ReflectionClass;
@@ -51,6 +53,24 @@ class AgentDocsTest extends TestCase
         $this->assertStringContainsString('mcp:start rustybar-admin', $text);
         $this->assertStringContainsString(url('/skill.md'), $text);
         $this->assertStringContainsString('[API reference]('.url('/docs/api').')', $text);
+    }
+
+    public function test_llms_txt_explains_every_ability_that_the_cli_accepts(): void
+    {
+        $text = $this->get('/llms.txt')->assertOk()->getContent();
+
+        foreach ([...TokenAbilities::PRODUCT, TokenAbilities::INSTANCE_ADMIN] as $ability) {
+            $this->assertStringContainsString("`{$ability}`", $text);
+        }
+
+        $this->assertStringContainsString('Only an owner can get it, it must be the only ability of the token, and it expires in '.TokenAbilities::ADMIN_MAX_DAYS.' days or less.', $text);
+    }
+
+    public function test_the_agent_docs_say_that_a_comment_is_not_idempotent(): void
+    {
+        $this->assertStringContainsString('Each call adds a new comment.', app(CommentIssueTool::class)->description());
+        $this->assertStringContainsString('Each call adds a new comment.', $this->get('/llms.txt')->assertOk()->getContent());
+        $this->assertStringContainsString('Each request adds a new comment.', (string) file_get_contents(base_path('docs/api/openapi.yaml')));
     }
 
     public function test_skill_md_is_an_agent_skill_with_the_server_workflow(): void

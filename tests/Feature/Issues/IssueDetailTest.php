@@ -213,7 +213,7 @@ class IssueDetailTest extends TestCase
         $user = User::factory()->create(['name' => 'Ana Example', 'email' => 'ana@example.com']);
         $issue = Issue::factory()->create(['assigned_user_id' => $user->id]);
 
-        $this->assertSame(['id' => $user->id, 'name' => 'Ana Example', 'email' => 'ana@example.com'], IssueDetail::for($issue)['issue']['assignee']);
+        $this->assertSame(['id' => $user->id, 'name' => 'Ana Example'], IssueDetail::for($issue)['issue']['assignee']);
     }
 
     public function test_a_broken_payload_still_shows_the_issue(): void

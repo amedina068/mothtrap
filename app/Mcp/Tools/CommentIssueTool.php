@@ -20,7 +20,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('comment-issue')]
 #[Title('Comment on an issue')]
-#[Description('Adds a comment to an issue as the owner of the token. The team sees it on the issue page. Write what you found: the cause, the file and line of the fix, and the pull request.')]
+#[Description('Adds a comment to an issue as the owner of the token. The team sees it on the issue page. Write what you found: the cause, the file and line of the fix, and the pull request. Each call adds a new comment. If a call times out, read the issue before you call it again.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -35,7 +35,7 @@ class CommentIssueTool extends ProductTool
     public function handle(Request $request, CommentOnIssue $comment): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request, $comment): Response|ResponseFactory {
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'issue_id' => ['required', 'integer'],
                 'body' => ['required', 'string', 'max:10000'],
             ]);
@@ -51,7 +51,7 @@ class CommentIssueTool extends ProductTool
             return self::ok(['comment' => [
                 'id' => $created->id,
                 'issue_id' => $created->issue_id,
-                'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email],
+                'user' => ['id' => $user->id, 'name' => $user->name],
                 'body' => $created->body,
                 'created_at' => IssueDetail::time($created->created_at),
             ]]);
