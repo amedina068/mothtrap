@@ -22,7 +22,7 @@ final class IssueFilterOptions
     {
         return [
             'environments' => self::withActive(
-                $project->environments()->where('is_hidden', false)->orderBy('name')->pluck('name')->all(),
+                $project->visibleEnvironmentNames(),
                 $filters['environment'] ?? null,
             ),
             'releases' => self::withActive(
