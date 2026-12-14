@@ -10,13 +10,28 @@ publish = false
 [lib]
 name = "app"
 
-# The ingest in ingest/ is a separate Cargo workspace.
+# The payload codecs, the normalization and the grouping of the ingest are a crate of their own.
 [workspace]
-exclude = ["ingest"]
+members = ["crates/ingest-core"]
 
 [dependencies]
 # Both drivers are on. DB_CONNECTION picks the connection at runtime.
 laravel-rust = { version = "=0.3.0", features = ["database-sqlite", "database-postgres"] }
+ingest-core = { path = "crates/ingest-core" }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+base64 = "0.22"
+brotli-decompressor = "5"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+crc32fast = "1"
+flate2 = "1"
+form_urlencoded = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http-body-util = "0.1"
+multer = "3"
+ruzstd = "0.8"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
 getrandom = "0.3"
 hmac = "0.13"
@@ -25,7 +40,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
@@ -34,3 +49,6 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+[dev-dependencies]
+brotli = "8"

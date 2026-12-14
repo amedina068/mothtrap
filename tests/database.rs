@@ -2,7 +2,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 
 /// The ingest waits until the `migrations` table has a row for this migration
-/// (`EXPECTED_MIGRATION` in ingest/crates/ingest-db/src/schema.rs).
+/// (`EXPECTED_MIGRATION` in src/ingest/store/schema.rs).
 const EXPECTED_MIGRATION: &str = "2026_12_12_000200_backfill_issue_filter_pairs";
 
 #[laravel::test]

@@ -6,13 +6,13 @@ This guide tells you how to run rustybar on your computer, how to test a change,
 
 - Rust 1.99 or later and [Laravel for Rust](https://laravel.com/rust/docs) (crate `laravel-rust` 0.3.0, on Axum and Tokio) for the dashboard. The app is at the repo root: `Cargo.toml`, `src/`, `database/` and `tests/`.
 - Inertia 3, React 19, TypeScript, shadcn/ui, Tailwind CSS 4 and Vite 8 for the frontend in `resources/js`.
-- Rust for the ingest (`ingest/`): an axum HTTP server, a spool on disk and a worker that writes to the database. It is a separate Cargo workspace.
+- The ingest of the SDK events is part of the app (`src/ingest/`): the routes, a spool on disk, and a worker tick that writes to the database. The crate `crates/ingest-core` has the event model, the normalization, the PII scrubber and the grouping. It is a member of the Cargo workspace of the app.
 - `cargo test` for the Rust tests. Vitest for the frontend unit tests.
 - SQLite by default, and Postgres 17 as an option. MySQL is not supported.
 
 The tag `php-final` marks the last commit of the Laravel PHP app. The port moves one part of the app at a time. The dashboard has the setup page, the login, the logout and the project list now.
 
-[ARCHITECTURE.md](ARCHITECTURE.md) describes the parts. `docs/schema.md` is the database contract between the app and the Rust ingest.
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the parts. `docs/schema.md` is the database contract of the tables that the ingest writes and the dashboard reads.
 
 ## Local setup
 
@@ -53,60 +53,22 @@ npm run build
 cargo run --release
 ```
 
-`laravel dev` does not start the Rust ingest. The next section starts it.
+The app serves the ingest routes of the SDKs on the same port as the dashboard.
 
 ## First day: send an event
 
-The `rustybar:install` command and the `dev:ingest` script are not ported yet. Use the setup page to create the owner and the first project. Then start the ingest in a second terminal:
+The `rustybar:install` command is not ported yet. Use the setup page to create the owner and the first project.
+
+Send one Sentry event. Put the key of the DSN in place of `<key>`. The keys page is not ported yet, so read the key from the `project_keys` table (`kind` is `sentry`). The `1` in the URL is the project id.
 
 ```bash
-cargo run --manifest-path ingest/Cargo.toml -p rustybar-ingest
-```
-
-Send one Sentry event in a third terminal. Put the key of the DSN in place of `<key>`. The keys page is not ported yet, so read the key from the `project_keys` table (`kind` is `sentry`). The `1` in the URL is the project id.
-
-```bash
-curl http://127.0.0.1:8081/api/1/envelope/ \
+curl http://127.0.0.1:8000/api/1/envelope/ \
   -H 'X-Sentry-Auth: Sentry sentry_version=7, sentry_key=<key>' \
   -H 'Content-Type: application/x-sentry-envelope' \
   --data-binary $'{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc"}\n{"type":"event"}\n{"message":"Hello from the first day","level":"error","platform":"php"}\n'
 ```
 
-The app and the ingest use different ports:
-
-- The app is on `http://localhost:8000`. `SERVER_PORT` changes the port.
-- The ingest listens on `127.0.0.1:8081`. `RUSTYBAR_INGEST_ADDR` changes the address.
-
-The ingest reads `.env` and uses the database of the app:
-
-- With SQLite (the default), it opens `DB_DATABASE` (`database/database.sqlite` in `.env.example`).
-- With Postgres, it reads the `DB_*` values of `.env`. The app reads the same values.
-- It writes its spool to `RUSTYBAR_SPOOL_DIR` (`storage/app/spool` in `.env.example`). A relative path starts at the project folder.
-
-`ingest/rust-toolchain.toml` names the Rust version of the ingest.
-
-### Run the ingest in Docker
-
-If you do not want to build the ingest on your computer, start the ingest in Docker in a second terminal:
-
-```bash
-docker run --rm -it --name rustybar-dev-ingest \
-  -v "$PWD":/repo -w /repo \
-  -v rustybar-cargo-cache:/usr/local/cargo/registry \
-  -p 127.0.0.1:8081:8081 \
-  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-  -e DB_DATABASE=database/database.sqlite \
-  -e RUSTYBAR_SPOOL_DIR=storage/app/spool \
-  -e RUSTYBAR_INGEST_ADDR=0.0.0.0:8081 \
-  rust:1.99.1-slim-trixie \
-  bash -c 'cargo build --locked --manifest-path ingest/Cargo.toml -p rustybar-ingest \
-    && chown -R "$HOST_UID:$HOST_GID" ingest/target \
-    && exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups ingest/target/debug/rustybar-ingest'
-```
-
-The command compiles as root, gives `ingest/target` back to your user, and then runs the ingest as your user. Thus your user stays the owner of the SQLite files and the spool. Stop the ingest with Ctrl+C.
-
-This command is for the SQLite default on Linux. Docker Desktop on macOS shares the files through a VM, and SQLite in WAL mode does not work across a VM. On macOS, run the ingest with Cargo.
+The ingest uses the database connection of the app. It writes its spool to `RUSTYBAR_SPOOL_DIR` (`storage/app/spool` by default). A relative path starts at the project folder. The `ingest-worker` tick of the server writes the spooled events to the database every 50 ms. The key cache reloads every 5 seconds, so a new key works after at most 5 seconds.
 
 ## Tests
 
@@ -134,35 +96,7 @@ docker rm -f rustybar-test-pg
 
 `src/testing.rs` sets the test environment. Write HTTP feature tests in `tests/`, one file for each resource. The `testing-laravel-rust-apps` skill in `.agents/skills/` gives the rules.
 
-The ingest has its own tests. Run the Rust checks of the ingest in Docker. You do not need Rust on your computer. These commands run the same checks as CI, the Postgres tests included:
-
-
-```bash
-docker network create rustybar-ingest-test
-docker run -d --name rustybar-ingest-test-pg --network rustybar-ingest-test \
-  -e POSTGRES_DB=rustybar_test -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-  postgres:17-alpine
-docker run --rm --network rustybar-ingest-test \
-  -v "$PWD":/repo -w /repo/ingest \
-  -v rustybar-cargo-cache:/usr/local/cargo/registry \
-  -e TEST_PG_HOST=rustybar-ingest-test-pg -e TEST_PG_PASSWORD=postgres \
-  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-  rust:1.99.1-slim-trixie \
-  bash -c 'rustup component add rustfmt clippy \
-    && cargo fmt --all --check \
-    && cargo clippy --all-targets --locked -- -D warnings \
-    && cargo test --locked
-    status=$?; chown -R "$HOST_UID:$HOST_GID" target; exit $status'
-docker rm -f rustybar-ingest-test-pg
-docker network rm rustybar-ingest-test
-```
-
-- The command mounts the whole repository, because the tests of `ingest-core` read `tests/fixtures`.
-- The `rustybar-cargo-cache` volume keeps the downloads between runs.
-- Cargo runs as root in the container. The last step gives `ingest/target` back to your user.
-- If `TEST_PG_HOST` is not set, the Postgres tests do not run, and the other tests run.
-
-`ingest/rust-toolchain.toml`, the `Dockerfile` and the CI use the same Rust version. If you change it, change all three.
+The ingest tests are `tests/ingest_*.rs`. They send the requests through the test app, and run the worker with `Ingest::process`. `cargo test --workspace` also runs the tests of `crates/ingest-core`, which read `tests/fixtures`.
 
 ## Compat tests
 
@@ -225,11 +159,11 @@ npm run check:bundle
 
 ## The database contract
 
-Laravel owns every migration. The Rust ingest never changes the schema.
+The app owns every migration. The ingest never changes the schema.
 
 - Each migration is a Rust file in `database/migrations/`. The file name is the migration name in the `migrations` table. Never rename a migration that ran.
 - If a migration changes a table in `docs/schema.md`, change the document in the same pull request.
-- If the migration changes a table that Rust reads or writes, set `EXPECTED_MIGRATION` in `ingest/crates/ingest-db/src/schema.rs` to the name of the new migration.
+- If the migration changes a table that the ingest reads or writes, set `EXPECTED_MIGRATION` in `src/ingest/store/schema.rs` to the name of the new migration.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres. `cargo test` with `TEST_DATABASE_URL` runs the tests on Postgres.
 - The app stores whole seconds (time precision 0). On SQLite, a `Timestamp` field writes `2026-12-14T10:00:00+00:00`, but the ingest writes `2026-12-14 10:00:00`. Do not compare a time column as text with a value of the other format.
 

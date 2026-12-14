@@ -1,0 +1,654 @@
+//! The worker: it reads the spool, normalizes and scrubs each event,
+//! computes the grouping, and writes the events to the database in batches.
+//! One batch is one transaction.
+
+use std::io;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
+use crate::ingest::store::{self, NewEvent, WriteError};
+use chrono::{DateTime, Utc};
+use ingest_core::model::{Endpoint, Event, Level, Protocol};
+use ingest_core::normalize::{self, NormalizeError, Received};
+use ingest_core::{grouping, payload, time, trim};
+use serde::{Deserialize, Serialize};
+use tokio::task::JoinError;
+
+use crate::ingest::AppState;
+use crate::ingest::dead_letter::{self, DeadLetter};
+use crate::ingest::keys::Snapshot;
+use crate::ingest::metrics::Dropped;
+use crate::ingest::pipeline::spool::{Position, Reader, Record};
+
+/// The version of the spool record format.
+const RECORD_VERSION: u8 = 1;
+/// The time between two schema checks while the worker waits for the schema.
+const SCHEMA_POLL: Duration = Duration::from_secs(2);
+/// The worker logs the schema wait one time in this time.
+const SCHEMA_REPORT_EVERY: Duration = Duration::from_secs(30);
+/// The first wait after a database error. It doubles up to `MAX_BACKOFF`.
+const FIRST_BACKOFF: Duration = Duration::from_millis(200);
+const MAX_BACKOFF: Duration = Duration::from_secs(10);
+/// The time that the worker waits for a ping before it drops an event that
+/// the database refused. A ping that does not answer in time is an outage.
+const PING_TIMEOUT: Duration = Duration::from_secs(2);
+/// The attempts of one record with an unknown database error. Then the
+/// worker moves the record to the dead-letter folder.
+const MAX_UNKNOWN_ATTEMPTS: u32 = 5;
+
+/// The facts that the HTTP handler writes in front of each spooled event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Meta {
+    pub v: u8,
+    pub protocol: Protocol,
+    pub endpoint: Endpoint,
+    pub project_id: i64,
+    pub key_id: i64,
+    /// A lowercase UUID with hyphens.
+    pub event_id: String,
+    /// The model time format.
+    pub received_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ip: Option<String>,
+}
+
+/// The source of a spooled event.
+pub struct Source {
+    pub protocol: Protocol,
+    pub endpoint: Endpoint,
+    pub project_id: i64,
+    pub key_id: i64,
+}
+
+impl Meta {
+    pub fn new(source: &Source, event_id: String, received_at: &DateTime<Utc>, client_ip: Option<String>) -> Self {
+        Self {
+            v: RECORD_VERSION,
+            protocol: source.protocol,
+            endpoint: source.endpoint,
+            project_id: source.project_id,
+            key_id: source.key_id,
+            event_id,
+            received_at: time::to_model(received_at),
+            client_ip,
+        }
+    }
+
+    /// The spool record: the meta JSON, a newline, and the event.
+    pub fn record(&self, event: &[u8]) -> serde_json::Result<Vec<u8>> {
+        let mut bytes = serde_json::to_vec(self)?;
+        bytes.push(b'\n');
+        bytes.extend_from_slice(event);
+        Ok(bytes)
+    }
+}
+
+/// Splits a spool record into the meta and the event bytes.
+pub fn split_record(bytes: &[u8]) -> Option<(Meta, &[u8])> {
+    let newline = bytes.iter().position(|b| *b == b'\n')?;
+    let meta: Meta = serde_json::from_slice(&bytes[..newline]).ok()?;
+    Some((meta, &bytes[newline + 1..]))
+}
+
+/// Why the worker dropped a record.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DropReason {
+    /// The record cannot be read.
+    Damaged,
+    /// The project was deleted after the handler accepted the event.
+    NoProject,
+    /// The event is not valid JSON or not an object.
+    Invalid(String),
+    /// The event stays larger than 1 MiB after the trim steps.
+    TooLarge,
+}
+
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Fatal => "fatal",
+        Level::Error => "error",
+        Level::Warning => "warning",
+        Level::Info => "info",
+        Level::Debug => "debug",
+    }
+}
+
+/// Normalizes, scrubs and groups one record. This is the CPU work of the
+/// worker. It does no I/O.
+pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason> {
+    let (meta, raw) = split_record(bytes).ok_or(DropReason::Damaged)?;
+    let project = snapshot.project(meta.project_id).ok_or(DropReason::NoProject)?;
+    let json: serde_json::Value =
+        serde_json::from_slice(raw).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    let received_at = time::parse_text(&meta.received_at).ok_or(DropReason::Damaged)?;
+    let received = Received {
+        event_id: meta.event_id.clone(),
+        received_at,
+        client_ip: meta.client_ip.clone(),
+        endpoint: meta.endpoint,
+    };
+    let event = match meta.protocol {
+        Protocol::Sentry => normalize::sentry::normalize(&json, &received),
+        Protocol::Rollbar => normalize::rollbar::normalize(&json, &received),
+    }
+    .map_err(|error: NormalizeError| DropReason::Invalid(error.to_string()))?;
+
+    let mut event = project.scrubber.scrub(event);
+    if !trim::fit(&mut event) {
+        return Err(DropReason::TooLarge);
+    }
+    new_event(&event, meta.project_id, project.grouping_version, &received_at)
+}
+
+fn new_event(
+    event: &Event,
+    project_id: i64,
+    grouping_version: i64,
+    received_at: &DateTime<Utc>,
+) -> Result<NewEvent, DropReason> {
+    let grouping = grouping::group(event);
+    let encoded = payload::encode(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    Ok(NewEvent {
+        project_id,
+        event_id: event.event_id.clone(),
+        received_at: time::to_db(received_at),
+        received_hour: time::hour_to_db(received_at),
+        occurred_at: time::parse_text(&event.timestamp).map(|t| time::to_db(&t)),
+        environment: event.environment.clone(),
+        release: event.release.clone(),
+        level: level_name(event.level).into(),
+        platform: Some(event.platform.clone()),
+        user_id: event.user.as_ref().and_then(|user| user.id.clone()),
+        payload: encoded.bytes,
+        payload_size: encoded.json_size as i64,
+        tags: event
+            .tags
+            .iter()
+            .flatten()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+        fingerprint: grouping.fingerprint,
+        secondary_hash: grouping.secondary_hash,
+        grouping_version,
+        title: grouping.title,
+        culprit: grouping.culprit,
+    })
+}
+
+impl DropReason {
+    fn metric(&self) -> Dropped {
+        match self {
+            DropReason::Damaged => Dropped::Damaged,
+            DropReason::Invalid(_) => Dropped::Invalid,
+            DropReason::NoProject => Dropped::NoProject,
+            DropReason::TooLarge => Dropped::TooLarge,
+        }
+    }
+}
+
+/// An error that stops a batch. The records that the worker did not finish
+/// stay in the spool, and the worker tries again after a wait.
+#[derive(Debug, thiserror::Error)]
+pub enum WorkerError {
+    /// The database did not write an event. The class of the error tells
+    /// the worker to keep, drop, or retry the event.
+    #[error(transparent)]
+    Db(#[from] WriteError),
+    /// The worker cannot read or acknowledge the records of the spool.
+    #[error("the worker cannot read or update the spool: {0}")]
+    Spool(#[from] io::Error),
+    /// The blocking task that prepares a batch panicked or was cancelled.
+    #[error("the prepare task of the worker failed: {0}")]
+    Join(#[from] JoinError),
+}
+
+/// Returns true when `ping` succeeds before `limit`. A ping that fails or
+/// does not end in time is false.
+async fn answers_in_time<E>(ping: impl Future<Output = Result<(), E>>, limit: Duration) -> bool {
+    matches!(tokio::time::timeout(limit, ping).await, Ok(Ok(())))
+}
+
+/// What one call of `Worker::write` did.
+struct Progress {
+    /// The records at the start of the batch that the worker finished:
+    /// written, or dropped.
+    done: usize,
+    /// The error that stopped the batch. The records after `done` stay in
+    /// the spool.
+    error: Option<WorkerError>,
+}
+
+impl Progress {
+    /// The worker finished all `count` records of the batch.
+    fn finished(count: usize) -> Self {
+        Self {
+            done: count,
+            error: None,
+        }
+    }
+
+    /// The worker finished the records before `index`, then `error`
+    /// stopped it.
+    fn stopped(index: usize, error: impl Into<WorkerError>) -> Self {
+        Self {
+            done: index,
+            error: Some(error.into()),
+        }
+    }
+}
+
+pub struct Worker {
+    state: AppState,
+    reader: Reader,
+    batch_size: usize,
+    dead_letter: DeadLetter,
+    /// The record with an `Unknown` error (the end of the record) and its
+    /// failed attempts.
+    unknown: Option<(Position, u32)>,
+}
+
+impl Worker {
+    pub fn new(state: AppState, reader: Reader, batch_size: usize) -> Self {
+        let dead_letter = DeadLetter::new(state.spool().dir(), dead_letter::DEFAULT_MAX_BYTES);
+        Self {
+            state,
+            reader,
+            batch_size: batch_size.max(1),
+            dead_letter,
+            unknown: None,
+        }
+    }
+
+    /// Processes the records until the spool has no committed record. The
+    /// tests use it. Returns the number of records.
+    pub async fn run_until_idle(&mut self) -> Result<usize, WorkerError> {
+        let mut total = 0;
+        loop {
+            let count = self.step().await?;
+            if count == 0 {
+                return Ok(total);
+            }
+            total += count;
+        }
+    }
+
+    /// Reads one batch and writes it. Returns the number of records. When
+    /// the database fails, the worker acknowledges the records that it
+    /// finished. The other records stay in the spool, and the next call
+    /// reads them again.
+    async fn step(&mut self) -> Result<usize, WorkerError> {
+        let records = self.reader.read(self.batch_size)?;
+        if records.is_empty() {
+            return Ok(0);
+        }
+        if let Some((meta, _)) = split_record(&records[0].bytes) {
+            let oldest = time::parse_text(&meta.received_at);
+            self.state.metrics().set_worker(|w| w.oldest_pending = oldest);
+        }
+        let count = records.len();
+        let ends: Vec<Position> = records.iter().map(|record| record.end).collect();
+        let progress = self.write(records).await;
+        match progress.error {
+            None => {
+                self.reader.ack(ends[count - 1], count as u64)?;
+                let now = self.state.now();
+                self.state.metrics().set_worker(|w| {
+                    w.batches += 1;
+                    w.last_batch_at = Some(now);
+                    w.last_error = None;
+                    w.oldest_pending = None;
+                });
+                Ok(count)
+            }
+            Some(error) if progress.done == 0 => {
+                self.reader.rewind();
+                Err(error)
+            }
+            Some(error) => {
+                let end = ends[progress.done - 1];
+                let acked = self.reader.ack(end, progress.done as u64);
+                self.reader.rewind_to(end);
+                acked?;
+                Err(error)
+            }
+        }
+    }
+
+    async fn write(&mut self, records: Vec<Record>) -> Progress {
+        let snapshot = self.state.keys().snapshot();
+        let prepared = {
+            let snapshot = Arc::clone(&snapshot);
+            tokio::task::spawn_blocking(move || {
+                let prepared = records
+                    .iter()
+                    .map(|record| prepare(&record.bytes, &snapshot))
+                    .collect::<Vec<_>>();
+                (records, prepared)
+            })
+            .await
+        };
+        let (records, prepared) = match prepared {
+            Ok(result) => result,
+            Err(error) => return Progress::stopped(0, error),
+        };
+
+        // The record index of each event, and the drops of the prepare step.
+        let mut indexes = Vec::with_capacity(prepared.len());
+        let mut events = Vec::with_capacity(prepared.len());
+        let mut drops = Vec::new();
+        for (index, result) in prepared.into_iter().enumerate() {
+            match result {
+                Ok(event) => {
+                    indexes.push(index);
+                    events.push(event);
+                }
+                Err(reason) => drops.push((index, reason)),
+            }
+        }
+
+        let now = self.state.now();
+        let done = self.write_events(&records, &indexes, &events, &now).await;
+        // Count only the drops of the finished records. The other records
+        // come back in the next read.
+        let metrics = self.state.metrics();
+        for (_, reason) in drops.iter().filter(|(index, _)| *index < done.done) {
+            tracing::warn!(?reason, "The worker dropped an event.");
+            metrics.drop_events(reason.metric(), 1, &now);
+        }
+        done
+    }
+
+    /// Writes the events of a batch. `indexes[i]` is the record of
+    /// `events[i]`. When the batch fails, the worker writes the events one
+    /// by one, so it can find and drop the event that the database refuses.
+    async fn write_events(
+        &mut self,
+        records: &[Record],
+        indexes: &[usize],
+        events: &[NewEvent],
+        now: &DateTime<Utc>,
+    ) -> Progress {
+        let all = Progress::finished(records.len());
+        if events.is_empty() {
+            return all;
+        }
+        let snapshot = self.state.keys().snapshot();
+        let rules = &snapshot.rules;
+        let batch_error = match store::write_batch(events, rules, now).await {
+            Ok(result) => {
+                self.count_written(&result, now);
+                return all;
+            }
+            Err(error @ WriteError::Unavailable(_)) => {
+                return Progress::stopped(indexes[0], error);
+            }
+            Err(error) => error,
+        };
+
+        // The error of a batch of one event is the error of that event.
+        if let ([event], [index]) = (events, indexes) {
+            return match self.handle_write_error(batch_error, &records[*index], event, now).await {
+                None => all,
+                Some(error) => Progress::stopped(*index, error),
+            };
+        }
+
+        // Write the batch again, one event in each transaction.
+        tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
+        let mut total = store::BatchResult::default();
+        for (event, &index) in events.iter().zip(indexes) {
+            match store::write_batch(std::slice::from_ref(event), rules, now).await {
+                Ok(one) => {
+                    total.inserted += one.inserted;
+                    total.duplicates += one.duplicates;
+                }
+                Err(error) => {
+                    if let Some(error) = self.handle_write_error(error, &records[index], event, now).await {
+                        self.count_written(&total, now);
+                        return Progress::stopped(index, error);
+                    }
+                }
+            }
+        }
+        self.count_written(&total, now);
+        all
+    }
+
+    fn count_written(&self, result: &store::BatchResult, now: &DateTime<Utc>) {
+        let metrics = self.state.metrics();
+        metrics.processed.add(result.inserted as u64, now);
+        metrics.drop_events(Dropped::Duplicate, result.duplicates as u64, now);
+    }
+
+    /// Decides what to do with the error of one event. Returns None when
+    /// the worker dropped the event, or moved it to the dead-letter folder.
+    /// Returns the error when the event must stay in the spool.
+    ///
+    /// The worker drops an event only when the database also answers a
+    /// ping in time. During an outage, it never drops an event.
+    async fn handle_write_error(
+        &mut self,
+        error: WriteError,
+        record: &Record,
+        event: &NewEvent,
+        now: &DateTime<Utc>,
+    ) -> Option<WriteError> {
+        match &error {
+            WriteError::Unavailable(_) => Some(error),
+            WriteError::Refused { reason, .. } => {
+                let reason = *reason;
+                if !self.database_answers().await {
+                    return Some(error);
+                }
+                log_context(&error, event).in_scope(|| {
+                    tracing::warn!(?reason, "The database refused an event. The worker dropped it.");
+                });
+                self.state.metrics().drop_events(Dropped::DbRefused, 1, now);
+                None
+            }
+            WriteError::Unknown { .. } => {
+                if !self.database_answers().await {
+                    return Some(error);
+                }
+                self.retry_or_dead_letter(error, record, event, now)
+            }
+        }
+    }
+
+    /// An event with an unknown error stays in the spool for
+    /// `MAX_UNKNOWN_ATTEMPTS` attempts. Then the worker moves it to the
+    /// dead-letter folder. If the move fails, the event stays in the spool.
+    fn retry_or_dead_letter(
+        &mut self,
+        error: WriteError,
+        record: &Record,
+        event: &NewEvent,
+        now: &DateTime<Utc>,
+    ) -> Option<WriteError> {
+        let log = log_context(&error, event);
+        let attempts = match self.unknown {
+            Some((end, attempts)) if end == record.end => attempts + 1,
+            _ => 1,
+        };
+        if attempts < MAX_UNKNOWN_ATTEMPTS {
+            self.unknown = Some((record.end, attempts));
+            log.in_scope(|| {
+                tracing::warn!(
+                    attempts,
+                    "The database returned an unknown error for an event. The worker tries the event again."
+                );
+            });
+            return Some(error);
+        }
+        match self.dead_letter.write(now, &event.event_id, &record.bytes) {
+            Ok(_) => {
+                self.unknown = None;
+                log.in_scope(|| {
+                    tracing::warn!(
+                        attempts,
+                        "The database returned an unknown error for an event many times. The worker moved the event to the dead-letter folder."
+                    );
+                });
+                self.state.metrics().drop_events(Dropped::DbUnknown, 1, now);
+                None
+            }
+            Err(io_error) => {
+                log.in_scope(|| {
+                    tracing::error!(
+                        error = %io_error,
+                        "The worker cannot write to the dead-letter folder. The event stays in the spool."
+                    );
+                });
+                Some(error)
+            }
+        }
+    }
+
+    async fn database_answers(&self) -> bool {
+        answers_in_time(store::ping(), PING_TIMEOUT).await
+    }
+}
+
+/// The state of the worker between two runs of the `ingest-worker` tick: the wait after a
+/// database error, and the schema check.
+pub struct Runner {
+    worker: Worker,
+    backoff: Duration,
+    /// The time of the next try after an error.
+    retry_at: Option<Instant>,
+    schema_ready: bool,
+    schema_checked_at: Option<Instant>,
+    schema_reported_at: Option<Instant>,
+}
+
+impl Runner {
+    pub fn new(worker: Worker) -> Self {
+        Self {
+            worker,
+            backoff: FIRST_BACKOFF,
+            retry_at: None,
+            schema_ready: false,
+            schema_checked_at: None,
+            schema_reported_at: None,
+        }
+    }
+
+    pub fn worker(&mut self) -> &mut Worker {
+        &mut self.worker
+    }
+
+    /// Writes the records until the spool is empty. After an error, the next run waits the
+    /// backoff: 200 ms, doubling up to 10 s. While the schema is not ready, it checks the schema
+    /// every 2 seconds and writes nothing.
+    pub async fn run(&mut self) {
+        let now = Instant::now();
+        if self.retry_at.is_some_and(|at| now < at) || !self.schema_ready(now).await {
+            return;
+        }
+        loop {
+            match self.worker.step().await {
+                Ok(0) => {
+                    self.retry_at = None;
+                    return;
+                }
+                Ok(_) => self.backoff = FIRST_BACKOFF,
+                Err(error) => {
+                    tracing::warn!(%error, "The worker stopped a batch. It tries again in {} ms.", self.backoff.as_millis());
+                    self.worker
+                        .state
+                        .metrics()
+                        .set_worker(|w| w.last_error = Some(error.to_string()));
+                    self.retry_at = Some(Instant::now() + self.backoff);
+                    self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
+                    return;
+                }
+            }
+        }
+    }
+
+    async fn schema_ready(&mut self, now: Instant) -> bool {
+        if self.schema_ready {
+            return true;
+        }
+        if self
+            .schema_checked_at
+            .is_some_and(|at| now.duration_since(at) < SCHEMA_POLL)
+        {
+            return false;
+        }
+        self.schema_checked_at = Some(now);
+        let metrics = self.worker.state.metrics();
+        match schema::check(EXPECTED_MIGRATION).await {
+            Ok(()) => {
+                if self.schema_reported_at.is_some() {
+                    tracing::info!("The schema is ready. The worker writes the events of the spool to the database.");
+                }
+                metrics.set_worker(|w| w.waiting_for_schema = false);
+                self.schema_ready = true;
+                true
+            }
+            Err(error) => {
+                metrics.set_worker(|w| w.waiting_for_schema = true);
+                if self
+                    .schema_reported_at
+                    .is_none_or(|at| now.duration_since(at) >= SCHEMA_REPORT_EVERY)
+                {
+                    log_schema_wait(&error);
+                    self.schema_reported_at = Some(now);
+                }
+                false
+            }
+        }
+    }
+}
+
+fn log_schema_wait(reason: &SchemaError) {
+    tracing::warn!(
+        "The ingest worker is waiting for the schema. {reason} The worker checks again every {} seconds.",
+        SCHEMA_POLL.as_secs()
+    );
+}
+
+/// The log fields of an event that the database did not write: the
+/// project, the event id, the class and the code of the error. The span
+/// has the ERROR level, so it is on for each log line of the worker. It
+/// never has the event data or the message of the database.
+fn log_context(error: &WriteError, event: &NewEvent) -> tracing::Span {
+    tracing::error_span!(
+        "write_error",
+        project_id = event.project_id,
+        event_id = %event.event_id,
+        class = error.class(),
+        code = error.code().unwrap_or("none"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_ping_that_does_not_end_in_time_is_not_an_answer() {
+        let limit = Duration::from_millis(50);
+        assert!(answers_in_time(async { Ok::<(), ()>(()) }, limit).await);
+        assert!(!answers_in_time(async { Err::<(), ()>(()) }, limit).await);
+        let hung = std::future::pending::<Result<(), ()>>();
+        assert!(!answers_in_time(hung, limit).await);
+    }
+
+    #[test]
+    fn a_spool_error_is_not_a_database_error() {
+        let error = WorkerError::from(std::io::Error::other("disk gone"));
+        assert!(matches!(error, WorkerError::Spool(_)), "{error:?}");
+        assert!(error.to_string().contains("spool"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_prepare_task_is_a_join_error() {
+        let task = tokio::spawn(std::future::pending::<()>());
+        task.abort();
+        let error = WorkerError::from(task.await.unwrap_err());
+        assert!(matches!(error, WorkerError::Join(_)), "{error:?}");
+    }
+}

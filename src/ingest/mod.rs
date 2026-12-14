@@ -1,0 +1,286 @@
+//! The event ingest: the Sentry and Rollbar routes of the SDKs.
+//!
+//! - `POST /api/{project_id}/envelope/` and `POST /api/{project_id}/store/`: the Sentry routes
+//!   (`http::sentry`).
+//! - `POST /api/1/item/`: the Rollbar route (`http::rollbar`).
+//! - `GET /healthz`: the health of the database, the spool and the worker (`http::health`).
+//!
+//! A handler checks the key, decodes the body, applies the rate limits, writes the event to the
+//! disk spool, and answers. The handler never writes to the database. The `ingest-worker` tick
+//! (`pipeline::worker`) reads the spool and writes the events to the database in batches. The
+//! `ingest-keys` tick reloads the key cache and writes `project_keys.last_used_at`.
+//!
+//! A handler checks the key before it decodes the body. The decompression and the parse run on
+//! the blocking threads, and a semaphore limits the decodes that run at the same time
+//! (`AppState::decode`). The normalization, the PII scrub and the grouping of the worker also run
+//! on a blocking thread. `ingest-core` has that code.
+
+pub mod config;
+pub mod dead_letter;
+pub mod http;
+pub mod keys;
+pub mod metrics;
+pub mod pipeline;
+pub mod store;
+
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use tokio::sync::Semaphore;
+
+use crate::ingest::http::ratelimit::{FailureLimiter, RateLimiter};
+use crate::ingest::keys::KeyCache;
+use crate::ingest::metrics::Metrics;
+use crate::ingest::pipeline::spool::Spool;
+use crate::ingest::pipeline::worker::{Runner, Worker, WorkerError};
+
+pub use crate::ingest::config::Settings;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The name of the tick that writes the spooled events to the database.
+pub const WORKER_TICK: &str = "ingest-worker";
+/// The name of the tick that reloads the key cache and writes `last_used_at`.
+pub const KEYS_TICK: &str = "ingest-keys";
+/// The time between two runs of the worker tick. A run writes until the spool is empty.
+pub const WORKER_INTERVAL: Duration = Duration::from_millis(50);
+/// The time between two checks of the key cache.
+pub const RELOAD_INTERVAL: Duration = Duration::from_secs(5);
+
+/// The source of the time. Tests use a fixed time.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> DateTime<Utc>;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> DateTime<Utc> {
+        Utc::now()
+    }
+}
+
+/// A clock that a test sets.
+pub struct FixedClock(Mutex<DateTime<Utc>>);
+
+impl FixedClock {
+    pub fn new(time: DateTime<Utc>) -> Self {
+        Self(Mutex::new(time))
+    }
+
+    pub fn set(&self, time: DateTime<Utc>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = time;
+    }
+}
+
+impl Clock for FixedClock {
+    fn now(&self) -> DateTime<Utc> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Why `AppState::decode` did not run the work.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DecodeError {
+    /// No decode slot was free in time. The handler answers 429.
+    Busy,
+    /// The blocking task stopped with a panic.
+    Failed,
+}
+
+struct Inner {
+    keys: KeyCache,
+    limiter: RateLimiter,
+    failures: FailureLimiter,
+    default_rate_limit: Option<i64>,
+    decode_slots: Arc<Semaphore>,
+    decode_wait: Duration,
+    spool: Spool,
+    metrics: Metrics,
+    clock: Arc<dyn Clock>,
+}
+
+/// The shared state of the ingest routes and the worker. It is cheap to clone.
+#[derive(Clone)]
+pub struct AppState {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("The ingest cannot open the spool folder {path}: {source}. Give the folder to the user of the process.")]
+    Spool { path: String, source: std::io::Error },
+}
+
+impl AppState {
+    pub fn keys(&self) -> &KeyCache {
+        &self.inner.keys
+    }
+
+    pub fn limiter(&self) -> &RateLimiter {
+        &self.inner.limiter
+    }
+
+    pub fn spool(&self) -> &Spool {
+        &self.inner.spool
+    }
+
+    /// The limiter of the requests with a key that is not valid.
+    pub fn failures(&self) -> &FailureLimiter {
+        &self.inner.failures
+    }
+
+    /// The project limit for the rate limiter. When the key and the project have no limit, it is
+    /// the default of the ingest.
+    pub fn project_limit(&self, key_limit: Option<i64>, project_limit: Option<i64>) -> Option<i64> {
+        match (key_limit, project_limit) {
+            (None, None) => self.inner.default_rate_limit,
+            _ => project_limit,
+        }
+    }
+
+    /// Runs the CPU work of a request (the decompression and the parse) on the blocking threads,
+    /// so the request threads stay free. A request waits at most `decode_wait` for one of the
+    /// decode slots.
+    pub async fn decode<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Result<T, DecodeError> {
+        let slots = Arc::clone(&self.inner.decode_slots);
+        let permit = tokio::time::timeout(self.inner.decode_wait, slots.acquire_owned())
+            .await
+            .map_err(|_| DecodeError::Busy)?
+            .map_err(|_| DecodeError::Busy)?;
+        tokio::task::spawn_blocking(move || {
+            let result = work();
+            drop(permit);
+            result
+        })
+        .await
+        .map_err(|_| DecodeError::Failed)
+    }
+
+    pub fn metrics(&self) -> &Metrics {
+        &self.inner.metrics
+    }
+
+    pub fn now(&self) -> DateTime<Utc> {
+        self.inner.clock.now()
+    }
+}
+
+/// The ingest service: the state of the routes, and the worker that writes the spool to the
+/// database. The container builds one for each process, the first time a route or a tick asks
+/// for it.
+pub struct Ingest {
+    state: AppState,
+    runner: tokio::sync::Mutex<Runner>,
+    /// The temporary spool folder of a test app. It is removed with the service.
+    _temp_dir: Option<tempfile::TempDir>,
+}
+
+impl Ingest {
+    /// Opens the spool, loads the key cache, and makes the worker.
+    ///
+    /// When the key tables cannot be read, for example before the first `migrate`, the cache
+    /// starts empty and the `ingest-keys` tick loads it later. Until then each key gets 403.
+    pub async fn start(settings: &Settings, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
+        let (spool, reader) = Spool::open(
+            &settings.spool_dir,
+            settings.spool_max_bytes,
+            settings.spool_project_max_bytes(),
+        )
+        .map_err(|source| StartError::Spool {
+            path: settings.spool_dir.display().to_string(),
+            source,
+        })?;
+        let keys = KeyCache::new();
+        if let Err(error) = keys.reload().await {
+            tracing::warn!(%error, "The ingest cannot read the keys and the projects yet. It tries again every 5 seconds.");
+        }
+        if spool.pending() > 0 {
+            tracing::info!(
+                "The spool has {} events from the last run. The worker writes them first.",
+                spool.pending()
+            );
+        }
+        let state = AppState {
+            inner: Arc::new(Inner {
+                keys,
+                limiter: RateLimiter::default(),
+                failures: FailureLimiter::default(),
+                default_rate_limit: settings.default_rate_limit,
+                decode_slots: Arc::new(Semaphore::new(settings.decode_slots)),
+                decode_wait: settings.decode_wait,
+                spool,
+                metrics: Metrics::default(),
+                clock,
+            }),
+        };
+        let worker = Worker::new(state.clone(), reader, settings.batch_size);
+        Ok(Self {
+            state,
+            runner: tokio::sync::Mutex::new(Runner::new(worker)),
+            _temp_dir: None,
+        })
+    }
+
+    /// The service of the container. A test app with no `RUSTYBAR_SPOOL_DIR` gets a temporary
+    /// spool folder.
+    pub async fn from_config(config: &laravel::config::Config) -> laravel::Result<Self> {
+        let ingest_config = config.section::<config::IngestConfig>();
+        let mut settings = ingest_config
+            .settings(&config.app.base_path)
+            .map_err(laravel::Error::msg)?;
+        let temp_dir = if config.app.env == laravel::config::app::Environment::Testing && !ingest_config.has_spool_dir()
+        {
+            let dir = tempfile::tempdir()?;
+            settings.spool_dir = dir.path().join("spool");
+            Some(dir)
+        } else {
+            None
+        };
+        let mut ingest = Self::start(&settings, Arc::new(SystemClock)).await?;
+        ingest._temp_dir = temp_dir;
+        Ok(ingest)
+    }
+
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
+    /// The body of the `ingest-worker` tick: writes the spooled events until the spool is empty.
+    /// After a database error, it waits before the next try (200 ms, doubling up to 10 s). While
+    /// the schema is not ready, it checks the schema every 2 seconds.
+    pub async fn run_worker(&self) {
+        self.runner.lock().await.run().await;
+    }
+
+    /// Writes the spooled events until the spool is empty, with no wait and no schema check.
+    /// Returns the number of records. The tests use it.
+    pub async fn process(&self) -> Result<usize, WorkerError> {
+        self.runner.lock().await.worker().run_until_idle().await
+    }
+
+    /// The body of the `ingest-keys` tick: loads the key cache again when a key, a project or a
+    /// threshold rule changed, and writes `last_used_at`.
+    pub async fn refresh_keys(&self) {
+        let state = &self.state;
+        match state.keys().refresh().await {
+            Ok(true) => tracing::info!("The ingest loaded the changed keys and projects."),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, "The ingest cannot check the keys. It uses the keys that it has.");
+            }
+        }
+        if let Err(error) = state.keys().flush_used(state.now()).await {
+            tracing::warn!(%error, "The ingest cannot write last_used_at of the keys.");
+        }
+    }
+}
+
+/// The IP address of the client as text, or `None` when the server does not know it. The kernel
+/// reads `X-Forwarded-For` only from a trusted proxy (`src/app.rs` trusts the loopback), and
+/// takes the last address that is not a proxy.
+pub fn client_ip(ip: IpAddr) -> Option<String> {
+    (!ip.is_unspecified()).then(|| ip.to_string())
+}

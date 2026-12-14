@@ -1,0 +1,108 @@
+//! The refusals that the Sentry and the Rollbar routes share.
+//!
+//! - The failure limit of an address: `refused()` adds each `BadKey`
+//!   refusal to the failure limiter. Over the limit, the address gets 429.
+//! - The `rate_limited` metric: it adds one for each 429 answer of the
+//!   ingest. Only `rate_limited()` adds to it.
+
+use axum::body::Body;
+use axum::response::{IntoResponse, Response};
+
+use crate::ingest::AppState;
+use crate::ingest::http::body;
+
+/// The seconds that an SDK waits after a 429 for a full spool.
+pub(crate) const SPOOL_FULL_RETRY: u64 = 10;
+/// The seconds that an SDK waits after a 429 when no decode slot is free.
+pub(crate) const BUSY_RETRY: u64 = 1;
+/// The failure limiter key for a request with no client address.
+pub(crate) const UNKNOWN_ADDRESS: &str = "unknown";
+
+/// The answers of one protocol that a refusal needs.
+pub(crate) struct Answers {
+    /// The answer for a body over the limit of the route (413).
+    pub too_large: fn() -> Response,
+    /// The answer for a blocked address (429), with the seconds to wait.
+    pub blocked: fn(u64) -> Response,
+}
+
+/// A refusal of a request.
+pub(crate) enum Refusal {
+    /// The request has no valid key. `refused()` adds it to the failure
+    /// limit of the client address.
+    BadKey(Response),
+    /// Any other refusal, for example a body that is not valid. It does not
+    /// change the failure limit.
+    Other(Response),
+}
+
+/// The answer of the refusal. It does not change the failure limit.
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Refusal::BadKey(response) | Refusal::Other(response) => response,
+        }
+    }
+}
+
+/// Counts a 429 answer in the `rate_limited` metric and returns it.
+pub(crate) fn rate_limited(state: &AppState, response: Response) -> Response {
+    state.metrics().rate_limited.add(1, &state.now());
+    response
+}
+
+/// The 429 answer for an address over its failure limit.
+fn blocked(state: &AppState, answers: &Answers, retry_after: u64) -> Response {
+    rate_limited(state, (answers.blocked)(retry_after))
+}
+
+/// Adds a `BadKey` refusal to the failure limit of the client address.
+/// Over the limit of the address, the answer is 429 in place of the
+/// refusal.
+pub(crate) fn refused(state: &AppState, answers: &Answers, address: &str, refusal: Refusal) -> Response {
+    match refusal {
+        Refusal::BadKey(response) => match state.failures().fail(address, state.now()) {
+            Ok(()) => response,
+            Err(retry_after) => blocked(state, answers, retry_after),
+        },
+        Refusal::Other(response) => response,
+    }
+}
+
+/// The early answer before the body is read. The handler discards the body
+/// with no decode, so that NGINX does not answer 502. A body over the
+/// limit of the route gets 413, as before the key check.
+pub(crate) async fn refuse_unread(
+    state: &AppState,
+    answers: &Answers,
+    address: &str,
+    body: Body,
+    limit: usize,
+    refusal: Refusal,
+) -> Response {
+    if body::drain(body).await > limit {
+        return (answers.too_large)();
+    }
+    refused(state, answers, address, refusal)
+}
+
+/// The check of the failure limit before the body is read, for a request
+/// with no key before the body. It gives the body back when the address is
+/// not over its limit. Over the limit, the handler discards the body with no
+/// decode. A body over the limit of the route gets 413, else the answer is
+/// 429.
+pub(crate) async fn blocked_unread(
+    state: &AppState,
+    answers: &Answers,
+    address: &str,
+    body: Body,
+    limit: usize,
+) -> Result<Body, Response> {
+    let Some(retry_after) = state.failures().blocked(address, state.now()) else {
+        return Ok(body);
+    };
+    if body::drain(body).await > limit {
+        return Err((answers.too_large)());
+    }
+    Err(blocked(state, answers, retry_after))
+}

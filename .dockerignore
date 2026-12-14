@@ -26,7 +26,6 @@ storage/framework/sessions/*
 storage/framework/views/*
 storage/logs/*
 database/*.sqlite
-ingest/target
 resources/js/actions
 resources/js/routes
 resources/js/wayfinder

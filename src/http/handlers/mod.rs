@@ -3,6 +3,7 @@
 
 pub mod dashboard;
 pub mod home;
+pub mod ingest;
 pub mod projects;
 pub mod session;
 pub mod setup;

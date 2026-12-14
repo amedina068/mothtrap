@@ -206,7 +206,7 @@ Give the human these items:
 | The browser cannot open the domain | Run `getent hosts <domain>`. It must return the IP address of the server. If not, the DNS record is missing. |
 | No HTTPS certificate | Make sure that ports 80 and 443 are open in the firewall. Caddy needs both. |
 | The SDK gets `403` | The DSN or the token is not correct, or the key is not active. Copy the values from the first-run page again. |
-| The ingest does not answer | Run `docker exec rustybar curl -fsS http://127.0.0.1:8080/ingest/healthz`. Then run `rustybar:doctor --json`. |
+| The ingest does not answer | Run `docker exec rustybar curl -fsS http://127.0.0.1:8080/healthz`. Then run `rustybar:doctor --json`. |
 | The setup URL is lost | Run `docker exec rustybar php artisan rustybar:setup-url --json`. |
 | A user cannot log in | Run `docker exec rustybar php artisan rustybar:user:password <email> --json`. Give the one-time link in `data` to the user. |
 | A user lost the two-factor device | Add `--reset-two-factor` to the command above. |

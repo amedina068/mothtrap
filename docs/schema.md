@@ -1,14 +1,14 @@
-# The database contract between Laravel and the Rust ingest
+# The database contract between the dashboard and the ingest
 
-This document lists each table that the Rust ingest (`ingest/`) reads or writes. It is the contract between the two processes. `tests/Feature/Database/SchemaDocumentTest.php` compares each table here with the database on SQLite and on Postgres. If a column, a type, or a null rule is different, the test fails.
+This document lists each table that the ingest (`src/ingest/`) reads or writes. The dashboard code of the same app reads these tables. In the "Writer" column, "Rust" is the ingest and "Laravel" is the dashboard code of the app: its migrations, models and actions. The PHP test `SchemaDocumentTest` compared each table here with the database. It is not ported yet.
 
-## Rules for both processes
+## Rules for the ingest and the dashboard
 
-- Laravel owns the schema. Each change to a table is a Laravel migration. Rust never runs DDL.
-- At start, Rust checks that the `migrations` table has a row for `EXPECTED_MIGRATION` (`ingest/crates/ingest-db/src/schema.rs`). That name is the last migration file. If a migration changes a table in this document, set `EXPECTED_MIGRATION` to its name.
-- Rust reads the same `DB_*` variables as Laravel: `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
-- SQLite: both processes use WAL mode, a busy timeout of 5 seconds, and foreign keys on.
-- SQLite: both processes start each write transaction with `BEGIN IMMEDIATE`. Rust does this in `write_batch`. Laravel sets `transaction_mode` to `IMMEDIATE` (`DB_TRANSACTION_MODE`). In WAL mode, a `DEFERRED` transaction that reads and then writes gets `database is locked` at once when another process wrote after the read. The busy timeout does not apply to this case.
+- The app owns the schema. Each change to a table is a migration in `database/migrations/`. The ingest never runs DDL.
+- The ingest worker writes only when the `migrations` table has a row for `EXPECTED_MIGRATION` (`src/ingest/store/schema.rs`). If a migration changes a table in this document, set `EXPECTED_MIGRATION` to its name.
+- The ingest uses the default database connection of the app (`src/config/database.rs`): `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
+- SQLite: the connection uses WAL mode and foreign keys on.
+- SQLite: the framework starts each transaction with `BEGIN` (deferred). The first statement of each batch of the ingest is a write, so the batch takes the write lock at once and waits with the busy timeout. In WAL mode, a deferred transaction that reads and then writes gets `database is locked` at once when another connection wrote after the read. The busy timeout does not apply to this case. Other writers that read before they write have the same risk.
 - Postgres 17 is the second database. MySQL is not supported.
 
 ## Value formats
