@@ -6,12 +6,20 @@ import { home } from '@/routes';
 type AuthLayoutProps = {
     title: string;
     description?: string;
+    /**
+     * A message of the server, for example "We have emailed your password
+     * reset link." The live region is always on the page, so a screen
+     * reader reads a message that comes after a submit. When it is empty,
+     * it is absolute: it takes no gap, and it stays a live region.
+     */
+    status?: string;
     children: ReactNode;
 };
 
 export default function AuthLayout({
     title,
     description,
+    status,
     children,
 }: AuthLayoutProps) {
     return (
@@ -32,6 +40,13 @@ export default function AuthLayout({
                             </p>
                         )}
                     </div>
+                </div>
+                <div role="status" className="empty:absolute">
+                    {status && (
+                        <p className="rounded-md bg-muted px-4 py-3 text-center text-sm font-medium">
+                            {status}
+                        </p>
+                    )}
                 </div>
                 {children}
             </div>
