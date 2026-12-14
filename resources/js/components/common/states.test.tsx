@@ -440,4 +440,12 @@ describe('CopyButton', () => {
             screen.getByRole('button', { name: 'Copy the DSN' }),
         ).toBeInTheDocument();
     });
+
+    it('shows the label as visible text with showLabel', () => {
+        render(<CopyButton value="trace" label="Copy the trace" showLabel />);
+
+        const button = screen.getByRole('button', { name: 'Copy the trace' });
+        expect(button).toHaveTextContent('Copy the trace');
+        expect(button).not.toHaveAttribute('aria-label');
+    });
 });

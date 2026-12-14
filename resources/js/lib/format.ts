@@ -151,7 +151,10 @@ export function formatBytes(bytes: number): string {
     return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-/** A value of a free-form JSON object as one line. */
+/**
+ * A value of a free-form JSON object as one line. No value gives the text
+ * "null". Use `asText` when no value must show nothing.
+ */
 export function stringify(value: unknown): string {
     if (value === null || value === undefined) {
         return 'null';
@@ -162,4 +165,16 @@ export function stringify(value: unknown): string {
     }
 
     return JSON.stringify(value);
+}
+
+/**
+ * A value from the SDK as text, or null when there is no value (null,
+ * undefined or an empty string). The SDK can send any JSON type in a
+ * string field, and React cannot render an object. Unlike `stringify`,
+ * no value gives null, not the text "null".
+ */
+export function asText(value: unknown): string | null {
+    return value === null || value === undefined || value === ''
+        ? null
+        : stringify(value);
 }
