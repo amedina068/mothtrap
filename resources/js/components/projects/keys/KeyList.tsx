@@ -4,7 +4,7 @@ import { CopyField } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import type { ProjectKey } from '@/types/projects';
+import type { KeyAction, ProjectKey } from '@/types/projects';
 
 /** QA-mobile-2: each key button is 44 px high on a touch screen. */
 const KEY_BUTTON_CLASS = 'pointer-coarse:h-11';
@@ -16,7 +16,7 @@ type KeyListProps = {
     onToggle: (key: ProjectKey) => void;
     onReveal: (key: ProjectKey) => void;
     /** True while the request of this action of this key runs. */
-    busy: (action: 'toggle' | 'reveal', key: ProjectKey) => boolean;
+    busy: (action: KeyAction, key: ProjectKey) => boolean;
 };
 
 function KeyValue({
@@ -94,7 +94,7 @@ export function KeyList({
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex min-w-0 flex-col gap-1">
                             <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="text-base font-semibold break-words">
+                                <h3 className="text-base font-semibold break-all">
                                     {key.name}
                                 </h3>
                                 {key.scope && (

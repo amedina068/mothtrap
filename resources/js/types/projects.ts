@@ -51,3 +51,6 @@ export type ProjectKey = {
 
 /** The `server_token` flash of a create, rotate or reveal. It shows one time. */
 export type ServerToken = { id: number; name: string; value: string };
+
+/** A row action of a project key that sends a request. */
+export type KeyAction = 'toggle' | 'reveal';

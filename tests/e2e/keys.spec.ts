@@ -5,6 +5,8 @@ import {
     deleteProject,
     fixtures,
     logInOnce,
+    pageProps,
+    sendJson,
     type E2eProject,
 } from './fixtures';
 
@@ -108,6 +110,10 @@ test.describe('rotate a project key', () => {
 
         await banner.getByRole('button', { name: 'Done' }).click();
         await expect(banner).toHaveCount(0);
+        // Done removes itself, so the focus goes to the page h1.
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Client keys' }),
+        ).toBeFocused();
 
         await page.reload();
         await expect(
@@ -133,5 +139,75 @@ test.describe('rotate a project key', () => {
 
         await item.getByRole('button', { name: 'Enable Default' }).click();
         await expect(item.getByText('Active', { exact: true })).toBeVisible();
+    });
+
+    test('a failed rotate keeps the dialog open, and a second confirm sends it again', async ({
+        page,
+    }) => {
+        test.slow();
+        await logInOnce(page, fixtures().users.owner);
+        const project = await createProject(page, 'E2E keys failed rotate');
+        created.push(project);
+        await openKeys(page, project);
+
+        let rotations = 0;
+        await page.route('**/rotate', (route) => {
+            rotations += 1;
+
+            return rotations === 1
+                ? route.fulfill({ status: 500, body: 'error' })
+                : route.continue();
+        });
+
+        const item = keyItem(page, 'Default');
+        const before = await item.locator('code').textContent();
+        await item.getByRole('button', { name: 'Rotate Default' }).click();
+        const dialog = page.getByRole('alertdialog', {
+            name: 'Rotate the key Default?',
+        });
+        const confirm = dialog.getByRole('button', { name: 'Rotate the key' });
+        await confirm.click();
+        await expect(page.getByText('The server had an error.')).toBeVisible();
+        await expect(dialog).toBeVisible();
+        await expect(confirm).not.toHaveAttribute('aria-busy');
+
+        await confirm.click();
+        await expect(dialog).toHaveCount(0);
+        expect(rotations).toBe(2);
+        await expect(item.locator('code')).not.toHaveText(before ?? '');
+    });
+
+    test('a long key name with no spaces does not scroll the page sideways', async ({
+        page,
+    }) => {
+        test.slow();
+        await logInOnce(page, fixtures().users.owner);
+        const project = await createProject(page, 'E2E keys long name');
+        created.push(project);
+        await openKeys(page, project);
+
+        const { keys } = await pageProps<{
+            keys: { id: number; name: string }[];
+        }>(page);
+        const key = keys.find((candidate) => candidate.name === 'Default');
+        const name = `E2E${'x'.repeat(97)}`;
+        const renamed = await sendJson(
+            page,
+            'PATCH',
+            `/projects/${project.id}/keys/${key?.id}`,
+            { name },
+        );
+        expect(renamed.status()).toBe(302);
+
+        await page.setViewportSize({ width: 360, height: 740 });
+        await openKeys(page, project);
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(360);
+        await expect(
+            keyItem(page, name).getByRole('button', {
+                name: `Copy the DSN of ${name}`,
+            }),
+        ).toBeInViewport();
     });
 });
