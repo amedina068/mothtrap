@@ -75,3 +75,8 @@ export function Form({
         </form>
     );
 }
+
+/** The page object. `url` is the path of the test window. */
+export function usePage() {
+    return { url: window.location.pathname, props: {} };
+}
