@@ -72,6 +72,22 @@ describe('AcceptInvitation', () => {
         ).toHaveAttribute('action', '/invitations/the-token');
     });
 
+    it('announces a token error one time and shows it on the page', () => {
+        const message =
+            'This invitation is not valid. Ask an admin for a new link.';
+        setFormState({ errors: { token: message } });
+        render(<AcceptInvitation invitation={invitation} mode="join" />);
+
+        // FormErrorAlert reads it. The visible copy is not a live region.
+        expect(screen.getByRole('alert')).toHaveTextContent(message);
+        expect(screen.getAllByRole('alert')).toHaveLength(1);
+        expect(
+            screen
+                .getAllByText(message)
+                .filter((node) => !node.closest('[role="alert"]')),
+        ).toHaveLength(1);
+    });
+
     it('asks an existing user to log in first', () => {
         render(<AcceptInvitation invitation={invitation} mode="login" />);
 

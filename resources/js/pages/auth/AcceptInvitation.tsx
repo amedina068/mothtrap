@@ -76,7 +76,12 @@ export default function AcceptInvitation({
                         >
                             {({ errors, processing }) => (
                                 <>
-                                    {/* A used or revoked link comes back as a token error. */}
+                                    {/*
+                                     * A link that another tab used comes
+                                     * back as a token error. FormErrorAlert
+                                     * reads it, but only to a screen reader.
+                                     * This copy is for the eye.
+                                     */}
                                     {errors.token && (
                                         <p className="text-sm text-destructive">
                                             {errors.token}
