@@ -1,8 +1,12 @@
 import { Head, usePage } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 
+import { InvitationList } from '@/components/members/InvitationList';
+import { InviteForm } from '@/components/members/InviteForm';
 import { MemberList } from '@/components/members/MemberList';
 import { RemoveMemberDialog } from '@/components/members/RemoveMemberDialog';
+import { RevokeInvitationDialog } from '@/components/members/RevokeInvitationDialog';
+import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { assignableRoles } from '@/lib/members';
@@ -10,6 +14,7 @@ import {
     destroy as removeMember,
     update as updateMember,
 } from '@/routes/members';
+import { destroy as revokeInvitation } from '@/routes/members/invitations';
 import type { InvitationRow, MemberRow } from '@/types/members';
 
 type IndexProps = {
@@ -22,15 +27,25 @@ type IndexProps = {
 
 /**
  * The mutations keep the page state. Without it, Inertia mounts the page
- * again after each visit, and the remove dialog cannot give the focus to
- * the h1 of the page.
+ * again after each visit, and the remove and revoke dialogs cannot give
+ * the focus to the h1 of the page.
  */
-export default function Index({ members, roles, can }: IndexProps) {
+export default function Index({
+    members,
+    invitations,
+    roles,
+    can,
+}: IndexProps) {
     const currentUserId = usePage().props.auth.user.id;
-    const { run, processing } = useMutation();
-    const [removing, setRemoving] = useState<MemberRow | null>(null);
-    const [confirmOpen, setConfirmOpen] = useState(false);
+    const { run } = useMutation();
     const heading = useRef<HTMLHeadingElement>(null);
+    const removal = useConfirmRemoval((member: MemberRow) =>
+        removeMember(member.id),
+    );
+    const revocation = useConfirmRemoval((invitation: InvitationRow) =>
+        revokeInvitation(invitation.id),
+    );
+    const assignable = assignableRoles(roles, can.manageOwners);
 
     function changeRole(member: MemberRow, role: string, done: () => void) {
         const sent = run(`role-${member.id}`, updateMember(member.id), {
@@ -42,22 +57,6 @@ export default function Index({ members, roles, can }: IndexProps) {
         if (!sent) {
             done();
         }
-    }
-
-    function askRemove(member: MemberRow): void {
-        setRemoving(member);
-        setConfirmOpen(true);
-    }
-
-    function remove(): void {
-        if (removing === null) {
-            return;
-        }
-
-        run('remove', removeMember(removing.id), {
-            preserveState: true,
-            onSuccess: () => setConfirmOpen(false),
-        });
     }
 
     return (
@@ -84,6 +83,8 @@ export default function Index({ members, roles, can }: IndexProps) {
                     )}
                 </header>
 
+                {can.manage && <InviteForm roles={assignable} />}
+
                 <section className="flex flex-col gap-2">
                     <p className="text-muted-foreground tabular-nums sm:text-sm">
                         {members.length === 1
@@ -93,25 +94,36 @@ export default function Index({ members, roles, can }: IndexProps) {
                     <MemberList
                         members={members}
                         currentUserId={currentUserId}
-                        roles={assignableRoles(roles, can.manageOwners)}
+                        roles={assignable}
                         canManage={can.manage}
                         canManageOwners={can.manageOwners}
                         onChangeRole={changeRole}
-                        onRemove={askRemove}
+                        onRemove={removal.ask}
                     />
                 </section>
+
+                {can.manage && (
+                    <InvitationList
+                        invitations={invitations}
+                        onRevoke={revocation.ask}
+                    />
+                )}
             </div>
 
             {can.manage && (
-                <RemoveMemberDialog
-                    memberName={removing?.name ?? ''}
-                    self={removing?.id === currentUserId}
-                    open={confirmOpen}
-                    onOpenChange={setConfirmOpen}
-                    onConfirm={remove}
-                    processing={processing('remove')}
-                    fallbackFocus={heading}
-                />
+                <>
+                    <RemoveMemberDialog
+                        memberName={removal.target?.name ?? ''}
+                        self={removal.target?.id === currentUserId}
+                        {...removal.dialog}
+                        fallbackFocus={heading}
+                    />
+                    <RevokeInvitationDialog
+                        email={revocation.target?.email ?? ''}
+                        {...revocation.dialog}
+                        fallbackFocus={heading}
+                    />
+                </>
             )}
         </AppLayout>
     );

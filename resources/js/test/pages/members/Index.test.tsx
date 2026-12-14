@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '@/pages/members/Index';
-import type { MemberRow } from '@/types/members';
+import type { InvitationRow, MemberRow } from '@/types/members';
 
 type VisitOptions = {
     data?: Record<string, unknown>;
     preserveState?: boolean;
+    onFlash?: (flash: Record<string, unknown>) => void;
     onSuccess?: () => void;
     onError?: (errors: Record<string, string>) => void;
     onFinish?: () => void;
@@ -18,16 +19,41 @@ const inertia = vi.hoisted(() => ({
     visits: [] as { url: string; method: string; options: VisitOptions }[],
 }));
 
-vi.mock('@inertiajs/react', () => ({
-    Head: () => null,
-    usePage: () => ({ props: { auth: { user: { id: 1 } } } }),
-    router: {
-        visit: (
-            route: { url: string; method: string },
-            options: VisitOptions,
-        ) => inertia.visits.push({ ...route, options }),
-    },
-}));
+// The shared mock gives Head and usePage (user 1 is signed in).
+vi.mock('@inertiajs/react', async () => {
+    const { useState } = await import('react');
+
+    return {
+        ...(await import('@/test/inertia-mock')),
+        router: {
+            visit: (
+                route: { url: string; method: string },
+                options: VisitOptions,
+            ) => inertia.visits.push({ ...route, options }),
+        },
+        // The invite form. A submit is a visit with the form data.
+        useForm: <T extends Record<string, string>>(initial: T) => {
+            const [data, setAll] = useState(initial);
+
+            return {
+                data,
+                errors: {},
+                processing: false,
+                setData: (key: string, value: string) =>
+                    setAll((current) => ({ ...current, [key]: value })),
+                reset: () => {},
+                submit: (
+                    route: { url: string; method: string },
+                    options: VisitOptions,
+                ) =>
+                    inertia.visits.push({
+                        ...route,
+                        options: { ...options, data },
+                    }),
+            };
+        },
+    };
+});
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 
@@ -59,14 +85,32 @@ const cleo: MemberRow = {
     joined_at: null,
 };
 
+const ivy: InvitationRow = {
+    id: 7,
+    email: 'ivy@example.com',
+    role: 'admin',
+    expires_at: '2099-01-01T00:00:00Z',
+    expired: false,
+    invited_by: 'Ana Example',
+};
+const old: InvitationRow = {
+    id: 8,
+    email: 'old@example.com',
+    role: 'member',
+    expires_at: '2020-01-01T00:00:00Z',
+    expired: true,
+    invited_by: null,
+};
+
 function renderPage(
     members: MemberRow[],
     can = { manage: true, manageOwners: true },
+    invitations: InvitationRow[] = [],
 ): void {
     render(
         <Index
             members={members}
-            invitations={[]}
+            invitations={invitations}
             roles={['owner', 'admin', 'member']}
             can={can}
         />,
@@ -128,6 +172,12 @@ describe('members page', () => {
                 'Only an owner or an admin can change the members.',
             ),
         ).toBeVisible();
+        expect(
+            screen.queryByRole('form', { name: 'Invite a person' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('heading', { name: 'Open invitations' }),
+        ).not.toBeInTheDocument();
     });
 
     it('marks the current user and shows the emails to an admin', () => {
@@ -281,5 +331,97 @@ describe('members page', () => {
         expect(
             within(dialog).getByRole('button', { name: 'Remove the member' }),
         ).toBeEnabled();
+    });
+
+    it('lists the open invitations and marks an expired one', () => {
+        renderPage([ana], undefined, [ivy, old]);
+
+        const list = screen.getByRole('list', { name: 'Open invitations' });
+        const [first, second] = within(list).getAllByRole('listitem');
+        expect(first).toHaveTextContent('ivy@example.com');
+        expect(first).toHaveTextContent('Admin');
+        expect(first).toHaveTextContent(/Expires in/);
+        expect(first).toHaveTextContent('Invited by Ana Example');
+        expect(second).toHaveTextContent('Expired');
+        expect(second).toHaveTextContent(/Expired .* ago/);
+    });
+
+    it('says when no invitation is open', () => {
+        renderPage([ana]);
+
+        expect(screen.getByText('No open invitations.')).toBeVisible();
+    });
+
+    it('asks before it revokes an invitation, with a destructive button', () => {
+        renderPage([ana], undefined, [ivy]);
+
+        const revoke = screen.getByRole('button', {
+            name: 'Revoke the invitation for ivy@example.com',
+        });
+        expect(revoke).toHaveClass('text-destructive');
+        fireEvent.click(revoke);
+
+        const dialog = screen.getByRole('alertdialog', {
+            name: 'Revoke the invitation for ivy@example.com?',
+        });
+        fireEvent.click(
+            within(dialog).getByRole('button', {
+                name: 'Revoke the invitation',
+            }),
+        );
+
+        expect(inertia.visits).toHaveLength(1);
+        expect(inertia.visits[0]).toMatchObject({
+            url: '/members/invitations/7',
+            method: 'delete',
+            options: { preserveState: true },
+        });
+    });
+
+    it('a new link clears the old link before the result shows', () => {
+        renderPage([ana]);
+
+        const form = screen.getByRole('form', { name: 'Invite a person' });
+        const email = within(form).getByLabelText('Email address');
+        const submit = within(form).getByRole('button', {
+            name: 'Make a link',
+        });
+        const link = (address: string) => ({
+            invitation: {
+                email: address,
+                url: `https://rustybar.example.com/invitations/${address}`,
+                // Three days and one minute from now.
+                expires_at: new Date(
+                    Date.now() + 3 * 86_400_000 + 60_000,
+                ).toISOString(),
+            },
+        });
+
+        fireEvent.change(email, { target: { value: 'una@example.com' } });
+        fireEvent.click(submit);
+        expect(inertia.visits[0]).toMatchObject({
+            url: '/members/invitations',
+            method: 'post',
+            options: { data: { email: 'una@example.com', role: 'member' } },
+        });
+        act(() => inertia.visits[0].options.onFlash?.(link('una@example.com')));
+        expect(
+            screen.getByText('Send this link to una@example.com.'),
+        ).toBeVisible();
+        expect(
+            screen.getByRole('button', { name: 'Copy the invitation link' }),
+        ).toBeVisible();
+        // The expiry comes from the server, not from a fixed text.
+        expect(
+            screen.getByText(/It works one time and expires/),
+        ).toHaveTextContent('It works one time and expires in 3d.');
+
+        fireEvent.click(submit);
+        expect(screen.queryByText(/Send this link to/)).not.toBeInTheDocument();
+
+        act(() => inertia.visits[1].options.onFlash?.(link('vic@example.com')));
+        expect(
+            screen.getByText('Send this link to vic@example.com.'),
+        ).toBeVisible();
     });
 });

@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Illuminate\View\View;
+use Inertia\Support\SessionKey;
 use Inertia\Testing\AssertableInertia as Assert;
 use Symfony\Component\Finder\SplFileInfo;
 use Tests\TestCase;
@@ -38,8 +39,6 @@ class PagePropsSecretsTest extends TestCase
      * Component => dotted prop paths. A `*` matches one segment.
      */
     private const ALLOWED_KEYS = [
-        // The visitor holds the invitation link, and the page posts the token back.
-        'auth/AcceptInvitation' => ['token'],
         // The visitor holds the reset link, and the form posts the token back.
         'auth/ResetPassword' => ['token'],
         // The edit form gets {value: null, set: bool}, never the stored secret.
@@ -218,6 +217,36 @@ class PagePropsSecretsTest extends TestCase
         // A DSN key is public, so it has nothing to reveal.
         $sentry = $this->project->keys()->where('kind', ProjectKey::KIND_SENTRY)->sole();
         $this->actingAs($admin)->withSession($confirmed)->post("{$keys}/{$sentry->id}/reveal")->assertNotFound();
+    }
+
+    /**
+     * An invitation link reaches a page one time, in the flash of the invite,
+     * and only for the admin who made it. The accept page posts to its own
+     * URL, so its props hold no token.
+     */
+    public function test_an_invitation_link_shows_one_time_to_its_maker(): void
+    {
+        $admin = $this->users[Organization::ROLE_ADMIN];
+
+        $this->actingAs($admin)->from('/members')->post('/members/invitations', ['email' => 'new@example.com', 'role' => 'member'])
+            ->assertInertiaFlash('invitation.email', 'new@example.com');
+        $url = (string) session(SessionKey::FLASH_DATA)['invitation']['url'];
+        $token = basename((string) parse_url($url, PHP_URL_PATH));
+
+        $this->actingAs($admin)->get('/members')->assertInertia(fn (Assert $page) => $page->hasFlash('invitation.url', $url));
+        $next = $this->actingAs($admin)->get('/members')->assertInertia(fn (Assert $page) => $page->missingFlash('invitation'));
+        $this->assertStringNotContainsString($token, (string) $next->getContent());
+
+        $member = $this->actingAs($this->users[Organization::ROLE_MEMBER])->get('/members')
+            ->assertInertia(fn (Assert $page) => $page->where('invitations', [])->missingFlash('invitation'));
+        $this->assertStringNotContainsString($token, (string) $member->getContent());
+
+        $this->app['auth']->forgetGuards();
+        $this->post('/logout');
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->component('auth/AcceptInvitation')
+            ->missing('token')
+            ->where('invitation.email', 'new@example.com'));
     }
 
     public function test_the_shared_user_has_four_fields(): void

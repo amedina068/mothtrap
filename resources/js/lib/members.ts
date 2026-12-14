@@ -37,3 +37,10 @@ export function isLastOwner(member: MemberRow, members: MemberRow[]): boolean {
         members.filter((row) => row.role === 'owner').length === 1
     );
 }
+
+/** What each role can do. The invite form shows it under the role. */
+export const ROLE_DESCRIPTIONS: Record<string, string> = {
+    owner: 'Everything, also the owner role.',
+    admin: 'Projects, keys, alerts, channels and members.',
+    member: 'Reads all projects and works on the issues.',
+};

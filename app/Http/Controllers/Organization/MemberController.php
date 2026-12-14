@@ -86,6 +86,7 @@ class MemberController extends Controller
         Inertia::flash('invitation', [
             'email' => $invitation['invitation']->email,
             'url' => $invitation['url'],
+            'expires_at' => IssueDetail::time($invitation['invitation']->expires_at),
         ]);
 
         return back();
@@ -99,7 +100,7 @@ class MemberController extends Controller
 
         $invitation->delete();
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Invitation removed. The link does not work now.']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Invitation revoked. The link does not work now.']);
 
         return back();
     }

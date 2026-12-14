@@ -10,8 +10,10 @@ import { TestChannelButton } from '@/components/channels/TestChannelButton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { Button } from '@/components/ui/button';
+import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import AppLayout from '@/layouts/AppLayout';
 import { CHANNEL_BUTTON_CLASS } from '@/lib/channels';
+import { destroy as destroyChannel } from '@/routes/channels';
 import type { Channel, ChannelField } from '@/types/channels';
 
 type IndexProps = {
@@ -29,10 +31,9 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
         key: 0,
         channel: null as Channel | null,
     });
-    const [deleting, setDeleting] = useState({
-        open: false,
-        channel: null as Channel | null,
-    });
+    const removal = useConfirmRemoval((channel: Channel) =>
+        destroyChannel(channel.id),
+    );
     // A new signing secret from the flash. It is not in the props.
     const [newSecret, setNewSecret] = useState<string | null>(null);
 
@@ -92,9 +93,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                             <TestChannelButton channel={channel} />
                         )}
                         onEdit={openForm}
-                        onDelete={(channel) =>
-                            setDeleting({ open: true, channel })
-                        }
+                        onDelete={removal.ask}
                     />
                 ) : can.manage ? (
                     <EmptyState
@@ -125,11 +124,8 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                         onNewSecret={setNewSecret}
                     />
                     <DeleteChannelDialog
-                        open={deleting.open}
-                        onOpenChange={(open) =>
-                            setDeleting((current) => ({ ...current, open }))
-                        }
-                        channel={deleting.channel}
+                        channel={removal.target}
+                        {...removal.dialog}
                         fallbackFocus={heading}
                     />
                 </>
