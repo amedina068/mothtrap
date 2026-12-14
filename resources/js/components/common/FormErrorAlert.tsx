@@ -13,16 +13,14 @@ type FormErrorAlertProps = {
  */
 export function FormErrorAlert({ errors }: FormErrorAlertProps) {
     const region = useRef<HTMLDivElement>(null);
-    const [shownErrors, setShownErrors] = useState(errors);
-    const [round, setRound] = useState(0);
+    const [shown, setShown] = useState({ errors, round: 0 });
     const messages = Object.values(errors).filter(
         (message): message is string => Boolean(message),
     );
 
     // A new errors object is a new submit, also with the same messages.
-    if (errors !== shownErrors) {
-        setShownErrors(errors);
-        setRound(round + 1);
+    if (errors !== shown.errors) {
+        setShown({ errors, round: shown.round + 1 });
     }
 
     useEffect(() => {
@@ -36,7 +34,9 @@ export function FormErrorAlert({ errors }: FormErrorAlertProps) {
 
     return (
         <div ref={region} role="alert" className="sr-only">
-            {messages.length > 0 && <p key={round}>{messages.join(' ')}</p>}
+            {messages.length > 0 && (
+                <p key={shown.round}>{messages.join(' ')}</p>
+            )}
         </div>
     );
 }

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { Field } from '@/components/common/Field';
@@ -50,10 +50,15 @@ describe('FormErrorAlert', () => {
         const error = 'These credentials do not match our records.';
         const { rerender } = render(<LoginForm errors={{ email: error }} />);
         screen.getByRole('button', { name: 'Log in' }).focus();
+        const firstMessage = within(screen.getByRole('alert')).getByText(error);
 
         rerender(<LoginForm errors={{ email: error }} />);
 
         expect(screen.getByLabelText('Email address')).toHaveFocus();
-        expect(screen.getByRole('alert')).toHaveTextContent(error);
+        // A new node, so a screen reader reads the same text again.
+        const secondMessage = within(screen.getByRole('alert')).getByText(
+            error,
+        );
+        expect(secondMessage).not.toBe(firstMessage);
     });
 });
