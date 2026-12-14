@@ -1,19 +1,12 @@
-import type { RefObject } from 'react';
-
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import type { ConfirmRemovalDialogProps } from '@/hooks/use-confirm-removal';
 
-type DeleteRuleDialogProps = {
+type DeleteRuleDialogProps = ConfirmRemovalDialogProps & {
     /**
      * The name of the last rule that the user chose to delete. It stays set
      * after the dialog closes, so the title does not change during the close.
      */
     ruleName: string;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    onConfirm: () => void;
-    processing: boolean;
-    /** Gets the focus after the delete removes the row of the rule. */
-    fallbackFocus: RefObject<HTMLElement | null>;
 };
 
 /**
@@ -22,22 +15,14 @@ type DeleteRuleDialogProps = {
  */
 export function DeleteRuleDialog({
     ruleName,
-    open,
-    onOpenChange,
-    onConfirm,
-    processing,
-    fallbackFocus,
+    ...dialog
 }: DeleteRuleDialogProps) {
     return (
         <ConfirmDialog
-            open={open}
-            onOpenChange={onOpenChange}
+            {...dialog}
             title={`Delete the rule ${ruleName}?`}
             description="The rule stops at once. The channels stay."
             confirmLabel="Delete the rule"
-            processing={processing}
-            onConfirm={onConfirm}
-            fallbackFocus={fallbackFocus}
         />
     );
 }

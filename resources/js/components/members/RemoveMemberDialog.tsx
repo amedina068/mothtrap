@@ -1,8 +1,7 @@
-import type { RefObject } from 'react';
-
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import type { ConfirmRemovalDialogProps } from '@/hooks/use-confirm-removal';
 
-type RemoveMemberDialogProps = {
+type RemoveMemberDialogProps = ConfirmRemovalDialogProps & {
     /**
      * The name of the last member that the user chose to remove. It stays
      * set after the dialog closes, so the title does not change during the
@@ -11,12 +10,6 @@ type RemoveMemberDialogProps = {
     memberName: string;
     /** True when the user removes their own membership. */
     self: boolean;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    onConfirm: () => void;
-    processing: boolean;
-    /** Gets the focus after the remove deletes the row of the member. */
-    fallbackFocus: RefObject<HTMLElement | null>;
 };
 
 /**
@@ -26,16 +19,11 @@ type RemoveMemberDialogProps = {
 export function RemoveMemberDialog({
     memberName,
     self,
-    open,
-    onOpenChange,
-    onConfirm,
-    processing,
-    fallbackFocus,
+    ...dialog
 }: RemoveMemberDialogProps) {
     return (
         <ConfirmDialog
-            open={open}
-            onOpenChange={onOpenChange}
+            {...dialog}
             title={
                 self
                     ? 'Leave the organization?'
@@ -47,9 +35,6 @@ export function RemoveMemberDialog({
                     : `${memberName} loses access to the projects of the organization. Their assigned issues get no assignee.`
             }
             confirmLabel={self ? 'Leave the organization' : 'Remove the member'}
-            processing={processing}
-            onConfirm={onConfirm}
-            fallbackFocus={fallbackFocus}
         />
     );
 }

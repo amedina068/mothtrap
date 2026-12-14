@@ -139,7 +139,7 @@ invite.form = inviteForm
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:107
+* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 export const update = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -154,7 +154,7 @@ update.definition = {
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:107
+* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 update.url = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -187,7 +187,7 @@ update.url = (args: { member: number | { id: number } } | [member: number | { id
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:107
+* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 update.patch = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -197,7 +197,7 @@ update.patch = (args: { member: number | { id: number } } | [member: number | { 
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:107
+* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 const updateForm = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -212,7 +212,7 @@ const updateForm = (args: { member: number | { id: number } } | [member: number 
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:107
+* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 updateForm.patch = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -229,7 +229,7 @@ update.form = updateForm
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:135
+* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 export const destroy = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -244,7 +244,7 @@ destroy.definition = {
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:135
+* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 destroy.url = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -277,7 +277,7 @@ destroy.url = (args: { member: number | { id: number } } | [member: number | { i
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:135
+* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 destroy.delete = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -287,7 +287,7 @@ destroy.delete = (args: { member: number | { id: number } } | [member: number | 
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:135
+* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 const destroyForm = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -302,7 +302,7 @@ const destroyForm = (args: { member: number | { id: number } } | [member: number
 
 /**
 * @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:135
+* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 destroyForm.delete = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
