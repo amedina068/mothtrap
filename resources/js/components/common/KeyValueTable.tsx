@@ -19,6 +19,8 @@ function display(value: unknown): ReactNode {
         return value;
     }
 
+    // The indent is on purpose: a nested object reads as lines, and the
+    // value cell keeps the line breaks (`whitespace-pre-wrap`).
     return typeof value === 'object' && value !== null
         ? JSON.stringify(value, null, 2)
         : stringify(value);

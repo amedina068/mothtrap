@@ -2,7 +2,14 @@ import { ChevronRight } from 'lucide-react';
 
 import { KeyValueTable } from '@/components/common/KeyValueTable';
 import { Badge } from '@/components/ui/badge';
-import { frameFunction, frameLocation, sourceLines } from '@/lib/stack-trace';
+import type { SourceLine } from '@/lib/stack-trace';
+import {
+    frameFunction,
+    frameLocation,
+    hasVars,
+    sourceLabel,
+    sourceLines,
+} from '@/lib/stack-trace';
 import { cn } from '@/lib/utils';
 import type { Frame } from '@/types/issues';
 
@@ -13,13 +20,7 @@ type StackFrameProps = {
 };
 
 /** The code lines of the frame. They scroll inside their own box. */
-function Source({ frame }: { frame: Frame }) {
-    const lines = sourceLines(frame);
-
-    if (lines.length === 0) {
-        return null;
-    }
-
+function Source({ lines, label }: { lines: SourceLine[]; label: string }) {
     return (
         // The box scrolls, so it takes the focus for the keyboard
         // (QA-a11y-5). It is `relative` because it holds sr-only text (B-038).
@@ -27,7 +28,7 @@ function Source({ frame }: { frame: Frame }) {
             role="figure"
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            aria-label={`Source of ${frameLocation(frame)}`}
+            aria-label={label}
             className="relative overflow-x-auto py-2 font-mono text-[0.8125rem] leading-5 focus-ring-inset"
         >
             {lines.map((line, index) => (
@@ -62,20 +63,17 @@ function Source({ frame }: { frame: Frame }) {
     );
 }
 
-function hasDetail(frame: Frame): boolean {
-    return (
-        sourceLines(frame).length > 0 ||
-        (frame.vars !== null && Object.keys(frame.vars).length > 0)
-    );
-}
-
 /**
  * One frame: the function and the location. A frame with source lines or
  * local variables is a button that opens them. All of it is SDK data, so
  * it renders as text.
  */
 export function StackFrame({ frame, open, onToggle }: StackFrameProps) {
-    const detail = hasDetail(frame);
+    const lines = sourceLines(frame);
+    const vars = hasVars(frame);
+    const detail = lines.length > 0 || vars;
+    // The {' '} spaces do not show in the flex row. They keep the parts
+    // of the accessible name apart: "run app/Jobs/Sync.php:42 App".
     const summary = (
         <>
             <ChevronRight
@@ -96,11 +94,11 @@ export function StackFrame({ frame, open, onToggle }: StackFrameProps) {
                     )}
                 >
                     {frameFunction(frame)}
-                </span>
+                </span>{' '}
                 <span className="font-mono text-xs break-all text-muted-foreground">
                     {frameLocation(frame)}
                 </span>
-            </span>
+            </span>{' '}
             {frame.in_app && <Badge variant="outline">App</Badge>}
         </>
     );
@@ -128,8 +126,10 @@ export function StackFrame({ frame, open, onToggle }: StackFrameProps) {
             )}
             {detail && open && (
                 <div className="border-t border-border bg-muted/40">
-                    <Source frame={frame} />
-                    {frame.vars && Object.keys(frame.vars).length > 0 && (
+                    {lines.length > 0 && (
+                        <Source lines={lines} label={sourceLabel(frame)} />
+                    )}
+                    {vars && (
                         <div className="flex flex-col gap-1 border-t border-border px-3 py-2">
                             <p className="text-xs font-medium text-muted-foreground">
                                 Local variables

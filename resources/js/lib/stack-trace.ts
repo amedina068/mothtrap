@@ -1,16 +1,5 @@
+import { asText } from '@/lib/format';
 import type { ExceptionValue, Frame } from '@/types/issues';
-
-/**
- * A value from the SDK as text. The SDK can send any JSON type in a string
- * field, and React cannot render an object.
- */
-export function asText(value: unknown): string | null {
-    if (value === null || value === undefined || value === '') {
-        return null;
-    }
-
-    return typeof value === 'string' ? value : JSON.stringify(value);
-}
 
 export function frameFunction(frame: Frame): string {
     return asText(frame.function) ?? 'anonymous function';
@@ -31,6 +20,18 @@ export function frameLocation(frame: Frame): string {
     }
 
     return column ? `${file}:${line}:${column}` : `${file}:${line}`;
+}
+
+/**
+ * The name of the source box: the file name and the line. The full path is
+ * in the frame row, and a screen reader does not read it again.
+ */
+export function sourceLabel(frame: Frame): string {
+    const path = asText(frame.filename) ?? asText(frame.abs_path) ?? '';
+    const file = path.split(/[\\/]/).pop() || frameLocation(frame);
+    const line = asText(frame.lineno);
+
+    return line ? `Source of ${file}, line ${line}` : `Source of ${file}`;
 }
 
 export type SourceLine = {
@@ -66,6 +67,12 @@ export function sourceLines(frame: Frame): SourceLine[] {
     return lines;
 }
 
+export function hasVars(
+    frame: Frame,
+): frame is Frame & { vars: Record<string, unknown> } {
+    return frame.vars !== null && Object.keys(frame.vars).length > 0;
+}
+
 /** True or false when the SDK tells if the app caught the error. */
 export function handledState(exception: ExceptionValue): boolean | null {
     const value = exception.mechanism?.handled;
@@ -97,6 +104,16 @@ export function traceText(exceptions: ExceptionValue[]): string {
             ].join('\n'),
         )
         .join('\n\n');
+}
+
+/** The key of the open state of a frame. */
+export function frameKey(position: number, index: number): string {
+    return `${position}:${index}`;
+}
+
+/** The key of the open state of a group of system frames. */
+export function groupKey(position: number, start: number): string {
+    return `${position}:group:${start}`;
 }
 
 export type FrameItem = { frame: Frame; index: number };

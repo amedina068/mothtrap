@@ -1,7 +1,7 @@
 import { KeyValueTable } from '@/components/common/KeyValueTable';
 import { Time } from '@/components/common/Time';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
-import { asText } from '@/lib/stack-trace';
+import { asText } from '@/lib/format';
 import type { EventSummary } from '@/types/issues';
 
 function joined(values: unknown[], separator: string): string | null {

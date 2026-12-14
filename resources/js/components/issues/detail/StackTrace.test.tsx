@@ -48,6 +48,8 @@ function twelveSystemFrames(): ExceptionValue {
 
 afterEach(() => {
     vi.restoreAllMocks();
+    // jsdom has no clipboard. Remove the stub of the copy test.
+    Reflect.deleteProperty(navigator, 'clipboard');
 });
 
 describe('StackTrace', () => {
@@ -167,11 +169,13 @@ describe('StackTrace', () => {
         };
         render(<StackTrace exceptions={[exception]} />);
 
-        const toggle = screen.getByRole('button', { name: /run/ });
+        const toggle = screen.getByRole('button', {
+            name: 'run app/Jobs/Sync.php:42 App',
+        });
         expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
         const source = screen.getByRole('figure', {
-            name: 'Source of app/Jobs/Sync.php:42',
+            name: 'Source of Sync.php, line 42',
         });
         expect(source).toHaveAttribute('tabindex', '0');
         expect(source).toHaveTextContent('41$a = 1;');
