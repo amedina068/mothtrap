@@ -5,7 +5,7 @@ import {
     screen,
     waitFor,
 } from '@testing-library/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Banner } from '@/components/common/Banner';
@@ -166,7 +166,57 @@ function DeleteProject() {
     );
 }
 
+/** A row whose delete removes the button that opened the dialog. */
+function DeleteRow() {
+    const [open, setOpen] = useState(false);
+    const [deleted, setDeleted] = useState(false);
+    const heading = useRef<HTMLHeadingElement>(null);
+
+    return (
+        <>
+            <h1 ref={heading} tabIndex={-1}>
+                Alert rules
+            </h1>
+            {!deleted && (
+                <button type="button" onClick={() => setOpen(true)}>
+                    Delete the rule
+                </button>
+            )}
+            <ConfirmDialog
+                open={open}
+                onOpenChange={setOpen}
+                title="Delete the rule Spikes?"
+                description="The rule stops at once."
+                confirmLabel="Confirm the delete"
+                fallbackFocus={heading}
+                onConfirm={() => {
+                    setDeleted(true);
+                    setOpen(false);
+                }}
+            />
+        </>
+    );
+}
+
 describe('ConfirmDialog', () => {
+    it('gives focus to the fallback when the trigger is gone', async () => {
+        render(<DeleteRow />);
+        const trigger = screen.getByRole('button', { name: 'Delete the rule' });
+        trigger.focus();
+        fireEvent.click(trigger);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Confirm the delete' }),
+        );
+
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        await waitFor(() =>
+            expect(
+                screen.getByRole('heading', { name: 'Alert rules' }),
+            ).toHaveFocus(),
+        );
+    });
+
     it('names the object and the result and puts focus on Cancel', () => {
         render(<DeleteProject />);
         fireEvent.click(
