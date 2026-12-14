@@ -1,4 +1,3 @@
-import type { Errors } from '@inertiajs/core';
 import {
     BellOff,
     Check,
@@ -10,7 +9,10 @@ import { useEffect, useRef, useState } from 'react';
 
 import { AssigneeMenuItems } from '@/components/issues/AssigneeMenuItems';
 import { MuteMenuItems } from '@/components/issues/MuteMenuItems';
-import { MuteUntilDialog } from '@/components/issues/MuteUntilDialog';
+import {
+    MuteUntilDialog,
+    muteUntilError,
+} from '@/components/issues/MuteUntilDialog';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -19,7 +21,6 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useMutation } from '@/hooks/use-mutation';
-import { validationErrorMessage } from '@/lib/http-errors';
 import type { IssueStateChange } from '@/lib/issue-state';
 import type { IssueSummary } from '@/types/issues';
 import type { Member } from '@/types/members';
@@ -33,12 +34,6 @@ type IssueActionsProps = {
 
 // QA-mobile-2: each control is 44 px high on a touch screen.
 const TOUCH = 'pointer-coarse:h-11';
-
-function muteError(errors: Errors): string {
-    return errors.muted_until
-        ? 'Choose a time in the future.'
-        : validationErrorMessage(errors);
-}
 
 /**
  * Resolve, mute and assign one issue. Each change shows a toast with Undo.
@@ -250,7 +245,7 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                             onUndo,
                             onSuccess: () => setDateOpen(false),
                             onError: (errors) =>
-                                setDateError(muteError(errors)),
+                                setDateError(muteUntilError(errors)),
                         },
                     )
                 }
