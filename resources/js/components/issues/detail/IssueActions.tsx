@@ -21,7 +21,9 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useMutation } from '@/hooks/use-mutation';
+import { focusAfterToast } from '@/lib/focus';
 import type { IssueStateChange } from '@/lib/issue-state';
+import { TOUCH } from '@/lib/touch';
 import type { IssueSummary } from '@/types/issues';
 import type { Member } from '@/types/members';
 
@@ -31,9 +33,6 @@ type IssueActionsProps = {
     /** False for a member who can only read the issue. */
     canUpdate: boolean;
 };
-
-// QA-mobile-2: each control is 44 px high on a touch screen.
-const TOUCH = 'pointer-coarse:h-11';
 
 /**
  * Resolve, mute and assign one issue. Each change shows a toast with Undo.
@@ -61,8 +60,9 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
         shownStatus.current = issue.status;
         const active = document.activeElement;
         // The Undo answer can come before the clicked toast unmounts, so
-        // the focus can still be on Undo. Keep a focus that the user moved
-        // to another part of the page.
+        // the focus can still be on Undo. The flag tells that focus apart
+        // from a focus that the user moved to another part of the page,
+        // which stays (B-051).
         const fromUndo = undoClicked.current;
         undoClicked.current = false;
 
@@ -72,7 +72,7 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
             active === document.body ||
             group.current?.contains(active)
         ) {
-            stateButton.current?.focus();
+            focusAfterToast(stateButton.current);
         }
     }, [issue.status]);
 
