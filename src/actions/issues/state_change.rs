@@ -131,7 +131,7 @@ pub async fn authorize_route(request: &Request) -> laravel::Result<bool> {
 }
 
 /// A time as the PHP `date` rule reads it: an RFC 3339 time, a date and time in UTC, or a date.
-fn parse_time(text: &str) -> Option<Timestamp> {
+pub fn parse_time(text: &str) -> Option<Timestamp> {
     if let Ok(time) = text.parse::<Timestamp>() {
         return Some(time);
     }

@@ -140,7 +140,8 @@ pub async fn activity(issue_id: i64) -> laravel::Result<Vec<Value>> {
     Ok(items.into_iter().map(|item| item.3).collect())
 }
 
-async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
+/// The fields of an issue in a list and after a change, as `IssueDetail::issue()`.
+pub async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
     let assignee = match issue.assigned_user_id {
         Some(id) => User::find(id)
             .await?

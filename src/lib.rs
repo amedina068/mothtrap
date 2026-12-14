@@ -7,6 +7,7 @@ pub mod http;
 pub mod ingest;
 pub mod jobs;
 pub mod mail;
+pub mod mcp;
 pub mod models;
 pub mod queries;
 pub mod routes;

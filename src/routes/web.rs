@@ -14,6 +14,10 @@ use crate::http::middleware::{flash_session_end, require_password};
 pub fn routes(route: &mut Router) {
     route.get("/", home::show);
 
+    // The REST API reference. Public, as Scramble served it in the PHP app.
+    route.get("/docs/api", crate::http::handlers::agent_docs::reference);
+    route.get("/docs/api.json", crate::http::handlers::agent_docs::openapi);
+
     route.middleware(RedirectIfAuthenticated).group(|route| {
         // The first-run page. It creates the owner, the organization and the first project, and
         // closes when a user exists. No public sign-up: /register goes to setup or answers 404.
