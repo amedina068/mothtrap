@@ -17,6 +17,7 @@
 //!    the blocking threads (`AppState::decode`).
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::io::Read;
 
 use axum::extract::{Path, Query, Request, State};
@@ -34,7 +35,7 @@ use serde_json::{Map, Value, json};
 use crate::http::body::{self, BodyError};
 use crate::http::ratelimit::Limited;
 use crate::http::refusal::{
-    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked, rate_limited,
+    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, rate_limited,
     refuse_unread, refused,
 };
 use crate::pipeline::spool::SpoolError;
@@ -78,7 +79,7 @@ fn too_many(retry_after: u64, scope: &str, detail: &str) -> Response {
     response
 }
 
-fn decode_error(state: &AppState, problem: DecodeError) -> Response {
+fn decode_error(state: &AppState, problem: &DecodeError) -> Response {
     match problem {
         DecodeError::Busy => rate_limited(
             state,
@@ -206,8 +207,12 @@ fn check_key(state: &AppState, public_key: &str, project_id: i64) -> Result<Acce
         .keys
         .get(public_key)
         .filter(|key| key.kind == "sentry" && key.project_id == project_id);
+    // One text for all these causes. Thus the answer does not tell a
+    // caller with no valid key that a key or a project exists.
     let Some(key) = key else {
-        return Err(no_valid_key("The key is not valid for this project."));
+        return Err(no_valid_key(
+            "The key is not valid for this project. The key is unknown, rotated or of another project. Copy the current DSN from the Keys page of the project.",
+        ));
     };
     if !key.is_active {
         return Err(no_valid_key("The key is disabled."));
@@ -279,22 +284,38 @@ async fn dsn_key(
                 (line, decoded)
             })
             .await
-            .map_err(|problem| Refusal::Other(decode_error(state, problem)))?
+            .map_err(|problem| Refusal::Other(decode_error(state, &problem)))?
     };
     state.metrics().decoded_bytes.add(decoded, &state.now());
     let line = line.map_err(|problem| Refusal::Other(body_error(&problem)))?;
     let header = match serde_json::from_slice::<Value>(&line) {
         Ok(Value::Object(header)) => header,
         _ if is_form(headers) => return Err(no_key()),
-        _ => {
-            return Err(Refusal::Other(error(
-                StatusCode::BAD_REQUEST,
-                &format!("The envelope is not valid: {}.", EnvelopeError::Header),
-            )));
-        }
+        _ if raw.is_empty() => return Err(Refusal::Other(not_valid(&EnvelopeError::Empty))),
+        _ => return Err(Refusal::Other(not_valid(&EnvelopeError::Header))),
     };
     let dsn = header.get("dsn").and_then(Value::as_str);
     request_key(query, headers, dsn, project_id).and_then(|key| check_key(state, &key, project_id))
+}
+
+/// The answer for an envelope that does not parse.
+fn not_valid(problem: &EnvelopeError) -> Response {
+    match problem {
+        EnvelopeError::TooManyItems => error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &format!("The envelope is not valid: {problem}."),
+        ),
+        EnvelopeError::NoItems => error(
+            StatusCode::BAD_REQUEST,
+            &format!(
+                "The envelope is not valid: {problem}. To send one event as JSON, use the /store/ endpoint."
+            ),
+        ),
+        other => error(
+            StatusCode::BAD_REQUEST,
+            &format!("The envelope is not valid: {other}."),
+        ),
+    }
 }
 
 /// The envelope after the decode and the parse.
@@ -316,16 +337,7 @@ fn prepare_envelope(
     let data = tokio::runtime::Handle::current()
         .block_on(body::payload(headers, data, &["envelope", "sentry"]))
         .map_err(|problem| body_error(&problem))?;
-    let parsed = envelope::parse(&data).map_err(|problem| match problem {
-        EnvelopeError::TooManyItems => error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            &format!("The envelope is not valid: {problem}."),
-        ),
-        other => error(
-            StatusCode::BAD_REQUEST,
-            &format!("The envelope is not valid: {other}."),
-        ),
-    })?;
+    let parsed = envelope::parse(&data).map_err(|problem| not_valid(&problem))?;
 
     let header_id = parsed.header.get("event_id").and_then(Value::as_str);
     let mut prepared = Prepared {
@@ -370,7 +382,7 @@ pub async fn envelope(
     };
     let client_ip = client_ip(&request);
     let address = client_ip.as_deref().unwrap_or(UNKNOWN_ADDRESS);
-    let (parts, body) = request.into_parts();
+    let (parts, mut body) = request.into_parts();
     let limit = http::MAX_ENVELOPE_BYTES;
 
     // 1. The key of the header or the query, before the body.
@@ -382,12 +394,10 @@ pub async fn envelope(
             }
         },
         Ok(None) => {
-            if let Some(retry_after) = state.failures().blocked(address, state.now()) {
-                if body::drain(body).await > limit {
-                    return too_large();
-                }
-                return blocked(&state, &ANSWERS, retry_after);
-            }
+            body = match blocked_unread(&state, &ANSWERS, address, body, limit).await {
+                Ok(body) => body,
+                Err(response) => return response,
+            };
             None
         }
         Err(refusal) => {
@@ -419,7 +429,7 @@ pub async fn envelope(
         .await
     {
         Ok(result) => result,
-        Err(problem) => return decode_error(&state, problem),
+        Err(problem) => return decode_error(&state, &problem),
     };
     let now = state.now();
     state.metrics().decoded_bytes.add(decoded, &now);
@@ -469,7 +479,11 @@ pub async fn envelope(
         .map(|(id, payload)| {
             Meta::new(&source, id.clone(), &now, client_ip.clone()).record(payload)
         })
-        .collect();
+        .collect::<serde_json::Result<_>>();
+    let records = match records {
+        Ok(records) => records,
+        Err(problem) => return cannot_store(&problem),
+    };
     if let Err(response) = spool(&state, &accepted, project_id, records).await {
         return response;
     }
@@ -538,7 +552,7 @@ pub async fn store(
         .await
     {
         Ok(result) => result,
-        Err(problem) => return decode_error(&state, problem),
+        Err(problem) => return decode_error(&state, &problem),
     };
     let now = state.now();
     state.metrics().decoded_bytes.add(decoded, &now);
@@ -553,11 +567,27 @@ pub async fn store(
         project_id,
         key_id: accepted.key_id,
     };
-    let record = Meta::new(&source, id.clone(), &now, client_ip).record(&data);
+    let record = match Meta::new(&source, id.clone(), &now, client_ip).record(&data) {
+        Ok(record) => record,
+        Err(problem) => return cannot_store(&problem),
+    };
     if let Err(response) = spool(&state, &accepted, project_id, vec![record]).await {
         return response;
     }
     axum::Json(json!({ "id": id.replace('-', "") })).into_response()
+}
+
+/// The 503 answer when the ingest cannot write the records to the spool.
+fn cannot_store(problem: &dyn Display) -> Response {
+    tracing::error!(error = %problem, "The ingest cannot store the event.");
+    let mut response = error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "The server cannot store the event now. Send again later.",
+    );
+    response
+        .headers_mut()
+        .insert("retry-after", HeaderValue::from(SPOOL_FULL_RETRY));
+    response
 }
 
 /// Applies the rate limits, writes the records to the spool and counts
@@ -569,7 +599,7 @@ async fn spool(
     records: Vec<Vec<u8>>,
 ) -> Result<(), Response> {
     let now = state.now();
-    let count = records.len() as u32;
+    let count = u32::try_from(records.len()).unwrap_or(u32::MAX);
     if let Err(Limited {
         scope, retry_after, ..
     }) = state.limiter().check(
@@ -609,17 +639,7 @@ async fn spool(
                 "The project has too many events that the server did not write. Send again later.",
             ),
         )),
-        Err(other) => {
-            tracing::error!(error = %other, "The ingest cannot write to the spool.");
-            let mut response = error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The server cannot store the event now. Send again later.",
-            );
-            response
-                .headers_mut()
-                .insert("retry-after", HeaderValue::from(SPOOL_FULL_RETRY));
-            Err(response)
-        }
+        Err(other) => Err(cannot_store(&other)),
     }
 }
 

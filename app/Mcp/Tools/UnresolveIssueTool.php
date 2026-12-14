@@ -36,7 +36,7 @@ class UnresolveIssueTool extends ProductTool
     public function handle(Request $request, ChangeIssueState $changeState): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request, $changeState): Response|ResponseFactory {
-            $input = $request->validate(['issue_id' => ['required', 'integer']]);
+            $input = self::validateArguments($request, ['issue_id' => ['required', 'integer']]);
             $issue = self::findIssue($user, (int) $input['issue_id']);
 
             if (! $issue) {

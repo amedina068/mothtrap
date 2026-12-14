@@ -6,6 +6,150 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+This release makes the REST API, the MCP server and the ingest more correct and more secure. It has breaking changes for API and MCP clients. Read "Upgrade" and "Breaking changes" before you upgrade. The new React dashboard is not in this release. It ships in v0.3.0.
+
+### Upgrade
+
+Before you upgrade:
+
+1. Back up the database: the SQLite file in `/data`, or the Postgres database.
+2. Read "Breaking changes". Update your REST API clients, your MCP clients and the scripts that use `rustybar:token:revoke`.
+3. If a user signs in with a passkey, tell the user to sign in with the password. This release removes passkeys.
+
+Upgrade the instance:
+
+1. If you use the Docker image, pull the new image and start it with the same `/data` volume. The entrypoint runs `php artisan migrate` before the ingest starts.
+2. If the app and the ingest run as separate processes, run `php artisan migrate` before you restart the ingest.
+
+What the migration does:
+
+- A backfill fills the new issue pair tables `issue_environments` and `issue_releases` from the existing events.
+- The backfill time is linear with the event count. On Postgres, it takes about 70 s for each 1M events (about 12 min for 10M events). On SQLite, it takes about 8 s for each 1M events.
+- The ingest waits for the schema marker (the backfill migration). While it waits, the spool keeps the new events, so no event is lost. If the spool becomes full, the ingest answers `429` with `Retry-After`.
+- `/healthz` shows `ingest.worker.status` as `waiting` during the migration and as `running` after it. The health check of the image passes with "waiting", so a long backfill does not make the container unhealthy.
+- The backfill is idempotent. If it stops, run `php artisan migrate` again.
+
+After you upgrade:
+
+1. Make sure that `/healthz` shows `ingest.worker.status` as `running`.
+2. Run `php artisan rustybar:doctor`. Correct the new warnings for `APP_ENV`, `APP_DEBUG` and SQLite on PHP older than 8.4.
+3. If a project is from v0.1, open its first-run page and click **Create browser token**.
+4. In your API clients, start each list again at the first page. A cursor from v0.1.x gets `422`.
+
+If the cache store is `database`, a new hourly job (`rustybar:cache-prune`) removes the expired cache rows. The scheduler must run. The Docker image runs the scheduler.
+
+### Breaking changes
+
+**Pagination (REST API and MCP)**
+
+- Every list has one page shape: `{data, meta: {per_page, total, next_cursor, prev_cursor, from, to}}`. A key with no value is `null`.
+- Lists use cursor pages. The app key signs each cursor. A changed cursor, a cursor of another sort and a cursor from v0.1.x get `422`.
+- `per_page` is 25 by default. The maximum is 100, and a larger value becomes 100.
+- `GET /api/v1/projects` returns 25 projects on each page, with `meta`.
+- The MCP list tools take `per_page` and `cursor` in place of `limit` and `offset`. They return `data` and `meta` in place of `has_more` and `next_offset`.
+- MCP `list-events` pages by a keyset cursor on `(received_at, id)`. Its `per_page` is 1 to 50. A page-number cursor gets `invalid_arguments`.
+
+**Issue, release and error data**
+
+- `GET /api/v1/issues/{id}` has no top-level `frames`. Read `exceptions[].frames`. A message event with a stack trace is one entry in `exceptions` with `type: null`.
+- The assignee object and the comment author object (`user`) are `{id, name}` for each role. They have no `email`. This applies to the REST API and to the MCP tools `get-issue`, `get-event`, `list-issues`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue` and `comment-issue`. An owner or an admin can read the emails on `/members`.
+- `GET /api/v1/projects/{project}/releases` and MCP `list-releases` do not return `released_at`. The value was always `null`.
+- Each JSON 404 answer has one body: `{"message":"We cannot find this page."}`. No body names a model class.
+
+**MCP tools**
+
+- `mute-issue` takes `muted_until` in place of `until`. A call with `until` gets `invalid_arguments` with "Use muted_until."
+- An `assign-issue` error has the code `invalid_arguments`. Before, the code was `assignee_not_member`.
+- A validation message names the argument as the client sends it (for example `level` or `for_hours`), and lists the valid values.
+- The issue state messages on the web, the REST API and MCP use the sent field names: "The in_release field ..." in place of "The in release field ...". The error keys do not change.
+
+**CLI**
+
+- `rustybar:token:revoke <id>` with an unknown id exits `2` with the error `token_not_found`. Before, it exited `0` with `"status":"absent"`. Exit `2` is the code for each missing record.
+
+**Sign-in**
+
+- Passkey sign-in is removed. TOTP two-factor authentication stays. A migration drops the `passkeys` table.
+- A JSON login request over the lockout limit gets `422` with a message on the `email` field. Before, it got `429`.
+- `db:seed` no longer creates the `test@example.com` user.
+
+### Security
+
+- **Member emails.** Members no longer see the emails of other users. The issue page, the REST API and MCP send the assignee and the comment author as `{id, name}`. Only owners and admins see the emails and the invitations on `/members`. (#41, #66)
+- **One-time login link.** If the user has two-factor authentication on, the link opens the two-factor challenge. Before, the link logged the user in with no code. The link works one time only. (#74)
+- **Last owner.** The last owner of an organization and the last instance owner cannot delete the account. The members page also refuses to remove or demote the last owner. Two requests at the same time cannot leave an organization with no owner. (#64)
+- **Back after log out.** Back after log out no longer shows the dashboard. Log out clears the page history. In a secure context (HTTPS or `localhost`), the app encrypts the page history. Each page for a signed-in user has `Cache-Control: no-store, private`. (#65)
+- **Plain HTTP limit.** On a plain HTTP address on the LAN, the browser cannot encrypt the page history, so Back can still show the last page. Use HTTPS to remove this limit.
+- **Login lockout.** After too many wrong passwords, the login form shows the lockout message and the wait in seconds on the email field. Before, the browser showed a full-screen `429` page. (#65)
+- **Session end.** When the session ends and the user does an action, the login page shows "Your session ended. Log in again." After the login, the user goes back to the same page. (#65)
+- **API docs.** The API reference at `/docs/api` and `/docs/api.json` opens for each user. Before, it answered `403` for everyone. The document holds no data and no secrets, and the API still needs a token. (#63)
+- **Scramble dev tools.** The Scramble dev tools are off unless `SCRAMBLE_DEV_TOOLS=true`. Before, `APP_DEBUG=true` also turned them on. (#63)
+- **Secrets in page props.** Pages send no secrets to the browser. The shared user object has 4 fields only. The setup page does not show the server token. (#30, #41)
+- **Server token.** The Keys page masks the Rollbar server token for each role. An owner or an admin clicks **Reveal** and confirms the password to see it one time. Reveal does not rotate the key. (#41)
+- **Channel secrets.** Stored webhook URLs and signing secrets stay on the server. The channel list hides the token part of each URL. A new signing secret shows one time after the save. (#31)
+- **Masked output.** `rustybar:doctor`, `rustybar:openapi` and the MCP tool `run-doctor` mask tokens. (#27)
+- **Hidden records.** A project or an issue of another organization gets the same 404 as an id that does not exist. This applies to the REST API, the dashboard and MCP. (#39, #76)
+- **Channel errors.** A failed channel test shows a fixed sentence with the HTTP status or the SMTP code. It never shows the remote answer or the text of the mail server. (#37)
+
+### Added
+
+- **Tag search.** The issue list, `GET /api/v1/projects/{id}/issues` and MCP `list-issues` filter by tag with `tag[]=key:value` (at most 3 tags). The value starts after the first colon, so `url:http://example.com` works. (#61)
+- **Fresh-issues count.** The issue list data has `as_of`, the server time of the list. A partial reload can ask for `fresh`: the count of the matching issues with new events since `as_of`, up to "100+". Each user can ask 60 times each minute. (#70)
+- **Deferred issue list props.** The first answer of the issue list has the rows only. The status counts, the filter options and the total load after the first paint. (#58)
+- **New projects.** Each new project gets a browser token (scope `post_client_item`) and an active "New issues" alert rule with no channel. (#30)
+- **Typed ingest errors and modules.** The ingest worker has typed errors, and `worker.last_error` names the part that failed: the database, the spool or a task. The ingest code has `http` and `pipeline` modules and one refusal module. (#59, #62)
+- **Ingest health.** `/healthz` shows `ingest.worker.status` (`waiting` or `running`). The ingest logs one warning when the spool reaches 80 % of its limit. (#34)
+- **Mail warnings.** The channels page and `rustybar:doctor` warn when `MAIL_MAILER` keeps mail on the server (`log`, `array`, or a failover that starts with one of them). The channel test says if a message was delivered, queued or only logged. (#37)
+- **CLI.** `rustybar:openapi --json` prints the OpenAPI document in the JSON envelope. `rustybar:doctor` warns about `APP_ENV`, `APP_DEBUG` and SQLite on PHP older than 8.4. (#27)
+- **MCP fields.** The MCP issue objects add `platform`, `regressed_at` and `resolved_at`. `resolve-issue` takes `in_next_release`, and `assign-issue` takes `assignee_id`. (#35, #42)
+- **Agent docs.** `/llms.txt` explains the `instance_admin` ability. The comment tool and the comment endpoint say that each call adds a new comment. (#78)
+- **Clippy lint set.** The ingest has a named clippy lint set. CI fails on `unwrap`, `expect` and `panic` in production code. (#77)
+- **QA app pack.** `qa/` has a feature catalog with QA steps, and scripts that start one isolated instance for each tester. (#60)
+- **Contributor tools.** `composer check` runs Pint, PHPStan and the PHP tests, and CI runs PHPStan. `composer dev:ingest` starts the app with the Rust ingest. CONTRIBUTING has a first-day guide. (#26, #32)
+
+### Changed
+
+- **One set of state rules.** The issue page, the bulk actions, the REST API and the MCP tools change issue state with the same rules. The REST API refuses an assignee who is not a member of the organization with `422`. (#29, #33, #35)
+- **Bulk actions.** A bulk change takes 1 to 100 issues in one transaction. If one change fails, no issue changes. The bulk action ignores the ids of another project. (#33)
+- **Resolve in the next release.** The database reads the last release of the issue at the time of the change. (#29)
+- **Times.** Each time in the REST API and in MCP is UTC and ends in `Z`. (#42)
+- **Alert email.** The alert email is plain text with no Markdown backslashes. (#12, #30)
+- **Bad issue filter.** A filter value in the issue list URL that is not valid opens the default list with a notice. The notice names the filter. (#76)
+
+### Fixed
+
+**Ingest**
+
+- An empty or broken envelope gets `400`. The cause is in `detail` and in `X-Sentry-Error`. Before, it got `200` and the ingest dropped the event. (#71)
+- An envelope with a header and no items also gets `400`. Relay answers `200` for this envelope. The official SDKs do not send it. (#71)
+- The `403` for a key that is not valid names the fix: copy the current DSN from the Keys page of the project. The text is the same for each cause, so it does not tell if a key or a project exists. (#71)
+- The Rollbar `429` headers agree. `retry-after`, `x-rate-limit-remaining-seconds` and `x-rate-limit-reset` give the same wait. (#71)
+- `/healthz` counts each dropped event under its reason in `events_dropped_total`. An event that the worker cannot encode counts under `invalid`. (#77)
+- If a spool record does not serialize, the request gets `503`. Before, the handler stopped with a panic. (#77)
+- A regression no longer overwrites a status that a user changed during a batch. The ingest reopens an issue only if its status is still `resolved`. The event still counts. (T-090, #59)
+- During an upgrade, the ingest waits for the database schema. Before, it stopped and started again in a loop. (#34)
+
+**App and image**
+
+- `docker stop` takes about 1 s. Before, it took about 11 s. (#11, #34)
+- The environment and release filters include the events from before the upgrade. (#52)
+- Issue text search no longer fails on Postgres with PHP 8.3 (`SQLSTATE[HY093]`). (#52)
+- A relative `RUSTYBAR_SPOOL_DIR` starts at the project folder. Before, web requests under `php artisan serve` read it from `public/`. (#32)
+
+### Performance
+
+The numbers come from Postgres 17 unless the item names SQLite.
+
+- **Environment and release filters.** The filters read two small pair tables, not `events`. With 200,000 issues and 1M events, a SQLite page for a common environment takes 0.3 ms (before: 260 ms). A Postgres count for a common value takes 40 to 90 ms (before: 150 to 370 ms). (#43, #52)
+- **Known limit on SQLite.** A page for a rare environment takes 50 to 70 ms (before: 0.3 ms). The issue count sets this limit. (#52)
+- **Issue list.** With 1M issues, one page of rows takes 2 ms. The total is cached for 30 s for each filter set. A resolve or a mute changes the total at once. A new issue from the ingest can take up to 30 s to show in the total. (#58)
+- **Tag search.** With 1M issues and 10M tag rows, the first page takes 0.4 to 0.5 ms for one tag and 20 ms for 3 tags. (#61)
+- **Known limit for tag search.** A tag that only issues of another status have takes about 540 ms at 800,000 unresolved issues. (#61)
+- **Fresh-issues count.** With 1M issues, the count takes 0.07 to 6.8 ms on a warm cache. (#70)
+- **MCP `list-events`.** The page query reads named columns only, never `payload`. A call runs a fixed number of queries. New events between pages give no duplicate and no gap. (#53)
+
 ## [0.1.1] - 2026-12-12
 
 ### Fixed
@@ -55,6 +199,7 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/amedina068/rustybar/releases/tag/v0.1.1
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/amedina068/rustybar/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/amedina068/rustybar/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/amedina068/rustybar/releases/tag/v0.1.0

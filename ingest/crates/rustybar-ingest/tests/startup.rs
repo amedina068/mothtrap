@@ -1,6 +1,13 @@
 //! The binary stops with a clear message when a setting is wrong, and it
 //! waits when the schema is not ready.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

@@ -170,7 +170,7 @@ Each table has an Eloquent model in `app/Models`. `OrganizationInvitation` holds
 | Class | Role |
 |-------|------|
 | `InstanceSetup` | The first-run state. Setup is necessary while the `users` table is empty. The setup token is an HMAC of `APP_KEY` and a random nonce in `/data/.secrets/setup_nonce` (mode 600). The boot script runs `rustybar:setup-url --rotate` on each start, so a setup URL from an old log stops working. |
-| `Instance\LoginLink` | A one-time signed login URL (15 minutes) with a nonce in the cache. `rustybar:install` returns it. |
+| `Instance\LoginLink` | A one-time signed login URL (15 minutes) with a nonce in the cache. `rustybar:install` and `rustybar:demo` return it. The link replaces the password only. A user with two-factor authentication on must pass the two-factor challenge after the link. |
 | `RuntimeDefaults` | Derives `APP_URL` (`APP_URL`, then `https://APP_DOMAIN`, then `http://localhost:8080`), the app key (`APP_KEY`, then `APP_KEY_FILE`) and the secure cookie flag. |
 | `SdkSnippets` | Reads `resources/data/sdk-snippets.json` and replaces the placeholders with the values of a project. It also makes the README block. |
 
@@ -250,7 +250,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `GET /` | Goes to the dashboard or to the login page. |
 | `GET, POST /setup` | The first-run page. `guest` and `throttle:10,1` middleware. |
 | `GET, POST /register` | Goes to `/setup` on a new instance. After that, 404. There is no public sign-up. |
-| `GET /login/link/{user}/{nonce}` | The one-time login link of `rustybar:install`. |
+| `GET /login/link/{user}/{nonce}` | The one-time login link of `rustybar:install` and `rustybar:demo`. If the user has two-factor authentication on, it sends the user to the two-factor challenge. |
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/projects/{project}/...` | The issues, an issue page, the releases, the alert rules, the keys and the settings of one project. |

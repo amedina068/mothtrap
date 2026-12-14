@@ -50,7 +50,7 @@ class ListEventsTool extends ProductTool
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request): Response|ResponseFactory {
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'issue_id' => ['required', 'integer'],
                 'environment' => ['nullable', 'string', 'max:64'],
                 'release' => ['nullable', 'string', 'max:200'],
