@@ -4,6 +4,7 @@ import {
     createProject,
     deleteProject,
     fixtures,
+    logIn,
     logInOnce,
     pageProps,
     sendJson,
@@ -209,5 +210,62 @@ test.describe('rotate a project key', () => {
                 name: `Copy the DSN of ${name}`,
             }),
         ).toBeInViewport();
+    });
+});
+
+test.describe('reveal a server token', () => {
+    test('Reveal asks for the password, then shows the token one time', async ({
+        page,
+    }) => {
+        test.slow();
+        // A new login, not the saved session: this session has no recent
+        // password confirmation, so the server asks for the password.
+        await logIn(page, fixtures().users.owner);
+        const project = fixtures().projects[0];
+        await openKeys(page, project);
+
+        const name = 'Server token';
+        const reveal = () =>
+            keyItem(page, name)
+                .getByRole('button', { name: `Reveal ${name}` })
+                .click();
+        const banner = page.getByRole('status').filter({
+            hasText: `Copy the server token ${name} now.`,
+        });
+
+        await reveal();
+        await expect(
+            page.getByRole('heading', {
+                level: 1,
+                name: 'Confirm your password',
+            }),
+        ).toBeVisible();
+        await page
+            .getByLabel('Password', { exact: true })
+            .fill(fixtures().password);
+        await page
+            .getByRole('button', { name: 'Confirm the password' })
+            .click();
+
+        // Fortify sends the user back to the keys page. The first Reveal
+        // did not run, so the user clicks it again.
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Client keys' }),
+        ).toBeVisible();
+        await expect(page).toHaveURL(
+            new RegExp(`/projects/${project.id}/keys$`),
+        );
+        await expect(banner).toHaveCount(0);
+
+        await reveal();
+        await expect(banner).toBeVisible();
+        const token = (await banner.locator('code').textContent()) ?? '';
+        expect(token).toMatch(/^[A-Za-z0-9]{32,}$/);
+
+        await page.reload();
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Client keys' }),
+        ).toBeVisible();
+        expect(await page.content()).not.toContain(token);
     });
 });
