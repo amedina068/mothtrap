@@ -1,3 +1,5 @@
+import '../css/app.css';
+
 import { createInertiaApp } from '@inertiajs/react';
 import type { ComponentType } from 'react';
 

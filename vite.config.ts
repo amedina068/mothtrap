@@ -8,8 +8,12 @@ import { defineConfig } from 'vite';
 export default defineConfig({
     plugins: [
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.tsx'],
-            refresh: true,
+            // app.tsx imports app.css. The root view resources/views/app.html
+            // loads this one entry, as in the Laravel for Rust starter.
+            input: 'resources/js/app.tsx',
+            refresh: ['resources/views/**'],
+            // The Rust server uses HTTP by default.
+            detectTls: false,
             fonts: [
                 bunny('Instrument Sans', {
                     weights: [400, 500, 600],
@@ -27,7 +31,14 @@ export default defineConfig({
     // Rolldown moves the shell to a shared chunk when two pages use it.
     server: {
         watch: {
-            ignored: ['**/.claude/**', '**/vendor/**', '**/ingest/**'],
+            // The app writes to storage/ and Cargo to target/: neither is a
+            // change to the frontend.
+            ignored: [
+                '**/.claude/**',
+                '**/ingest/**',
+                '**/storage/**',
+                '**/target/**',
+            ],
         },
     },
 });
