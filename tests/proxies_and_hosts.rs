@@ -7,8 +7,9 @@
 //! has its own middleware. A test app cannot use `APP_ENV=local`, so a unit test in
 //! `src/http/middleware/security.rs` covers the local environment.
 
+use app::actions::invitations;
 use app::http::handlers::session;
-use app::models::User;
+use app::models::{Organization, Role, User};
 use app::services::app_url;
 use laravel::model::create;
 use laravel::prelude::Router;
@@ -24,7 +25,18 @@ fn configure() -> laravel::foundation::ApplicationBuilder {
 fn probes(route: &mut Router) {
     route.get("/_test/ip", async |request: Request| request.ip().to_string());
     route.get("/_test/links", async || -> laravel::Result<String> {
-        Ok(app_url::to(&laravel::url::route(session::create, ())?))
+        let organization = create!(Organization {
+            name: "Acme",
+            slug: "acme"
+        })
+        .await?;
+        let invitation = invitations::invite(organization.id, "new@example.com", Role::Member, None).await?;
+
+        Ok(format!(
+            "{} {}",
+            app_url::to(&laravel::url::route(session::create, ())?),
+            invitation.url
+        ))
     });
     route.get("/_test/bad", async || laravel::abort(400));
 }
@@ -212,7 +224,7 @@ async fn forwarded_headers_from_the_proxy_do_not_change_the_links(app: Applicati
         .header("x-forwarded-port", "8443")
         .await
         .assert_ok()
-        .assert_see("http://localhost/login");
+        .assert_see("http://localhost/login http://localhost/invitations/");
 
     // A forwarded host is checked like the Host header.
     app.get("http://127.0.0.1/_test/links")
