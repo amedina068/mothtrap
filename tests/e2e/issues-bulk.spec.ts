@@ -1,6 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+    SELECT_ALL_ID,
+    selectIssueId,
+} from '@/components/issues/list/IssueTable';
+
+import {
     checkEveryViewport,
     expectMenuAxeClean,
     fixtures,
@@ -61,7 +66,7 @@ async function openList(
 }
 
 function checkbox(page: Page, id: number) {
-    return page.locator(`#select-issue-${id}`);
+    return page.locator(`#${selectIssueId(id)}`);
 }
 
 function bar(page: Page) {
@@ -219,6 +224,10 @@ test.describe('bulk actions on the issue list', () => {
             bar(page).getByRole('button', { name: 'Assign' }),
         ).toBeEnabled();
         await expect(message).toHaveCount(0);
+        // The retry button is gone, so the focus moves to Assign.
+        await expect(
+            bar(page).getByRole('button', { name: 'Assign' }),
+        ).toBeFocused();
     });
 
     test('a member with no update right sees no checkboxes and a sentence', async ({
@@ -266,7 +275,7 @@ test.describe('bulk actions on a phone', () => {
             name: 'Select all issues on this page',
         });
         await expect(all).toBeVisible();
-        await page.locator('label[for="select-all-issues"]').tap();
+        await page.locator(`label[for="${SELECT_ALL_ID}"]`).tap();
 
         await expect(all).toBeChecked();
         for (const id of order) {
@@ -279,8 +288,8 @@ test.describe('bulk actions on a phone', () => {
 
         // QA-mobile-2: the checkbox targets and the bar buttons are 44 px.
         for (const target of [
-            page.locator('label[for="select-all-issues"]'),
-            page.locator(`label[for="select-issue-${order[0]}"]`),
+            page.locator(`label[for="${SELECT_ALL_ID}"]`),
+            page.locator(`label[for="${selectIssueId(order[0])}"]`),
             ...(await bar(page).getByRole('button').all()),
         ]) {
             const box = await target.boundingBox();

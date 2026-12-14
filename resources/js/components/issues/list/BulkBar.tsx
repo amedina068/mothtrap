@@ -1,15 +1,7 @@
-import { Deferred, router } from '@inertiajs/react';
-import {
-    BellOff,
-    Check,
-    ChevronDown,
-    RotateCcw,
-    UserRound,
-    X,
-} from 'lucide-react';
+import { BellOff, Check, ChevronDown, RotateCcw, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-import { AssigneeMenuItems } from '@/components/issues/AssigneeMenuItems';
+import { BulkAssignMenu } from '@/components/issues/list/BulkAssignMenu';
 import { MuteMenuItems } from '@/components/issues/MuteMenuItems';
 import {
     MuteUntilDialog,
@@ -24,11 +16,9 @@ import {
 import { useMutation, type IssueStateOptions } from '@/hooks/use-mutation';
 import type { IssueStatusFilter } from '@/lib/issue-filters';
 import type { IssueStateChange } from '@/lib/issue-state';
+import { TOUCH } from '@/lib/touch';
 import type { IssueRow } from '@/types/issues';
 import type { Member } from '@/types/members';
-
-// QA-mobile-2: each control is 44 px high on a touch screen.
-const TOUCH = 'pointer-coarse:h-11';
 
 type BulkBarProps = {
     projectId: number;
@@ -155,66 +145,12 @@ export function BulkBar({
                         </>
                     )}
                     {status !== 'unresolved' && unresolve}
-                    <Deferred
-                        data="members"
-                        fallback={
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                className={TOUCH}
-                                loading
-                            >
-                                Assign
-                            </Button>
-                        }
-                        rescue={({ reloading }) => (
-                            <p
-                                role="status"
-                                className="flex items-center gap-x-1 text-sm text-muted-foreground"
-                            >
-                                The members did not load.
-                                <Button
-                                    variant="link"
-                                    size="sm"
-                                    className={`px-1 ${TOUCH}`}
-                                    loading={reloading}
-                                    onClick={() =>
-                                        router.reload({ only: ['members'] })
-                                    }
-                                >
-                                    Try again
-                                </Button>
-                            </p>
-                        )}
-                    >
-                        <DropdownMenu modal={false}>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className={TOUCH}
-                                    loading={processing('assign')}
-                                    disabled={busy}
-                                >
-                                    {!busy && <UserRound />} Assign
-                                    <ChevronDown />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent
-                                align="start"
-                                className="max-h-72 w-56 overflow-y-auto"
-                            >
-                                <AssigneeMenuItems
-                                    members={members ?? []}
-                                    current={null}
-                                    removable
-                                    onAssign={(id) =>
-                                        change('assign', { assignee_id: id })
-                                    }
-                                />
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </Deferred>
+                    <BulkAssignMenu
+                        members={members}
+                        loading={processing('assign')}
+                        disabled={busy}
+                        onAssign={(id) => change('assign', { assignee_id: id })}
+                    />
                     <Button
                         size="icon-sm"
                         variant="ghost"
