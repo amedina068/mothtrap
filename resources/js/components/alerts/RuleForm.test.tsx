@@ -3,15 +3,27 @@ import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RuleForm } from '@/components/alerts/RuleForm';
+import { useBackCloses } from '@/hooks/use-back-closes';
 import type { AlertChannel, AlertRule } from '@/types/alerts';
 
 type Sent = { url: string; method: string; data: Record<string, unknown> };
 
-// The requests that the form sent, and the errors of the next render.
+type SubmitOptions = {
+    onSuccess?: () => void;
+    onHttpException?: (response: { status: number }) => boolean;
+};
+
+// The requests that the form sent, the errors and the processing state of
+// the next render, and the HTTP status of the next response.
 const inertia = vi.hoisted(() => ({
     sent: [] as Sent[],
     errors: {} as Record<string, string>,
+    processing: false,
+    status: 302,
 }));
+
+// use-back-closes.test.ts tests the history. Here it is a spy.
+vi.mock('@/hooks/use-back-closes', () => ({ useBackCloses: vi.fn() }));
 
 vi.mock('@inertiajs/react', async () => {
     const { useState } = await import('react');
@@ -26,15 +38,20 @@ vi.mock('@inertiajs/react', async () => {
             return {
                 data,
                 errors: inertia.errors,
-                processing: false,
+                processing: inertia.processing,
                 setData: (key: keyof T, value: unknown) =>
                     setState((current) => ({ ...current, [key]: value })),
                 submit: (
                     route: { url: string; method: string },
-                    options: { onSuccess?: () => void },
+                    options: SubmitOptions,
                 ) => {
                     inertia.sent.push({ ...route, data });
-                    options.onSuccess?.();
+
+                    if (inertia.status >= 500) {
+                        options.onHttpException?.({ status: inertia.status });
+                    } else {
+                        options.onSuccess?.();
+                    }
                 },
             };
         },
@@ -85,11 +102,7 @@ function save(): void {
     fireEvent.click(screen.getByRole('button', { name: 'Save the rule' }));
 }
 
-// jsdom has no scrollTo. The form restores the scroll after Back.
-const scrollTo = vi.fn();
-
 beforeAll(() => {
-    window.scrollTo = scrollTo;
     // The Radix dialog and checkbox measure their size. jsdom has no
     // ResizeObserver.
     globalThis.ResizeObserver ??= class {
@@ -102,6 +115,8 @@ beforeAll(() => {
 beforeEach(() => {
     inertia.sent = [];
     inertia.errors = {};
+    inertia.processing = false;
+    inertia.status = 302;
 });
 
 describe('RuleForm', () => {
@@ -190,21 +205,43 @@ describe('RuleForm', () => {
         ).toHaveAttribute('href', '/channels');
     });
 
-    it('closes on Back and gives the entry its page state again', () => {
-        const page = { page: { component: 'alerts/Index' } };
-        window.history.replaceState(page, '');
-        const before = window.history.length;
-
+    it('closes on Back while it is open', () => {
         const onOpenChange = renderForm();
-        expect(window.history.length).toBe(before + 1);
-        expect(window.history.state).toEqual(page);
+        const [open, onBack] = vi.mocked(useBackCloses).mock.lastCall ?? [];
 
-        // Back lands on the entry with the null state.
-        window.history.replaceState(null, '');
-        window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-
+        expect(open).toBe(true);
+        onBack?.();
         expect(onOpenChange).toHaveBeenCalledWith(false);
-        expect(window.history.state).toEqual(page);
-        expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    });
+
+    it('disables Save the rule and marks it busy while the save runs', () => {
+        inertia.processing = true;
+        renderForm();
+
+        const button = screen.getByRole('button', { name: 'Save the rule' });
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('shows a server error with Try again and stays open', () => {
+        inertia.status = 500;
+        const onOpenChange = renderForm();
+        fireEvent.change(screen.getByLabelText('Name'), {
+            target: { value: 'Spikes' },
+        });
+        save();
+
+        const banner = screen.getByRole('alert');
+        expect(banner).toHaveTextContent('The rule was not saved.');
+        expect(banner).toHaveTextContent(
+            'The server had an error. Try again later.',
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+        expect(inertia.sent).toHaveLength(2);
+        expect(inertia.sent[1].data).toMatchObject({ name: 'Spikes' });
+        expect(onOpenChange).not.toHaveBeenCalled();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 });

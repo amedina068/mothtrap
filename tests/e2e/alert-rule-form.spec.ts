@@ -18,6 +18,18 @@ function ruleCard(page: Page, name: string) {
         });
 }
 
+/**
+ * Presses Forward and waits until Inertia renders the page from the history
+ * entry. Inertia mounts the page again, so a mark on the h1 goes away.
+ */
+async function forwardToHistoryCopy(page: Page): Promise<void> {
+    await page
+        .getByRole('heading', { level: 1 })
+        .evaluate((heading) => heading.setAttribute('data-before', ''));
+    await page.goForward();
+    await expect(page.locator('h1[data-before]')).toHaveCount(0);
+}
+
 test.describe('alert rule form', () => {
     // Kept at this level, so afterEach deletes the project also after a
     // timeout. A `finally` in the test body does not run after a timeout.
@@ -135,5 +147,54 @@ test.describe('alert rule form', () => {
         );
         await page.goForward();
         await expect(ruleCard(page, 'Saved rule')).toBeVisible();
+    });
+
+    test('Forward after a save does not bring back a deleted rule', async ({
+        page,
+    }) => {
+        await page.goto(`/projects/${project?.id}/alerts`);
+        await page.getByRole('button', { name: 'New rule' }).click();
+        const dialog = page.getByRole('dialog', { name: 'New alert rule' });
+        await dialog.getByLabel('Name').fill('Short lived');
+        await dialog.getByRole('button', { name: 'Save the rule' }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(ruleCard(page, 'Short lived')).toBeVisible();
+
+        await page
+            .getByRole('button', { name: 'Delete the rule Short lived' })
+            .click();
+        await page
+            .getByRole('alertdialog')
+            .getByRole('button', { name: 'Delete the rule' })
+            .click();
+        await expect(ruleCard(page, 'Short lived')).toHaveCount(0);
+
+        // The closed form left an entry with the saved page ahead.
+        await forwardToHistoryCopy(page);
+        await expect(ruleCard(page, 'Short lived')).toHaveCount(0);
+    });
+
+    test('Forward after Back closed the form shows a paused rule as paused', async ({
+        page,
+    }) => {
+        await page.goto(`/projects/${project?.id}/alerts`);
+        await page.getByRole('button', { name: 'New rule' }).click();
+        await expect(
+            page.getByRole('dialog', { name: 'New alert rule' }),
+        ).toBeVisible();
+        await page.goBack();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+
+        await page
+            .getByRole('button', { name: 'Pause the rule New issues' })
+            .click();
+        await expect(
+            page.getByRole('button', { name: 'Resume the rule New issues' }),
+        ).toBeVisible();
+
+        await forwardToHistoryCopy(page);
+        await expect(
+            page.getByRole('button', { name: 'Resume the rule New issues' }),
+        ).toBeVisible();
     });
 });

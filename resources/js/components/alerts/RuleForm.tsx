@@ -1,13 +1,13 @@
-import { Link, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import type { RefObject } from 'react';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useRef } from 'react';
 
+import { ChannelPicker } from '@/components/alerts/ChannelPicker';
 import { TRIGGER_LABELS } from '@/components/alerts/RuleList';
-import { Banner } from '@/components/common/Banner';
 import { Field } from '@/components/common/Field';
+import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
 import { SelectField } from '@/components/common/SelectField';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -16,11 +16,9 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import { NativeSelectOption } from '@/components/ui/native-select';
-import { channelTypeLabel } from '@/lib/channels';
-import { httpErrorMessage } from '@/lib/http-errors';
-import { index as channelsIndex } from '@/routes/channels';
+import { useBackCloses } from '@/hooks/use-back-closes';
+import { useSaveFailure } from '@/hooks/use-save-failure';
 import { store, update } from '@/routes/projects/alerts';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
 import type { ProjectRef } from '@/types/projects';
@@ -39,66 +37,6 @@ type RuleFormProps = {
     /** Gets the focus when the button that opened the form is gone. */
     fallbackFocus?: RefObject<HTMLElement | null>;
 };
-
-/**
- * The Back button of the browser closes the dialog, and the page stays.
- * When the dialog opens, the hook moves the history entry of the page up
- * one place and leaves an entry with a null state below it. Inertia gets
- * the popstate event first, and for a null state it keeps the current page
- * and scrolls to the top. The hook then gives the entry its Inertia state
- * again and restores the scroll position. When the dialog closes in a
- * different way, the hook goes back to that entry itself.
- */
-function useBackCloses(open: boolean, onBack: () => void): void {
-    const close = useEffectEvent(onBack);
-
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-
-        const href = window.location.href;
-        const scroll = { x: window.scrollX, y: window.scrollY };
-        let latest: unknown = window.history.state;
-        let entryOnTop = true;
-        window.history.replaceState(null, '', href);
-        window.history.pushState(latest, '', href);
-
-        function restore(): void {
-            window.history.replaceState(latest, '', href);
-            window.scrollTo(scroll.x, scroll.y);
-        }
-
-        function onPopState(): void {
-            entryOnTop = false;
-            restore();
-            close();
-        }
-
-        window.addEventListener('popstate', onPopState, { once: true });
-
-        return () => {
-            window.removeEventListener('popstate', onPopState);
-
-            if (!entryOnTop) {
-                return;
-            }
-
-            // The timeout lets Inertia write a saved page into the entry
-            // first. The entry below then gets that newer page.
-            window.setTimeout(() => {
-                // A link in the form went to a different page.
-                if (window.location.href !== href) {
-                    return;
-                }
-
-                latest = window.history.state;
-                window.addEventListener('popstate', restore, { once: true });
-                window.history.back();
-            });
-        };
-    }, [open]);
-}
 
 /**
  * The form of a new or a changed alert rule. The environment select keeps
@@ -131,7 +69,7 @@ export function RuleForm({
                 .filter((channel) => channel.is_active)
                 .map((channel) => channel.id),
     });
-    const [failure, setFailure] = useState<string | null>(null);
+    const { failure, clear, handlers } = useSaveFailure();
     const returnFocus = useRef<Element | null>(null);
     const errors = form.errors as Record<string, string | undefined>;
     const channelError =
@@ -148,7 +86,7 @@ export function RuleForm({
     useBackCloses(open, () => onOpenChange(false));
 
     function save(): void {
-        setFailure(null);
+        clear();
         form.submit(
             rule === null
                 ? store(project.id)
@@ -157,29 +95,8 @@ export function RuleForm({
                 preserveScroll: true,
                 preserveState: true,
                 onSuccess: () => onOpenChange(false),
-                // The form shows the failure with Try again, in place of a toast.
-                onHttpException: (response) => {
-                    setFailure(httpErrorMessage(response.status));
-
-                    return false;
-                },
-                onNetworkError: () => {
-                    setFailure(
-                        'The connection failed. Check the network, then try again.',
-                    );
-
-                    return false;
-                },
+                ...handlers,
             },
-        );
-    }
-
-    function toggleChannel(id: number, checked: boolean): void {
-        form.setData(
-            'channel_ids',
-            checked
-                ? [...form.data.channel_ids, id]
-                : form.data.channel_ids.filter((item) => item !== id),
         );
     }
 
@@ -217,24 +134,11 @@ export function RuleForm({
                         save();
                     }}
                 >
-                    {failure && (
-                        <Banner
-                            variant="destructive"
-                            title="The rule was not saved."
-                            action={
-                                <Button
-                                    type="submit"
-                                    variant="outline"
-                                    size="sm"
-                                    loading={form.processing}
-                                >
-                                    Try again
-                                </Button>
-                            }
-                        >
-                            {failure}
-                        </Banner>
-                    )}
+                    <SaveFailureBanner
+                        title="The rule was not saved."
+                        failure={failure}
+                        processing={form.processing}
+                    />
                     <Field
                         name="name"
                         id="rule-name"
@@ -377,66 +281,12 @@ export function RuleForm({
                             ))}
                         </SelectField>
                     </div>
-                    <fieldset
-                        className="flex min-w-0 flex-col gap-1"
-                        aria-describedby={
-                            channelError ? 'rule-channels-error' : undefined
-                        }
-                    >
-                        <legend className="mb-1 text-sm font-medium">
-                            Channels
-                        </legend>
-                        {channels.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">
-                                No channel yet. A rule sends nothing until it
-                                has a channel.{' '}
-                                <Link
-                                    href={channelsIndex()}
-                                    className="rounded-sm font-medium text-foreground underline underline-offset-2 focus-ring"
-                                >
-                                    Add a channel
-                                </Link>
-                            </p>
-                        ) : (
-                            channels.map((channel) => (
-                                <div
-                                    key={channel.id}
-                                    className="flex min-h-10 items-center gap-3"
-                                >
-                                    <Checkbox
-                                        id={`rule-channel-${channel.id}`}
-                                        checked={form.data.channel_ids.includes(
-                                            channel.id,
-                                        )}
-                                        onCheckedChange={(value) =>
-                                            toggleChannel(
-                                                channel.id,
-                                                value === true,
-                                            )
-                                        }
-                                    />
-                                    <Label
-                                        htmlFor={`rule-channel-${channel.id}`}
-                                        className="min-w-0 flex-wrap font-normal break-all"
-                                    >
-                                        {channel.name}
-                                        <span className="text-muted-foreground">
-                                            {channelTypeLabel(channel.type)}
-                                            {!channel.is_active && ' (paused)'}
-                                        </span>
-                                    </Label>
-                                </div>
-                            ))
-                        )}
-                        {channelError && (
-                            <p
-                                id="rule-channels-error"
-                                className="text-sm text-destructive"
-                            >
-                                {channelError}
-                            </p>
-                        )}
-                    </fieldset>
+                    <ChannelPicker
+                        channels={channels}
+                        selected={form.data.channel_ids}
+                        onChange={(ids) => form.setData('channel_ids', ids)}
+                        error={channelError}
+                    />
                     <DialogFooter>
                         <Button
                             type="button"
