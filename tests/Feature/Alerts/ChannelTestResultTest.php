@@ -160,6 +160,8 @@ class ChannelTestResultTest extends TestCase
         $this->sendTest($channel)
             ->assertInertiaFlash('toast.type', 'error')
             ->assertInertiaFlash('toast.message', $message);
+        // One text for the toast and for the last error of the channel list.
+        $this->assertSame($message, $channel->fresh()->last_error);
     }
 
     /**
@@ -179,9 +181,12 @@ class ChannelTestResultTest extends TestCase
         Http::fake(fn () => throw new ConnectionException("cURL error 28: Operation timed out after 10001 milliseconds for {$url}"));
         $channel = $this->channel($type, ['url' => $url]);
 
+        $message = "{$label} did not answer in 10 seconds, or rustybar could not connect to it. Check the URL, then try again.";
+
         $this->sendTest($channel)
             ->assertInertiaFlash('toast.type', 'error')
-            ->assertInertiaFlash('toast.message', "{$label} did not answer in 10 seconds, or rustybar could not connect to it.");
+            ->assertInertiaFlash('toast.message', $message);
+        $this->assertSame($message, $channel->fresh()->last_error);
     }
 
     public function test_a_mail_server_error_shows_and_keeps_the_code_and_not_the_text(): void

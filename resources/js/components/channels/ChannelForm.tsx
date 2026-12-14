@@ -16,7 +16,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { NativeSelectOption } from '@/components/ui/native-select';
-import { useSaveFailure } from '@/hooks/use-save-failure';
+import { useSaveFailure } from '@/hooks/use-request-failure';
 import { CHANNEL_TYPES, channelTypeLabel } from '@/lib/channels';
 import { store, update } from '@/routes/channels';
 import type { Channel, ChannelField } from '@/types/channels';

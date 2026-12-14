@@ -358,6 +358,15 @@ describe('Banner', () => {
             screen.getByRole('link', { name: 'Open the settings' }),
         ).toBeInTheDocument();
     });
+
+    it('shows a warning as a status when the role says so', () => {
+        render(
+            <Banner variant="warning" role="status" title="Mail is logged." />,
+        );
+
+        expect(screen.getByRole('status')).toHaveTextContent('Mail is logged.');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
 });
 
 describe('CopyButton', () => {
