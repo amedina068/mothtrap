@@ -1,7 +1,6 @@
 <?php
 
 use App\Support\OpenApi\DocumentsErrorResponses;
-use Dedoc\Scramble\Http\Middleware\RestrictedDocsAccess;
 use Dedoc\Scramble\OpenApiVersion;
 
 return [
@@ -72,11 +71,12 @@ return [
     ],
 
     /*
-     * Load Scramble's development tools on documentation pages. An explicit
-     * SCRAMBLE_DEV_TOOLS value takes precedence over APP_DEBUG.
+     * Load Scramble's development tools on documentation pages. The docs are
+     * public, and the dev tools show diagnostics of the code. Thus only
+     * SCRAMBLE_DEV_TOOLS=true turns them on. APP_DEBUG does not.
      */
     'dev_tools' => [
-        'enabled' => env('SCRAMBLE_DEV_TOOLS', env('APP_DEBUG', false)),
+        'enabled' => env('SCRAMBLE_DEV_TOOLS', false),
     ],
 
     'renderer' => 'elements',
@@ -181,9 +181,13 @@ return [
      */
     'flatten_deep_query_parameters' => true,
 
+    /*
+     * The API reference is public. It describes the routes and holds no data, and
+     * docs/api/openapi.yaml is in the public repository. llms.txt links it, so each
+     * caller must be able to open it.
+     */
     'middleware' => [
         'web',
-        RestrictedDocsAccess::class,
     ],
 
     'extensions' => [

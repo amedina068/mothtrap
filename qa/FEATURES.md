@@ -397,8 +397,8 @@ QA steps:
 6. Send a gzip body with `Content-Encoding: gzip`. Expected: 200.
 7. Send to `/store/` with one event JSON. Expected: 200 with the event id.
 8. Send with a wrong key. Expected: 403 with a JSON `detail` that names the problem, and the same text in `X-Sentry-Error`.
-9. Send with the key of another project. Expected: 403 "The key is not valid for this project."
-10. Send a broken envelope (the first line is not JSON). Expected: 400 with a clear `detail`.
+9. Send with the key of another project, with an unknown key, and with the old value of a rotated key. Expected: 403 with one text for all three: "The key is not valid for this project. The key is unknown, rotated or of another project. Copy the current DSN from the Keys page of the project."
+10. Send a broken envelope (the first line is not JSON), an empty body, and one event JSON with no envelope header. Use each content type, the form type of plain curl included. Expected: 400 with a clear `detail`.
 11. Send an event larger than 1 MiB. Expected: 413.
 12. Send an envelope with a `transaction` item only. Expected: 200, and no issue.
 13. Send an `OPTIONS` preflight from a browser origin. Expected: 200 with `Access-Control-Allow-Origin: *`.
