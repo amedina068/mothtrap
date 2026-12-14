@@ -66,10 +66,17 @@ test.describe('new project page', () => {
             await route.continue();
         });
 
+        // B-039: a keyboard user submits. The busy button keeps the focus,
+        // and a second Enter sends no second request.
         const submit = page.getByRole('button', { name: 'Create the project' });
-        await submit.click();
-        await expect(submit).toBeDisabled();
+        await submit.focus();
+        await page.keyboard.press('Enter');
         await expect(submit).toHaveAttribute('aria-busy', 'true');
+        await expect(submit).toHaveAttribute('aria-disabled', 'true');
+        await expect(submit).not.toHaveAttribute('disabled');
+        await expect(submit).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(submit).toBeFocused();
         release();
 
         await expect(page).toHaveURL(/\/projects\/\d+\/first-event$/);
