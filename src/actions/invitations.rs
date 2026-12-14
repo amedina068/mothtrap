@@ -11,6 +11,7 @@ use laravel::validation::invalid;
 
 use crate::http::handlers::invitations as invitation_pages;
 use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
+use crate::services::app_url;
 
 pub const ALREADY_MEMBER: &str = "This person is already a member.";
 
@@ -76,7 +77,8 @@ pub async fn invite(
     .await?;
 
     Ok(NewInvitation {
-        url: route!(invitation_pages::show, token.as_str())?,
+        // The link goes in a message, so it uses APP_URL and never the host of the request.
+        url: app_url::to(&route!(invitation_pages::show, token.as_str())?),
         invitation,
         renewed,
     })

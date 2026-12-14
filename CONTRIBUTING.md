@@ -261,7 +261,7 @@ If you change the install steps or a `rustybar:` command, also change `README.md
 - Use Node 24.
 - Read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before you change a page.
 - `npm run build` does not check types. Run `npm run check`.
-- The root view is `resources/views/app.html` (MiniJinja). The framework shows its own error pages. The custom error pages of the PHP app are not ported yet.
+- The root view is `resources/views/app.html` (MiniJinja). The HTTP error pages are the views in `resources/views/errors/`. They load no build assets.
 
 ## Writing style
 
