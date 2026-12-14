@@ -291,3 +291,13 @@ fn the_php_shim_runs_only_artisan_commands() {
         assert!(output.stdout.is_empty(), "php {args:?} wrote to stdout");
     }
 }
+
+/// A database host that drops the packets never answers. Each attempt of the start script has a
+/// time limit, so the wait ends after `RUSTYBAR_DB_WAIT_SECONDS`.
+#[test]
+fn each_database_attempt_of_the_start_script_has_a_time_limit() {
+    let init = file("deploy/docker/rustybar/init.sh");
+
+    assert!(init.contains("timeout 10 /app/rustybar migrate:status"));
+    assert!(init.contains("waited=$(($(date +%s) - wait_start))"));
+}

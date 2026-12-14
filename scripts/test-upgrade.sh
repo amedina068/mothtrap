@@ -52,6 +52,16 @@ start() {
     done
 }
 
+# The ingest reads a new key within 5 seconds. Until then it answers 403.
+send_event_until_200() {
+    attempt=0
+    while [ "$(send_event "$1" "$2")" != 200 ]; do
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 30 ] || return 1
+        sleep 1
+    done
+}
+
 send_event() {
     curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/1/store/" \
         -H 'Content-Type: application/json' \
@@ -91,7 +101,7 @@ docker exec "$name" php artisan tinker --execute "
         'name' => 'Ops Slack', 'is_active' => true,
         'config' => ['url' => 'https://hooks.slack.com/services/T000/B000/upgrade']]);
 " > /dev/null
-if [ "$(send_event "$key" 'before the upgrade')" != 200 ] || ! wait_for_issues 1; then
+if ! send_event_until_200 "$key" 'before the upgrade' || ! wait_for_issues 1; then
     echo "$old_image did not write the first issue."
     exit 1
 fi
@@ -119,7 +129,7 @@ else
 fi
 
 # 4. The old DSN.
-if [ "$(send_event "$key" 'after the upgrade')" = 200 ] && wait_for_issues 2; then
+if send_event_until_200 "$key" 'after the upgrade' && wait_for_issues 2; then
     pass "the old DSN works and the worker writes the new issue"
 else
     fail "the new image did not write an event of the old DSN"

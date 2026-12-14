@@ -81,19 +81,22 @@ fi
 
 # 2. Wait for the database. migrate:status also tells if the database has
 # data: each migration that ran has the status "ran".
+# A host that drops the packets does not answer a connection. Each attempt
+# has a time limit, so the wait stops after the time limit of the setting.
 wait_seconds="${RUSTYBAR_DB_WAIT_SECONDS:-${AUTORUN_LARAVEL_MIGRATION_TIMEOUT:-300}}"
-waited=0
-until status="$(/app/rustybar migrate:status --no-interaction 2>&1)"; do
+wait_start="$(date +%s)"
+until status="$(timeout 10 /app/rustybar migrate:status --no-interaction 2>&1)"; do
+    waited=$(($(date +%s) - wait_start))
     if [ "$waited" -ge "$wait_seconds" ]; then
         printf '%s\n' "$status" | tail -n 5
         fail "rustybar cannot read the database after ${wait_seconds} seconds." \
             "Check the DB_* settings. For Postgres, check that the server runs."
     fi
-    if [ "$waited" -eq 0 ]; then
+    if [ -z "${told_wait:-}" ]; then
         echo "⏳ rustybar waits for the database."
+        told_wait=true
     fi
     sleep 2
-    waited=$((waited + 2))
 done
 
 populated=false
