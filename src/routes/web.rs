@@ -3,7 +3,7 @@ use laravel::http::Method;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, home, projects, session, setup};
+use crate::http::handlers::{alert_rules, channels, dashboard, home, projects, session, setup};
 use crate::http::middleware::flash_session_end;
 
 pub fn routes(route: &mut Router) {
@@ -29,6 +29,22 @@ pub fn routes(route: &mut Router) {
             route.post("/logout", session::destroy);
             route.any("/dashboard", dashboard::show);
             route.get("/projects", projects::index);
+
+            // The notification channels of the organization, and the alert rules of a project.
+            route.get("/channels", channels::index);
+            route.post("/channels", channels::store);
+            route.patch("/channels/{channel}", channels::update);
+            route.delete("/channels/{channel}", channels::destroy);
+            route
+                .middleware(Throttle::per_minute(10).bucket("channel-test"))
+                .group(|route| {
+                    route.post("/channels/{channel}/test", channels::test);
+                });
+
+            route.get("/projects/{project}/alerts", alert_rules::index);
+            route.post("/projects/{project}/alerts", alert_rules::store);
+            route.patch("/projects/{project}/alerts/{rule}", alert_rules::update);
+            route.delete("/projects/{project}/alerts/{rule}", alert_rules::destroy);
         });
     });
 

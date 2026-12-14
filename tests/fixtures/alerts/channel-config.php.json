@@ -1,0 +1,9 @@
+{
+    "source": "php-final fed3e8582a914ee8568c4d255c0b5a1d404d9826",
+    "app_key": "base64:2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10=",
+    "config": "eyJpdiI6ImpvekMxaTNDU2RvZ3YvcUdVdmZXYVE9PSIsInZhbHVlIjoiQ1hKVW1udHVXT3hBVGlSa0xiQk8rT2RUcGdmWnJCc2M4T1h2Z0lYUHk4aUZKUHovYlBuUWN3VEtSQ0dnejV4UDBrR2FNYWVMT0JwVkNFMGw1VUd6K1Mxa3l5M1NvL3F5b0pXTnp6b08yMFBxVU1GNEwyL0NvTFJSU0JhKzdxNElVNnorT045U2tyMStYSGZzN3pKSm1nPT0iLCJtYWMiOiI1YWNlNDJlNDI2YjhmYzIyNTI1MzAyMTAzZGMyNTY2MTJhY2JmMzc3Zjc1MmM4YjMyMWZjM2QyNWU4MDljN2Y2IiwidGFnIjoiIn0=",
+    "plain": {
+        "url": "https://example.com/hooks/abc?token=1",
+        "secret": "whsec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+}
