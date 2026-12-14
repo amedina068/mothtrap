@@ -33,6 +33,35 @@ function searchBox(page: Page) {
     });
 }
 
+/**
+ * Holds each rows reload whose URL matches until the returned function
+ * runs. Other requests go on.
+ */
+async function holdRowsReload(
+    page: Page,
+    matches: (url: string) => boolean,
+): Promise<() => void> {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+
+    await page.route('**/issues?*', async (route) => {
+        const request = route.request();
+
+        if (
+            request.headers()['x-inertia-partial-data'] === 'issues' &&
+            matches(request.url())
+        ) {
+            await held;
+        }
+
+        await route.continue().catch(() => {
+            // Inertia cancels a reload when the next visit starts.
+        });
+    });
+
+    return release;
+}
+
 function isRowsReload(route: Route): boolean {
     return (
         route.request().headers()['x-inertia-partial-data'] === 'issues' &&
@@ -104,7 +133,7 @@ test.describe('issue filters', () => {
     }) => {
         await openIssues(page);
 
-        await page.getByLabel('Level').selectOption('fatal');
+        await page.getByLabel('Level', { exact: true }).selectOption('fatal');
 
         await expect(page).toHaveURL(/\/issues\?level=fatal$/);
         const table = page.getByRole('table');
@@ -123,7 +152,7 @@ test.describe('issue filters', () => {
             .click();
 
         await expect(page).toHaveURL(/\/issues$/);
-        await expect(page.getByLabel('Level')).toHaveValue('');
+        await expect(page.getByLabel('Level', { exact: true })).toHaveValue('');
         await expect(searchBox(page)).toBeFocused();
     });
 
@@ -132,12 +161,14 @@ test.describe('issue filters', () => {
     }) => {
         await openIssues(page);
 
-        const environment = page.getByLabel('Environment');
+        const environment = page.getByLabel('Environment', { exact: true });
         await expect(environment).toBeEnabled();
         await environment.selectOption('staging');
         await expect(page).toHaveURL(/\/issues\?environment=staging$/);
 
-        await page.getByRole('button', { name: 'Release All releases' }).click();
+        await page
+            .getByRole('button', { name: 'Release All releases' })
+            .click();
         await page.getByRole('option', { name: '2026.12.1' }).click();
 
         await expect(page).toHaveURL(
@@ -259,19 +290,25 @@ test.describe('issue filters', () => {
             hasText: 'The environment and release choices did not load.',
         });
         await expect(message).toBeVisible();
-        await expect(page.getByLabel('Environment')).toBeDisabled();
-        await expect(page.getByLabel('Level')).toBeEnabled();
+        await expect(
+            page.getByLabel('Environment', { exact: true }),
+        ).toBeDisabled();
+        await expect(page.getByLabel('Level', { exact: true })).toBeEnabled();
         await expectNoAxeViolations(page);
 
         rescue = false;
         await message.getByRole('button', { name: 'Try again' }).click();
 
         await expect(message).toHaveCount(0);
-        await expect(page.getByLabel('Environment')).toBeEnabled();
         await expect(
-            page.getByLabel('Environment').getByRole('option', {
-                name: 'staging',
-            }),
+            page.getByLabel('Environment', { exact: true }),
+        ).toBeEnabled();
+        await expect(
+            page
+                .getByLabel('Environment', { exact: true })
+                .getByRole('option', {
+                    name: 'staging',
+                }),
         ).toHaveCount(1);
     });
 
@@ -287,12 +324,16 @@ test.describe('issue filters', () => {
             await logInOnce(page, fixtures().users.owner);
             await openIssues(page);
 
-            await expect(page.getByLabel('Level')).toHaveCount(0);
+            await expect(page.getByLabel('Level', { exact: true })).toHaveCount(
+                0,
+            );
             await page.getByRole('button', { name: 'Filters' }).click();
 
             const sheet = page.getByRole('dialog', { name: 'Filters' });
             await expect(sheet).toBeVisible();
-            await sheet.getByLabel('Level').selectOption('error');
+            await sheet
+                .getByLabel('Level', { exact: true })
+                .selectOption('error');
             await expect(page).toHaveURL(/\/issues\?level=error$/);
             await expectNoAxeViolations(page);
 
@@ -313,12 +354,120 @@ test.describe('issue filters', () => {
             expect(box!.width).toBeGreaterThanOrEqual(40);
 
             expect(
-                await page.evaluate(
-                    () => document.documentElement.scrollWidth,
-                ),
+                await page.evaluate(() => document.documentElement.scrollWidth),
             ).toBe(360);
         } finally {
             await context.close();
         }
+    });
+    test('keeps the search when the level changes during the search reload', async ({
+        page,
+    }) => {
+        await openIssues(page);
+        const release = await holdRowsReload(page, (url) =>
+            url.includes('query='),
+        );
+
+        const sent = page.waitForRequest((request) =>
+            request.url().includes('query=Redis'),
+        );
+        await searchBox(page).fill('Redis');
+        await sent;
+        await page.getByLabel('Level', { exact: true }).selectOption('fatal');
+        release();
+
+        await expect(page).toHaveURL(/\/issues\?level=fatal&query=Redis$/);
+        await expect(searchBox(page)).toHaveValue('Redis');
+        await expect(page.getByLabel('Level', { exact: true })).toHaveValue(
+            'fatal',
+        );
+        await expect(
+            page.getByRole('link', { name: /^RedisException/ }),
+        ).toBeVisible();
+    });
+
+    test('keeps the level when the search is sent during the level reload', async ({
+        page,
+    }) => {
+        await openIssues(page);
+        const release = await holdRowsReload(
+            page,
+            (url) => url.includes('level=') && !url.includes('query='),
+        );
+
+        const sent = page.waitForRequest((request) =>
+            request.url().includes('level=fatal'),
+        );
+        await page.getByLabel('Level', { exact: true }).selectOption('fatal');
+        await sent;
+        const search = page.waitForRequest((request) =>
+            request.url().includes('query=Redis'),
+        );
+        await searchBox(page).fill('Redis');
+        expect((await search).url()).toContain('level=fatal');
+        release();
+
+        await expect(page).toHaveURL(/\/issues\?level=fatal&query=Redis$/);
+        await expect(searchBox(page)).toHaveValue('Redis');
+        await expect(page.getByLabel('Level', { exact: true })).toHaveValue(
+            'fatal',
+        );
+    });
+
+    test('drops the focus move of a chip removal that does not load', async ({
+        page,
+    }) => {
+        await openIssues(page, '?level=fatal');
+        await page.route('**/issues*', async (route) => {
+            const request = route.request();
+
+            if (
+                request.headers()['x-inertia-partial-data'] === 'issues' &&
+                !request.url().includes('level=')
+            ) {
+                await route.abort();
+
+                return;
+            }
+
+            await route.continue();
+        });
+
+        await page
+            .getByRole('button', { name: 'Remove the filter level: fatal' })
+            .click();
+        await expect(page.getByText('The issues did not load.')).toBeVisible();
+        await page.unroute('**/issues*');
+
+        const environment = page.getByLabel('Environment', { exact: true });
+        // The choices are a deferred prop. A disabled select takes no focus.
+        await expect(environment).toBeEnabled();
+        await environment.focus();
+        await environment.selectOption('staging');
+
+        await expect(page).toHaveURL(/environment=staging/);
+        await expect(
+            page.getByRole('button', {
+                name: 'Remove the filter environment: staging',
+            }),
+        ).toBeVisible();
+        await expect(environment).toBeFocused();
+    });
+
+    test('keeps an old active release as a choice', async ({ page }) => {
+        await openIssues(page, '?release=0.0.1-old');
+
+        const button = page.getByRole('button', {
+            name: 'Release 0.0.1-old',
+        });
+        await expect(button).toBeEnabled();
+        await button.click();
+
+        await expect(
+            page.getByRole('option', { name: '0.0.1-old' }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('option', { name: '2026.12.1' }),
+        ).toBeVisible();
     });
 });

@@ -33,6 +33,9 @@ type IssuesIndexProps = {
     filters_options?: FilterOptions;
 };
 
+/** A list visit that runs: its URL and the filters that it asks for. */
+type PendingVisit = { href: string; filters: Filters };
+
 /** A list visit that did not load: its URL and what to tell the user. */
 type Failure = { href: string; message: string };
 
@@ -44,9 +47,15 @@ export default function Index({
     filters_options,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
-    const filters = parseIssueFilters(usePage().url);
+    const urlFilters = parseIssueFilters(usePage().url);
     const issuesPath = issuesIndex(project.id).url;
-    const [loading, setLoading] = useState(false);
+    // The newest list visit, until it finishes. A new visit cancels the
+    // visit before it, so each change builds on the newest requested
+    // filters, not on the URL of the last finished visit. Then two
+    // overlapping changes, for example a search and a level, both stay.
+    const [pending, setPending] = useState<PendingVisit | null>(null);
+    const filters = pending?.filters ?? urlFilters;
+    const loading = pending !== null;
     const [failure, setFailure] = useState<Failure | null>(null);
     // True from a list change until the total of the new list loads.
     const [totalStale, setTotalStale] = useState(false);
@@ -62,10 +71,18 @@ export default function Index({
             preserveScroll: true,
             replace: true,
             onStart: () => {
-                setLoading(true);
+                setPending((current) =>
+                    current?.href === href
+                        ? current
+                        : { href, filters: parseIssueFilters(href) },
+                );
                 setTotalStale(true);
             },
-            onFinish: () => setLoading(false),
+            // A cancelled visit also finishes. It must not clear the newer one.
+            onFinish: () =>
+                setPending((current) =>
+                    current?.href === href ? null : current,
+                ),
             onSuccess: () => {
                 setFailure(null);
                 router.reload({
@@ -98,13 +115,19 @@ export default function Index({
     }
 
     function show(next: Filters): void {
-        visit(issueFiltersHref(issuesPath, next));
+        const href = issueFiltersHref(issuesPath, next);
+
+        // Set now, not in onStart: a change in the same tick builds on it.
+        setPending({ href, filters: next });
+        visit(href);
     }
 
     function clearFilters(): void {
         show(withoutFilters(filters));
     }
 
+    // The rows and the empty state show the finished visit, so they read
+    // the filters of the URL.
     let list;
 
     if (failure) {
@@ -122,7 +145,7 @@ export default function Index({
                 <IssueTable
                     projectId={project.id}
                     issues={issues.data}
-                    filters={filters}
+                    filters={urlFilters}
                     busy={loading}
                 />
                 <Pagination
@@ -151,7 +174,7 @@ export default function Index({
                 rescue={
                     <IssueListEmpty
                         projectId={project.id}
-                        filters={filters}
+                        filters={urlFilters}
                         counts={undefined}
                         onClearFilters={clearFilters}
                     />
@@ -160,7 +183,7 @@ export default function Index({
                 {statusCounts && (
                     <IssueListEmpty
                         projectId={project.id}
-                        filters={filters}
+                        filters={urlFilters}
                         counts={statusCounts}
                         onClearFilters={clearFilters}
                     />

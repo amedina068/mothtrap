@@ -54,6 +54,18 @@ function chipsOf(filters: IssueFilters): Chip[] {
     return chips;
 }
 
+/**
+ * One text for the chips and the search. The search has no chip, but
+ * "Clear the filters" can remove it.
+ */
+function keysOf(filters: IssueFilters): string {
+    return [filters.query, ...chipsOf(filters).map((chip) => chip.key)].join(
+        '\n',
+    );
+}
+
+type PendingFocus = { index: number; keys: string };
+
 type FilterChipsProps = {
     filters: IssueFilters;
     onChange: (next: IssueFilters) => void;
@@ -74,23 +86,27 @@ export function FilterChips({
     fallbackFocus,
     showClear = true,
 }: FilterChipsProps) {
-    const chips = chipsOf(filters);
+    const chipKeys = keysOf(filters);
     const list = useRef<HTMLUListElement>(null);
-    // The index of the removed chip, until the URL drops it.
-    const focusAfterRemove = useRef<number | null>(null);
-    // The search has no chip, but "Clear the filters" can remove it.
-    const chipKeys = [filters.query, ...chips.map((chip) => chip.key)].join(
-        '\n',
-    );
+    // The index of the removed chip and the chips that the removal gives.
+    const focusAfterRemove = useRef<PendingFocus | null>(null);
 
     useEffect(() => {
-        const index = focusAfterRemove.current;
+        const pending = focusAfterRemove.current;
 
-        if (index === null) {
+        if (pending === null) {
             return;
         }
 
+        // The chips change once. If they are not the chips that the
+        // removal gives, the removal did not land: drop the focus move.
         focusAfterRemove.current = null;
+
+        if (chipKeys !== pending.keys) {
+            return;
+        }
+
+        const index = pending.index;
         const buttons =
             list.current?.querySelectorAll<HTMLButtonElement>(
                 'button[data-remove]',
@@ -101,13 +117,15 @@ export function FilterChips({
     }, [chipKeys, fallbackFocus]);
 
     function remove(index: number, next: IssueFilters): void {
-        focusAfterRemove.current = index;
+        focusAfterRemove.current = { index, keys: keysOf(next) };
         onChange(next);
     }
 
     if (!hasActiveFilters(filters)) {
         return null;
     }
+
+    const chips = chipsOf(filters);
 
     return (
         <div className="flex min-w-0 flex-col gap-2">
