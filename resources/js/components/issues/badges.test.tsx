@@ -96,10 +96,11 @@ describe('StatusBadge', () => {
         );
     });
 
-    it('marks a regressed issue with a word, not only a color', () => {
+    it('shows one "Regression" badge in place of "Unresolved" for a regressed issue', () => {
         render(<StatusBadge status="unresolved" regression />);
 
-        expect(badge('Unresolved')).toBeInTheDocument();
+        expect(screen.queryByText('Unresolved')).not.toBeInTheDocument();
+        expect(screen.getAllByText('Regression')).toHaveLength(1);
         expect(badge('Regression')).toHaveAttribute(
             'data-variant',
             'destructive',

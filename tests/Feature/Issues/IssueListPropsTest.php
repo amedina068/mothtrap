@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Concerns\CreatesWorkspace;
 use Tests\TestCase;
 
@@ -159,20 +160,68 @@ class IssueListPropsTest extends TestCase
             'X-Inertia-Partial-Data' => implode(',', $only),
         ])->assertOk()->assertJsonPath('component', 'issues/Index');
 
-        // Each prop is found by the shape of its SQL. This proves that a
-        // partial reload runs no query of another prop. A harmless rewrite of
-        // the SQL, for example a new alias, can break the match. Then update
-        // the shapes.
-        $shapes = [
+        $ran = array_keys(array_filter(self::shapes(), fn (callable $shape): bool => array_filter($queries, $shape) !== []));
+        $this->assertEqualsCanonicalizing($expected, $ran);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function failingDeferredProps(): array
+    {
+        return [
+            'the status counts' => ['statusCounts', 'statusCounts'],
+            'the total' => ['issues_total', 'total'],
+            'the options' => ['filters_options', 'options'],
+            'the members' => ['members', 'members'],
+        ];
+    }
+
+    #[DataProvider('failingDeferredProps')]
+    public function test_a_deferred_prop_that_fails_is_rescued_and_the_other_props_load(string $prop, string $shape): void
+    {
+        [$user, $project] = $this->workspace();
+        Issue::factory()->for($project)->create();
+        $url = "/projects/{$project->id}/issues";
+        $version = $this->actingAs($user)->get($url)->viewData('page')['version'];
+
+        $fails = self::shapes()[$shape];
+        DB::beforeExecuting(function (string $sql) use ($fails): void {
+            if ($fails(strtolower($sql))) {
+                throw new RuntimeException('The test stops this query.');
+            }
+        });
+
+        $response = $this->actingAs($user)->get($url, [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => (string) $version,
+            'X-Inertia-Partial-Component' => 'issues/Index',
+            'X-Inertia-Partial-Data' => implode(',', self::DEFERRED),
+        ])->assertOk()
+            ->assertJsonPath('rescuedProps', [$prop])
+            ->assertJsonMissingPath("props.{$prop}");
+
+        foreach (array_diff(self::DEFERRED, [$prop]) as $other) {
+            $response->assertJsonPath("props.{$other}", fn ($value): bool => $value !== null);
+        }
+    }
+
+    /**
+     * Each prop is found by the shape of its SQL. This proves that a partial
+     * reload runs no query of another prop. A harmless rewrite of the SQL,
+     * for example a new alias, can break the match. Then update the shapes.
+     *
+     * @return array<string, callable(string): bool>
+     */
+    private static function shapes(): array
+    {
+        return [
             'list' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && ! str_contains($sql, 'count('),
             'statusCounts' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && str_contains($sql, 'group by "status"'),
             'total' => fn (string $sql): bool => str_contains($sql, 'from "issues"') && str_contains($sql, 'count(') && ! str_contains($sql, 'group by'),
             'options' => fn (string $sql): bool => str_contains($sql, 'from "environments"') || str_contains($sql, 'from "releases"'),
             'members' => fn (string $sql): bool => str_contains($sql, 'from "users" where exists'),
         ];
-
-        $ran = array_keys(array_filter($shapes, fn (callable $shape): bool => array_filter($queries, $shape) !== []));
-        $this->assertEqualsCanonicalizing($expected, $ran);
     }
 
     private function total(User $user, string $url): int

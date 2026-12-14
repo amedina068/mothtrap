@@ -27,6 +27,13 @@ export const ISSUE_STATUS_FILTERS = [
 ] as const;
 export type IssueStatusFilter = (typeof ISSUE_STATUS_FILTERS)[number];
 
+export const ISSUE_STATUS_LABELS: Record<IssueStatusFilter, string> = {
+    unresolved: 'Unresolved',
+    resolved: 'Resolved',
+    muted: 'Muted',
+    all: 'All',
+};
+
 export const ISSUE_SORTS = [
     'last_seen',
     'first_seen',
@@ -34,6 +41,13 @@ export const ISSUE_SORTS = [
     'users',
 ] as const;
 export type IssueSort = (typeof ISSUE_SORTS)[number];
+
+export const ISSUE_SORT_LABELS: Record<IssueSort, string> = {
+    last_seen: 'Last seen',
+    first_seen: 'First seen',
+    events: 'Events',
+    users: 'Users',
+};
 
 const LEVELS: readonly Level[] = ['fatal', 'error', 'warning', 'info', 'debug'];
 
@@ -182,6 +196,38 @@ export function withIssueFilters(
     changes: Partial<Omit<IssueFilters, 'page'>>,
 ): IssueFilters {
     return { ...filters, ...changes, page: 1 };
+}
+
+/**
+ * The keys that narrow the list. The status, the sort and the page are not
+ * filters: "Clear the filters" keeps them.
+ */
+const FILTER_KEYS = [
+    'level',
+    'environment',
+    'release',
+    'tags',
+    'query',
+] as const satisfies readonly (keyof IssueFilters)[];
+
+/** True when a filter has a value that is not its default. */
+export function hasActiveFilters(filters: IssueFilters): boolean {
+    return FILTER_KEYS.some((key) =>
+        key === 'tags'
+            ? filters.tags.length > 0
+            : filters[key] !== DEFAULT_ISSUE_FILTERS[key],
+    );
+}
+
+/** Puts each filter back to its default and the page back to 1. */
+export function withoutFilters(filters: IssueFilters): IssueFilters {
+    return withIssueFilters(filters, {
+        level: DEFAULT_ISSUE_FILTERS.level,
+        environment: DEFAULT_ISSUE_FILTERS.environment,
+        release: DEFAULT_ISSUE_FILTERS.release,
+        tags: [],
+        query: DEFAULT_ISSUE_FILTERS.query,
+    } satisfies Pick<IssueFilters, (typeof FILTER_KEYS)[number]>);
 }
 
 export function withPage(filters: IssueFilters, page: number): IssueFilters {

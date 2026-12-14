@@ -57,6 +57,9 @@ class IssueController extends Controller
 
         // Each prop with a query is a closure or a deferred prop. A partial
         // reload then runs only the queries of the props that it asks for.
+        // If a deferred prop fails, the server reports the error and the
+        // page gets the prop name in `rescuedProps`. The page then shows
+        // a retry, not a skeleton that never ends.
         return Inertia::render('issues/Index', [
             'project' => ['id' => $project->id, 'name' => $project->name],
             'filters' => [
@@ -69,10 +72,10 @@ class IssueController extends Controller
                 'sort' => $filters['sort'],
             ],
             'issues' => fn (): array => $this->issueRows($search),
-            'issues_total' => Inertia::defer(fn (): int => IssueTotal::count($project, $filters, $search), 'total'),
-            'statusCounts' => Inertia::defer(fn (): array => $this->statusCounts($project), 'counts'),
-            'filters_options' => Inertia::defer(fn (): array => IssueFilterOptions::for($project, $filters), 'options'),
-            'members' => Inertia::defer(fn (): array => $this->members($project), 'options'),
+            'issues_total' => Inertia::defer(fn (): int => IssueTotal::count($project, $filters, $search), 'total', rescue: true),
+            'statusCounts' => Inertia::defer(fn (): array => $this->statusCounts($project), 'counts', rescue: true),
+            'filters_options' => Inertia::defer(fn (): array => IssueFilterOptions::for($project, $filters), 'options', rescue: true),
+            'members' => Inertia::defer(fn (): array => $this->members($project), 'options', rescue: true),
         ]);
     }
 
