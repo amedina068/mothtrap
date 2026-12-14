@@ -63,6 +63,18 @@ async fn healthz_reports_the_database_and_the_ingest(laravel: Application) {
 }
 
 #[laravel::test]
+async fn ingest_healthz_is_the_same_health_route(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+
+    let answer = app
+        .send(Request::get("/ingest/healthz").body(Body::empty()).unwrap())
+        .await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.json["status"], "ok");
+}
+
+#[laravel::test]
 async fn healthz_fails_when_the_database_does_not_answer(laravel: Application) {
     let app = TestApp::new(&laravel).await;
     laravel::db::default_connection().unwrap().close().await;
