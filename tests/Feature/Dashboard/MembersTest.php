@@ -122,6 +122,55 @@ class MembersTest extends TestCase
         $this->assertSame(1, $project->organization->users()->where('email', 'dev@example.com')->count());
     }
 
+    /**
+     * The accept page holds the token in its URL. An encrypted history entry
+     * keeps the page out of the plain `history.state` of the browser.
+     */
+    public function test_the_accept_page_encrypts_its_history_entry(): void
+    {
+        [, , $organization] = $this->workspace();
+        OrganizationInvitation::factory()->for($organization)->withToken('history-token')->create(['email' => 'dev@example.com']);
+
+        $page = $this->get('/invitations/history-token')->assertOk()->viewData('page');
+        $this->assertTrue($page['encryptHistory'] ?? false);
+
+        $used = $this->get('/invitations/no-such-token')->assertOk()->viewData('page');
+        $this->assertTrue($used['encryptHistory'] ?? false);
+    }
+
+    /**
+     * Two requests with one link at the same time: the second request reads
+     * the link before the first request marks it as used. The second request
+     * must get a token error, not a second account or a server error.
+     */
+    public function test_a_link_that_another_request_used_first_gives_a_token_error(): void
+    {
+        [, , $organization] = $this->workspace();
+        $invitation = OrganizationInvitation::factory()->for($organization)->withToken('race-token')->create(['email' => 'dev@example.com']);
+
+        // The first read of the invitation is the check before the lock. At
+        // that moment, the other request accepts the link.
+        $raced = false;
+        OrganizationInvitation::retrieved(function (OrganizationInvitation $read) use (&$raced): void {
+            if (! $raced) {
+                $raced = true;
+                OrganizationInvitation::query()->whereKey($read->id)->update(['accepted_at' => now()]);
+            }
+        });
+
+        $this->post('/invitations/race-token', [
+            'name' => 'Dev Example',
+            'password' => 'a-long-password',
+            'password_confirmation' => 'a-long-password',
+        ])->assertRedirect()->assertSessionHasErrors('token');
+
+        $this->assertTrue($raced);
+        $this->assertGuest();
+        $this->assertFalse(User::query()->where('email', 'dev@example.com')->exists());
+        $this->assertSame(1, $organization->users()->count());
+        $this->assertNotNull($invitation->fresh()?->accepted_at);
+    }
+
     public function test_an_expired_or_wrong_link_does_not_work(): void
     {
         [, , $organization] = $this->workspace();
