@@ -16,6 +16,9 @@ export type IssueRow = {
     level: Level;
     status: IssueStatus;
     is_regression: boolean;
+    // The old state that a bulk Undo sends back.
+    resolved_in_release: string | null;
+    muted_until: string | null;
     times_seen: number;
     users_seen: number;
     first_seen: string;

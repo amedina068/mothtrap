@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -32,6 +32,8 @@ function row(overrides: Partial<IssueRow> = {}): IssueRow {
         level: 'error',
         status: 'unresolved',
         is_regression: false,
+        resolved_in_release: null,
+        muted_until: null,
         times_seen: 1240,
         users_seen: 86,
         first_seen: '2026-12-01T10:00:00Z',
@@ -129,5 +131,41 @@ describe('IssueTable', () => {
         );
 
         expect(screen.getByText('Resolved')).toBeInTheDocument();
+    });
+
+    it('has no checkboxes without a selection', () => {
+        render(
+            <IssueTable projectId={2} issues={[row()]} filters={filters()} />,
+        );
+
+        expect(screen.queryByRole('checkbox')).toBeNull();
+    });
+
+    it('labels each checkbox, marks a selected row and selects all', () => {
+        const onToggle = vi.fn();
+        const onToggleAll = vi.fn();
+        render(
+            <IssueTable
+                projectId={2}
+                issues={[row(), row({ id: 8, title: 'Second' })]}
+                filters={filters()}
+                selection={{ selected: new Set([8]), onToggle, onToggleAll }}
+            />,
+        );
+
+        const all = screen.getByRole('checkbox', {
+            name: 'Select all issues on this page',
+        });
+        expect(all).toHaveAttribute('aria-checked', 'mixed');
+        const second = screen.getByRole('checkbox', { name: 'Select Second' });
+        expect(second).toBeChecked();
+        expect(second.closest('tr')).toHaveAttribute('data-state', 'selected');
+
+        fireEvent.click(all);
+        expect(onToggleAll).toHaveBeenCalledWith(true);
+        fireEvent.click(
+            screen.getByRole('checkbox', { name: `Select ${longTitle}` }),
+        );
+        expect(onToggle).toHaveBeenCalledWith(7, true);
     });
 });
