@@ -21,7 +21,7 @@ pub mod pipeline;
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -93,13 +93,13 @@ impl FixedClock {
     }
 
     pub fn set(&self, time: DateTime<Utc>) {
-        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = time;
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = time;
     }
 }
 
 impl Clock for FixedClock {
     fn now(&self) -> DateTime<Utc> {
-        *self.0.lock().unwrap_or_else(|p| p.into_inner())
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -341,7 +341,7 @@ impl AppState {
                 Ok(true) => tracing::info!("The ingest loaded the changed keys and projects."),
                 Ok(false) => {}
                 Err(error) => {
-                    tracing::warn!(%error, "The ingest cannot check the keys. It uses the keys that it has.")
+                    tracing::warn!(%error, "The ingest cannot check the keys. It uses the keys that it has.");
                 }
             }
             if let Err(error) = self.keys().flush_used(self.now()).await {

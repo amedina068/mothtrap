@@ -6,7 +6,9 @@ use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\OrganizationInvitation;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Support\SessionKey;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\CreatesWorkspace;
@@ -173,6 +175,65 @@ class MembersTest extends TestCase
 
         $this->actingAs($owner)->patch("/members/{$owner->id}", ['role' => 'member'])->assertSessionHasErrors('role');
         $this->actingAs($owner)->delete("/members/{$owner->id}")->assertSessionHasErrors('role');
+    }
+
+    /**
+     * Two owners who change each other at the same time must not leave the
+     * organization with no owner. The owner check and the change run in one
+     * transaction that locks the organization row first. SQLite has no row
+     * locks, so the test checks the order of the queries in the transaction.
+     */
+    public function test_an_owner_role_change_locks_the_organization_before_the_change(): void
+    {
+        [$owner, , $organization] = $this->workspace();
+        $second = $this->memberOf($organization, Organization::ROLE_OWNER);
+
+        $this->assertLockBeforeChange(
+            fn () => $this->actingAs($owner)->patch("/members/{$second->id}", ['role' => 'member'])->assertSessionHasNoErrors(),
+            '/^update "organization_user" set "role" = /',
+        );
+        $this->assertSame(Organization::ROLE_MEMBER, $second->roleIn($organization));
+    }
+
+    public function test_an_owner_remove_locks_the_organization_before_the_change(): void
+    {
+        [$owner, , $organization] = $this->workspace();
+        $second = $this->memberOf($organization, Organization::ROLE_OWNER);
+
+        $this->assertLockBeforeChange(
+            fn () => $this->actingAs($owner)->delete("/members/{$second->id}")->assertSessionHasNoErrors(),
+            '/^delete from "organization_user" where /',
+        );
+        $this->assertNull($second->roleIn($organization));
+    }
+
+    /**
+     * Runs $action and checks that the organization row is locked in a
+     * transaction before the query that matches $change runs.
+     */
+    private function assertLockBeforeChange(callable $action, string $change): void
+    {
+        $base = DB::transactionLevel();
+        $queries = [];
+
+        DB::listen(function (QueryExecuted $query) use (&$queries, $base): void {
+            if ($query->connection->transactionLevel() > $base) {
+                $queries[] = $query->sql;
+            }
+        });
+
+        $action();
+
+        $lock = array_key_first(preg_grep('/^select .* from "organizations" where "organizations"\."id" in /', $queries) ?: []);
+        $update = array_key_first(preg_grep($change, $queries) ?: []);
+
+        $this->assertNotNull($lock, 'The organization row is not locked in the transaction.');
+        $this->assertNotNull($update, 'The change does not run in the transaction.');
+        $this->assertLessThan($update, $lock);
+
+        if (DB::getDriverName() === 'pgsql') {
+            $this->assertStringContainsString('for update', $queries[$lock]);
+        }
     }
 
     public function test_an_admin_cannot_change_an_owner(): void

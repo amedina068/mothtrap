@@ -1,6 +1,13 @@
 //! An event that the database refuses must not stop the worker. Each test
 //! runs on SQLite, and also on Postgres when TEST_PG_HOST is set.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 mod support;
 
 use axum::http::StatusCode;

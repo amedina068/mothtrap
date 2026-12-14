@@ -1,6 +1,13 @@
 //! The full path: an HTTP route, the spool, the worker and the database.
 //! Each test runs on SQLite, and also on Postgres when TEST_PG_HOST is set.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 mod support;
 
 use std::path::Path;

@@ -2,6 +2,13 @@
 //! the repository). Laravel reads the same files in
 //! `tests/Feature/Contract/EventFixturesTest.php`.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -148,7 +155,7 @@ fn the_limits_match_the_json_schema() {
     let text = fs::read_to_string(root().join("docs/event-model.schema.json")).unwrap();
     let schema: Value = serde_json::from_str(&text).unwrap();
     let defs = &schema["$defs"];
-    let max = |value: &Value| value.as_u64().expect("a number") as usize;
+    let max = |value: &Value| usize::try_from(value.as_u64().expect("a number")).unwrap();
 
     assert_eq!(
         max(&schema["properties"]["exception"]["properties"]["values"]["maxItems"]),
