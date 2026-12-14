@@ -23,6 +23,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -55,8 +56,11 @@ class IssueController extends Controller
         try {
             // make() checks the filters and runs no query.
             $search = IssueSearch::make($project, $filters);
-        } catch (ValidationException) {
-            // A bad value in the URL shows the default list.
+        } catch (ValidationException $exception) {
+            // A bad value in the URL shows the default list with a notice.
+            $filter = Str::before((string) array_key_first($exception->errors()), '.');
+            Inertia::flash('toast', ['type' => 'warning', 'message' => "The {$filter} filter is not valid. The list shows the unresolved issues."]);
+
             return redirect()->route('projects.issues.index', $project);
         }
 
