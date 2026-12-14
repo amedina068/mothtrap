@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { useRef } from 'react';
 
 import {
@@ -25,6 +25,10 @@ type ConfirmDialogProps = {
     onConfirm: () => void;
     processing?: boolean;
     destructive?: boolean;
+    /** Keeps the confirm button off, for example until a typed name matches. */
+    confirmDisabled?: boolean;
+    /** Extra content under the description, for example a field. */
+    children?: ReactNode;
     /**
      * Gets the focus on close when the element that opened the dialog is
      * gone, for example the delete button of a deleted row. Give it
@@ -51,6 +55,8 @@ export function ConfirmDialog({
     onConfirm,
     processing = false,
     destructive = true,
+    confirmDisabled = false,
+    children,
     fallbackFocus,
 }: ConfirmDialogProps) {
     const returnFocus = useRef<Element | null>(null);
@@ -88,6 +94,7 @@ export function ConfirmDialog({
                         {description}
                     </AlertDialogDescription>
                 </AlertDialogHeader>
+                {children}
                 <AlertDialogFooter>
                     <AlertDialogCancel disabled={processing}>
                         {cancelLabel}
@@ -95,6 +102,7 @@ export function ConfirmDialog({
                     <Button
                         variant={destructive ? 'destructive' : 'default'}
                         loading={processing}
+                        disabled={confirmDisabled}
                         onClick={onConfirm}
                     >
                         {confirmLabel}
