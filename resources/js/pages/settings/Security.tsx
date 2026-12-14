@@ -118,8 +118,7 @@ function TwoFactorSection({
                 open={dialog === 'setup'}
                 requiresConfirmation={requiresConfirmation}
                 onClose={close}
-                onFinished={() => setSetupStarted(false)}
-                onSetupEnded={() => setSetupStarted(false)}
+                onSetupDone={() => setSetupStarted(false)}
                 focusAfterClose={heading}
             />
             <ConfirmDialog

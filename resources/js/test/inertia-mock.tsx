@@ -1,4 +1,6 @@
+import { act } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
+import { vi } from 'vitest';
 
 /**
  * A stand-in for `@inertiajs/react` in a page test. New page tests use it:
@@ -9,6 +11,8 @@ import type { ComponentProps, ReactNode } from 'react';
  * Its children get the state of the last `setFormState` call. `Link`
  * renders an `a`. With `as="button"`, it renders a button that has the
  * method of the route in `data-method`. `Head` renders nothing.
+ * `router.visit` records each visit in `visits`, and `finishLastVisit`
+ * ends the last one.
  */
 export type FormState = {
     errors: Record<string, string>;
@@ -74,4 +78,49 @@ export function Form({
             {typeof children === 'function' ? children(formState) : children}
         </form>
     );
+}
+
+type VisitOptions = {
+    onSuccess?: (page: { props: Record<string, unknown> }) => void;
+    onFinish?: () => void;
+    [option: string]: unknown;
+};
+
+export type RecordedVisit = {
+    url: string;
+    method: string;
+    options: VisitOptions;
+};
+
+/** The visits of `router.visit` since the last `resetVisits` call. */
+export const visits: RecordedVisit[] = [];
+
+/** Clears `visits`. Call it in `beforeEach`. */
+export function resetVisits(): void {
+    visits.length = 0;
+}
+
+export const router = {
+    visit(
+        route: { url: string; method: string },
+        options: VisitOptions = {},
+    ): void {
+        visits.push({ url: route.url, method: route.method, options });
+    },
+    reload: vi.fn(),
+};
+
+/**
+ * Ends the last visit with success: it calls `onSuccess` with the page,
+ * then `onFinish`.
+ */
+export function finishLastVisit(
+    page: { props: Record<string, unknown> } = { props: {} },
+): void {
+    const visit = visits.at(-1);
+
+    act(() => {
+        visit?.options.onSuccess?.(page);
+        visit?.options.onFinish?.();
+    });
 }

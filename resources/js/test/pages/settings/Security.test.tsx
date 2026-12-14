@@ -1,5 +1,5 @@
+import { HttpResponseError } from '@inertiajs/core';
 import {
-    act,
     cleanup,
     fireEvent,
     render,
@@ -10,22 +10,16 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Security from '@/pages/settings/Security';
-import { setFormState } from '@/test/inertia-mock';
+import {
+    finishLastVisit,
+    resetVisits,
+    setFormState,
+    visits,
+} from '@/test/inertia-mock';
 
-type Visit = {
-    onSuccess?: (page: { props: Record<string, unknown> }) => void;
-    onFinish?: () => void;
-};
+const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 
-const mocks = vi.hoisted(() => ({
-    visit: vi.fn(),
-    request: vi.fn(),
-}));
-
-vi.mock('@inertiajs/react', async () => ({
-    ...(await import('@/test/inertia-mock')),
-    router: { visit: mocks.visit, reload: vi.fn() },
-}));
+vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
 vi.mock('@inertiajs/core', async (original) => ({
     ...(await original<typeof import('@inertiajs/core')>()),
@@ -58,11 +52,7 @@ function answerRequests(): void {
 
 /** Ends the last router visit with success and the new page props. */
 function succeedLastVisit(props: Record<string, unknown> = {}): void {
-    const options = mocks.visit.mock.lastCall?.[1] as Visit;
-    act(() => {
-        options.onSuccess?.({ props: { twoFactorEnabled: false, ...props } });
-        options.onFinish?.();
-    });
+    finishLastVisit({ props: { twoFactorEnabled: false, ...props } });
 }
 
 function button(name: string): HTMLElement {
@@ -73,7 +63,7 @@ beforeEach(() => {
     // useBackCloses restores the scroll position. jsdom has no scrolling.
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     setFormState();
-    mocks.visit.mockReset();
+    resetVisits();
     mocks.request.mockReset();
     answerRequests();
 });
@@ -152,16 +142,17 @@ describe('Security', () => {
             screen.getByText('Two-factor authentication is off.'),
         ).toBeInTheDocument();
         fireEvent.click(button('Turn on two-factor authentication'));
-        expect(mocks.visit.mock.lastCall?.[0]).toMatchObject({
+        expect(visits.at(-1)).toMatchObject({
             url: '/user/two-factor-authentication',
             method: 'post',
         });
         succeedLastVisit();
 
-        const qr = await screen.findByRole('img', { name: /QR code/ });
-        expect(qr).toHaveAccessibleName(
-            `QR code for the setup key ${SETUP_KEY}`,
-        );
+        expect(
+            await screen.findByRole('img', {
+                name: 'QR code for the authenticator app',
+            }),
+        ).toBeInTheDocument();
         expect(screen.getByText(SETUP_KEY)).toBeInTheDocument();
         expect(button('Copy the setup key')).toBeInTheDocument();
         expect(screen.getByText(/Google Authenticator/)).toBeInTheDocument();
@@ -202,8 +193,77 @@ describe('Security', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
 
         fireEvent.click(button('Turn on two-factor authentication'));
-        expect(mocks.visit).toHaveBeenCalledTimes(1);
+        expect(visits).toHaveLength(1);
         expect(await screen.findByText(SETUP_KEY)).toBeInTheDocument();
+    });
+
+    it('says that the setup ended after a 404, and a new start sends a new enable request', async () => {
+        const answer = mocks.request.getMockImplementation()!;
+        mocks.request.mockImplementation((config: { url: string }) =>
+            config.url === '/user/two-factor-secret-key'
+                ? Promise.reject(
+                      new HttpResponseError(
+                          'Request failed with status 404',
+                          { status: 404, data: '', headers: {} },
+                          config.url,
+                      ),
+                  )
+                : answer(config),
+        );
+        render(
+            <Security
+                passwordRules=""
+                canManageTwoFactor
+                twoFactorEnabled={false}
+                requiresConfirmation
+            />,
+        );
+
+        fireEvent.click(button('Turn on two-factor authentication'));
+        succeedLastVisit();
+        expect(await screen.findByText('The setup ended.')).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Try again' }),
+        ).not.toBeInTheDocument();
+        expect(button('Enter the code')).toBeDisabled();
+
+        answerRequests();
+        fireEvent.click(button('Cancel'));
+        await waitFor(() =>
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        fireEvent.click(button('Turn on two-factor authentication'));
+        expect(visits).toHaveLength(2);
+        succeedLastVisit();
+        expect(await screen.findByText(SETUP_KEY)).toBeInTheDocument();
+    });
+
+    it('offers no Try again when the recovery codes are gone (404)', async () => {
+        mocks.request.mockRejectedValueOnce(
+            new HttpResponseError(
+                'Request failed with status 404',
+                { status: 404, data: '', headers: {} },
+                '/user/two-factor-recovery-codes',
+            ),
+        );
+        render(
+            <Security canManageTwoFactor twoFactorEnabled passwordRules="" />,
+        );
+
+        fireEvent.click(button('Make new recovery codes'));
+        fireEvent.click(button('Make new recovery codes'));
+        succeedLastVisit({ twoFactorEnabled: true });
+
+        expect(
+            await screen.findByText(
+                'The recovery codes are not available now.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Try again' }),
+        ).not.toBeInTheDocument();
     });
 
     it('does not open the setup when the account already has two-factor on', () => {
@@ -240,7 +300,7 @@ describe('Security', () => {
         expect(button('Cancel')).toHaveFocus();
 
         fireEvent.click(button('Turn off two-factor authentication'));
-        expect(mocks.visit.mock.lastCall?.[0]).toMatchObject({
+        expect(visits.at(-1)).toMatchObject({
             url: '/user/two-factor-authentication',
             method: 'delete',
         });
@@ -254,7 +314,7 @@ describe('Security', () => {
         fireEvent.click(button('Make new recovery codes'));
         screen.getByRole('alertdialog', { name: 'Make new recovery codes?' });
         fireEvent.click(button('Make new recovery codes'));
-        expect(mocks.visit.mock.lastCall?.[0]).toMatchObject({
+        expect(visits.at(-1)).toMatchObject({
             url: '/user/two-factor-recovery-codes',
             method: 'post',
         });

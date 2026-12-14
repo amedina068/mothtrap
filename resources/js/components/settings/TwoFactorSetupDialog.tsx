@@ -2,16 +2,12 @@ import type { RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import { AuthForm } from '@/components/common/AuthForm';
+import { Banner } from '@/components/common/Banner';
 import { CopyField } from '@/components/common/CopyButton';
 import { ErrorState } from '@/components/common/ErrorState';
 import { Field } from '@/components/common/Field';
 import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
 import { RecoveryCodesStep } from '@/components/settings/RecoveryCodes';
-import {
-    requestJson,
-    SecretMissing,
-    useSecretRequest,
-} from '@/components/settings/secret-request';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -24,6 +20,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useBackCloses } from '@/hooks/use-back-closes';
 import { useSaveFailure } from '@/hooks/use-save-failure';
+import { useSecretRequest } from '@/hooks/use-secret-request';
+import { requestJson, SecretMissing } from '@/lib/two-factor-requests';
 import { confirm, qrCode, secretKey } from '@/routes/two-factor';
 
 /** A plain-language guide to two-factor authentication. */
@@ -32,18 +30,18 @@ const GUIDE_URL =
 
 type Setup = { svg: string; key: string };
 
-async function loadSetup(onSetupEnded: () => void): Promise<Setup> {
+/**
+ * Loads the QR code and the setup key. A 404 or an empty answer means
+ * that the server ended the setup, so it throws `SecretMissing`.
+ */
+async function loadSetup(): Promise<Setup> {
     const [qr, key] = await Promise.all([
         requestJson<{ svg?: string }>(qrCode()),
         requestJson<{ secretKey?: string }>(secretKey()),
     ]);
 
     if (!qr.svg || !key.secretKey) {
-        onSetupEnded();
-
-        throw new SecretMissing(
-            'The setup ended. Close this window, then turn on two-factor authentication again.',
-        );
+        throw new SecretMissing();
     }
 
     return { svg: qr.svg, key: key.secretKey };
@@ -53,6 +51,7 @@ type ScanStepProps = {
     nextLabel: string;
     onNext: () => void;
     onCancel: () => void;
+    /** The server ended the setup, so the next start needs a new one. */
     onSetupEnded: () => void;
 };
 
@@ -62,7 +61,15 @@ function ScanStep({
     onCancel,
     onSetupEnded,
 }: ScanStepProps) {
-    const setup = useSecretRequest(() => loadSetup(onSetupEnded));
+    const setup = useSecretRequest(() =>
+        loadSetup().catch((error: unknown) => {
+            if (error instanceof SecretMissing) {
+                onSetupEnded();
+            }
+
+            throw error;
+        }),
+    );
 
     return (
         <>
@@ -75,7 +82,12 @@ function ScanStep({
                     </li>
                     <li>In the app, add an account and scan this QR code.</li>
                 </ol>
-                {setup.failure ? (
+                {setup.missing ? (
+                    <Banner variant="destructive" title="The setup ended.">
+                        Close this window, then turn on two-factor
+                        authentication again.
+                    </Banner>
+                ) : setup.failure ? (
                     <ErrorState
                         title="The setup key did not load."
                         description={setup.failure}
@@ -86,7 +98,7 @@ function ScanStep({
                         {/* An img runs no script from the SVG. */}
                         <img
                             src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(setup.data.svg)}`}
-                            alt={`QR code for the setup key ${setup.data.key}`}
+                            alt="QR code for the authenticator app"
                             className="mx-auto size-48 rounded-lg"
                         />
                         <div className="flex flex-col gap-2">
@@ -191,10 +203,11 @@ type TwoFactorSetupDialogProps = {
     open: boolean;
     requiresConfirmation: boolean;
     onClose: () => void;
-    /** Two-factor is on. The recovery codes show next. */
-    onFinished: () => void;
-    /** The server has no setup key now, so the next start needs a new one. */
-    onSetupEnded: () => void;
+    /**
+     * The started setup is over: two-factor is on, or the server ended the
+     * setup. The next start sends a new enable request.
+     */
+    onSetupDone: () => void;
     focusAfterClose: RefObject<HTMLElement | null>;
 };
 
@@ -207,8 +220,7 @@ export function TwoFactorSetupDialog({
     open,
     requiresConfirmation,
     onClose,
-    onFinished,
-    onSetupEnded,
+    onSetupDone,
     focusAfterClose,
 }: TwoFactorSetupDialogProps) {
     const [step, setStep] = useState<Step>('scan');
@@ -219,7 +231,7 @@ export function TwoFactorSetupDialog({
     }
 
     function finish(): void {
-        onFinished();
+        onSetupDone();
         setStep('codes');
     }
 
@@ -265,7 +277,7 @@ export function TwoFactorSetupDialog({
                                         : finish()
                                 }
                                 onCancel={close}
-                                onSetupEnded={onSetupEnded}
+                                onSetupEnded={onSetupDone}
                             />
                         ) : (
                             <CodeStep

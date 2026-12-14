@@ -1,11 +1,8 @@
 import type { RefObject } from 'react';
 
+import { Banner } from '@/components/common/Banner';
 import { CopyButton } from '@/components/common/CopyButton';
 import { ErrorState } from '@/components/common/ErrorState';
-import {
-    requestJson,
-    useSecretRequest,
-} from '@/components/settings/secret-request';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -16,6 +13,8 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useSecretRequest } from '@/hooks/use-secret-request';
+import { requestJson } from '@/lib/two-factor-requests';
 import { recoveryCodes } from '@/routes/two-factor';
 
 type RecoveryCodesStepProps = {
@@ -50,7 +49,15 @@ export function RecoveryCodesStep({
                     code works one time. Save the codes in a password manager
                     now. rustybar does not show them again.
                 </p>
-                {codes.failure ? (
+                {codes.missing ? (
+                    <Banner
+                        variant="destructive"
+                        title="The recovery codes are not available now."
+                    >
+                        rustybar shows the codes only right after it makes them.
+                        Close this window, then make new recovery codes.
+                    </Banner>
+                ) : codes.failure ? (
                     <ErrorState
                         title="The recovery codes did not load."
                         description={codes.failure}
