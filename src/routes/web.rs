@@ -3,7 +3,7 @@ use laravel::http::Method;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, home, projects, session, setup};
+use crate::http::handlers::{dashboard, home, issue_comments, issue_states, issues, projects, session, setup};
 use crate::http::middleware::flash_session_end;
 
 pub fn routes(route: &mut Router) {
@@ -29,6 +29,13 @@ pub fn routes(route: &mut Router) {
             route.post("/logout", session::destroy);
             route.any("/dashboard", dashboard::show);
             route.get("/projects", projects::index);
+
+            route.get("/projects/{project}/issues", issues::index);
+            route.post("/projects/{project}/issues/bulk", issue_states::bulk);
+            route.get("/projects/{project}/issues/{issue}", issues::show);
+            route.post("/projects/{project}/issues/{issue}/status", issue_states::status);
+            route.post("/projects/{project}/issues/{issue}/assignee", issue_states::assignee);
+            route.post("/projects/{project}/issues/{issue}/comments", issue_comments::store);
         });
     });
 

@@ -3,6 +3,9 @@
 
 pub mod dashboard;
 pub mod home;
+pub mod issue_comments;
+pub mod issue_states;
+pub mod issues;
 pub mod projects;
 pub mod session;
 pub mod setup;

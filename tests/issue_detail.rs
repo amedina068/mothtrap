@@ -1,0 +1,470 @@
+//! The issue page: the detail of an event, the counts poll, the chart, the activity and the
+//! access rules. Ported from `IssueDetailTest`, `IssueChartsTest` and `IssuePagesTest` (php-final).
+
+mod issue_support;
+
+use app::models::Role;
+use issue_support::*;
+use laravel::db::{self, col};
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+use serde_json::Value;
+
+fn page_url(project_id: i64, issue_id: i64) -> String {
+    format!("/projects/{project_id}/issues/{issue_id}")
+}
+
+#[laravel::test]
+async fn the_page_with_the_latest_and_a_selected_event(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (_, older) = create_event(issue, fixture("php-laravel-queue-job")).await?;
+    let (_, latest) = create_event(issue, fixture("message-only")).await?;
+    let url = page_url(project.id, issue);
+
+    let page = app.get(&url).acting_as(&user).await.assert_ok().assert_inertia();
+    page.component("issues/Show")
+        .equals("detail.event.event_id", latest.clone())
+        .equals("detail.navigation.older", older.clone())
+        .equals("detail.navigation.newer", json!(null))
+        .equals("detail.navigation.oldest", older.clone())
+        .equals("detail.navigation.latest", latest.clone())
+        .equals("can.update", true)
+        .equals("members", json!([{ "id": user.id, "name": user.name }]))
+        .equals("activity", json!([]))
+        .equals("workspace.project.id", project.id)
+        .missing("counts")
+        .missing("chart")
+        .deferred("chart", &["chart"]);
+    page.load_deferred_props()
+        .await
+        .has_count("chart.hours", 24)
+        .has_count("chart.days", 14);
+
+    app.get(format!("{url}?event={older}"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.event.event_id", older.clone())
+        .equals("detail.navigation.newer", latest.clone())
+        .equals("detail.laravel.kind", "queue_job")
+        .equals(
+            "detail.exceptions.0.frames.0.function",
+            "App\\Services\\InvoiceMailer::send",
+        )
+        .missing("detail.frames");
+
+    app.get(format!("{url}?event={}", older.to_uppercase()))
+        .acting_as(&user)
+        .await
+        .assert_ok();
+    app.get(format!("{url}?event=00000000-0000-4000-8000-000000000000"))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+    app.get(format!("{url}?event=not-a-uuid"))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_laravel_queue_job_event(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    create_event(issue, fixture("php-laravel-queue-job")).await?;
+
+    let page = app
+        .get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia();
+
+    page.equals("detail.event.transaction", "App\\Jobs\\SendInvoiceEmail")
+        .has_count("detail.exceptions", 1)
+        .equals("detail.exceptions.0.type", "RuntimeException")
+        .equals("detail.exceptions.0.frames.0.in_app", true)
+        .equals("detail.exceptions.0.frames.0.lineno", 27)
+        .has_count("detail.exceptions.0.frames.0.pre_context", 3)
+        .equals("detail.exceptions.0.frames.3.in_app", false)
+        .equals("detail.breadcrumbs.0.category", "queue.job")
+        .equals("detail.user", json!({ "id": "42", "email": "ana@example.com" }))
+        .equals("detail.request", json!(null))
+        .equals("detail.contexts.os.name", "Linux")
+        .equals("detail.laravel.kind", "queue_job")
+        .equals(
+            "detail.laravel.queue_job",
+            json!({
+                "job": "App\\Jobs\\SendInvoiceEmail",
+                "queue": "emails",
+                "connection": "redis",
+                "attempts": 3,
+                "message_id": "5d1c7b8e-2f4a-4e6b-9c3d-8a7f6e5d4c3b",
+            }),
+        )
+        .equals("detail.laravel.versions.laravel", "v13.17.0")
+        .equals("detail.laravel.versions.php", "8.4.28");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_other_fixtures(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let detail = |fixture_name: &'static str| {
+        let app = &app;
+        let user = user.clone();
+        let project_id = project.id;
+        async move {
+            let issue = create_issue(project_id, NewIssue::default()).await.unwrap();
+            create_event(issue, fixture(fixture_name)).await.unwrap();
+            let page = app
+                .get(page_url(project_id, issue))
+                .acting_as(&user)
+                .await
+                .assert_inertia();
+            page.prop("detail").cloned().unwrap()
+        }
+    };
+
+    let http = detail("pii-scrubbed").await;
+    assert_eq!(http["laravel"]["kind"], "route");
+    assert_eq!(
+        http["laravel"]["route"],
+        json!({ "method": "POST", "uri": "POST /checkout/pay", "url": "https://shop.example.com/checkout/pay" })
+    );
+    assert_eq!(
+        http["request"]["query"],
+        json!([["token", "[Filtered]"], ["page", "2"]])
+    );
+    assert_eq!(http["request"]["headers"]["Authorization"], "[Filtered]");
+    assert_eq!(http["request"]["data"]["password"], "[Filtered]");
+
+    let command = detail("rollbar-message").await;
+    assert_eq!(command["laravel"]["kind"], "command");
+    assert_eq!(
+        command["laravel"]["command"],
+        json!({ "name": "export:nightly", "input": "export:nightly" })
+    );
+    assert_eq!(command["exceptions"], json!([]));
+    assert!(command["event"]["message"].is_string());
+
+    let chained = detail("python-chained-exception").await;
+    let types: Vec<&Value> = chained["exceptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["type"])
+        .collect();
+    assert_eq!(types, [&json!("RefundError"), &json!("KeyError")]);
+    assert_eq!(chained["laravel"], json!(null));
+    assert_eq!(chained["request"]["method"], "POST");
+
+    for name in [
+        "js-browser-breadcrumbs",
+        "node-unhandled-rejection",
+        "rollbar-js-trace-telemetry",
+        "rollbar-trace-chain",
+    ] {
+        let detail = detail(name).await;
+        assert!(detail["event"].is_object(), "{name}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_stack_trace_of_a_message_is_one_entry_with_no_type(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let mut payload = fixture("message-only");
+    payload["stacktrace"] = json!({ "frames": [
+        { "function": "main", "filename": "billing/run.py", "lineno": 3, "in_app": true },
+        { "function": "charge", "filename": "billing/charge.py", "lineno": 41, "in_app": true },
+    ]});
+    create_event(issue, payload).await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("detail.exceptions", 1)
+        .equals("detail.exceptions.0.type", json!(null))
+        .equals("detail.exceptions.0.value", "Retrying charge 3 of 5 for order 1042")
+        .equals("detail.exceptions.0.frames.0.function", "charge")
+        .equals("detail.exceptions.0.frames.1.function", "main");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_issue_times_are_utc_with_a_z_and_an_issue_can_have_no_event(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(
+        project.id,
+        NewIssue {
+            first_seen: Some(at("2026-12-11 08:00:00")),
+            last_seen: Some(at("2026-12-11 09:00:00")),
+            times_seen: 12,
+            users_seen: 4,
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.issue.first_seen", "2026-12-11T08:00:00Z")
+        .equals("detail.issue.last_seen", "2026-12-11T09:00:00Z")
+        .equals("detail.issue.resolved_at", json!(null))
+        .equals("detail.issue.times_seen", 12)
+        .equals("detail.issue.users_seen", 4)
+        .equals("detail.issue.assignee", json!(null))
+        .equals("detail.event", json!(null))
+        .equals("detail.navigation", json!(null))
+        .equals("detail.exceptions", json!([]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_poll_reloads_only_the_counts(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(
+        project.id,
+        NewIssue {
+            times_seen: 3,
+            users_seen: 1,
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+    let page = app
+        .get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia();
+
+    db::table("issues")
+        .filter(col("id").eq(issue))
+        .update(db::values! { times_seen: 7, users_seen: 2, last_seen: at("2026-12-13 10:00:00") })
+        .await?;
+
+    page.reload_only(&["counts"])
+        .await
+        .equals(
+            "counts",
+            json!({ "times_seen": 7, "users_seen": 2, "last_seen": "2026-12-13T10:00:00Z" }),
+        )
+        .missing("detail")
+        .missing("members")
+        .missing("activity")
+        .missing("can");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_tag_summary_has_the_top_values_and_their_share(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+
+    for (index, (environment, release)) in [
+        ("production", "1.0"),
+        ("production", "1.1"),
+        ("production", "1.1"),
+        ("staging", "1.1"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (event, _) = create_event_in(issue, fixture("message-only"), Some(environment), Some(release)).await?;
+        add_tag(event, "browser", if index == 0 { "Firefox" } else { "Chrome" }).await?;
+    }
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("detail.tags", 3)
+        .equals("detail.tags.0.key", "browser")
+        .equals("detail.tags.0.total", 4)
+        .equals(
+            "detail.tags.0.values",
+            json!([
+                { "value": "Chrome", "count": 3, "share": 0.75 },
+                { "value": "Firefox", "count": 1, "share": 0.25 },
+            ]),
+        )
+        .equals("detail.tags.1.key", "environment")
+        .equals(
+            "detail.tags.1.values",
+            json!([
+                { "value": "production", "count": 3, "share": 0.75 },
+                { "value": "staging", "count": 1, "share": 0.25 },
+            ]),
+        )
+        .equals("detail.tags.2.key", "release")
+        .equals("detail.tags.2.values.0.value", "1.1");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_assignee_and_a_broken_payload(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(
+        project.id,
+        NewIssue {
+            assigned_user_id: Some(user.id),
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+    let (event, event_id) = create_event(issue, fixture("php-laravel-queue-job")).await?;
+    db::table("events")
+        .filter(col("id").eq(event))
+        .update(db::values! { payload: b"not gzip".to_vec() })
+        .await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("detail.issue.assignee", json!({ "id": user.id, "name": user.name }))
+        .equals("detail.event.event_id", event_id)
+        .equals("detail.exceptions", json!([]))
+        .equals("detail.laravel", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_chart_reads_the_hourly_counts(app: Application) -> laravel::Result<()> {
+    app.travel_to("2026-12-13T10:30:00Z".parse::<Timestamp>()?);
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    add_hourly_count(issue, at("2026-12-13 10:00:00"), 3).await?;
+    add_hourly_count(issue, at("2026-12-13 09:00:00"), 2).await?;
+    add_hourly_count(issue, at("2026-12-05 09:00:00"), 7).await?;
+    add_hourly_count(issue, at("2026-11-01 09:00:00"), 100).await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .load_deferred_props()
+        .await
+        .equals("chart.hours.23", json!({ "time": "2026-12-13T10:00:00Z", "count": 3 }))
+        .equals("chart.hours.22", json!({ "time": "2026-12-13T09:00:00Z", "count": 2 }))
+        .equals("chart.hours.0.time", "2026-12-12T11:00:00Z")
+        .equals("chart.days.13", json!({ "time": "2026-12-13", "count": 5 }))
+        .equals("chart.days.5", json!({ "time": "2026-12-05", "count": 7 }))
+        .equals("chart.days.0.time", "2026-11-30");
+
+    // The list rows show the same counts as a 24-hour sparkline.
+    app.get(format!("/projects/{}/issues", project.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("issues.data.0.sparkline.23", 3)
+        .equals("issues.data.0.sparkline.22", 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_activity_lists_the_comments_and_the_changes_newest_first(app: Application) -> laravel::Result<()> {
+    app.travel_to("2026-12-13T10:00:00Z".parse::<Timestamp>()?);
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let base = format!("/projects/{}/issues/{issue}", project.id);
+
+    app.post(format!("{base}/status"))
+        .acting_as(&user)
+        .json(json!({ "status": "resolved" }))
+        .await
+        .assert_redirect();
+    app.travel(1.minute());
+    app.post(format!("{base}/comments"))
+        .acting_as(&user)
+        .json(json!({ "body": "Look at the import job." }))
+        .await
+        .assert_redirect();
+
+    app.get(&base)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("activity", 2)
+        .equals("activity.0.type", "comment")
+        .equals("activity.0.body", "Look at the import job.")
+        .equals("activity.0.user", user.name.clone())
+        .equals("activity.0.created_at", "2026-12-13T10:01:00Z")
+        .equals("activity.1.type", "resolved")
+        .equals("activity.1.data", json!(null))
+        .equals("activity.1.body", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_issue_of_another_project_or_organization_answers_404(app: Application) -> laravel::Result<()> {
+    let (user, organization, project) = workspace(Role::Owner).await?;
+    let other = app::actions::create_project::create_project(&organization, "Other", None).await?;
+    let foreign = create_issue(other.id, NewIssue::default()).await?;
+    let own = create_issue(project.id, NewIssue::default()).await?;
+    let (stranger, _, _) = workspace(Role::Owner).await?;
+
+    app.get(page_url(project.id, foreign))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+    app.get(page_url(project.id, own))
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+    app.get(format!("/projects/{}/issues/abc", project.id))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_large_payload_keeps_the_issue_page_fast(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let mut payload = fixture("php-laravel-queue-job");
+    let mut frame = payload["exception"]["values"][0]["stacktrace"]["frames"][3].clone();
+    frame["vars"] = json!({ "payload": "x".repeat(3200) });
+    payload["exception"]["values"][0]["stacktrace"]["frames"] = Value::Array(vec![frame; 250]);
+    let crumb = payload["breadcrumbs"][0].clone();
+    payload["breadcrumbs"] = Value::Array(vec![crumb; 100]);
+    let (_, large) = create_event(issue, payload).await?;
+
+    for _ in 0..50 {
+        create_event(issue, fixture("message-only")).await?;
+    }
+
+    let start = std::time::Instant::now();
+    app.get(format!("{}?event={large}", page_url(project.id, issue)))
+        .acting_as(&user)
+        .await
+        .assert_ok();
+
+    // PHP allowed 1.5 s. A debug build on Postgres with parallel tests needs more room.
+    assert!(
+        start.elapsed().as_millis() < 3000,
+        "The issue page took {:?}.",
+        start.elapsed()
+    );
+
+    Ok(())
+}
