@@ -1,0 +1,144 @@
+//! The real webhook client against a local listener: the pin, no redirect, the status of an
+//! error, and a big answer that the client does not read to the end.
+
+use std::net::IpAddr;
+
+use app::alerts::webhook_http::{HttpFailure, WebhookHttp, WebhookRequest, client};
+use app::alerts::webhook_url::Pin;
+use laravel::testing::prelude::*;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+
+/// A listener that answers each request with `answer` and sends the request text to the test.
+async fn listener(answer: Vec<u8>) -> (u16, mpsc::UnboundedReceiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sender, receiver) = mpsc::unbounded_channel();
+
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let sender = sender.clone();
+            let answer = answer.clone();
+
+            tokio::spawn(async move {
+                let mut buffer = vec![0; 16 * 1024];
+                let read = stream.read(&mut buffer).await.unwrap_or(0);
+                let _ = sender.send(String::from_utf8_lossy(&buffer[..read]).into_owned());
+                let _ = stream.write_all(&answer).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+
+    (port, receiver)
+}
+
+fn pin(host: &str, port: u16) -> Pin {
+    Pin {
+        host: host.to_owned(),
+        port,
+        addresses: vec!["127.0.0.1".parse::<IpAddr>().unwrap()],
+    }
+}
+
+fn request(url: &str, pin: Option<Pin>) -> WebhookRequest {
+    WebhookRequest {
+        url: url.parse().unwrap(),
+        pin,
+        headers: vec![("X-Rustybar-Event".to_owned(), "test".to_owned())],
+        body: "{\"type\":\"test\"}".to_owned(),
+    }
+}
+
+#[laravel::test]
+async fn the_pin_connects_to_the_checked_address_with_no_dns_lookup(_app: Application) {
+    let (port, mut requests) = listener(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+    // The name does not resolve: only the pin can connect it.
+    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+
+    let result = WebhookHttp::live()
+        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .await;
+
+    assert_eq!(result, Ok(()));
+    let sent = requests.recv().await.unwrap();
+    assert!(sent.starts_with("POST /hook HTTP/1.1"));
+    assert!(
+        sent.to_ascii_lowercase()
+            .contains(&format!("host: hooks.rustybar.invalid:{port}"))
+    );
+    assert!(sent.to_ascii_lowercase().contains("content-type: application/json"));
+    assert!(sent.contains("x-rustybar-event: test") || sent.contains("X-Rustybar-Event: test"));
+    assert!(sent.ends_with("{\"type\":\"test\"}"));
+}
+
+#[laravel::test]
+async fn a_redirect_is_not_followed(_app: Application) {
+    let (port, mut requests) = listener(
+        b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data\r\nContent-Length: 0\r\n\r\n"
+            .to_vec(),
+    )
+    .await;
+    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+
+    let result = WebhookHttp::live()
+        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .await;
+
+    assert_eq!(result, Err(HttpFailure::Status(302)));
+    assert!(requests.recv().await.is_some());
+    assert!(requests.try_recv().is_err());
+}
+
+#[laravel::test]
+async fn an_error_status_and_a_big_answer_give_only_the_status(_app: Application) {
+    let mut answer = b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 2000000\r\n\r\n".to_vec();
+    answer.extend(std::iter::repeat_n(b'x', 2_000_000));
+    let (port, _) = listener(answer).await;
+    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+
+    let result = WebhookHttp::live()
+        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .await;
+
+    assert_eq!(result, Err(HttpFailure::Status(500)));
+}
+
+#[laravel::test]
+async fn a_closed_port_is_a_connection_failure(_app: Application) {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+
+    let result = WebhookHttp::live()
+        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .await;
+
+    assert_eq!(result, Err(HttpFailure::Connection));
+}
+
+#[laravel::test]
+async fn the_client_builds_with_and_without_a_pin(_app: Application) {
+    assert!(client(None).is_ok());
+    assert!(client(Some(&pin("hooks.example.com", 443))).is_ok());
+}
+
+#[laravel::test]
+async fn a_host_that_is_not_pinned_never_reaches_the_system_dns(_app: Application) {
+    let (port, mut requests) = listener(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+    // "localhost" resolves on every machine, but the pin names another host.
+    let url = format!("http://localhost:{port}/hook");
+
+    let result = WebhookHttp::live()
+        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .await;
+
+    assert_eq!(result, Err(HttpFailure::Connection));
+    assert!(requests.try_recv().is_err());
+
+    let unpinned = WebhookHttp::live().post(request(&url, None)).await;
+    assert_eq!(unpinned, Err(HttpFailure::Connection));
+}

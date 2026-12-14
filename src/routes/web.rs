@@ -5,9 +5,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
-    confirm_password, dashboard, email_verification, first_event, home, invitations, issue_comments, issue_states,
-    issues, login_link, member_invitations, members, password_reset, project_keys, project_settings, projects,
-    releases, session, setup, two_factor, two_factor_challenge,
+    alert_rules, channels, confirm_password, dashboard, email_verification, first_event, home, invitations,
+    issue_comments, issue_states, issues, login_link, member_invitations, members, password_reset, project_keys,
+    project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -126,6 +126,20 @@ pub fn routes(route: &mut Router) {
                 route.delete("/members/invitations/{invitation}", member_invitations::destroy);
                 route.patch("/members/{member}", members::update);
                 route.delete("/members/{member}", members::destroy);
+
+                // The notification channels of the organization, and the alert rules of a project.
+                route.get("/channels", channels::index);
+                route.post("/channels", channels::store);
+                route.patch("/channels/{channel}", channels::update);
+                route.delete("/channels/{channel}", channels::destroy);
+                route
+                    .post("/channels/{channel}/test", channels::test)
+                    .middleware(Throttle::per_minute(10).bucket("channel-test"));
+
+                route.get("/projects/{project}/alerts", alert_rules::index);
+                route.post("/projects/{project}/alerts", alert_rules::store);
+                route.patch("/projects/{project}/alerts/{rule}", alert_rules::update);
+                route.delete("/projects/{project}/alerts/{rule}", alert_rules::destroy);
 
                 route
                     .get("/settings/security", security::edit)

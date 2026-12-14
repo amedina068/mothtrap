@@ -225,6 +225,26 @@ The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rule
 
 A regression: an event for a resolved issue sets `status = unresolved` and `is_regression = true` in the same transaction. If `resolved_in_release` is set, only an event from another release is a regression. A muted issue gets its events but no state change.
 
+### Alert delivery
+
+The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
+
+1. `rustybar:alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alerts:dispatch`, 120 s) lets one dispatcher run at a time.
+2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. A muted issue sends nothing.
+3. In one transaction, the pass queues one `SendAlertNotification` job for each channel and sets `last_fired_at` on the matched rules. Each signal gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
+4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
+5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal of the mail server (a 5xx reply) fails the job with no other try.
+
+The Slack, Discord and webhook bodies are byte-identical to the PHP app. `tests/alerts_golden.rs` compares them with bodies that the PHP code recorded.
+
+The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. It stops after 10 s and reads at most 64 KiB of an answer. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
+
+`notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the PHP app and the Rust app read the same rows. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
+
+The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
+
+The schedule is in `src/console/mod.rs`: `rustybar:prune` each day at 03:15, `rustybar:issues:unmute` each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
+
 ### Grouping
 
 The ingest computes the fingerprint in this order:

@@ -1,0 +1,164 @@
+//! The four channel types. Each type owns its validation, its stored config, its form fields and
+//! its send. To add a type, add a variant to [`ChannelType`] and a module here.
+//!
+//! The Slack, Discord and generic webhook types post JSON to a URL. They send only through
+//! [`url::send_json`], which checks the URL again and pins the connection (see
+//! `alerts::webhook_url`). A test in `tests/alerts_architecture.rs` keeps it that way.
+
+pub mod discord;
+pub mod email;
+pub mod slack;
+pub mod url;
+pub mod webhook;
+
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::alerts::message::AlertMessage;
+use crate::alerts::webhook_http::HttpFailure;
+use crate::mail::smtp::MailFailure;
+use crate::models::NotificationChannel;
+
+/// The fix of the mail warnings: the banner and the result of an email test.
+pub const EMAIL_FIX: &str = crate::services::mail_health::FIX;
+
+/// The value of `notification_channels.type`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelType {
+    Email,
+    Slack,
+    Discord,
+    Webhook,
+}
+
+impl ChannelType {
+    /// The types in the order of the buttons of the form.
+    pub const ALL: [Self; 4] = [Self::Email, Self::Slack, Self::Discord, Self::Webhook];
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Email => "email",
+            Self::Slack => "slack",
+            Self::Discord => "discord",
+            Self::Webhook => "webhook",
+        }
+    }
+
+    /// Whether the type posts to a URL.
+    pub fn uses_url(self) -> bool {
+        !matches!(self, Self::Email)
+    }
+
+    /// The name of the destination in an error text.
+    pub fn destination(self) -> &'static str {
+        match self {
+            Self::Slack => "Slack",
+            Self::Discord => "Discord",
+            _ => "The webhook",
+        }
+    }
+
+    /// The inputs of the form.
+    pub fn fields(self) -> Value {
+        match self {
+            Self::Email => email::fields(),
+            _ => url::fields(),
+        }
+    }
+
+    /// The destination for the channel list, with no secret part.
+    pub fn target(self, config: &Value) -> String {
+        match self {
+            Self::Email => email::address(config).to_owned(),
+            _ => url::target(config),
+        }
+    }
+
+    /// The values of the edit form. A secret field has a null value and a `set` flag.
+    pub fn editable(self, config: &Value) -> Value {
+        match self {
+            Self::Email => email::editable(config),
+            Self::Webhook => webhook::editable(config),
+            _ => url::editable(config),
+        }
+    }
+
+    /// The config to store, from the form input. On an update, an empty secret field keeps the
+    /// stored value.
+    pub fn config(self, input: &ConfigInput, stored: Option<&Value>) -> laravel::Result<Map<String, Value>> {
+        match self {
+            Self::Email => Ok(email::config(input)),
+            Self::Webhook => webhook::config(input, stored),
+            _ => Ok(url::config(input, stored)),
+        }
+    }
+
+    /// A warning about the setup of this type, or `None` when the setup is good.
+    pub fn health(self) -> Option<String> {
+        match self {
+            Self::Email => crate::services::mail_health::message(),
+            _ => None,
+        }
+    }
+
+    /// Sends the message to the channel.
+    pub async fn send(self, channel: &NotificationChannel, message: &AlertMessage) -> Result<(), SendError> {
+        match self {
+            Self::Email => email::send(channel, message).await,
+            Self::Slack => url::send_json(self, channel, &slack::payload(message), Vec::new()).await,
+            Self::Discord => url::send_json(self, channel, &discord::payload(message), Vec::new()).await,
+            Self::Webhook => webhook::send(channel, message).await,
+        }
+    }
+}
+
+/// The form values of a channel type.
+#[derive(Debug, Clone, Default)]
+pub struct ConfigInput {
+    pub address: Option<String>,
+    pub url: Option<String>,
+    pub rotate_secret: bool,
+}
+
+/// Why a send failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendError {
+    /// The URL failed the SSRF check at send time. The text is safe to show.
+    Refused(String),
+    /// The destination answered with an error, or did not answer.
+    Http(HttpFailure),
+    /// The mail server refused the email.
+    Mail(MailFailure),
+    /// Any other failure, with a short name of its kind.
+    Other(String),
+}
+
+/// The form inputs of each type, keyed by type, in the order of the buttons.
+pub fn all_fields() -> Value {
+    let fields: Map<String, Value> = ChannelType::ALL
+        .into_iter()
+        .map(|kind| (kind.as_str().to_owned(), kind.fields()))
+        .collect();
+
+    Value::Object(fields)
+}
+
+/// The type names, in the order of the buttons.
+pub fn types() -> Vec<&'static str> {
+    ChannelType::ALL.into_iter().map(ChannelType::as_str).collect()
+}
+
+/// A text value of a stored config.
+pub fn config_text<'a>(config: &'a Value, key: &str) -> &'a str {
+    config.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// One form input.
+pub(crate) fn field(name: &str, label: &str, input: &str, secret: bool, placeholder: Option<&str>) -> Value {
+    json!({ "name": name, "label": label, "input": input, "secret": secret, "placeholder": placeholder })
+}

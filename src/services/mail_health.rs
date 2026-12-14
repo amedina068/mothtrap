@@ -21,7 +21,7 @@ pub fn message() -> Option<String> {
 /// The mailer that keeps the mail on this server (`log`), or `None`. A failover mailer uses its
 /// next mailer only when a mailer fails, and the log mailer never fails, so the first mailer of a
 /// failover decides.
-fn local_transport() -> Option<String> {
+pub fn local_transport() -> Option<String> {
     let mail = &laravel::config().mail;
     let mut name = mail.default.clone();
     let mut seen = Vec::new();

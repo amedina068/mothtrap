@@ -11,6 +11,10 @@ pub struct Rustybar {
     /// The file of the app key in the Docker image. The nonce file goes next to it.
     #[env("APP_KEY_FILE")]
     pub app_key_file: Option<String>,
+    /// Lets a webhook channel send to a private network (RFC 1918, CGNAT, IPv6 ULA). Loopback,
+    /// link-local and metadata addresses stay blocked.
+    #[env("RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS", default = false)]
+    pub allow_private_webhooks: bool,
 }
 
 impl Rustybar {

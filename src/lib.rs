@@ -1,10 +1,12 @@
 pub mod actions;
+pub mod alerts;
 mod app;
 pub mod config;
-mod console;
+pub mod console;
 pub mod http;
 pub mod ingest;
 pub mod jobs;
+pub mod mail;
 pub mod models;
 pub mod queries;
 pub mod routes;
