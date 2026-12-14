@@ -317,3 +317,55 @@ export async function deleteProject(
 
     expect(response.status(), `delete project ${project.id}`).toBe(302);
 }
+
+/** A row of the `members` prop of the members page. */
+export type E2eMember = { id: number; name: string; role: string };
+
+/**
+ * The Inertia page object of a GET request, as the signed-in user. The
+ * browser page does not move. A flash of the last request is in `flash`.
+ */
+export async function pageData(
+    page: Page,
+    url: string,
+): Promise<{ props: Record<string, unknown>; flash: Record<string, unknown> }> {
+    const html = await (await page.request.get(url)).text();
+    const data =
+        /<script data-page="app" type="application\/json">(.*?)<\/script>/s.exec(
+            html,
+        );
+
+    if (data === null) {
+        throw new Error(`No page data on ${url}.`);
+    }
+
+    return JSON.parse(data[1]);
+}
+
+/** The members of the organization of the signed-in user. */
+export async function members(page: Page): Promise<E2eMember[]> {
+    return (await pageData(page, '/members')).props.members as E2eMember[];
+}
+
+/**
+ * Opens the members page and waits for its h1 (B-025). With a user, it
+ * logs in first with `logInOnce`.
+ */
+export async function openMembers(page: Page, user?: E2eUser): Promise<void> {
+    if (user) {
+        await logInOnce(page, user);
+    }
+
+    await page.goto('/members');
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'Members' }),
+    ).toBeVisible();
+}
+
+/** The row of one member on the members page. */
+export function memberRow(page: Page, name: string) {
+    return page
+        .getByRole('list', { name: 'Members' })
+        .getByRole('listitem')
+        .filter({ hasText: name });
+}

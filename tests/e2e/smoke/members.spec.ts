@@ -3,47 +3,15 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
     checkEveryViewport,
     fixtures,
-    jsonHeaders,
-    logInOnce,
+    memberRow,
+    members,
+    openMembers,
+    pageData,
+    sendJson,
+    type E2eMember,
 } from '../fixtures';
 
-type PageMember = { id: number; name: string; role: string };
-
 const JOINER = { name: 'Rex Example', role: 'member' };
-
-/** Waits for the page h1 before any other step (B-025). */
-async function openMembers(page: Page): Promise<void> {
-    await page.goto('/members');
-    await expect(
-        page.getByRole('heading', { level: 1, name: 'Members' }),
-    ).toBeVisible();
-}
-
-function memberRow(page: Page, name: string) {
-    return page
-        .getByRole('list', { name: 'Members' })
-        .getByRole('listitem')
-        .filter({ hasText: name });
-}
-
-/** The Inertia page object of a GET request, as the signed-in user. */
-async function pageData(page: Page, url: string) {
-    const html = await (await page.request.get(url)).text();
-    const data =
-        /<script data-page="app" type="application\/json">(.*?)<\/script>/s.exec(
-            html,
-        );
-
-    if (data === null) {
-        throw new Error(`No page data on ${url}.`);
-    }
-
-    return JSON.parse(data[1]);
-}
-
-async function members(page: Page): Promise<PageMember[]> {
-    return (await pageData(page, '/members')).props.members;
-}
 
 /**
  * Invites a new person as the signed-in owner, then accepts the link as a
@@ -53,28 +21,26 @@ async function joinByInvitation(
     page: Page,
     browser: Browser,
     email: string,
-): Promise<PageMember> {
-    const invite = await page.request.post('/members/invitations', {
-        headers: await jsonHeaders(page),
-        data: { email, role: JOINER.role },
-        maxRedirects: 0,
+): Promise<E2eMember> {
+    const invite = await sendJson(page, 'POST', '/members/invitations', {
+        email,
+        role: JOINER.role,
     });
     expect(invite.status(), 'invite').toBe(302);
-    const url: string = (await pageData(page, '/members')).flash.invitation.url;
+    const { invitation } = (await pageData(page, '/members')).flash as {
+        invitation: { url: string };
+    };
+    const url = invitation.url;
 
     const guest = await browser.newContext({ baseURL: page.url() });
 
     try {
         const guestPage = await guest.newPage();
         await guestPage.request.get(url);
-        const accept = await guestPage.request.post(url, {
-            headers: await jsonHeaders(guestPage),
-            data: {
-                name: JOINER.name,
-                password: fixtures().password,
-                password_confirmation: fixtures().password,
-            },
-            maxRedirects: 0,
+        const accept = await sendJson(guestPage, 'POST', url, {
+            name: JOINER.name,
+            password: fixtures().password,
+            password_confirmation: fixtures().password,
         });
         expect(accept.status(), 'accept').toBe(302);
     } finally {
@@ -95,15 +61,13 @@ async function joinByInvitation(
 test.describe('members page', () => {
     // The changes that a test makes. afterEach undoes them, also after a
     // timeout of the test (B-037).
-    let joined: PageMember | null = null;
+    let joined: E2eMember | null = null;
     let changedRole: { id: number; role: string } | null = null;
 
     test.afterEach(async ({ page }) => {
         if (changedRole !== null) {
-            await page.request.patch(`/members/${changedRole.id}`, {
-                headers: await jsonHeaders(page),
-                data: { role: changedRole.role },
-                maxRedirects: 0,
+            await sendJson(page, 'PATCH', `/members/${changedRole.id}`, {
+                role: changedRole.role,
             });
             changedRole = null;
         }
@@ -112,10 +76,7 @@ test.describe('members page', () => {
             const id = joined.id;
 
             if ((await members(page)).some((row) => row.id === id)) {
-                await page.request.delete(`/members/${id}`, {
-                    headers: await jsonHeaders(page),
-                    maxRedirects: 0,
-                });
+                await sendJson(page, 'DELETE', `/members/${id}`, {});
             }
 
             joined = null;
@@ -127,8 +88,7 @@ test.describe('members page', () => {
     }) => {
         test.slow();
         const { users } = fixtures();
-        await logInOnce(page, users.owner);
-        await openMembers(page);
+        await openMembers(page, users.owner);
 
         const owner = memberRow(page, users.owner.name);
         await expect(owner.getByText('(you)')).toBeVisible();
@@ -168,8 +128,7 @@ test.describe('members page', () => {
 
     test('a member sees a read-only list', async ({ page }) => {
         const { users } = fixtures();
-        await logInOnce(page, users.member);
-        await openMembers(page);
+        await openMembers(page, users.member);
 
         await expect(
             page.getByText('Only an owner or an admin can change the members.'),
@@ -186,8 +145,7 @@ test.describe('members page', () => {
     test('changes the role of a member', async ({ page }) => {
         const { users } = fixtures();
         const name = users.twoFactor.name;
-        await logInOnce(page, users.owner);
-        await openMembers(page);
+        await openMembers(page, users.owner);
 
         const id = (await members(page)).find((row) => row.name === name)!.id;
         changedRole = { id, role: 'member' };
@@ -215,8 +173,7 @@ test.describe('members page', () => {
         browser,
     }) => {
         test.slow();
-        await logInOnce(page, fixtures().users.owner);
-        await openMembers(page);
+        await openMembers(page, fixtures().users.owner);
         joined = await joinByInvitation(
             page,
             browser,

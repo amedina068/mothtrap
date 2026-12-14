@@ -1,27 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { fixtures, logInOnce, type E2eUser } from './fixtures';
+import { fixtures, memberRow, openMembers } from './fixtures';
 
 /** The example.com emails in the HTML of the page, its data included. */
 async function emailsInPage(page: Page): Promise<string[]> {
     const emails = (await page.content()).match(/[\w.+-]+@example\.com/g);
 
     return [...new Set(emails ?? [])].sort();
-}
-
-async function openMembers(page: Page, user: E2eUser): Promise<void> {
-    await logInOnce(page, user);
-    await page.goto('/members');
-    await expect(
-        page.getByRole('heading', { level: 1, name: 'Members' }),
-    ).toBeVisible();
-}
-
-function memberRow(page: Page, name: string) {
-    return page
-        .getByRole('list', { name: 'Members' })
-        .getByRole('listitem')
-        .filter({ hasText: name });
 }
 
 test.describe('member emails (T-041)', () => {
