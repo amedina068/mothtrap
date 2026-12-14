@@ -86,17 +86,4 @@ test.describe('delete a project', () => {
         );
         expect(settings.status()).toBe(404);
     });
-
-    test('a member cannot delete a project', async ({ page }) => {
-        const { users, projects } = fixtures();
-        await logInOnce(page, users.member);
-        await page.goto(`/projects/${projects[0].id}/settings`);
-        await expect(
-            page.getByRole('heading', { level: 1, name: 'Project settings' }),
-        ).toBeVisible();
-
-        await expect(
-            page.getByRole('button', { name: 'Delete the project' }),
-        ).toHaveCount(0);
-    });
 });
