@@ -54,8 +54,10 @@ async fn llms_txt_lists_every_tool_every_ability_and_the_install_line(app: Appli
 
 #[laravel::test]
 async fn llms_txt_lists_only_commands_that_exist(app: Application) {
+    let listed = app.command("list").await;
+
     for (name, _) in app::services::agent_docs::COMMANDS {
-        app.command(&format!("{name} --help")).await.assert_successful();
+        listed.assert_output_contains(name);
     }
 }
 
@@ -113,8 +115,8 @@ async fn the_openapi_document_is_the_committed_file_with_the_url_of_this_instanc
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/api/openapi.yaml")).expect("the YAML file");
     let yaml_paths: Vec<&str> = yaml
         .lines()
-        .filter(|line| line.starts_with("  /") && line.ends_with(':'))
-        .map(|line| line.trim().trim_end_matches(':'))
+        .filter(|line| (line.starts_with("  /") || line.starts_with("  '/")) && line.ends_with(':'))
+        .map(|line| line.trim().trim_end_matches(':').trim_matches('\''))
         .collect();
     let json_paths: Vec<&str> = document["paths"]
         .as_object()

@@ -66,7 +66,7 @@ async fn active_key(project_id: i64, kind: KeyKind, scope: Option<KeyScope>) -> 
         ProjectKey::project_id.eq(project_id) & ProjectKey::kind.eq(kind) & ProjectKey::is_active.eq(true);
 
     if let Some(scope) = scope {
-        condition = condition & ProjectKey::scope.eq(scope);
+        condition &= ProjectKey::scope.eq(scope);
     }
 
     ProjectKey::query()
@@ -162,7 +162,7 @@ async fn find_among(reference: &str, organizations: Option<Vec<i64>>) -> laravel
     let mut condition = Project::is_live();
 
     if let Some(organizations) = organizations {
-        condition = condition & Project::organization_id.is_in(organizations);
+        condition &= Project::organization_id.is_in(organizations);
     }
 
     if !reference.is_empty() && reference.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -182,9 +182,9 @@ async fn find_among(reference: &str, organizations: Option<Vec<i64>>) -> laravel
             return Ok(None);
         };
 
-        condition = condition & Project::organization_id.eq(organization.id) & Project::slug.eq(slug);
+        condition &= Project::organization_id.eq(organization.id) & Project::slug.eq(slug);
     } else {
-        condition = condition & Project::slug.eq(reference);
+        condition &= Project::slug.eq(reference);
     }
 
     Project::query()

@@ -81,16 +81,16 @@ pub enum Reply {
 /// A JSON-RPC error with the id of the request when the id is a string or a number.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RpcError {
-    pub id: Option<Value>,
+    pub id: Option<Box<Value>>,
     pub code: i64,
     pub message: String,
-    pub data: Option<Value>,
+    pub data: Option<Box<Value>>,
 }
 
 impl RpcError {
     pub fn new(id: Option<&Value>, code: i64, message: impl Into<String>) -> Self {
         Self {
-            id: id.filter(|id| is_id(id)).cloned(),
+            id: id.filter(|id| is_id(id)).cloned().map(Box::new),
             code,
             message: message.into(),
             data: None,
@@ -98,7 +98,7 @@ impl RpcError {
     }
 
     pub fn with_data(mut self, data: Value) -> Self {
-        self.data = Some(data);
+        self.data = Some(Box::new(data));
         self
     }
 
@@ -107,13 +107,13 @@ impl RpcError {
         error.insert("code".into(), json!(self.code));
         error.insert("message".into(), json!(self.message));
         if let Some(data) = self.data {
-            error.insert("data".into(), data);
+            error.insert("data".into(), *data);
         }
 
         let mut message = Map::new();
         message.insert("jsonrpc".into(), json!("2.0"));
         if let Some(id) = self.id {
-            message.insert("id".into(), id);
+            message.insert("id".into(), *id);
         }
         message.insert("error".into(), Value::Object(error));
 
