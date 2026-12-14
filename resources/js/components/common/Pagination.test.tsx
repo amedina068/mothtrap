@@ -9,8 +9,20 @@ const page = vi.hoisted(() => ({ url: '/' }));
 
 vi.mock('@inertiajs/react', () => ({
     usePage: () => page,
-    Link: ({ children, ...props }: ComponentProps<'a'>) => (
-        <a {...props}>{children}</a>
+    // The visit options become data attributes, so a test can read them.
+    Link: ({
+        children,
+        only,
+        preserveScroll,
+        ...props
+    }: ComponentProps<'a'> & { only?: string[]; preserveScroll?: boolean }) => (
+        <a
+            data-only={only?.join(',')}
+            data-preserve-scroll={preserveScroll?.toString()}
+            {...props}
+        >
+            {children}
+        </a>
     ),
 }));
 
@@ -121,5 +133,28 @@ describe('Pagination', () => {
             'href',
             '/api/issues?status=unresolved&cursor=eyJpZCI6NDJ9',
         );
+    });
+
+    it('gives each link the visit options of its href', () => {
+        const visit = vi.fn(() => ({
+            only: ['issues'],
+            preserveScroll: false,
+        }));
+        render(<Pagination meta={meta()} visit={visit} />);
+
+        for (const name of ['Previous page', 'Next page']) {
+            const link = screen.getByRole('link', { name });
+            expect(link).toHaveAttribute('data-only', 'issues');
+            expect(link).toHaveAttribute('data-preserve-scroll', 'false');
+            expect(visit).toHaveBeenCalledWith(link.getAttribute('href'));
+        }
+    });
+
+    it('makes a full visit when no visit options are given', () => {
+        render(<Pagination meta={meta()} />);
+
+        expect(
+            screen.getByRole('link', { name: 'Next page' }),
+        ).not.toHaveAttribute('data-only');
     });
 });

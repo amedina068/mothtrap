@@ -1,0 +1,181 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import Index from '@/pages/channels/Index';
+import type { Channel, ChannelField } from '@/types/channels';
+
+type SubmitOptions = {
+    onFlash?: (flash: Record<string, unknown>) => void;
+    onSuccess?: () => void;
+};
+
+// The flash of the next submit, and the payloads that the form sent.
+const inertia = vi.hoisted(() => ({
+    flash: {} as Record<string, unknown>,
+    sent: [] as Record<string, unknown>[],
+}));
+
+vi.mock('@inertiajs/react', async () => {
+    const { useRef, useState } = await import('react');
+
+    return {
+        Head: () => null,
+        router: { visit: vi.fn() },
+        useForm: <T extends Record<string, unknown>>(initial: T) => {
+            const [data, setState] = useState(initial);
+            const transform = useRef((value: T): object => value);
+
+            return {
+                data,
+                errors: {},
+                processing: false,
+                setData: (key: keyof T, value: unknown) =>
+                    setState((current) => ({ ...current, [key]: value })),
+                transform: (callback: (value: T) => object) => {
+                    transform.current = callback;
+                },
+                submit: (_route: unknown, options: SubmitOptions) => {
+                    inertia.sent.push(
+                        transform.current(data) as Record<string, unknown>,
+                    );
+                    options.onFlash?.(inertia.flash);
+                    options.onSuccess?.();
+                },
+            };
+        },
+    };
+});
+
+vi.mock('@/layouts/AppLayout', () => ({
+    default: ({ children }: { children: ReactNode }) => <main>{children}</main>,
+}));
+
+const fields: Record<string, ChannelField[]> = {
+    email: [
+        {
+            name: 'address',
+            label: 'Email address',
+            input: 'email',
+            secret: false,
+            placeholder: null,
+        },
+    ],
+    webhook: [
+        {
+            name: 'url',
+            label: 'Webhook URL',
+            input: 'url',
+            secret: true,
+            placeholder: null,
+        },
+    ],
+};
+
+const webhook: Channel = {
+    id: 7,
+    type: 'webhook',
+    name: 'Incident bot',
+    is_active: true,
+    target: 'https://hooks.example.com/…',
+    editable: {
+        url: { value: null, set: true },
+        secret: { value: null, set: true },
+    },
+    last_error: null,
+    last_error_at: null,
+    rules_count: 2,
+};
+
+function renderPage(channels: Channel[]): void {
+    render(
+        <Index
+            channels={channels}
+            types={['email', 'webhook']}
+            fields={fields}
+            can={{ manage: true }}
+        />,
+    );
+}
+
+beforeAll(() => {
+    // The Radix dialog and checkbox measure their size. jsdom has no
+    // ResizeObserver.
+    globalThis.ResizeObserver ??= class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    };
+});
+
+beforeEach(() => {
+    inertia.flash = {};
+    inertia.sent = [];
+});
+
+describe('channels page', () => {
+    it('shows the time and the text of the last failed send', () => {
+        renderPage([
+            {
+                ...webhook,
+                last_error: 'The webhook returned HTTP 500.',
+                last_error_at: '2026-12-13T10:00:00Z',
+            },
+        ]);
+
+        const item = screen.getByRole('listitem');
+        expect(within(item).getByText(/The last send failed/)).toBeVisible();
+        expect(item.querySelector('time')).toHaveAttribute(
+            'datetime',
+            '2026-12-13T10:00:00.000Z',
+        );
+        expect(
+            within(item).getByText('The webhook returned HTTP 500.'),
+        ).toBeVisible();
+    });
+
+    it('shows a new signing secret one time, and Done removes it', () => {
+        inertia.flash = { channel_secret: 'whsec_example_value' };
+        renderPage([webhook]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Edit Incident bot' }),
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save the channel' }),
+        );
+
+        expect(
+            screen.getByText('Copy the signing secret now.'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('whsec_example_value')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+        expect(
+            screen.queryByText('Copy the signing secret now.'),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByText('whsec_example_value'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('sends only the inputs of fields(), with no secret key', () => {
+        renderPage([webhook]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Edit Incident bot' }),
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save the channel' }),
+        );
+
+        expect(inertia.sent).toEqual([
+            {
+                name: 'Incident bot',
+                url: '',
+                is_active: true,
+                rotate_secret: false,
+            },
+        ]);
+    });
+});

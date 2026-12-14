@@ -6,7 +6,10 @@ import type { IssueStatus } from '@/types/issues';
 
 type StatusBadgeProps = {
     status: IssueStatus;
-    /** The issue came back after a resolve. Shows only while unresolved. */
+    /**
+     * The issue came back after a resolve. While the issue is unresolved,
+     * one "Regression" badge shows in place of "Unresolved".
+     */
     regression?: boolean;
     resolvedInRelease?: string | null;
     mutedUntil?: string | null;
@@ -53,7 +56,7 @@ export function StatusBadge({
                     )}
                 </Badge>
             )}
-            {status === 'unresolved' && (
+            {status === 'unresolved' && !regression && (
                 <Badge variant="outline">
                     <CircleDot aria-hidden="true" />
                     Unresolved

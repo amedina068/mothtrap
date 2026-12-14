@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
     addTagFilter,
     DEFAULT_ISSUE_FILTERS,
+    hasActiveFilters,
     hasTagFilter,
     issueFiltersHref,
     parseIssueFilters,
     removeTagFilter,
     serializeIssueFilters,
     withIssueFilters,
+    withoutFilters,
     withPage,
 } from '@/lib/issue-filters';
 
@@ -222,5 +224,41 @@ describe('the filter changes', () => {
                 parseIssueFilters('status=muted'),
             ),
         ).toBe('/projects/1/issues?status=muted');
+    });
+});
+
+describe('active filters', () => {
+    it('counts the level, the environment, the release, the tags and the search as filters', () => {
+        expect(hasActiveFilters(DEFAULT_ISSUE_FILTERS)).toBe(false);
+
+        for (const search of [
+            'level=error',
+            'environment=production',
+            'release=2026.12.1',
+            'tag[]=os:linux',
+            'query=checkout',
+        ]) {
+            expect(hasActiveFilters(parseIssueFilters(search)), search).toBe(
+                true,
+            );
+        }
+    });
+
+    it('does not count the status, the sort or the page as a filter', () => {
+        expect(
+            hasActiveFilters(
+                parseIssueFilters('status=muted&sort=events&page=3'),
+            ),
+        ).toBe(false);
+    });
+
+    it('removes every filter, keeps the status and the sort, and resets the page', () => {
+        const filters = parseIssueFilters(
+            'status=muted&level=error&environment=production&release=2026.12.1&tag[]=os:linux&query=checkout&sort=events&page=3',
+        );
+
+        expect(serializeIssueFilters(withoutFilters(filters))).toBe(
+            'status=muted&sort=events',
+        );
     });
 });

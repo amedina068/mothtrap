@@ -149,7 +149,6 @@ test.describe('setup guide', () => {
             ).__RUSTYBAR_LIVE_POLL_MS__ = 300;
         });
         await logInOnce(page, users.owner);
-        await page.goto('/projects');
         created = await createProject(page, name, 'php');
         const id = created.id;
 
@@ -227,7 +226,6 @@ test.describe('setup guide', () => {
         const name = `Setup guide token e2e ${Date.now()}`;
 
         await logInOnce(page, fixtures().users.owner);
-        await page.goto('/projects');
         created = await createProject(page, name, 'php');
         const id = created.id;
 
