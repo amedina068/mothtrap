@@ -5,8 +5,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
-    alert_rules, channels, confirm_password, dashboard, email_verification, home, invitations, login_link,
-    member_invitations, members, password_reset, projects, session, setup, two_factor, two_factor_challenge,
+    alert_rules, channels, confirm_password, dashboard, email_verification, home, invitations, issue_comments,
+    issue_states, issues, login_link, member_invitations, members, password_reset, projects, session, setup,
+    two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -85,6 +86,13 @@ pub fn routes(route: &mut Router) {
             route.middleware(RequireVerifiedEmail).group(|route| {
                 route.any("/dashboard", dashboard::show);
                 route.get("/projects", projects::index);
+
+                route.get("/projects/{project}/issues", issues::index);
+                route.post("/projects/{project}/issues/bulk", issue_states::bulk);
+                route.get("/projects/{project}/issues/{issue}", issues::show);
+                route.post("/projects/{project}/issues/{issue}/status", issue_states::status);
+                route.post("/projects/{project}/issues/{issue}/assignee", issue_states::assignee);
+                route.post("/projects/{project}/issues/{issue}/comments", issue_comments::store);
 
                 route.get("/members", members::index);
                 route.post("/members/invitations", member_invitations::store);

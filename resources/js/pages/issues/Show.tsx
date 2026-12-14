@@ -1,7 +1,12 @@
 import { Head } from '@inertiajs/react';
 
 import { EmptyState } from '@/components/common/EmptyState';
+import { ActivityFeed } from '@/components/issues/detail/ActivityFeed';
+import { BreadcrumbTimeline } from '@/components/issues/detail/BreadcrumbTimeline';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
+import type { IssueChart } from '@/components/issues/detail/EventChart';
+import { EventChart } from '@/components/issues/detail/EventChart';
+import { EventContext } from '@/components/issues/detail/EventContext';
 import { EventNav } from '@/components/issues/detail/EventNav';
 import {
     EventMessage,
@@ -10,20 +15,20 @@ import {
 import { IssueActions } from '@/components/issues/detail/IssueActions';
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
+import { LaravelPanel } from '@/components/issues/detail/LaravelPanel';
+import { RequestPanel } from '@/components/issues/detail/RequestPanel';
 import { StackTrace } from '@/components/issues/detail/StackTrace';
+import { TagSummary } from '@/components/issues/TagSummary';
 import { useLivePoll } from '@/hooks/useLivePoll';
 import AppLayout from '@/layouts/AppLayout';
-import { formatNumber } from '@/lib/format';
 import { show as projectShow } from '@/routes/projects';
 import {
     show as issueShow,
     index as issuesIndex,
 } from '@/routes/projects/issues';
-import type { ChartPoint, IssueCounts, IssueDetail } from '@/types/issues';
+import type { ActivityItem, IssueCounts, IssueDetail } from '@/types/issues';
 import type { Member } from '@/types/members';
 import type { ProjectRef } from '@/types/projects';
-
-type IssueChart = { hours: ChartPoint[]; days: ChartPoint[] };
 
 type ShowProps = {
     project: ProjectRef;
@@ -35,28 +40,13 @@ type ShowProps = {
     can: { update: boolean };
     /** The assignee choices. */
     members: Member[];
+    /** The comments and the state changes, newest first. */
+    activity: ActivityItem[];
 };
 
 // A module constant, so the poll gets the same array on each render.
 const POLL_PROPS = ['counts'];
 const CHART_PROPS = ['chart'];
-
-function total(points: ChartPoint[]): number {
-    return points.reduce((sum, point) => sum + point.count, 0);
-}
-
-function plural(count: number): string {
-    return `${formatNumber(count)} ${count === 1 ? 'event' : 'events'}`;
-}
-
-function ChartSummary({ chart }: { chart: IssueChart }) {
-    return (
-        <p className="text-body sm:text-sm">
-            {plural(total(chart.hours))} in the last 24 hours.{' '}
-            {plural(total(chart.days))} in the last 14 days.
-        </p>
-    );
-}
 
 export default function Show({
     project,
@@ -65,6 +55,7 @@ export default function Show({
     chart,
     can,
     members,
+    activity,
 }: ShowProps) {
     const { issue, event } = detail;
     const live = useLivePoll({ only: POLL_PROPS });
@@ -112,7 +103,7 @@ export default function Show({
                     errorTitle="The event chart did not load."
                     data={CHART_PROPS}
                 >
-                    {() => chart && <ChartSummary chart={chart} />}
+                    {() => chart && <EventChart chart={chart} />}
                 </DeferredSection>
 
                 {event ? (
@@ -132,6 +123,13 @@ export default function Show({
                                 exceptions={detail.exceptions}
                             />
                         )}
+                        <BreadcrumbTimeline
+                            key={`crumbs-${event.event_id}`}
+                            breadcrumbs={detail.breadcrumbs}
+                        />
+                        <RequestPanel request={detail.request} />
+                        <LaravelPanel laravel={detail.laravel} />
+                        <EventContext detail={detail} />
                         <EventPanel event={event} />
                     </>
                 ) : (
@@ -140,6 +138,18 @@ export default function Show({
                         description="The retention job deleted the old events of this issue. The counts and the chart stay."
                     />
                 )}
+
+                <TagSummary
+                    tags={detail.tags}
+                    issuesPath={issuesIndex(project.id).url}
+                />
+
+                <ActivityFeed
+                    activity={activity}
+                    projectId={project.id}
+                    issueId={issue.id}
+                    canComment={can.update}
+                />
             </div>
         </AppLayout>
     );

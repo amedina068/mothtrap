@@ -1,0 +1,478 @@
+//! The full view of an issue and one of its events for the issue page. The keys of the result:
+//!
+//! - `issue`: the columns of the issue and the assignee.
+//! - `event`: the selected event (default: the latest event), or null when the issue has no
+//!   stored event.
+//! - `navigation`: the event ids of the older, newer, oldest and latest event.
+//! - `exceptions`: the exception chain, the exception that the app raised last first. Each one has
+//!   its frames, the most recent call first. The stack trace of a message is one entry with no type.
+//! - `breadcrumbs`: the breadcrumbs, oldest first.
+//! - `tags`: the top values of each tag in the newest 5,000 events.
+//! - `user`, `request`, `contexts`: from the payload.
+//! - `laravel`: the route, the queue job or the Artisan command of a Laravel event, or null.
+//!
+//! The values from the payload are the data that the SDK sent, so the page shows them as text.
+
+use std::collections::{BTreeMap, HashMap};
+
+use laravel::db::{self, col};
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use serde_json::{Map, Value, json};
+
+use crate::models::{Event, Issue, IssueActivity, IssueComment, User};
+use crate::support::{event_payload, laravel_context, utc};
+
+/// The tag summary reads only the newest events, so the page stays fast for a large issue.
+pub const TAG_SAMPLE_EVENTS: i64 = 5000;
+pub const TOP_TAG_VALUES: usize = 5;
+
+/// The most rows of the activity list.
+pub const ACTIVITY_LIMIT: u64 = 100;
+
+/// The event of the `?event=` query value. A value that is not an event of the issue is 404.
+pub async fn selected_event(issue: &Issue, event_id: &str) -> laravel::Result<Event> {
+    let event_id: Uuid = event_id.to_lowercase().parse().map_err(|_| laravel::abort(404))?;
+
+    Event::query()
+        .filter(Event::project_id.eq(issue.project_id) & Event::issue_id.eq(issue.id) & Event::event_id.eq(event_id))
+        .first()
+        .await?
+        .or_abort(404)
+}
+
+pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<Value> {
+    let event = match event {
+        Some(event) => Some(event),
+        None => {
+            Event::query()
+                .filter(Event::issue_id.eq(issue.id))
+                .order_by(Event::id.desc())
+                .first()
+                .await?
+        }
+    };
+    let payload = event.as_ref().map(payload).unwrap_or_default();
+    let navigation = match &event {
+        Some(event) => Some(navigation(issue.id, event.id).await?),
+        None => None,
+    };
+
+    Ok(json!({
+        "issue": issue_fields(issue).await?,
+        "event": event.as_ref().map(|event| event_fields(event, &payload)),
+        "navigation": navigation,
+        "exceptions": exceptions(&payload),
+        "breadcrumbs": breadcrumbs(payload.get("breadcrumbs")),
+        "tags": tags(issue.id).await?,
+        "user": object(payload.get("user")),
+        "request": request(payload.get("request")),
+        "contexts": object_or_empty(payload.get("contexts")),
+        "laravel": laravel_context::from(&payload),
+    }))
+}
+
+/// The values that change with each new event. The page shows them in `issue` and polls them
+/// alone, so both use this one shape.
+pub fn counts(issue: &Issue) -> Value {
+    json!({
+        "last_seen": utc::iso(issue.last_seen),
+        "times_seen": issue.times_seen,
+        "users_seen": issue.users_seen,
+    })
+}
+
+/// The comments and the activity of the issue, newest first, at most 100 rows. A `commented`
+/// activity row does not show, because its comment shows.
+pub async fn activity(issue_id: i64) -> laravel::Result<Vec<Value>> {
+    let comments = IssueComment::query()
+        .filter(IssueComment::issue_id.eq(issue_id))
+        .order_by(IssueComment::id.desc())
+        .limit(ACTIVITY_LIMIT)
+        .get()
+        .await?;
+    let rows = IssueActivity::query()
+        .filter(IssueActivity::issue_id.eq(issue_id) & IssueActivity::activity_type.ne("commented"))
+        .order_by(IssueActivity::id.desc())
+        .limit(ACTIVITY_LIMIT)
+        .get()
+        .await?;
+    let user_ids: Vec<i64> = comments
+        .iter()
+        .filter_map(|comment| comment.user_id)
+        .chain(rows.iter().filter_map(|row| row.user_id))
+        .collect();
+    let names = user_names(user_ids).await?;
+    let name = |id: Option<i64>| id.and_then(|id| names.get(&id).cloned());
+
+    let mut items: Vec<(i64, bool, i64, Value)> = comments
+        .into_iter()
+        .map(|comment| {
+            let created = comment.created_at.map_or(0, |time| time.as_second());
+            let item = json!({
+                "key": format!("comment-{}", comment.id),
+                "type": "comment",
+                "user": name(comment.user_id),
+                "body": comment.body,
+                "data": null,
+                "created_at": utc::iso_opt(comment.created_at),
+            });
+
+            (created, true, comment.id, item)
+        })
+        .chain(rows.into_iter().map(|row| {
+            let item = json!({
+                "key": format!("activity-{}", row.id),
+                "type": row.activity_type,
+                "user": name(row.user_id),
+                "body": null,
+                "data": row.data,
+                "created_at": utc::iso(row.created_at),
+            });
+
+            (row.created_at.as_second(), false, row.id, item)
+        }))
+        .collect();
+
+    items.sort_by_key(|item| std::cmp::Reverse((item.0, item.1, item.2)));
+    items.truncate(ACTIVITY_LIMIT as usize);
+
+    Ok(items.into_iter().map(|item| item.3).collect())
+}
+
+async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
+    let assignee = match issue.assigned_user_id {
+        Some(id) => User::find(id)
+            .await?
+            .map(|user| json!({ "id": user.id, "name": user.name })),
+        None => None,
+    };
+    let mut fields = json!({
+        "id": issue.id,
+        "project_id": issue.project_id,
+        "title": issue.title,
+        "culprit": issue.culprit,
+        "level": issue.level,
+        "platform": issue.platform,
+        "status": issue.status,
+        "is_regression": issue.is_regression,
+        "regressed_at": utc::iso_opt(issue.regressed_at),
+        "resolved_at": utc::iso_opt(issue.resolved_at),
+        "resolved_in_release": issue.resolved_in_release,
+        "muted_until": utc::iso_opt(issue.muted_until),
+        "first_seen": utc::iso(issue.first_seen),
+        "first_release": issue.first_release,
+        "last_release": issue.last_release,
+        "assignee": assignee,
+    });
+
+    if let (Value::Object(fields), Value::Object(counts)) = (&mut fields, counts(issue)) {
+        fields.extend(counts);
+    }
+
+    Ok(fields)
+}
+
+/// The payload of the event. A broken payload gives an empty event, so the page still shows the
+/// issue.
+fn payload(event: &Event) -> Map<String, Value> {
+    event_payload::decode(&event.payload).unwrap_or_else(|error| {
+        tracing::error!(event = event.id, %error, "The event payload could not be read.");
+        Map::new()
+    })
+}
+
+fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
+    let message = payload.get("message").and_then(Value::as_object);
+    let field = |key: &str| payload.get(key).cloned().unwrap_or(Value::Null);
+
+    json!({
+        "id": event.id,
+        "event_id": event.event_id.to_string(),
+        "received_at": utc::iso(event.received_at),
+        "occurred_at": utc::iso_opt(event.occurred_at),
+        "environment": event.environment,
+        "release": event.release,
+        "level": event.level,
+        "platform": event.platform,
+        "user_id": event.user_id,
+        "payload_size": event.payload_size,
+        "message": message.and_then(|message| message.get("formatted")).cloned(),
+        "message_template": message.and_then(|message| message.get("message")).cloned(),
+        "transaction": field("transaction"),
+        "server_name": field("server_name"),
+        "logger": field("logger"),
+        "dist": field("dist"),
+        "fingerprint": field("fingerprint"),
+        "tags": object_or_empty(payload.get("tags")),
+        "extra": object(payload.get("extra")),
+        "modules": object(payload.get("modules")),
+        "sdk": object(payload.get("sdk")),
+        "source": object(payload.get("source")),
+    })
+}
+
+async fn navigation(issue_id: i64, event_id: i64) -> laravel::Result<Value> {
+    let events = || db::table("events").filter(col("issue_id").eq(issue_id));
+    let id = |uuid: Option<Uuid>| uuid.map(|uuid| uuid.to_string());
+
+    let older = events()
+        .filter(col("id").lt(event_id))
+        .order_by(col("id").desc())
+        .value::<Uuid>("event_id")
+        .await?;
+    let newer = events()
+        .filter(col("id").gt(event_id))
+        .order_by(col("id").asc())
+        .value::<Uuid>("event_id")
+        .await?;
+    let oldest = events().order_by(col("id").asc()).value::<Uuid>("event_id").await?;
+    let latest = events().order_by(col("id").desc()).value::<Uuid>("event_id").await?;
+
+    Ok(json!({ "older": id(older), "newer": id(newer), "oldest": id(oldest), "latest": id(latest) }))
+}
+
+/// The exception chain, the exception that the app raised last first. An event with no exception
+/// and with a stack trace, for example a message with `attach_stacktrace`, gives one entry with no
+/// type. Its value is the message.
+fn exceptions(payload: &Map<String, Value>) -> Vec<Value> {
+    let mut values: Vec<Value> = payload
+        .get("exception")
+        .and_then(|exception| exception.get("values"))
+        .and_then(Value::as_array)
+        .map(|values| values.iter().rev().filter(|value| value.is_object()).cloned().collect())
+        .unwrap_or_default();
+    let stacktrace = payload.get("stacktrace");
+    let has_frames = stacktrace
+        .and_then(|stacktrace| stacktrace.get("frames"))
+        .and_then(Value::as_array)
+        .is_some_and(|frames| !frames.is_empty());
+
+    if values.is_empty() && has_frames {
+        let message = payload
+            .get("message")
+            .and_then(Value::as_object)
+            .and_then(|message| message.get("formatted"))
+            .cloned();
+        values.push(json!({ "value": message, "stacktrace": stacktrace }));
+    }
+
+    values
+        .iter()
+        .map(|value| {
+            let field = |key: &str| value.get(key).cloned().unwrap_or(Value::Null);
+
+            json!({
+                "type": field("type"),
+                "value": field("value"),
+                "module": field("module"),
+                "mechanism": object(value.get("mechanism")),
+                "frames": frames(value.get("stacktrace").and_then(|stacktrace| stacktrace.get("frames"))),
+            })
+        })
+        .collect()
+}
+
+/// The frames with the most recent call first. The payload has the oldest frame first.
+fn frames(frames: Option<&Value>) -> Vec<Value> {
+    let Some(frames) = frames.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    frames
+        .iter()
+        .rev()
+        .filter(|frame| frame.is_object())
+        .map(|frame| {
+            let field = |key: &str| frame.get(key).cloned().unwrap_or(Value::Null);
+            let lines = |key: &str| frame.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+
+            json!({
+                "filename": field("filename"),
+                "abs_path": field("abs_path"),
+                "module": field("module"),
+                "function": field("function"),
+                "lineno": field("lineno"),
+                "colno": field("colno"),
+                "in_app": truthy(frame.get("in_app")),
+                "pre_context": lines("pre_context"),
+                "context_line": field("context_line"),
+                "post_context": lines("post_context"),
+                "vars": object(frame.get("vars")),
+            })
+        })
+        .collect()
+}
+
+fn breadcrumbs(breadcrumbs: Option<&Value>) -> Vec<Value> {
+    let Some(breadcrumbs) = breadcrumbs.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    breadcrumbs
+        .iter()
+        .filter(|breadcrumb| breadcrumb.is_object())
+        .map(|breadcrumb| {
+            let field = |key: &str| breadcrumb.get(key).filter(|value| !value.is_null()).cloned();
+
+            json!({
+                "timestamp": field("timestamp"),
+                "type": field("type").unwrap_or_else(|| json!("default")),
+                "category": field("category"),
+                "message": field("message"),
+                "level": field("level").unwrap_or_else(|| json!("info")),
+                "data": object(breadcrumb.get("data")),
+            })
+        })
+        .collect()
+}
+
+fn request(request: Option<&Value>) -> Value {
+    let Some(request) = request.and_then(Value::as_object).filter(|request| !request.is_empty()) else {
+        return Value::Null;
+    };
+    let query_string = request.get("query_string").and_then(Value::as_str);
+    let query: Vec<[String; 2]> = query_string
+        .unwrap_or("")
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            [url_decode(key), url_decode(value)]
+        })
+        .collect();
+    let field = |key: &str| request.get(key).cloned().unwrap_or(Value::Null);
+
+    json!({
+        "method": field("method"),
+        "url": field("url"),
+        "query_string": query_string,
+        "query": query,
+        "headers": object_or_empty(request.get("headers")),
+        "cookies": object_or_empty(request.get("cookies")),
+        "data": field("data"),
+        "env": object_or_empty(request.get("env")),
+    })
+}
+
+#[derive(db::FromRow)]
+struct TagCount {
+    key: String,
+    value: String,
+    aggregate: i64,
+}
+
+/// The top values of each tag in the newest events of the issue. The environment and the release
+/// come from the event columns when the ingest did not write them as tags.
+async fn tags(issue_id: i64) -> laravel::Result<Vec<Value>> {
+    let limit = TAG_SAMPLE_EVENTS;
+    let mut counts: BTreeMap<String, Vec<(String, i64)>> = BTreeMap::new();
+
+    let rows = db::query!(
+        "SELECT \"key\" AS key, \"value\" AS value, COUNT(*) AS aggregate FROM event_tags \
+         WHERE issue_id = {issue_id} \
+         AND event_id IN (SELECT id FROM events WHERE issue_id = {issue_id} ORDER BY id DESC LIMIT {limit}) \
+         GROUP BY \"key\", \"value\""
+    )
+    .select_as::<TagCount>()
+    .await?;
+
+    for row in rows {
+        counts.entry(row.key).or_default().push((row.value, row.aggregate));
+    }
+
+    if !counts.contains_key("environment") {
+        let rows = db::query!(
+            "SELECT environment AS key, environment AS value, COUNT(*) AS aggregate \
+             FROM (SELECT environment FROM events WHERE issue_id = {issue_id} ORDER BY id DESC LIMIT {limit}) sample \
+             WHERE environment IS NOT NULL GROUP BY environment"
+        )
+        .select_as::<TagCount>()
+        .await?;
+        add_column_counts(&mut counts, "environment", rows);
+    }
+
+    if !counts.contains_key("release") {
+        let rows = db::query!(
+            "SELECT \"release\" AS key, \"release\" AS value, COUNT(*) AS aggregate \
+             FROM (SELECT \"release\" FROM events WHERE issue_id = {issue_id} ORDER BY id DESC LIMIT {limit}) sample \
+             WHERE \"release\" IS NOT NULL GROUP BY \"release\""
+        )
+        .select_as::<TagCount>()
+        .await?;
+        add_column_counts(&mut counts, "release", rows);
+    }
+
+    Ok(counts
+        .into_iter()
+        .map(|(key, mut values)| {
+            values.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let total: i64 = values.iter().map(|(_, count)| count).sum();
+            let top: Vec<Value> = values
+                .into_iter()
+                .take(TOP_TAG_VALUES)
+                .map(|(value, count)| {
+                    let share = (count as f64 / total as f64 * 10_000.0).round() / 10_000.0;
+                    json!({ "value": value, "count": count, "share": share })
+                })
+                .collect();
+
+            json!({ "key": key, "total": total, "values": top })
+        })
+        .collect())
+}
+
+fn add_column_counts(counts: &mut BTreeMap<String, Vec<(String, i64)>>, key: &str, rows: Vec<TagCount>) {
+    if !rows.is_empty() {
+        counts.insert(
+            key.to_owned(),
+            rows.into_iter().map(|row| (row.value, row.aggregate)).collect(),
+        );
+    }
+}
+
+async fn user_names(mut ids: Vec<i64>) -> laravel::Result<HashMap<i64, String>> {
+    ids.sort_unstable();
+    ids.dedup();
+
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let users = User::query().filter(User::id.is_in(&ids)).get().await?;
+
+    Ok(users.into_iter().map(|user| (user.id, user.name)).collect())
+}
+
+/// A JSON object, or null. A list or a scalar is not an object.
+fn object(value: Option<&Value>) -> Value {
+    value.filter(|value| value.is_object()).cloned().unwrap_or(Value::Null)
+}
+
+/// A JSON object, or an empty object.
+fn object_or_empty(value: Option<&Value>) -> Value {
+    value
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}))
+}
+
+/// The truth of a value as PHP `(bool)` reads it.
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(Value::Number(number)) => number.as_f64().is_some_and(|number| number != 0.0),
+        Some(Value::String(text)) => !text.is_empty() && text != "0",
+        Some(Value::Array(items)) => !items.is_empty(),
+        Some(Value::Object(_)) => true,
+    }
+}
+
+/// `urldecode` of PHP: `+` is a space, and `%XX` is a byte.
+fn url_decode(text: &str) -> String {
+    form_urlencoded::parse(format!("x={text}").as_bytes())
+        .next()
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_default()
+}

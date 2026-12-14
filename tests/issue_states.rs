@@ -1,0 +1,748 @@
+//! The state changes of an issue (status, release, mute, assignee), the bulk change and the
+//! comments. Ported from `ChangeIssueStateTest`, `BulkIssueStateTest`, `IssueActionsTest` and the
+//! action tests of `IssuePagesTest` (php-final).
+
+mod issue_support;
+
+use app::models::{Organization, Project, Role, User};
+use issue_support::*;
+use laravel::db::{self, col};
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+
+const NOW: &str = "2026-12-11T10:00:00Z";
+
+struct Setup {
+    user: User,
+    organization: Organization,
+    project: Project,
+    issue: i64,
+}
+
+async fn setup(app: &Application) -> laravel::Result<Setup> {
+    app.travel_to(NOW.parse::<Timestamp>()?);
+    let (user, organization, project) = workspace(Role::Member).await?;
+    let issue = create_issue(
+        project.id,
+        NewIssue {
+            last_release: Some("2026.12.3".into()),
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+
+    Ok(Setup {
+        user,
+        organization,
+        project,
+        issue,
+    })
+}
+
+impl Setup {
+    fn issue_url(&self, issue: i64, action: &str) -> String {
+        format!("/projects/{}/issues/{issue}/{action}", self.project.id)
+    }
+
+    fn status_url(&self) -> String {
+        self.issue_url(self.issue, "status")
+    }
+
+    fn assignee_url(&self) -> String {
+        self.issue_url(self.issue, "assignee")
+    }
+
+    fn bulk_url(&self) -> String {
+        format!("/projects/{}/issues/bulk", self.project.id)
+    }
+
+    fn page(&self) -> String {
+        format!("/projects/{}/issues/{}", self.project.id, self.issue)
+    }
+}
+
+async fn column<T: laravel::db::Decode + Send + Unpin + 'static>(issue: i64, name: &str) -> Option<T> {
+    db::table("issues")
+        .filter(col("id").eq(issue))
+        .value::<T>(name)
+        .await
+        .unwrap()
+}
+
+#[laravel::test]
+async fn the_status_endpoint_resolves_in_the_next_release(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .from(&s.page())
+        .json(json!({ "status": "resolved", "in_next_release": true }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "Issue resolved in 2026.12.3." }),
+        );
+
+    assert_eq!(status_of(s.issue).await?, "resolved");
+    assert_eq!(
+        column::<String>(s.issue, "resolved_in_release").await.as_deref(),
+        Some("2026.12.3")
+    );
+    assert_eq!(activity_types(s.issue).await?, ["resolved_in_release"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_next_release_reads_the_release_in_the_database(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    db::table("issues")
+        .filter(col("id").eq(s.issue))
+        .update(db::values! { last_release: "2026.12.4" })
+        .await?;
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved", "in_next_release": true }))
+        .await
+        .assert_redirect();
+
+    assert_eq!(
+        column::<String>(s.issue, "resolved_in_release").await.as_deref(),
+        Some("2026.12.4")
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_status_actions_in_a_row(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+
+    for (body, status) in [
+        (json!({ "status": "unresolved" }), "unresolved"),
+        (
+            json!({ "status": "muted", "muted_until": "2026-12-12T10:00:00.000Z" }),
+            "muted",
+        ),
+        (json!({ "status": "resolved" }), "resolved"),
+        (json!({ "status": "unresolved" }), "unresolved"),
+    ] {
+        app.post(s.status_url())
+            .acting_as(&s.user)
+            .json(body)
+            .await
+            .assert_redirect();
+        assert_eq!(status_of(s.issue).await?, status);
+    }
+
+    // The first unresolve changes nothing, so it writes no activity row.
+    assert_eq!(activity_types(s.issue).await?, ["muted", "resolved", "unresolved"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bad_input_is_refused(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let refused = [
+        (json!({ "status": "resolved_next_release" }), "status"),
+        (json!({ "status": "deleted" }), "status"),
+        (json!({}), "status"),
+        (
+            json!({ "status": "muted", "muted_until": "2026-12-11T09:00:00Z" }),
+            "muted_until",
+        ),
+        (
+            json!({ "status": "muted", "muted_until": "tomorrow-ish" }),
+            "muted_until",
+        ),
+        (
+            json!({ "status": "resolved", "in_release": "x".repeat(201) }),
+            "in_release",
+        ),
+    ];
+
+    for (body, field) in refused {
+        app.post(s.status_url())
+            .acting_as(&s.user)
+            .json(body.clone())
+            .await
+            .assert_invalid(&[field]);
+    }
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved", "in_release": "2026.12.3", "in_next_release": true }))
+        .await
+        .assert_invalid(&["in_release", "in_next_release"]);
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({}))
+        .await
+        .assert_invalid_messages(&[("status", "Send status, assignee_id, or both.")]);
+
+    assert_eq!(status_of(s.issue).await?, "unresolved");
+    assert!(activity_types(s.issue).await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_next_release_of_an_issue_with_no_release_is_refused(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let issue = create_issue(
+        s.project.id,
+        NewIssue {
+            last_release: None,
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+
+    app.post(s.issue_url(issue, "status"))
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved", "in_next_release": true }))
+        .await
+        .assert_invalid_messages(&[(
+            "in_next_release",
+            "The issue has no release. Resolve it with no release.",
+        )]);
+
+    assert_eq!(status_of(issue).await?, "unresolved");
+    assert!(activity_types(issue).await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn mute_until_a_time(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .from(&s.page())
+        .json(json!({ "status": "muted", "muted_until": "2026-12-12T10:00:00Z" }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.message", "Issue muted.");
+
+    let until = column::<Timestamp>(s.issue, "muted_until").await.unwrap();
+    assert_eq!(app::support::utc::iso(until), "2026-12-12T10:00:00Z");
+
+    let data: Option<serde_json::Value> = db::table("issue_activity")
+        .filter(col("issue_id").eq(s.issue))
+        .value("data")
+        .await?;
+    assert_eq!(data, Some(json!({ "until": "2026-12-12T10:00:00Z" })));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn unresolve_keeps_the_regression_and_mute_keeps_the_resolve_time(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved", "in_release": "2026.12.3" }))
+        .await
+        .assert_redirect();
+    let resolved_at = column::<Timestamp>(s.issue, "resolved_at").await;
+    assert!(resolved_at.is_some());
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "muted" }))
+        .await
+        .assert_redirect();
+    assert_eq!(column::<Timestamp>(s.issue, "resolved_at").await, resolved_at);
+    assert_eq!(
+        column::<String>(s.issue, "resolved_in_release").await.as_deref(),
+        Some("2026.12.3")
+    );
+
+    // The ingest regressed the issue. An unresolve keeps the flag.
+    db::table("issues")
+        .filter(col("id").eq(s.issue))
+        .update(db::values! { is_regression: true })
+        .await?;
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "unresolved" }))
+        .await
+        .assert_redirect();
+
+    assert_eq!(column::<bool>(s.issue, "is_regression").await, Some(true));
+    assert_eq!(column::<Timestamp>(s.issue, "resolved_at").await, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn laravel_never_writes_an_ingest_column(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let colleague = member_of(&s.organization, Role::Member).await?;
+    let before: (i64, i32, Timestamp, Timestamp) = db::table("issues")
+        .select(["times_seen", "users_seen", "first_seen", "last_seen"])
+        .filter(col("id").eq(s.issue))
+        .first()
+        .await?
+        .unwrap();
+
+    for body in [
+        json!({ "status": "resolved" }),
+        json!({ "status": "resolved", "in_release": "2026.12.2" }),
+        json!({ "status": "resolved", "in_next_release": true }),
+        json!({ "status": "unresolved" }),
+        json!({ "status": "muted", "muted_until": "2026-12-12T10:00:00Z" }),
+        json!({ "assignee_id": colleague.id }),
+        json!({ "assignee_id": null }),
+    ] {
+        app.post(s.status_url())
+            .acting_as(&s.user)
+            .json(body)
+            .await
+            .assert_redirect();
+    }
+
+    let after: (i64, i32, Timestamp, Timestamp) = db::table("issues")
+        .select(["times_seen", "users_seen", "first_seen", "last_seen"])
+        .filter(col("id").eq(s.issue))
+        .first()
+        .await?
+        .unwrap();
+    assert_eq!(before, after);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn status_and_assignee_in_one_change(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let colleague = member_of(&s.organization, Role::Member).await?;
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved", "assignee_id": colleague.id }))
+        .await
+        .assert_redirect();
+
+    assert_eq!(status_of(s.issue).await?, "resolved");
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(activity_types(s.issue).await?, ["resolved", "assigned"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_assignee_endpoint_assigns_and_removes(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let colleague = member_of(&s.organization, Role::Member).await?;
+
+    app.post(s.assignee_url())
+        .acting_as(&s.user)
+        .from(&s.page())
+        .json(json!({ "assignee_id": colleague.id }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.message", "Issue assigned.");
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+
+    app.post(s.assignee_url())
+        .acting_as(&s.user)
+        .from(&s.page())
+        .json(json!({ "assignee_id": null }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.message", "Assignee removed.");
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
+
+    assert_eq!(activity_types(s.issue).await?, ["assigned", "unassigned"]);
+    let data: Option<serde_json::Value> = db::table("issue_activity")
+        .filter(col("issue_id").eq(s.issue))
+        .order_by("id")
+        .value("data")
+        .await?;
+    assert_eq!(
+        data,
+        Some(json!({ "assignee_id": colleague.id, "assignee_name": colleague.name }))
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_missing_user_and_a_non_member_get_the_same_error(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let stranger = User::factory().create().await?;
+    let message = "The assignee must be a member of the organization of the project.";
+
+    for id in [999_999, stranger.id] {
+        app.post(s.assignee_url())
+            .acting_as(&s.user)
+            .json(json!({ "assignee_id": id }))
+            .await
+            .assert_invalid_messages(&[("assignee_id", message)]);
+    }
+
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
+    assert!(activity_types(s.issue).await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn undo_of_an_assign_to_a_user_who_left_is_refused(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let leaver = member_of(&s.organization, Role::Member).await?;
+    let colleague = member_of(&s.organization, Role::Member).await?;
+    app.post(s.assignee_url())
+        .acting_as(&s.user)
+        .json(json!({ "assignee_id": colleague.id }))
+        .await
+        .assert_redirect();
+    db::table("organization_user")
+        .filter(col("user_id").eq(leaver.id))
+        .delete()
+        .await?;
+
+    app.post(s.assignee_url())
+        .acting_as(&s.user)
+        .json(json!({ "assignee_id": leaver.id }))
+        .await
+        .assert_invalid(&["assignee_id"]);
+
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(activity_types(s.issue).await?, ["assigned"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn undo_after_another_user_changed_the_status_wins(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let colleague = member_of(&s.organization, Role::Member).await?;
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved" }))
+        .await;
+    app.post(s.status_url())
+        .acting_as(&colleague)
+        .json(json!({ "status": "muted" }))
+        .await;
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "unresolved" }))
+        .await;
+
+    assert_eq!(status_of(s.issue).await?, "unresolved");
+    assert_eq!(activity_types(s.issue).await?, ["resolved", "muted", "unresolved"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_user_of_another_organization_gets_404_before_validation(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let (stranger, _, other_project) = workspace(Role::Owner).await?;
+
+    for body in [json!({ "status": "resolved" }), json!({ "status": "not-a-status" })] {
+        app.post(s.status_url())
+            .acting_as(&stranger)
+            .json(body.clone())
+            .await
+            .assert_not_found();
+        app.post(s.assignee_url())
+            .acting_as(&stranger)
+            .json(body.clone())
+            .await
+            .assert_not_found();
+        app.post(s.issue_url(s.issue, "comments"))
+            .acting_as(&stranger)
+            .json(json!({ "body": "A note" }))
+            .await
+            .assert_not_found();
+        app.post(s.bulk_url())
+            .acting_as(&stranger)
+            .json(json!({ "ids": [s.issue], "status": "resolved" }))
+            .await
+            .assert_not_found();
+    }
+
+    // An issue of another project in the URL of this project answers 404 too.
+    let foreign = create_issue(other_project.id, NewIssue::default()).await?;
+    app.post(s.issue_url(foreign, "status"))
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved" }))
+        .await
+        .assert_not_found();
+
+    assert_eq!(status_of(s.issue).await?, "unresolved");
+    assert_eq!(status_of(foreign).await?, "unresolved");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bulk_resolves_the_issues_of_the_project_and_ignores_other_ids(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let second = create_issue(s.project.id, NewIssue::default()).await?;
+    let third = create_issue(s.project.id, NewIssue::default()).await?;
+    let (_, _, other_project) = workspace(Role::Owner).await?;
+    let foreign = create_issue(other_project.id, NewIssue::default()).await?;
+
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .from(&format!("/projects/{}/issues", s.project.id))
+        .json(json!({ "ids": [s.issue, second, third, foreign], "status": "resolved" }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast", json!({ "type": "success", "message": "3 issues resolved." }));
+
+    for issue in [s.issue, second, third] {
+        assert_eq!(status_of(issue).await?, "resolved");
+        assert_eq!(activity_types(issue).await?, ["resolved"]);
+    }
+
+    assert_eq!(status_of(foreign).await?, "unresolved");
+    assert!(activity_types(foreign).await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bulk_mutes_unresolves_assigns_and_removes_the_assignee(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let second = create_issue(s.project.id, NewIssue::default()).await?;
+    let colleague = member_of(&s.organization, Role::Member).await?;
+    let list = format!("/projects/{}/issues", s.project.id);
+    let ids = json!([s.issue, second]);
+
+    for (body, message) in [
+        (
+            json!({ "ids": ids, "status": "muted", "muted_until": "2026-12-12T10:00:00Z" }),
+            "2 issues muted.",
+        ),
+        (json!({ "ids": ids, "status": "unresolved" }), "2 issues unresolved."),
+        (json!({ "ids": ids, "assignee_id": colleague.id }), "2 issues assigned."),
+        (
+            json!({ "ids": [second], "assignee_id": null }),
+            "Assignee removed from 1 issue.",
+        ),
+    ] {
+        app.post(s.bulk_url())
+            .acting_as(&s.user)
+            .from(&list)
+            .json(body)
+            .follow_redirects()
+            .await
+            .assert_inertia()
+            .flash("toast.message", message);
+    }
+
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(column::<i64>(second, "assigned_user_id").await, None);
+    assert_eq!(
+        activity_types(second).await?,
+        ["muted", "unresolved", "assigned", "unassigned"]
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_bulk_change_is_one_transaction(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let no_release = create_issue(
+        s.project.id,
+        NewIssue {
+            last_release: None,
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .json(json!({ "ids": [s.issue, no_release], "status": "resolved", "in_next_release": true }))
+        .await
+        .assert_invalid(&["in_next_release"]);
+
+    assert_eq!(status_of(s.issue).await?, "unresolved");
+    assert!(activity_types(s.issue).await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_bulk_request_takes_1_to_100_integer_ids(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let mut hundred: Vec<i64> = (1_000_001..1_000_100).collect();
+    hundred.push(s.issue);
+    let mut too_many = hundred.clone();
+    too_many.push(1_000_200);
+
+    for (ids, field) in [
+        (json!([]), "ids"),
+        (json!(null), "ids"),
+        (json!(too_many), "ids"),
+        (json!([1, "abc"]), "ids.1"),
+        (json!([1, 1.5]), "ids.1"),
+    ] {
+        app.post(s.bulk_url())
+            .acting_as(&s.user)
+            .json(json!({ "ids": ids, "status": "resolved" }))
+            .await
+            .assert_invalid(&[field]);
+    }
+
+    assert!(activity_types(s.issue).await?.is_empty());
+
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .from(&format!("/projects/{}/issues", s.project.id))
+        .json(json!({ "ids": hundred, "status": "resolved" }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.message", "1 issue resolved.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_duplicate_id_changes_the_issue_one_time(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .from(&format!("/projects/{}/issues", s.project.id))
+        .json(json!({ "ids": [s.issue, s.issue], "status": "resolved" }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.message", "1 issue resolved.");
+
+    assert_eq!(activity_types(s.issue).await?, ["resolved"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_old_bulk_verbs_are_refused(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .json(json!({ "ids": [s.issue], "action": "resolve" }))
+        .await
+        .assert_invalid(&["status"]);
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .json(json!({ "ids": [s.issue], "status": "resolve" }))
+        .await
+        .assert_invalid(&["status"]);
+
+    assert_eq!(status_of(s.issue).await?, "unresolved");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_non_member_assignee_in_bulk_changes_nothing(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let stranger = User::factory().create().await?;
+
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .json(json!({ "ids": [s.issue], "assignee_id": stranger.id }))
+        .await
+        .assert_invalid(&["assignee_id"]);
+
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
+    assert!(activity_types(s.issue).await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_comment_is_trimmed_and_writes_one_activity_row(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+
+    app.post(s.issue_url(s.issue, "comments"))
+        .acting_as(&s.user)
+        .from(&s.page())
+        .json(json!({ "body": "  The customer has no email. Fix in the import.  " }))
+        .await
+        .assert_redirect_back();
+
+    let (id, body, user_id): (i64, String, i64) = db::table("issue_comments")
+        .select(["id", "body", "user_id"])
+        .filter(col("issue_id").eq(s.issue))
+        .first()
+        .await?
+        .unwrap();
+    assert_eq!(body, "The customer has no email. Fix in the import.");
+    assert_eq!(user_id, s.user.id);
+    assert_eq!(activity_types(s.issue).await?, ["commented"]);
+
+    let data: Option<serde_json::Value> = db::table("issue_activity")
+        .filter(col("issue_id").eq(s.issue))
+        .value("data")
+        .await?;
+    assert_eq!(data, Some(json!({ "comment_id": id })));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_comment_has_1_to_10000_characters(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let url = s.issue_url(s.issue, "comments");
+
+    for body in [json!("   "), json!(null), json!("x".repeat(10_001))] {
+        app.post(&url)
+            .acting_as(&s.user)
+            .json(json!({ "body": body }))
+            .await
+            .assert_invalid(&["body"]);
+    }
+
+    // The limit counts characters, not bytes.
+    app.post(&url)
+        .acting_as(&s.user)
+        .json(json!({ "body": "é".repeat(10_000) }))
+        .await
+        .assert_redirect();
+
+    let count = db::table("issue_comments")
+        .filter(col("issue_id").eq(s.issue))
+        .count()
+        .await?;
+    assert_eq!(count, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_comment_action_refuses_a_user_of_another_organization(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let stranger = User::factory().create().await?;
+
+    let result = app::actions::issues::comment(&s.project, s.issue, &stranger, "A note").await;
+
+    assert!(result.is_err());
+    assert_eq!(db::table("issue_comments").count().await?, 0);
+    assert!(activity_types(s.issue).await?.is_empty());
+
+    Ok(())
+}

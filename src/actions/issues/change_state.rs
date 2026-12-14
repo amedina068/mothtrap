@@ -1,0 +1,330 @@
+//! Applies one `IssueStateChange` to issues. The action locks the rows, reads the state again and
+//! writes only the state columns that change. It never writes a column of the Rust ingest, for
+//! example `last_seen` or `times_seen`. Each changed part (the status or the assignee) writes one
+//! activity row. A change that changes no column writes nothing.
+//!
+//! Undo is a plain change with only the fields of the first change. The last change wins.
+
+use laravel::db::{self, Values, col};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use laravel::validation::invalid;
+use serde_json::{Value, json};
+
+use crate::models::{IssueStatus, Project, User};
+use crate::queries::issue_list;
+use crate::services::project_access;
+use crate::support::utc;
+
+use super::IssueStateChange;
+
+pub const NOT_A_MEMBER: &str = "The assignee must be a member of the organization of the project.";
+pub const NO_RELEASE: &str = "The issue has no release. Resolve it with no release.";
+
+/// The most issues of one bulk change.
+pub const BULK_LIMIT: usize = 100;
+
+/// The state columns of an issue after a change.
+#[derive(Debug, Clone, db::FromRow)]
+pub struct IssueState {
+    pub id: i64,
+    pub project_id: i64,
+    pub status: String,
+    pub is_regression: bool,
+    pub resolved_at: Option<Timestamp>,
+    pub resolved_in_release: Option<String>,
+    pub muted_until: Option<Timestamp>,
+    pub assigned_user_id: Option<i64>,
+    pub last_release: Option<String>,
+}
+
+const STATE_COLUMNS: [&str; 9] = [
+    "id",
+    "project_id",
+    "status",
+    "is_regression",
+    "resolved_at",
+    "resolved_in_release",
+    "muted_until",
+    "assigned_user_id",
+    "last_release",
+];
+
+#[derive(Debug, Clone)]
+struct Assignee {
+    id: i64,
+    name: String,
+}
+
+pub(crate) struct ActivityRow {
+    pub(crate) issue_id: i64,
+    pub(crate) kind: &'static str,
+    pub(crate) data: Option<Value>,
+}
+
+/// Applies the change to one issue of the project and returns its new state.
+pub async fn change_one(
+    project: &Project,
+    issue_id: i64,
+    actor: &User,
+    change: &IssueStateChange,
+) -> laravel::Result<IssueState> {
+    authorize(project, actor).await?;
+    let assignee = resolve_assignee(project, change).await?;
+
+    let state = db::transaction_with_attempts(3, async |_| {
+        let current = locked(project.id, &[issue_id]).await?.pop().or_abort(404)?;
+        let (state, activity) = apply(current, change, assignee.as_ref()).await?;
+        record(actor, activity).await?;
+
+        Ok(state)
+    })
+    .await?;
+
+    Ok(state)
+}
+
+/// Applies the change to at most 100 issues of the project in one transaction, and returns how
+/// many issues of the project it found. Ids of another project are ignored. The rows lock in the
+/// order of their id, so two bulk changes always lock in the same order, and the activity rows go
+/// in with one insert.
+pub async fn change_many(
+    project: &Project,
+    ids: &[i64],
+    actor: &User,
+    change: &IssueStateChange,
+) -> laravel::Result<usize> {
+    authorize(project, actor).await?;
+    let assignee = resolve_assignee(project, change).await?;
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+
+    let count = db::transaction_with_attempts(3, async |_| {
+        let issues = locked(project.id, &ids).await?;
+        let count = issues.len();
+        let mut activity = Vec::new();
+
+        for current in issues {
+            let (_, rows) = apply(current, change, assignee.as_ref()).await?;
+            activity.extend(rows);
+        }
+
+        record(actor, activity).await?;
+
+        Ok(count)
+    })
+    .await?;
+
+    Ok(count)
+}
+
+/// Each member of the organization of the project can change its issues. Else 403.
+pub(crate) async fn authorize(project: &Project, actor: &User) -> laravel::Result<()> {
+    project_access::role_in(actor.id, project.organization_id)
+        .await?
+        .or_abort(403)
+        .map(|_| ())
+}
+
+/// The assignee among the members of the organization of the project. A user who does not exist
+/// and a user of another organization get the same error, so the error does not show which users
+/// exist.
+async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> laravel::Result<Option<Assignee>> {
+    let Some(user_id) = change.assignee_id.filter(|_| change.changes_assignee) else {
+        return Ok(None);
+    };
+
+    let user = match project_access::role_in(user_id, project.organization_id).await? {
+        Some(_) => User::find(user_id).await?,
+        None => None,
+    };
+
+    match user {
+        Some(user) => Ok(Some(Assignee {
+            id: user.id,
+            name: user.name,
+        })),
+        None => invalid!(assignee_id => NOT_A_MEMBER),
+    }
+}
+
+async fn locked(project_id: i64, ids: &[i64]) -> laravel::Result<Vec<IssueState>> {
+    db::table("issues")
+        .select(STATE_COLUMNS)
+        .filter(col("project_id").eq(project_id))
+        .filter(col("id").is_in(ids))
+        .order_by(col("id").asc())
+        .lock_for_update()
+        .get()
+        .await
+}
+
+/// Writes the changed columns of one issue and returns its new state and its activity rows.
+async fn apply(
+    current: IssueState,
+    change: &IssueStateChange,
+    assignee: Option<&Assignee>,
+) -> laravel::Result<(IssueState, Vec<ActivityRow>)> {
+    if change.in_next_release && current.last_release.is_none() {
+        invalid!(in_next_release => NO_RELEASE);
+    }
+
+    let now = utc::now();
+    let mut columns = Columns::default();
+
+    match change.status {
+        Some(IssueStatus::Resolved) => {
+            columns.set("status", current.status != "resolved", "resolved");
+            columns.set("is_regression", current.is_regression, false);
+            columns.set("resolved_at", current.resolved_at.map(utc::civil) != Some(now), now);
+
+            if !change.in_next_release {
+                columns.set(
+                    "resolved_in_release",
+                    current.resolved_in_release != change.in_release,
+                    change.in_release.clone(),
+                );
+            }
+
+            columns.set("muted_until", current.muted_until.is_some(), None::<String>);
+        }
+        Some(IssueStatus::Unresolved) => {
+            columns.set("status", current.status != "unresolved", "unresolved");
+            columns.set("resolved_at", current.resolved_at.is_some(), None::<String>);
+            columns.set(
+                "resolved_in_release",
+                current.resolved_in_release.is_some(),
+                None::<String>,
+            );
+            columns.set("muted_until", current.muted_until.is_some(), None::<String>);
+        }
+        Some(IssueStatus::Muted) => {
+            let until = change.muted_until.map(utc::civil);
+            columns.set("status", current.status != "muted", "muted");
+            columns.set("muted_until", current.muted_until.map(utc::civil) != until, until);
+        }
+        None => {}
+    }
+
+    // One UPDATE reads the release in the database, so a release that the ingest writes at this
+    // time is not lost.
+    if change.in_next_release {
+        columns.set("resolved_in_release", true, col("last_release"));
+    }
+
+    let status_changed = !columns.names.is_empty();
+    let new_assignee = assignee.map(|assignee| assignee.id);
+
+    if change.changes_assignee {
+        columns.set(
+            "assigned_user_id",
+            current.assigned_user_id != new_assignee,
+            new_assignee,
+        );
+    }
+
+    if columns.names.is_empty() {
+        return Ok((current, Vec::new()));
+    }
+
+    let assignee_changed = columns.names.contains(&"assigned_user_id");
+    let values = columns.values.set("updated_at", now);
+    db::table("issues")
+        .filter(col("id").eq(current.id))
+        .update(values)
+        .await?;
+
+    let project_id = current.project_id;
+    db::after_commit(async move || issue_list::forget_totals(project_id).await).await?;
+
+    let state: IssueState = db::table("issues")
+        .select(STATE_COLUMNS)
+        .filter(col("id").eq(current.id))
+        .first()
+        .await?
+        .or_abort(404)?;
+    let mut activity = Vec::new();
+
+    if let Some(status) = change.status.filter(|_| status_changed) {
+        activity.push(status_activity(&state, status));
+    }
+
+    if assignee_changed {
+        activity.push(match assignee {
+            Some(assignee) => ActivityRow {
+                issue_id: state.id,
+                kind: "assigned",
+                data: Some(json!({ "assignee_id": assignee.id, "assignee_name": assignee.name })),
+            },
+            None => ActivityRow {
+                issue_id: state.id,
+                kind: "unassigned",
+                data: None,
+            },
+        });
+    }
+
+    Ok((state, activity))
+}
+
+fn status_activity(state: &IssueState, status: IssueStatus) -> ActivityRow {
+    let (kind, data) = match status {
+        IssueStatus::Resolved => match &state.resolved_in_release {
+            None => ("resolved", None),
+            Some(release) => ("resolved_in_release", Some(json!({ "release": release }))),
+        },
+        IssueStatus::Unresolved => ("unresolved", None),
+        IssueStatus::Muted => (
+            "muted",
+            state.muted_until.map(|until| json!({ "until": utc::iso(until) })),
+        ),
+    };
+
+    ActivityRow {
+        issue_id: state.id,
+        kind,
+        data,
+    }
+}
+
+/// Writes the activity rows with one insert.
+pub(crate) async fn record(actor: &User, activity: Vec<ActivityRow>) -> laravel::Result<()> {
+    if activity.is_empty() {
+        return Ok(());
+    }
+
+    let now = utc::now();
+    let rows: Vec<Values> = activity
+        .into_iter()
+        .map(|row| {
+            Values::new()
+                .set("issue_id", row.issue_id)
+                .set("user_id", actor.id)
+                .set("type", row.kind)
+                .set("data", row.data)
+                .set("created_at", now)
+        })
+        .collect();
+
+    db::table("issue_activity").insert(rows).await?;
+
+    Ok(())
+}
+
+/// The columns that a change writes, and their names.
+#[derive(Default)]
+struct Columns {
+    names: Vec<&'static str>,
+    values: Values,
+}
+
+impl Columns {
+    fn set(&mut self, name: &'static str, changed: bool, value: impl db::IntoExpr) {
+        if changed {
+            self.names.retain(|existing| *existing != name);
+            self.names.push(name);
+            self.values = std::mem::take(&mut self.values).set(name, value);
+        }
+    }
+}

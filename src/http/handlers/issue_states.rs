@@ -1,0 +1,105 @@
+//! The state changes of the issue page and the bulk actions of the issue list. Each one calls the
+//! shared action in `crate::actions::issues` and flashes a toast.
+
+use laravel::inertia;
+use laravel::prelude::*;
+use laravel::validation::{Sometimes, ValidatesRequest};
+use serde_json::json;
+
+use crate::actions::issues::state_change::authorize_route;
+use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
+use crate::models::{IssueStatus, User};
+use crate::services::project_access;
+
+/// `POST /projects/{project}/issues/{issue}/status`.
+pub async fn status(
+    Authenticated(user): Authenticated<User>,
+    Params((project_id, issue_id)): Params<(i64, i64)>,
+    Valid(input): Valid<StateChangeInput>,
+) -> laravel::Result<Redirect> {
+    change(user, project_id, issue_id, input).await
+}
+
+/// `POST /projects/{project}/issues/{issue}/assignee`. It takes the same fields as `status`.
+pub async fn assignee(
+    Authenticated(user): Authenticated<User>,
+    Params((project_id, issue_id)): Params<(i64, i64)>,
+    Valid(input): Valid<StateChangeInput>,
+) -> laravel::Result<Redirect> {
+    change(user, project_id, issue_id, input).await
+}
+
+/// The fields of a bulk change: the ids of at most 100 issues and the fields of `status`.
+#[laravel::input]
+pub struct BulkStateChangeInput {
+    #[validate(required, max_items(100))]
+    pub ids: Vec<i64>,
+    #[validate(required)]
+    pub status: Sometimes<IssueStatus>,
+    #[validate(max_length(200))]
+    pub in_release: Option<String>,
+    pub in_next_release: Sometimes<bool>,
+    pub muted_until: Option<String>,
+    pub assignee_id: Sometimes<Option<i64>>,
+}
+
+impl ValidatesRequest for BulkStateChangeInput {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        authorize_route(request).await
+    }
+}
+
+/// `POST /projects/{project}/issues/bulk`: one change for the selected issues of the page.
+pub async fn bulk(
+    Authenticated(user): Authenticated<User>,
+    Params(project_id): Params<i64>,
+    Valid(input): Valid<BulkStateChangeInput>,
+) -> laravel::Result<Redirect> {
+    let member = project_access::project(&user, project_id).await?;
+    let change = IssueStateChange::from_input(&StateChangeInput {
+        status: input.status,
+        in_release: input.in_release,
+        in_next_release: input.in_next_release,
+        muted_until: input.muted_until,
+        assignee_id: input.assignee_id,
+    })?;
+
+    let count = issues::change_many(&member.project, &input.ids, &user, &change).await?;
+    let noun = if count == 1 { "issue" } else { "issues" };
+    let message = match change.status {
+        Some(IssueStatus::Resolved) => format!("{count} {noun} resolved."),
+        Some(IssueStatus::Unresolved) => format!("{count} {noun} unresolved."),
+        Some(IssueStatus::Muted) => format!("{count} {noun} muted."),
+        None if change.assignee_id.is_none() => format!("Assignee removed from {count} {noun}."),
+        None => format!("{count} {noun} assigned."),
+    };
+
+    toast(&message)?;
+
+    Ok(Redirect::back())
+}
+
+async fn change(user: User, project_id: i64, issue_id: i64, input: StateChangeInput) -> laravel::Result<Redirect> {
+    let member = project_access::project(&user, project_id).await?;
+    let change = IssueStateChange::from_input(&input)?;
+    let issue = issues::change_one(&member.project, issue_id, &user, &change).await?;
+
+    let message = match change.status {
+        Some(IssueStatus::Resolved) => match &issue.resolved_in_release {
+            None => "Issue resolved.".to_owned(),
+            Some(release) => format!("Issue resolved in {release}."),
+        },
+        Some(IssueStatus::Unresolved) => "Issue unresolved.".to_owned(),
+        Some(IssueStatus::Muted) => "Issue muted.".to_owned(),
+        None if issue.assigned_user_id.is_none() => "Assignee removed.".to_owned(),
+        None => "Issue assigned.".to_owned(),
+    };
+
+    toast(&message)?;
+
+    Ok(Redirect::back())
+}
+
+fn toast(message: &str) -> laravel::Result<()> {
+    inertia::flash("toast", json!({ "type": "success", "message": message }))
+}

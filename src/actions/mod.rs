@@ -5,6 +5,7 @@ pub mod alert_rules;
 pub mod create_instance_owner;
 pub mod create_project;
 pub mod invitations;
+pub mod issues;
 pub mod last_owner;
 pub mod members;
 pub mod notification_channels;

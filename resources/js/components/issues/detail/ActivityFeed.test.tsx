@@ -1,0 +1,123 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+    ActivityFeed,
+    describeActivity,
+} from '@/components/issues/detail/ActivityFeed';
+import type { ActivityItem } from '@/types/issues';
+
+const form = {
+    data: { body: '' },
+    errors: {} as Record<string, string>,
+    processing: false,
+    setData: vi.fn(),
+    submit: vi.fn(),
+    reset: vi.fn(),
+};
+
+vi.mock('@inertiajs/react', () => ({ useForm: () => form }));
+
+const activity: ActivityItem[] = [
+    {
+        key: 'comment-2',
+        type: 'comment',
+        user: 'Ana',
+        body: '<b>Look</b> at the import job.',
+        data: null,
+        created_at: '2026-12-13T10:01:00Z',
+    },
+    {
+        key: 'activity-1',
+        type: 'assigned',
+        user: 'Ben',
+        body: null,
+        data: { assignee_id: 3, assignee_name: 'Ana' },
+        created_at: '2026-12-13T10:00:00Z',
+    },
+];
+
+describe('ActivityFeed', () => {
+    beforeEach(() => {
+        form.data = { body: '' };
+        form.errors = {};
+        form.processing = false;
+        form.submit.mockClear();
+    });
+
+    it('lists the comments and the changes as text, newest first', () => {
+        render(
+            <ActivityFeed
+                activity={activity}
+                projectId={2}
+                issueId={7}
+                canComment
+            />,
+        );
+
+        const items = within(screen.getByRole('list')).getAllByRole('listitem');
+        expect(items[0]).toHaveTextContent('Ana commented');
+        expect(items[0]).toHaveTextContent('<b>Look</b> at the import job.');
+        expect(items[1]).toHaveTextContent('Ben assigned the issue to Ana');
+    });
+
+    it('has a labeled comment input that waits while it sends', () => {
+        form.data = { body: 'A note' };
+        form.processing = true;
+
+        render(
+            <ActivityFeed activity={[]} projectId={2} issueId={7} canComment />,
+        );
+
+        expect(screen.getByLabelText('Add a comment')).toBeInTheDocument();
+        // A busy button keeps the focus and ignores clicks (B-039).
+        expect(
+            screen.getByRole('button', { name: 'Post the comment' }),
+        ).toHaveAttribute('aria-busy', 'true');
+        expect(screen.getByText('No activity yet.')).toBeInTheDocument();
+    });
+
+    it('sends the comment to the comments route', () => {
+        form.data = { body: 'A note' };
+
+        render(
+            <ActivityFeed activity={[]} projectId={2} issueId={7} canComment />,
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Post the comment' }),
+        );
+
+        expect(form.submit).toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: '/projects/2/issues/7/comments',
+                method: 'post',
+            }),
+            expect.anything(),
+        );
+    });
+
+    it('tells a reader why there is no comment input', () => {
+        render(
+            <ActivityFeed
+                activity={[]}
+                projectId={2}
+                issueId={7}
+                canComment={false}
+            />,
+        );
+
+        expect(
+            screen.queryByLabelText('Add a comment'),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText(/You can read this issue/)).toBeInTheDocument();
+    });
+
+    it('describes a mute with no end and an unknown type', () => {
+        expect(
+            describeActivity({ ...activity[1], type: 'muted', data: null }),
+        ).toBe('muted the issue');
+        expect(
+            describeActivity({ ...activity[1], type: 'some_new_type' }),
+        ).toBe('some new type');
+    });
+});
