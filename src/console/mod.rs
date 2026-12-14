@@ -2,6 +2,7 @@
 //! `schedule:work`.
 
 mod alerts_dispatch;
+mod mcp_start;
 pub mod envelope;
 mod prune;
 mod setup_url;

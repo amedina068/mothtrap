@@ -2,6 +2,7 @@
 //! answers. Shared logic goes in `crate::actions`, `crate::services` or `crate::queries`.
 
 pub mod alert_rules;
+pub mod api;
 pub mod channels;
 pub mod confirm_password;
 pub mod dashboard;
@@ -14,6 +15,7 @@ pub mod issue_comments;
 pub mod issue_states;
 pub mod issues;
 pub mod login_link;
+pub mod mcp;
 pub mod member_invitations;
 pub mod members;
 pub mod password_reset;
