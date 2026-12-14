@@ -63,7 +63,8 @@ class MemberEmailExposureTest extends TestCase
 
         $this->assertSame(['id' => $this->owner->id, 'name' => 'Ana Example'], $page['props']['detail']['issue']['assignee']);
         $this->assertNoEmail($page['props']['detail'], 'detail');
-        $this->assertNoEmail($page['props']['activity'], 'activity');
+        // The React issue page has no `activity` prop yet (B4f). The JSON
+        // check below covers it when it comes back.
         $this->assertNoEmail($page['props']['members'], 'members');
         $this->assertNoOtherEmail(json_encode($page['props']));
     }
