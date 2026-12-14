@@ -101,7 +101,7 @@ describe('ErrorState', () => {
         expect(onRetry).toHaveBeenCalledOnce();
     });
 
-    it('disables Retry while it runs', () => {
+    it('marks Retry busy while it runs', () => {
         render(
             <ErrorState
                 title="Failed."
@@ -114,7 +114,7 @@ describe('ErrorState', () => {
         const retry = screen.getByRole('button', {
             name: 'Load the issues again',
         });
-        expect(retry).toBeDisabled();
+        expect(retry).toHaveAttribute('aria-disabled', 'true');
         expect(retry).toHaveAttribute('aria-busy', 'true');
     });
 });
@@ -220,8 +220,9 @@ describe('ConfirmDialog', () => {
         expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     });
 
-    it('disables both buttons and shows a spinner while processing', () => {
+    it('marks confirm busy and disables cancel while processing', () => {
         const onOpenChange = vi.fn();
+        const onConfirm = vi.fn();
         render(
             <ConfirmDialog
                 open
@@ -229,7 +230,7 @@ describe('ConfirmDialog', () => {
                 title="Remove Ana from the team?"
                 description="Ana loses access now."
                 confirmLabel="Remove the member"
-                onConfirm={() => {}}
+                onConfirm={onConfirm}
                 processing
             />,
         );
@@ -237,9 +238,12 @@ describe('ConfirmDialog', () => {
         const confirm = screen.getByRole('button', {
             name: 'Remove the member',
         });
-        expect(confirm).toBeDisabled();
+        expect(confirm).toHaveAttribute('aria-disabled', 'true');
         expect(confirm).toHaveAttribute('aria-busy', 'true');
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+        fireEvent.click(confirm);
+        expect(onConfirm).not.toHaveBeenCalled();
 
         fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
         expect(onOpenChange).not.toHaveBeenCalled();
