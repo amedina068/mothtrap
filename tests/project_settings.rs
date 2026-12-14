@@ -1,0 +1,250 @@
+//! The settings page, its update and the environments. Ports `ProjectPagesTest` (settings) of the
+//! PHP app.
+
+mod support;
+
+use app::models::{Environment, Project, Role};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use support::workspace;
+
+async fn fresh(project: &Project) -> laravel::Result<Project> {
+    Ok(Project::find(project.id).await?.expect("the project exists"))
+}
+
+async fn environment(project: &Project, name: &str) -> laravel::Result<Environment> {
+    create!(Environment {
+        project_id: project.id,
+        name
+    })
+    .await
+}
+
+fn valid_settings() -> serde_json::Value {
+    json!({
+        "name": "Checkout web",
+        "platform": "vue",
+        "event_retention_days": 30,
+        "rate_limit_per_minute": 600,
+        "scrub_defaults": true,
+        "scrub_rules": ["IBAN", "phone", "iban"],
+    })
+}
+
+#[laravel::test]
+async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
+    let (user, project, _) = workspace(Role::Admin).await?;
+    environment(&project, "staging").await?;
+    environment(&project, "production").await?;
+    let settings = format!("/projects/{}/settings", project.id);
+
+    app.get(&settings)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("projects/Settings")
+        .equals("project.id", project.id)
+        .equals("project.name", "Checkout")
+        .equals("project.slug", "checkout")
+        .equals("project.grouping_version", 1)
+        .equals("project.event_retention_days", 90)
+        .equals("project.scrub_defaults", true)
+        .equals("project.scrub_rules", json!([]))
+        .has_count("platforms", 8)
+        .equals("platforms.0", json!({ "value": "laravel", "label": "Laravel" }))
+        .equals("environments.0.name", "production")
+        .equals("environments.1.name", "staging")
+        .equals("environments.1.is_hidden", false)
+        .equals("can", json!({ "update": true, "delete": true }))
+        .equals("workspace.project.id", project.id);
+
+    app.patch(&settings)
+        .acting_as(&user)
+        .from(&settings)
+        .json(valid_settings())
+        .header("x-inertia", "true")
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "Project settings saved." }),
+        );
+
+    let project = fresh(&project).await?;
+    assert_eq!(project.name, "Checkout web");
+    assert_eq!(project.platform.as_deref(), Some("vue"));
+    assert_eq!(project.event_retention_days, 30);
+    assert_eq!(project.rate_limit_per_minute, Some(600));
+    assert_eq!(project.scrub_rules, Some(json!(["iban", "phone"])));
+    assert_eq!(project.grouping_version, 1);
+
+    app.get(&settings)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("project.scrub_rules", json!(["iban", "phone"]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: Application) -> laravel::Result<()> {
+    let (user, project, _) = workspace(Role::Owner).await?;
+    let settings = format!("/projects/{}/settings", project.id);
+
+    app.patch(&settings)
+        .acting_as(&user)
+        .json(valid_settings())
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect();
+
+    app.patch(&settings)
+        .acting_as(&user)
+        .json(json!({
+            "name": "Checkout web",
+            "platform": null,
+            "event_retention_days": 30,
+            "rate_limit_per_minute": null,
+            "scrub_defaults": false,
+            "scrub_rules": [],
+        }))
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect();
+
+    let project = fresh(&project).await?;
+    assert_eq!(project.scrub_rules, None);
+    assert_eq!(project.platform.as_deref(), Some("vue"));
+    assert_eq!(project.rate_limit_per_minute, None);
+    assert!(!project.scrub_defaults);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()> {
+    let (user, project, _) = workspace(Role::Admin).await?;
+    let settings = format!("/projects/{}/settings", project.id);
+
+    app.patch(&settings)
+        .acting_as(&user)
+        .from(&settings)
+        .json(json!({
+            "name": "",
+            "platform": "cobol",
+            "event_retention_days": 0,
+            "rate_limit_per_minute": 0,
+            "scrub_defaults": true,
+            "scrub_rules": ["a b"],
+        }))
+        .header("x-inertia", "true")
+        .await
+        .assert_invalid(&[
+            "name",
+            "platform",
+            "event_retention_days",
+            "rate_limit_per_minute",
+            "scrub_rules.0",
+        ])
+        .assert_invalid_messages(&[(
+            "scrub_rules.0",
+            "A PII key word can have letters, numbers, \"_\", \"-\" and \".\" only.",
+        )]);
+
+    let too_many: Vec<String> = (0..51).map(|index| format!("word{index}")).collect();
+    app.patch(&settings)
+        .acting_as(&user)
+        .from(&settings)
+        .json(json!({
+            "name": "Checkout",
+            "event_retention_days": 3651,
+            "scrub_defaults": true,
+            "scrub_rules": too_many,
+        }))
+        .header("x-inertia", "true")
+        .await
+        .assert_invalid(&["event_retention_days", "scrub_rules"]);
+
+    assert_eq!(fresh(&project).await?.name, "Checkout");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_member_reads_the_settings_but_cannot_change_them(app: Application) -> laravel::Result<()> {
+    let (user, project, _) = workspace(Role::Member).await?;
+    let staging = environment(&project, "staging").await?;
+    let settings = format!("/projects/{}/settings", project.id);
+
+    app.get(&settings)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("can", json!({ "update": false, "delete": false }));
+
+    app.patch(&settings)
+        .acting_as(&user)
+        .json(json!({ "name": "X", "event_retention_days": 9, "scrub_defaults": true, "scrub_rules": [] }))
+        .await
+        .assert_forbidden();
+    app.patch(format!("/projects/{}/environments/{}", project.id, staging.id))
+        .acting_as(&user)
+        .json(json!({ "is_hidden": true }))
+        .await
+        .assert_forbidden();
+
+    assert_eq!(fresh(&project).await?.name, "Checkout");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_environment_can_be_hidden(app: Application) -> laravel::Result<()> {
+    let (user, project, organization) = workspace(Role::Owner).await?;
+    let staging = environment(&project, "staging").await?;
+    let url = format!("/projects/{}/environments/{}", project.id, staging.id);
+
+    app.patch(&url)
+        .acting_as(&user)
+        .json(json!({ "is_hidden": true }))
+        .header("x-inertia", "true")
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .missing_flash("toast");
+
+    let hidden = Environment::find(staging.id).await?.expect("the environment exists");
+    assert!(hidden.is_hidden);
+
+    // An environment of another project answers 404.
+    let sibling = create!(Project::factory() {
+        organization_id: organization.id,
+        name: "Sibling",
+        slug: "sibling",
+    })
+    .await?;
+    let other = environment(&sibling, "staging").await?;
+    app.patch(format!("/projects/{}/environments/{}", project.id, other.id))
+        .acting_as(&user)
+        .json(json!({ "is_hidden": true }))
+        .await
+        .assert_not_found();
+    assert!(
+        !Environment::find(other.id)
+            .await?
+            .expect("the environment exists")
+            .is_hidden
+    );
+
+    app.patch(&url)
+        .acting_as(&user)
+        .json(json!({}))
+        .await
+        .assert_invalid(&["is_hidden"]);
+
+    Ok(())
+}

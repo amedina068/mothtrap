@@ -257,6 +257,36 @@ async fn a_key_that_is_not_valid_gets_one_text_that_names_the_fix(laravel: Appli
 }
 
 #[laravel::test]
+async fn a_key_of_a_deleted_project_gets_the_same_refusal_as_an_unknown_key(laravel: Application) {
+    // The purge job stays in the fake queue, so the project row stays with `deleted_at` set.
+    let _queue = laravel::queue::fake();
+    let app = TestApp::new(&laravel).await;
+    assert_eq!(send_event(&app, &small_event()).await.status, StatusCode::OK);
+    let event = serde_json::to_vec(&small_event()).unwrap();
+    let unknown = app
+        .send(post("/api/1/store/?sentry_key=deadbeef", "application/json", event))
+        .await;
+
+    let project = app::models::Project::find(1).await.unwrap().expect("project 1");
+    app::actions::delete_project::start_delete(&project).await.unwrap();
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM projects WHERE id = 1 AND deleted_at IS NOT NULL")
+            .await,
+        1
+    );
+    // The 5-second check sees the change and loads the keys again.
+    assert!(app.state.keys().refresh().await.unwrap());
+
+    let answer = send_event(&app, &small_event()).await;
+    assert_eq!(answer.status, unknown.status);
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_eq!(answer.json["detail"], unknown.json["detail"]);
+    assert_eq!(answer.json["detail"], KEY_NOT_VALID);
+    assert_eq!(answer.header("x-sentry-error"), unknown.header("x-sentry-error"));
+    assert_eq!(app.state.spool().pending(), 1, "only the event from before the delete");
+}
+
+#[laravel::test]
 async fn the_key_cache_reloads_when_a_key_changes(laravel: Application) {
     let app = TestApp::new(&laravel).await;
     assert_eq!(send_event(&app, &small_event()).await.status, StatusCode::OK);

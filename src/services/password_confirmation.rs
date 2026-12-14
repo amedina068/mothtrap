@@ -36,13 +36,28 @@ pub fn is_recent(session: &Session) -> bool {
     (0..timeout).contains(&age)
 }
 
-/// Keeps the path and the query of the request as the intended URL.
+/// Keeps the intended URL: the path and the query of a `GET`, or the page that sent a form, as
+/// `Redirect::guest` in Laravel PHP. A form URL itself cannot take a `GET`.
 pub fn remember_intended(session: &Session, request: &Request) {
-    let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
+    let intended = if request.method() == laravel::http::Method::GET {
+        request.uri().path_and_query().map(|path| path.as_str().to_owned())
+    } else {
+        previous_path(request)
+    };
 
-    if let Some(path) = safe_path(path) {
+    if let Some(path) = intended.as_deref().and_then(safe_path) {
         session.put(INTENDED, path);
     }
+}
+
+/// The page that sent the request, from the `Referer`, as a path. A URL of another origin stays
+/// absolute, so `safe_path` refuses it and the header cannot send the user to another site.
+fn previous_path(request: &Request) -> Option<String> {
+    let referer = request.header("referer")?;
+    let origin = request.origin();
+    let path = referer.strip_prefix(origin.trim_end_matches('/')).unwrap_or(referer);
+
+    Some(path.to_owned())
 }
 
 /// Takes the intended URL from the session as a safe relative path. An absolute URL of the
