@@ -1,18 +1,31 @@
 import { Deferred, Head, router, usePage } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { Keyboard } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
 import { BulkBar } from '@/components/issues/list/BulkBar';
+import { FreshPill } from '@/components/issues/list/FreshPill';
 import { IssueFilters } from '@/components/issues/list/IssueFilters';
 import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
 import { IssueTable, SELECT_ALL_ID } from '@/components/issues/list/IssueTable';
+import {
+    focusedIssueId,
+    moveRowFocus,
+} from '@/components/issues/list/rowFocus';
+import type { ShortcutHelp } from '@/components/issues/list/ShortcutsDialog';
+import { ShortcutsDialog } from '@/components/issues/list/ShortcutsDialog';
 import { SortSelect } from '@/components/issues/list/SortSelect';
 import { StatusTabs } from '@/components/issues/list/StatusTabs';
 import { useBulkFocus } from '@/components/issues/list/useBulkFocus';
 import { useIssueSelection } from '@/components/issues/list/useIssueSelection';
+import { Button } from '@/components/ui/button';
+import { useMutation } from '@/hooks/use-mutation';
 import { useListFailure } from '@/hooks/use-request-failure';
+import type { Hotkey } from '@/hooks/useHotkeys';
+import { useHotkeys } from '@/hooks/useHotkeys';
+import { useLivePoll } from '@/hooks/useLivePoll';
 import AppLayout from '@/layouts/AppLayout';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
 import {
@@ -38,6 +51,37 @@ type IssuesIndexProps = {
     filters_options?: FilterOptions;
     members?: Member[];
     can: { update: boolean };
+    /** The server time of the rows. The poll sends it back as `since`. */
+    as_of: string;
+    /** Optional: the poll loads it. The issues with an event after `as_of`. */
+    fresh?: number;
+};
+
+// Module constants, so the poll gets the same arrays on each render.
+const FRESH_PROPS = ['fresh'];
+const SHOW_FRESH_PROPS = ['issues', 'as_of', 'fresh', 'statusCounts'];
+
+const SHORTCUT_HELP: Record<string, ShortcutHelp> = {
+    j: {
+        key: 'j',
+        label: 'Go to the next issue',
+        button: 'Tab to the next issue title',
+    },
+    k: {
+        key: 'k',
+        label: 'Go to the previous issue',
+        button: 'Shift and Tab to the previous issue title',
+    },
+    e: {
+        key: 'e',
+        label: 'Resolve the selected issues, or the issue with the focus',
+        button: 'Resolve in the bar of the selected issues',
+    },
+    '?': {
+        key: '?',
+        label: 'Show the keyboard shortcuts',
+        button: 'Show the keyboard shortcuts',
+    },
 };
 
 /** A list visit that runs: its URL and the filters that it asks for. */
@@ -51,6 +95,8 @@ export default function Index({
     filters_options,
     members,
     can,
+    as_of,
+    fresh,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
     const urlFilters = parseIssueFilters(usePage().url);
@@ -73,6 +119,81 @@ export default function Index({
         serializeIssueFilters({ ...filters, page: 1 }),
     );
     const bulkFocus = useBulkFocus(issues.data, heading);
+    const { changeIssueState } = useMutation();
+    const [helpOpen, setHelpOpen] = useState(false);
+    const [showingFresh, setShowingFresh] = useState(false);
+    // The poll reads the newest `as_of` before each request.
+    const asOf = useRef(as_of);
+
+    useEffect(() => {
+        asOf.current = as_of;
+    }, [as_of]);
+
+    const pollData = useCallback(() => ({ since: asOf.current }), []);
+    const live = useLivePoll({
+        only: FRESH_PROPS,
+        data: pollData,
+        enabled: failure === null,
+    });
+
+    /**
+     * The list reloads only here, never by itself. The reload has no
+     * `since`, so `fresh` comes back as 0 with a new `as_of`.
+     */
+    function showFresh(): void {
+        router.reload({
+            only: SHOW_FRESH_PROPS,
+            onStart: () => setShowingFresh(true),
+            onFinish: () => setShowingFresh(false),
+            onSuccess: () => router.reload({ only: ['issues_total'] }),
+        });
+    }
+
+    const resolveTargets = useCallback(() => {
+        const focused = focusedIssueId();
+        const targets = issues.data.filter((issue) =>
+            selection.selected.size > 0
+                ? selection.selected.has(issue.id)
+                : issue.id === focused,
+        );
+        const open = targets.filter((issue) => issue.status !== 'resolved');
+
+        if (open.length === 0) {
+            return;
+        }
+
+        const ids = open.map((issue) => issue.id);
+        changeIssueState(
+            'resolve',
+            project.id,
+            open,
+            { status: 'resolved' },
+            {
+                onSuccess: () => bulkFocus.onChanged(ids),
+                onUndo: () => bulkFocus.onUndo(ids),
+            },
+        );
+    }, [
+        issues.data,
+        selection.selected,
+        changeIssueState,
+        project.id,
+        bulkFocus,
+    ]);
+
+    const hotkeys = useMemo<Hotkey[]>(
+        () => [
+            { ...SHORTCUT_HELP.j, run: () => moveRowFocus(1) },
+            { ...SHORTCUT_HELP.k, run: () => moveRowFocus(-1) },
+            ...(can.update
+                ? [{ ...SHORTCUT_HELP.e, run: resolveTargets }]
+                : []),
+            { ...SHORTCUT_HELP['?'], run: () => setHelpOpen(true) },
+        ],
+        [can.update, resolveTargets],
+    );
+
+    useHotkeys(hotkeys);
 
     /**
      * Only the rows reload. The counts stay, and the total of the new list
@@ -224,6 +345,13 @@ export default function Index({
                     </p>
                 </header>
 
+                <FreshPill
+                    count={fresh ?? 0}
+                    live={live}
+                    loading={showingFresh}
+                    onShow={showFresh}
+                />
+
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <StatusTabs
                         filters={filters}
@@ -231,12 +359,24 @@ export default function Index({
                         counts={statusCounts}
                         visit={listVisit}
                     />
-                    <SortSelect
-                        value={filters.sort}
-                        onChange={(sort) =>
-                            show(withIssueFilters(filters, { sort }))
-                        }
-                    />
+                    <div className="flex items-center gap-2">
+                        <SortSelect
+                            value={filters.sort}
+                            onChange={(sort) =>
+                                show(withIssueFilters(filters, { sort }))
+                            }
+                        />
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="pointer-coarse:hidden"
+                            aria-label="Show the keyboard shortcuts"
+                            title="Show the keyboard shortcuts (?)"
+                            onClick={() => setHelpOpen(true)}
+                        >
+                            <Keyboard />
+                        </Button>
+                    </div>
                 </div>
 
                 <IssueFilters
@@ -276,6 +416,14 @@ export default function Index({
                         onUndo={bulkFocus.onUndo}
                     />
                 )}
+
+                <ShortcutsDialog
+                    open={helpOpen}
+                    onOpenChange={setHelpOpen}
+                    shortcuts={hotkeys.map(
+                        (hotkey) => SHORTCUT_HELP[hotkey.key],
+                    )}
+                />
             </div>
         </AppLayout>
     );
