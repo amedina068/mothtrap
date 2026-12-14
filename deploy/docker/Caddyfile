@@ -1,5 +1,7 @@
 # Automatic HTTPS for the rustybar image. The s6 service rustybar-caddy
-# starts Caddy only when APP_DOMAIN is set.
+# starts Caddy only when APP_DOMAIN is set. Caddy sends each request to the
+# app on SERVER_PORT (8080). The app trusts 127.0.0.1 as a proxy, so it reads
+# the address of the client from X-Forwarded-For.
 {
 	admin off
 	storage file_system /data/caddy
@@ -7,5 +9,5 @@
 
 {$APP_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:{$NGINX_HTTP_PORT:8080}
+	reverse_proxy 127.0.0.1:{$SERVER_PORT:8080}
 }

@@ -223,7 +223,7 @@ def public_health(status: int | None, body: Any) -> Result:
 
 
 def health(status: int | None, body: Any) -> Result:
-    """GET /healthz on 127.0.0.1:8000 answers the full JSON of docs/ingest-health.md."""
+    """GET /healthz on 127.0.0.1:8080 answers the full JSON of docs/ingest-health.md."""
     body = body if isinstance(body, dict) else {}
     ingest = body.get("ingest") if isinstance(body.get("ingest"), dict) else {}
     spool = ingest.get("spool") if isinstance(ingest.get("spool"), dict) else {}

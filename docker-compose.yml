@@ -5,7 +5,7 @@
 #   docker compose logs -f web
 # The last log line is the URL to open. Open it and create the owner account.
 # To show the setup URL again, run:
-#   docker compose exec web php artisan rustybar:setup-url
+#   docker compose exec web rustybar rustybar:setup-url
 #
 # Postgres 17 (the "postgres" profile):
 # 1. Write a .env file with these lines. Make the password with
@@ -19,9 +19,13 @@
 # Do not copy .env.example to .env. That file is for development. It sets
 # APP_ENV=local and APP_DEBUG=true.
 #
-# The web container runs NGINX, PHP-FPM, the Rust ingest, the queue worker
-# and the scheduler. It listens on HTTP port APP_PORT (8080 by default) of
-# 127.0.0.1. Put a reverse proxy with TLS on the host in front of it.
+# The web container runs one Rust binary: the dashboard, the ingest of the
+# SDKs, the queue worker and the scheduler. It listens on HTTP port APP_PORT
+# (8080 by default) of 127.0.0.1. Put a reverse proxy with TLS on the host in
+# front of it.
+#
+# An upgrade from v0.2.0 keeps the data volume. The first start of the new
+# image runs the new migrations. Keep the volume: it holds the app key.
 #
 # docker-compose.image.yml is the same stack with the published image. When
 # you change one file, change the other file too.
@@ -44,7 +48,6 @@ x-app: &app
     # With SQLite, the database file is in the data volume.
     DB_DATABASE: ${DB_DATABASE:-/data/database.sqlite}
     LOG_CHANNEL: stderr
-    INERTIA_SSR_ENABLED: "false"
     # Caddy in the image gives automatic HTTPS on the ports 80 and 443. This
     # stack expects a reverse proxy on the host, so Caddy is off by default.
     CADDY_ENABLED: ${CADDY_ENABLED:-false}
@@ -63,7 +66,7 @@ services:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
     stop_grace_period: 60s
     # The health check comes from the image. It checks /up, and it passes
-    # with "waiting" while the entrypoint runs a long migration.
+    # with "waiting" while the start script runs a long migration.
     # The web container waits for Postgres only when the "postgres" profile is
     # active. `up` does not wait for the web container itself, so it does not
     # fail while the migrations run.

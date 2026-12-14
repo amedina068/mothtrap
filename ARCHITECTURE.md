@@ -188,7 +188,7 @@ The other commands are `rustybar:status`, `rustybar:doctor [--fix]`, `rustybar:t
 
 ## Instance Setup
 
-1. On the first start, the entrypoint makes `APP_KEY` in `/data/.secrets/app_key` (mode 600) and runs the migrations.
+1. On the first start with an empty database, the start script of the image makes `APP_KEY` in `/data/.secrets/app_key` (mode 600). On each start, it runs the migrations.
 2. The ready service prints the setup URL as the last log line: `→ Open http://localhost:8080/setup?token=...`.
 3. While no user exists, `RedirectToSetup` sends `GET /` and `GET /login` to `/setup`, and `/register` goes to `/setup`.
 4. `/setup` shows the form only for the correct token. Without the token, it shows the commands that print the setup URL.
@@ -323,45 +323,53 @@ The first-run page polls the `firstEvent` prop every 3 seconds with an Inertia p
 
 ## Self-hosted Runtime
 
-The image below is the PHP image. The port of the image to the Laravel for Rust binary is not done yet. The app now serves the ingest routes in its own process, so the image does not need the `rustybar-ingest` service, its build stage or `deploy/docker/nginx/rustybar-ingest.conf`.
+One image on `alpine:3.22` with s6-overlay. It holds one static musl binary (`/app/rustybar`), the frontend build (`/app/public`), the root view (`/app/resources/views`) and Caddy. The binary is the dashboard, the ingest, the queue worker and the scheduler. The image runs as the user `rustybar` with the uid and the gid 33, as `www-data` in the v0.2.0 image, so an old `/data` volume stays writable.
 
-One image on `serversideup/php:8.4-fpm-nginx-trixie`.
+The `Dockerfile` has three build stages: `assets` (Node, `npm run build`), `binary` (Rust with cargo-zigbuild, on the platform of the builder, for amd64 and arm64 with no QEMU) and `app` (the runtime). The dependencies of the binary build in a layer of their own.
 
 ### s6 services
 
 | Service | What it runs | Opt-out |
 |---------|--------------|---------|
-| `nginx`, `php-fpm` | The web server (serversideup) | |
+| `rustybar-init` (oneshot) | `deploy/docker/rustybar/init.sh`: prepares `/data`, the app key and the migrations | `RUSTYBAR_MIGRATE=false` skips the migrations |
+| `rustybar-web` | The HTTP server on `SERVER_PORT` (8080): the dashboard, the ingest routes, `/healthz`, and the ingest worker | |
 | `rustybar-queue` | `queue:work` (not for the `sync` or `null` queue) | `RUSTYBAR_QUEUE_WORKER=false` |
 | `rustybar-scheduler` | `schedule:work` | `RUSTYBAR_SCHEDULER=false` |
+| `rustybar-alerts` | `rustybar:alerts:dispatch --loop` | `RUSTYBAR_ALERTS=false` |
 | `rustybar-caddy` | Caddy with automatic HTTPS, only when `APP_DOMAIN` is set | `CADDY_ENABLED=false` |
 | `rustybar-ready` | Waits for `/up`, then prints the ready line and the URL to open | |
+
+Each longrun service depends on `rustybar-init`. If the start script fails, the container stops.
 
 ### The `/data` volume
 
 ```
-/data/.secrets/app_key   the app key (mode 600), made on the first start
-/data/database.sqlite    the SQLite database
-/data/storage            the Laravel storage folder (LARAVEL_STORAGE_PATH)
-/data/spool              the events that the ingest accepted
-/data/caddy              the TLS certificates
+/data/.secrets/app_key      the app key (mode 600), made on the first start
+/data/.secrets/setup_nonce  the nonce of the setup token
+/data/database.sqlite       the SQLite database
+/data/storage               the storage folder of the app (/app/storage is a link)
+/data/spool                 the events that the ingest accepted
+/data/caddy                 the TLS certificates
 ```
 
-### Entrypoint scripts (`deploy/docker/entrypoint.d`)
+### The start script (`deploy/docker/rustybar/init.sh`)
 
-- `05-rustybar-data.sh` prepares `/data`, writes the app key file, and creates the SQLite file.
-- serversideup runs the migrations (`AUTORUN_ENABLED=true`).
-- `60-rustybar-setup.sh` runs `rustybar:install --prepare`.
+1. It checks that `/data` is writable and makes the folders.
+2. It waits for the database (`RUSTYBAR_DB_WAIT_SECONDS`, 300 by default) with `migrate:status`.
+3. With no `APP_KEY` and no key file, it makes the key file only when the database is empty. A database with data and no key stops the start.
+4. It runs `migrate --force`.
+5. It makes a new setup token (`rustybar:setup-url --rotate`).
 
-An `export` in an entrypoint script does not reach PHP, because each script runs in a subshell. For this reason, the app key goes to a file and `config/app.php` reads `APP_KEY_FILE`.
+The health check passes with `waiting: rustybar runs the migrations` while the script runs.
 
 ### Variables
 
-- No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable. `RuntimeDefaults` derives `APP_URL` and the secure cookie flag from it.
-- `RUSTYBAR_PREPARE_ON_START=false` skips `60-rustybar-setup.sh`.
+- No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable.
+- `deploy/docker/rustybar/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/rustybar` reads it, so `docker exec rustybar rustybar <command>` has the key.
 - The app reads the `DB_*` variables, and `DB_SEARCH_PATH` for Postgres. The ingest uses the connection of the app.
+- `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR`, `RUSTYBAR_INGEST_HEALTH_URL`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect.
 
-`docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`.
+`docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume.
 
 ---
 
@@ -371,11 +379,12 @@ An `export` in an entrypoint script does not reach PHP, because each script runs
 - `tests/Feature/Database`: the schema on SQLite and Postgres, and the contract with `docs/schema.md` and the Rust marker.
 - `tests/Feature/Projects/FirstEventPageTest.php`: the first-run page and its access rule.
 - `tests/Feature/ErrorPagesTest.php` and `tests/Feature/Auth`: the error pages, the login, and the closed registration.
-- `tests/Unit/InstallScriptTest.php`: `install.sh --dry-run` against a fake `docker` command, and `shellcheck`.
-- `tests/Unit/DockerRuntimeFilesTest.php`: the entrypoint scripts and the s6 services of the image.
+- `tests/docker_files.rs`: the defaults, the start script, the s6 services and the compose files of the image.
+- `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
+- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN.
 - `tests/ingest_*.rs`: the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app. `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
 
-CI runs the PHP suite on SQLite and on Postgres 17, the frontend checks, `cargo fmt`, `cargo clippy -D warnings`, `cargo test` and the Docker build.
+CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh` and `scripts/test-upgrade.sh`.
 
 ---
 

@@ -42,7 +42,7 @@ If the container, the volume or the port is in use, the script stops and changes
   "image": "rustybar-qa:local",
   "container": "qa-ux",
   "volume": "qa-ux-data",
-  "cli": "docker exec -i qa-ux php artisan",
+  "cli": "docker exec -i qa-ux rustybar",
   "mail_log": "docker logs qa-ux",
   "accounts": {
     "owner": {"email": "ana@example.com", "password": "<password>", "organization": "Example Inc", "role": "owner"},

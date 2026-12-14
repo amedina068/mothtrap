@@ -103,7 +103,7 @@ until [[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/up" || true)" == "200" 
 done
 log "The app is up after $(( $(date +%s) - START )) seconds."
 
-artisan() { docker exec -i "$NAME" php artisan "$@"; }
+artisan() { docker exec -i "$NAME" rustybar "$@"; }
 
 if [[ "${QA_EMPTY:-0}" == "1" ]]; then
     SETUP_URL=$(artisan rustybar:setup-url --json 2>/dev/null | jq -r '.data.url // empty')
@@ -111,7 +111,7 @@ if [[ "${QA_EMPTY:-0}" == "1" ]]; then
     log "Ready. The instance is empty. Open the setup URL."
     jq -n --arg name "$NAME" --arg url "$URL" --arg image "$IMAGE" --arg volume "$VOLUME" \
         --arg setup_url "$SETUP_URL" \
-        --arg cli "docker exec -i $NAME php artisan" --arg mail_log "docker logs $NAME" \
+        --arg cli "docker exec -i $NAME rustybar" --arg mail_log "docker logs $NAME" \
         '{name: $name, url: $url, setup_url: $setup_url, image: $image, container: $name,
           volume: $volume, cli: $cli, mail_log: $mail_log, empty: true, accounts: {}, projects: []}'
     exit 0
@@ -142,6 +142,8 @@ DEMO_JSON=$(artisan rustybar:demo --email="$OWNER_EMAIL" --password="$OWNER_PASS
     || fail "rustybar:demo failed: $DEMO_JSON"
 
 # 6. Known passwords for the other persona accounts.
+# TODO(cli slice): the Rust image has no tinker. Replace this step with a
+# rustybar CLI command that sets a password (for example rustybar:user:password).
 artisan tinker --execute "
 foreach ([
     '$ADMIN_EMAIL' => '$ADMIN_PASSWORD',
@@ -190,7 +192,7 @@ jq -n \
     --arg url "$URL" \
     --arg image "$IMAGE" \
     --arg volume "$VOLUME" \
-    --arg cli "docker exec -i $NAME php artisan" \
+    --arg cli "docker exec -i $NAME rustybar" \
     --arg owner_email "$OWNER_EMAIL" --arg owner_password "$OWNER_PASSWORD" \
     --arg admin_email "$ADMIN_EMAIL" --arg admin_password "$ADMIN_PASSWORD" \
     --arg member_email "$MEMBER_EMAIL" --arg member_password "$MEMBER_PASSWORD" \

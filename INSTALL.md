@@ -64,6 +64,16 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh
 
 You can run the installer again. It replaces the container and keeps the volume.
 
+### Upgrade from v0.2.0
+
+v0.2.0 is the last PHP image. The new image is one Rust binary. It uses the same volume, the same app key file and the same variables. To upgrade, run the installer again, or run `docker pull` and start a new container with the same volume. With Compose, run `docker compose pull` (or `docker compose up -d --build`).
+
+- The first start runs the new migrations. During the migrations, the health check prints `waiting: rustybar runs the migrations`.
+- Never start the new image with an empty or a new volume on a database with data. The app key is in the volume. With no key, the container stops with the message `The database has data, but rustybar has no app key.` Restore the volume or set `APP_KEY`.
+- `CACHE_STORE=file` is not supported. The image uses `database` and prints one warning line. Remove `CACHE_STORE` from your settings.
+- In the container, run each command with `rustybar` in place of `php artisan`. For example: `docker exec rustybar rustybar rustybar:setup-url`.
+- `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR` and `RUSTYBAR_INGEST_HEALTH_URL` have no effect. The app serves the ingest and `/healthz` on port 8080.
+
 ### Postgres mode (only if the human asks for it)
 
 The default database is SQLite. Use Postgres 17 only if the human asks for it. rustybar does not support MySQL. Do these steps instead of the installer:
@@ -91,7 +101,7 @@ EOF
 ## 4. Create the owner and an API token
 
 ```bash
-docker exec rustybar php artisan rustybar:install \
+docker exec rustybar rustybar rustybar:install \
   --name="Ada Lovelace" --email=ada@example.com --project=Backend \
   --with-token=agent --json --no-interaction
 ```
@@ -119,7 +129,7 @@ Read these fields from `data`:
 ## 5. Check the instance
 
 ```bash
-docker exec rustybar php artisan rustybar:doctor --json --no-interaction
+docker exec rustybar rustybar rustybar:doctor --json --no-interaction
 ```
 
 `data.checks` is a list. Each check has `id`, `status`, `message` and `fix`. `status` is `ok`, `warn` or `fail`.
@@ -166,8 +176,8 @@ Codex reads `RUSTYBAR_TOKEN` each time that it starts. Keep the variable in the 
 To show the command again, or to make a new token:
 
 ```bash
-docker exec rustybar php artisan rustybar:mcp:connect --client=claude --json
-docker exec rustybar php artisan rustybar:mcp:connect --client=claude --token=new --json
+docker exec rustybar rustybar rustybar:mcp:connect --client=claude --json
+docker exec rustybar rustybar rustybar:mcp:connect --client=claude --token=new --json
 ```
 
 `--client` also accepts `codex`, `cursor` and `json`.
@@ -179,7 +189,7 @@ To test the connection, call the `list-issues` tool. After step 6, the list has 
 A second MCP server operates the instance: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH and `docker exec`, with no token and no open port:
 
 ```bash
-claude mcp add rustybar-admin -- ssh <host> docker exec -i rustybar php artisan mcp:start rustybar-admin
+claude mcp add rustybar-admin -- ssh <host> docker exec -i rustybar rustybar mcp:start rustybar-admin
 ```
 
 A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
@@ -207,7 +217,7 @@ Give the human these items:
 | No HTTPS certificate | Make sure that ports 80 and 443 are open in the firewall. Caddy needs both. |
 | The SDK gets `403` | The DSN or the token is not correct, or the key is not active. Copy the values from the first-run page again. |
 | The ingest does not answer | Run `docker exec rustybar curl -fsS http://127.0.0.1:8080/healthz`. Then run `rustybar:doctor --json`. |
-| The setup URL is lost | Run `docker exec rustybar php artisan rustybar:setup-url --json`. |
-| A user cannot log in | Run `docker exec rustybar php artisan rustybar:user:password <email> --json`. Give the one-time link in `data` to the user. |
+| The setup URL is lost | Run `docker exec rustybar rustybar rustybar:setup-url --json`. |
+| A user cannot log in | Run `docker exec rustybar rustybar rustybar:user:password <email> --json`. Give the one-time link in `data` to the user. |
 | A user lost the two-factor device | Add `--reset-two-factor` to the command above. |
 | `users_without_owner`, exit code `3` | Run `rustybar:user:list --json`. Ask the human which user becomes the owner. |

@@ -1,14 +1,16 @@
 #!/command/with-contenv sh
 # Automatic HTTPS. When APP_DOMAIN is set, Caddy gets a certificate for that
-# domain, listens on the ports 80 and 443, and sends each request to NGINX on
-# port 8080. The certificates stay in /data/caddy.
+# domain, listens on the ports 80 and 443, and sends each request to the app
+# on SERVER_PORT (8080). The certificates stay in /data/caddy.
 #
 # Set CADDY_ENABLED=false when a reverse proxy on the host gives HTTPS.
+. /etc/rustybar/env.sh
+
 if [ -z "${APP_DOMAIN:-}" ] || [ "${CADDY_ENABLED:-true}" != "true" ]; then
-    exec /command/s6-pause
+    exec s6-pause
 fi
 
-export XDG_DATA_HOME=/data/caddy/data XDG_CONFIG_HOME=/data/caddy/config
+export XDG_DATA_HOME="${rustybar_data_dir}/caddy/data" XDG_CONFIG_HOME="${rustybar_data_dir}/caddy/config"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
 
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

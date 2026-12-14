@@ -1,41 +1,46 @@
 #!/bin/sh
-# Sends requests through NGINX to the ingest in the rustybar image, and
-# checks the status code of each answer.
+# Tests the rustybar image from the outside, as an operator uses it.
 #
-# The cases are early answers to large bodies: 401, 403, 413 and 429.
-# NGINX must give these codes to the SDK. It must not answer 502. The
-# script also sends a gzip bomb with no key, and checks that the health
-# route of NGINX shows no detail. It also checks that the NGINX access log
-# keeps no setup token, no login link and no invitation token.
-#
-# During an upgrade, the ingest waits for the schema and keeps the events
-# in the spool. A second container runs a migration of 20 seconds with a
-# start period of 1 second, and its health check must not become unhealthy.
-#
-# At the end, the script measures `docker stop` three times. The median
-# must be less than 3 seconds, and the events that the ingest accepted just
-# before the stop must be in the database after the start.
+# The checks:
+#   - The first start makes the key file (mode 600) and the setup URL.
+#   - The ingest gives early answers to large bodies: 401, 403, 413 and 429.
+#     It never answers 502. A gzip bomb with no key is not decoded.
+#   - /healthz shows only the status to a remote client, and the full JSON
+#     on the loopback of the container. /ingest/healthz is the same route.
+#   - The worker writes an event to the database.
+#   - During an upgrade, the ingest waits for the schema and keeps the
+#     events in the spool.
+#   - The health check shows "waiting" while the start script runs, and the
+#     container does not become unhealthy.
+#   - A database with data and no app key stops the start.
+#   - CACHE_STORE=file prints one warning line.
+#   - `docker stop` takes less than 3 seconds (the median of 3 runs), and the
+#     events that the ingest accepted just before the stop are in the
+#     database after the start.
 #
 # Usage: test-image.sh <image> [host port]
-# The script needs docker, curl and python3. It removes its container and
-# its volume at the end.
+# The script needs docker, curl and python3. It removes its containers and
+# its volumes at the end.
 set -eu
 
 image=${1:?Give the image name, for example rustybar:local}
 port=${2:-48151}
-name="rustybar-ingest-image-test-$$"
+name="rustybar-image-test-$$"
 slow="$name-slow"
+nokey="$name-nokey"
 work=$(mktemp -d)
 base="http://127.0.0.1:$port"
+script_dir=$(cd "$(dirname "$0")" && pwd)
 
 cleanup() {
-    docker rm -f "$name" "$slow" > /dev/null 2>&1 || true
-    docker volume rm "$name" "$slow" > /dev/null 2>&1 || true
+    docker rm -f "$name" "$slow" "$nokey" > /dev/null 2>&1 || true
+    docker volume rm "$name" "$slow" "$nokey" > /dev/null 2>&1 || true
     rm -rf "$work"
 }
 trap cleanup EXIT
 
-docker run -d --name "$name" -p "127.0.0.1:$port:8080" -v "$name:/data" "$image" > /dev/null
+docker run -d --name "$name" -p "127.0.0.1:$port:8080" -v "$name:/data" \
+    -e CACHE_STORE=file "$image" > /dev/null
 
 wait_up() {
     echo "Waiting for $base/up ..."
@@ -44,7 +49,7 @@ wait_up() {
         attempt=$((attempt + 1))
         if [ "$attempt" -gt 180 ]; then
             echo "The image did not answer on /up in 180 seconds."
-            docker logs "$name" | tail -30
+            docker logs "$name" 2>&1 | tail -30
             exit 1
         fi
         sleep 1
@@ -53,49 +58,59 @@ wait_up() {
 wait_up
 
 failed=0
+pass() { echo "ok    $1"; }
+fail() {
+    echo "FAIL  $1"
+    failed=1
+}
 
-# The access log keeps no setup token, no login link and no invitation token.
-# A browser sends the page URL as the Referer of the POST, so the check sends
-# it too. The ready service prints the setup URL on purpose, so only the
-# access log lines count (the lines with "HTTP/").
-setup_url=$(docker exec "$name" php artisan rustybar:setup-url --no-ansi)
-setup_token=${setup_url##*token=}
-link_nonce=0123456789abcdefghijABCDEFGHIJ0123456789
-link_signature=f00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeed
-invite_token=Inv1te0123456789abcdefghijklmnopqrstuvwx
-if [ -z "$setup_token" ] || [ "$setup_token" = "$setup_url" ]; then
-    echo "FAIL  rustybar:setup-url gave no setup URL: $setup_url"
-    failed=1
-fi
-curl -s -o /dev/null "$base/setup?token=$setup_token"
-curl -s -o /dev/null -X POST -H "Referer: $base/setup?token=$setup_token" "$base/setup"
-curl -s -o /dev/null "$base/login/link/1/$link_nonce?expires=1&signature=$link_signature"
-curl -s -o /dev/null "$base/invitations/$invite_token"
-curl -s -o /dev/null -X POST -H "Referer: $base/invitations/$invite_token" "$base/invitations/$invite_token"
-sleep 1
-access_log=$(docker logs "$name" 2>&1 | grep -F 'HTTP/' || true)
-if printf '%s\n' "$access_log" | grep -qF -e "$setup_token" -e "$link_nonce" -e "$link_signature" -e "$invite_token"; then
-    echo "FAIL  the access log keeps the setup token, the login link or the invitation token"
-    failed=1
-elif printf '%s\n' "$access_log" | grep -qF '"GET /setup HTTP/1.1" 302' \
-    && printf '%s\n' "$access_log" | grep -qF '"POST /setup HTTP/1.1"' \
-    && printf '%s\n' "$access_log" | grep -qF "\"$base/setup\"" \
-    && printf '%s\n' "$access_log" | grep -qF '"GET /login/link/1/[redacted] HTTP/1.1"' \
-    && printf '%s\n' "$access_log" | grep -qF '"GET /invitations/[redacted] HTTP/1.1"' \
-    && printf '%s\n' "$access_log" | grep -qF '"POST /invitations/[redacted] HTTP/1.1"' \
-    && printf '%s\n' "$access_log" | grep -qF "\"$base/invitations/[redacted]\""; then
-    echo "ok    the access log keeps no setup token, no login link and no invitation token"
+# The first start: the key file, the setup URL and the ready lines.
+mode=$(docker exec "$name" stat -c '%a %u' /data/.secrets/app_key 2> /dev/null || true)
+if [ "$mode" = "600 33" ]; then
+    pass "the first start made the key file with mode 600 for the uid 33"
 else
-    echo "FAIL  the access log does not show the setup, login link and invitation requests"
-    printf '%s\n' "$access_log" | tail -5
-    failed=1
+    fail "the key file has the mode and owner \"$mode\", expected \"600 33\""
+fi
+setup_url=$(docker exec "$name" rustybar rustybar:setup-url --no-interaction)
+case "$setup_url" in
+    http://localhost:8080/setup\?token=*) pass "rustybar:setup-url gives the setup URL" ;;
+    *) fail "rustybar:setup-url gave no setup URL: $setup_url" ;;
+esac
+# The php shim of the v0.2.0 MCP configs runs `rustybar <command>`.
+status=$(docker exec "$name" rustybar migrate:status --no-interaction)
+shim_status=$(docker exec "$name" php artisan migrate:status --no-interaction)
+if [ -n "$status" ] && [ "$shim_status" = "$status" ]; then
+    pass "php artisan migrate:status runs the rustybar command"
+else
+    fail "php artisan migrate:status gave: $shim_status"
+fi
+shim_status=0
+shim_out=$(docker exec "$name" php -v 2> /dev/null) || shim_status=$?
+if [ "$shim_status" -eq 2 ] && [ -z "$shim_out" ]; then
+    pass "php with no artisan argument exits 2 and writes nothing to stdout"
+else
+    fail "php -v exited $shim_status with the output: $shim_out"
+fi
+sleep 1
+logs=$(docker logs "$name" 2>&1)
+if printf '%s\n' "$logs" | grep -q '✓ rustybar is ready' && printf '%s\n' "$logs" | grep -qF "→ Open $setup_url"; then
+    pass "the log shows the ready line and the setup URL"
+else
+    fail "the log has no ready line with the setup URL"
+fi
+warnings=$(printf '%s\n' "$logs" | grep -c 'CACHE_STORE=file is not supported' || true)
+if [ "$warnings" = "1" ]; then
+    pass "CACHE_STORE=file prints one warning line"
+else
+    fail "CACHE_STORE=file printed $warnings warning lines, expected 1"
 fi
 
 sentry_key=5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c
 limited_key=6a4b2c1d9e8f7a6b5c4d3e2f1a0b9c8d
 rollbar_token=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d
 now="2026-12-11 09:00:00"
-docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite "
+sql() { docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite "$1"; }
+sql "
 INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (900, 'Example', 'example-test', '$now', '$now');
 INSERT INTO projects (id, organization_id, name, slug, created_at, updated_at) VALUES (900, 900, 'Shop', 'shop', '$now', '$now');
 INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, rate_limit_per_minute, created_at, updated_at) VALUES
@@ -103,11 +118,11 @@ INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, 
   (900, 'Limited', 'sentry', '$limited_key', NULL, 1, 1, '$now', '$now'),
   (900, 'Server', 'rollbar', '$rollbar_token', 'post_server_item', 1, NULL, '$now', '$now');
 "
-# The ingest checks the keys every 5 seconds.
+# The ingest reads the keys again every 5 seconds.
 sleep 7
 
 # The request bodies.
-python3 - "$work" <<'PYTHON'
+python3 - "$work" << 'PYTHON'
 import gzip, json, os, sys
 
 work = sys.argv[1]
@@ -148,12 +163,11 @@ check() {
     # body, so the empty header turns it off.
     actual=$(curl -s -o "$work/answer" -D "$work/headers" -w '%{http_code}' -H 'Expect:' "$@")
     if [ "$actual" = "$expected" ]; then
-        echo "ok    $label: $actual"
+        pass "$label: $actual"
     else
-        echo "FAIL  $label: expected $expected, got $actual"
+        fail "$label: expected $expected, got $actual"
         head -c 300 "$work/answer"
         echo
-        failed=1
     fi
 }
 
@@ -185,8 +199,7 @@ check "429 for the second event of that key" 429 \
     --data-binary @"$work/event-400kb" -H 'Content-Type: application/json' \
     "$base/api/900/store/?sentry_key=$limited_key"
 if ! grep -qi '^retry-after:' "$work/headers" || ! grep -qi '^x-sentry-rate-limits:' "$work/headers"; then
-    echo "FAIL  the 429 has no Retry-After or X-Sentry-Rate-Limits header"
-    failed=1
+    fail "the 429 has no Retry-After or X-Sentry-Rate-Limits header"
 fi
 check "403 for a gzip bomb with no key (no decode)" 403 \
     --data-binary @"$work/bomb.gz" -H 'Content-Type: application/x-sentry-envelope' \
@@ -196,20 +209,20 @@ check "403 for a gzip bomb with an unknown key (no decode)" 403 \
     -H 'Content-Encoding: gzip' --max-time 5 \
     "$base/api/900/envelope/?sentry_key=00000000000000000000000000000000"
 
-# The health route of NGINX shows only the status. The app reads the full
-# JSON on 127.0.0.1:8081.
-public=$(curl -s "$base/ingest/healthz")
-if [ "$public" = '{"status":"ok"}' ]; then
-    echo "ok    /ingest/healthz shows only the status"
+# A remote client gets only the status. The loopback of the container gets
+# the full JSON (docs/ingest-health.md).
+for path in /healthz /ingest/healthz; do
+    public=$(curl -s "$base$path")
+    if [ "$public" = '{"status":"ok"}' ]; then
+        pass "$path shows only the status to a remote client"
+    else
+        fail "$path shows more than the status to a remote client: $public"
+    fi
+done
+if docker exec "$name" curl -s http://127.0.0.1:8080/healthz | grep -q '"version"'; then
+    pass "127.0.0.1:8080/healthz in the container shows the full JSON"
 else
-    echo "FAIL  /ingest/healthz shows more than the status: $public"
-    failed=1
-fi
-if docker exec "$name" curl -s http://127.0.0.1:8081/healthz | grep -q '"version"'; then
-    echo "ok    127.0.0.1:8081/healthz shows the full JSON"
-else
-    echo "FAIL  127.0.0.1:8081/healthz does not show the full JSON"
-    failed=1
+    fail "127.0.0.1:8080/healthz in the container does not show the full JSON"
 fi
 
 check "200 for a small event" 200 \
@@ -218,93 +231,101 @@ check "200 for a small event" 200 \
 
 # The worker writes the event to the database.
 sleep 3
-issues=$(docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite \
-    "SELECT COUNT(*) FROM issues WHERE project_id = 900 AND title = 'Image test'")
+issues=$(sql "SELECT COUNT(*) FROM issues WHERE project_id = 900 AND title = 'Image test'")
 if [ "$issues" = "1" ]; then
-    echo "ok    the worker wrote the issue"
+    pass "the worker wrote the issue"
 else
-    echo "FAIL  the worker did not write the issue ($issues rows)"
-    failed=1
+    fail "the worker did not write the issue ($issues rows)"
 fi
 
 # The ingest waits for the schema. Without the row of the expected
-# migration, the ingest does not exit, /up answers, the events stay in the
-# spool, and the worker writes them when the row is back.
-marker=$(sed -n 's/^pub const EXPECTED_MIGRATION: &str = "\(.*\)";/\1/p' "$(dirname "$0")/../crates/ingest-db/src/schema.rs")
-sql() { docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite "$1"; }
+# migration, the server does not exit, /up answers, the events stay in the
+# spool, and the worker writes them when the row is back. A restart of the
+# web service starts a new worker, which checks the schema again.
+marker=$(sed -n 's/^pub const EXPECTED_MIGRATION: &str = "\(.*\)";/\1/p' "$script_dir/../src/ingest/store/schema.rs")
+web_pid() { docker exec "$name" s6-svstat -p /run/service/rustybar-web; }
 sql "DELETE FROM migrations WHERE migration = '$marker'"
-docker exec "$name" /command/s6-svc -r /run/service/rustybar-ingest
+docker exec "$name" s6-svc -r /run/service/rustybar-web
 sleep 3
-pid=$(docker exec "$name" pgrep -x rustybar-ingest || true)
+wait_up
+pid=$(web_pid)
 check "200 for an event while the ingest waits for the schema" 200 \
     --data-binary '{"message":"Schema wait test","platform":"python"}' -H 'Content-Type: application/json' \
     "$base/api/900/store/?sentry_key=$sentry_key"
 check "200 for /up while the ingest waits for the schema" 200 "$base/up"
 sleep 3
 if docker logs "$name" 2>&1 | grep -q 'waiting for the schema' \
-    && docker exec "$name" curl -s http://127.0.0.1:8081/healthz | grep -q '"status":"waiting"' \
-    && [ "$(docker exec "$name" pgrep -x rustybar-ingest || true)" = "$pid" ]; then
-    echo "ok    the ingest waits for the schema and does not restart"
+    && docker exec "$name" curl -s http://127.0.0.1:8080/healthz | grep -q '"status":"waiting"' \
+    && [ "$(web_pid)" = "$pid" ]; then
+    pass "the ingest waits for the schema and does not restart"
 else
-    echo "FAIL  the ingest does not wait for the schema"
-    failed=1
+    fail "the ingest does not wait for the schema"
 fi
 sql "INSERT INTO migrations (migration, batch) VALUES ('$marker', 1)"
 attempt=0
-until [ "$(sql "SELECT COUNT(*) FROM issues WHERE title = 'Schema wait test'")" = "1" ] || [ "$attempt" -ge 15 ]; do
+until [ "$(sql "SELECT COUNT(*) FROM issues WHERE title = 'Schema wait test'")" = "1" ] || [ "$attempt" -ge 40 ]; do
     attempt=$((attempt + 1))
     sleep 1
 done
-if [ "$attempt" -lt 15 ] && [ "$(docker exec "$name" pgrep -x rustybar-ingest || true)" = "$pid" ]; then
-    echo "ok    the worker wrote the event $attempt s after the schema was ready, with no restart"
+if [ "$attempt" -lt 40 ] && [ "$(web_pid)" = "$pid" ]; then
+    pass "the worker wrote the event $attempt s after the schema was ready, with no restart"
 else
-    echo "FAIL  the worker did not write the event after the schema was ready ($attempt s)"
+    fail "the worker did not write the event after the schema was ready ($attempt s)"
     docker logs "$name" 2>&1 | grep -i 'schema\|worker' | tail -5
-    failed=1
 fi
 
-# A long migration does not make the container unhealthy. The second
-# container has a migration of 20 seconds and a start period of 1 second.
-# It uses 3 retries, as the image does: the services need a few seconds
-# after the migration, and 3 retries of 2 s are far less than 20 s.
-cat > "$work/slow.php" << 'PHP'
-<?php
-
-use Illuminate\Database\Migrations\Migration;
-
-return new class extends Migration
-{
-    public function up(): void
-    {
-        sleep(20);
-    }
-};
-PHP
-chmod 644 "$work/slow.php"
+# The health check passes while the start script runs. The second container
+# waits 20 seconds for a Postgres server that does not answer, with a start
+# period of 1 second. The health check must show "waiting" and must not
+# become unhealthy. Then the start script stops the container.
 docker run -d --name "$slow" -v "$slow:/data" \
-    -v "$work/slow.php:/var/www/html/database/migrations/2099_01_01_000000_slow_test.php:ro" \
+    -e DB_CONNECTION=pgsql -e DB_HOST=192.0.2.1 -e RUSTYBAR_DB_WAIT_SECONDS=20 \
     --health-start-period=1s --health-start-interval=1s --health-interval=2s --health-retries=3 \
     "$image" > /dev/null
-# Docker keeps only the last 5 health check results, so the loop reads the
-# output at each step. The "waiting" text is gone after the migration ends.
 states=""
 outputs=""
 attempt=0
-until docker exec "$slow" curl -fsS -o /dev/null http://127.0.0.1:8080/up 2> /dev/null; do
+while [ "$(docker inspect --format '{{.State.Running}}' "$slow")" = "true" ] && [ "$attempt" -lt 60 ]; do
     attempt=$((attempt + 1))
-    [ "$attempt" -gt 180 ] && break
     states="$states $(docker inspect --format '{{.State.Health.Status}}' "$slow")"
     outputs="$outputs $(docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "$slow")"
     sleep 1
 done
-if [ "$attempt" -le 180 ] && ! printf '%s' "$states" | grep -q unhealthy \
-    && printf '%s' "$outputs" | grep -q 'waiting: the entrypoint runs the migrations'; then
-    echo "ok    the health check shows waiting during a migration of 20 seconds"
+if ! printf '%s' "$states" | grep -q unhealthy \
+    && printf '%s' "$outputs" | grep -q 'waiting: rustybar runs the migrations'; then
+    pass "the health check shows waiting while the start script runs"
 else
-    echo "FAIL  the health check during a migration of 20 seconds (attempts: $attempt):$states"
-    failed=1
+    fail "the health check while the start script runs (attempts: $attempt):$states"
+fi
+if [ "$(docker inspect --format '{{.State.Running}}' "$slow")" = "false" ] \
+    && docker logs "$slow" 2>&1 | grep -q 'rustybar cannot read the database after 20 seconds'; then
+    pass "the container stops when the database does not answer"
+else
+    fail "the container does not stop when the database does not answer"
+    docker logs "$slow" 2>&1 | tail -5
 fi
 docker rm -f "$slow" > /dev/null
+
+# A database with data and no app key: the start stops, and the script does
+# not make a new key. The volume gets the database of the first container
+# with no key file.
+docker run --rm -v "$name:/from:ro" -v "$nokey:/data" --entrypoint sh "$image" \
+    -c 'cp /from/database.sqlite /data/database.sqlite' > /dev/null
+docker run -d --name "$nokey" -v "$nokey:/data" "$image" > /dev/null
+attempt=0
+while [ "$(docker inspect --format '{{.State.Running}}' "$nokey")" = "true" ] && [ "$attempt" -lt 60 ]; do
+    attempt=$((attempt + 1))
+    sleep 1
+done
+if [ "$(docker inspect --format '{{.State.Running}}' "$nokey")" = "false" ] \
+    && docker logs "$nokey" 2>&1 | grep -q 'The database has data, but rustybar has no app key' \
+    && ! docker run --rm -v "$nokey:/data" --entrypoint test "$image" -e /data/.secrets/app_key; then
+    pass "a database with data and no app key stops the start, and no key file is made"
+else
+    fail "a database with data and no app key did not stop the start"
+    docker logs "$nokey" 2>&1 | tail -5
+fi
+docker rm -f "$nokey" > /dev/null
 
 # docker stop must take less than 3 seconds (the median of 3 runs). Before
 # the first stop, the ingest accepts 20 events. They must be in the
@@ -327,10 +348,9 @@ for run in 1 2 3; do
 done
 median=$(printf '%s\n' $times | sort -n | sed -n 2p)
 if [ "$median" -lt 3000 ]; then
-    echo "ok    docker stop takes $median ms (the median of$times ms)"
+    pass "docker stop takes $median ms (the median of$times ms)"
 else
-    echo "FAIL  docker stop takes $median ms (the median of$times ms). The limit is 3000 ms."
-    failed=1
+    fail "docker stop takes $median ms (the median of$times ms). The limit is 3000 ms."
 fi
 attempt=0
 events_after=0
@@ -340,15 +360,14 @@ while [ "$attempt" -lt 20 ] && [ "$events_after" -ne $((events_before + 20)) ]; 
     events_after=$(sql "$stop_events")
 done
 if [ "$events_after" -eq $((events_before + 20)) ]; then
-    echo "ok    the 20 events from before the stop are in the database"
+    pass "the 20 events from before the stop are in the database"
 else
-    echo "FAIL  the database has $((events_after - events_before)) of the 20 events from before the stop"
-    failed=1
+    fail "the database has $((events_after - events_before)) of the 20 events from before the stop"
 fi
 
 if [ "$failed" -ne 0 ]; then
-    echo "The NGINX and ingest errors:"
-    docker logs "$name" 2>&1 | grep -i 'upstream\|error' | tail -10
+    echo "The last errors of the container:"
+    docker logs "$name" 2>&1 | grep -i 'error' | tail -10
     exit 1
 fi
 echo "All checks passed."

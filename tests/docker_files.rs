@@ -1,0 +1,293 @@
+//! The Docker image reads names, paths and defaults that the app also holds. These tests fail when
+//! the two sides are different. They read the files only. `scripts/test-image.sh` runs the image.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a test stops on the first failure"
+)]
+
+use std::path::Path;
+
+const SERVICES: [&str; 6] = [
+    "rustybar-web",
+    "rustybar-queue",
+    "rustybar-scheduler",
+    "rustybar-alerts",
+    "rustybar-caddy",
+    "rustybar-ready",
+];
+
+fn file(path: &str) -> String {
+    let full = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    std::fs::read_to_string(&full).unwrap_or_else(|error| panic!("{}: {error}", full.display()))
+}
+
+fn exists(path: &str) -> bool {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(path).exists()
+}
+
+#[test]
+fn the_image_sets_the_defaults_of_v0_2_0() {
+    let dockerfile = file("Dockerfile");
+
+    for default in [
+        "APP_ENV=production",
+        "APP_BASE_PATH=/app",
+        "APP_KEY_FILE=/data/.secrets/app_key",
+        "SERVER_HOST=0.0.0.0",
+        "LOG_CHANNEL=stderr",
+        "DB_CONNECTION=sqlite",
+        "DB_DATABASE=/data/database.sqlite",
+        "QUEUE_CONNECTION=database",
+        "CACHE_STORE=database",
+        "SESSION_DRIVER=file",
+        "RUSTYBAR_SPOOL_DIR=/data/spool",
+        "S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0",
+        "S6_BEHAVIOUR_IF_STAGE2_FAILS=2",
+    ] {
+        assert!(
+            dockerfile
+                .lines()
+                .any(|line| line.trim().trim_end_matches('\\').trim_end() == default),
+            "the Dockerfile has no ENV line {default}"
+        );
+    }
+    assert!(dockerfile.contains("EXPOSE 8080 80 443"));
+    assert!(dockerfile.contains("VOLUME [\"/data\"]"));
+}
+
+#[test]
+fn the_image_runs_as_the_uid_of_www_data_in_v0_2_0() {
+    let dockerfile = file("Dockerfile");
+
+    assert!(dockerfile.contains("addgroup -S -g 33 rustybar"));
+    assert!(dockerfile.contains("adduser -S -D -H -u 33 -G rustybar"));
+    assert!(dockerfile.contains("USER rustybar"));
+}
+
+#[test]
+fn the_environment_maps_the_variables_of_v0_2_0() {
+    let env = file("deploy/docker/rustybar/env.sh");
+
+    assert!(env.contains(r#"APP_KEY="$(tr -d '\r\n' < "$APP_KEY_FILE")""#));
+    assert!(env.contains(r#"APP_URL="https://${APP_DOMAIN}""#));
+    assert!(env.contains(r#"APP_URL="http://localhost:8080""#));
+    assert!(env.contains(r#"SERVER_PORT="${SERVER_PORT:-${NGINX_HTTP_PORT:-8080}}""#));
+    assert!(env.contains(r#"if [ "${CACHE_STORE:-}" = "file" ]; then"#));
+    assert!(env.contains("    CACHE_STORE=database"));
+    assert!(env.contains(r#"DATABASE_URL="$DB_URL""#));
+}
+
+/// The app reads the spool folder and the key file that the image sets. The `pgsql` connection
+/// is the name of `DB_CONNECTION=pgsql` in v0.2.0.
+#[test]
+fn the_app_reads_the_names_that_the_image_sets() {
+    assert!(file("src/ingest/config.rs").contains(r#"#[env("RUSTYBAR_SPOOL_DIR")]"#));
+    assert!(file("src/config/rustybar.rs").contains(r#"#[env("APP_KEY_FILE")]"#));
+    assert!(file("src/config/database.rs").contains(r#".add_connection("pgsql", "#));
+}
+
+#[test]
+fn the_image_registers_each_service_after_the_start_script() {
+    for service in SERVICES {
+        let folder = format!("deploy/docker/s6-rc.d/{service}");
+
+        assert_eq!(file(&format!("{folder}/type")).trim(), "longrun", "{service}");
+        assert!(exists(&format!("{folder}/run")), "{service} has no run script");
+        assert!(exists(&format!("{folder}/dependencies.d/rustybar-init")), "{service}");
+        assert!(
+            exists(&format!("deploy/docker/s6-rc.d/user/contents.d/{service}")),
+            "{service}"
+        );
+        assert!(
+            file(&format!("{folder}/run")).contains(". /etc/rustybar/env.sh"),
+            "{service} does not read the environment of the image"
+        );
+    }
+
+    assert_eq!(file("deploy/docker/s6-rc.d/rustybar-init/type").trim(), "oneshot");
+    assert_eq!(
+        file("deploy/docker/s6-rc.d/rustybar-init/up").trim(),
+        "/etc/rustybar/init.sh"
+    );
+    assert!(exists("deploy/docker/s6-rc.d/user/contents.d/rustybar-init"));
+    assert!(exists(
+        "deploy/docker/s6-rc.d/rustybar-ready/dependencies.d/rustybar-web"
+    ));
+}
+
+#[test]
+fn each_service_has_an_opt_out_variable() {
+    for (service, variable) in [
+        ("rustybar-queue", "RUSTYBAR_QUEUE_WORKER"),
+        ("rustybar-scheduler", "RUSTYBAR_SCHEDULER"),
+        ("rustybar-alerts", "RUSTYBAR_ALERTS"),
+        ("rustybar-caddy", "CADDY_ENABLED"),
+    ] {
+        let run = file(&format!("deploy/docker/s6-rc.d/{service}/run"));
+
+        assert!(run.contains(&format!("${{{variable}:-true}}")), "{service}");
+        assert!(run.contains("exec s6-pause"), "{service}");
+    }
+}
+
+#[test]
+fn the_services_run_the_commands_of_the_binary() {
+    let run = |service: &str| file(&format!("deploy/docker/s6-rc.d/{service}/run"));
+
+    assert!(run("rustybar-web").contains("exec /app/rustybar\n"));
+    assert!(run("rustybar-queue").contains("exec /app/rustybar queue:work"));
+    assert!(run("rustybar-scheduler").contains("exec /app/rustybar schedule:work"));
+    assert!(run("rustybar-alerts").contains("exec /app/rustybar rustybar:alerts:dispatch --loop"));
+    assert!(run("rustybar-ready").contains("/app/rustybar rustybar:setup-url"));
+}
+
+/// The commands that the services and the start script run must exist in the app.
+#[test]
+fn the_commands_of_the_image_exist_in_the_app() {
+    assert!(file("src/console/alerts_dispatch.rs").contains(r#"#[command("rustybar:alerts:dispatch""#));
+    assert!(file("src/console/setup_url.rs").contains(r#"#[command("rustybar:setup-url")]"#));
+    assert!(file("src/console/setup_url.rs").contains("rotate: bool"));
+}
+
+/// The start script keeps the app key rules: a key file only for an empty database, and a stop
+/// for a database with data and no key. The rotation of the setup token runs after the
+/// migrations.
+#[test]
+fn the_start_script_makes_a_key_only_for_an_empty_database() {
+    let init = file("deploy/docker/rustybar/init.sh");
+
+    let refuse = init
+        .find("The database has data, but rustybar has no app key.")
+        .unwrap();
+    let make = init.find(r#"printf '%s\n' "$key" > "$APP_KEY_FILE.tmp""#).unwrap();
+    let migrate = init.find("/app/rustybar migrate --force --no-interaction").unwrap();
+    let rotate = init.find("/app/rustybar rustybar:setup-url --rotate").unwrap();
+
+    assert!(refuse < make, "the script checks the database before it makes a key");
+    assert!(make < migrate, "the script makes the key before the migrations");
+    assert!(
+        migrate < rotate,
+        "the script rotates the setup token after the migrations"
+    );
+    assert!(init.contains("umask 077"));
+    assert!(init.contains("CACHE_STORE=file is not supported"));
+}
+
+#[test]
+fn the_health_check_reads_up_and_waits_for_the_start_script() {
+    let dockerfile = file("Dockerfile");
+    let init = file("deploy/docker/rustybar/init.sh");
+
+    assert!(dockerfile.contains("/up && exit 0; [ -e /run/rustybar/starting ] || exit 1;"));
+    assert!(init.contains(r#"touch "$run_dir/starting""#));
+    assert!(init.contains(r#"rm -f "$run_dir/starting""#));
+    assert!(file("src/app.rs").contains(r#".health("/up")"#));
+}
+
+/// The Rust stage runs on the build platform and cross-compiles a static musl binary, so a
+/// multi-arch build does not run Rust under QEMU. The image builds with the minimum Rust version.
+#[test]
+fn the_rust_stage_cross_compiles_with_the_minimum_toolchain() {
+    let dockerfile = file("Dockerfile");
+    let cargo = file("Cargo.toml");
+    let minimum = cargo
+        .lines()
+        .find_map(|line| line.strip_prefix("rust-version = \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap();
+
+    assert!(dockerfile.contains(&format!("ARG RUST_IMAGE=rust:{minimum}.")));
+    assert!(dockerfile.contains("FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS binary"));
+    assert!(dockerfile.contains("FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS assets"));
+    assert!(dockerfile.contains("x86_64-unknown-linux-musl"));
+    assert!(dockerfile.contains("aarch64-unknown-linux-musl"));
+    assert!(dockerfile.contains("cargo zigbuild --release --locked"));
+    assert!(dockerfile.contains("COPY --from=binary /rustybar /app/rustybar"));
+}
+
+#[test]
+fn the_compose_files_offer_postgres_17_behind_a_profile() {
+    for name in ["docker-compose.yml", "docker-compose.image.yml"] {
+        let compose = file(name);
+
+        assert!(
+            compose.contains("  postgres:\n    image: postgres:17-alpine\n    profiles: [\"postgres\"]\n"),
+            "{name}"
+        );
+        assert!(compose.contains("DB_HOST: postgres"), "{name}");
+        assert!(compose.contains("- data:/data"), "{name}");
+    }
+
+    assert!(
+        file("docker-compose.image.yml")
+            .contains("image: ${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}:${RUSTYBAR_VERSION:-latest}")
+    );
+}
+
+#[test]
+fn the_build_context_has_no_build_output_and_no_agent_files() {
+    let ignore = file(".dockerignore");
+
+    for path in [
+        "target",
+        "node_modules",
+        "storage",
+        "tests",
+        "!tests/fixtures/events",
+        "AGENTS.md",
+        "CLAUDE.md",
+    ] {
+        assert!(
+            ignore.lines().any(|line| line == path),
+            ".dockerignore has no line {path}"
+        );
+    }
+}
+
+/// The image has no PHP. The installer, the docs and the compat suite run the commands with the
+/// `rustybar` wrapper.
+#[test]
+fn the_installer_and_the_docs_use_the_rustybar_command() {
+    for name in [
+        "install.sh",
+        "INSTALL.md",
+        "docker-compose.yml",
+        "docker-compose.image.yml",
+        "compat/harness/store.py",
+        "compat/harness/compat.py",
+        "scripts/test-image.sh",
+    ] {
+        let text = file(name);
+
+        assert!(!text.contains("php artisan rustybar:"), "{name} still runs php artisan");
+        assert!(!text.contains("\"php\", \"artisan\""), "{name} still runs php artisan");
+    }
+}
+
+/// The MCP client configs of v0.2.0 run `php artisan mcp:start`. The `php` shim runs the
+/// `rustybar` wrapper without the `artisan` argument, and refuses each other use with status 2.
+#[test]
+fn the_php_shim_runs_only_artisan_commands() {
+    let shim = file("deploy/docker/rustybar/php");
+    assert!(shim.starts_with("#!/bin/sh\n"), "the shim needs a sh shebang");
+    assert!(shim.contains("set -eu"));
+    assert!(shim.contains("[ \"$1\" != \"artisan\" ]"));
+    assert!(shim.contains("exit 2"));
+    assert!(shim.contains("shift\nexec /usr/local/bin/rustybar \"$@\""));
+
+    let dockerfile = file("Dockerfile");
+    assert!(dockerfile.contains("COPY --chmod=755 deploy/docker/rustybar/php /usr/local/bin/php"));
+
+    for args in [&[][..], &["list"][..], &["artisanx", "mcp:start"][..]] {
+        let output = std::process::Command::new("sh")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("deploy/docker/rustybar/php"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "php {args:?}");
+        assert!(output.stdout.is_empty(), "php {args:?} wrote to stdout");
+    }
+}
