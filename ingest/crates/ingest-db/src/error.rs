@@ -135,7 +135,7 @@ impl WriteError {
     pub fn classify(backend: Backend, error: sqlx::Error) -> Self {
         let (class, code) = match &error {
             sqlx::Error::Database(db_error) => {
-                let code = db_error.code().map(|code| code.into_owned());
+                let code = db_error.code().map(std::borrow::Cow::into_owned);
                 let class = match (backend, code.as_deref()) {
                     (_, None) => Class::Unknown,
                     (Backend::Postgres, Some(code)) => postgres_class(code),

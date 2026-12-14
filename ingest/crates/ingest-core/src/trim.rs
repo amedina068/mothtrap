@@ -29,7 +29,7 @@ pub fn fit(event: &mut Event) -> bool {
             for_each_frame(e, |f| {
                 f.pre_context = None;
                 f.post_context = None;
-            })
+            });
         },
         |e| {
             if let Some(contexts) = e.contexts.as_mut() {

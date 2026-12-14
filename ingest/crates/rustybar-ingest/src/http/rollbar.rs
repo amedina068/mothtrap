@@ -14,6 +14,7 @@
 //! decode first. The decode runs on the blocking threads
 //! (`AppState::decode`).
 
+use std::fmt::Display;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
@@ -28,7 +29,7 @@ use serde_json::{Map, Value, json};
 
 use crate::http::body::{self, BodyError};
 use crate::http::refusal::{
-    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked, rate_limited,
+    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, rate_limited,
     refuse_unread, refused,
 };
 use crate::keys::Snapshot;
@@ -82,6 +83,15 @@ fn rate_headers(response: &mut Response, limit: i64, remaining: u64, retry_after
         HeaderValue::from(retry_after),
     );
     headers.insert("retry-after", HeaderValue::from(retry_after));
+}
+
+/// The 503 answer when the ingest cannot write the item to the spool.
+fn cannot_store(problem: &dyn Display) -> Response {
+    tracing::error!(error = %problem, "The ingest cannot store the item.");
+    error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "The server cannot store the item now. Send again later.",
+    )
 }
 
 /// A Rollbar access token is 32 hex characters.
@@ -161,7 +171,7 @@ fn prepare_item(
 pub async fn item(State(state): State<AppState>, request: Request) -> Response {
     let client_ip = client_ip(&request);
     let address = client_ip.as_deref().unwrap_or(UNKNOWN_ADDRESS);
-    let (parts, body) = request.into_parts();
+    let (parts, mut body) = request.into_parts();
     let limit = http::MAX_EVENT_BODY_BYTES;
     let snapshot: Arc<Snapshot> = state.keys().snapshot();
 
@@ -181,12 +191,10 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
             }
         },
         None => {
-            if let Some(retry_after) = state.failures().blocked(address, state.now()) {
-                if body::drain(body).await > limit {
-                    return too_large();
-                }
-                return blocked(&state, &ANSWERS, retry_after);
-            }
+            body = match blocked_unread(&state, &ANSWERS, address, body, limit).await {
+                Ok(body) => body,
+                Err(response) => return response,
+            };
             None
         }
     };
@@ -306,7 +314,10 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
     // The worker never stores the access token, so the spool does not keep
     // it either.
     let bytes = if item.remove("access_token").is_some() {
-        serde_json::to_vec(&item).expect("a JSON object serializes")
+        match serde_json::to_vec(&item) {
+            Ok(bytes) => bytes,
+            Err(problem) => return cannot_store(&problem),
+        }
     } else {
         data.to_vec()
     };
@@ -316,7 +327,10 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
         project_id: key.project_id,
         key_id: key.id,
     };
-    let record = Meta::new(&source, event_id, &now, client_ip).record(&bytes);
+    let record = match Meta::new(&source, event_id, &now, client_ip).record(&bytes) {
+        Ok(record) => record,
+        Err(problem) => return cannot_store(&problem),
+    };
     match state.spool().append(key.project_id, vec![record]).await {
         Ok(()) => {
             state.metrics().accepted.add(1, &now);
@@ -335,12 +349,6 @@ pub async fn item(State(state): State<AppState>, request: Request) -> Response {
             rate_headers(&mut response, limit, 0, SPOOL_FULL_RETRY, now.timestamp());
             rate_limited(&state, response)
         }
-        Err(other) => {
-            tracing::error!(error = %other, "The ingest cannot write to the spool.");
-            error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The server cannot store the item now. Send again later.",
-            )
-        }
+        Err(other) => cannot_store(&other),
     }
 }

@@ -54,10 +54,10 @@ pub async fn read(body: Body, limit: usize) -> Result<Bytes, BodyError> {
         }
         chunks.push(chunk);
     }
-    Ok(match chunks.len() {
-        0 => Bytes::new(),
-        1 => chunks.pop().expect("one chunk"),
-        _ => Bytes::from(chunks.concat()),
+    // One chunk needs no copy.
+    Ok(match <[Bytes; 1]>::try_from(chunks) {
+        Ok([chunk]) => chunk,
+        Err(chunks) => Bytes::from(chunks.concat()),
     })
 }
 
@@ -106,6 +106,10 @@ fn is_zlib(head: &[u8]) -> bool {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "`map_err` gives the error by value"
+)]
 fn decode_error(error: impl ToString) -> BodyError {
     BodyError::Decode(error.to_string())
 }
