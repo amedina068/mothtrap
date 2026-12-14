@@ -75,7 +75,7 @@ final class ChannelSenders
         try {
             $this->for($channel->type)->send($channel, $message);
         } catch (Throwable $exception) {
-            $error = $this->safeMessage($exception);
+            $error = $this->safeMessage($exception, $channel);
 
             $channel->forceFill([
                 'last_error' => mb_substr($error, 0, 1000),
@@ -91,16 +91,32 @@ final class ChannelSenders
     }
 
     /**
-     * The text of a failure for the channel list and the toast. The body of
-     * an HTTP answer and the text of a mail server can hold data of an
-     * internal service or a user name, so the text holds only the code.
+     * The one text of a failure, for the channel list and for the toast of
+     * "Send a test". It holds only a status code from the destination. The
+     * body of an HTTP answer and the text of a mail server can hold a token
+     * or data of an internal service, so the text never shows them.
      */
-    public function safeMessage(Throwable $exception): string
+    public function safeMessage(Throwable $exception, NotificationChannel $channel): string
     {
+        $destination = match ($channel->type) {
+            NotificationChannel::TYPE_SLACK => 'Slack',
+            NotificationChannel::TYPE_DISCORD => 'Discord',
+            default => 'The webhook',
+        };
+
+        if ($exception instanceof RequestException) {
+            $status = $exception->response->status();
+
+            return match (true) {
+                $status === 429 => "{$destination} returned HTTP 429. It limits the rate of messages. Try again in a minute.",
+                $status >= 500 => "{$destination} returned HTTP {$status}. The destination has a problem. Try again later.",
+                default => "{$destination} returned HTTP {$status}. Check the webhook URL.",
+            };
+        }
+
         return match (true) {
             $exception instanceof WebhookUrlRefused, $exception instanceof ChannelSendFailed => $exception->getMessage(),
-            $exception instanceof RequestException => "The destination answered with HTTP {$exception->response->status()}.",
-            $exception instanceof ConnectionException => 'rustybar could not connect to the destination, or the destination did not answer in 10 seconds.',
+            $exception instanceof ConnectionException => "{$destination} did not answer in 10 seconds, or rustybar could not connect to it. Check the URL, then try again.",
             $exception instanceof TransportExceptionInterface => 'The mail server refused the email'.($exception->getCode() > 0 ? " (code {$exception->getCode()})" : '').'. Check the MAIL_* settings of this instance.',
             default => 'The send failed ('.class_basename($exception).').',
         };

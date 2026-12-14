@@ -24,6 +24,8 @@ declare module '@inertiajs/core' {
             auth: Auth;
             sidebarOpen: boolean;
             workspace: Workspace | null;
+            /** The banner line when email stays on this server, or null. */
+            mail_health: string | null;
             [key: string]: unknown;
         };
     }

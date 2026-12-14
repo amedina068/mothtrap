@@ -6,14 +6,11 @@ use App\Alerts\AlertMessage;
 use App\Alerts\ChannelSenders;
 use App\Alerts\ChannelSendFailed;
 use App\Alerts\Senders\EmailSender;
-use App\Alerts\WebhookUrlRefused;
 use App\Http\Controllers\Controller;
 use App\Models\NotificationChannel;
 use App\Models\Organization;
 use App\Support\CurrentOrganization;
 use App\Support\IssueDetail;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -21,8 +18,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
-use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Throwable;
 
 /**
  * The notification channels of the organization. The alert rules of each
@@ -112,8 +107,8 @@ class NotificationChannelController extends Controller
 
     /**
      * Sends a test notification now, with no queue, and shows the result:
-     * delivered, queued or logged. A failure shows a fixed sentence (see
-     * failure()). The log keeps the full error.
+     * delivered, queued or logged. A failure shows the safe text of
+     * ChannelSenders::safeMessage(). The log keeps the full error.
      */
     public function test(Request $request, NotificationChannel $channel): RedirectResponse
     {
@@ -124,7 +119,7 @@ class NotificationChannelController extends Controller
             $this->senders->deliver($channel, AlertMessage::test($channel));
         } catch (ChannelSendFailed $exception) {
             Log::warning('The test notification of a channel failed.', ['channel_id' => $channel->id, 'exception' => $exception->getPrevious()]);
-            Inertia::flash('toast', ['type' => 'error', 'message' => $this->failure($channel, $exception->getPrevious() ?? $exception)]);
+            Inertia::flash('toast', ['type' => 'error', 'message' => $exception->getMessage()]);
 
             return back();
         }
@@ -139,37 +134,6 @@ class NotificationChannelController extends Controller
         });
 
         return back();
-    }
-
-    /**
-     * A fixed sentence for a failed test. It holds only a status code from
-     * the destination. The answer and the text of the exception can hold a
-     * token or data of an internal service, so the toast never shows them.
-     */
-    private function failure(NotificationChannel $channel, Throwable $exception): string
-    {
-        $destination = match ($channel->type) {
-            NotificationChannel::TYPE_SLACK => 'Slack',
-            NotificationChannel::TYPE_DISCORD => 'Discord',
-            default => 'The webhook',
-        };
-
-        if ($exception instanceof RequestException) {
-            $status = $exception->response->status();
-
-            return match (true) {
-                $status === 429 => "{$destination} returned HTTP 429. It limits the rate of messages. Try again in a minute.",
-                $status >= 500 => "{$destination} returned HTTP {$status}. The destination has a problem. Try again later.",
-                default => "{$destination} returned HTTP {$status}. Check the webhook URL.",
-            };
-        }
-
-        return match (true) {
-            $exception instanceof WebhookUrlRefused => 'The test was not sent. '.$exception->getMessage(),
-            $exception instanceof ConnectionException => "{$destination} did not answer in 10 seconds, or rustybar could not connect to it.",
-            $exception instanceof TransportExceptionInterface => $this->senders->safeMessage($exception),
-            default => 'The test failed. The log of this instance has the error.',
-        };
     }
 
     private function authorizeManage(Request $request): Organization
