@@ -91,7 +91,7 @@ parameters:
 			path: app/Support/IssueDetail.php
 
 		-
-			message: '#^Method App\\Support\\ReleaseSummary\:\:for\(\) should return list\<array\{id\: int, version\: string, released_at\: string\|null, created_at\: string\|null, first_event\: string\|null, last_event\: string\|null, events\: int, new_issues\: int\}\> but returns array\<int, array\{id\: int, version\: string, released_at\: string\|null, created_at\: string\|null, first_event\: string\|null, last_event\: string\|null, events\: int, new_issues\: int\}\>\.$#'
+			message: '#^Method App\\Support\\ReleaseSummary\:\:for\(\) should return list\<array\{id\: int, version\: string, created_at\: string\|null, first_event\: string\|null, last_event\: string\|null, events\: int, new_issues\: int\}\> but returns array\<int, array\{id\: int, version\: string, created_at\: string\|null, first_event\: string\|null, last_event\: string\|null, events\: int, new_issues\: int\}\>\.$#'
 			identifier: return.type
 			count: 1
 			path: app/Support/ReleaseSummary.php

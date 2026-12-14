@@ -242,14 +242,14 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 
 ### `releases`
 
-Rust inserts a row for each new release that an event names, with `ON CONFLICT (project_id, version) DO NOTHING`. Laravel can add a release from the deploy API.
+Rust inserts a row for each new release that an event names, with `ON CONFLICT (project_id, version) DO NOTHING`. A later deploy API will let Laravel add a release.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
 | `id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `project_id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `version` | `varchar` | `character varying(200)` | no | Laravel, Rust | Unique in a project. |
-| `released_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The deploy time, from the deploy API. |
+| `released_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The deploy time. No code writes it yet. A later deploy API will set it. The API and the MCP tools do not send it. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
 | `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
 

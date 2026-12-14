@@ -21,7 +21,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list-releases')]
 #[Title('List releases')]
-#[Description('Lists the releases of one project, the newest first: the version, the deploy time and the count of new issues (the issues that the release saw first). Use a version as in_release of resolve-issue, or as the release filter of list-issues.')]
+#[Description('Lists the releases of one project, the newest first: the version, the time that rustybar first saw it (created_at) and the count of new issues (the issues that the release saw first). Use a version as in_release of resolve-issue, or as the release filter of list-issues.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -36,7 +36,7 @@ class ListReleasesTool extends ProductTool
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request): Response|ResponseFactory {
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'project' => ['required', 'string', 'max:255'],
                 'per_page' => ['nullable', 'integer'],
                 'cursor' => ['nullable', 'string'],
@@ -59,7 +59,6 @@ class ListReleasesTool extends ProductTool
             return self::ok(['project' => ['id' => $project->id, 'slug' => $project->slug]]
                 + Page::fromCursor($page, $releases->map(fn (Release $release): array => [
                     'version' => $release->version,
-                    'released_at' => IssueDetail::time($release->released_at),
                     'created_at' => IssueDetail::time($release->created_at),
                     'new_issues' => (int) ($newIssues[$release->version] ?? 0),
                 ])->all()));

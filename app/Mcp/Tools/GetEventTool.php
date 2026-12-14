@@ -38,7 +38,7 @@ class GetEventTool extends ProductTool
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->run($request, function (User $user) use ($request): Response|ResponseFactory {
-            $input = $request->validate([
+            $input = self::validateArguments($request, [
                 'event_id' => ['required', 'string', 'max:64'],
             ]);
 
