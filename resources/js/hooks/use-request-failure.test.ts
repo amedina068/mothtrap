@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { useListFailure } from '@/hooks/use-list-failure';
+import { useListFailure, useSaveFailure } from '@/hooks/use-request-failure';
 
 describe('useListFailure', () => {
     it('starts with no failure', () => {
@@ -64,5 +64,45 @@ describe('useListFailure', () => {
 
         expect(result.current.clear).toBe(clear);
         expect(result.current.handlersFor).toBe(handlersFor);
+    });
+});
+
+describe('useSaveFailure', () => {
+    it('keeps the HTTP message, and stops the global toast', () => {
+        const { result } = renderHook(() => useSaveFailure());
+
+        let handled: boolean | void = undefined;
+        act(() => {
+            handled = result.current.handlers.onHttpException({ status: 503 });
+        });
+
+        expect(handled).toBe(false);
+        expect(result.current.failure).toBe(
+            'The server had an error. Try again later.',
+        );
+    });
+
+    it('keeps the network message, then clears it', () => {
+        const { result } = renderHook(() => useSaveFailure());
+
+        act(() => {
+            result.current.handlers.onNetworkError();
+        });
+        expect(result.current.failure).toBe(
+            'The connection failed. Check the network, then try again.',
+        );
+
+        act(() => result.current.clear());
+        expect(result.current.failure).toBeNull();
+    });
+
+    it('gives the same handlers across renders', () => {
+        const { result, rerender } = renderHook(() => useSaveFailure());
+        const { clear, handlers } = result.current;
+
+        rerender();
+
+        expect(result.current.clear).toBe(clear);
+        expect(result.current.handlers).toBe(handlers);
     });
 });
