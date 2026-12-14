@@ -6,6 +6,7 @@ import { EventNav } from '@/components/issues/detail/EventNav';
 import { IssueActions } from '@/components/issues/detail/IssueActions';
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
+import { StackTrace } from '@/components/issues/detail/StackTrace';
 import { useLivePoll } from '@/hooks/useLivePoll';
 import AppLayout from '@/layouts/AppLayout';
 import { formatNumber } from '@/lib/format';
@@ -111,12 +112,22 @@ export default function Show({
                 </DeferredSection>
 
                 {event ? (
-                    <EventNav
-                        projectId={project.id}
-                        issueId={issue.id}
-                        event={event}
-                        navigation={detail.navigation}
-                    />
+                    <>
+                        <EventNav
+                            projectId={project.id}
+                            issueId={issue.id}
+                            event={event}
+                            navigation={detail.navigation}
+                        />
+                        {/* A message event with no trace shows no empty trace. */}
+                        {(detail.exceptions.length > 0 || !event.message) && (
+                            // A new event starts with its own frames open.
+                            <StackTrace
+                                key={event.event_id}
+                                exceptions={detail.exceptions}
+                            />
+                        )}
+                    </>
                 ) : (
                     <EmptyState
                         title="No stored event."

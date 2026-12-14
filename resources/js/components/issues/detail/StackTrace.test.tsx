@@ -1,0 +1,208 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { StackTrace } from '@/components/issues/detail/StackTrace';
+import type { ExceptionValue, Frame } from '@/types/issues';
+
+function frame(overrides: Partial<Frame> = {}): Frame {
+    return {
+        filename: 'vendor/example/Kernel.php',
+        abs_path: null,
+        module: null,
+        function: 'handle',
+        lineno: 10,
+        colno: null,
+        in_app: false,
+        pre_context: [],
+        context_line: null,
+        post_context: [],
+        vars: null,
+        ...overrides,
+    };
+}
+
+/** The seed of the e2e test: 1 in-app frame, then 12 system frames. */
+function twelveSystemFrames(): ExceptionValue {
+    return {
+        type: 'RuntimeException',
+        value: 'trace with 12 system frames',
+        module: null,
+        mechanism: null,
+        frames: [
+            frame({
+                filename: 'app/Http/Controllers/CheckoutController.php',
+                function: 'store',
+                lineno: 42,
+                in_app: true,
+            }),
+            ...Array.from({ length: 12 }, (_, n) =>
+                frame({
+                    filename: `vendor/example/framework/src/Layer${n + 1}.php`,
+                    function: `handle${n + 1}`,
+                    lineno: 11 + n,
+                }),
+            ),
+        ],
+    };
+}
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
+describe('StackTrace', () => {
+    it('collapses the system frames into one button with the count', () => {
+        render(<StackTrace exceptions={[twelveSystemFrames()]} />);
+
+        expect(screen.getByText('store')).toBeInTheDocument();
+        expect(screen.queryByText('handle1')).not.toBeInTheDocument();
+
+        const group = screen.getByRole('button', {
+            name: 'Show 12 system frames',
+        });
+        expect(group).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.click(group);
+        expect(group).toHaveAttribute('aria-expanded', 'true');
+        expect(group).toHaveAccessibleName('Hide 12 system frames');
+        expect(screen.getByText('handle12')).toBeInTheDocument();
+    });
+
+    it('shows every frame with "All frames"', () => {
+        render(<StackTrace exceptions={[twelveSystemFrames()]} />);
+
+        const frames = screen.getByRole('group', { name: 'Frames' });
+        const all = within(frames).getByRole('button', { name: 'All frames' });
+        expect(all).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(all);
+        expect(all).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('handle1')).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /system frames/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('copies the plain trace text', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText },
+            configurable: true,
+        });
+        const cause: ExceptionValue = {
+            type: 'PDOException',
+            value: 'Deadlock',
+            module: null,
+            mechanism: null,
+            frames: [frame({ function: null, filename: null, module: 'db' })],
+        };
+        render(<StackTrace exceptions={[twelveSystemFrames(), cause]} />);
+
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Copy the trace' }),
+            );
+        });
+
+        const text = writeText.mock.calls[0][0] as string;
+        expect(text.split('\n').slice(0, 3)).toEqual([
+            'RuntimeException: trace with 12 system frames',
+            '    at store (app/Http/Controllers/CheckoutController.php:42)',
+            '    at handle1 (vendor/example/framework/src/Layer1.php:11)',
+        ]);
+        expect(text).toContain(
+            '\n\nCaused by: PDOException: Deadlock\n    at anonymous function (db:10)',
+        );
+    });
+
+    it('explains Handled and Unhandled in plain words', () => {
+        const unhandled = {
+            ...twelveSystemFrames(),
+            mechanism: { type: 'generic', handled: false },
+        };
+        const handled = {
+            ...twelveSystemFrames(),
+            mechanism: { type: 'generic', handled: true },
+        };
+        render(<StackTrace exceptions={[unhandled, handled]} />);
+
+        expect(screen.getByText('Unhandled')).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'The app did not catch this error. It can stop a request or a job.',
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Handled')).toBeInTheDocument();
+        expect(
+            screen.getByText('The app caught this error and reported it.'),
+        ).toBeInTheDocument();
+    });
+
+    it('shows one sentence for an event with no trace', () => {
+        render(<StackTrace exceptions={[]} />);
+
+        expect(
+            screen.getByText('This event has no stack trace.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Copy the trace' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('opens the newest app frame with a focusable source area', () => {
+        const exception: ExceptionValue = {
+            ...twelveSystemFrames(),
+            frames: [
+                frame({
+                    filename: 'app/Jobs/Sync.php',
+                    function: 'run',
+                    lineno: 42,
+                    in_app: true,
+                    pre_context: ['$a = 1;'],
+                    context_line: 'throw new RuntimeException();',
+                    post_context: ['}'],
+                    vars: { $order: 1042 },
+                }),
+            ],
+        };
+        render(<StackTrace exceptions={[exception]} />);
+
+        const toggle = screen.getByRole('button', { name: /run/ });
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+        const source = screen.getByRole('figure', {
+            name: 'Source of app/Jobs/Sync.php:42',
+        });
+        expect(source).toHaveAttribute('tabindex', '0');
+        expect(source).toHaveTextContent('41$a = 1;');
+        expect(source).toHaveTextContent(
+            '42Error line: throw new RuntimeException();',
+        );
+        expect(screen.getByText('$order')).toBeInTheDocument();
+
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('figure')).not.toBeInTheDocument();
+    });
+
+    it('renders frame data as text, also when it is not a string', () => {
+        const exception = {
+            ...twelveSystemFrames(),
+            type: '<img src=x onerror=alert(1)>',
+            frames: [
+                frame({
+                    in_app: true,
+                    function: { name: 'object' } as unknown as string,
+                    filename: '<b>bold</b>',
+                }),
+            ],
+        };
+        const { container } = render(<StackTrace exceptions={[exception]} />);
+
+        expect(container.querySelector('img, b')).toBeNull();
+        expect(
+            screen.getByText('<img src=x onerror=alert(1)>'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('{"name":"object"}')).toBeInTheDocument();
+    });
+});
