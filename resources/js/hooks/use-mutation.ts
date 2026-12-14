@@ -92,6 +92,7 @@ export function useMutation() {
                     group.change,
                 );
                 run(key, route, {
+                    preserveState: true,
                     data,
                     onError: (errors) => toast.error(undoErrorMessage(errors)),
                     onFinish: () => send(rest),
@@ -106,7 +107,9 @@ export function useMutation() {
     /**
      * Changes the state of one or more issues of a project. Give the issues
      * from the props before the change. The success toast of the server
-     * then gets an Undo action that restores these values.
+     * then gets an Undo action that restores these values. The change and
+     * its Undo keep the page state, so the page keeps its focus (B-040).
+     * `options` can add callbacks, for example `onSuccess`.
      */
     const changeIssueState = useCallback(
         (
@@ -114,6 +117,7 @@ export function useMutation() {
             project: number,
             issues: IssueStateSnapshot[],
             change: IssueStateChange,
+            options: MutationOptions = {},
         ) => {
             const undo = undoGroups(issues, change);
             const { route, data } = issueStateRequest(
@@ -123,6 +127,8 @@ export function useMutation() {
             );
 
             return run(key, route, {
+                preserveState: true,
+                ...options,
                 data,
                 onFlash: (flash) => {
                     if (undo === null || flash.toast?.type !== 'success') {
