@@ -256,7 +256,12 @@ test.describe('issue page on a phone', () => {
     }) => {
         await openIssue(page);
 
-        const facts = page.getByRole('main').locator('dl > div');
+        // The first list holds the facts. "Event details" has its own list.
+        const facts = page
+            .getByRole('main')
+            .locator('dl')
+            .first()
+            .locator(':scope > div');
         await expect(facts).toHaveCount(4);
         const left = await facts.evaluateAll((items) =>
             items.map((item) => item.getBoundingClientRect().x),

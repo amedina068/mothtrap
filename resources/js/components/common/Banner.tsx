@@ -20,6 +20,11 @@ type BannerProps = {
     /** What to do, or a list of errors. */
     children?: ReactNode;
     action?: ReactNode;
+    /**
+     * Overrides the live region. A lasting condition that shows on page
+     * load is a `status`, so it does not interrupt the screen reader.
+     */
+    role?: 'status' | 'alert';
 };
 
 /**
@@ -31,13 +36,14 @@ export function Banner({
     title,
     children,
     action,
+    role,
 }: BannerProps) {
     const { icon: Icon, tone } = variants[variant];
     const urgent = variant === 'warning' || variant === 'destructive';
 
     return (
         <div
-            role={urgent ? 'alert' : 'status'}
+            role={role ?? (urgent ? 'alert' : 'status')}
             className={cn(
                 'flex flex-col gap-3 rounded-xl px-4 py-3 sm:flex-row sm:items-start',
                 tone,

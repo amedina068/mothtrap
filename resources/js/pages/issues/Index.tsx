@@ -9,7 +9,7 @@ import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
 import { IssueTable } from '@/components/issues/list/IssueTable';
 import { SortSelect } from '@/components/issues/list/SortSelect';
 import { StatusTabs } from '@/components/issues/list/StatusTabs';
-import { useListFailure } from '@/hooks/use-list-failure';
+import { useListFailure } from '@/hooks/use-request-failure';
 import AppLayout from '@/layouts/AppLayout';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
 import {

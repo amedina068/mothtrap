@@ -5,6 +5,8 @@ import { useRef, useState } from 'react';
 import { ChannelForm } from '@/components/channels/ChannelForm';
 import { ChannelList } from '@/components/channels/ChannelList';
 import { DeleteChannelDialog } from '@/components/channels/DeleteChannelDialog';
+import { MailLoggingBanner } from '@/components/channels/MailLoggingBanner';
+import { TestChannelButton } from '@/components/channels/TestChannelButton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { Button } from '@/components/ui/button';
@@ -67,6 +69,10 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                     {can.manage && channels.length > 0 && addButton}
                 </div>
 
+                {channels.some((channel) => channel.type === 'email') && (
+                    <MailLoggingBanner />
+                )}
+
                 {newSecret && (
                     <OneTimeSecretBanner
                         title="Copy the signing secret now."
@@ -82,6 +88,9 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                     <ChannelList
                         channels={channels}
                         canManage={can.manage}
+                        actions={(channel) => (
+                            <TestChannelButton channel={channel} />
+                        )}
                         onEdit={openForm}
                         onDelete={(channel) =>
                             setDeleting({ open: true, channel })
@@ -121,6 +130,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                             setDeleting((current) => ({ ...current, open }))
                         }
                         channel={deleting.channel}
+                        fallbackFocus={heading}
                     />
                 </>
             )}

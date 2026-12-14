@@ -10,8 +10,11 @@ const messages = {
     429: 'Too many requests. Wait a minute, then try again.',
     500: 'The server had an error. Try again later.',
     other: 'The request failed. Reload the page, then try again.',
-    offline: 'The connection failed. Check the network, then try again.',
 } as const;
+
+/** The sentence for a request that does not reach the server. */
+export const NETWORK_ERROR_MESSAGE =
+    'The connection failed. Check the network, then try again.';
 
 /** One sentence for each HTTP error: what happened, then what to do. */
 export function httpErrorMessage(status: number): string {
@@ -65,7 +68,7 @@ export function registerHttpErrors(): () => void {
 
     const removeNetworkError = router.on('networkError', (event) => {
         event.preventDefault();
-        toast.error(messages.offline);
+        toast.error(NETWORK_ERROR_MESSAGE);
     });
 
     return () => {

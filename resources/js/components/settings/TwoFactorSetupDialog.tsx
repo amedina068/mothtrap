@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useBackCloses } from '@/hooks/use-back-closes';
-import { useSaveFailure } from '@/hooks/use-save-failure';
+import { useSaveFailure } from '@/hooks/use-request-failure';
 import { useSecretRequest } from '@/hooks/use-secret-request';
 import { requestJson, SecretMissing } from '@/lib/two-factor-requests';
 import { confirm, qrCode, secretKey } from '@/routes/two-factor';
