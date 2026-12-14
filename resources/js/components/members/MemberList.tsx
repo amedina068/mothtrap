@@ -1,7 +1,7 @@
 import { RoleSelect } from '@/components/members/RoleSelect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { roleLabel } from '@/lib/members';
+import { canEditRole, isLastOwner, roleLabel } from '@/lib/members';
 import type { MemberRow } from '@/types/members';
 
 type MemberListProps = {
@@ -30,16 +30,14 @@ export function MemberList({
     onChangeRole,
     onRemove,
 }: MemberListProps) {
-    const owners = members.filter((member) => member.role === 'owner').length;
-
     return (
         <ul aria-label="Members" className="divide-y divide-border">
             {members.map((member) => {
-                const lastOwner = member.role === 'owner' && owners === 1;
+                const lastOwner = isLastOwner(member, members);
                 const editable =
                     canManage &&
                     !lastOwner &&
-                    (member.role !== 'owner' || canManageOwners);
+                    canEditRole(member.role, canManageOwners);
 
                 return (
                     <li
