@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { formatNumber } from '@/lib/format';
@@ -15,6 +16,14 @@ type PaginationProps = {
      * it, a link makes a full visit.
      */
     visit?: (href: string) => ListVisit;
+    /**
+     * The element that gets the focus after a page loads, for example the
+     * page h1 with `tabIndex={-1}`. The clicked link can disappear on the
+     * new page, and the focus then falls to the body (B-044). It works with
+     * a `visit` that keeps the page (`preserveState`). Without it, the
+     * focus does not move.
+     */
+    focusTarget?: RefObject<HTMLElement | null>;
 };
 
 /**
@@ -22,7 +31,12 @@ type PaginationProps = {
  * of the current URL and changes only the cursor. The component shows
  * nothing when the list has one page.
  */
-export function Pagination({ meta, param = 'page', visit }: PaginationProps) {
+export function Pagination({
+    meta,
+    param = 'page',
+    visit,
+    focusTarget,
+}: PaginationProps) {
     const { url } = usePage();
     const { from, to, total, prev_cursor: prev, next_cursor: next } = meta;
 
@@ -35,6 +49,22 @@ export function Pagination({ meta, param = 'page', visit }: PaginationProps) {
         target.searchParams.set(param, cursor);
 
         return target.pathname + target.search;
+    }
+
+    function visitOptions(target: string): ListVisit | undefined {
+        const options = visit?.(target);
+
+        if (!focusTarget) {
+            return options;
+        }
+
+        return {
+            ...options,
+            onSuccess: (page) => {
+                options?.onSuccess?.(page);
+                focusTarget.current?.focus();
+            },
+        };
     }
 
     return (
@@ -59,7 +89,7 @@ export function Pagination({ meta, param = 'page', visit }: PaginationProps) {
                     <Button variant="outline" size="sm" asChild>
                         <Link
                             href={href(prev)}
-                            {...visit?.(href(prev))}
+                            {...visitOptions(href(prev))}
                             rel="prev"
                             aria-label="Previous page"
                         >
@@ -72,7 +102,7 @@ export function Pagination({ meta, param = 'page', visit }: PaginationProps) {
                     <Button variant="outline" size="sm" asChild>
                         <Link
                             href={href(next)}
-                            {...visit?.(href(next))}
+                            {...visitOptions(href(next))}
                             rel="next"
                             aria-label="Next page"
                         >

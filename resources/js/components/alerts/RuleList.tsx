@@ -84,6 +84,7 @@ type RuleListProps = {
     rules: AlertRule[];
     channels: AlertChannel[];
     canManage: boolean;
+    onEdit: (rule: AlertRule) => void;
     onToggleActive: (rule: AlertRule) => void;
     onDelete: (rule: AlertRule) => void;
     /** True while the pause or resume request of the rule runs. */
@@ -95,6 +96,7 @@ export function RuleList({
     rules,
     channels,
     canManage,
+    onEdit,
     onToggleActive,
     onDelete,
     toggling,
@@ -125,6 +127,14 @@ export function RuleList({
                         </div>
                         {canManage && (
                             <div className="flex shrink-0 gap-2">
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={`Edit the rule ${rule.name}`}
+                                    onClick={() => onEdit(rule)}
+                                >
+                                    Edit
+                                </Button>
                                 <Button
                                     size="sm"
                                     variant="ghost"

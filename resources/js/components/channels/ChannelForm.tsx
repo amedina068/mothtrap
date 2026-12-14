@@ -1,12 +1,12 @@
 import { useForm } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 
-import { Banner } from '@/components/common/Banner';
+import { CheckboxRow } from '@/components/common/CheckboxRow';
 import { Field } from '@/components/common/Field';
+import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
 import { SelectField } from '@/components/common/SelectField';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -15,10 +15,9 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import { NativeSelectOption } from '@/components/ui/native-select';
+import { useSaveFailure } from '@/hooks/use-save-failure';
 import { CHANNEL_TYPES, channelTypeLabel } from '@/lib/channels';
-import { httpErrorMessage } from '@/lib/http-errors';
 import { store, update } from '@/routes/channels';
 import type { Channel, ChannelField } from '@/types/channels';
 
@@ -35,31 +34,6 @@ type ChannelFormProps = {
 
 const SET_HINT =
     'A value is set. It stays hidden. Leave the field empty to keep it.';
-
-function CheckboxRow({
-    id,
-    label,
-    checked,
-    onChange,
-}: {
-    id: string;
-    label: string;
-    checked: boolean;
-    onChange: (checked: boolean) => void;
-}) {
-    return (
-        <div className="flex min-h-10 items-center gap-3">
-            <Checkbox
-                id={id}
-                checked={checked}
-                onCheckedChange={(value) => onChange(value === true)}
-            />
-            <Label htmlFor={id} className="font-normal">
-                {label}
-            </Label>
-        </div>
-    );
-}
 
 /**
  * The form of a new or a changed channel. The inputs come from `fields()`
@@ -86,13 +60,13 @@ export function ChannelForm({
         is_active: channel?.is_active ?? true,
         rotate_secret: false,
     });
-    const [failure, setFailure] = useState<string | null>(null);
+    const { failure, clear, handlers } = useSaveFailure();
     const returnFocus = useRef<Element | null>(null);
     const errors = form.errors as Record<string, string | undefined>;
     const isSet = (name: string) => channel?.editable?.[name]?.set ?? false;
 
     function save(): void {
-        setFailure(null);
+        clear();
         // The type is fixed after the create, so an update does not send it.
         // Send only the inputs of the type from fields(), so a webhook
         // edit does not send its `secret` key.
@@ -117,19 +91,7 @@ export function ChannelForm({
                 }
             },
             onSuccess: () => onOpenChange(false),
-            // The form shows the failure with Try again, in place of a toast.
-            onHttpException: (response) => {
-                setFailure(httpErrorMessage(response.status));
-
-                return false;
-            },
-            onNetworkError: () => {
-                setFailure(
-                    'The connection failed. Check the network, then try again.',
-                );
-
-                return false;
-            },
+            ...handlers,
         });
     }
 
@@ -164,24 +126,11 @@ export function ChannelForm({
                         save();
                     }}
                 >
-                    {failure && (
-                        <Banner
-                            variant="destructive"
-                            title="The channel was not saved."
-                            action={
-                                <Button
-                                    type="submit"
-                                    variant="outline"
-                                    size="sm"
-                                    loading={form.processing}
-                                >
-                                    Try again
-                                </Button>
-                            }
-                        >
-                            {failure}
-                        </Banner>
-                    )}
+                    <SaveFailureBanner
+                        title="The channel was not saved."
+                        failure={failure}
+                        processing={form.processing}
+                    />
                     {!channel && (
                         <SelectField
                             name="type"
