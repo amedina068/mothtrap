@@ -142,6 +142,16 @@ class IssueDetailTest extends TestCase
         $this->assertNull($detail['issue']['resolved_at']);
     }
 
+    public function test_the_counts_are_the_count_fields_of_the_issue(): void
+    {
+        $issue = Issue::factory()->create(['times_seen' => 12, 'users_seen' => 4, 'last_seen' => '2026-12-13 10:00:00']);
+
+        $counts = IssueDetail::counts($issue);
+
+        $this->assertSame(['last_seen' => '2026-12-13T10:00:00Z', 'times_seen' => 12, 'users_seen' => 4], $counts);
+        $this->assertSame($counts, array_intersect_key(IssueDetail::issue($issue), $counts));
+    }
+
     public function test_an_issue_with_no_event(): void
     {
         $issue = Issue::factory()->create();

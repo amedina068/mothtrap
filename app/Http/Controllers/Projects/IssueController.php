@@ -7,8 +7,6 @@ use App\Http\Controllers\Concerns\AuthorizesProjects;
 use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\Issue;
-use App\Models\IssueActivity;
-use App\Models\IssueComment;
 use App\Models\Project;
 use App\Models\User;
 use App\Queries\IssueFilterOptions;
@@ -35,8 +33,6 @@ class IssueController extends Controller
 
     public const PER_PAGE = 50;
 
-    public const ACTIVITY_LIMIT = 100;
-
     public function index(Request $request, Project $project): Response|RedirectResponse
     {
         $this->ensureCanView($request, $project);
@@ -61,6 +57,9 @@ class IssueController extends Controller
 
         // Each prop with a query is a closure or a deferred prop. A partial
         // reload then runs only the queries of the props that it asks for.
+        // If a deferred prop fails, the server reports the error and the
+        // page gets the prop name in `rescuedProps`. The page then shows
+        // a retry, not a skeleton that never ends.
         return Inertia::render('issues/Index', [
             'project' => ['id' => $project->id, 'name' => $project->name],
             'filters' => [
@@ -73,10 +72,10 @@ class IssueController extends Controller
                 'sort' => $filters['sort'],
             ],
             'issues' => fn (): array => $this->issueRows($search),
-            'issues_total' => Inertia::defer(fn (): int => IssueTotal::count($project, $filters, $search), 'total'),
-            'statusCounts' => Inertia::defer(fn (): array => $this->statusCounts($project), 'counts'),
-            'filters_options' => Inertia::defer(fn (): array => IssueFilterOptions::for($project, $filters), 'options'),
-            'members' => Inertia::defer(fn (): array => $this->members($project), 'options'),
+            'issues_total' => Inertia::defer(fn (): int => IssueTotal::count($project, $filters, $search), 'total', rescue: true),
+            'statusCounts' => Inertia::defer(fn (): array => $this->statusCounts($project), 'counts', rescue: true),
+            'filters_options' => Inertia::defer(fn (): array => IssueFilterOptions::for($project, $filters), 'options', rescue: true),
+            'members' => Inertia::defer(fn (): array => $this->members($project), 'options', rescue: true),
         ]);
     }
 
@@ -96,13 +95,15 @@ class IssueController extends Controller
             abort_if($event === null, 404);
         }
 
+        // The page polls `counts` with a partial reload. Each other prop
+        // with a query or a check is a closure, so that reload runs only the
+        // counts query.
         return Inertia::render('issues/Show', [
             'project' => ['id' => $project->id, 'name' => $project->name],
-            'detail' => IssueDetail::for($issue, $event),
-            'chart' => IssueCharts::forIssue($issue->id),
-            'activity' => $this->activity($issue),
-            'members' => $this->members($project),
-            'can' => ['update' => Gate::allows('update', $issue)],
+            'detail' => fn (): array => IssueDetail::for($issue, $event),
+            'counts' => Inertia::optional(fn (): array => IssueDetail::counts($issue)),
+            'chart' => Inertia::defer(fn (): array => IssueCharts::forIssue($issue->id), 'chart', rescue: true),
+            'can' => fn (): array => ['update' => Gate::allows('update', $issue)],
         ]);
     }
 
@@ -169,39 +170,5 @@ class IssueController extends Controller
             ->get(['id', 'name'])
             ->map(fn (User $user): array => ['id' => $user->id, 'name' => $user->name])
             ->all());
-    }
-
-    /**
-     * The comments and the activity of the issue in one list, newest first.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function activity(Issue $issue): array
-    {
-        $comments = $issue->comments()->with('user:id,name')->latest('id')->limit(self::ACTIVITY_LIMIT)->get()
-            ->map(fn (IssueComment $comment): array => [
-                'key' => "comment-{$comment->id}",
-                'type' => 'comment',
-                'user' => $comment->user?->name,
-                'body' => $comment->body,
-                'data' => null,
-                'created_at' => IssueDetail::time($comment->created_at),
-            ]);
-
-        $activity = $issue->activity()->with('user:id,name')->where('type', '!=', 'commented')->latest('id')->limit(self::ACTIVITY_LIMIT)->get()
-            ->map(fn (IssueActivity $row): array => [
-                'key' => "activity-{$row->id}",
-                'type' => $row->type,
-                'user' => $row->user?->name,
-                'body' => null,
-                'data' => $row->data,
-                'created_at' => IssueDetail::time($row->created_at),
-            ]);
-
-        return $comments->concat($activity)
-            ->sortByDesc('created_at')
-            ->take(self::ACTIVITY_LIMIT)
-            ->values()
-            ->all();
     }
 }
