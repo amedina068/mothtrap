@@ -1,0 +1,161 @@
+//! Invites a person by email to an organization, and accepts an invitation.
+//!
+//! A new invitation replaces the pending invitation of the same email. The table keeps only the
+//! SHA-256 of the token, so the caller gets the link one time. The caller checks who can invite.
+
+use laravel::db;
+use laravel::hash::Password;
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::validation::invalid;
+
+use crate::http::handlers::invitations as invitation_pages;
+use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
+use crate::services::app_url;
+
+pub const ALREADY_MEMBER: &str = "This person is already a member.";
+
+pub const NOT_VALID: &str = "This invitation is not valid. Ask an admin for a new link.";
+
+/// A new invitation and its link. The link shows one time.
+#[derive(Debug, Clone)]
+pub struct NewInvitation {
+    pub invitation: OrganizationInvitation,
+    pub url: String,
+    /// True when the invitation replaced a pending invitation of the same email.
+    pub renewed: bool,
+}
+
+/// The person who accepts an invitation.
+#[derive(Debug, Clone)]
+pub enum Joiner {
+    /// A logged-in user with the invited email.
+    Existing(Box<User>),
+    /// A guest with no account. The action makes a user with a verified email.
+    New { name: String, password: Password },
+}
+
+/// Makes an invitation. Fails on `email` when the person is already a member.
+pub async fn invite(
+    organization_id: i64,
+    email: &str,
+    role: Role,
+    inviter_id: Option<i64>,
+) -> laravel::Result<NewInvitation> {
+    let email = email.trim().to_lowercase();
+
+    if is_member(organization_id, &email).await? {
+        invalid!(email => ALREADY_MEMBER);
+    }
+
+    let token = OrganizationInvitation::new_token();
+    let token_hash = OrganizationInvitation::hash_token(&token);
+
+    let (invitation, renewed) = db::transaction(async move |_| {
+        let renewed = OrganizationInvitation::query()
+            .filter(
+                OrganizationInvitation::organization_id.eq(organization_id)
+                    & OrganizationInvitation::email.eq(&email)
+                    & OrganizationInvitation::accepted_at.is_null(),
+            )
+            .delete()
+            .await?
+            > 0;
+
+        let invitation = create!(OrganizationInvitation {
+            organization_id,
+            email: &email,
+            role,
+            token_hash,
+            invited_by_user_id: inviter_id,
+            expires_at: laravel::now().plus(OrganizationInvitation::LIFETIME_DAYS.days()),
+        })
+        .await?;
+
+        Ok((invitation, renewed))
+    })
+    .await?;
+
+    Ok(NewInvitation {
+        // The link goes in a message, so it uses APP_URL and never the host of the request.
+        url: app_url::to(&route!(invitation_pages::show, token.as_str())?),
+        invitation,
+        renewed,
+    })
+}
+
+/// Accepts an invitation. The row lock makes a second request with the same link wait, and then
+/// it sees the link as used and fails on `token`.
+pub async fn accept(invitation_id: i64, joiner: Joiner) -> laravel::Result<User> {
+    db::transaction(async move |_| {
+        let locked = OrganizationInvitation::query()
+            .filter(OrganizationInvitation::id.eq(invitation_id))
+            .lock_for_update()
+            .first()
+            .await?;
+        let Some(invitation) = locked.filter(OrganizationInvitation::is_pending) else {
+            invalid!(token => NOT_VALID);
+        };
+
+        let user = match joiner {
+            Joiner::Existing(user) => *user,
+            Joiner::New { name, password } => {
+                create!(User {
+                    name: name.trim(),
+                    email: &invitation.email,
+                    password: &password,
+                    email_verified_at: laravel::now(),
+                })
+                .await?
+            }
+        };
+
+        join(invitation.organization_id, user.id, invitation.role).await?;
+
+        OrganizationInvitation::query()
+            .filter(OrganizationInvitation::id.eq(invitation.id))
+            .update()
+            .accepted_at(laravel::now())
+            .await?;
+
+        Ok(user)
+    })
+    .await
+}
+
+/// Whether a user with this email (in any case) is a member of the organization.
+async fn is_member(organization_id: i64, email: &str) -> laravel::Result<bool> {
+    let member_ids = OrganizationUser::query()
+        .filter(OrganizationUser::organization_id.eq(organization_id))
+        .pluck(OrganizationUser::user_id)
+        .await?;
+
+    if member_ids.is_empty() {
+        return Ok(false);
+    }
+
+    User::query()
+        .filter(User::id.is_in(member_ids))
+        .filter(db::raw!("lower(email) = {email}"))
+        .exists()
+        .await
+}
+
+/// Adds the user with the role, or gives a member the role of the invitation.
+async fn join(organization_id: i64, user_id: i64, role: Role) -> laravel::Result<()> {
+    let membership = OrganizationUser::query()
+        .filter(OrganizationUser::organization_id.eq(organization_id) & OrganizationUser::user_id.eq(user_id));
+
+    if membership.exists().await? {
+        membership.update().role(role).await?;
+    } else {
+        create!(OrganizationUser {
+            organization_id,
+            user_id,
+            role,
+        })
+        .await?;
+    }
+
+    Ok(())
+}

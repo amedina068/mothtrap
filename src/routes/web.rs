@@ -4,7 +4,8 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    dashboard, first_event, home, project_keys, project_settings, projects, releases, session, setup,
+    dashboard, first_event, home, invitations, member_invitations, members, project_keys, project_settings, projects,
+    releases, session, setup,
 };
 use crate::http::middleware::{flash_session_end, require_password_confirmation};
 
@@ -25,6 +26,14 @@ pub fn routes(route: &mut Router) {
         route.get("/login", session::create);
         route.post("/login", session::store);
     });
+
+    // The invitation link. A guest makes an account, and a logged-in user joins with one click.
+    route
+        .middleware(Throttle::per_minute(20).bucket("invitations"))
+        .group(|route| {
+            route.get("/invitations/{token}", invitations::show);
+            route.post("/invitations/{token}", invitations::store);
+        });
 
     route.middleware(flash_session_end).group(|route| {
         route.middleware(Authenticate).group(|route| {
@@ -58,6 +67,12 @@ pub fn routes(route: &mut Router) {
                 route.patch("/settings", project_settings::update);
                 route.patch("/environments/{environment}", project_settings::environment);
             });
+
+            route.get("/members", members::index);
+            route.post("/members/invitations", member_invitations::store);
+            route.delete("/members/invitations/{invitation}", member_invitations::destroy);
+            route.patch("/members/{member}", members::update);
+            route.delete("/members/{member}", members::destroy);
         });
     });
 

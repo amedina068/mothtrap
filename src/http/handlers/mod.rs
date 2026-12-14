@@ -4,6 +4,9 @@
 pub mod dashboard;
 pub mod first_event;
 pub mod home;
+pub mod invitations;
+pub mod member_invitations;
+pub mod members;
 pub mod project_keys;
 pub mod project_settings;
 pub mod projects;

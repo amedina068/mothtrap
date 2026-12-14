@@ -4,5 +4,8 @@
 pub mod create_instance_owner;
 pub mod create_project;
 pub mod delete_project;
+pub mod invitations;
+pub mod last_owner;
+pub mod members;
 pub mod project_keys;
 pub mod update_project;

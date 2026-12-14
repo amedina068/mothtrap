@@ -3,6 +3,8 @@
 
 use serde::Serialize;
 
+use crate::services::app_url;
+
 /// The two forms of the Rollbar URL. rollbar-php, rollbar-laravel and pyrollbar take `endpoint`
 /// (`/api/1/`) and add `item/` themselves. rollbar.js takes `item_url` (`/api/1/item/`).
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -13,7 +15,7 @@ pub struct RollbarUrls {
 
 /// The Rollbar URLs of this instance.
 pub fn rollbar() -> RollbarUrls {
-    let endpoint = format!("{}/api/1/", app_url());
+    let endpoint = format!("{}/api/1/", app_url::root());
 
     RollbarUrls {
         item_url: format!("{endpoint}item/"),
@@ -23,12 +25,12 @@ pub fn rollbar() -> RollbarUrls {
 
 /// The Sentry envelope URL of a project, for the test command of the first-run page.
 pub fn envelope(project_id: i64) -> String {
-    format!("{}/api/{project_id}/envelope/", app_url())
+    format!("{}/api/{project_id}/envelope/", app_url::root())
 }
 
 /// The URL of an issue page, for the first-run page.
 pub fn issue(project_id: i64, issue_id: i64) -> String {
-    format!("{}/projects/{project_id}/issues/{issue_id}", app_url())
+    format!("{}/projects/{project_id}/issues/{issue_id}", app_url::root())
 }
 
 /// The Sentry DSN of a key: `scheme://<key>@<host>[:port][/path]/<project id>`. The host is the
@@ -41,11 +43,6 @@ pub fn dsn(public_key: &str, project_id: i64) -> String {
         "{}://{public_key}@{}{}/{project_id}",
         parts.scheme, parts.authority, parts.path
     )
-}
-
-/// `APP_URL` with no slash at the end.
-fn app_url() -> String {
-    laravel::config().app.url.trim_end_matches('/').to_owned()
 }
 
 /// The scheme, the host with its port, and the path of a URL, like `parse_url` in PHP. A missing

@@ -1,6 +1,8 @@
 use laravel::http::{Method, Next, middleware};
 use laravel::prelude::*;
 
+use crate::services::app_url;
+
 /// The session key of the last password confirmation, in Unix seconds. The confirm-password page
 /// writes it. The PHP app used the same key.
 pub const PASSWORD_CONFIRMED_AT: &str = "auth.password_confirmed_at";
@@ -44,7 +46,7 @@ pub async fn require_password_confirmation(request: Request, next: Next) -> lara
 /// The page that sent the request, from the `Referer`. Only a URL of this app counts, so the
 /// header cannot send the user to another site after the confirmation.
 fn previous_url(request: &Request) -> String {
-    let app_url = laravel::config().app.url.trim_end_matches('/').to_owned();
+    let app_url = app_url::root();
     let referer = request.header("referer").unwrap_or_default();
 
     if referer.starts_with('/') && !referer.starts_with("//") {
