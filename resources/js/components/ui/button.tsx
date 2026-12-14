@@ -6,7 +6,7 @@ import { Slot } from "radix-ui"
 import { Spinner } from "@/components/ui/spinner"
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors outline-none focus-ring disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress aria-invalid:outline-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors outline-none focus-ring disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-50 aria-invalid:outline-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -47,15 +47,33 @@ function Button({
   asChild = false,
   loading = false,
   disabled,
+  onClickCapture,
   children,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean
-    /** Disables the button and shows a spinner while a request runs. */
+    /**
+     * Shows a spinner and ignores activation while a request runs. The
+     * button stays focusable: Chromium takes the focus from a disabled
+     * element, so a keyboard user loses the place (B-039).
+     */
     loading?: boolean
   }) {
   const Comp = asChild ? Slot.Root : "button"
+
+  // The capture phase stops the click before the onClick of the button,
+  // the onClick of an asChild element, a form submit and a link visit.
+  function handleClickCapture(event: React.MouseEvent<HTMLButtonElement>) {
+    if (loading) {
+      event.preventDefault()
+      event.stopPropagation()
+
+      return
+    }
+
+    onClickCapture?.(event)
+  }
 
   return (
     <Comp
@@ -63,8 +81,10 @@ function Button({
       data-variant={variant}
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
-      disabled={disabled || loading}
+      disabled={loading ? undefined : disabled}
+      aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
+      onClickCapture={handleClickCapture}
       {...props}
     >
       {asChild ? (
