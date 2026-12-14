@@ -77,7 +77,10 @@ export function DeleteProjectDialog({ project }: { project: ProjectRef }) {
                         label="Project name"
                         hint="Type the project name to confirm."
                         value={typed}
-                        onChange={(event) => setTyped(event.target.value)}
+                        onChange={(event) => {
+                            setTyped(event.target.value);
+                            setError(undefined);
+                        }}
                         autoComplete="off"
                         spellCheck={false}
                         error={error}
