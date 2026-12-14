@@ -52,30 +52,27 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
     const stateButton = useRef<HTMLButtonElement>(null);
     const muteButton = useRef<HTMLButtonElement>(null);
     const shownStatus = useRef(issue.status);
-    // TODO(B-039): remove with PR #85.
-    const focusPending = useRef(false);
     const [dateOpen, setDateOpen] = useState(false);
     const [dateError, setDateError] = useState<string>();
     const busy = processing();
 
     useEffect(() => {
-        if (shownStatus.current !== issue.status) {
-            shownStatus.current = issue.status;
-            const active = document.activeElement;
-            // Keep a focus that the user moved to another part of the page.
-            focusPending.current =
-                active === null ||
-                active === document.body ||
-                group.current?.contains(active) === true;
+        if (shownStatus.current === issue.status) {
+            return;
         }
 
-        // TODO(B-039): remove with PR #85. A loading button is disabled
-        // and cannot take the focus, so wait for the request to end.
-        if (focusPending.current && !busy) {
-            focusPending.current = false;
+        shownStatus.current = issue.status;
+        const active = document.activeElement;
+
+        // Keep a focus that the user moved to another part of the page.
+        if (
+            active === null ||
+            active === document.body ||
+            group.current?.contains(active)
+        ) {
             stateButton.current?.focus();
         }
-    }, [issue.status, busy]);
+    }, [issue.status]);
 
     if (!canUpdate) {
         return (
@@ -246,10 +243,7 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                     // After a cancel, focus Mute. After a mute, Mute is
                     // gone, so focus Unmute.
                     event.preventDefault();
-                    const target = muteButton.current ?? stateButton.current;
-                    target?.focus();
-                    // TODO(B-039): remove with PR #85.
-                    focusPending.current = document.activeElement !== target;
+                    (muteButton.current ?? stateButton.current)?.focus();
                 }}
             />
         </div>
