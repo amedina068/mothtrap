@@ -62,7 +62,8 @@ pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Res
 }
 
 async fn active_key(project_id: i64, kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<Option<ProjectKey>> {
-    let mut condition = ProjectKey::project_id.eq(project_id) & ProjectKey::kind.eq(kind) & ProjectKey::is_active.eq(true);
+    let mut condition =
+        ProjectKey::project_id.eq(project_id) & ProjectKey::kind.eq(kind) & ProjectKey::is_active.eq(true);
 
     if let Some(scope) = scope {
         condition = condition & ProjectKey::scope.eq(scope);
@@ -94,9 +95,10 @@ pub async fn describe(project: &Project, masked: Option<bool>) -> laravel::Resul
         map.insert("platform".into(), json!(project.platform));
         map.insert(
             "organization".into(),
-            organization.map_or(Value::Null, |organization| {
-                json!({ "id": organization.id, "name": organization.name, "slug": organization.slug })
-            }),
+            organization.map_or(
+                Value::Null,
+                |organization| json!({ "id": organization.id, "name": organization.name, "slug": organization.slug }),
+            ),
         );
         map.insert("unresolved_issues".into(), json!(unresolved));
         map.insert("last_seen".into(), json!(last_seen.map(iso8601)));

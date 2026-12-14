@@ -124,7 +124,9 @@ async fn the_guard_refuses_bad_tokens(app: Application) -> laravel::Result<()> {
     }
 
     // The token only works in the Authorization header.
-    app.get(&format!("/api/v1/projects?token={valid}")).await.assert_status(401);
+    app.get(&format!("/api/v1/projects?token={valid}"))
+        .await
+        .assert_status(401);
 
     let expired = token(&user, &["projects:read"]).await;
     let past = app::support::utc::civil(laravel::now().timestamp().checked_sub(1.minute())?);
@@ -153,7 +155,11 @@ async fn the_guard_refuses_bad_tokens(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn the_projects(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
-    let other = create!(Organization { name: "Other", slug: "other" }).await?;
+    let other = create!(Organization {
+        name: "Other",
+        slug: "other"
+    })
+    .await?;
     let hidden = create!(Project::factory() { organization_id: other.id }).await?;
     let token = token(&user, &["projects:read"]).await;
 
@@ -176,7 +182,10 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
         .json();
 
     // A read token of an owner gets the masked server token: it needs projects:write.
-    assert_eq!(body["data"]["connection"]["rollbar"]["access_token_masked"], json!(true));
+    assert_eq!(
+        body["data"]["connection"]["rollbar"]["access_token_masked"],
+        json!(true)
+    );
 
     app.get(&format!("/api/v1/projects/{}", hidden.id))
         .token(&token)
@@ -306,7 +315,12 @@ async fn list_issues_with_filters_and_cursor_pages(app: Application) -> laravel:
     let token = token(&user, &["issues:read"]).await;
     let url = format!("/api/v1/projects/{}/issues", project.id);
 
-    let first = app.get(&format!("{url}?per_page=2")).token(&token).await.assert_ok().json();
+    let first = app
+        .get(&format!("{url}?per_page=2"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .json();
     assert_eq!(titles(&first), ["A", "B"]);
     assert_eq!(first["meta"]["prev_cursor"], Value::Null);
     let cursor = first["meta"]["next_cursor"].as_str().expect("a next cursor").to_owned();
@@ -320,7 +334,10 @@ async fn list_issues_with_filters_and_cursor_pages(app: Application) -> laravel:
     assert_eq!(titles(&second), ["C"]);
     assert_eq!(second["meta"]["next_cursor"], Value::Null);
     assert!(second["meta"].get("current_page").is_none());
-    let previous = second["meta"]["prev_cursor"].as_str().expect("a previous cursor").to_owned();
+    let previous = second["meta"]["prev_cursor"]
+        .as_str()
+        .expect("a previous cursor")
+        .to_owned();
 
     let back = app
         .get(&format!("{url}?per_page=2&cursor={previous}"))
@@ -417,12 +434,17 @@ async fn get_an_issue_with_the_detail(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_json_path("data.laravel.queue_job.queue", "emails")
-        .assert_json_path("data.exceptions.0.frames.0.function", "App\\Services\\InvoiceMailer::send")
+        .assert_json_path(
+            "data.exceptions.0.frames.0.function",
+            "App\\Services\\InvoiceMailer::send",
+        )
         .assert_json_missing_path("data.frames");
-    app.get(&format!("/api/v1/issues/{issue}?event=00000000-0000-4000-8000-000000000000"))
-        .token(&token)
-        .await
-        .assert_status(404);
+    app.get(&format!(
+        "/api/v1/issues/{issue}?event=00000000-0000-4000-8000-000000000000"
+    ))
+    .token(&token)
+    .await
+    .assert_status(404);
 
     let (_, other, _) = workspace(Role::Owner).await?;
     let foreign_project = app::actions::create_project::create_project(&other, "Theirs", None).await?;
@@ -491,7 +513,11 @@ async fn update_the_status_and_the_assignee(app: Application) -> laravel::Result
         .assert_status(422)
         .assert_invalid(&["in_release", "in_next_release"]);
 
-    let stranger = create!(Organization { name: "Far", slug: "far" }).await?;
+    let stranger = create!(Organization {
+        name: "Far",
+        slug: "far"
+    })
+    .await?;
     let outsider = member_of(&stranger, Role::Member).await?;
     app.patch(&url)
         .token(&token)
@@ -540,8 +566,16 @@ async fn comments(app: Application) -> laravel::Result<()> {
         .assert_created()
         .assert_json_path("data.body", "Fixed in #42.")
         .assert_json_path("data.user.id", user.id);
-    app.post(&url).token(&token).json(json!({ "body": "" })).await.assert_status(422);
-    app.get(&url).token(&token).await.assert_ok().assert_json_count_at("data", 1);
+    app.post(&url)
+        .token(&token)
+        .json(json!({ "body": "" }))
+        .await
+        .assert_status(422);
+    app.get(&url)
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 1);
 
     // A comment POST is not idempotent: the same body two times makes two comments.
     app.post(&url)
@@ -559,7 +593,10 @@ async fn comments(app: Application) -> laravel::Result<()> {
     // A comment of a deleted user shows no user.
     let mut first = IssueComment::query().first().await?.expect("a comment");
     update!(first { user_id: None::<i64> }).await?;
-    app.get(&url).token(&token).await.assert_json_path("data.0.user", Value::Null);
+    app.get(&url)
+        .token(&token)
+        .await
+        .assert_json_path("data.0.user", Value::Null);
 
     Ok(())
 }
@@ -598,10 +635,14 @@ async fn the_events(app: Application) -> laravel::Result<()> {
         .assert_json_path("data.issue.id", issue);
 
     // Sentry SDKs log the id with no hyphens.
-    app.get(&format!("/api/v1/projects/{}/events/{}", project.id, ids[0].replace('-', "")))
-        .token(&token)
-        .await
-        .assert_ok();
+    app.get(&format!(
+        "/api/v1/projects/{}/events/{}",
+        project.id,
+        ids[0].replace('-', "")
+    ))
+    .token(&token)
+    .await
+    .assert_ok();
     app.get(&format!(
         "/api/v1/projects/{}/events/00000000-0000-4000-8000-000000000000",
         project.id

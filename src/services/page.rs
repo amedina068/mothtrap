@@ -51,8 +51,7 @@ pub const API_PER_PAGE: u64 = 25;
 pub const MAX_PER_PAGE: u64 = 100;
 
 /// The message of a cursor that this app did not sign, or of another sort.
-pub const BAD_CURSOR: &str =
-    "The cursor is not valid. Send the next_cursor or prev_cursor value of the last page, with the same filters and sort.";
+pub const BAD_CURSOR: &str = "The cursor is not valid. Send the next_cursor or prev_cursor value of the last page, with the same filters and sort.";
 
 /// The page size from `per_page`: from 1 to 100, and 25 when it is not a number, as
 /// `Page::perPage`. A decimal number keeps its integer part.
@@ -113,15 +112,30 @@ mod keyset {
 
     impl Order {
         pub const fn integer(column: &'static str, key: &'static str, descending: bool) -> Self {
-            Self { column, key, descending, kind: Kind::Integer }
+            Self {
+                column,
+                key,
+                descending,
+                kind: Kind::Integer,
+            }
         }
 
         pub const fn time(column: &'static str, key: &'static str, descending: bool) -> Self {
-            Self { column, key, descending, kind: Kind::Time }
+            Self {
+                column,
+                key,
+                descending,
+                kind: Kind::Time,
+            }
         }
 
         pub const fn text(column: &'static str, key: &'static str, descending: bool) -> Self {
-            Self { column, key, descending, kind: Kind::Text }
+            Self {
+                column,
+                key,
+                descending,
+                kind: Kind::Text,
+            }
         }
     }
 
@@ -192,7 +206,12 @@ mod keyset {
     impl<T> CursorPage<T> {
         /// An empty first page.
         pub fn empty(per_page: u64) -> Self {
-            Self { items: Vec::new(), per_page, next_cursor: None, prev_cursor: None }
+            Self {
+                items: Vec::new(),
+                per_page,
+                next_cursor: None,
+                prev_cursor: None,
+            }
         }
 
         /// The page shape `{data, meta}` with `data` in place of the rows. A keyset page has no
@@ -247,7 +266,11 @@ mod keyset {
 
             for order in &self.orders {
                 let descending = order.descending != backwards;
-                query = query.order_by(if descending { col(order.column).desc() } else { col(order.column).asc() });
+                query = query.order_by(if descending {
+                    col(order.column).desc()
+                } else {
+                    col(order.column).asc()
+                });
             }
 
             let mut items: Vec<T> = query.limit(per_page + 1).get().await?;
@@ -263,9 +286,8 @@ mod keyset {
                 Some(cursor) if cursor.points_to_next => (has_more, true),
                 Some(_) => (true, has_more),
             };
-            let edge = |item: Option<&T>, points_to_next: bool| {
-                item.map(|item| self.encode(&values(item), points_to_next))
-            };
+            let edge =
+                |item: Option<&T>, points_to_next: bool| item.map(|item| self.encode(&values(item), points_to_next));
 
             Ok(Ok(CursorPage {
                 next_cursor: if has_next { edge(items.last(), true) } else { None },
@@ -281,7 +303,11 @@ mod keyset {
             let mut any: Option<db::Condition> = None;
 
             for (index, order) in self.orders.iter().enumerate() {
-                let operator = if order.descending != backwards { Operator::Less } else { Operator::Greater };
+                let operator = if order.descending != backwards {
+                    Operator::Less
+                } else {
+                    Operator::Greater
+                };
                 let mut all = values[index].condition(order.column, operator);
 
                 for (earlier, value) in self.orders[..index].iter().zip(values) {

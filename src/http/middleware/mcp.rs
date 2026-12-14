@@ -24,8 +24,7 @@ use crate::services::api_tokens::ApiToken;
 /// The largest MCP request body that the server reads.
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 
-pub const PRODUCT_TOKEN_MESSAGE: &str =
-    "This route needs an API token with a product ability. Create one with php artisan rustybar:token:create --name=agent.";
+pub const PRODUCT_TOKEN_MESSAGE: &str = "This route needs an API token with a product ability. Create one with php artisan rustybar:token:create --name=agent.";
 
 pub const ADMIN_TOKEN_MESSAGE: &str =
     "This route needs an owner token with the instance_admin ability that expires in 7 days or less.";
@@ -100,12 +99,9 @@ fn header_mismatch(request: &Request, bytes: &[u8]) -> Option<Response> {
     let id = object.get("id").filter(|id| !id.is_null())?;
     let method = object.get("method").and_then(Value::as_str)?;
     let params = object.get("params").and_then(Value::as_object);
-    let meta = params
-        .and_then(|params| params.get("_meta"))
-        .and_then(Value::as_object);
-    let legacy = meta.is_none_or(|meta| {
-        !meta.contains_key(META_PROTOCOL_VERSION) && !meta.contains_key(META_CLIENT_CAPABILITIES)
-    });
+    let meta = params.and_then(|params| params.get("_meta")).and_then(Value::as_object);
+    let legacy = meta
+        .is_none_or(|meta| !meta.contains_key(META_PROTOCOL_VERSION) && !meta.contains_key(META_CLIENT_CAPABILITIES));
     let name_key = match method {
         "tools/call" | "prompts/get" => Some("name"),
         "resources/read" => Some("uri"),
@@ -115,20 +111,29 @@ fn header_mismatch(request: &Request, bytes: &[u8]) -> Option<Response> {
     let name = name_key
         .and_then(|key| params.and_then(|params| params.get(key)))
         .and_then(Value::as_str);
-    let id = if id.is_string() || id.is_i64() { id.clone() } else { json!(0) };
+    let id = if id.is_string() || id.is_i64() {
+        id.clone()
+    } else {
+        json!(0)
+    };
     let error = |code: i64, message: String, data: Option<Value>| {
         let mut error = json!({ "code": code, "message": message });
         if let Some(data) = data {
             error["data"] = data;
         }
-        Some(json_response(400, &json!({ "jsonrpc": "2.0", "id": id, "error": error })))
+        Some(json_response(
+            400,
+            &json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+        ))
     };
 
     if legacy && let Some(version) = header(request, "mcp-protocol-version").filter(|version| !version.is_empty()) {
         if version == LATEST_VERSION {
             return error(
                 INVALID_PARAMS,
-                format!("Invalid params: The request [_meta] is missing the required [{META_PROTOCOL_VERSION}] member."),
+                format!(
+                    "Invalid params: The request [_meta] is missing the required [{META_PROTOCOL_VERSION}] member."
+                ),
                 None,
             );
         }
@@ -180,7 +185,11 @@ fn mismatch(request: &Request, header_name: &str, expected: Option<&str>, requir
         ));
     }
 
-    let decoded = if header_name == "Mcp-Name" { from_header(&value) } else { value };
+    let decoded = if header_name == "Mcp-Name" {
+        from_header(&value)
+    } else {
+        value
+    };
     let expected = expected?;
 
     (decoded != expected).then(|| {
@@ -193,10 +202,7 @@ fn mismatch(request: &Request, header_name: &str, expected: Option<&str>, requir
 
 /// A header value as `HeaderValue::fromHeader`: `=?base64?...?=` decodes, any other text stays.
 fn from_header(value: &str) -> String {
-    let Some(encoded) = value
-        .strip_prefix("=?base64?")
-        .and_then(|rest| rest.strip_suffix("?="))
-    else {
+    let Some(encoded) = value.strip_prefix("=?base64?").and_then(|rest| rest.strip_suffix("?=")) else {
         return value.to_owned();
     };
 
@@ -219,10 +225,7 @@ fn printable(value: &str) -> String {
 /// `/mcp` needs a token that allows at least one product ability.
 #[middleware]
 pub async fn ensure_product_token(request: Request, next: Next) -> laravel::Result<Response> {
-    if !request
-        .extension::<ApiToken>()
-        .is_some_and(ApiToken::is_product_token)
-    {
+    if !request.extension::<ApiToken>().is_some_and(ApiToken::is_product_token) {
         return Ok(pretty_message(403, PRODUCT_TOKEN_MESSAGE));
     }
 
@@ -232,10 +235,7 @@ pub async fn ensure_product_token(request: Request, next: Next) -> laravel::Resu
 /// `/mcp/admin` needs an owner token with `instance_admin` that expires in 7 days or less.
 #[middleware]
 pub async fn ensure_instance_admin(request: Request, next: Next) -> laravel::Result<Response> {
-    if !request
-        .extension::<ApiToken>()
-        .is_some_and(ApiToken::is_instance_admin)
-    {
+    if !request.extension::<ApiToken>().is_some_and(ApiToken::is_instance_admin) {
         return Ok(pretty_message(403, ADMIN_TOKEN_MESSAGE));
     }
 

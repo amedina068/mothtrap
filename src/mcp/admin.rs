@@ -80,7 +80,11 @@ pub fn error_with(code: &str, message: &str, fix: &str, details: Option<Value>) 
 
 /// The validation error.
 pub fn invalid_arguments(message: &str) -> ToolOutput {
-    error("invalid_arguments", message, "Correct the arguments and call the tool again.")
+    error(
+        "invalid_arguments",
+        message,
+        "Correct the arguments and call the tool again.",
+    )
 }
 
 /// The preview of a tool that needs `confirm: true`, or `None` when the call confirms.
@@ -100,7 +104,6 @@ pub fn preview(tool: &str, arguments: &Map<String, Value>, preview: Value) -> Op
 
 /// The user with this email, or the first owner when the email is empty.
 pub async fn user_or_owner(email: Option<&str>) -> laravel::Result<Option<User>> {
-
     match email.filter(|email| !email.is_empty()) {
         Some(email) => User::query().filter(User::email.eq(email)).first().await,
         None => {
@@ -188,7 +191,9 @@ mod tests {
     #[test]
     fn the_audit_line_has_no_secret_value() {
         assert_eq!(
-            redact(&json!({ "name": "ci", "Token": "1|abc", "nested": { "password": "x" }, "list": [{ "secret": 1 }] })),
+            redact(
+                &json!({ "name": "ci", "Token": "1|abc", "nested": { "password": "x" }, "list": [{ "secret": 1 }] })
+            ),
             json!({ "name": "ci", "Token": "[redacted]", "nested": { "password": "[redacted]" }, "list": [{ "secret": "[redacted]" }] })
         );
     }

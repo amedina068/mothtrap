@@ -210,8 +210,14 @@ mod tests {
     fn a_token_keeps_its_first_four_characters() {
         let token = "abcd1234abcd1234abcd1234abcd1234";
 
-        assert_eq!(mask_in(&format!("key {token}.")), format!("key abcd{}.", "•".repeat(28)));
-        assert_eq!(mask_in("abcdefghabcdefghabcdefghabcdefghij"), "abcdefghabcdefghabcdefghabcdefghij");
+        assert_eq!(
+            mask_in(&format!("key {token}.")),
+            format!("key abcd{}.", "•".repeat(28))
+        );
+        assert_eq!(
+            mask_in("abcdefghabcdefghabcdefghabcdefghij"),
+            "abcdefghabcdefghabcdefghabcdefghij"
+        );
         assert_eq!(mask_in("short1"), "short1");
     }
 }

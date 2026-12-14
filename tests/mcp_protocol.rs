@@ -46,7 +46,11 @@ async fn setup() -> laravel::Result<Tokens> {
     })
     .await?;
     update!(owner { is_owner: true }).await?;
-    let organization = create!(Organization { name: "Acme", slug: "acme" }).await?;
+    let organization = create!(Organization {
+        name: "Acme",
+        slug: "acme"
+    })
+    .await?;
     create!(OrganizationUser {
         organization_id: organization.id,
         user_id: owner.id,
@@ -83,9 +87,7 @@ async fn setup() -> laravel::Result<Tokens> {
 }
 
 fn admin_app() -> Application {
-    app::testing::configure()
-        .with_env("MCP_ADMIN_ENABLED", "true")
-        .create()
+    app::testing::configure().with_env("MCP_ADMIN_ENABLED", "true").create()
 }
 
 /// The token that the recording sent for the case.
@@ -138,7 +140,10 @@ async fn replay(app: &Application, tokens: &Tokens, name: &str) {
     let text = response.text();
 
     if STREAMED.contains(&name) {
-        assert!(text.contains("notifications\\/subscriptions\\/acknowledged"), "{name}: {text}");
+        assert!(
+            text.contains("notifications\\/subscriptions\\/acknowledged"),
+            "{name}: {text}"
+        );
         assert!(text.contains("\"resultType\":\"complete\""), "{name}: {text}");
         return;
     }
@@ -242,7 +247,10 @@ golden!(
 #[laravel::test]
 async fn get_and_delete_answer_405_with_no_token(app: Application) -> laravel::Result<()> {
     app.get("/mcp").await.assert_status(405).assert_header("allow", "POST");
-    app.delete("/mcp").await.assert_status(405).assert_header("allow", "POST");
+    app.delete("/mcp")
+        .await
+        .assert_status(405)
+        .assert_header("allow", "POST");
 
     Ok(())
 }
@@ -292,7 +300,13 @@ async fn a_long_admin_token_or_a_star_token_is_not_an_admin_token(app: Applicati
         .assert_status(403);
 
     // An admin token that lives longer than 7 days is refused.
-    let id: i64 = tokens.admin.split('|').next().unwrap_or_default().parse().unwrap_or_default();
+    let id: i64 = tokens
+        .admin
+        .split('|')
+        .next()
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
     let mut row = PersonalAccessToken::find(id).await?.expect("the admin token");
     let late = laravel::now().timestamp().checked_add((30 * 24).hours())?;
     update!(row { expires_at: Some(late) }).await?;

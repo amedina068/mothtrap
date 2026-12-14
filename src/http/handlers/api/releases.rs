@@ -16,9 +16,13 @@ pub async fn index(
     Query(query): Query<PageQuery>,
 ) -> laravel::Result<Response> {
     let (project, _) = super::project(&token, project_id).await?;
-    let page = keyset_pages::releases(project.id, page::per_page(query.per_page.as_deref()), query.cursor.as_deref())
-        .await?
-        .map_err(|_| bad_cursor())?;
+    let page = keyset_pages::releases(
+        project.id,
+        page::per_page(query.per_page.as_deref()),
+        query.cursor.as_deref(),
+    )
+    .await?
+    .map_err(|_| bad_cursor())?;
     let rows = release_summary::for_releases(project.id, page.items.clone()).await?;
 
     Ok(Json(page.into_page(rows)).into_response())

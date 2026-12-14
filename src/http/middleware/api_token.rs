@@ -75,7 +75,12 @@ pub async fn ensure_token_ability(request: Request, next: Next, ability: &'stati
 /// The rate limit of a token route, keyed by the user of the token, as `throttle:api` and
 /// `throttle:120,1` in the PHP app. Each bucket has its own counter.
 #[middleware]
-pub async fn throttle_token(request: Request, next: Next, per_minute: u32, bucket: &'static str) -> laravel::Result<Response> {
+pub async fn throttle_token(
+    request: Request,
+    next: Next,
+    per_minute: u32,
+    bucket: &'static str,
+) -> laravel::Result<Response> {
     let key = request
         .extension::<ApiToken>()
         .map(|token| format!("user:{}", token.user.id));

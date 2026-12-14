@@ -91,7 +91,11 @@ async fn find_issue(token: &ApiToken, id: i64) -> laravel::Result<Option<(Issue,
         return Ok(None);
     };
 
-    if project.deleted_at.is_some() || project_access::role_in(token.user.id, project.organization_id).await?.is_none() {
+    if project.deleted_at.is_some()
+        || project_access::role_in(token.user.id, project.organization_id)
+            .await?
+            .is_none()
+    {
         return Ok(None);
     }
 
@@ -304,7 +308,15 @@ pub fn code_locations(frames: &[Value]) -> Vec<Value> {
         .map(|frame| {
             let mut location = Map::new();
 
-            for key in ["filename", "abs_path", "lineno", "colno", "function", "module", "context_line"] {
+            for key in [
+                "filename",
+                "abs_path",
+                "lineno",
+                "colno",
+                "function",
+                "module",
+                "context_line",
+            ] {
                 if let Some(value) = frame.get(key).filter(|value| !value.is_null()) {
                     location.insert(key.to_owned(), value.clone());
                 }
@@ -320,7 +332,10 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         ("issue_id", &[Rule::Required, Rule::Integer]),
         ("environment", &[Rule::Str, Rule::Max(64)]),
         ("release", &[Rule::Str, Rule::Max(200)]),
-        ("per_page", &[Rule::Integer, Rule::Min(1), Rule::Max(MAX_EVENTS_PER_PAGE)]),
+        (
+            "per_page",
+            &[Rule::Integer, Rule::Min(1), Rule::Max(MAX_EVENTS_PER_PAGE)],
+        ),
         ("cursor", &[Rule::Str]),
     ];
 
@@ -488,7 +503,10 @@ fn state_input(status: Option<IssueStatus>) -> StateChangeInput {
 async fn resolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 3] = [
         ("issue_id", &[Rule::Required, Rule::Integer]),
-        ("in_release", &[Rule::Str, Rule::Max(200), Rule::Prohibits("in_next_release")]),
+        (
+            "in_release",
+            &[Rule::Str, Rule::Max(200), Rule::Prohibits("in_next_release")],
+        ),
         ("in_next_release", &[Rule::Boolean, Rule::Prohibits("in_release")]),
     ];
 
@@ -514,14 +532,27 @@ async fn unresolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<T
         return Ok(output);
     }
 
-    change(token, args.i64("issue_id").unwrap_or_default(), state_input(Some(IssueStatus::Unresolved))).await
+    change(
+        token,
+        args.i64("issue_id").unwrap_or_default(),
+        state_input(Some(IssueStatus::Unresolved)),
+    )
+    .await
 }
 
 async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 4] = [
         ("issue_id", &[Rule::Required, Rule::Integer]),
         ("until", &[Rule::Prohibited]),
-        ("for_hours", &[Rule::Integer, Rule::Min(1), Rule::Max(8760), Rule::Prohibits("muted_until")]),
+        (
+            "for_hours",
+            &[
+                Rule::Integer,
+                Rule::Min(1),
+                Rule::Max(8760),
+                Rule::Prohibits("muted_until"),
+            ],
+        ),
         ("muted_until", &[Rule::Date, Rule::AfterNow]),
     ];
 
@@ -545,7 +576,10 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
 async fn assign_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 3] = [
         ("issue_id", &[Rule::Required, Rule::Integer]),
-        ("assignee_email", &[Rule::Str, Rule::Max(255), Rule::Prohibits("assignee_id")]),
+        (
+            "assignee_email",
+            &[Rule::Str, Rule::Max(255), Rule::Prohibits("assignee_id")],
+        ),
         ("assignee_id", &[Rule::Integer]),
     ];
 
@@ -562,7 +596,10 @@ async fn assign_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Tool
         args.i64("assignee_id")
     } else {
         let member: Option<i64> = db::table("users")
-            .join("organization_user", col("organization_user.user_id").eq(col("users.id")))
+            .join(
+                "organization_user",
+                col("organization_user.user_id").eq(col("users.id")),
+            )
             .filter(col("organization_user.organization_id").eq(project.organization_id))
             .filter(col("users.email").eq(email))
             .value::<i64>("users.id")
@@ -652,7 +689,10 @@ struct NewIssues {
     total: i64,
 }
 
-async fn new_issue_counts(project_id: i64, versions: Vec<String>) -> laravel::Result<std::collections::HashMap<String, i64>> {
+async fn new_issue_counts(
+    project_id: i64,
+    versions: Vec<String>,
+) -> laravel::Result<std::collections::HashMap<String, i64>> {
     if versions.is_empty() {
         return Ok(Default::default());
     }

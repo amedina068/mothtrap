@@ -112,10 +112,7 @@ pub fn parse_abilities(column: Option<&str>) -> Option<Vec<String>> {
 
     match serde_json::from_str::<serde_json::Value>(text).ok()? {
         serde_json::Value::Null => Some(Vec::new()),
-        serde_json::Value::Array(items) => items
-            .into_iter()
-            .map(|item| item.as_str().map(str::to_owned))
-            .collect(),
+        serde_json::Value::Array(items) => items.into_iter().map(|item| item.as_str().map(str::to_owned)).collect(),
         _ => None,
     }
 }
@@ -171,7 +168,10 @@ pub async fn authenticate(bearer: &str) -> laravel::Result<Option<ApiToken>> {
         return Ok(None);
     };
 
-    laravel::model::update!(token { last_used_at: Some(now) }).await?;
+    laravel::model::update!(token {
+        last_used_at: Some(now)
+    })
+    .await?;
 
     Ok(Some(ApiToken { token, abilities, user }))
 }
@@ -198,14 +198,20 @@ pub async fn create_token(
     let name = name.trim();
     let mut list: Vec<String> = Vec::new();
 
-    for ability in abilities.iter().map(|ability| ability.trim()).filter(|ability| !ability.is_empty()) {
+    for ability in abilities
+        .iter()
+        .map(|ability| ability.trim())
+        .filter(|ability| !ability.is_empty())
+    {
         if !list.iter().any(|item| item == ability) {
             list.push(ability.to_owned());
         }
     }
 
     if name.is_empty() || name.chars().count() > 255 {
-        return Ok(Err(InvalidTokenRequest("The token name must have 1 to 255 characters.".into())));
+        return Ok(Err(InvalidTokenRequest(
+            "The token name must have 1 to 255 characters.".into(),
+        )));
     }
 
     if list.is_empty() {
@@ -276,7 +282,12 @@ fn check_admin_token(
 }
 
 /// Writes the row and returns `<id>|<secret>`.
-async fn insert(user: &User, name: &str, abilities: &[String], expires_at: Option<Timestamp>) -> laravel::Result<NewToken> {
+async fn insert(
+    user: &User,
+    name: &str,
+    abilities: &[String],
+    expires_at: Option<Timestamp>,
+) -> laravel::Result<NewToken> {
     let entropy = random_alphanumeric(40)?;
     let secret = format!("{entropy}{:08x}", crc32fast::hash(entropy.as_bytes()));
     let abilities = serde_json::to_string(abilities)?;
@@ -341,7 +352,12 @@ fn parse_date(value: &str) -> Option<Timestamp> {
         return Some(timestamp);
     }
 
-    for format in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"] {
+    for format in [
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M",
+    ] {
         if let Ok(datetime) = civil::DateTime::strptime(format, value) {
             return tz::Offset::UTC.to_timestamp(datetime).ok();
         }
@@ -349,7 +365,9 @@ fn parse_date(value: &str) -> Option<Timestamp> {
 
     let date = civil::Date::strptime("%Y-%m-%d", value).ok()?;
 
-    tz::Offset::UTC.to_timestamp(date.to_datetime(civil::Time::midnight())).ok()
+    tz::Offset::UTC
+        .to_timestamp(date.to_datetime(civil::Time::midnight()))
+        .ok()
 }
 
 /// The public fields of a token. Never the hash.
@@ -425,7 +443,13 @@ mod tests {
     fn a_write_ability_adds_its_read_ability_in_product_order() {
         assert_eq!(
             normalize(&list(&["releases:read", "projects:write", "issues:write"])),
-            list(&["issues:read", "issues:write", "projects:read", "projects:write", "releases:read"])
+            list(&[
+                "issues:read",
+                "issues:write",
+                "projects:read",
+                "projects:write",
+                "releases:read"
+            ])
         );
     }
 
@@ -463,6 +487,9 @@ mod tests {
 
     #[test]
     fn the_hash_is_sha256_hex() {
-        assert_eq!(hash("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            hash("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }

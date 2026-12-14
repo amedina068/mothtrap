@@ -36,7 +36,12 @@ pub async fn index(token: ApiToken, Query(query): Query<PageQuery>) -> laravel::
             builder,
             page::per_page(query.per_page.as_deref()),
             query.cursor.as_deref(),
-            |project| vec![CursorValue::Text(project.name.clone()), CursorValue::Integer(project.id)],
+            |project| {
+                vec![
+                    CursorValue::Text(project.name.clone()),
+                    CursorValue::Integer(project.id),
+                ]
+            },
         )
         .await?
         .map_err(|_| bad_cursor())?;

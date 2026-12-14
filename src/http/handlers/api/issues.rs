@@ -9,9 +9,9 @@ use super::projects::PageQuery;
 use super::{bad_cursor, data, json_with_status};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::models::{Issue, IssueComment, IssueStatus, User};
+use crate::queries::issue_detail;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
-use crate::queries::issue_detail;
 use crate::services::api_tokens::ApiToken;
 use crate::services::page;
 use crate::support::utc;
@@ -85,10 +85,7 @@ impl ValidatesRequest for ApiStateChange {
 }
 
 fn route_id(request: &Request, name: &str) -> laravel::Result<u64> {
-    request
-        .route(name)
-        .and_then(|id| id.parse::<u64>().ok())
-        .or_abort(404)
+    request.route(name).and_then(|id| id.parse::<u64>().ok()).or_abort(404)
 }
 
 /// `PATCH /api/v1/issues/{issue}`: changes the status, the release of a resolve, the end of a
@@ -120,9 +117,13 @@ pub async fn events(
     Query(query): Query<PageQuery>,
 ) -> laravel::Result<Response> {
     let (issue, _, _) = super::issue(&token, issue_id).await?;
-    let page = keyset_pages::issue_events(issue.id, page::per_page(query.per_page.as_deref()), query.cursor.as_deref())
-        .await?
-        .map_err(|_| bad_cursor())?;
+    let page = keyset_pages::issue_events(
+        issue.id,
+        page::per_page(query.per_page.as_deref()),
+        query.cursor.as_deref(),
+    )
+    .await?
+    .map_err(|_| bad_cursor())?;
     let data: Vec<Value> = page.items.iter().map(event_fields).collect();
 
     Ok(Json(page.into_page(data)).into_response())
@@ -189,7 +190,10 @@ pub async fn comment(
     let id = issues::comment(&project, issue.id, &token.user, &input.body).await?;
     let created = IssueComment::find(id).await?.or_abort(404)?;
 
-    Ok(json_with_status(201, json!({ "data": comment_fields(&created).await? })))
+    Ok(json_with_status(
+        201,
+        json!({ "data": comment_fields(&created).await? }),
+    ))
 }
 
 async fn comment_fields(comment: &IssueComment) -> laravel::Result<Value> {

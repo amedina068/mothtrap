@@ -29,7 +29,14 @@ pub fn with_hyphens(id: &str) -> String {
         return id.to_owned();
     }
 
-    format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &id[..8],
+        &id[8..12],
+        &id[12..16],
+        &id[16..20],
+        &id[20..]
+    )
 }
 
 #[cfg(test)]

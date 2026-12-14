@@ -22,6 +22,16 @@ pub struct Rustybar {
     /// (`mcp:start rustybar-admin`) does not need it.
     #[env("MCP_ADMIN_ENABLED", default = false)]
     pub mcp_admin_enabled: bool,
+    /// The ingest of this process. False when another container runs the ingest.
+    #[env("RUSTYBAR_INGEST", default = true)]
+    pub ingest_enabled: bool,
+    /// The health URL of the ingest that `rustybar:status` and `rustybar:doctor` call. The
+    /// default is `/healthz` of the server of this app (`SERVER_HOST` and `SERVER_PORT`).
+    #[env("RUSTYBAR_INGEST_HEALTH_URL")]
+    pub ingest_health_url: Option<String>,
+    /// The version of the Docker image. The default is the version of the crate.
+    #[env("APP_VERSION")]
+    pub app_version: Option<String>,
 }
 
 impl Rustybar {

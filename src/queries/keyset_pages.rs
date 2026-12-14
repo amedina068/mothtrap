@@ -97,9 +97,7 @@ pub async fn issue_events(
         .filter(col("issue_id").eq(issue_id));
 
     Keyset::new([Order::integer("id", "id", true)])
-        .paginate::<EventRow>(builder, per_page, cursor, |event| {
-            vec![CursorValue::Integer(event.id)]
-        })
+        .paginate::<EventRow>(builder, per_page, cursor, |event| vec![CursorValue::Integer(event.id)])
         .await
 }
 

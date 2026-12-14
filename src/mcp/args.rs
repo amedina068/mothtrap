@@ -71,7 +71,11 @@ impl<'a> Args<'a> {
             checker.check(self.map.get(*name), list, &mut failed);
         }
 
-        if failed.is_empty() { Ok(()) } else { Err(failed.join(" ")) }
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed.join(" "))
+        }
     }
 
     /// The value, when present and not null.
@@ -186,9 +190,10 @@ impl Checker<'_> {
                     "max",
                     format!("The {name} field must not be greater than {limit} characters."),
                 )),
-                Size::Items(count) if count > limit => {
-                    Some(("max", format!("The {name} field must not have more than {limit} items.")))
-                }
+                Size::Items(count) if count > limit => Some((
+                    "max",
+                    format!("The {name} field must not have more than {limit} items."),
+                )),
                 _ => None,
             },
             Rule::Min(limit) => match size(value, numeric, list)? {
@@ -207,11 +212,12 @@ impl Checker<'_> {
                 .then(|| ("in", format!("The selected {name} is invalid."))),
             Rule::Email => (!value.as_str().is_some_and(is_email))
                 .then(|| ("email", format!("The {name} field must be a valid email address."))),
-            Rule::Prohibits(other) => self
-                .map
-                .get(other)
-                .is_some_and(|other| !is_empty(other))
-                .then(|| ("prohibits", format!("The {name} field prohibits {other} from being present."))),
+            Rule::Prohibits(other) => self.map.get(other).is_some_and(|other| !is_empty(other)).then(|| {
+                (
+                    "prohibits",
+                    format!("The {name} field prohibits {other} from being present."),
+                )
+            }),
             Rule::Date => (!value.as_str().is_some_and(|text| time(text).is_some()))
                 .then(|| ("date", format!("The {name} field must be a valid date."))),
             Rule::AfterNow => {
@@ -346,19 +352,31 @@ mod tests {
             Err("The project field is required.".into())
         );
         assert_eq!(
-            run(json!({ "for_hours": 0 }), &[("for_hours", &[Rule::Integer, Rule::Min(1)])]),
+            run(
+                json!({ "for_hours": 0 }),
+                &[("for_hours", &[Rule::Integer, Rule::Min(1)])]
+            ),
             Err("The for_hours field must be at least 1.".into())
         );
         assert_eq!(
-            run(json!({ "body": "x".repeat(11) }), &[("body", &[Rule::Str, Rule::Max(10)])]),
+            run(
+                json!({ "body": "x".repeat(11) }),
+                &[("body", &[Rule::Str, Rule::Max(10)])]
+            ),
             Err("The body field must not be greater than 10 characters.".into())
         );
         assert_eq!(
-            run(json!({ "tag": ["a", 1] }), &[("tag", &[Rule::Array, Rule::Each(&[Rule::Str])])]),
+            run(
+                json!({ "tag": ["a", 1] }),
+                &[("tag", &[Rule::Array, Rule::Each(&[Rule::Str])])]
+            ),
             Err("The tag field must be a string.".into())
         );
         assert_eq!(
-            run(json!({ "limit": 0 }), &[("limit", &[Rule::Integer, Rule::Min(1), Rule::Max(500)])]),
+            run(
+                json!({ "limit": 0 }),
+                &[("limit", &[Rule::Integer, Rule::Min(1), Rule::Max(500)])]
+            ),
             Err("The limit field must be at least 1.".into())
         );
     }

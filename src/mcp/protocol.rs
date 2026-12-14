@@ -135,8 +135,9 @@ impl Request<'_> {
 
     /// A request with no protocol keys in `_meta` uses the protocol of `initialize`.
     fn is_legacy(&self) -> bool {
-        self.meta()
-            .is_none_or(|meta| !meta.contains_key(META_PROTOCOL_VERSION) && !meta.contains_key(META_CLIENT_CAPABILITIES))
+        self.meta().is_none_or(|meta| {
+            !meta.contains_key(META_PROTOCOL_VERSION) && !meta.contains_key(META_CLIENT_CAPABILITIES)
+        })
     }
 
     fn error(&self, code: i64, message: impl Into<String>) -> RpcError {
@@ -153,8 +154,13 @@ pub async fn handle(server: ServerKind, caller: &Caller, raw: &[u8]) -> Reply {
 }
 
 async fn handle_message(server: ServerKind, caller: &Caller, raw: &[u8]) -> Result<Reply, RpcError> {
-    let message: Value = serde_json::from_slice(raw)
-        .map_err(|_| RpcError::new(None, PARSE_ERROR, "Parse error: Invalid JSON was received by the server."))?;
+    let message: Value = serde_json::from_slice(raw).map_err(|_| {
+        RpcError::new(
+            None,
+            PARSE_ERROR,
+            "Parse error: Invalid JSON was received by the server.",
+        )
+    })?;
 
     let object = match message {
         Value::Object(object) => object,
@@ -190,7 +196,10 @@ async fn handle_message(server: ServerKind, caller: &Caller, raw: &[u8]) -> Resu
     }
 
     let messages = run(server, caller, &request).await?;
-    let mut messages: Vec<Value> = messages.into_iter().map(|message| finish(server, &request, message)).collect();
+    let mut messages: Vec<Value> = messages
+        .into_iter()
+        .map(|message| finish(server, &request, message))
+        .collect();
 
     Ok(match messages.len() {
         1 => Reply::One(messages.remove(0)),
@@ -256,7 +265,11 @@ fn check_request(object: &Map<String, Value>) -> Result<Request<'_>, RpcError> {
     let params = match object.get("params") {
         None | Some(Value::Null) => Map::new(),
         Some(params) => as_object(params).cloned().ok_or_else(|| {
-            RpcError::new(Some(id), INVALID_PARAMS, "Invalid params: The [params] member must be an object.")
+            RpcError::new(
+                Some(id),
+                INVALID_PARAMS,
+                "Invalid params: The [params] member must be an object.",
+            )
         })?,
     };
 
@@ -477,7 +490,10 @@ async fn tools_call(server: ServerKind, caller: &Caller, request: &Request<'_>) 
     let arguments = match request.params.get("arguments") {
         None => Map::new(),
         Some(arguments) => as_object(arguments).cloned().ok_or_else(|| {
-            request.error(INVALID_PARAMS, "Invalid params: The [arguments] member must be an object.")
+            request.error(
+                INVALID_PARAMS,
+                "Invalid params: The [arguments] member must be an object.",
+            )
         })?,
     };
 
