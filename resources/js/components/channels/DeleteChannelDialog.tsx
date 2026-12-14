@@ -1,11 +1,8 @@
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
-import { useMutation } from '@/hooks/use-mutation';
-import { destroy } from '@/routes/channels';
+import type { ConfirmRemovalDialogProps } from '@/hooks/use-confirm-removal';
 import type { Channel } from '@/types/channels';
 
-type DeleteChannelDialogProps = {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
+type DeleteChannelDialogProps = ConfirmRemovalDialogProps & {
     /** Stays set while the dialog closes, so the title keeps the name. */
     channel: Channel | null;
 };
@@ -22,27 +19,15 @@ function result(rules: number): string {
 }
 
 export function DeleteChannelDialog({
-    open,
-    onOpenChange,
     channel,
+    ...dialog
 }: DeleteChannelDialogProps) {
-    const { run, processing } = useMutation();
-
     return (
         <ConfirmDialog
-            open={open}
-            onOpenChange={onOpenChange}
+            {...dialog}
             title={`Delete ${channel?.name ?? 'the channel'}?`}
             description={result(channel?.rules_count ?? 0)}
             confirmLabel="Delete the channel"
-            processing={processing('delete')}
-            onConfirm={() => {
-                if (channel) {
-                    run('delete', destroy(channel.id), {
-                        onSuccess: () => onOpenChange(false),
-                    });
-                }
-            }}
         />
     );
 }

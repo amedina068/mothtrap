@@ -8,6 +8,7 @@ import { RuleList } from '@/components/alerts/RuleList';
 import { Banner } from '@/components/common/Banner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
+import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { index as channelsIndex } from '@/routes/channels';
@@ -52,8 +53,9 @@ export default function Index({
         key: 0,
         rule: null as AlertRule | null,
     });
-    const [deleting, setDeleting] = useState<AlertRule | null>(null);
-    const [confirmOpen, setConfirmOpen] = useState(false);
+    const removal = useConfirmRemoval((rule: AlertRule) =>
+        destroyRule({ project: project.id, alertRule: rule.id }),
+    );
     const heading = useRef<HTMLHeadingElement>(null);
 
     const openForm = (rule: AlertRule | null) =>
@@ -71,25 +73,6 @@ export default function Index({
             `active-${rule.id}`,
             updateRule({ project: project.id, alertRule: rule.id }),
             { data: { is_active: !rule.is_active }, preserveState: true },
-        );
-    }
-
-    function askDelete(rule: AlertRule): void {
-        setDeleting(rule);
-        setConfirmOpen(true);
-    }
-
-    function remove(): void {
-        const rule = deleting;
-
-        if (rule === null) {
-            return;
-        }
-
-        run(
-            'delete',
-            destroyRule({ project: project.id, alertRule: rule.id }),
-            { preserveState: true, onSuccess: () => setConfirmOpen(false) },
         );
     }
 
@@ -153,7 +136,7 @@ export default function Index({
                         canManage={can.manage}
                         onEdit={openForm}
                         onToggleActive={toggleActive}
-                        onDelete={askDelete}
+                        onDelete={removal.ask}
                         toggling={(rule) => processing(`active-${rule.id}`)}
                     />
                 ) : (
@@ -183,11 +166,8 @@ export default function Index({
             )}
 
             <DeleteRuleDialog
-                ruleName={deleting?.name ?? ''}
-                open={confirmOpen}
-                onOpenChange={setConfirmOpen}
-                onConfirm={remove}
-                processing={processing('delete')}
+                ruleName={removal.target?.name ?? ''}
+                {...removal.dialog}
                 fallbackFocus={heading}
             />
         </AppLayout>

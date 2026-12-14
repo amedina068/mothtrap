@@ -1,8 +1,9 @@
 import { Head, usePage } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 
 import { MemberList } from '@/components/members/MemberList';
 import { RemoveMemberDialog } from '@/components/members/RemoveMemberDialog';
+import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { assignableRoles } from '@/lib/members';
@@ -27,10 +28,11 @@ type IndexProps = {
  */
 export default function Index({ members, roles, can }: IndexProps) {
     const currentUserId = usePage().props.auth.user.id;
-    const { run, processing } = useMutation();
-    const [removing, setRemoving] = useState<MemberRow | null>(null);
-    const [confirmOpen, setConfirmOpen] = useState(false);
+    const { run } = useMutation();
     const heading = useRef<HTMLHeadingElement>(null);
+    const removal = useConfirmRemoval((member: MemberRow) =>
+        removeMember(member.id),
+    );
 
     function changeRole(member: MemberRow, role: string, done: () => void) {
         const sent = run(`role-${member.id}`, updateMember(member.id), {
@@ -42,22 +44,6 @@ export default function Index({ members, roles, can }: IndexProps) {
         if (!sent) {
             done();
         }
-    }
-
-    function askRemove(member: MemberRow): void {
-        setRemoving(member);
-        setConfirmOpen(true);
-    }
-
-    function remove(): void {
-        if (removing === null) {
-            return;
-        }
-
-        run('remove', removeMember(removing.id), {
-            preserveState: true,
-            onSuccess: () => setConfirmOpen(false),
-        });
     }
 
     return (
@@ -97,19 +83,16 @@ export default function Index({ members, roles, can }: IndexProps) {
                         canManage={can.manage}
                         canManageOwners={can.manageOwners}
                         onChangeRole={changeRole}
-                        onRemove={askRemove}
+                        onRemove={removal.ask}
                     />
                 </section>
             </div>
 
             {can.manage && (
                 <RemoveMemberDialog
-                    memberName={removing?.name ?? ''}
-                    self={removing?.id === currentUserId}
-                    open={confirmOpen}
-                    onOpenChange={setConfirmOpen}
-                    onConfirm={remove}
-                    processing={processing('remove')}
+                    memberName={removal.target?.name ?? ''}
+                    self={removal.target?.id === currentUserId}
+                    {...removal.dialog}
                     fallbackFocus={heading}
                 />
             )}

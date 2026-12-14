@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { ChannelForm } from '@/components/channels/ChannelForm';
 import { ChannelList } from '@/components/channels/ChannelList';
@@ -9,8 +9,10 @@ import { Banner } from '@/components/common/Banner';
 import { CopyField } from '@/components/common/CopyButton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
+import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import AppLayout from '@/layouts/AppLayout';
 import { CHANNEL_BUTTON_CLASS } from '@/lib/channels';
+import { destroy as destroyChannel } from '@/routes/channels';
 import type { Channel, ChannelField } from '@/types/channels';
 
 type IndexProps = {
@@ -27,10 +29,10 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
         key: 0,
         channel: null as Channel | null,
     });
-    const [deleting, setDeleting] = useState({
-        open: false,
-        channel: null as Channel | null,
-    });
+    const heading = useRef<HTMLHeadingElement>(null);
+    const removal = useConfirmRemoval((channel: Channel) =>
+        destroyChannel(channel.id),
+    );
     // A new signing secret from the flash. It is not in the props.
     const [newSecret, setNewSecret] = useState<string | null>(null);
 
@@ -51,7 +53,11 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
             <div className="flex flex-col gap-8">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="flex flex-col gap-1">
-                        <h1 className="text-xl font-semibold">
+                        <h1
+                            ref={heading}
+                            tabIndex={-1}
+                            className="text-xl font-semibold"
+                        >
                             Notification channels
                         </h1>
                         <p className="text-muted-foreground sm:text-sm">
@@ -95,9 +101,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                         channels={channels}
                         canManage={can.manage}
                         onEdit={openForm}
-                        onDelete={(channel) =>
-                            setDeleting({ open: true, channel })
-                        }
+                        onDelete={removal.ask}
                     />
                 ) : can.manage ? (
                     <EmptyState
@@ -128,11 +132,9 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                         onNewSecret={setNewSecret}
                     />
                     <DeleteChannelDialog
-                        open={deleting.open}
-                        onOpenChange={(open) =>
-                            setDeleting((current) => ({ ...current, open }))
-                        }
-                        channel={deleting.channel}
+                        channel={removal.target}
+                        {...removal.dialog}
+                        fallbackFocus={heading}
                     />
                 </>
             )}
