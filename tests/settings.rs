@@ -174,8 +174,10 @@ async fn the_security_page_needs_a_password_confirmation(app: Application) -> la
     Ok(())
 }
 
+/// The page load right after the enable request keeps the new setup, so the dialog can read the QR
+/// code. Fortify `ensureStateIsValid()` marks the time of this load.
 #[laravel::test]
-async fn the_security_page_ends_a_pending_setup(app: Application) -> laravel::Result<()> {
+async fn the_security_page_keeps_a_setup_that_just_began(app: Application) -> laravel::Result<()> {
     let user = create!(User::factory() { two_factor_secret: two_factor::encrypt("JBSWY3DPEHPK3PXP")? }).await?;
 
     app.get("/settings/security")
@@ -185,7 +187,48 @@ async fn the_security_page_ends_a_pending_setup(app: Application) -> laravel::Re
         .assert_inertia()
         .equals("twoFactorEnabled", false);
 
+    assert!(User::find_or_fail(user.id).await?.two_factor_secret.is_some());
+
+    Ok(())
+}
+
+/// A later page load ends a setup that the user did not confirm.
+#[laravel::test]
+async fn the_security_page_ends_a_pending_setup(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { two_factor_secret: two_factor::encrypt("JBSWY3DPEHPK3PXP")? }).await?;
+    let mut session = confirmed();
+    session["two_factor_empty_at"] = json!(laravel::now().timestamp().as_second() - 30);
+    session["two_factor_confirming_at"] = json!(laravel::now().timestamp().as_second() - 30);
+
+    app.get("/settings/security")
+        .acting_as(&user)
+        .with_session(session)
+        .await
+        .assert_inertia()
+        .equals("twoFactorEnabled", false);
+
     assert!(User::find_or_fail(user.id).await?.two_factor_secret.is_none());
+
+    Ok(())
+}
+
+/// A wrong code redirects back with the code as old input. The setup stays, so the user can type
+/// the code again.
+#[laravel::test]
+async fn the_security_page_keeps_a_setup_after_a_wrong_code(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { two_factor_secret: two_factor::encrypt("JBSWY3DPEHPK3PXP")? }).await?;
+    let mut session = confirmed();
+    session["two_factor_empty_at"] = json!(laravel::now().timestamp().as_second() - 30);
+    session["two_factor_confirming_at"] = json!(laravel::now().timestamp().as_second() - 30);
+    session["_old_input"] = json!({ "code": "000000" });
+
+    app.get("/settings/security")
+        .acting_as(&user)
+        .with_session(session)
+        .await
+        .assert_ok();
+
+    assert!(User::find_or_fail(user.id).await?.two_factor_secret.is_some());
 
     Ok(())
 }
