@@ -1,4 +1,7 @@
+import { act } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
+import { useRef, useState } from 'react';
+import { vi } from 'vitest';
 
 /**
  * A stand-in for `@inertiajs/react` in a page test. New page tests use it:
@@ -9,6 +12,10 @@ import type { ComponentProps, ReactNode } from 'react';
  * Its children get the state of the last `setFormState` call. `Link`
  * renders an `a`. With `as="button"`, it renders a button that has the
  * method of the route in `data-method`. `Head` renders nothing.
+ * `usePage` returns the props of `setPageProps`. `router.visit` is a spy
+ * that also records each visit in `visits`, and `finishLastVisit` ends the
+ * last one. `useForm` keeps its data in state and records each submit.
+ * Call `resetInertiaMock` in `beforeEach`.
  */
 export type FormState = {
     errors: Record<string, string>;
@@ -74,4 +81,115 @@ export function Form({
             {typeof children === 'function' ? children(formState) : children}
         </form>
     );
+}
+
+let pageProps: Record<string, unknown> = {};
+
+/** Sets the props that `usePage` returns. Call it before render. */
+export function setPageProps(props: Record<string, unknown> = {}): void {
+    pageProps = props;
+}
+
+export function usePage() {
+    return { props: pageProps };
+}
+
+export type VisitOptions = {
+    preserveState?: boolean;
+    onSuccess?: (page: { props: Record<string, unknown> }) => void;
+    onFinish?: () => void;
+    [option: string]: unknown;
+};
+
+export type RecordedVisit = {
+    url: string;
+    method: string;
+    options: VisitOptions;
+};
+
+/** The visits of `router.visit` since the last `resetVisits` call. */
+export const visits: RecordedVisit[] = [];
+
+/** Clears `visits`. Call it in `beforeEach`. */
+export function resetVisits(): void {
+    visits.length = 0;
+}
+
+/**
+ * A test reads the calls of `visit` and runs their callbacks, or reads
+ * `visits`.
+ */
+export const router = {
+    visit: vi.fn<
+        (route: { url: string; method?: string }, options: VisitOptions) => void
+    >((route, options = {}) => {
+        visits.push({ url: route.url, method: route.method ?? 'get', options });
+    }),
+    reload: vi.fn(),
+};
+
+/**
+ * Ends the last visit with success: it calls `onSuccess` with the page,
+ * then `onFinish`.
+ */
+export function finishLastVisit(
+    page: { props: Record<string, unknown> } = { props: {} },
+): void {
+    const visit = visits.at(-1);
+
+    act(() => {
+        visit?.options.onSuccess?.(page);
+        visit?.options.onFinish?.();
+    });
+}
+
+/** The data of each `useForm` submit, after its `transform`. */
+export const submitted: Record<string, unknown>[] = [];
+
+let nextFlash: Record<string, unknown> = {};
+
+/** Sets the flash that the next `useForm` submit gives to `onFlash`. */
+export function setFlash(flash: Record<string, unknown>): void {
+    nextFlash = flash;
+}
+
+/**
+ * A `useForm` with the errors and the processing of `setFormState`.
+ * `submit` records the data, then calls `onFlash` and `onSuccess`.
+ */
+export function useForm<T extends Record<string, unknown>>(initial: T) {
+    const [data, setState] = useState(initial);
+    const transform = useRef((value: T): object => value);
+
+    return {
+        data,
+        ...formState,
+        setData: (key: keyof T, value: unknown) =>
+            setState((current) => ({ ...current, [key]: value })),
+        transform: (callback: (value: T) => object) => {
+            transform.current = callback;
+        },
+        submit: (
+            _route: unknown,
+            options: {
+                onFlash?: (flash: Record<string, unknown>) => void;
+                onSuccess?: () => void;
+            } = {},
+        ) => {
+            submitted.push(transform.current(data) as Record<string, unknown>);
+            options.onFlash?.(nextFlash);
+            options.onSuccess?.();
+        },
+    };
+}
+
+/** Puts every value of this mock back to its start value. */
+export function resetInertiaMock(): void {
+    setFormState();
+    setPageProps();
+    setFlash({});
+    submitted.length = 0;
+    resetVisits();
+    router.visit.mockReset();
+    router.reload.mockReset();
 }

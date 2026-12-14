@@ -1,51 +1,18 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '@/pages/channels/Index';
+import {
+    resetInertiaMock,
+    router,
+    setFlash,
+    setPageProps,
+    submitted,
+} from '@/test/inertia-mock';
 import type { Channel, ChannelField } from '@/types/channels';
 
-type SubmitOptions = {
-    onFlash?: (flash: Record<string, unknown>) => void;
-    onSuccess?: () => void;
-};
-
-// The flash of the next submit, and the payloads that the form sent.
-const inertia = vi.hoisted(() => ({
-    flash: {} as Record<string, unknown>,
-    sent: [] as Record<string, unknown>[],
-}));
-
-vi.mock('@inertiajs/react', async () => {
-    const { useRef, useState } = await import('react');
-
-    return {
-        Head: () => null,
-        router: { visit: vi.fn() },
-        useForm: <T extends Record<string, unknown>>(initial: T) => {
-            const [data, setState] = useState(initial);
-            const transform = useRef((value: T): object => value);
-
-            return {
-                data,
-                errors: {},
-                processing: false,
-                setData: (key: keyof T, value: unknown) =>
-                    setState((current) => ({ ...current, [key]: value })),
-                transform: (callback: (value: T) => object) => {
-                    transform.current = callback;
-                },
-                submit: (_route: unknown, options: SubmitOptions) => {
-                    inertia.sent.push(
-                        transform.current(data) as Record<string, unknown>,
-                    );
-                    options.onFlash?.(inertia.flash);
-                    options.onSuccess?.();
-                },
-            };
-        },
-    };
-});
+vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
 vi.mock('@/layouts/AppLayout', () => ({
     default: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -109,9 +76,20 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-    inertia.flash = {};
-    inertia.sent = [];
+    resetInertiaMock();
 });
+
+const email: Channel = {
+    ...webhook,
+    id: 8,
+    type: 'email',
+    name: 'On-call email',
+    target: 'oncall@example.com',
+    editable: { address: { value: 'oncall@example.com', set: true } },
+};
+
+const LOGGING =
+    'Mail is set to log. Email alerts are written to the log, not sent. Set MAIL_MAILER to a mailer that sends email.';
 
 describe('channels page', () => {
     it('shows the time and the text of the last failed send', () => {
@@ -135,7 +113,7 @@ describe('channels page', () => {
     });
 
     it('shows a new signing secret one time, and Done removes it', () => {
-        inertia.flash = { channel_secret: 'whsec_example_value' };
+        setFlash({ channel_secret: 'whsec_example_value' });
         renderPage([webhook]);
 
         fireEvent.click(
@@ -169,7 +147,7 @@ describe('channels page', () => {
             screen.getByRole('button', { name: 'Save the channel' }),
         );
 
-        expect(inertia.sent).toEqual([
+        expect(submitted).toEqual([
             {
                 name: 'Incident bot',
                 url: '',
@@ -177,5 +155,72 @@ describe('channels page', () => {
                 rotate_secret: false,
             },
         ]);
+    });
+
+    it('shows a new send failure as just now', () => {
+        renderPage([
+            {
+                ...webhook,
+                last_error: 'The webhook returned HTTP 500.',
+                last_error_at: new Date().toISOString(),
+            },
+        ]);
+
+        expect(
+            within(screen.getByRole('listitem')).getByText('just now'),
+        ).toBeVisible();
+    });
+
+    it('shows the mail banner as a status when an email channel stays on this server', () => {
+        setPageProps({ mail_health: LOGGING });
+        renderPage([email]);
+
+        const banner = screen.getByRole('status');
+        expect(banner).toHaveTextContent('Email alerts stay on this server.');
+        expect(banner).toHaveTextContent(LOGGING);
+    });
+
+    it('shows no mail banner without an email channel or when mail leaves the server', () => {
+        setPageProps({ mail_health: LOGGING });
+        const { unmount } = render(
+            <Index
+                channels={[webhook]}
+                types={['email', 'webhook']}
+                fields={fields}
+                can={{ manage: true }}
+            />,
+        );
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        unmount();
+
+        setPageProps({ mail_health: null });
+        renderPage([email]);
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('sends a test and keeps the page state, busy until the visit ends', () => {
+        renderPage([webhook, email]);
+
+        const button = screen.getByRole('button', {
+            name: 'Send a test to On-call email',
+        });
+        fireEvent.click(button);
+
+        expect(router.visit).toHaveBeenCalledTimes(1);
+        const [route, options] = router.visit.mock.calls[0];
+        expect(route.url).toBe('/channels/8/test');
+        expect(options.preserveState).toBe(true);
+        expect(button).toHaveAttribute('aria-busy', 'true');
+        // The other channel can send its own test at the same time.
+        expect(
+            screen.getByRole('button', { name: 'Send a test to Incident bot' }),
+        ).not.toHaveAttribute('aria-busy');
+
+        // A second click while the test runs sends nothing.
+        fireEvent.click(button);
+        expect(router.visit).toHaveBeenCalledTimes(1);
+
+        act(() => options.onFinish?.());
+        expect(button).not.toHaveAttribute('aria-busy');
     });
 });

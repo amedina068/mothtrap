@@ -15,6 +15,7 @@ use App\Models\Issue;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Instance\LoginLink;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
@@ -54,8 +55,10 @@ if (DB::connection()->getDriverName() === 'sqlite') {
 
 const E2E_PASSWORD = 'e2e-password-example';
 
-// A well-known base32 example secret. The two-factor tests make their codes from it.
-const E2E_TWO_FACTOR_SECRET = 'JBSWY3DPEHPK3PXP';
+// Well-known base32 example secrets, one for each two-factor user. The two-factor
+// tests make their codes from them. Fortify refuses a code that was used in the last
+// window for any user, so the users need different secrets.
+const E2E_TWO_FACTOR_SECRETS = ['JBSWY3DPEHPK3PXP', 'GEZDGNBVGY3TQOJQ'];
 
 Artisan::call('migrate:fresh', ['--force' => true]);
 Artisan::call('rustybar:demo', ['--email' => 'ana@example.com', '--password' => E2E_PASSWORD]);
@@ -69,20 +72,28 @@ $storefront = Project::query()->where('organization_id', $organization->id)->whe
 $member = User::query()->where('email', 'cleo@example.com')->firstOrFail();
 $member->forceFill(['password' => E2E_PASSWORD])->save();
 
-$twoFactor = User::query()->create(['name' => 'Tia Example', 'email' => 'tia@example.com', 'password' => E2E_PASSWORD]);
-$twoFactor->forceFill([
-    'email_verified_at' => $now,
-    'two_factor_secret' => encrypt(E2E_TWO_FACTOR_SECRET),
-    'two_factor_recovery_codes' => encrypt(json_encode(['e2e-recovery-code-1', 'e2e-recovery-code-2'], JSON_THROW_ON_ERROR)),
-    'two_factor_confirmed_at' => $now,
-])->save();
-$organization->users()->attach($twoFactor->id, ['role' => Organization::ROLE_MEMBER]);
-
 // A user whose organization has no project: the empty state of Projects.
 $noProjects = User::query()->create(['name' => 'Noa Example', 'email' => 'noa@example.com', 'password' => E2E_PASSWORD]);
 $noProjects->forceFill(['email_verified_at' => $now])->save();
-Organization::query()->create(['name' => 'Empty Example', 'slug' => 'example-empty'])
-    ->users()->attach($noProjects->id, ['role' => Organization::ROLE_OWNER]);
+$emptyOrganization = Organization::query()->create(['name' => 'Empty Example', 'slug' => 'example-empty']);
+$emptyOrganization->users()->attach($noProjects->id, ['role' => Organization::ROLE_OWNER]);
+
+// Users with two-factor authentication on. A login uses up the code of the current
+// window, so a test retry takes the second user. The second user is in the empty
+// organization, so the member lists of Example Inc do not change.
+$twoFactorUsers = [];
+
+foreach ([['Tia Example', 'tia@example.com', $organization], ['Tom Example', 'tom@example.com', $emptyOrganization]] as $index => [$name, $email, $team]) {
+    $user = User::query()->create(['name' => $name, 'email' => $email, 'password' => E2E_PASSWORD]);
+    $user->forceFill([
+        'email_verified_at' => $now,
+        'two_factor_secret' => encrypt(E2E_TWO_FACTOR_SECRETS[$index]),
+        'two_factor_recovery_codes' => encrypt(json_encode(['e2e-recovery-code-1', 'e2e-recovery-code-2'], JSON_THROW_ON_ERROR)),
+        'two_factor_confirmed_at' => $now,
+    ])->save();
+    $team->users()->attach($user->id, ['role' => Organization::ROLE_MEMBER]);
+    $twoFactorUsers[] = $user;
+}
 
 // Users with a password reset token: the status message of the login page.
 // A reset uses up the token, so a test retry takes the second user.
@@ -175,12 +186,28 @@ for ($n = 2; $n <= 23; $n++) {
 
 $muted = Issue::query()->where('project_id', $storefront->id)->where('status', 'muted')->orderBy('id')->firstOrFail();
 
+/**
+ * A one-time login link as a path and a query. The e2e server can run on a
+ * different host than APP_URL of this script.
+ */
+function e2eLoginLink(User $user): string
+{
+    $url = LoginLink::create($user, 120);
+
+    return parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+}
+
 $fixtures = [
     'password' => E2E_PASSWORD,
     'users' => [
         'owner' => ['email' => $owner->email, 'name' => $owner->name],
         'member' => ['email' => $member->email, 'name' => $member->name],
-        'twoFactor' => ['email' => $twoFactor->email, 'name' => $twoFactor->name, 'secret' => E2E_TWO_FACTOR_SECRET],
+        'twoFactor' => array_map(fn (User $user, string $secret): array => [
+            'email' => $user->email,
+            'name' => $user->name,
+            'secret' => $secret,
+            'loginLink' => e2eLoginLink($user),
+        ], $twoFactorUsers, E2E_TWO_FACTOR_SECRETS),
         'noProjects' => ['email' => $noProjects->email, 'name' => $noProjects->name],
         'resets' => $resets,
         'unverified' => ['email' => $unverified->email, 'name' => $unverified->name],

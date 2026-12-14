@@ -12,7 +12,7 @@ import { SortSelect } from '@/components/issues/list/SortSelect';
 import { StatusTabs } from '@/components/issues/list/StatusTabs';
 import { useBulkFocus } from '@/components/issues/list/useBulkFocus';
 import { useIssueSelection } from '@/components/issues/list/useIssueSelection';
-import { useListFailure } from '@/hooks/use-list-failure';
+import { useListFailure } from '@/hooks/use-request-failure';
 import AppLayout from '@/layouts/AppLayout';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
 import {

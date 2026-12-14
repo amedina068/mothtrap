@@ -15,7 +15,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { useListFailure } from '@/hooks/use-list-failure';
+import { useListFailure } from '@/hooks/use-request-failure';
 import AppLayout from '@/layouts/AppLayout';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';

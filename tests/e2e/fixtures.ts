@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -17,8 +18,11 @@ import {
  * - member: a member of "Example Inc". Not an admin, so the project
  *   settings, the keys and the members pages are read-only for this user.
  *   No role is read-only for issues yet: every member can change them.
- * - twoFactor: a member with two-factor authentication on. Make the code
- *   from `secret` (base32, TOTP, 30 seconds, 6 digits).
+ * - twoFactor: 2 users with two-factor authentication on. The first one is
+ *   a member of "Example Inc". A login uses up the code of the current
+ *   window, so a test retry takes the second user. Make the code from
+ *   `secret` (base32, TOTP, 30 seconds, 6 digits). `loginLink` is a
+ *   one-time login link (a path).
  * - noProjects: the owner of an organization with no project.
  * - resets: 2 users with a valid password reset `token`. A reset uses up
  *   the token, so a test retry takes the next user.
@@ -37,7 +41,7 @@ export type E2eFixtures = {
     users: {
         owner: E2eUser;
         member: E2eUser;
-        twoFactor: E2eUser & { secret: string };
+        twoFactor: (E2eUser & { secret: string; loginLink: string })[];
         noProjects: E2eUser;
         resets: (E2eUser & { token: string })[];
         unverified: E2eUser;
@@ -45,6 +49,24 @@ export type E2eFixtures = {
     projects: { id: number; name: string }[];
     issues: { muted: number; javascriptUrl: number; systemFrames: number };
 };
+
+/** The TOTP code of a base32 secret: SHA-1, 30 seconds, 6 digits. */
+export function totp(secret: string, at = Date.now()): string {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const bits = [...secret.replace(/[\s=]/g, '').toUpperCase()]
+        .map((char) => alphabet.indexOf(char).toString(2).padStart(5, '0'))
+        .join('');
+    const key = Buffer.from(
+        (bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)),
+    );
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+    const hmac = createHmac('sha1', key).update(counter).digest();
+    const offset = hmac[hmac.length - 1] & 0xf;
+    const code = (hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+
+    return String(code).padStart(6, '0');
+}
 
 let cached: E2eFixtures | undefined;
 

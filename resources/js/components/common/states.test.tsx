@@ -358,6 +358,15 @@ describe('Banner', () => {
             screen.getByRole('link', { name: 'Open the settings' }),
         ).toBeInTheDocument();
     });
+
+    it('shows a warning as a status when the role says so', () => {
+        render(
+            <Banner variant="warning" role="status" title="Mail is logged." />,
+        );
+
+        expect(screen.getByRole('status')).toHaveTextContent('Mail is logged.');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
 });
 
 describe('CopyButton', () => {
@@ -439,5 +448,13 @@ describe('CopyButton', () => {
         expect(
             screen.getByRole('button', { name: 'Copy the DSN' }),
         ).toBeInTheDocument();
+    });
+
+    it('shows the label as visible text with showLabel', () => {
+        render(<CopyButton value="trace" label="Copy the trace" showLabel />);
+
+        const button = screen.getByRole('button', { name: 'Copy the trace' });
+        expect(button).toHaveTextContent('Copy the trace');
+        expect(button).not.toHaveAttribute('aria-label');
     });
 });
