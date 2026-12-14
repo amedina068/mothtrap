@@ -2,18 +2,22 @@ import { Head } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
 
-import { Banner } from '@/components/common/Banner';
-import { CopyField } from '@/components/common/CopyButton';
 import { EmptyState } from '@/components/common/EmptyState';
+import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { KeyList } from '@/components/projects/keys/KeyList';
+import { RollbarScopeHelp } from '@/components/projects/keys/RollbarScopeHelp';
 import { RotateKeyDialog } from '@/components/projects/keys/RotateKeyDialog';
 import { SecretField } from '@/components/setup/SecretField';
-import { Button } from '@/components/ui/button';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { reveal, update } from '@/routes/projects/keys';
-import type { ProjectKey, ProjectRef, ServerToken } from '@/types/projects';
+import type {
+    KeyAction,
+    ProjectKey,
+    ProjectRef,
+    ServerToken,
+} from '@/types/projects';
 
 type KeysProps = {
     project: ProjectRef;
@@ -21,6 +25,11 @@ type KeysProps = {
     rollbar: { endpoint: string; item_url: string };
     can: { manage: boolean };
 };
+
+/** The `useMutation` key of one action of one project key. */
+function busyKey(action: KeyAction, key: ProjectKey): string {
+    return `${action}-${key.id}`;
+}
 
 function Section({
     id,
@@ -75,19 +84,19 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
         onRotate: (key: ProjectKey) => setRotating({ open: true, key }),
         onToggle: (key: ProjectKey) =>
             run(
-                `toggle-${key.id}`,
+                busyKey('toggle', key),
                 update({ project: project.id, key: key.id }),
                 { data: { is_active: !key.is_active }, preserveState: true },
             ),
         // The server asks for the password first, then flashes the token.
         onReveal: (key: ProjectKey) =>
             run(
-                `reveal-${key.id}`,
+                busyKey('reveal', key),
                 reveal({ project: project.id, key: key.id }),
                 { preserveState: true, onFlash: readServerToken },
             ),
-        busy: (action: 'toggle' | 'reveal', key: ProjectKey) =>
-            processing(`${action}-${key.id}`),
+        busy: (action: KeyAction, key: ProjectKey) =>
+            processing(busyKey(action, key)),
     };
 
     const empty = (title: string) => (
@@ -157,30 +166,13 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                                 project. The scope of a token says where it can
                                 send from:
                             </p>
-                            <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[auto_1fr]">
-                                <dt className="font-mono text-[0.8125rem] text-foreground">
-                                    post_server_item
-                                </dt>
-                                <dd>
-                                    A server token for rollbar-php,
-                                    rollbar-laravel and pyrollbar. Keep it
-                                    secret. This page masks it.
-                                </dd>
-                                <dt className="font-mono text-[0.8125rem] text-foreground">
-                                    post_client_item
-                                </dt>
-                                <dd>
-                                    A browser token for rollbar.js. It is not
-                                    secret, because each visitor of your site
-                                    can read it.
-                                </dd>
-                            </dl>
+                            <RollbarScopeHelp />
                         </>
                     }
                 >
                     <SecretField
                         label="Rollbar endpoint"
-                        hint="rollbar-php, rollbar-laravel, pyrollbar"
+                        hint="rollbar-php, rollbar-laravel, pyrollbar (the SDK adds item/)"
                         value={rollbar.endpoint}
                     />
                     <SecretField
@@ -190,30 +182,14 @@ export default function Keys({ project, keys, rollbar, can }: KeysProps) {
                     />
 
                     {serverToken && (
-                        <Banner
-                            variant="success"
+                        <OneTimeSecretBanner
                             title={`Copy the server token ${serverToken.name} now.`}
-                            action={
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setServerToken(null)}
-                                >
-                                    Done
-                                </Button>
-                            }
-                        >
-                            <div className="flex flex-col gap-2">
-                                <p>
-                                    rustybar shows it one time. To get a new
-                                    value, rotate the token.
-                                </p>
-                                <CopyField
-                                    value={serverToken.value}
-                                    label="Copy the server token"
-                                />
-                            </div>
-                        </Banner>
+                            hint="To get a new value, rotate the token."
+                            copyLabel="Copy the server token"
+                            value={serverToken.value}
+                            onDone={() => setServerToken(null)}
+                            focusAfterDone={heading}
+                        />
                     )}
 
                     {rollbarKeys.length > 0 ? (

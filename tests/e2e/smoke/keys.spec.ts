@@ -42,7 +42,16 @@ test.describe('project keys page', () => {
             main.getByRole('term').filter({ hasText: 'post_client_item' }),
         ).toBeVisible();
 
+        await expect(
+            main.getByRole('button', { name: 'Copy the Rollbar endpoint' }),
+        ).toBeVisible();
+        await expect(
+            main.getByRole('button', { name: 'Copy the Rollbar item URL' }),
+        ).toBeVisible();
+        await expect(main.getByText('(the SDK adds item/)')).toBeVisible();
+
         const sentry = keyItem(page, 'Default');
+        await expect(sentry.getByText(/Last used/)).toBeVisible();
         await expect(
             sentry.getByRole('button', { name: 'Copy the DSN of Default' }),
         ).toBeVisible();
