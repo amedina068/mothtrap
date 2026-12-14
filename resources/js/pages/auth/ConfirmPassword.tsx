@@ -10,7 +10,7 @@ export default function ConfirmPassword() {
     return (
         <AuthLayout
             title="Confirm your password"
-            description="rustybar asks for your password again before a change to the security of your account."
+            description="Enter your password again to continue. Then rustybar sends you back to the page. If you clicked a button there, click it again."
         >
             <Head title="Confirm your password" />
 

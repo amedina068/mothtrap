@@ -213,6 +213,11 @@ describe('ConfirmPassword', () => {
         expect(document.body).not.toHaveTextContent(
             /secure area of the application/i,
         );
+        // After a POST, Laravel sends the user back to the last page, and
+        // the action did not run (T-083a).
+        expect(
+            screen.getByText(/If you clicked a button there, click it again\./),
+        ).toBeInTheDocument();
         expect(
             submitButton('Confirm the password').closest('form'),
         ).toHaveAttribute('action', '/user/confirm-password');

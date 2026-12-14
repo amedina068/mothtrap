@@ -4,6 +4,7 @@ import {
     checkEveryViewport,
     expectNoAxeViolations,
     fixtures,
+    logIn,
     logInOnce,
 } from '../fixtures';
 
@@ -154,5 +155,25 @@ test.describe('confirm password page', () => {
         );
         await expect(field).toBeFocused();
         await expectNoAxeViolations(page);
+    });
+
+    test('a page behind the confirmation opens after the password', async ({
+        page,
+    }) => {
+        const { password, users } = fixtures();
+
+        // A fresh login has no recent confirmation.
+        await logIn(page, users.noProjects);
+        await page.goto('/settings/security');
+
+        await expect(page).toHaveURL(/\/user\/confirm-password$/);
+        await expectHeading(page, 'Confirm your password');
+        await page.getByLabel('Password', { exact: true }).fill(password);
+        await page
+            .getByRole('button', { name: 'Confirm the password' })
+            .click();
+
+        await expect(page).toHaveURL(/\/settings\/security$/);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     });
 });
