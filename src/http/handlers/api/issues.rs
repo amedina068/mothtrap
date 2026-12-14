@@ -1,21 +1,19 @@
 //! `/api/v1/projects/{project}/issues` and `/api/v1/issues/{issue}`: list, show and change issues,
 //! list their events, and read and write their comments.
 
-use laravel::db::{self, FromRow, col};
 use laravel::prelude::*;
-use laravel::str::Uuid;
-use laravel::time::Timestamp;
 use laravel::validation::{InvalidInput, Sometimes, ValidatesRequest};
 use serde_json::{Value, json};
 
 use super::projects::PageQuery;
 use super::{bad_cursor, data, json_with_status};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
-use crate::models::{Issue, IssueComment, IssueStatus, Level, User};
+use crate::models::{Issue, IssueComment, IssueStatus, User};
+use crate::queries::issue_search::{IssueFilters, QueryParams};
+use crate::queries::keyset_pages::{self, EventRow};
 use crate::queries::issue_detail;
-use crate::queries::issue_search::{self, IssueFilters, QueryParams, Sort};
 use crate::services::api_tokens::ApiToken;
-use crate::services::page::{self, CursorValue, Keyset, Order};
+use crate::services::page;
 use crate::support::utc;
 
 /// `GET /api/v1/projects/{project}/issues`: the issues of a project with the filters of the
@@ -25,32 +23,14 @@ pub async fn index(token: ApiToken, Params(project_id): Params<u64>, request: Re
     let params = QueryParams::parse(request.uri().query());
     let filters = IssueFilters::from_params(&params)
         .map_err(|invalid| laravel::Error::from(InvalidInput::new().with(invalid.filter, invalid.message)))?;
-    let builder = issue_search::search(project.id, &filters).select(["issues.*"]);
-    let sort = match filters.sort {
-        Sort::LastSeen => Order::time("issues.last_seen", "last_seen", true),
-        Sort::FirstSeen => Order::time("issues.first_seen", "first_seen", true),
-        Sort::Events => Order::integer("issues.times_seen", "times_seen", true),
-        Sort::Users => Order::integer("issues.users_seen", "users_seen", true),
-    };
-    let keyset = Keyset::new([sort, Order::integer("issues.id", "id", true)]);
-    let page = keyset
-        .paginate::<Issue>(
-            builder,
-            page::per_page(params.text("per_page")),
-            params.text("cursor"),
-            |issue| {
-                let first = match filters.sort {
-                    Sort::LastSeen => CursorValue::time(issue.last_seen),
-                    Sort::FirstSeen => CursorValue::time(issue.first_seen),
-                    Sort::Events => CursorValue::Integer(issue.times_seen),
-                    Sort::Users => CursorValue::Integer(i64::from(issue.users_seen)),
-                };
-
-                vec![first, CursorValue::Integer(issue.id)]
-            },
-        )
-        .await?
-        .map_err(|_| bad_cursor())?;
+    let page = keyset_pages::issues(
+        project.id,
+        &filters,
+        page::per_page(params.text("per_page")),
+        params.text("cursor"),
+    )
+    .await?
+    .map_err(|_| bad_cursor())?;
     let mut data = Vec::with_capacity(page.items.len());
 
     for issue in &page.items {
@@ -133,22 +113,6 @@ pub async fn update(
     data(issue_detail::issue_fields(&issue).await?)
 }
 
-/// One event of the event list: the columns with no payload.
-#[derive(Debug, Clone, FromRow)]
-pub struct EventRow {
-    pub id: i64,
-    pub event_id: Uuid,
-    pub issue_id: i64,
-    pub received_at: Timestamp,
-    pub occurred_at: Option<Timestamp>,
-    pub environment: Option<String>,
-    pub release: Option<String>,
-    pub level: Level,
-    pub platform: Option<String>,
-    pub user_id: Option<String>,
-    pub payload_size: i32,
-}
-
 /// `GET /api/v1/issues/{issue}/events`: the stored events of the issue, newest first.
 pub async fn events(
     token: ApiToken,
@@ -156,28 +120,7 @@ pub async fn events(
     Query(query): Query<PageQuery>,
 ) -> laravel::Result<Response> {
     let (issue, _, _) = super::issue(&token, issue_id).await?;
-    let builder = db::table("events")
-        .select([
-            "id",
-            "event_id",
-            "issue_id",
-            "received_at",
-            "occurred_at",
-            "environment",
-            "release",
-            "level",
-            "platform",
-            "user_id",
-            "payload_size",
-        ])
-        .filter(col("issue_id").eq(issue.id));
-    let page = Keyset::new([Order::integer("id", "id", true)])
-        .paginate::<EventRow>(
-            builder,
-            page::per_page(query.per_page.as_deref()),
-            query.cursor.as_deref(),
-            |event| vec![CursorValue::Integer(event.id)],
-        )
+    let page = keyset_pages::issue_events(issue.id, page::per_page(query.per_page.as_deref()), query.cursor.as_deref())
         .await?
         .map_err(|_| bad_cursor())?;
     let data: Vec<Value> = page.items.iter().map(event_fields).collect();
