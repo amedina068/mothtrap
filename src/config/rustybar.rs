@@ -1,0 +1,46 @@
+use std::path::{Path, PathBuf};
+
+use laravel::config::Section;
+
+/// The settings of rustybar itself.
+#[derive(Debug, Clone, Section)]
+pub struct Rustybar {
+    /// The file that holds the nonce of the setup token.
+    #[env("RUSTYBAR_SETUP_NONCE_FILE")]
+    pub setup_nonce_file: Option<String>,
+    /// The file of the app key in the Docker image. The nonce file goes next to it.
+    #[env("APP_KEY_FILE")]
+    pub app_key_file: Option<String>,
+}
+
+impl Rustybar {
+    /// The nonce file: `RUSTYBAR_SETUP_NONCE_FILE`, else `setup_nonce` next to `APP_KEY_FILE`,
+    /// else `storage/app/private/setup_nonce`.
+    pub fn setup_nonce_path(&self) -> PathBuf {
+        if let Some(file) = present(&self.setup_nonce_file) {
+            return from_base_path(file);
+        }
+
+        if let Some(key_file) = present(&self.app_key_file) {
+            let folder = Path::new(key_file).parent().unwrap_or(Path::new("."));
+
+            return from_base_path(&folder.join("setup_nonce").to_string_lossy());
+        }
+
+        from_base_path("storage/app/private/setup_nonce")
+    }
+}
+
+fn present(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|value| !value.trim().is_empty())
+}
+
+fn from_base_path(path: &str) -> PathBuf {
+    let path = Path::new(path);
+
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        laravel::config().app.base_path.join(path)
+    }
+}

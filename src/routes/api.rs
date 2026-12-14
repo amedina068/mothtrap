@@ -1,6 +1,4 @@
 use laravel::prelude::*;
-use serde_json::json;
 
-pub fn routes(route: &mut Router) {
-    route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
-}
+/// The REST API under `/api`. The API slice adds the `/api/v1` routes here.
+pub fn routes(_route: &mut Router) {}

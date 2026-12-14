@@ -1,0 +1,87 @@
+use laravel::db;
+use laravel::testing::prelude::*;
+
+/// The ingest waits until the `migrations` table has a row for this migration
+/// (`EXPECTED_MIGRATION` in ingest/crates/ingest-db/src/schema.rs).
+const EXPECTED_MIGRATION: &str = "2026_12_12_000200_backfill_issue_filter_pairs";
+
+#[laravel::test]
+async fn the_migrations_create_the_tables_of_the_ingest(_app: Application) -> laravel::Result<()> {
+    let ran = db::query!("SELECT COUNT(*) FROM migrations WHERE migration = {EXPECTED_MIGRATION}")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(ran, Some(1));
+
+    for table in [
+        "users",
+        "organizations",
+        "organization_user",
+        "projects",
+        "project_keys",
+        "releases",
+        "environments",
+        "issues",
+        "events",
+        "event_tags",
+        "issue_hourly_counts",
+        "issue_signals",
+        "alert_rules",
+        "alert_rule_channel",
+        "notification_channels",
+        "issue_environments",
+        "issue_releases",
+        "personal_access_tokens",
+        "organization_invitations",
+    ] {
+        assert!(
+            db::default_connection()?.schema().has_table(table).await?,
+            "the table {table} exists"
+        );
+    }
+
+    assert!(
+        !db::default_connection()?.schema().has_table("passkeys").await?,
+        "the passkeys table is dropped"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_index_names_match_the_php_schema(_app: Application) -> laravel::Result<()> {
+    assert!(
+        db::default_connection()?
+            .schema()
+            .has_unique("project_keys", "project_keys_public_key_unique")
+            .await?
+    );
+    assert!(
+        db::default_connection()?
+            .schema()
+            .has_index("project_keys", "project_keys_updated_at_index")
+            .await?
+    );
+    assert!(
+        db::default_connection()?
+            .schema()
+            .has_unique("issues", "issues_project_id_fingerprint_unique")
+            .await?
+    );
+    assert!(
+        db::default_connection()?
+            .schema()
+            .has_index("issue_hourly_counts", "issue_hourly_counts_project_id_hour_index")
+            .await?
+    );
+    assert!(
+        db::default_connection()?
+            .schema()
+            .has_index(
+                "issue_environments",
+                "issue_environments_project_id_environment_issue_id_index"
+            )
+            .await?
+    );
+
+    Ok(())
+}

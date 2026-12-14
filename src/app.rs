@@ -1,9 +1,12 @@
+use laravel::cookie::EncryptCookies;
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::TokenMismatch;
+use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::HandleInertiaRequests;
+use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, share_appearance};
 use crate::models::User;
-use crate::routes;
+use crate::{routes, view};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -14,19 +17,43 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
+        .with_services(|app| {
+            let rule = password_rule(app.config().app.env.is_production());
+            app.instance(rule);
+        })
+        .with_views(|views, _| {
+            views.minijinja(view::register);
+        })
         .with_routing(|routing, _| {
-            routing
-                .web(routes::web::routes)
-                .api(routes::api::routes)
-                .health("/up");
+            routing.web(routes::web::routes).api(routes::api::routes).health("/up");
         })
         .with_middleware(|middleware, _| {
+            // The frontend writes these cookies, so they stay plain text.
+            middleware.replace(EncryptCookies::except(["appearance", "sidebar_state"]));
+
             middleware.web(|web| {
-                web.append(inertia::middleware(HandleInertiaRequests));
+                web.append(share_appearance)
+                    .append(inertia::middleware(HandleInertiaRequests))
+                    .append(encrypt_history)
+                    .append(redirect_to_setup);
             });
+        })
+        .with_errors(|errors, _| {
+            // The React app shows "Reload page" for a 419, as Laravel PHP answers an expired form.
+            errors.status::<TokenMismatch>(419);
         })
 }
 
 pub fn create() -> Application {
     configure().create()
+}
+
+/// The password rules of each form, as `Password::default()` in the PHP app: strict in production,
+/// and no extra rule in other environments.
+fn password_rule(production: bool) -> PasswordRule {
+    if production {
+        PasswordRule::min(12).letters().mixed_case().numbers().symbols()
+    } else {
+        PasswordRule::min(1)
+    }
 }

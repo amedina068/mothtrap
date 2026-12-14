@@ -1,0 +1,102 @@
+//! Creates the owner of a self-hosted instance, the first organization and the first project. The
+//! owner gets a verified email and the owner role in the organization.
+
+use laravel::cache;
+use laravel::db;
+use laravel::hash::Password;
+use laravel::model::create;
+use laravel::prelude::*;
+
+use crate::actions::create_project::create_project;
+use crate::models::{Organization, OrganizationUser, Role, User};
+use crate::services::instance_setup;
+
+pub const DEFAULT_ORGANIZATION: &str = "My organization";
+
+pub const DEFAULT_PROJECT: &str = "My first project";
+
+/// The validated input of a new owner.
+#[derive(Debug, Clone)]
+pub struct NewOwner {
+    pub name: String,
+    pub email: String,
+    pub password: Password,
+    pub organization: Option<String>,
+    pub project: Option<String>,
+}
+
+/// Creates the owner only when the instance has no user yet. Two requests can pass the first
+/// check at the same time. The lock and the second check inside the transaction make sure that
+/// only one owner gets created. Returns `None` when a user already exists.
+pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>> {
+    cache::lock("rustybar:instance-setup", 30.seconds())?
+        .block(10.seconds())
+        .get(async move || {
+            db::transaction(async move |_| {
+                if !instance_setup::is_needed().await? {
+                    return Ok(None);
+                }
+
+                create_owner(&owner).await.map(Some)
+            })
+            .await
+        })
+        .await
+}
+
+async fn create_owner(owner: &NewOwner) -> laravel::Result<User> {
+    let organization_name = filled(&owner.organization).unwrap_or(DEFAULT_ORGANIZATION).to_owned();
+    let project_name = filled(&owner.project).unwrap_or(DEFAULT_PROJECT).to_owned();
+
+    let user = create!(User {
+        name: &owner.name,
+        email: &owner.email,
+        password: &owner.password,
+        is_owner: true,
+        email_verified_at: laravel::now(),
+    })
+    .await?;
+
+    let organization = create!(Organization {
+        slug: unique_organization_slug(&organization_name).await?,
+        name: organization_name,
+    })
+    .await?;
+
+    create!(OrganizationUser {
+        organization_id: organization.id,
+        user_id: user.id,
+        role: Role::Owner,
+    })
+    .await?;
+
+    create_project(&organization, &project_name, None).await?;
+
+    Ok(user)
+}
+
+fn filled(value: &Option<String>) -> Option<&str> {
+    value.as_deref().map(str::trim).filter(|value| !value.is_empty())
+}
+
+/// A slug from the name that no other organization uses.
+async fn unique_organization_slug(name: &str) -> laravel::Result<String> {
+    let base = Some(name.ascii().slug())
+        .filter(|slug| !slug.is_empty())
+        .unwrap_or_else(|| "organization".to_owned());
+    let mut slug = base.clone();
+
+    for suffix in 2.. {
+        if !Organization::query()
+            .filter(Organization::slug.eq(&slug))
+            .exists()
+            .await?
+        {
+            break;
+        }
+
+        slug = format!("{base}-{suffix}");
+    }
+
+    Ok(slug)
+}
