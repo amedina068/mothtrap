@@ -259,6 +259,10 @@ test.describe('issue actions', () => {
         const owner = fixtures().users.owner.name;
         await button(page, 'Assign').click();
         await page.getByRole('menuitemradio', { name: owner }).click();
+        // A click on the trigger while the old menu still closes does not
+        // open the menu again. Wait until the menu is gone and the save ended.
+        await expect(page.getByRole('menu')).toHaveCount(0);
+        await expect(button(page, `Assignee: ${owner}`)).toBeEnabled();
         await button(page, `Assignee: ${owner}`).click();
         await page
             .getByRole('menuitem', { name: 'Remove the assignee' })
