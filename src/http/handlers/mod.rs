@@ -6,6 +6,7 @@ pub mod dashboard;
 pub mod email_verification;
 pub mod first_event;
 pub mod home;
+pub mod ingest;
 pub mod invitations;
 pub mod issue_comments;
 pub mod issue_states;

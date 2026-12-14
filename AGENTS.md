@@ -1,6 +1,6 @@
 # rustybar
 
-rustybar is a self-hosted error tracker. The official Sentry and Rollbar SDKs send errors to it. A Laravel for Rust app is the dashboard. A Rust service in `ingest/` receives the events and writes them to the database.
+rustybar is a self-hosted error tracker. The official Sentry and Rollbar SDKs send errors to it. One Laravel for Rust app is the dashboard and the ingest. The ingest (`src/ingest/`) receives the events of the SDKs and writes them to the database.
 
 The dashboard moves from Laravel PHP to Laravel for Rust one slice at a time. The tag `php-final` is the last PHP commit. Use it as the guide for behavior: `git show php-final:<path>`.
 
@@ -8,20 +8,21 @@ The dashboard moves from Laravel PHP to Laravel for Rust one slice at a time. Th
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the checks and the code rules. Obey them. This file does not copy them.
 - [ARCHITECTURE.md](ARCHITECTURE.md) describes the parts and how they connect.
-- [docs/schema.md](docs/schema.md) is the database contract between the app and the Rust ingest.
+- [docs/schema.md](docs/schema.md) is the contract of the tables that the ingest writes and the dashboard reads.
 - [compat/README.md](compat/README.md) describes the SDK compat suite.
 
 ## Project layout
 
 - `src/app.rs`: the application configuration (`Application::configure()`), the migrations, the auth guard, the routing, the middleware and the error statuses.
-- `src/routes/web.rs`, `src/routes/api.rs`: the routes.
+- `src/routes/web.rs`, `src/routes/api.rs`: the routes. `src/routes/ingest.rs`: the routes of the SDKs, with no session and no CSRF.
+- `src/ingest/`: the ingest. `http/` has the Sentry and Rollbar protocols, `pipeline/` has the spool and the worker, `store/` has the SQL of the worker. `crates/ingest-core` has the normalization and the grouping.
 - `src/http/handlers/`: one module for each resource. Handlers stay small.
 - `src/http/middleware/`: the middleware, with `HandleInertiaRequests` (the shared props).
 - `src/actions/`: write operations, for example `create_project` and `create_instance_owner`.
 - `src/services/`: shared logic, for example `instance_setup` and `current_organization`.
 - `src/queries/`: read queries that do not fit one model, for example `project_stats`.
 - `src/models/`: one file for each table, with its factory.
-- `src/config/`: the config sections. `database.rs` reads the `DB_*` variables of the ingest.
+- `src/config/`: the config sections. `database.rs` reads the `DB_*` variables.
 - `src/console/`: the console commands, for example `rustybar:setup-url`.
 - `src/view.rs`: MiniJinja functions for the root view `resources/views/app.html`.
 - `database/migrations/`: the Rust migrations. The file names are the names of the PHP migrations.
@@ -60,9 +61,9 @@ Load the skill under `.agents/skills/` for the area of the change:
 ## Before you finish a change
 
 - If you change the Rust code of the app, run `cargo fmt`, `cargo clippy --all-targets` and `cargo test`.
-- If you change the ingest, run the cargo commands of CONTRIBUTING.md in `ingest/`.
+- If you change the ingest or `crates/ingest-core`, run `cargo test --workspace`. The ingest tests are `tests/ingest_*.rs`.
 - If you change the frontend, run `npm run check` and `npm run build`.
-- The app owns every migration. If a migration changes a table that the ingest reads or writes, change `EXPECTED_MIGRATION` in `ingest/crates/ingest-db/src/schema.rs`.
+- The app owns every migration. If a migration changes a table that the ingest reads or writes, change `EXPECTED_MIGRATION` in `src/ingest/store/schema.rs`.
 
 ## React frontend
 

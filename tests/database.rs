@@ -2,7 +2,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 
 /// The ingest waits until the `migrations` table has a row for this migration
-/// (`EXPECTED_MIGRATION` in ingest/crates/ingest-db/src/schema.rs).
+/// (`EXPECTED_MIGRATION` in src/ingest/store/schema.rs).
 const EXPECTED_MIGRATION: &str = "2026_12_14_000100_add_deleted_at_to_projects_table";
 
 #[laravel::test]

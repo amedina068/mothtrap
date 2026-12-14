@@ -1,6 +1,6 @@
 # The normalized event model
 
-This document is the contract for the event JSON in `events.payload`. The Rust ingest writes it. Laravel reads it. The model is a subset of the [Sentry event payload](https://develop.sentry.dev/sdk/data-model/event-payloads/), with the same field names. A Rollbar item becomes the same model.
+This document is the contract for the event JSON in `events.payload`. The ingest writes it. The dashboard reads it. The model is a subset of the [Sentry event payload](https://develop.sentry.dev/sdk/data-model/event-payloads/), with the same field names. A Rollbar item becomes the same model.
 
 These files belong to the contract:
 
@@ -8,9 +8,9 @@ These files belong to the contract:
 |---|---|
 | `docs/event-model.md` | This document: the fields and the rules. |
 | `docs/event-model.schema.json` | The JSON Schema (draft 2020-12) of the model. |
-| `ingest/crates/ingest-core/src/model.rs` | The serde structs of the model. |
-| `ingest/crates/ingest-core/src/payload.rs` | The gzip codec in Rust. |
-| `ingest/crates/ingest-core/src/limits.rs` | The size limits in Rust. |
+| `crates/ingest-core/src/model.rs` | The serde structs of the model. |
+| `crates/ingest-core/src/payload.rs` | The gzip codec in Rust. |
+| `crates/ingest-core/src/limits.rs` | The size limits in Rust. |
 | `app/Support/EventPayload.php` | The gzip codec in PHP. |
 | `tests/fixtures/events/*.json` | Normalized events. Each one matches the JSON Schema. |
 | `tests/fixtures/raw/` | Raw SDK input and the normalized event that it must produce. |
@@ -407,9 +407,9 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 
 1. Change this document.
 2. Change `docs/event-model.schema.json`.
-3. Change the structs in `ingest/crates/ingest-core/src/model.rs`.
+3. Change the structs in `crates/ingest-core/src/model.rs`.
 4. Add the field to at least one fixture in `tests/fixtures/events/`.
 5. If the change touches a golden pair, change the expected file.
-6. Run `cargo test` in `ingest/` and `php artisan test`.
+6. Run `cargo test --workspace`.
 
-If the codec changes, run `cargo test -- --ignored write_the_rust_golden_payload` in `ingest/`. This test writes `message-only.rust.json.gz` again.
+If the codec changes, run `cargo test -- --ignored write_the_rust_golden_payload` at the repo root. This test writes `message-only.rust.json.gz` again.
