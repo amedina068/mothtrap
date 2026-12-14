@@ -1,11 +1,36 @@
 use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use laravel::validation::ValidatesRequest;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::create_project::create_project;
+use crate::http::handlers::first_event;
+use crate::http::toast_success;
 use crate::models::{Project, Role, User};
 use crate::queries::project_stats::{self, ProjectStats};
-use crate::services::current_organization;
+use crate::services::{current_organization, platforms, project_access};
+
+#[laravel::input]
+pub struct NewProject {
+    #[validate(required, max_length(255))]
+    pub name: String,
+    #[validate(
+        required,
+        one_of("laravel", "php", "javascript", "vue", "react", "node", "python", "other")
+    )]
+    pub platform: String,
+}
+
+impl ValidatesRequest for NewProject {
+    /// `OrganizationPolicy::createProject`: an admin or an owner of the current organization.
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        let user: User = request.user().await?.or_abort(404)?;
+
+        can_create(&user).await
+    }
+}
 
 /// The fields of a project card. A list of fields, not the model, so a new column never reaches
 /// the page.
@@ -32,7 +57,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     };
 
     let projects = Project::query()
-        .filter(Project::organization_id.eq(membership.organization.id))
+        .filter(Project::organization_id.eq(membership.organization.id) & Project::is_live())
         .order_by(Project::name.asc())
         .get()
         .await?;
@@ -59,4 +84,46 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             can => json!({ "create": membership.has_role(Role::Admin) }),
         },
     ))
+}
+
+/// `GET /projects/create`.
+pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+    if !can_create(&user).await? {
+        laravel::abort!(403);
+    }
+
+    Ok(inertia::render(
+        "projects/Create",
+        props! {
+            platforms => platforms::options(),
+        },
+    ))
+}
+
+/// `POST /projects`: creates the project with its keys, and opens its first-run page.
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(form): Valid<NewProject>,
+) -> laravel::Result<Redirect> {
+    let membership = current_organization::for_user_or_fail(&user).await?;
+    let project = create_project(&membership.organization, form.name.trim(), Some(&form.platform)).await?;
+
+    toast_success(format!("Project {} created.", project.name))?;
+
+    Ok(redirect!(first_event::show, &project))
+}
+
+/// `GET /projects/{project}`: the issues are the home page of a project.
+pub async fn show(Authenticated(user): Authenticated<User>, project: Project) -> laravel::Result<Redirect> {
+    project_access::view(&user, &project).await?;
+
+    Ok(Redirect::to(format!("/projects/{}/issues", project.id)))
+}
+
+/// Whether the user can create a project in the current organization. A user with no organization
+/// gets 404.
+async fn can_create(user: &User) -> laravel::Result<bool> {
+    let membership = current_organization::for_user_or_fail(user).await?;
+
+    Ok(membership.has_role(Role::Admin))
 }

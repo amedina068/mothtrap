@@ -3,8 +3,10 @@ use laravel::http::Method;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, home, projects, session, setup};
-use crate::http::middleware::flash_session_end;
+use crate::http::handlers::{
+    dashboard, first_event, home, project_keys, project_settings, projects, releases, session, setup,
+};
+use crate::http::middleware::{flash_session_end, require_password_confirmation};
 
 pub fn routes(route: &mut Router) {
     route.get("/", home::show);
@@ -29,6 +31,33 @@ pub fn routes(route: &mut Router) {
             route.post("/logout", session::destroy);
             route.any("/dashboard", dashboard::show);
             route.get("/projects", projects::index);
+            route.get("/projects/create", projects::create);
+            route.post("/projects", projects::store);
+
+            // One project. A project of another organization answers 404, the same as a missing
+            // project. A key or an environment of another project also answers 404.
+            route.prefix("/projects/{project}").group(|route| {
+                route.get("/", projects::show);
+                route.delete("/", project_settings::destroy);
+
+                // The first-run page: the DSN, the SDK snippets and a test command. It polls until
+                // the first event arrives.
+                route.get("/first-event", first_event::show);
+
+                route.get("/releases", releases::index);
+
+                route.get("/keys", project_keys::index);
+                route.post("/keys", project_keys::store);
+                route.patch("/keys/{key}", project_keys::update);
+                route.post("/keys/{key}/rotate", project_keys::rotate);
+                route.middleware(require_password_confirmation).group(|route| {
+                    route.post("/keys/{key}/reveal", project_keys::reveal);
+                });
+
+                route.get("/settings", project_settings::edit);
+                route.patch("/settings", project_settings::update);
+                route.patch("/environments/{environment}", project_settings::environment);
+            });
         });
     });
 

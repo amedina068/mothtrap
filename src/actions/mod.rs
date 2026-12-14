@@ -3,3 +3,6 @@
 
 pub mod create_instance_owner;
 pub mod create_project;
+pub mod delete_project;
+pub mod project_keys;
+pub mod update_project;

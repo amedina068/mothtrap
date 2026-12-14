@@ -2,7 +2,11 @@
 //! answers. Shared logic goes in `crate::actions`, `crate::services` or `crate::queries`.
 
 pub mod dashboard;
+pub mod first_event;
 pub mod home;
+pub mod project_keys;
+pub mod project_settings;
 pub mod projects;
+pub mod releases;
 pub mod session;
 pub mod setup;

@@ -1,0 +1,113 @@
+//! The releases page. Ports `ProjectPagesTest::test_the_releases_page` of the PHP app, and adds
+//! the page shape of `Page::fromOffset`.
+
+mod support;
+
+use app::models::{Release, Role};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use support::{event, issue, other_project, utc, workspace};
+
+#[laravel::test]
+async fn the_releases_page(app: Application) -> laravel::Result<()> {
+    let (user, project, _) = workspace(Role::Member).await?;
+    create!(Release {
+        project_id: project.id,
+        version: "1.0.0"
+    })
+    .await?;
+    create!(Release {
+        project_id: project.id,
+        version: "1.1.0"
+    })
+    .await?;
+    let issue_id = issue(&project, "TypeError", Some("1.1.0")).await?;
+    event(&project, issue_id, Some("1.1.0"), utc(2026, 12, 10, 10)).await?;
+    event(&project, issue_id, Some("1.1.0"), utc(2026, 12, 11, 10)).await?;
+
+    app.get(format!("/projects/{}/releases", project.id))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("releases/Index")
+        .equals("project", json!({ "id": project.id, "name": "Checkout" }))
+        .has_count("releases.data", 2)
+        .equals("releases.data.0.version", "1.1.0")
+        .equals("releases.data.0.events", 2)
+        .equals("releases.data.0.new_issues", 1)
+        .equals("releases.data.0.first_event", "2026-12-10T10:00:00Z")
+        .equals("releases.data.0.last_event", "2026-12-11T10:00:00Z")
+        .has("releases.data.0.created_at")
+        .equals("releases.data.1.version", "1.0.0")
+        .equals("releases.data.1.events", 0)
+        .equals("releases.data.1.new_issues", 0)
+        .equals("releases.data.1.first_event", json!(null))
+        .equals(
+            "releases.meta",
+            json!({ "per_page": 25, "total": 2, "next_cursor": null, "prev_cursor": null, "from": 1, "to": 2 }),
+        );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_releases_come_25_on_a_page(app: Application) -> laravel::Result<()> {
+    let (user, project, _) = workspace(Role::Owner).await?;
+
+    for number in 1..=27 {
+        create!(Release {
+            project_id: project.id,
+            version: format!("1.0.{number}")
+        })
+        .await?;
+    }
+
+    let url = format!("/projects/{}/releases", project.id);
+
+    app.get(&url)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("releases.data", 25)
+        .equals("releases.data.0.version", "1.0.27")
+        .equals(
+            "releases.meta",
+            json!({ "per_page": 25, "total": 27, "next_cursor": "2", "prev_cursor": null, "from": 1, "to": 25 }),
+        );
+
+    app.get(format!("{url}?page=2"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("releases.data", 2)
+        .equals("releases.data.1.version", "1.0.1")
+        .equals(
+            "releases.meta",
+            json!({ "per_page": 25, "total": 27, "next_cursor": null, "prev_cursor": "1", "from": 26, "to": 27 }),
+        );
+
+    // A page past the end is empty, and its previous page is the last page.
+    app.get(format!("{url}?page=9"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("releases.data", json!([]))
+        .equals("releases.meta.prev_cursor", "2")
+        .equals("releases.meta.from", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_releases_of_another_organization_answer_404(app: Application) -> laravel::Result<()> {
+    let (user, _, _) = workspace(Role::Owner).await?;
+    let other = other_project().await?;
+
+    app.get(format!("/projects/{}/releases", other.id))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}

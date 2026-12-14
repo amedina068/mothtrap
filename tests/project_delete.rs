@@ -1,0 +1,160 @@
+//! The delete of a project. Ports `ProjectPagesTest::test_delete_the_project_with_its_events` of
+//! the PHP app. The PHP app deleted all rows in the request. The port hides the project and
+//! deletes the rows in batches in the `PurgeProject` job.
+
+mod support;
+
+use app::actions::delete_project::{self, Progress};
+use app::jobs::PurgeProject;
+use app::models::{KeyKind, KeyScope, Project, Role};
+use laravel::model::create;
+use laravel::queue;
+use laravel::testing::prelude::*;
+use support::{count, event, issue, key, utc, workspace};
+
+/// Two issues with two events each, and two keys.
+async fn project_with_events(project: &Project) -> laravel::Result<()> {
+    key(project, "Default", KeyKind::Sentry, None).await?;
+    key(project, "Server", KeyKind::Rollbar, Some(KeyScope::PostServerItem)).await?;
+
+    for title in ["TypeError", "RuntimeException"] {
+        let issue_id = issue(project, title, Some("1.0.0")).await?;
+        event(project, issue_id, Some("1.0.0"), utc(2026, 12, 10, 10)).await?;
+        event(project, issue_id, None, utc(2026, 12, 11, 10)).await?;
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn delete_the_project_with_its_events(app: Application) -> laravel::Result<()> {
+    let (user, project, organization) = workspace(Role::Owner).await?;
+    project_with_events(&project).await?;
+    let kept = create!(Project::factory() {
+        organization_id: organization.id,
+        name: "Kept",
+        slug: "kept",
+    })
+    .await?;
+    let kept_issue = issue(&kept, "Kept issue", None).await?;
+    event(&kept, kept_issue, None, utc(2026, 12, 11, 10)).await?;
+    let url = format!("/projects/{}", project.id);
+
+    app.delete(&url)
+        .acting_as(&user)
+        .from(&url)
+        .form([("confirm_name", "wrong")])
+        .await
+        .assert_invalid_messages(&[("confirm_name", "Type the project name to delete the project.")]);
+    assert!(Project::find(project.id).await?.is_some());
+
+    app.delete(&url)
+        .acting_as(&user)
+        .from(&url)
+        .form([("confirm_name", "Checkout")])
+        .await
+        .assert_redirect_to("/projects");
+
+    // The test queue runs the job at once.
+    assert!(Project::find(project.id).await?.is_none());
+    assert_eq!(count("events").await?, 1);
+    assert_eq!(count("event_tags").await?, 1);
+    assert_eq!(count("issues").await?, 1);
+    assert_eq!(count("project_keys").await?, 0);
+    assert!(Project::find(kept.id).await?.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_delete_hides_the_project_at_once_and_queues_the_purge(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let (user, project, _) = workspace(Role::Admin).await?;
+    project_with_events(&project).await?;
+
+    app.delete(format!("/projects/{}", project.id))
+        .acting_as(&user)
+        .form([("confirm_name", "Checkout")])
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("projects/Index")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "Project Checkout deleted." }),
+        )
+        .equals("projects", json!([]))
+        .equals("workspace.projects", json!([]));
+
+    queue.assert_pushed_times::<PurgeProject>(1);
+    queue.assert_pushed_where::<PurgeProject>(|job| job.project_id == project.id);
+
+    // The keys go in the request, so the ingest refuses new events within 5 seconds.
+    let hidden = Project::find(project.id)
+        .await?
+        .expect("the row stays until the job runs");
+    assert!(hidden.deleted_at.is_some());
+    assert_eq!(count("project_keys").await?, 0);
+    assert_eq!(count("events").await?, 4);
+
+    for path in ["", "/first-event", "/releases", "/keys", "/settings"] {
+        app.get(format!("/projects/{}{path}", project.id))
+            .acting_as(&user)
+            .await
+            .assert_not_found();
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_purge_deletes_the_rows_in_batches(_app: Application) -> laravel::Result<()> {
+    let (_, project, _) = workspace(Role::Owner).await?;
+    project_with_events(&project).await?;
+
+    // Two rows a batch and three batches a run. The first run deletes the 4 tags and checks that
+    // none is left, so it has no batch left for the events.
+    assert_eq!(delete_project::purge_rows(project.id, 2, 3).await?, Progress::More);
+    assert_eq!(count("event_tags").await?, 0);
+    assert_eq!(count("events").await?, 4);
+
+    assert_eq!(delete_project::purge_rows(project.id, 2, 3).await?, Progress::More);
+    assert_eq!(count("events").await?, 0);
+    assert_eq!(count("issues").await?, 2);
+
+    let mut runs = 0;
+    while delete_project::purge_rows(project.id, 2, 3).await? == Progress::More {
+        runs += 1;
+        assert!(runs < 10, "the purge ends");
+    }
+
+    assert_eq!(count("issues").await?, 0);
+    assert!(Project::find(project.id).await?.is_none());
+
+    // A second job for a project that is gone does nothing.
+    assert_eq!(delete_project::purge_rows(project.id, 2, 3).await?, Progress::Done);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_member_cannot_delete_a_project(app: Application) -> laravel::Result<()> {
+    let (user, project, _) = workspace(Role::Member).await?;
+
+    app.delete(format!("/projects/{}", project.id))
+        .acting_as(&user)
+        .form([("confirm_name", "Checkout")])
+        .await
+        .assert_forbidden();
+
+    let other = support::other_project().await?;
+    app.delete(format!("/projects/{}", other.id))
+        .acting_as(&user)
+        .form([("confirm_name", "Elsewhere")])
+        .await
+        .assert_not_found();
+
+    assert_eq!(count("projects").await?, 2);
+
+    Ok(())
+}

@@ -63,7 +63,7 @@ The `rustybar:install` command and the `dev:ingest` script are not ported yet. U
 cargo run --manifest-path ingest/Cargo.toml -p rustybar-ingest
 ```
 
-Send one Sentry event in a third terminal. Put the key of the DSN in place of `<key>`. The keys page is not ported yet, so read the key from the `project_keys` table (`kind` is `sentry`). The `1` in the URL is the project id.
+Send one Sentry event in a third terminal. Put the key of the DSN in place of `<key>`. The first-run page and the Keys page of the project show the DSN. The `1` in the URL is the project id.
 
 ```bash
 curl http://127.0.0.1:8081/api/1/envelope/ \

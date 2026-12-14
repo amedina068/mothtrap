@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
@@ -20,11 +21,20 @@ pub struct Project {
     pub rate_limit_per_minute: Option<i32>,
     #[default]
     pub event_retention_days: i16,
+    /// Set by a delete. The dashboard hides the project, and the `PurgeProject` job removes it.
+    pub deleted_at: Option<Timestamp>,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
 
     #[belongs_to]
     pub organization: BelongsTo<Organization>,
+}
+
+impl Project {
+    /// The projects that no delete has started on. Each dashboard list of projects uses it.
+    pub fn is_live() -> db::Condition {
+        Project::deleted_at.is_null()
+    }
 }
 
 #[factory(Project)]
