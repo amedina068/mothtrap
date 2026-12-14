@@ -1,0 +1,197 @@
+//! The port of `tests/Feature/Auth/PasswordResetTest.php`, with the throttle and the token rules
+//! of INVENTORY 5.4.
+
+use app::models::User;
+use laravel::auth::ResetPasswordEmail;
+use laravel::hash;
+use laravel::mail;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+async fn user() -> laravel::Result<User> {
+    create!(User::factory() { email: "taylor@example.com" }).await
+}
+
+/// Asks for a link and returns the token of the queued mail.
+async fn reset_token(app: &Application, mail: &mail::MailFake, email: &str) -> String {
+    app.post("/forgot-password")
+        .from("/forgot-password")
+        .form([("email", email)])
+        .await
+        .assert_redirect_to("/forgot-password");
+
+    let queued = mail.queued::<ResetPasswordEmail>();
+    queued.last().expect("a reset mail").mailable().token.clone()
+}
+
+#[laravel::test]
+async fn the_forgot_password_page_renders(app: Application) -> laravel::Result<()> {
+    user().await?;
+
+    app.get("/forgot-password")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("auth/ForgotPassword")
+        .equals("status", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_reset_link_can_be_requested(app: Application) -> laravel::Result<()> {
+    let user = user().await?;
+    let mail = mail::fake();
+
+    app.post("/forgot-password")
+        .from("/forgot-password")
+        .form([("email", "Taylor@Example.com")])
+        .await
+        .assert_redirect_to("/forgot-password")
+        .assert_session_has("status", "We have emailed your password reset link.");
+
+    mail.assert_queued_where::<ResetPasswordEmail>(|email| email.has_to(&user.email));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_email_gets_the_same_answer_and_no_mail(app: Application) -> laravel::Result<()> {
+    user().await?;
+    let mail = mail::fake();
+
+    app.post("/forgot-password")
+        .from("/forgot-password")
+        .form([("email", "nobody@example.com")])
+        .await
+        .assert_session_has("status", "We have emailed your password reset link.");
+
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_second_request_within_a_minute_gets_the_wait_error(app: Application) -> laravel::Result<()> {
+    user().await?;
+    let mail = mail::fake();
+
+    for email in ["taylor@example.com", "nobody@example.com"] {
+        app.post("/forgot-password").form([("email", email)]).await;
+        app.post("/forgot-password")
+            .from("/forgot-password")
+            .form([("email", email)])
+            .await
+            .assert_invalid_messages(&[("email", "Please wait before retrying.")]);
+    }
+
+    mail.assert_queued_times::<ResetPasswordEmail>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
+    user().await?;
+    let mail = mail::fake();
+    let token = reset_token(&app, &mail, "taylor@example.com").await;
+
+    app.get(format!("/reset-password/{token}?email=taylor%40example.com"))
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("auth/ResetPassword")
+        .equals("email", "taylor@example.com")
+        .equals("token", token.as_str())
+        .has("passwordRules");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> laravel::Result<()> {
+    let user = user().await?;
+    let mail = mail::fake();
+    let token = reset_token(&app, &mail, "taylor@example.com").await;
+
+    app.post("/reset-password")
+        .form([
+            ("token", token.as_str()),
+            ("email", "taylor@example.com"),
+            ("password", "new-password"),
+            ("password_confirmation", "new-password"),
+        ])
+        .await
+        .assert_valid(&[])
+        .assert_redirect_to("/login")
+        .assert_session_has("status", "Your password has been reset.");
+
+    let user = User::find_or_fail(user.id).await?;
+    assert!(hash::check("new-password", &user.password).await);
+
+    // The link works one time.
+    app.post("/reset-password")
+        .from("/reset-password/x")
+        .form([
+            ("token", token.as_str()),
+            ("email", "taylor@example.com"),
+            ("password", "other-password"),
+            ("password_confirmation", "other-password"),
+        ])
+        .await
+        .assert_invalid(&["email"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) -> laravel::Result<()> {
+    user().await?;
+
+    app.post("/reset-password")
+        .from("/reset-password/invalid-token")
+        .form([
+            ("token", "invalid-token"),
+            ("email", "taylor@example.com"),
+            ("password", "newpassword123"),
+            ("password_confirmation", "newpassword123"),
+        ])
+        .await
+        .assert_invalid_messages(&[("email", "This password reset token is invalid.")]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Result<()> {
+    user().await?;
+    let mail = mail::fake();
+    let token = reset_token(&app, &mail, "taylor@example.com").await;
+
+    app.travel(61.minutes());
+
+    app.post("/reset-password")
+        .from("/reset-password/x")
+        .form([
+            ("token", token.as_str()),
+            ("email", "taylor@example.com"),
+            ("password", "new-password"),
+            ("password_confirmation", "new-password"),
+        ])
+        .await
+        .assert_invalid(&["email"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> laravel::Result<()> {
+    let user = user().await?;
+
+    app.get("/forgot-password")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/dashboard");
+
+    Ok(())
+}
