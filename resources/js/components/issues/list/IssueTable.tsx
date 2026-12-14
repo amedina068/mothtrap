@@ -67,6 +67,9 @@ type IssueTableProps = {
     selection?: TableSelection;
 };
 
+/** The id of the checkbox that selects all issues of the page. */
+export const SELECT_ALL_ID = 'select-all-issues';
+
 /** The id of the checkbox of an issue, so the page can focus the row. */
 export function selectIssueId(id: number): string {
     return `select-issue-${id}`;
@@ -119,7 +122,7 @@ export function IssueTable({
                     {selection && (
                         <CheckboxCell
                             as={TableHead}
-                            id="select-all-issues"
+                            id={SELECT_ALL_ID}
                             // The shared indicator draws a check mark for a
                             // mixed state too. Some rows show a dash.
                             className={MIXED}
