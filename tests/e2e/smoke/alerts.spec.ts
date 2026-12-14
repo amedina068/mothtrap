@@ -82,6 +82,15 @@ test.describe('alert rules page', () => {
         ).toBeVisible();
 
         await checkEveryViewport(page, 'alerts-index');
+
+        // The rule editor opens with the values of the rule.
+        await spikes
+            .getByRole('button', { name: 'Edit the rule Spikes' })
+            .click();
+        const editor = page.getByRole('dialog', { name: 'Edit Spikes' });
+        await expect(editor.getByLabel('Events')).toHaveValue('500');
+        await page.keyboard.press('Escape');
+        await expect(editor).toHaveCount(0);
     });
 
     test('a member reads the rules but has no actions', async ({ page }) => {
