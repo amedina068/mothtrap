@@ -48,6 +48,15 @@ class IssueListPropsTest extends TestCase
         $this->assertSame(self::DEFERRED, $deferred);
     }
 
+    public function test_the_page_says_if_the_user_can_change_the_issues(): void
+    {
+        [$user, $project] = $this->workspace(Organization::ROLE_MEMBER);
+
+        // The bulk bar shows only for a user who can change the issues.
+        $this->actingAs($user)->get("/projects/{$project->id}/issues")
+            ->assertInertia(fn (Assert $page) => $page->where('can', ['update' => true]));
+    }
+
     public function test_the_deferred_props_hold_the_counts_the_options_the_members_and_the_total(): void
     {
         [$user, $project, $organization] = $this->workspace(Organization::ROLE_MEMBER);

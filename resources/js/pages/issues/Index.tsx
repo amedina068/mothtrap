@@ -4,17 +4,21 @@ import { useRef, useState } from 'react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
+import { BulkBar } from '@/components/issues/list/BulkBar';
 import { IssueFilters } from '@/components/issues/list/IssueFilters';
 import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
-import { IssueTable } from '@/components/issues/list/IssueTable';
+import { IssueTable, SELECT_ALL_ID } from '@/components/issues/list/IssueTable';
 import { SortSelect } from '@/components/issues/list/SortSelect';
 import { StatusTabs } from '@/components/issues/list/StatusTabs';
+import { useBulkFocus } from '@/components/issues/list/useBulkFocus';
+import { useIssueSelection } from '@/components/issues/list/useIssueSelection';
 import { useListFailure } from '@/hooks/use-request-failure';
 import AppLayout from '@/layouts/AppLayout';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
 import {
     issueFiltersHref,
     parseIssueFilters,
+    serializeIssueFilters,
     withIssueFilters,
     withoutFilters,
 } from '@/lib/issue-filters';
@@ -22,6 +26,7 @@ import { show as projectShow } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import type { ListVisit, Page } from '@/types/common';
 import type { FilterOptions, IssueRow, StatusCounts } from '@/types/issues';
+import type { Member } from '@/types/members';
 import type { ProjectRef } from '@/types/projects';
 
 type IssuesIndexProps = {
@@ -31,6 +36,8 @@ type IssuesIndexProps = {
     issues_total?: number;
     statusCounts?: StatusCounts;
     filters_options?: FilterOptions;
+    members?: Member[];
+    can: { update: boolean };
 };
 
 /** A list visit that runs: its URL and the filters that it asks for. */
@@ -42,6 +49,8 @@ export default function Index({
     issues_total,
     statusCounts,
     filters_options,
+    members,
+    can,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
     const urlFilters = parseIssueFilters(usePage().url);
@@ -58,6 +67,12 @@ export default function Index({
     const heading = useRef<HTMLHeadingElement>(null);
     // True from a list change until the total of the new list loads.
     const [totalStale, setTotalStale] = useState(false);
+    const rowIds = issues.data.map((issue) => issue.id);
+    const selection = useIssueSelection(
+        rowIds,
+        serializeIssueFilters({ ...filters, page: 1 }),
+    );
+    const bulkFocus = useBulkFocus(issues.data, heading);
 
     /**
      * Only the rows reload. The counts stay, and the total of the new list
@@ -131,6 +146,15 @@ export default function Index({
                     issues={issues.data}
                     filters={urlFilters}
                     busy={loading}
+                    selection={
+                        can.update
+                            ? {
+                                  selected: selection.selected,
+                                  onToggle: selection.toggle,
+                                  onToggleAll: selection.toggleAll,
+                              }
+                            : undefined
+                    }
                 />
                 <Pagination
                     meta={{
@@ -223,7 +247,35 @@ export default function Index({
                     showClear={failure !== null || issues.data.length > 0}
                 />
 
+                {!can.update && (
+                    <p className="text-sm text-muted-foreground">
+                        You can view these issues. Ask an admin to change their
+                        status.
+                    </p>
+                )}
+
                 {list}
+
+                {can.update && (
+                    <BulkBar
+                        projectId={project.id}
+                        status={urlFilters.status}
+                        issues={
+                            failure
+                                ? []
+                                : issues.data.filter((issue) =>
+                                      selection.selected.has(issue.id),
+                                  )
+                        }
+                        members={members}
+                        onClear={() => {
+                            selection.toggleAll(false);
+                            document.getElementById(SELECT_ALL_ID)?.focus();
+                        }}
+                        onChanged={bulkFocus.onChanged}
+                        onUndo={bulkFocus.onUndo}
+                    />
+                )}
             </div>
         </AppLayout>
     );
