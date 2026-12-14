@@ -4,6 +4,9 @@
 
 A self-hosted error tracker that accepts the official Sentry and Rollbar SDKs. You keep your errors on your own server. Your apps change only the DSN or the Rollbar endpoint.
 
+> [!NOTE]
+> This branch moves the dashboard from Laravel PHP to [Laravel for Rust](https://laravel.com/rust/docs). The port is not complete. The setup page, the login, the logout and the project list work now. The Docker image, the CLI, the API and the MCP server still describe the PHP app (tag `php-final`).
+
 ```bash
 docker run -d --name rustybar -p 127.0.0.1:8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar
 docker logs -f rustybar
@@ -26,7 +29,7 @@ The screenshots show the demo data of `php artisan rustybar:demo`.
 ## What rustybar is
 
 - **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
-- **A Laravel dashboard.** Laravel 13, Inertia and Vue 3 serve the dashboard, the API, the CLI and the MCP server.
+- **A Laravel dashboard.** Laravel for Rust, Inertia and React serve the dashboard. The PHP app served the API, the CLI and the MCP server. These parts are not ported yet.
 - **A Rust ingest.** A Rust binary receives the events, writes them to a spool on disk, and answers at once. A worker groups the events into issues.
 - **One container.** NGINX, PHP-FPM, the Rust ingest, the queue worker and the scheduler run in one image with SQLite in the `/data` volume. Postgres 17 is an option for high volume.
 - **MIT license.**
@@ -561,15 +564,18 @@ The ingest has its own health route: `curl http://localhost:8080/ingest/healthz`
 
 ## Contributing
 
-You need PHP 8.3 or later, Composer, Node 24 and SQLite. The Rust ingest builds in Docker, so you do not need Rust on your computer.
+You need Rust, Node 24 and the [Laravel CLI](https://laravel.com/rust/docs/installation). SQLite needs no server.
 
 ```bash
-composer setup
-php artisan rustybar:setup-url
-composer dev
+npm install
+cp .env.example .env
+laravel key:generate
+laravel migrate
+laravel rustybar:setup-url
+laravel dev
 ```
 
-Open the setup URL. Run the tests with `php artisan test`. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before you change a page.
+Open the setup URL. Run the tests with `cargo test` and `npm run check`. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before you change a page.
 
 Report a security problem in private, as [SECURITY.md](SECURITY.md) describes. For questions, read [SUPPORT.md](SUPPORT.md). One person maintains this project, so answers are not immediate.
 

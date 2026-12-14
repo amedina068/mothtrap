@@ -4,77 +4,90 @@ This guide tells you how to run rustybar on your computer, how to test a change,
 
 ## Stack
 
-- PHP 8.3 or later and Laravel 13. The Docker image uses PHP 8.4.
-- Inertia 3, Vue 3.5, Tailwind CSS 4, Vite 8 and Wayfinder for the dashboard.
-- Laravel Fortify for authentication.
-- Rust 1.99.1 for the ingest (`ingest/`): an axum HTTP server, a spool on disk and a worker that writes to the database.
-- PHPUnit 12 for the PHP tests. `cargo test` for the Rust tests.
+- Rust 1.99 or later and [Laravel for Rust](https://laravel.com/rust/docs) (crate `laravel-rust` 0.3.0, on Axum and Tokio) for the dashboard. The app is at the repo root: `Cargo.toml`, `src/`, `database/` and `tests/`.
+- Inertia 3, React 19, TypeScript, shadcn/ui, Tailwind CSS 4 and Vite 8 for the frontend in `resources/js`.
+- Rust for the ingest (`ingest/`): an axum HTTP server, a spool on disk and a worker that writes to the database. It is a separate Cargo workspace.
+- `cargo test` for the Rust tests. Vitest for the frontend unit tests.
 - SQLite by default, and Postgres 17 as an option. MySQL is not supported.
 
-[ARCHITECTURE.md](ARCHITECTURE.md) describes the parts. `docs/schema.md` is the database contract between Laravel and the Rust ingest.
+The tag `php-final` marks the last commit of the Laravel PHP app. The port moves one part of the app at a time. The dashboard has the setup page, the login, the logout and the project list now.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the parts. `docs/schema.md` is the database contract between the app and the Rust ingest.
 
 ## Local setup
 
-1. Install PHP 8.3 or later with the `pdo_sqlite`, `pdo_pgsql` and `zip` extensions.
-2. Install Composer and Node 24. The `.nvmrc` file names the Node version.
-3. Install the dependencies, create `.env`, generate the key, run the migrations, and build the frontend:
+1. Install Rust with rustup, and Node 24. The `.nvmrc` file names the Node version.
+2. Install the [Laravel CLI](https://laravel.com/rust/docs/installation): `curl -fsSL https://laravel.com/install.sh | sh`. Without the CLI, use `cargo run --` in place of `laravel`.
+3. Install the dependencies, create `.env` and generate the key:
 
    ```bash
-   composer setup
+   npm install
+   cp .env.example .env
+   laravel key:generate
    ```
 
-4. Get the setup URL, and open it to create the owner account:
+4. Run the migrations. With SQLite, the app creates `database/database.sqlite`:
 
    ```bash
-   php artisan rustybar:setup-url
+   laravel migrate
    ```
 
-   To create the owner in the terminal instead, run `php artisan rustybar:install`.
-
-5. Start the app server, the queue worker, the log viewer, and Vite:
+5. Get the setup URL:
 
    ```bash
-   composer dev
+   laravel rustybar:setup-url
    ```
 
-`composer dev` does not start the Rust ingest. The next section starts it.
+6. Start the app server, the queue worker and Vite. Then open the setup URL and create the owner account:
+
+   ```bash
+   laravel dev
+   ```
+
+`laravel dev` runs `npm run dev`. It restarts the server and the worker when a file in `src/`, a migration, `Cargo.toml` or `.env` changes. The app is on `http://localhost:8000`.
+
+To run the release build:
+
+```bash
+npm run build
+cargo run --release
+```
+
+`laravel dev` does not start the Rust ingest. The next section starts it.
 
 ## First day: send an event
 
-These four commands install the app, create the owner and a project, start the app with the ingest, and send one Sentry event. Run the `curl` command in a second terminal:
+The `rustybar:install` command and the `dev:ingest` script are not ported yet. Use the setup page to create the owner and the first project. Then start the ingest in a second terminal:
 
 ```bash
-composer setup
-php artisan rustybar:install --name=Dev --email=dev@example.com --project=demo
-composer dev:ingest
+cargo run --manifest-path ingest/Cargo.toml -p rustybar-ingest
+```
+
+Send one Sentry event in a third terminal. Put the key of the DSN in place of `<key>`. The keys page is not ported yet, so read the key from the `project_keys` table (`kind` is `sentry`). The `1` in the URL is the project id.
+
+```bash
 curl http://127.0.0.1:8081/api/1/envelope/ \
   -H 'X-Sentry-Auth: Sentry sentry_version=7, sentry_key=<key>' \
   -H 'Content-Type: application/x-sentry-envelope' \
   --data-binary $'{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc"}\n{"type":"event"}\n{"message":"Hello from the first day","level":"error","platform":"php"}\n'
 ```
 
-`rustybar:install` prints the DSN of the project and a sign-in link. Put the key of the DSN in place of `<key>`. The `1` in the URL is the project id, the last part of the DSN. Open the sign-in link. The issue "Hello from the first day" is in the list of the project.
-
-`composer dev:ingest` starts the processes of `composer dev` and `cargo run -p rustybar-ingest`. The first start compiles the ingest, and this takes some minutes. If one process stops, all processes stop.
-
 The app and the ingest use different ports:
 
-- The app (`php artisan serve`) is on `http://localhost:8000`.
+- The app is on `http://localhost:8000`. `SERVER_PORT` changes the port.
 - The ingest listens on `127.0.0.1:8081`. `RUSTYBAR_INGEST_ADDR` changes the address.
-
-The dashboard shows the DSN with the host of `APP_URL`. Locally, an SDK must send to the ingest, not to the app. Use the DSN `http://<key>@127.0.0.1:8081/<project id>`. For Rollbar, use the endpoint `http://127.0.0.1:8081/api/1/` or the item URL `http://127.0.0.1:8081/api/1/item/`.
 
 The ingest reads `.env` and uses the database of the app:
 
-- With SQLite (the default), it opens `database/database.sqlite`. Set `DB_DATABASE` to use a different file.
-- With Postgres, it reads the `DB_*` values of `.env`.
-- It writes its spool to `RUSTYBAR_SPOOL_DIR` (`storage/app/spool` in `.env.example`). The app reads the same folder. A relative path starts at the project folder.
+- With SQLite (the default), it opens `DB_DATABASE` (`database/database.sqlite` in `.env.example`).
+- With Postgres, it reads the `DB_*` values of `.env`. The app reads the same values.
+- It writes its spool to `RUSTYBAR_SPOOL_DIR` (`storage/app/spool` in `.env.example`). A relative path starts at the project folder.
 
-`composer dev:ingest` needs `sh` and Rust on your computer. `ingest/rust-toolchain.toml` names the Rust version.
+`ingest/rust-toolchain.toml` names the Rust version of the ingest.
 
 ### Run the ingest in Docker
 
-If you do not have Rust, start the app with `composer dev`. Then start the ingest in Docker in a second terminal:
+If you do not want to build the ingest on your computer, start the ingest in Docker in a second terminal:
 
 ```bash
 docker run --rm -it --name rustybar-dev-ingest \
@@ -91,37 +104,38 @@ docker run --rm -it --name rustybar-dev-ingest \
     && exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups ingest/target/debug/rustybar-ingest'
 ```
 
-The command mounts the whole repository and the `rustybar-cargo-cache` volume. It compiles as root, gives `ingest/target` back to your user, and then runs the ingest as your user. Thus your user stays the owner of the SQLite files and the spool. Stop the ingest with Ctrl+C.
+The command compiles as root, gives `ingest/target` back to your user, and then runs the ingest as your user. Thus your user stays the owner of the SQLite files and the spool. Stop the ingest with Ctrl+C.
 
-This command is for the SQLite default on Linux. Docker Desktop on macOS shares the files through a VM, and SQLite in WAL mode does not work across a VM. On macOS, install Rust and use `composer dev:ingest`.
+This command is for the SQLite default on Linux. Docker Desktop on macOS shares the files through a VM, and SQLite in WAL mode does not work across a VM. On macOS, run the ingest with Cargo.
 
 ## Tests
 
-Run the PHP tests on SQLite:
+Run the tests of the app. They use an in-memory SQLite database, so they need no server:
 
 ```bash
-php artisan test --compact
+cargo test
 ```
 
 Run one file or one test:
 
 ```bash
-php artisan test --compact tests/Feature/Instance/SetupPageTest.php
-php artisan test --compact --filter=test_the_register_page_answers_404_after_the_owner_exists
+cargo test --test setup
+cargo test the_page_closes_after_the_setup
 ```
 
-Run the PHP tests on Postgres 17. Start Postgres in Docker on a free port, then give the `DB_*` values to the tests:
+Run the same tests on Postgres 17. Start Postgres in Docker on a free port, then give the URL to the tests. Each test borrows a copy of the database (`rustybar_test_1` and more), so the user must be able to create databases:
 
 ```bash
 docker run -d --name rustybar-test-pg -p 55432:5432 \
-  -e POSTGRES_DB=rustybar_test -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-  postgres:17-alpine
-DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=55432 DB_DATABASE=rustybar_test \
-  DB_USERNAME=postgres DB_PASSWORD=postgres php artisan test --compact
+  -e POSTGRES_DB=rustybar_test -e POSTGRES_PASSWORD=postgres postgres:17-alpine
+TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/rustybar_test cargo test
 docker rm -f rustybar-test-pg
 ```
 
-Run the Rust checks in Docker. You do not need Rust on your computer. These commands run the same checks as CI, the Postgres tests included:
+`src/testing.rs` sets the test environment. Write HTTP feature tests in `tests/`, one file for each resource. The `testing-laravel-rust-apps` skill in `.agents/skills/` gives the rules.
+
+The ingest has its own tests. Run the Rust checks of the ingest in Docker. You do not need Rust on your computer. These commands run the same checks as CI, the Postgres tests included:
+
 
 ```bash
 docker network create rustybar-ingest-test
@@ -168,33 +182,25 @@ compat/run.sh php-sentry
 
 ## Code style and checks
 
-Format the PHP code with Pint before you commit:
+Run the Rust checks of the app before you push:
 
 ```bash
-vendor/bin/pint --dirty
+cargo fmt
+cargo clippy --all-targets
+cargo test
 ```
 
-Run the PHP checks before you push. `composer check` runs Pint in test mode (`composer test:lint`), PHPStan (`composer analyse`) and the PHP tests (`composer test`). CI runs the same three scripts.
-
-```bash
-composer check
-```
-
-PHPStan reads `phpstan-baseline.neon`, a list of the errors that were in the code before PHPStan ran in CI. The baseline only shrinks:
-
-- Do not add an error to the baseline. Correct the code.
-- If you correct an error that the baseline lists, remove its entry. PHPStan fails when a baseline entry matches no error.
-
-CI runs Pint and PHPStan, the PHP tests on SQLite and on Postgres, the frontend checks, build and bundle size, the Rust checks, the ingest on a migrated database, and the Docker build on each pull request. The E2E smoke runs on the pull requests to `main` and `feature/react`.
+`rustfmt.toml` sets a line width of 120. Clippy must give no warning.
 
 ### Frontend checks
 
 Run the frontend checks before you push. `npm run check` runs the types (`npm run types`), the lint (`npm run lint:check`), the format (`npm run format:check`), the color contrast (`npm run check:contrast`) and the Vitest unit tests (`npm run test`). CI runs the same command.
 
 ```bash
-php artisan wayfinder:generate --with-form
 npm run check
 ```
+
+The Wayfinder helpers in `resources/js/routes`, `resources/js/actions` and `resources/js/wayfinder` are committed files. The generator needs PHP, so `php artisan wayfinder:generate` made them one time from the PHP app (tag `php-final`). For a new route, add a helper by hand in the same shape as its sibling files.
 
 `npm run types` also checks `tests/e2e`, `playwright.config.ts`, `vite.config.ts` and `vitest.config.ts` with the Node types (`tsconfig.node.json`).
 
@@ -211,38 +217,25 @@ npm run check:bundle
 
 ### E2E smoke
 
-`npm run smoke` builds the frontend and runs the Playwright tests in `tests/e2e` with axe. Playwright starts `php artisan serve`. `tests/e2e/seed.php` erases and seeds a database that only the smoke uses. Download the browser one time:
-
-```bash
-npx playwright install chromium
-npm run smoke
-```
-
-The smoke uses SQLite in `tests/e2e/.state` by default. These variables change the defaults:
-
-- `E2E_DB_CONNECTION`: set it to `pgsql` to use Postgres, as CI does.
-- `E2E_DB_HOST`, `E2E_DB_PORT`, `E2E_DB_DATABASE`, `E2E_DB_USERNAME`, `E2E_DB_PASSWORD`: the Postgres connection. The defaults are `127.0.0.1`, `5432`, `rustybar_e2e`, `postgres` and `postgres`.
-- `E2E_CHROMIUM_PATH`: the path of a system Chromium, in place of the browser that Playwright downloads.
-- `E2E_PORT`: the port of `php artisan serve`. The default is `8765`.
+`npm run smoke` runs the Playwright tests in `tests/e2e` with axe. The smoke does not work on this branch yet: `playwright.config.ts` starts `php artisan serve`, and `tests/e2e/seed.php` seeds the database with PHP. A later slice moves the server and the seed to Rust.
 
 ## Coding agents
 
-[Laravel Boost](https://laravel.com/docs/boost) gives coding agents the Laravel guidelines and an MCP server. Boost writes `AGENTS.md`. `CLAUDE.md` imports `AGENTS.md`. Do not edit the Boost block of `AGENTS.md` by hand:
-
-1. Write the project rules for agents in `.ai/guidelines/rustybar.md`.
-2. Run `php artisan boost:update` to write `AGENTS.md` again.
+`AGENTS.md` holds the rules for coding agents. `CLAUDE.md` imports it. The skills of Laravel for Rust are in `.agents/skills/`. Each skill tells the agent where the framework docs of the installed version are.
 
 ## The database contract
 
 Laravel owns every migration. The Rust ingest never changes the schema.
 
-- If a migration changes a table in `docs/schema.md`, change the document in the same pull request. `tests/Feature/Database/SchemaDocumentTest.php` compares the document with the database on SQLite and on Postgres.
+- Each migration is a Rust file in `database/migrations/`. The file name is the migration name in the `migrations` table. Never rename a migration that ran.
+- If a migration changes a table in `docs/schema.md`, change the document in the same pull request.
 - If the migration changes a table that Rust reads or writes, set `EXPECTED_MIGRATION` in `ingest/crates/ingest-db/src/schema.rs` to the name of the new migration.
-- Do not write SQL for one database engine. The code must work on SQLite and on Postgres.
+- Do not write SQL for one database engine. The code must work on SQLite and on Postgres. `cargo test` with `TEST_DATABASE_URL` runs the tests on Postgres.
+- The app stores whole seconds (time precision 0). On SQLite, a `Timestamp` field writes `2026-12-14T10:00:00+00:00`, but the ingest writes `2026-12-14 10:00:00`. Do not compare a time column as text with a value of the other format.
 
 ## The installer
 
-If you change `install.sh`, run `tests/Unit/InstallScriptTest.php`. The test runs the installer with `--dry-run` against a fake `docker` command, and runs `shellcheck` on the host or in Docker.
+The test of `install.sh` was a PHP test. It is not ported yet. Run `shellcheck install.sh` after you change the installer.
 
 - Keep all the code in functions. The last line calls `main`, so a partial download runs nothing.
 - Before you open the pull request, run `bash install.sh --dry-run`.
@@ -251,30 +244,24 @@ If you change the install steps or a `rustybar:` command, also change `README.md
 
 ## The SDK snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets of the official Sentry and Rollbar SDKs. The first-run page of a project and `README.md` show the same text. After you change the file, write the README block again:
+`resources/data/sdk-snippets.json` holds the setup snippets of the official Sentry and Rollbar SDKs. The first-run page of a project and `README.md` show the same text. The script that wrote the README block was a PHP script. It is not ported yet, so change the README block by hand.
 
-```bash
-php scripts/sync-readme-snippets.php
-```
+## Rules for Rust code
 
-`tests/Unit/SdkSnippetsTest.php` fails when the README and the data file are not the same.
-
-## Rules for PHP code
-
-- Do not add `declare(strict_types=1);`.
-- Import each class with `use` at the top of the file. Do not write an inline fully-qualified name.
-- Give each method a return type and a type for each parameter.
-- Models list their mass-assignable columns with the `#[Fillable]` attribute. Validate input in the controller or in a FormRequest.
-- Give a non-CRUD action its own invokable controller.
+- Keep the handlers small. A handler validates the input, calls an action or a query, and answers.
+- Put a write operation in `src/actions/`, shared logic in `src/services/`, and a read query that does not fit one model in `src/queries/`.
+- Give each resource one handler module in `src/http/handlers/`. Use the CRUD names: `index`, `show`, `create`, `store`, `edit`, `update` and `destroy`.
+- Read input with `Valid<T>` or `ValidRequest<T>` and a `#[laravel::input]` struct. Do not use the Axum `Form` or `Query` extractors.
+- Send a list of fields to a page, not a model, so a new column never reaches a page.
 - A page of one organization must answer 404 to a user of another organization.
-- Each `rustybar:` command accepts `--json`. With `--json`, stdout holds one JSON object. Use the `WritesJsonOutput` trait.
+- Read the framework docs of the installed version before you use a framework API. The `writing-laravel-rust-apps` skill tells where they are.
 
 ## Frontend rules
 
 - Use Node 24.
 - Read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before you change a page.
 - `npm run build` does not check types. Run `npm run check`.
-- The error pages in `resources/views/errors/` load no build assets. If you change a color token in `resources/css/app.css`, change it in `errors/layout.blade.php` too.
+- The root view is `resources/views/app.html` (MiniJinja). The framework shows its own error pages. The custom error pages of the PHP app are not ported yet.
 
 ## Writing style
 
@@ -290,7 +277,7 @@ Write the docs, the comments of more than one line, the commit messages, the log
 2. To report a bug or to ask for a feature, open an issue. If the change is large, open an issue first.
 3. Make a branch from `main`.
 4. Write the failing test first. Then write the code.
-5. Run Pint and the tests for the code that you changed.
+5. Run `cargo fmt`, `cargo clippy --all-targets` and the tests for the code that you changed.
 6. Open a pull request. Tell what changed and why.
 
 ## Pull request titles
