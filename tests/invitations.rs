@@ -1,0 +1,343 @@
+use app::actions::create_project::create_project;
+use app::actions::invitations::{self, Joiner, NOT_VALID};
+use app::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User};
+use laravel::hash::Password;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+const OTHER_EMAIL: &str = "This invitation is for another email address. Log out, then open the link again.";
+
+async fn organization(name: &str) -> laravel::Result<Organization> {
+    let organization = create!(Organization {
+        name,
+        slug: name.to_lowercase(),
+    })
+    .await?;
+    create_project(&organization, "Checkout", None).await?;
+
+    Ok(organization)
+}
+
+/// The organization "Acme" with an owner.
+async fn workspace() -> laravel::Result<(User, Organization)> {
+    let organization = organization("Acme").await?;
+    let owner = User::factory().create().await?;
+    create!(OrganizationUser {
+        organization_id: organization.id,
+        user_id: owner.id,
+        role: Role::Owner,
+    })
+    .await?;
+
+    Ok((owner, organization))
+}
+
+async fn invitation(
+    organization: &Organization,
+    token: &str,
+    email: &str,
+    role: Role,
+) -> laravel::Result<OrganizationInvitation> {
+    create!(OrganizationInvitation {
+        organization_id: organization.id,
+        email,
+        role,
+        token_hash: OrganizationInvitation::hash_token(token),
+        expires_at: laravel::now().plus(7.days()),
+    })
+    .await
+}
+
+const NEW_ACCOUNT: [(&str, &str); 3] = [
+    ("name", " Dev Example "),
+    ("password", "a-long-password"),
+    ("password_confirmation", "a-long-password"),
+];
+
+#[laravel::test]
+async fn a_guest_accepts_an_invitation_with_a_new_account(app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    let pending = invitation(&organization, "the-token", "dev@example.com", Role::Admin).await?;
+
+    app.get("/invitations/the-token")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("auth/AcceptInvitation")
+        .equals("mode", "new")
+        .equals(
+            "invitation",
+            json!({
+                "email": "dev@example.com",
+                "role": "admin",
+                "organization": "Acme",
+                "expires_at": pending.expires_at.format("%Y-%m-%dT%H:%M:%SZ"),
+            }),
+        )
+        .missing("token");
+
+    let accepted = app.post("/invitations/the-token").form(NEW_ACCOUNT).await;
+    accepted.assert_redirect_to("/projects");
+
+    let user = User::query().filter(User::email.eq("dev@example.com")).sole().await?;
+    accepted.assert_authenticated_as(&user);
+    assert_eq!(user.name, "Dev Example");
+    assert!(user.email_verified_at.is_some());
+    assert!(!user.is_owner);
+    assert_eq!(
+        OrganizationUser::role_of(organization.id, user.id).await?,
+        Some(Role::Admin)
+    );
+    assert!(
+        OrganizationInvitation::find_or_fail(pending.id)
+            .await?
+            .accepted_at
+            .is_some()
+    );
+
+    app.get("/projects")
+        .with_cookies_from(&accepted)
+        .await
+        .assert_inertia()
+        .flash("toast", json!({ "type": "success", "message": "You joined Acme." }));
+
+    // The link works one time.
+    app.get("/invitations/the-token")
+        .await
+        .assert_inertia()
+        .equals("invitation", json!(null));
+    app.post("/invitations/the-token")
+        .form(NEW_ACCOUNT)
+        .await
+        .assert_invalid_messages(&[("token", NOT_VALID)]);
+    app.assert_database_count("users", 2).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_account_needs_a_name_and_a_confirmed_password(app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    let pending = invitation(&organization, "the-token", "dev@example.com", Role::Member).await?;
+
+    app.post("/invitations/the-token")
+        .form([
+            ("name", ""),
+            ("password", "a-long-password"),
+            ("password_confirmation", "other"),
+        ])
+        .await
+        .assert_invalid(&["name", "password"])
+        .assert_guest();
+
+    assert!(
+        OrganizationInvitation::find_or_fail(pending.id)
+            .await?
+            .accepted_at
+            .is_none()
+    );
+    app.assert_database_count("users", 1).await;
+
+    Ok(())
+}
+
+/// The accept page holds the token in its URL. An encrypted history entry keeps the page out of
+/// the plain `history.state` of the browser.
+#[laravel::test]
+async fn the_accept_page_encrypts_its_history_entry(app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    invitation(&organization, "history-token", "dev@example.com", Role::Member).await?;
+
+    let page = app.get("/invitations/history-token").await.assert_ok().assert_inertia();
+    assert!(page.page().encrypt_history);
+
+    let used = app.get("/invitations/no-such-token").await.assert_ok().assert_inertia();
+    assert!(used.page().encrypt_history);
+
+    Ok(())
+}
+
+/// Two requests with one link at the same time: the second request reads the link before the
+/// first request marks it as used. The second request must get a token error, not a second
+/// account or a server error.
+#[laravel::test]
+async fn a_link_that_another_request_used_first_gives_a_token_error(_app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    let read_first = invitation(&organization, "race-token", "dev@example.com", Role::Member).await?;
+    assert!(read_first.is_pending());
+
+    OrganizationInvitation::query()
+        .filter(OrganizationInvitation::id.eq(read_first.id))
+        .update()
+        .accepted_at(laravel::now())
+        .await?;
+
+    let error = invitations::accept(
+        read_first.id,
+        Joiner::New {
+            name: "Dev Example".to_owned(),
+            password: Password::from("a-long-password"),
+        },
+    )
+    .await
+    .expect_err("A used link must not make an account.");
+
+    assert!(error.to_string().contains(NOT_VALID), "{error}");
+    assert!(!User::query().filter(User::email.eq("dev@example.com")).exists().await?);
+    assert_eq!(
+        OrganizationUser::query()
+            .filter(OrganizationUser::organization_id.eq(organization.id))
+            .count()
+            .await?,
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_expired_or_wrong_link_does_not_work(app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    create!(OrganizationInvitation {
+        organization_id: organization.id,
+        email: "dev@example.com",
+        token_hash: OrganizationInvitation::hash_token("old-token"),
+        expires_at: laravel::now().minus(1.minute()),
+    })
+    .await?;
+
+    app.get("/invitations/old-token")
+        .await
+        .assert_inertia()
+        .equals("invitation", json!(null))
+        .missing("mode");
+    app.get("/invitations/no-such-token")
+        .await
+        .assert_inertia()
+        .equals("invitation", json!(null));
+    app.post("/invitations/old-token")
+        .form(NEW_ACCOUNT)
+        .await
+        .assert_invalid_messages(&[("token", NOT_VALID)]);
+    app.post("/invitations/no-such-token")
+        .form(NEW_ACCOUNT)
+        .await
+        .assert_invalid(&["token"]);
+
+    app.assert_database_count("users", 1).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_logged_in_user_with_the_email_joins_with_one_click(app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    let user = create!(User {
+        name: "Dev",
+        email: "dev@example.com",
+        password: "password",
+    })
+    .await?;
+    invitation(&organization, "join-token", "DEV@example.com", Role::Member).await?;
+
+    app.get("/invitations/join-token")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("mode", "join");
+    app.post("/invitations/join-token")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/projects");
+
+    assert_eq!(
+        OrganizationUser::role_of(organization.id, user.id).await?,
+        Some(Role::Member)
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn another_logged_in_user_cannot_use_the_link(app: Application) -> laravel::Result<()> {
+    let (owner, organization) = workspace().await?;
+    let pending = invitation(&organization, "someone-token", "dev@example.com", Role::Admin).await?;
+
+    app.get("/invitations/someone-token")
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .equals("mode", "other");
+    app.post("/invitations/someone-token")
+        .acting_as(&owner)
+        .await
+        .assert_invalid_messages(&[("token", OTHER_EMAIL)]);
+
+    assert_eq!(
+        OrganizationUser::role_of(organization.id, owner.id).await?,
+        Some(Role::Owner)
+    );
+    assert!(
+        OrganizationInvitation::find_or_fail(pending.id)
+            .await?
+            .accepted_at
+            .is_none()
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_guest_with_an_account_logs_in_first(app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    let user = create!(User {
+        name: "Dev",
+        email: "dev@example.com",
+        password: "password",
+    })
+    .await?;
+    let pending = invitation(&organization, "login-token", "dev@example.com", Role::Member).await?;
+
+    app.get("/invitations/login-token")
+        .await
+        .assert_inertia()
+        .equals("mode", "login");
+
+    let redirect = app.post("/invitations/login-token").form(NEW_ACCOUNT).await;
+    redirect
+        .assert_redirect_to("/login")
+        .assert_guest()
+        .assert_session_has("url.intended", "http://localhost/invitations/login-token");
+
+    assert!(
+        OrganizationInvitation::find_or_fail(pending.id)
+            .await?
+            .accepted_at
+            .is_none()
+    );
+    assert_eq!(OrganizationUser::role_of(organization.id, user.id).await?, None);
+
+    // After the login, the user comes back to the link.
+    app.post("/login")
+        .with_cookies_from(&redirect)
+        .form([("email", "dev@example.com"), ("password", "password")])
+        .await
+        .assert_redirect_to("http://localhost/invitations/login-token");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_invitation_routes_allow_20_requests_a_minute(app: Application) -> laravel::Result<()> {
+    for _ in 0..20 {
+        app.get("/invitations/no-such-token").await.assert_ok();
+    }
+
+    app.get("/invitations/no-such-token").await.assert_status(429);
+    app.post("/invitations/no-such-token")
+        .form(NEW_ACCOUNT)
+        .await
+        .assert_status(429);
+
+    Ok(())
+}

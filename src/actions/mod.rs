@@ -3,3 +3,6 @@
 
 pub mod create_instance_owner;
 pub mod create_project;
+pub mod invitations;
+pub mod last_owner;
+pub mod members;
