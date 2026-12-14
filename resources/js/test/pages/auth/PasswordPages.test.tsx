@@ -1,70 +1,17 @@
 import { render, screen } from '@testing-library/react';
-import type { ComponentProps, ReactNode } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ConfirmPassword from '@/pages/auth/ConfirmPassword';
 import ForgotPassword from '@/pages/auth/ForgotPassword';
 import Login from '@/pages/auth/Login';
 import ResetPassword from '@/pages/auth/ResetPassword';
 import VerifyEmail from '@/pages/auth/VerifyEmail';
+import { setFormState } from '@/test/inertia-mock';
 
-type FormState = { errors: Record<string, string>; processing: boolean };
-
-let formState: FormState;
-
-vi.mock('@inertiajs/react', () => ({
-    Head: () => null,
-    Link: ({
-        href,
-        children,
-        as,
-        method,
-        ...rest
-    }: Omit<ComponentProps<'a'>, 'href'> & {
-        href: string | { url: string; method?: string };
-        as?: string;
-        method?: string;
-    }) => {
-        const url = typeof href === 'string' ? href : href.url;
-        const verb = method ?? (typeof href === 'string' ? 'get' : href.method);
-
-        return as === 'button' ? (
-            <button type="button" data-href={url} data-method={verb}>
-                {children}
-            </button>
-        ) : (
-            <a href={url} {...rest}>
-                {children}
-            </a>
-        );
-    },
-    Form: ({
-        action,
-        method,
-        children,
-    }: {
-        action: string;
-        method: string;
-        children: ReactNode | ((state: FormState) => ReactNode);
-    }) => (
-        <form action={action} method={method}>
-            {typeof children === 'function' ? children(formState) : children}
-        </form>
-    ),
-}));
-
-beforeAll(() => {
-    // The Radix checkbox of the login page measures itself. jsdom has no
-    // ResizeObserver.
-    globalThis.ResizeObserver ??= class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-    };
-});
+vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
 beforeEach(() => {
-    formState = { errors: {}, processing: false };
+    setFormState();
 });
 
 function submitButton(name: string): HTMLElement {
@@ -100,10 +47,10 @@ describe('ForgotPassword', () => {
     });
 
     it('announces the throttle error and keeps the busy button focusable', () => {
-        formState = {
+        setFormState({
             errors: { email: 'Please wait before retrying.' },
             processing: true,
-        };
+        });
         render(<ForgotPassword />);
 
         expect(screen.getByRole('alert')).toHaveTextContent(
@@ -146,7 +93,9 @@ describe('ResetPassword', () => {
     });
 
     it('puts a token error on the email field and moves the focus there', () => {
-        formState.errors = { email: 'This password reset token is invalid.' };
+        setFormState({
+            errors: { email: 'This password reset token is invalid.' },
+        });
         render(
             <ResetPassword
                 token="old"
@@ -224,7 +173,9 @@ describe('ConfirmPassword', () => {
     });
 
     it('announces a wrong password and moves the focus to the field', () => {
-        formState.errors = { password: 'The provided password was incorrect.' };
+        setFormState({
+            errors: { password: 'The provided password was incorrect.' },
+        });
         render(<ConfirmPassword />);
 
         expect(screen.getByRole('alert')).toHaveTextContent(
@@ -238,7 +189,7 @@ describe('Login', () => {
     it('announces the lockout on the email field and keeps the busy button focusable', () => {
         const lockout =
             'Too many login attempts. Please try again in 42 seconds.';
-        formState = { errors: { email: lockout }, processing: true };
+        setFormState({ errors: { email: lockout }, processing: true });
         render(
             <Login
                 canResetPassword
