@@ -99,7 +99,7 @@ class MemberController extends Controller
 
         $invitation->delete();
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Invitation removed. The link does not work now.']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Invitation revoked. The link does not work now.']);
 
         return back();
     }

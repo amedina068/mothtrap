@@ -18,3 +18,6 @@ export type InvitationRow = {
     expired: boolean;
     invited_by: string | null;
 };
+
+// The flash of a new invitation. The server shows the link one time.
+export type InvitationLink = { email: string; url: string };
