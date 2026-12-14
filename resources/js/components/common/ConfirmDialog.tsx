@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useRef } from 'react';
 
 import {
@@ -24,6 +25,10 @@ type ConfirmDialogProps = {
     onConfirm: () => void;
     processing?: boolean;
     destructive?: boolean;
+    /** Keeps the confirm button off, for example until a typed name matches. */
+    confirmDisabled?: boolean;
+    /** Extra content under the description, for example a field. */
+    children?: ReactNode;
 };
 
 /**
@@ -42,6 +47,8 @@ export function ConfirmDialog({
     onConfirm,
     processing = false,
     destructive = true,
+    confirmDisabled = false,
+    children,
 }: ConfirmDialogProps) {
     const returnFocus = useRef<Element | null>(null);
 
@@ -74,6 +81,7 @@ export function ConfirmDialog({
                         {description}
                     </AlertDialogDescription>
                 </AlertDialogHeader>
+                {children}
                 <AlertDialogFooter>
                     <AlertDialogCancel disabled={processing}>
                         {cancelLabel}
@@ -81,6 +89,7 @@ export function ConfirmDialog({
                     <Button
                         variant={destructive ? 'destructive' : 'default'}
                         loading={processing}
+                        disabled={confirmDisabled}
                         onClick={onConfirm}
                     >
                         {confirmLabel}

@@ -244,6 +244,35 @@ describe('ConfirmDialog', () => {
         fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
         expect(onOpenChange).not.toHaveBeenCalled();
     });
+
+    it('shows extra content and can disable the confirm button', () => {
+        render(
+            <ConfirmDialog
+                open
+                onOpenChange={() => {}}
+                title="Delete the project Web?"
+                description="All its issues and events go away."
+                confirmLabel="Delete the project"
+                onConfirm={() => {}}
+                confirmDisabled
+            >
+                <label>
+                    Project name
+                    <input />
+                </label>
+            </ConfirmDialog>,
+        );
+
+        expect(
+            screen
+                .getByRole('alertdialog')
+                .contains(screen.getByLabelText('Project name')),
+        ).toBe(true);
+        expect(
+            screen.getByRole('button', { name: 'Delete the project' }),
+        ).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    });
 });
 
 describe('Banner', () => {
