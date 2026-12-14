@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    activeFilterCount,
     addTagFilter,
     DEFAULT_ISSUE_FILTERS,
     hasActiveFilters,
@@ -255,6 +256,24 @@ describe('active filters', () => {
                 true,
             );
         }
+    });
+
+    it('counts the filters of the sheet and the tags, not the search', () => {
+        expect(activeFilterCount(DEFAULT_ISSUE_FILTERS)).toBe(0);
+        expect(
+            activeFilterCount(
+                withIssueFilters(DEFAULT_ISSUE_FILTERS, {
+                    level: 'fatal',
+                    release: '1.2.0',
+                    tags: [
+                        { key: 'os', value: 'Linux' },
+                        { key: 'browser', value: 'Chrome' },
+                    ],
+                    query: 'redis',
+                    status: 'all',
+                }),
+            ),
+        ).toBe(4);
     });
 
     it('does not count the status, the sort or the page as a filter', () => {

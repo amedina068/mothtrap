@@ -50,7 +50,16 @@ export const ISSUE_SORT_LABELS: Record<IssueSort, string> = {
     users: 'Users',
 };
 
-const LEVELS: readonly Level[] = ['fatal', 'error', 'warning', 'info', 'debug'];
+/** The levels, most severe first, with the label of the level filter. */
+export const ISSUE_LEVEL_LABELS: Record<Level, string> = {
+    fatal: 'Fatal',
+    error: 'Error',
+    warning: 'Warning',
+    info: 'Info',
+    debug: 'Debug',
+};
+
+export const ISSUE_LEVELS = Object.keys(ISSUE_LEVEL_LABELS) as Level[];
 
 /** The server limits of the `key:value` tag search. */
 export const MAX_TAG_FILTERS = 3;
@@ -145,7 +154,7 @@ export function parseIssueFilters(search: string): IssueFilters {
 
     return {
         status: oneOf(ISSUE_STATUS_FILTERS, text('status')) ?? 'unresolved',
-        level: oneOf(LEVELS, text('level')),
+        level: oneOf(ISSUE_LEVELS, text('level')),
         environment: text('environment'),
         release: text('release'),
         tags,
@@ -218,6 +227,18 @@ export function hasActiveFilters(filters: IssueFilters): boolean {
         key === 'tags'
             ? filters.tags.length > 0
             : filters[key] !== DEFAULT_ISSUE_FILTERS[key],
+    );
+}
+
+/**
+ * The number of active level, environment, release and tag filters. The
+ * search is not counted: it has its own input.
+ */
+export function activeFilterCount(filters: IssueFilters): number {
+    return (
+        [filters.level, filters.environment, filters.release].filter(
+            (value) => value !== null,
+        ).length + filters.tags.length
     );
 }
 
