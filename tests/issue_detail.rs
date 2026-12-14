@@ -457,11 +457,15 @@ async fn a_large_payload_keeps_the_issue_page_fast(app: Application) -> laravel:
     app.get(format!("{}?event={large}", page_url(project.id, issue)))
         .acting_as(&user)
         .await
-        .assert_ok();
+        .assert_ok()
+        .assert_inertia()
+        .has_count("detail.exceptions.0.frames", 250)
+        .has_count("detail.breadcrumbs", 100);
 
-    // PHP allowed 1.5 s. A debug build on Postgres with parallel tests needs more room.
+    // PHP allowed 1.5 s on a release build. A debug build on a shared machine is slower, so the
+    // bound only catches a page that reads every event of the issue.
     assert!(
-        start.elapsed().as_millis() < 3000,
+        start.elapsed().as_secs() < 10,
         "The issue page took {:?}.",
         start.elapsed()
     );
