@@ -1,7 +1,7 @@
-import { Form, Head } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 
+import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
-import { FormErrorAlert } from '@/components/common/FormErrorAlert';
 import { Button } from '@/components/ui/button';
 import AuthLayout from '@/layouts/AuthLayout';
 import { update } from '@/routes/password';
@@ -28,14 +28,12 @@ export default function ResetPassword({
         >
             <Head title="Reset password" />
 
-            <Form
+            <AuthForm
                 {...update.form()}
                 resetOnSuccess={['password', 'password_confirmation']}
-                className="flex flex-col gap-6"
             >
                 {({ errors, processing }) => (
                     <>
-                        <FormErrorAlert errors={errors} />
                         <input type="hidden" name="token" value={token} />
                         {/* A token error comes back on this field. */}
                         <Field
@@ -74,7 +72,7 @@ export default function ResetPassword({
                         </Button>
                     </>
                 )}
-            </Form>
+            </AuthForm>
         </AuthLayout>
     );
 }

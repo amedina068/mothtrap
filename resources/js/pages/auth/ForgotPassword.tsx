@@ -1,7 +1,7 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 
+import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
-import { FormErrorAlert } from '@/components/common/FormErrorAlert';
 import { Button } from '@/components/ui/button';
 import AuthLayout from '@/layouts/AuthLayout';
 import { login } from '@/routes';
@@ -20,10 +20,9 @@ export default function ForgotPassword({ status }: ForgotPasswordProps) {
         >
             <Head title="Forgot password" />
 
-            <Form {...email.form()} className="flex flex-col gap-6">
+            <AuthForm {...email.form()}>
                 {({ errors, processing }) => (
                     <>
-                        <FormErrorAlert errors={errors} />
                         <Field
                             name="email"
                             label="Email address"
@@ -42,7 +41,7 @@ export default function ForgotPassword({ status }: ForgotPasswordProps) {
                         </Button>
                     </>
                 )}
-            </Form>
+            </AuthForm>
 
             <p className="text-center text-sm text-muted-foreground">
                 Or, return to{' '}

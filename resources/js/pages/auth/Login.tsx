@@ -1,7 +1,7 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 
+import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
-import { FormErrorAlert } from '@/components/common/FormErrorAlert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -23,14 +23,9 @@ export default function Login({ status, canResetPassword }: LoginProps) {
         >
             <Head title="Log in" />
 
-            <Form
-                {...store.form()}
-                resetOnSuccess={['password']}
-                className="flex flex-col gap-6"
-            >
+            <AuthForm {...store.form()} resetOnSuccess={['password']}>
                 {({ errors, processing }) => (
                     <>
-                        <FormErrorAlert errors={errors} />
                         <Field
                             name="email"
                             label="Email address"
@@ -75,7 +70,7 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                         </Button>
                     </>
                 )}
-            </Form>
+            </AuthForm>
         </AuthLayout>
     );
 }
