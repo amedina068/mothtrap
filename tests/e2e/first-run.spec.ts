@@ -73,6 +73,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
     // 2. Create a project. It opens the setup guide of the project.
     await page.goto('/projects/create');
     await heading(page, 'New project');
+    await expectNoAxeViolations(page);
     const name = `Checkout API ${Date.now()}`;
     await page.getByLabel('Name').fill(name);
     await page.getByText('Node.js', { exact: true }).click();

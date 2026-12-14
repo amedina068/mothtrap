@@ -107,8 +107,9 @@ class NotificationChannelController extends Controller
 
     /**
      * Sends a test notification now, with no queue, and shows the result:
-     * delivered, queued or logged. A failure shows the safe text of
-     * ChannelSenders::safeMessage(). The log keeps the full error.
+     * delivered, queued or logged. A failure shows the safe text that
+     * ChannelSenders::deliver() puts in ChannelSendFailed. The log keeps
+     * the full error.
      */
     public function test(Request $request, NotificationChannel $channel): RedirectResponse
     {

@@ -38,18 +38,32 @@ $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
 $connection = DB::getDefaultConnection();
-$database = (string) config("database.connections.{$connection}.database");
 
-if (! str_contains(basename($database), 'e2e')) {
-    fwrite(STDERR, "The first-run script stopped: the database \"{$database}\" is not an e2e database. Its name must contain \"e2e\".\n");
-    exit(1);
-}
+/**
+ * Stops the script unless the connection uses an e2e database. It reads the
+ * database that Laravel really uses, so a DB_URL or a cached config cannot
+ * send `migrate:fresh` to a development database.
+ */
+$guard = function (): string {
+    $database = (string) DB::connection()->getDatabaseName();
+
+    if (! str_contains(basename($database), 'e2e')) {
+        fwrite(STDERR, "The first-run script stopped: the database \"{$database}\" is not an e2e database. Its name must contain \"e2e\". Run `php artisan config:clear` and remove DB_URL from .env.\n");
+        exit(1);
+    }
+
+    return $database;
+};
+
+$database = $guard();
 
 $command = $argv[1] ?? '';
 
 if ($command === 'fresh') {
+    $state = __DIR__.'/.state';
+    @mkdir($state, 0755, true);
+
     if (DB::connection()->getDriverName() === 'sqlite') {
-        @mkdir(dirname($database), 0755, true);
         touch($database);
     } else {
         // CI makes only the main e2e database. Make this one on the server.
@@ -62,10 +76,16 @@ if ($command === 'fresh') {
 
         config(["database.connections.{$connection}.database" => $database]);
         DB::purge($connection);
+        $guard();
     }
 
     Artisan::call('migrate:fresh', ['--force' => true]);
-    file_put_contents(__DIR__.'/.state/first-run.json', json_encode(['setup_url' => InstanceSetup::url()], JSON_THROW_ON_ERROR)."\n");
+
+    if (file_put_contents($state.'/first-run.json', json_encode(['setup_url' => InstanceSetup::url()], JSON_THROW_ON_ERROR)."\n") === false) {
+        fwrite(STDERR, "The first-run script cannot write {$state}/first-run.json.\n");
+        exit(1);
+    }
+
     fwrite(STDOUT, "Made the first-run database.\n");
     exit(0);
 }

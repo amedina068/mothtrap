@@ -96,7 +96,7 @@ final class ChannelSenders
      * body of an HTTP answer and the text of a mail server can hold a token
      * or data of an internal service, so the text never shows them.
      */
-    public function safeMessage(Throwable $exception, NotificationChannel $channel): string
+    private function safeMessage(Throwable $exception, NotificationChannel $channel): string
     {
         $destination = match ($channel->type) {
             NotificationChannel::TYPE_SLACK => 'Slack',

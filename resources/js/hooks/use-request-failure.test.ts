@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { useListFailure, useSaveFailure } from '@/hooks/use-request-failure';
+import { NETWORK_ERROR_MESSAGE } from '@/lib/http-errors';
 
 describe('useListFailure', () => {
     it('starts with no failure', () => {
@@ -40,8 +41,7 @@ describe('useListFailure', () => {
         expect(handled).toBe(false);
         expect(result.current.failure).toEqual({
             href: '/projects/7/issues?page=3',
-            message:
-                'The connection failed. Check the network, then try again.',
+            message: NETWORK_ERROR_MESSAGE,
         });
     });
 
@@ -88,9 +88,7 @@ describe('useSaveFailure', () => {
         act(() => {
             result.current.handlers.onNetworkError();
         });
-        expect(result.current.failure).toBe(
-            'The connection failed. Check the network, then try again.',
-        );
+        expect(result.current.failure).toBe(NETWORK_ERROR_MESSAGE);
 
         act(() => result.current.clear());
         expect(result.current.failure).toBeNull();

@@ -4,6 +4,7 @@ import path from 'node:path';
  * The two app servers of the e2e run. `main` serves the seeded demo data
  * (tests/e2e/seed.php). `firstRun` is a new instance with an empty
  * database, for the first-run journey (tests/e2e/first-run.php).
+ * `main` uses E2E_PORT (default 8765), and `firstRun` uses E2E_PORT + 1.
  *
  * The default database is SQLite in tests/e2e/.state. CI uses Postgres:
  * set E2E_DB_CONNECTION=pgsql and the E2E_DB_* values. The first-run
