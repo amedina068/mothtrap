@@ -219,8 +219,12 @@ describe('RuleForm', () => {
         renderForm();
 
         const button = screen.getByRole('button', { name: 'Save the rule' });
-        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
         expect(button).toHaveAttribute('aria-busy', 'true');
+
+        // A second click while the save runs sends nothing.
+        fireEvent.click(button);
+        expect(inertia.sent).toHaveLength(0);
     });
 
     it('shows a server error with Try again and stays open', () => {
