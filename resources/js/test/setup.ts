@@ -6,3 +6,11 @@ import { afterEach } from 'vitest';
 afterEach(() => {
     cleanup();
 });
+
+// Radix measures some parts, for example the checkbox. jsdom has no
+// ResizeObserver.
+globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+};
