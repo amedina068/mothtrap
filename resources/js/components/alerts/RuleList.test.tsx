@@ -26,18 +26,20 @@ const channels: AlertChannel[] = [
 function renderList(overrides: Partial<AlertRule> = {}, canManage = true) {
     const onDelete = vi.fn();
     const onToggleActive = vi.fn();
+    const onEdit = vi.fn();
     render(
         <RuleList
             rules={[{ ...rule, ...overrides }]}
             channels={channels}
             canManage={canManage}
+            onEdit={onEdit}
             onToggleActive={onToggleActive}
             onDelete={onDelete}
             toggling={() => false}
         />,
     );
 
-    return { onDelete, onToggleActive };
+    return { onDelete, onEdit, onToggleActive };
 }
 
 const threshold: Partial<AlertRule> = {
@@ -133,6 +135,16 @@ describe('RuleList', () => {
         expect(onDelete).toHaveBeenCalledWith(
             expect.objectContaining({ id: 7 }),
         );
+    });
+
+    it('gives the rule to onEdit', () => {
+        const { onEdit } = renderList();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Edit the rule New issues' }),
+        );
+
+        expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }));
     });
 
     it('shows no actions to a user who cannot manage the rules', () => {

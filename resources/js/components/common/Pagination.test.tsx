@@ -1,5 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { createRef, type ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Pagination } from '@/components/common/Pagination';
@@ -10,15 +10,27 @@ const page = vi.hoisted(() => ({ url: '/' }));
 vi.mock('@inertiajs/react', () => ({
     usePage: () => page,
     // The visit options become data attributes, so a test can read them.
+    // A click stands for a visit that loads: it calls `onSuccess`.
     Link: ({
         children,
+        href,
         only,
         preserveScroll,
+        onSuccess,
         ...props
-    }: ComponentProps<'a'> & { only?: string[]; preserveScroll?: boolean }) => (
+    }: ComponentProps<'a'> & {
+        only?: string[];
+        preserveScroll?: boolean;
+        onSuccess?: () => void;
+    }) => (
         <a
+            href={href}
             data-only={only?.join(',')}
             data-preserve-scroll={preserveScroll?.toString()}
+            onClick={(event) => {
+                event.preventDefault();
+                onSuccess?.();
+            }}
             {...props}
         >
             {children}
@@ -156,5 +168,46 @@ describe('Pagination', () => {
         expect(
             screen.getByRole('link', { name: 'Next page' }),
         ).not.toHaveAttribute('data-only');
+    });
+
+    it('moves the focus to the target after a page loads (B-044)', () => {
+        const onSuccess = vi.fn();
+        const target = createRef<HTMLHeadingElement>();
+        render(
+            <>
+                <h1 ref={target} tabIndex={-1}>
+                    Releases
+                </h1>
+                <Pagination
+                    meta={meta()}
+                    visit={() => ({ only: ['releases'], onSuccess })}
+                    focusTarget={target}
+                />
+            </>,
+        );
+
+        const next = screen.getByRole('link', { name: 'Next page' });
+        next.focus();
+        fireEvent.click(next);
+
+        expect(onSuccess).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('heading', { name: 'Releases' })).toHaveFocus();
+    });
+
+    it('keeps the focus when no target is given', () => {
+        const onSuccess = vi.fn();
+        render(
+            <Pagination
+                meta={meta()}
+                visit={() => ({ only: ['releases'], onSuccess })}
+            />,
+        );
+
+        const next = screen.getByRole('link', { name: 'Next page' });
+        next.focus();
+        fireEvent.click(next);
+
+        expect(onSuccess).toHaveBeenCalledTimes(1);
+        expect(next).toHaveFocus();
     });
 });

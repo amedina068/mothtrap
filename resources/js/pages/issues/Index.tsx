@@ -1,5 +1,5 @@
 import { Deferred, Head, router, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
@@ -9,8 +9,8 @@ import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
 import { IssueTable } from '@/components/issues/list/IssueTable';
 import { SortSelect } from '@/components/issues/list/SortSelect';
 import { StatusTabs } from '@/components/issues/list/StatusTabs';
+import { useListFailure } from '@/hooks/use-list-failure';
 import AppLayout from '@/layouts/AppLayout';
-import { httpErrorMessage } from '@/lib/http-errors';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
 import {
     issueFiltersHref,
@@ -36,9 +36,6 @@ type IssuesIndexProps = {
 /** A list visit that runs: its URL and the filters that it asks for. */
 type PendingVisit = { href: string; filters: Filters };
 
-/** A list visit that did not load: its URL and what to tell the user. */
-type Failure = { href: string; message: string };
-
 export default function Index({
     project,
     issues,
@@ -56,7 +53,9 @@ export default function Index({
     const [pending, setPending] = useState<PendingVisit | null>(null);
     const filters = pending?.filters ?? urlFilters;
     const loading = pending !== null;
-    const [failure, setFailure] = useState<Failure | null>(null);
+    const { failure, clear, handlersFor } = useListFailure();
+    // A new page gets the focus here, because the clicked link can go away.
+    const heading = useRef<HTMLHeadingElement>(null);
     // True from a list change until the total of the new list loads.
     const [totalStale, setTotalStale] = useState(false);
 
@@ -84,29 +83,14 @@ export default function Index({
                     current?.href === href ? null : current,
                 ),
             onSuccess: () => {
-                setFailure(null);
+                clear();
                 router.reload({
                     only: ['issues_total'],
                     onSuccess: () => setTotalStale(false),
                 });
             },
-            // Return false: the error state replaces the global toast.
-            onHttpException: (response) => {
-                setFailure({
-                    href,
-                    message: httpErrorMessage(response.status),
-                });
-
-                return false;
-            },
-            onNetworkError: () => {
-                setFailure({
-                    href,
-                    message: 'Check the network, then try again.',
-                });
-
-                return false;
-            },
+            // The error state replaces the global toast.
+            ...handlersFor(href),
         };
     }
 
@@ -158,6 +142,7 @@ export default function Index({
                         ...listVisit(href),
                         preserveScroll: false,
                     })}
+                    focusTarget={heading}
                 />
             </>
         );
@@ -203,7 +188,11 @@ export default function Index({
 
             <div className="flex flex-col gap-6">
                 <header className="flex flex-col gap-1">
-                    <h1 className="text-xl font-semibold text-foreground">
+                    <h1
+                        ref={heading}
+                        tabIndex={-1}
+                        className="text-xl font-semibold text-foreground"
+                    >
                         Issues
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
