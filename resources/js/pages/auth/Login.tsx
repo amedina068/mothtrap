@@ -1,10 +1,10 @@
-import { Form, Head, Link } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 
+import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
 import AuthLayout from '@/layouts/AuthLayout';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
@@ -19,23 +19,11 @@ export default function Login({ status, canResetPassword }: LoginProps) {
         <AuthLayout
             title="Log in"
             description="Enter your email address and password."
+            status={status}
         >
             <Head title="Log in" />
 
-            {status && (
-                <p
-                    role="status"
-                    className="rounded-md bg-muted px-4 py-3 text-center text-sm font-medium"
-                >
-                    {status}
-                </p>
-            )}
-
-            <Form
-                {...store.form()}
-                resetOnSuccess={['password']}
-                className="flex flex-col gap-6"
-            >
+            <AuthForm {...store.form()} resetOnSuccess={['password']}>
                 {({ errors, processing }) => (
                     <>
                         <Field
@@ -75,15 +63,14 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                         <Button
                             type="submit"
                             className="h-10 w-full"
-                            disabled={processing}
+                            loading={processing}
                             data-test="login-button"
                         >
-                            {processing && <Spinner />}
                             Log in
                         </Button>
                     </>
                 )}
-            </Form>
+            </AuthForm>
         </AuthLayout>
     );
 }
