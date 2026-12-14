@@ -105,6 +105,8 @@ test.describe('verify email page', () => {
     test('sends a new link and logs out', async ({ page }) => {
         const { password, users } = fixtures();
 
+        // Not logIn: it waits for the app shell, and this user gets the
+        // verify email page in its place.
         await page.goto('/login');
         await expectHeading(page, 'Log in');
         await page.getByLabel('Email address').fill(users.unverified.email);

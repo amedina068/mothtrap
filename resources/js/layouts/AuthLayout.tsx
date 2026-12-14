@@ -9,8 +9,11 @@ type AuthLayoutProps = {
     /**
      * A message of the server, for example "We have emailed your password
      * reset link." The live region is always on the page, so a screen
-     * reader reads a message that comes after a submit. When it is empty,
-     * it is absolute: it takes no gap, and it stays a live region.
+     * reader reads a message that comes after a submit on the same page.
+     * A message that comes with a page change (for example the login page
+     * after a password reset) mounts with the region and is not read. When
+     * the region is empty, it is absolute: it takes no gap, and it stays a
+     * live region.
      */
     status?: string;
     children: ReactNode;
