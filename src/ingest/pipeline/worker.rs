@@ -11,7 +11,7 @@ use crate::ingest::store::{self, NewEvent, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::{self, NormalizeError, Received};
-use ingest_core::{grouping, payload, time, trim};
+use ingest_core::{grouping, time, trim};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinError;
 
@@ -20,6 +20,7 @@ use crate::ingest::dead_letter::{self, DeadLetter};
 use crate::ingest::keys::Snapshot;
 use crate::ingest::metrics::Dropped;
 use crate::ingest::pipeline::spool::{Position, Reader, Record};
+use crate::support::event_payload;
 
 /// The version of the spool record format.
 const RECORD_VERSION: u8 = 1;
@@ -148,7 +149,10 @@ fn new_event(
     received_at: &DateTime<Utc>,
 ) -> Result<NewEvent, DropReason> {
     let grouping = grouping::group(event);
-    let encoded = payload::encode(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    // The shared codec of `events.payload`, the same one that the pages read with.
+    let value = serde_json::to_value(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    let json_size = event_payload::json(&value).len();
+    let payload = event_payload::encode(&value);
     Ok(NewEvent {
         project_id,
         event_id: event.event_id.clone(),
@@ -160,8 +164,8 @@ fn new_event(
         level: level_name(event.level).into(),
         platform: Some(event.platform.clone()),
         user_id: event.user.as_ref().and_then(|user| user.id.clone()),
-        payload: encoded.bytes,
-        payload_size: encoded.json_size as i64,
+        payload,
+        payload_size: i64::try_from(json_size).unwrap_or(i64::MAX),
         tags: event
             .tags
             .iter()

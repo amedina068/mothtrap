@@ -214,8 +214,7 @@ impl TestApp {
             .await
             .unwrap_or_else(|error| panic!("{sql}: {error}"))
             .unwrap_or_else(|| panic!("{sql}: no row"));
-        let event = ingest_core::payload::decode(&bytes).expect("a gzip event");
-        serde_json::to_value(event).expect("JSON")
+        Value::Object(app::support::event_payload::decode(&bytes).expect("a gzip event"))
     }
 }
 
