@@ -1,5 +1,4 @@
 import inertia from '@inertiajs/vite';
-import { wayfinder } from '@laravel/vite-plugin-wayfinder';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
@@ -21,9 +20,6 @@ export default defineConfig({
         inertia({ ssr: false }),
         tailwindcss(),
         react(),
-        wayfinder({
-            formVariants: true,
-        }),
     ],
     // Rolldown splits the chunks without a manual group. A manual `shell`
     // group gave a chunk cycle: the shell imported icons from the Projects

@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 
 /**
  * Unit tests for hooks and logic. vite.config.ts is not used here, because
- * its Laravel and Wayfinder plugins need PHP. Do not write snapshot tests of
+ * its Laravel plugin needs the Vite manifest setup. Do not write snapshot tests of
  * markup. Assert the behavior instead.
  */
 export default defineConfig({
