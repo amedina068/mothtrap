@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    activeFilterCount,
     addTagFilter,
     DEFAULT_ISSUE_FILTERS,
     hasActiveFilters,
@@ -139,6 +140,19 @@ describe('parseIssueFilters and serializeIssueFilters', () => {
         });
     });
 
+    it('reads the indexed tag keys of the URL that the server sends back', () => {
+        // Laravel normalizes the query of the page URL: `tag[]` becomes
+        // `tag[0]`, encoded, and the keys are sorted.
+        expect(
+            parseIssueFilters(
+                '/projects/1/issues?query=a&tag%5B0%5D=os%3ALinux&tag%5B1%5D=browser%3AChrome',
+            ).tags,
+        ).toEqual([
+            { key: 'os', value: 'Linux' },
+            { key: 'browser', value: 'Chrome' },
+        ]);
+    });
+
     it('parses an empty string into the defaults', () => {
         expect(parseIssueFilters('')).toEqual(DEFAULT_ISSUE_FILTERS);
     });
@@ -242,6 +256,24 @@ describe('active filters', () => {
                 true,
             );
         }
+    });
+
+    it('counts the filters of the sheet and the tags, not the search', () => {
+        expect(activeFilterCount(DEFAULT_ISSUE_FILTERS)).toBe(0);
+        expect(
+            activeFilterCount(
+                withIssueFilters(DEFAULT_ISSUE_FILTERS, {
+                    level: 'fatal',
+                    release: '1.2.0',
+                    tags: [
+                        { key: 'os', value: 'Linux' },
+                        { key: 'browser', value: 'Chrome' },
+                    ],
+                    query: 'redis',
+                    status: 'all',
+                }),
+            ),
+        ).toBe(4);
     });
 
     it('does not count the status, the sort or the page as a filter', () => {
