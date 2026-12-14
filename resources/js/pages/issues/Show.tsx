@@ -3,6 +3,10 @@ import { Head } from '@inertiajs/react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { EventNav } from '@/components/issues/detail/EventNav';
+import {
+    EventMessage,
+    EventPanel,
+} from '@/components/issues/detail/EventPanel';
 import { IssueActions } from '@/components/issues/detail/IssueActions';
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
@@ -119,6 +123,7 @@ export default function Show({
                             event={event}
                             navigation={detail.navigation}
                         />
+                        <EventMessage event={event} />
                         {/* A message event with no trace shows no empty trace. */}
                         {(detail.exceptions.length > 0 || !event.message) && (
                             // A new event starts with its own frames open.
@@ -127,6 +132,7 @@ export default function Show({
                                 exceptions={detail.exceptions}
                             />
                         )}
+                        <EventPanel event={event} />
                     </>
                 ) : (
                     <EmptyState
