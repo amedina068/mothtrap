@@ -1,0 +1,121 @@
+import { Search, X } from 'lucide-react';
+import type { Ref } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+
+import { Input } from '@/components/ui/input';
+
+/** The wait after the last key before the search goes to the server. */
+const SEARCH_DELAY_MS = 300;
+
+function normalize(text: string): string | null {
+    const query = text.trim();
+
+    return query === '' ? null : query;
+}
+
+type SearchInputProps = {
+    /** The search of the URL. Null when the URL has none. */
+    value: string | null;
+    /** Sends a new search. Null removes the search. */
+    onSearch: (query: string | null) => void;
+    ref?: Ref<HTMLInputElement>;
+};
+
+/**
+ * The search of the issue list. The text is local state, so a reload of
+ * the list never removes a key that the user typed after a send. The text
+ * takes the URL value only when that value is not the last value that this
+ * input sent, for example after "Clear the filters" or the Back button.
+ */
+export function SearchInput({ value, onSearch, ref }: SearchInputProps) {
+    const id = useId();
+    const input = useRef<HTMLInputElement | null>(null);
+    const [text, setText] = useState(value ?? '');
+    const [sent, setSent] = useState(value);
+    const [urlValue, setUrlValue] = useState(value);
+
+    if (value !== urlValue) {
+        setUrlValue(value);
+
+        if (value !== sent) {
+            setText(value ?? '');
+            setSent(value);
+        }
+    }
+
+    // The parent makes a new callback on each render. The timer calls the
+    // newest one, so it sends with the newest filters.
+    const latestOnSearch = useRef(onSearch);
+    useEffect(() => {
+        latestOnSearch.current = onSearch;
+    });
+
+    const send = useCallback((raw: string) => {
+        const query = normalize(raw);
+        setSent(query);
+        latestOnSearch.current(query);
+    }, []);
+
+    useEffect(() => {
+        if (normalize(text) === sent) {
+            return;
+        }
+
+        const timer = setTimeout(() => send(text), SEARCH_DELAY_MS);
+
+        return () => clearTimeout(timer);
+    }, [text, sent, send]);
+
+    function setRefs(element: HTMLInputElement | null): void {
+        input.current = element;
+
+        if (typeof ref === 'function') {
+            ref(element);
+        } else if (ref) {
+            ref.current = element;
+        }
+    }
+
+    return (
+        <div className="relative min-w-0 flex-1">
+            <label htmlFor={id} className="sr-only">
+                Search the title and the culprit
+            </label>
+            <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+                ref={setRefs}
+                id={id}
+                type="search"
+                value={text}
+                placeholder="Search the title and the culprit (the function or file of the error)"
+                autoComplete="off"
+                enterKeyHint="search"
+                className="pr-11 pl-9 [&::-webkit-search-cancel-button]:hidden"
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        send(text);
+                    }
+                }}
+            />
+            {text !== '' && (
+                <button
+                    type="button"
+                    aria-label="Clear the search"
+                    className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground focus-ring transition-colors outline-none hover:text-foreground pointer-coarse:right-0 pointer-coarse:size-10"
+                    onClick={() => {
+                        setText('');
+                        send('');
+                        input.current?.focus();
+                    }}
+                >
+                    <X aria-hidden="true" className="size-4" />
+                </button>
+            )}
+        </div>
+    );
+}

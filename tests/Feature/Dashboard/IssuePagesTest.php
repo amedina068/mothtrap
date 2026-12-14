@@ -59,12 +59,18 @@ class IssuePagesTest extends TestCase
                 ->has('issues.data', 1));
     }
 
-    public function test_a_bad_filter_redirects_to_the_default_list(): void
+    public function test_a_bad_filter_redirects_to_the_default_list_with_a_notice(): void
     {
         [$user, $project] = $this->workspace();
 
         $this->actingAs($user)->get("/projects/{$project->id}/issues?status=closed")
-            ->assertRedirect("/projects/{$project->id}/issues");
+            ->assertRedirect("/projects/{$project->id}/issues")
+            ->assertInertiaFlash('toast.type', 'warning')
+            ->assertInertiaFlash('toast.message', 'The status filter is not valid. The list shows the unresolved issues.');
+
+        $this->actingAs($user)->get("/projects/{$project->id}/issues?level[]=error&level[]=loud")
+            ->assertRedirect("/projects/{$project->id}/issues")
+            ->assertInertiaFlash('toast.message', 'The level filter is not valid. The list shows the unresolved issues.');
     }
 
     public function test_the_issue_page_with_the_latest_and_a_selected_event(): void
