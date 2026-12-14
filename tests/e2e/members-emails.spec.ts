@@ -43,8 +43,8 @@ test.describe('member emails (T-041)', () => {
             memberRow(page, users.member.name).getByText(users.member.email),
         ).toBeVisible();
         await expect(
-            memberRow(page, users.twoFactor.name).getByText(
-                users.twoFactor.email,
+            memberRow(page, users.twoFactor[0].name).getByText(
+                users.twoFactor[0].email,
             ),
         ).toBeVisible();
     });
