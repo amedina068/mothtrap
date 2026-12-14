@@ -6,26 +6,16 @@ import {
     RotateCcw,
     UserRound,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { Field } from '@/components/common/Field';
+import { AssigneeMenuItems } from '@/components/issues/AssigneeMenuItems';
+import { MuteMenuItems } from '@/components/issues/MuteMenuItems';
+import { MuteUntilDialog } from '@/components/issues/MuteUntilDialog';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuRadioGroup,
-    DropdownMenuRadioItem,
-    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useMutation } from '@/hooks/use-mutation';
@@ -41,18 +31,8 @@ type IssueActionsProps = {
     canUpdate: boolean;
 };
 
-const MUTE_HOURS = [
-    { label: 'For 1 hour', hours: 1 },
-    { label: 'For 24 hours', hours: 24 },
-    { label: 'For 7 days', hours: 24 * 7 },
-];
-
 // QA-mobile-2: each control is 44 px high on a touch screen.
 const TOUCH = 'pointer-coarse:h-11';
-
-function hoursFromNow(hours: number): string {
-    return new Date(Date.now() + hours * 3_600_000).toISOString();
-}
 
 function muteError(errors: Errors): string {
     return errors.muted_until
@@ -62,8 +42,9 @@ function muteError(errors: Errors): string {
 
 /**
  * Resolve, mute and assign one issue. Each change shows a toast with Undo.
- * After a status change, the focus moves to the button of the new state,
- * because the old button is gone (QA-a11y-4).
+ * All controls wait for the running request, because a second visit
+ * cancels the first one and its Undo toast. After a status change, the
+ * focus moves to the button of the new state (QA-a11y-4).
  */
 export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
     const { processing, changeIssueState } = useMutation();
@@ -71,12 +52,11 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
     const stateButton = useRef<HTMLButtonElement>(null);
     const muteButton = useRef<HTMLButtonElement>(null);
     const shownStatus = useRef(issue.status);
+    // TODO(B-039): remove with PR #85.
     const focusPending = useRef(false);
     const [dateOpen, setDateOpen] = useState(false);
-    const [muteUntil, setMuteUntil] = useState('');
     const [dateError, setDateError] = useState<string>();
-    const busy = processing('status');
-    const assigning = processing('assign');
+    const busy = processing();
 
     useEffect(() => {
         if (shownStatus.current !== issue.status) {
@@ -89,7 +69,8 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                 group.current?.contains(active) === true;
         }
 
-        // A loading button is disabled and cannot take the focus (B-039).
+        // TODO(B-039): remove with PR #85. A loading button is disabled
+        // and cannot take the focus, so wait for the request to end.
         if (focusPending.current && !busy) {
             focusPending.current = false;
             stateButton.current?.focus();
@@ -107,19 +88,8 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
     const change = (key: string, next: IssueStateChange) =>
         changeIssueState(key, issue.project_id, [issue], next);
 
-    const submitDate = (event: FormEvent) => {
-        event.preventDefault();
-        changeIssueState(
-            'status',
-            issue.project_id,
-            [issue],
-            { status: 'muted', muted_until: new Date(muteUntil).toISOString() },
-            {
-                onSuccess: () => setDateOpen(false),
-                onError: (errors) => setDateError(muteError(errors)),
-            },
-        );
-    };
+    const mute = (mutedUntil: string | null) =>
+        change('status', { status: 'muted', muted_until: mutedUntil });
 
     return (
         <div
@@ -135,7 +105,8 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                             ref={stateButton}
                             size="sm"
                             className={`rounded-r-none ${TOUCH}`}
-                            loading={busy}
+                            loading={processing('status')}
+                            disabled={busy}
                             onClick={() =>
                                 change('status', { status: 'resolved' })
                             }
@@ -196,41 +167,13 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
-                            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                                A muted issue sends no alert.
-                            </DropdownMenuLabel>
-                            {MUTE_HOURS.map(({ label, hours }) => (
-                                <DropdownMenuItem
-                                    key={hours}
-                                    onSelect={() =>
-                                        change('status', {
-                                            status: 'muted',
-                                            muted_until: hoursFromNow(hours),
-                                        })
-                                    }
-                                >
-                                    {label}
-                                </DropdownMenuItem>
-                            ))}
-                            <DropdownMenuItem
-                                onSelect={() => {
+                            <MuteMenuItems
+                                onMute={mute}
+                                onPickDate={() => {
                                     setDateError(undefined);
                                     setDateOpen(true);
                                 }}
-                            >
-                                Until a date…
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                onSelect={() =>
-                                    change('status', {
-                                        status: 'muted',
-                                        muted_until: null,
-                                    })
-                                }
-                            >
-                                Until I unmute it
-                            </DropdownMenuItem>
+                            />
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </>
@@ -240,7 +183,8 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                     size="sm"
                     variant="outline"
                     className={TOUCH}
-                    loading={busy}
+                    loading={processing('status')}
+                    disabled={busy}
                     onClick={() => change('status', { status: 'unresolved' })}
                 >
                     {!busy && <RotateCcw />}
@@ -254,9 +198,10 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                         size="sm"
                         variant="outline"
                         className={`max-w-full ${TOUCH}`}
-                        loading={assigning}
+                        loading={processing('assign')}
+                        disabled={busy}
                     >
-                        {!assigning && <UserRound />}
+                        {!busy && <UserRound />}
                         {issue.assignee ? (
                             <span className="truncate">
                                 Assignee: {issue.assignee.name}
@@ -271,93 +216,42 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                     align="start"
                     className="max-h-72 w-56 overflow-y-auto"
                 >
-                    <DropdownMenuRadioGroup
-                        value={String(issue.assignee?.id ?? '')}
-                        onValueChange={(id) =>
-                            change('assign', { assignee_id: Number(id) })
-                        }
-                    >
-                        {members.map((member) => (
-                            <DropdownMenuRadioItem
-                                key={member.id}
-                                value={String(member.id)}
-                            >
-                                <span className="truncate">{member.name}</span>
-                            </DropdownMenuRadioItem>
-                        ))}
-                    </DropdownMenuRadioGroup>
-                    {issue.assignee && (
-                        <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                onSelect={() =>
-                                    change('assign', { assignee_id: null })
-                                }
-                            >
-                                Remove the assignee
-                            </DropdownMenuItem>
-                        </>
-                    )}
+                    <AssigneeMenuItems
+                        members={members}
+                        current={issue.assignee?.id ?? null}
+                        onAssign={(id) => change('assign', { assignee_id: id })}
+                    />
                 </DropdownMenuContent>
             </DropdownMenu>
 
-            <Dialog
+            <MuteUntilDialog
                 open={dateOpen}
-                onOpenChange={(open) => !busy && setDateOpen(open)}
-            >
-                <DialogContent
-                    className="sm:max-w-sm"
-                    onCloseAutoFocus={(event) => {
-                        // The dialog has no trigger. After a cancel, focus
-                        // Mute. After a mute, Mute is gone, so focus Unmute.
-                        event.preventDefault();
-                        const target =
-                            muteButton.current ?? stateButton.current;
-                        target?.focus();
-                        // A loading Unmute takes the focus when it ends.
-                        focusPending.current =
-                            document.activeElement !== target;
-                    }}
-                >
-                    <DialogHeader>
-                        <DialogTitle>Mute until a date</DialogTitle>
-                        <DialogDescription>
-                            The issue opens again at this time. The time is in
-                            your time zone.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form className="grid gap-4" onSubmit={submitDate}>
-                        <Field
-                            name="muted_until"
-                            label="End of the mute"
-                            type="datetime-local"
-                            value={muteUntil}
-                            onChange={(event) =>
-                                setMuteUntil(event.target.value)
-                            }
-                            error={dateError}
-                            required
-                        />
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                disabled={busy}
-                                onClick={() => setDateOpen(false)}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                loading={busy}
-                                disabled={!muteUntil}
-                            >
-                                Mute
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+                onOpenChange={setDateOpen}
+                processing={busy}
+                error={dateError}
+                onSubmit={(mutedUntil) =>
+                    changeIssueState(
+                        'status',
+                        issue.project_id,
+                        [issue],
+                        { status: 'muted', muted_until: mutedUntil },
+                        {
+                            onSuccess: () => setDateOpen(false),
+                            onError: (errors) =>
+                                setDateError(muteError(errors)),
+                        },
+                    )
+                }
+                onCloseAutoFocus={(event) => {
+                    // After a cancel, focus Mute. After a mute, Mute is
+                    // gone, so focus Unmute.
+                    event.preventDefault();
+                    const target = muteButton.current ?? stateButton.current;
+                    target?.focus();
+                    // TODO(B-039): remove with PR #85.
+                    focusPending.current = document.activeElement !== target;
+                }}
+            />
         </div>
     );
 }
