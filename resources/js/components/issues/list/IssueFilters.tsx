@@ -1,0 +1,129 @@
+import { SlidersHorizontal } from 'lucide-react';
+import { useRef } from 'react';
+
+import { FilterChips } from '@/components/issues/list/FilterChips';
+import { FilterControls } from '@/components/issues/list/FilterControls';
+import { SearchInput } from '@/components/issues/list/SearchInput';
+import { Button } from '@/components/ui/button';
+import {
+    Sheet,
+    SheetClose,
+    SheetContent,
+    SheetDescription,
+    SheetFooter,
+    SheetHeader,
+    SheetTitle,
+    SheetTrigger,
+} from '@/components/ui/sheet';
+import { Spinner } from '@/components/ui/spinner';
+import { useIsMobile } from '@/hooks/use-mobile';
+import type { IssueFilters as Filters } from '@/lib/issue-filters';
+import { activeFilterCount, withIssueFilters } from '@/lib/issue-filters';
+import type { FilterOptions } from '@/types/issues';
+
+type IssueFiltersProps = {
+    filters: Filters;
+    /** The deferred `filters_options` prop. Undefined until it loads. */
+    options: FilterOptions | undefined;
+    onChange: (next: Filters) => void;
+    /** True while the list reloads. The old rows stay. */
+    loading: boolean;
+    /** False when the empty list already offers "Clear the filters". */
+    showClear?: boolean;
+};
+
+/**
+ * The search, the level, environment and release filters, and the chips of
+ * the active filters. Below 768 px the three filters move into a sheet. The
+ * URL owns every value, so each change is a visit.
+ */
+export function IssueFilters({
+    filters,
+    options,
+    onChange,
+    loading,
+    showClear = true,
+}: IssueFiltersProps) {
+    const isMobile = useIsMobile();
+    const search = useRef<HTMLInputElement>(null);
+    const controls = (
+        <FilterControls
+            filters={filters}
+            options={options}
+            onChange={onChange}
+        />
+    );
+    const activeCount = activeFilterCount(filters);
+
+    return (
+        <section aria-label="Filters" className="flex flex-col gap-3">
+            {/* The search has a row of its own, so the placeholder that
+                explains the culprit fits from 768 px. */}
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                <SearchInput
+                    ref={search}
+                    value={filters.query}
+                    onSearch={(query) =>
+                        onChange(withIssueFilters(filters, { query }))
+                    }
+                />
+                {isMobile && (
+                    <Sheet>
+                        <SheetTrigger asChild>
+                            <Button variant="outline" className="self-start">
+                                <SlidersHorizontal aria-hidden="true" />
+                                Filters
+                                {activeCount > 0 && (
+                                    <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">
+                                        {activeCount}
+                                        <span className="sr-only">
+                                            {' active'}
+                                        </span>
+                                    </span>
+                                )}
+                            </Button>
+                        </SheetTrigger>
+                        <SheetContent side="bottom" className="gap-0">
+                            <SheetHeader>
+                                <SheetTitle>Filters</SheetTitle>
+                                <SheetDescription>
+                                    The list changes when you pick a value.
+                                </SheetDescription>
+                            </SheetHeader>
+                            <div className="flex flex-col gap-4 px-4">
+                                {controls}
+                            </div>
+                            <SheetFooter>
+                                <SheetClose asChild>
+                                    <Button>Show the issues</Button>
+                                </SheetClose>
+                            </SheetFooter>
+                        </SheetContent>
+                    </Sheet>
+                )}
+            </div>
+            {!isMobile && (
+                <div className="flex flex-wrap items-end gap-3">{controls}</div>
+            )}
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                <FilterChips
+                    filters={filters}
+                    onChange={onChange}
+                    fallbackFocus={search}
+                    showClear={showClear}
+                />
+                <p
+                    role="status"
+                    className="ml-auto flex min-h-8 items-center gap-2 text-sm text-muted-foreground empty:min-h-0"
+                >
+                    {loading && (
+                        <>
+                            <Spinner aria-hidden="true" role={undefined} />
+                            Loading the issues
+                        </>
+                    )}
+                </p>
+            </div>
+        </section>
+    );
+}

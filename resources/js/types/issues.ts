@@ -3,6 +3,9 @@ import type { Member } from './members';
 export type Level = 'fatal' | 'error' | 'warning' | 'info' | 'debug';
 export type IssueStatus = 'unresolved' | 'resolved' | 'muted';
 
+/** The choices of the issue list filters: the `filters_options` prop. */
+export type FilterOptions = { environments: string[]; releases: string[] };
+
 /** The number of issues in each status: the `statusCounts` prop. */
 export type StatusCounts = Record<IssueStatus, number>;
 

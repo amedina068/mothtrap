@@ -264,7 +264,8 @@ export async function jsonHeaders(page: Page): Promise<Record<string, string>> {
 
 /**
  * Creates a project with a request, as the signed-in user. Delete it with
- * `deleteProject` in a `finally` block.
+ * `deleteProject` in `test.afterEach` or in a fixture, not in a `finally`
+ * block. A timeout closes the page before a `finally` block runs (B-037).
  */
 export async function createProject(
     page: Page,

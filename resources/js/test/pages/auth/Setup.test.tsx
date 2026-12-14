@@ -158,14 +158,14 @@ describe('Setup with a valid token', () => {
         ).toBeInTheDocument();
     });
 
-    it('disables the submit button with a spinner in flight', () => {
+    it('marks the submit button busy with a spinner in flight', () => {
         formState.processing = true;
         renderSetup({ tokenIsValid: true });
 
         const button = screen.getByRole('button', {
             name: 'Create the instance',
         });
-        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
         expect(button).toHaveAttribute('aria-busy', 'true');
     });
 });
