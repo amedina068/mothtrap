@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 import {
     checkEveryViewport,
@@ -41,9 +41,32 @@ function releaseRow(page: Page, version: string) {
     });
 }
 
-/** True for the partial reload of the rows of the second page. */
-function isSecondPage(url: string, only: string | null): boolean {
-    return /\/releases\?page=2$/.test(url) && only === 'releases';
+/**
+ * Sends the partial reload of the rows of the second page to `handle`.
+ * Every other request goes on.
+ */
+async function routeSecondPage(
+    page: Page,
+    handle: (route: Route) => Promise<void>,
+): Promise<void> {
+    await page.route('**/releases?page=2', async (route) => {
+        const only = await route
+            .request()
+            .headerValue('x-inertia-partial-data');
+
+        if (only === 'releases') {
+            await handle(route);
+        } else {
+            await route.continue();
+        }
+    });
+}
+
+/** B-044: after a page change, the h1 has the focus, not the body. */
+async function expectHeadingFocused(page: Page): Promise<void> {
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'Releases' }),
+    ).toBeFocused();
 }
 
 test.describe('releases page', () => {
@@ -93,10 +116,16 @@ test.describe('releases page', () => {
             await expect(time).toHaveAttribute('tabindex', '0');
         }
 
-        // A release with no stored events says so.
-        await expect(
-            releaseRow(page, '2026.12.23').getByText('No events'),
-        ).toHaveCount(2);
+        // The cells: version, first event, last event, events, new issues.
+        const cells = row.getByRole('cell');
+        await expect(cells.nth(3)).toHaveText(/^[1-9][\d,.K]*$/);
+        await expect(cells.nth(4)).toHaveText(/^[1-9][\d,.K]*$/);
+
+        // A release with no stored events says so, and counts 0.
+        const empty = releaseRow(page, '2026.12.23');
+        await expect(empty.getByText('No events')).toHaveCount(2);
+        await expect(empty.getByRole('cell').nth(3)).toHaveText('0');
+        await expect(empty.getByRole('cell').nth(4)).toHaveText('0');
 
         await checkEveryViewport(page, 'releases-index');
     });
@@ -109,15 +138,8 @@ test.describe('releases page', () => {
 
         let release: () => void = () => {};
         const held = new Promise<void>((resolve) => (release = resolve));
-        await page.route('**/releases?page=2', async (route) => {
-            const only = await route
-                .request()
-                .headerValue('x-inertia-partial-data');
-
-            if (isSecondPage(route.request().url(), only)) {
-                await held;
-            }
-
+        await routeSecondPage(page, async (route) => {
+            await held;
             await route.continue();
         });
 
@@ -142,9 +164,11 @@ test.describe('releases page', () => {
             page.getByRole('link', { name: '2026.11.4', exact: true }),
         ).toBeVisible();
         await expect(page.getByRole('table').getByRole('row')).toHaveCount(2);
+        // The last page has no Next link, so the focus moves to the h1.
         await expect(page.getByRole('link', { name: 'Next page' })).toHaveCount(
             0,
         );
+        await expectHeadingFocused(page);
 
         await page.getByRole('link', { name: 'Previous page' }).click();
         await expect(page).toHaveURL(/\/releases\?page=1$/);
@@ -153,41 +177,65 @@ test.describe('releases page', () => {
         ).toBeVisible();
     });
 
-    test('shows an error with Try again when a page does not load', async ({
-        page,
-    }) => {
+    for (const failure of [
+        {
+            name: 'a server error',
+            fail: (route: Route) =>
+                route.fulfill({ status: 500, body: 'Server error' }),
+            message: 'The server had an error. Try again later.',
+        },
+        {
+            name: 'a network failure',
+            fail: (route: Route) => route.abort('internetdisconnected'),
+            message:
+                'The connection failed. Check the network, then try again.',
+        },
+    ]) {
+        test(`shows an error with Try again after ${failure.name}`, async ({
+            page,
+        }) => {
+            const project = checkoutWeb();
+            await logInOnce(page, fixtures().users.owner);
+            await routeSecondPage(page, failure.fail);
+
+            await openReleases(page, project.id);
+            await page.getByRole('link', { name: 'Next page' }).click();
+
+            const alert = page.getByRole('main').getByRole('alert');
+            await expect(alert).toContainText('The releases did not load.');
+            await expect(alert).toContainText(failure.message);
+            await expectNoAxeViolations(page);
+
+            await page.unrouteAll({ behavior: 'wait' });
+            await alert.getByRole('button', { name: 'Try again' }).click();
+
+            await expect(page).toHaveURL(/\/releases\?page=2$/);
+            await expect(
+                page.getByRole('link', { name: '2026.11.4', exact: true }),
+            ).toBeVisible();
+            await expect(page.getByRole('main').getByRole('alert')).toHaveCount(
+                0,
+            );
+            await expectHeadingFocused(page);
+        });
+    }
+
+    test('a page past the end links to the first page', async ({ page }) => {
         const project = checkoutWeb();
         await logInOnce(page, fixtures().users.owner);
-        await page.route('**/releases?page=2', async (route) => {
-            const only = await route
-                .request()
-                .headerValue('x-inertia-partial-data');
+        await page.goto(`/projects/${project.id}/releases?page=9`);
 
-            if (isSecondPage(route.request().url(), only)) {
-                await route.fulfill({ status: 500, body: 'Server error' });
-            } else {
-                await route.continue();
-            }
-        });
-
-        await openReleases(page, project.id);
-        await page.getByRole('link', { name: 'Next page' }).click();
-
-        const alert = page.getByRole('main').getByRole('alert');
-        await expect(alert).toContainText('The releases did not load.');
-        await expect(alert).toContainText(
-            'The server had an error. Try again later.',
-        );
+        await expect(
+            page.getByText('This page has no releases.'),
+        ).toBeVisible();
+        await expect(page.getByText('No releases yet.')).toHaveCount(0);
         await expectNoAxeViolations(page);
 
-        await page.unrouteAll({ behavior: 'wait' });
-        await alert.getByRole('button', { name: 'Try again' }).click();
-
-        await expect(page).toHaveURL(/\/releases\?page=2$/);
+        await page.getByRole('link', { name: 'Go to the first page' }).click();
         await expect(
-            page.getByRole('link', { name: '2026.11.4', exact: true }),
+            page.getByRole('link', { name: '2026.12.23', exact: true }),
         ).toBeVisible();
-        await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+        await expectHeadingFocused(page);
     });
 
     test.describe('on a project with no release', () => {

@@ -1,10 +1,11 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { Pagination } from '@/components/common/Pagination';
 import { Time } from '@/components/common/Time';
+import { Button } from '@/components/ui/button';
 import {
     Table,
     TableBody,
@@ -14,9 +15,9 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useListFailure } from '@/hooks/use-list-failure';
 import AppLayout from '@/layouts/AppLayout';
 import { formatCount } from '@/lib/format';
-import { httpErrorMessage } from '@/lib/http-errors';
 import { cn } from '@/lib/utils';
 import { show as projectShow } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
@@ -40,16 +41,14 @@ type IndexProps = {
     releases: Page<ReleaseRow>;
 };
 
-/** A page visit that did not load: its URL and what to tell the user. */
-type Failure = { href: string; message: string };
-
 // Below 640 px the first event and the events columns do not show.
 const WIDE = 'hidden sm:table-cell';
 
 export default function Index({ project, releases }: IndexProps) {
     const releasesPath = releasesIndex(project.id).url;
+    const heading = useRef<HTMLHeadingElement>(null);
     const [loading, setLoading] = useState(false);
-    const [failure, setFailure] = useState<Failure | null>(null);
+    const { failure, clear, handlersFor } = useListFailure();
 
     /** Only the rows reload, and a new page starts at the top. */
     function pageVisit(href: string): ListVisit {
@@ -58,23 +57,21 @@ export default function Index({ project, releases }: IndexProps) {
             preserveState: true,
             onStart: () => setLoading(true),
             onFinish: () => setLoading(false),
-            onSuccess: () => setFailure(null),
-            // Return false: the error state replaces the global toast.
-            onHttpException: (response) => {
-                setFailure({
-                    href,
-                    message: httpErrorMessage(response.status),
-                });
+            onSuccess: clear,
+            ...handlersFor(href),
+        };
+    }
 
-                return false;
-            },
-            onNetworkError: () => {
-                setFailure({
-                    href,
-                    message: 'Check the network, then try again.',
-                });
-
-                return false;
+    /**
+     * A visit from a control that the new page removes, for example Try
+     * again. The focus then goes to the h1, not to the body.
+     */
+    function pageVisitWithFocus(href: string): ListVisit {
+        return {
+            ...pageVisit(href),
+            onSuccess: () => {
+                clear();
+                heading.current?.focus();
             },
         };
     }
@@ -88,7 +85,11 @@ export default function Index({ project, releases }: IndexProps) {
                 description={failure.message}
                 retrying={loading}
                 onRetry={() =>
-                    router.get(failure.href, {}, pageVisit(failure.href))
+                    router.get(
+                        failure.href,
+                        {},
+                        pageVisitWithFocus(failure.href),
+                    )
                 }
             />
         );
@@ -100,8 +101,29 @@ export default function Index({ project, releases }: IndexProps) {
                     releases={releases.data}
                     busy={loading}
                 />
-                <Pagination meta={releases.meta} visit={pageVisit} />
+                <Pagination
+                    meta={releases.meta}
+                    visit={pageVisit}
+                    focusTarget={heading}
+                />
             </>
+        );
+    } else if (releases.meta.prev_cursor !== null) {
+        // A page number past the end, for example from an old link.
+        list = (
+            <EmptyState
+                title="This page has no releases."
+                action={
+                    <Button variant="outline" asChild>
+                        <Link
+                            href={releasesPath}
+                            {...pageVisitWithFocus(releasesPath)}
+                        >
+                            Go to the first page
+                        </Link>
+                    </Button>
+                }
+            />
         );
     } else {
         list = (
@@ -123,7 +145,11 @@ export default function Index({ project, releases }: IndexProps) {
 
             <div className="flex flex-col gap-6">
                 <header className="flex flex-col gap-1">
-                    <h1 className="text-xl font-semibold text-foreground">
+                    <h1
+                        ref={heading}
+                        tabIndex={-1}
+                        className="text-xl font-semibold text-foreground"
+                    >
                         Releases
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
