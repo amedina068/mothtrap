@@ -168,9 +168,9 @@ async fn the_health_check_gets_no_web_header(app: Application) {
 
 #[laravel::test]
 async fn the_api_gets_no_web_header(app: Application) {
-    for request in [app.get("/api/unknown"), app.get("/api/v1/projects")] {
+    for (request, status) in [(app.get("/api/unknown"), 404), (app.get("/api/v1/projects"), 401)] {
         let response = request.await;
-        response.assert_not_found();
+        response.assert_status(status);
 
         for header in WEB_HEADERS {
             response.assert_header_missing(header);

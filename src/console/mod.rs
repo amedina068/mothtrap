@@ -2,11 +2,22 @@
 //! `schedule:work`.
 
 mod alerts_dispatch;
+mod demo;
+mod demo_data;
+mod doctor;
 pub mod e2e;
 pub mod envelope;
+mod install;
+mod mcp_connect;
+mod mcp_start;
+mod openapi;
+pub mod projects;
 mod prune;
 mod setup_url;
+mod status;
+pub mod tokens;
 mod unmute;
+mod users;
 
 use laravel::schedule::{self, Schedule};
 

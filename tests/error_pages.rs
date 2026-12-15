@@ -112,10 +112,23 @@ async fn the_web_routes_give_one_json_404_body(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn the_api_gives_one_json_404_body(app: Application) {
+async fn the_api_gives_one_json_404_body(app: Application) -> laravel::Result<()> {
+    // The API checks the token first, so a missing record needs a valid token to reach the 404.
+    let user = User::factory().create().await?;
+    let token = app::services::api_tokens::create_token(
+        &user,
+        "agent",
+        &["projects:read".to_owned(), "issues:read".to_owned()],
+        None,
+    )
+    .await?
+    .expect("a valid token request")
+    .plain_text;
+
     for uri in ["/api/unknown", "/api/v1/projects/7", "/api/v1/issues/7"] {
         app.get(uri)
             .header("accept", "application/json")
+            .token(&token)
             .await
             .assert_not_found()
             .assert_exact_json(json!({ "message": NOT_FOUND_BODY }));
@@ -126,4 +139,6 @@ async fn the_api_gives_one_json_404_body(app: Application) {
         .await
         .assert_not_found()
         .assert_exact_json(json!({ "message": NOT_FOUND_BODY }));
+
+    Ok(())
 }

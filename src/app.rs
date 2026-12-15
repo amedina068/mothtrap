@@ -5,6 +5,7 @@ use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
+use crate::config::rustybar::Rustybar;
 use crate::http::error_pages;
 use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, security, share_appearance};
 use crate::ingest::Ingest;
@@ -49,11 +50,15 @@ pub fn configure() -> ApplicationBuilder {
         .with_views(|views, _| {
             views.minijinja(view::register);
         })
-        .with_routing(|routing, _| {
+        .with_routing(|routing, config| {
+            let settings = config.section::<Rustybar>();
+            let (api_limit, mcp_admin) = (settings.api_rate_limit, settings.mcp_admin_enabled);
+
             routing
                 .web(routes::web::routes)
-                .api(routes::api::routes)
+                .api(move |route| routes::api::routes(route, api_limit))
                 .routes(routes::ingest::routes)
+                .routes(move |route| routes::mcp::routes(route, mcp_admin))
                 .health("/up");
         })
         .with_middleware(|middleware, config| {
