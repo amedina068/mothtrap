@@ -53,7 +53,8 @@ jobs:
 
   # The tests run on SQLite and on Postgres 17. The sqlite job starts no
   # service: an empty image name skips it. TEST_DATABASE_URL moves the tests
-  # to Postgres.
+  # to Postgres. The sqlite job uses in-memory SQLite, so each test has a
+  # database of its own and no test uses a SQLite file of another test.
   rust-tests:
     name: Rust tests (${{ matrix.db }})
     runs-on: ubuntu-latest
@@ -77,7 +78,7 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
-      TEST_DATABASE_URL: ${{ matrix.db == 'pgsql' && 'postgres://postgres:postgres@127.0.0.1:5432/rustybar_test' || '' }}
+      TEST_DATABASE_URL: ${{ matrix.db == 'pgsql' && 'postgres://postgres:postgres@127.0.0.1:5432/rustybar_test' || 'sqlite::memory:' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

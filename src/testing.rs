@@ -10,7 +10,7 @@ pub fn create() -> Application {
 /// `TEST_DATABASE_URL` to run the same tests on Postgres, for example
 /// `postgres://postgres:postgres@127.0.0.1:5432/rustybar_test`.
 pub fn configure() -> ApplicationBuilder {
-    let database_url = std::env::var("TEST_DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned());
+    let database_url = database_url(std::env::var("TEST_DATABASE_URL").ok());
     let connection = if database_url.starts_with("postgres") {
         "pgsql"
     } else {
@@ -44,4 +44,36 @@ pub fn configure() -> ApplicationBuilder {
             ("WORKFLOW_STORE", "memory"),
         ])
         .refresh_database()
+}
+
+/// The database of the test app. An unset or empty `TEST_DATABASE_URL` gives in-memory SQLite.
+///
+/// An empty value must not reach `DATABASE_URL`. The app then falls back to the SQLite file of
+/// `DB_DATABASE`, and `refresh_database` lends numbered copies of that file to the tests. Laravel
+/// for Rust 0.3.0 gives a copy to the next test before the SQLite connection of the last test
+/// rolls back. The next test then fails at boot with "database is locked". In-memory SQLite gives
+/// each test a database of its own, so no test waits for the connection of another test.
+fn database_url(value: Option<String>) -> String {
+    value
+        .filter(|url| !url.trim().is_empty())
+        .unwrap_or_else(|| "sqlite::memory:".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::database_url;
+
+    #[test]
+    fn an_unset_or_empty_url_gives_in_memory_sqlite() {
+        assert_eq!(database_url(None), "sqlite::memory:");
+        assert_eq!(database_url(Some(String::new())), "sqlite::memory:");
+        assert_eq!(database_url(Some("  ".to_owned())), "sqlite::memory:");
+    }
+
+    #[test]
+    fn a_url_is_kept() {
+        let url = "postgres://postgres:postgres@127.0.0.1:5432/rustybar_test";
+
+        assert_eq!(database_url(Some(url.to_owned())), url);
+    }
 }
