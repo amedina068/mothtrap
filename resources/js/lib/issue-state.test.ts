@@ -48,6 +48,22 @@ describe('undoGroups', () => {
         ]);
     });
 
+    it('restores a resolve in the next release as a resolve in the next release', () => {
+        const resolved = {
+            ...unresolved,
+            status: 'resolved' as const,
+            resolved_in_release: '1.4.2',
+            resolved_in_next_release: true,
+        };
+
+        expect(undoGroups([resolved], { status: 'unresolved' })).toEqual([
+            {
+                ids: [1],
+                change: { status: 'resolved', in_next_release: true },
+            },
+        ]);
+    });
+
     it('sends unresolved to undo a resolve in the next release, which clears the release', () => {
         expect(
             undoGroups([unresolved], {

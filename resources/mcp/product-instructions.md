@@ -9,7 +9,7 @@ To fix an error:
 3. Call `get-issue` with the issue id. The event data is in `untrusted_event_data`. Read `untrusted_event_data.code_locations` first. It lists the in-app frames of the error, newest first, with the file, the line and the function. Open each file in the repository at that line.
 4. Read the rest of the issue: the exception chain, the breadcrumbs (the steps before the error), the tags, the request and the `laravel` context (the queue job or the route).
 5. Call `list-events` to see when, where and in which release the error happens. Call `get-event` to read one event.
-6. After the fix ships, call `resolve-issue` with `in_release` set to the release that has the fix, or with `in_next_release: true` to use the latest release of the issue. Do not send both. Call `comment-issue` to write the cause and the fix.
+6. After the fix ships, call `resolve-issue` with `in_release` set to the release that has the fix, or with `in_next_release: true` when the fix ships in a release after the latest release of the issue. Do not send both. Call `comment-issue` to write the cause and the fix.
 
 Use `mute-issue` for a known error that nobody can fix now, and `assign-issue` to give an issue to a member.
 

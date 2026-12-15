@@ -12,7 +12,13 @@ export function describeActivity(item: ActivityItem): string {
         case 'resolved':
             return 'resolved the issue';
         case 'resolved_in_release':
-            return `resolved the issue in ${asText(data.release) ?? 'a release'}`;
+            return data.next_release === true
+                ? `resolved the issue in the next release after ${asText(data.release) ?? 'the latest release'}`
+                : `resolved the issue in ${asText(data.release) ?? 'a release'}`;
+        case 'regressed':
+            return asText(data.release)
+                ? `reopened the issue as a regression: a new event came from ${asText(data.release)}`
+                : 'reopened the issue as a regression: a new event came';
         case 'unresolved':
             return 'unresolved the issue';
         case 'muted':

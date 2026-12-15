@@ -33,18 +33,20 @@ pub struct IssueState {
     pub is_regression: bool,
     pub resolved_at: Option<Timestamp>,
     pub resolved_in_release: Option<String>,
+    pub resolved_in_next_release: bool,
     pub muted_until: Option<Timestamp>,
     pub assigned_user_id: Option<i64>,
     pub last_release: Option<String>,
 }
 
-const STATE_COLUMNS: [&str; 9] = [
+const STATE_COLUMNS: [&str; 10] = [
     "id",
     "project_id",
     "status",
     "is_regression",
     "resolved_at",
     "resolved_in_release",
+    "resolved_in_next_release",
     "muted_until",
     "assigned_user_id",
     "last_release",
@@ -187,6 +189,12 @@ async fn apply(
                 );
             }
 
+            columns.set(
+                "resolved_in_next_release",
+                current.resolved_in_next_release != change.in_next_release,
+                change.in_next_release,
+            );
+
             columns.set("muted_until", current.muted_until.is_some(), None::<String>);
         }
         Some(IssueStatus::Unresolved) => {
@@ -197,6 +205,7 @@ async fn apply(
                 current.resolved_in_release.is_some(),
                 None::<String>,
             );
+            columns.set("resolved_in_next_release", current.resolved_in_next_release, false);
             columns.set("muted_until", current.muted_until.is_some(), None::<String>);
         }
         Some(IssueStatus::Muted) => {
@@ -272,6 +281,10 @@ fn status_activity(state: &IssueState, status: IssueStatus) -> ActivityRow {
     let (kind, data) = match status {
         IssueStatus::Resolved => match &state.resolved_in_release {
             None => ("resolved", None),
+            Some(release) if state.resolved_in_next_release => (
+                "resolved_in_release",
+                Some(json!({ "release": release, "next_release": true })),
+            ),
             Some(release) => ("resolved_in_release", Some(json!({ "release": release }))),
         },
         IssueStatus::Unresolved => ("unresolved", None),
