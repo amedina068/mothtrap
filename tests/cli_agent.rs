@@ -11,6 +11,42 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
+fn named_container_app() -> Application {
+    app::testing::configure()
+        .with_env("RUSTYBAR_CONTAINER", "rustybar-dogfood")
+        .create()
+}
+
+#[laravel::test]
+async fn mcp_connect_names_the_default_container(app: Application) -> laravel::Result<()> {
+    owner().await?;
+
+    let (_, json, _) = run_json(&app, &["mcp:connect", "--client=claude"]).await;
+    assert_eq!(
+        json["data"]["admin"]["stdio"],
+        "ssh <host> docker exec -i rustybar rustybar mcp:start rustybar-admin"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = named_container_app)]
+async fn mcp_connect_names_the_container_of_rustybar_container(app: Application) -> laravel::Result<()> {
+    owner().await?;
+
+    let (_, json, _) = run_json(&app, &["mcp:connect", "--client=claude"]).await;
+    assert_eq!(
+        json["data"]["admin"]["stdio"],
+        "ssh <host> docker exec -i rustybar-dogfood rustybar mcp:start rustybar-admin"
+    );
+    app.command("mcp:connect")
+        .await
+        .assert_successful()
+        .assert_output_contains("docker exec -i rustybar-dogfood rustybar mcp:start rustybar-admin");
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel::Result<()> {
     owner().await?;

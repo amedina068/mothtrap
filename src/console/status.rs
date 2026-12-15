@@ -90,7 +90,6 @@ fn render(output: &mut Output<'_>, data: &Value) {
             "Scheduler",
             format!("last run {}", or(&data["scheduler"]["last_run_at"], "never")),
         ),
-        ("Storage link", yes(&data["storage"]["link"]).to_owned()),
         ("Mail driver", text(&data["mail_driver"])),
         ("MCP", text(&data["mcp"]["url"])),
         ("Owner exists", yes(&data["owner_exists"]).to_owned()),

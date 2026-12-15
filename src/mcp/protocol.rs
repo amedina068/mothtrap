@@ -483,9 +483,9 @@ async fn tools_call(server: ServerKind, caller: &Caller, request: &Request<'_>) 
         Some(_) => return Err(request.error(INVALID_PARAMS, "The name field must be a string.")),
     };
 
-    if !visible_tools(server, caller).any(|tool| tool["name"] == name) {
+    let Some(tool) = visible_tools(server, caller).find(|tool| tool["name"] == name) else {
         return Err(request.error(INVALID_PARAMS, format!("Tool [{name}] not found.")));
-    }
+    };
 
     let arguments = match request.params.get("arguments") {
         None => Map::new(),
@@ -497,12 +497,54 @@ async fn tools_call(server: ServerKind, caller: &Caller, request: &Request<'_>) 
         })?,
     };
 
+    if let Some(message) = unknown_arguments(name, tool, &arguments) {
+        return Ok(product::invalid_arguments(&message).into_result());
+    }
+
     let output = match server {
         ServerKind::Product => product::call(caller, name, &arguments).await,
         ServerKind::Admin => admin::call(caller, name, &arguments).await,
     };
 
     Ok(output.into_result())
+}
+
+/// The arguments of v0.2.0 that a tool refuses with a message of its own, for example
+/// "Use muted_until.".
+const OLD_ARGUMENTS: [(&str, &str); 1] = [("mute-issue", "until")];
+
+/// The error for the arguments that the input schema of the tool does not list. The tool would
+/// ignore them, and the agent would believe that they applied, for example a `limit`.
+fn unknown_arguments(name: &str, tool: &Value, arguments: &Map<String, Value>) -> Option<String> {
+    let properties = tool["inputSchema"]["properties"].as_object();
+    let known = |key: &str| {
+        properties.is_some_and(|properties| properties.contains_key(key)) || OLD_ARGUMENTS.contains(&(name, key))
+    };
+    let unknown: Vec<&str> = arguments.keys().map(String::as_str).filter(|key| !known(key)).collect();
+
+    if unknown.is_empty() {
+        return None;
+    }
+
+    let listed = |names: Vec<&str>| match names.as_slice() {
+        [] => "no arguments".to_owned(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    };
+    let (field, verb) = if unknown.len() == 1 {
+        ("argument", "is")
+    } else {
+        ("arguments", "are")
+    };
+    let takes: Vec<&str> = properties
+        .map(|map| map.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+
+    Some(format!(
+        "The {} {field} {verb} not allowed. {name} takes {}.",
+        listed(unknown),
+        listed(takes),
+    ))
 }
 
 fn resources_read(request: &Request<'_>) -> RpcError {

@@ -50,6 +50,9 @@ x-app: &app
     # Caddy in the image gives automatic HTTPS on the ports 80 and 443. This
     # stack expects a reverse proxy on the host, so Caddy is off by default.
     CADDY_ENABLED: ${CADDY_ENABLED:-false}
+    # The container name. The app prints it in the commands that it shows,
+    # for example "docker exec -i rustybar rustybar mcp:start" of mcp:connect.
+    RUSTYBAR_CONTAINER: ${RUSTYBAR_CONTAINER:-rustybar}
   volumes:
     # The SQLite database, the app key file, the storage folder, the spool
     # of the ingest and the Caddy certificates.
@@ -58,6 +61,9 @@ x-app: &app
 services:
   web:
     <<: *app
+    # The same name as the container of install.sh, so "docker exec rustybar"
+    # works for this stack too. Set RUSTYBAR_CONTAINER to use another name.
+    container_name: ${RUSTYBAR_CONTAINER:-rustybar}
     ports:
       # The app listens on the loopback interface of the host by default. Put a
       # reverse proxy on the host in front of it. Set APP_BIND=0.0.0.0 only if

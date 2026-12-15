@@ -13,6 +13,21 @@ import { firstEvent } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import type { StatusCounts } from '@/types/issues';
 
+/**
+ * A search word such as `is:unresolved` or `level:error`. The search reads
+ * only the title and the culprit, so such a word matches no issue.
+ */
+const FILTER_WORD = /(^|\s)(?!https?:)[a-z_]+:\S/i;
+
+/** The hint for a search that looks like a filter. */
+export function searchHint(query: string | null): string | null {
+    if (query === null || !FILTER_WORD.test(query)) {
+        return null;
+    }
+
+    return 'The search reads only the title and the culprit. It does not know words such as is:unresolved. Use the status tabs and the filters.';
+}
+
 function emptyTitle(filters: IssueFilters): string {
     return filters.status === 'all'
         ? 'No issues.'
@@ -43,7 +58,10 @@ export function IssueListEmpty({
             <EmptyState
                 variant="no-results"
                 title="No issue matches these filters."
-                description="Change the search or the filters to see more issues."
+                description={
+                    searchHint(filters.query) ??
+                    'Change the search or the filters to see more issues.'
+                }
                 onClearFilters={onClearFilters}
             />
         );

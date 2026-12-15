@@ -270,6 +270,8 @@ async fn the_status_text_has_one_line_for_each_part(app: Application) {
         result.assert_output_contains(label);
     }
     result.assert_output_contains(app::services::mcp_connect::V020_CONFIG_NOTE);
+    // v0.3.1 removed the storage link check. The status has no line for it.
+    result.assert_output_missing("Storage link");
 }
 
 #[laravel::test(app = default_spool_app)]
@@ -488,6 +490,9 @@ async fn the_doctor_text_has_a_fix_line_for_each_problem(app: Application) {
     assert!(output.contains("Fix: "));
     assert!(output.contains(" ok, ") && output.contains(" warn, ") && output.contains(" fail."));
     assert!(output.contains(app::services::mcp_connect::V020_CONFIG_NOTE));
+    // The mail fix names the button of the app, not the MCP admin tool.
+    assert!(output.contains("click \"Send a test\" on an email channel"), "{output}");
+    assert!(!output.contains("send-test-email"), "{output}");
 }
 
 #[laravel::test]

@@ -270,6 +270,28 @@ async fn inactive_rules_and_channels_send_nothing(app: Application) -> laravel::
 }
 
 #[laravel::test]
+async fn a_rule_with_no_channel_sends_nothing_and_has_no_last_alert(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    // The default "New issues" rule of a new project has no channel.
+    let lonely = rule(&s.project, "New issues", SignalKind::NewIssue, &[]).await?;
+    let hook_only = rule(&s.project, "Hook", SignalKind::NewIssue, &[&s.webhook]).await?;
+    let mut webhook = s.webhook.clone();
+    update!(webhook { is_active: false }).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let signal = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+
+    app.command("alerts:dispatch").await.assert_successful();
+
+    queue.assert_nothing_pushed();
+    assert!(fresh(&signal).await.processed_at.is_some());
+    assert!(lonely.fresh().await?.unwrap().last_fired_at.is_none());
+    assert!(hook_only.fresh().await?.unwrap().last_fired_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_threshold_signal_uses_its_rule_and_the_cooldown(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let s = setup().await?;

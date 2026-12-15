@@ -86,9 +86,33 @@ pub fn codex_toml() -> String {
     )
 }
 
+/// The container name when `RUSTYBAR_CONTAINER` is not set, as in `install.sh`.
+pub const DEFAULT_CONTAINER: &str = "rustybar";
+
+/// The name of the container of this app (`RUSTYBAR_CONTAINER`), for the `docker exec`
+/// commands that the app prints.
+pub fn container() -> String {
+    container_from(
+        laravel::config()
+            .section::<crate::config::rustybar::Rustybar>()
+            .container
+            .clone(),
+    )
+}
+
+fn container_from(value: Option<String>) -> String {
+    value
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| DEFAULT_CONTAINER.to_owned())
+}
+
 /// The instance-admin server runs over stdio on the server itself.
 pub fn admin() -> Value {
-    let command = format!("docker exec -i rustybar rustybar mcp:start {ADMIN_HANDLE}");
+    let command = format!(
+        "docker exec -i {} rustybar mcp:start {ADMIN_HANDLE}",
+        shell_word(&container())
+    );
 
     json!({
         "stdio": format!("ssh <host> {command}"),
@@ -100,6 +124,15 @@ fn env_line(token: Option<&str>) -> Option<String> {
     token.map(|token| format!("export {TOKEN_ENV}={}", shell_quote(token)))
 }
 
+/// A container name as one shell word. A Docker name has only `[a-zA-Z0-9_.-]`, so it needs
+/// quotes only when the variable holds something else.
+fn shell_word(text: &str) -> String {
+    let plain = text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+    if plain { text.to_owned() } else { shell_quote(text) }
+}
+
 /// The text in single quotes for a POSIX shell, as `escapeshellarg` in PHP.
 pub fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
@@ -107,7 +140,16 @@ pub fn shell_quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::shell_quote;
+    use super::{container_from, shell_quote, shell_word};
+
+    #[test]
+    fn the_container_name_comes_from_the_variable() {
+        assert_eq!(container_from(Some("rustybar-dogfood".into())), "rustybar-dogfood");
+        assert_eq!(container_from(Some("  ".into())), "rustybar");
+        assert_eq!(container_from(None), "rustybar");
+        assert_eq!(shell_word("rustybar-dogfood"), "rustybar-dogfood");
+        assert_eq!(shell_word("a b"), "'a b'");
+    }
 
     #[test]
     fn a_value_is_quoted_for_the_shell() {
