@@ -48,6 +48,7 @@
                     "description": "Show only the issues of this level.",
                     "enum": [
                         "fatal",
+                        "critical",
                         "error",
                         "warning",
                         "info",

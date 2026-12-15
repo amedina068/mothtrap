@@ -1,0 +1,106 @@
+{
+  "access_token": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d",
+  "data": {
+    "environment": "production",
+    "body": {
+      "trace": {
+        "frames": [
+          {
+            "filename": "/var/www/shop/public/index.php",
+            "lineno": 51,
+            "colno": null,
+            "method": "Illuminate\\Foundation\\Http\\Kernel::handle",
+            "code": "$response = $kernel->handle($request = Request::capture())->send();",
+            "context": null,
+            "args": null
+          },
+          {
+            "filename": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Routing/Route.php",
+            "lineno": 265,
+            "colno": null,
+            "method": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
+            "code": "return $this->controllerDispatcher()->dispatch($this, $this->getController(), $this->getControllerMethod());",
+            "context": null,
+            "args": null
+          },
+          {
+            "filename": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+            "lineno": 46,
+            "colno": null,
+            "method": "App\\Http\\Controllers\\CheckoutController::store",
+            "code": "return $controller->{$method}(...array_values($parameters));",
+            "context": null,
+            "args": null
+          },
+          {
+            "filename": "/var/www/shop/app/Http/Controllers/CheckoutController.php",
+            "lineno": 30,
+            "colno": null,
+            "method": "App\\Services\\Payments::charge",
+            "code": "        $this->payments->charge($order);",
+            "context": {
+              "pre": ["    public function store(Order $order)", "    {"],
+              "post": ["", "        return redirect()->route('orders.show', $order);"]
+            },
+            "args": null
+          },
+          {
+            "filename": "/var/www/shop/app/Services/Payments.php",
+            "lineno": 44,
+            "colno": null,
+            "method": null,
+            "code": "            throw new RuntimeException('Card declined');",
+            "context": {
+              "pre": ["        if ($response->failed()) {"],
+              "post": ["        }"]
+            },
+            "args": null
+          }
+        ],
+        "exception": {
+          "class": "RuntimeException",
+          "message": "Card declined"
+        }
+      },
+      "telemetry": [
+        {
+          "uuid": "4f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+          "source": "server",
+          "level": "info",
+          "type": "log",
+          "body": {"message": "Checkout started"},
+          "timestamp_ms": 1796958010000
+        },
+        {
+          "uuid": "5a1b2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d",
+          "source": "server",
+          "level": "warning",
+          "type": "manual",
+          "body": {"message": "Payment provider answered in 4200 ms"},
+          "timestamp_ms": 1796958011000
+        }
+      ]
+    },
+    "level": "critical",
+    "timestamp": 1796958012,
+    "code_version": "shop@2.4.0",
+    "platform": "Linux",
+    "language": "php",
+    "framework": "laravel 12.70.2",
+    "context": "POST /checkout/{order}",
+    "request": {
+      "url": "https://shop.example.com/checkout/77",
+      "method": "POST",
+      "headers": {"Accept": "text/html", "User-Agent": "Mozilla/5.0"},
+      "user_ip": "203.0.113.9"
+    },
+    "person": {"id": "42"},
+    "server": {
+      "host": "web-1",
+      "root": "/var/www/shop",
+      "branch": "main"
+    },
+    "uuid": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+    "notifier": {"name": "rollbar-php", "version": "4.2.1"}
+  }
+}

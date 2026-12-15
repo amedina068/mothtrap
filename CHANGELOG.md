@@ -13,6 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - "Resolve in the next release" shows "Resolved in the next release after cc-1.0.0" on the issue page, in the Activity feed and in the toast. Before, it showed "Resolved in cc-1.0.0". The API and MCP issue have the new field `resolved_in_next_release`.
 - The Activity feed shows an automatic regression: "rustybar reopened the issue as a regression", with the release of the event.
 - The MCP `resolve-issue` tool describes `in_release` and `in_next_release` correctly.
+- The frame paths and the culprit of a Rollbar event are relative to `server.root`, for example `app/Services/Payments.php`. Each frame keeps the full path in `abs_path`.
+- A Rollbar telemetry item of type `manual` shows its `body.message` as the breadcrumb text.
+- The frames of rollbar-php and rollbar-laravel show the function that holds each line. Before, each frame showed the function that its line calls, and the frame of the throw showed no function. The fingerprint does not change, so the events of an existing issue still join it.
+- The Rollbar level `critical` stays `critical`. Before, it became `fatal`. The level filter, the alert rules, the REST API and MCP `list-issues` accept `critical`.
+- The Laravel block of a rollbar-laravel event shows the Laravel version from the `framework` field.
 
 ## [0.3.1] - 2026-12-14
 

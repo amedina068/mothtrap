@@ -105,7 +105,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id):
             rules => rows,
             channels => channels,
             environments => environments,
-            levels => ["fatal", "error", "warning", "info", "debug"],
+            levels => ["fatal", "critical", "error", "warning", "info", "debug"],
             triggers => ["new_issue", "regression", "threshold"],
             can => json!({ "manage": role >= Role::Admin }),
         },

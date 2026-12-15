@@ -11,6 +11,7 @@ type BadgeVariant =
 const LEVEL_STYLES: Record<Level, { variant: BadgeVariant; icon: LucideIcon }> =
     {
         fatal: { variant: 'destructive-solid', icon: OctagonX },
+        critical: { variant: 'destructive-solid', icon: OctagonX },
         error: { variant: 'destructive', icon: CircleX },
         warning: { variant: 'warning', icon: TriangleAlert },
         info: { variant: 'info', icon: Info },
@@ -18,10 +19,7 @@ const LEVEL_STYLES: Record<Level, { variant: BadgeVariant; icon: LucideIcon }> =
     };
 
 function levelStyle(level: string) {
-    // Rollbar sends `critical` for the Sentry level `fatal`.
-    const known = level === 'critical' ? 'fatal' : level;
-
-    return LEVEL_STYLES[known as Level] ?? LEVEL_STYLES.debug;
+    return LEVEL_STYLES[level as Level] ?? LEVEL_STYLES.debug;
 }
 
 type LevelBadgeProps = {

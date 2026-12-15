@@ -15,7 +15,7 @@
         "stacktrace": {
           "frames": [
             {
-              "filename": "/srv/shop/shop/payments.py",
+              "filename": "shop/payments.py",
               "abs_path": "/srv/shop/shop/payments.py",
               "function": "charge_order",
               "lineno": 41,
@@ -55,7 +55,7 @@
               "context_line": "return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)"
             },
             {
-              "filename": "/srv/shop/shop/views.py",
+              "filename": "shop/views.py",
               "abs_path": "/srv/shop/shop/views.py",
               "function": "checkout",
               "lineno": 88,
@@ -63,7 +63,7 @@
               "context_line": "payments.charge_order(order)"
             },
             {
-              "filename": "/srv/shop/shop/payments.py",
+              "filename": "shop/payments.py",
               "abs_path": "/srv/shop/shop/payments.py",
               "function": "charge_order",
               "lineno": 44,

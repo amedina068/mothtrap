@@ -60,6 +60,7 @@ const normalized: [string, string, string][] = [
         'level=error&level=fatal',
         'level=fatal',
     ],
+    ['the Rollbar level critical', 'level=critical', 'level=critical'],
     [
         'an unknown param',
         'since=2026-12-12T10:00:00Z&foo=bar&status=muted',

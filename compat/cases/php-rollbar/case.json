@@ -1,5 +1,5 @@
 {
-  "$comment": "Rollbar has no tags. The breadcrumb is a Rollbar telemetry event. rollbar-php puts the function name on the frame of the call (index.php), not on the frame of the throw, so the context is the call line. The frame of the throw has no function, so the culprit is its file name (docs/event-model.md: function, else module, else filename).",
+  "$comment": "Rollbar has no tags. The breadcrumb is a Rollbar telemetry event. rollbar-php puts the function name on the frame of the call. The worker moves each name to the next newer frame (docs/event-model.md, \"Rollbar traces\"), so the frame of the throw has the function that threw, and the context is the throw line.",
   "name": "php-rollbar",
   "sdk": "rollbar/rollbar",
   "protocol": "rollbar",
@@ -19,7 +19,7 @@
       "count": 10,
       "stacktrace": {
         "function": "compat_checkout",
-        "context": "compat_checkout()"
+        "context": "throw new CompatCheckoutException"
       },
       "breadcrumbs": [
         "compat breadcrumb"
