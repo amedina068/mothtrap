@@ -122,7 +122,6 @@ async fn an_edit_renames_a_key_and_clears_its_limit(app: Application) -> laravel
     app.patch(&key_url)
         .acting_as(&user)
         .json(json!({ "name": "  Web app  ", "rate_limit_per_minute": null }))
-        .header("x-inertia", "true")
         .follow_redirects()
         .await
         .assert_inertia()
@@ -149,7 +148,6 @@ async fn a_revoke_and_an_enable_say_what_changed(app: Application) -> laravel::R
         app.patch(&key_url)
             .acting_as(&user)
             .json(json!({ "is_active": active }))
-            .header("x-inertia", "true")
             .follow_redirects()
             .await
             .assert_inertia()

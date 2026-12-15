@@ -4,7 +4,6 @@ pub mod agent_docs;
 pub mod api_tokens;
 pub mod app_url;
 pub mod current_organization;
-pub mod demo_data;
 pub mod heartbeats;
 pub mod ingest_health;
 pub mod instance_doctor;

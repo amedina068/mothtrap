@@ -63,7 +63,6 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .acting_as(&user)
         .from(&settings)
         .json(valid_settings())
-        .header("x-inertia", "true")
         .follow_redirects()
         .await
         .assert_inertia()
@@ -211,7 +210,6 @@ async fn an_environment_can_be_hidden(app: Application) -> laravel::Result<()> {
     app.patch(&url)
         .acting_as(&user)
         .json(json!({ "is_hidden": true }))
-        .header("x-inertia", "true")
         .follow_redirects()
         .await
         .assert_inertia()

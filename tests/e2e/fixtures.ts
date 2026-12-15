@@ -12,7 +12,7 @@ import {
 
 /**
  * The records that `rustybar e2e:seed` writes on top of the demo data
- * (`src/services/demo_data.rs`).
+ * (`src/console/demo_data.rs`).
  * Every user has the same password.
  *
  * - owner: the demo owner of "Example Inc" with 2 projects.

@@ -23,8 +23,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::console::demo_data;
 use crate::models::{Issue, IssueStatus, Organization, OrganizationUser, Project, Role, User};
-use crate::services::{demo_data, instance_setup, login_link, two_factor};
+use crate::services::{instance_setup, login_link, two_factor};
 use crate::support::{event_payload, utc};
 
 /// The password of each e2e user.
@@ -44,7 +45,10 @@ pub async fn seed(console: &mut Console) -> laravel::Result<()> {
     migrate_fresh()?;
 
     let demo = demo_data::seed("ana@example.com", PASSWORD).await?;
-    let fixtures = e2e_records(&demo.organization, &demo.owner).await?;
+    let organization = Organization::find(demo.organization_id)
+        .await?
+        .ok_or_else(|| laravel::Error::msg("The demo seed made no organization."))?;
+    let fixtures = e2e_records(&organization, &demo.owner).await?;
     let state = state_dir()?;
 
     std::fs::write(

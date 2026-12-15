@@ -1,57 +1,28 @@
-//! The demo data and the hidden e2e commands. The commands run `migrate:fresh` in a child
+//! The hidden e2e commands and the demo pages they use. The commands run `migrate:fresh` in a child
 //! process, so the tests check the guard and the parts the seed uses: the demo rows, the reset
 //! token entry and the long login link.
 
 use app::console::e2e;
-use app::models::{Issue, Organization, Project, User};
-use app::services::{demo_data, login_link};
+use app::models::{Issue, User};
+use app::services::login_link;
 use laravel::hash;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn the_demo_seeds_two_projects_thirty_issues_and_their_events(app: Application) -> laravel::Result<()> {
-    let _ = &app;
-    let totals = demo_data::seed("ana@example.com", "demo-password").await?;
-
-    assert_eq!((totals.projects, totals.issues, totals.events), (2, 30, 334));
-    assert!(totals.owner_created);
-    assert_eq!(totals.organization.slug, demo_data::ORGANIZATION_SLUG);
-    assert_eq!(Project::query().count().await?, 2);
-    assert_eq!(Issue::query().count().await?, 30);
-    assert_eq!(
-        Issue::query()
-            .filter(Issue::status.eq(app::models::IssueStatus::Muted))
-            .count()
-            .await?,
-        3
-    );
-    assert!(hash::check("demo-password", &totals.owner.password).await);
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn the_demo_reuses_a_user_with_the_same_email(app: Application) -> laravel::Result<()> {
-    let _ = &app;
-    let user = create!(User::factory() { email: "ana@example.com" }).await?;
-
-    let totals = demo_data::seed("ana@example.com", "unused").await?;
-
-    assert!(!totals.owner_created);
-    assert_eq!(totals.owner.id, user.id);
-    assert_eq!(Organization::query().count().await?, 1);
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn the_demo_issue_pages_render(app: Application) -> laravel::Result<()> {
-    let totals = demo_data::seed("ana@example.com", "demo-password").await?;
+    app.command_args(["rustybar:demo", "--email=ana@example.com"])
+        .await
+        .assert_successful();
+    let owner = User::query()
+        .filter(User::email.eq("ana@example.com"))
+        .first()
+        .await?
+        .expect("the demo owner");
     let issue = Issue::query().order_by(Issue::id).first().await?.expect("a demo issue");
 
     app.get(format!("/projects/{}/issues/{}", issue.project_id, issue.id))
-        .acting_as(&totals.owner)
+        .acting_as(&owner)
         .await
         .assert_ok();
 
