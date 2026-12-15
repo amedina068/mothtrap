@@ -59,10 +59,29 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh
 - Exit code `0`: the app answers on `/up`. Go to step 4.
 - Exit code `1`: stderr has an `Error:` line and a `Fix:` line. Do the fix, then run the command again.
 - The installer writes a log with mode 600 to `~/.local/state/rustybar/` and prints its path in the `Log:` line. Read it if the `Fix:` line is not enough. The log never holds the setup URL.
-- In localhost mode, the container listens on `127.0.0.1:8080` of the server only. In domain mode, it listens on the ports 80 and 443 of all interfaces.
+- In localhost mode, the container listens on `127.0.0.1` of the server only, on the port of `RUSTYBAR_HTTP_PORT` (default `8080`). In domain mode, it listens on the ports 80 and 443 of all interfaces. Inside the container, the app always listens on port 8080.
 - To see each command before it runs, add `--dry-run`.
 
 You can run the installer again. It replaces the container and keeps the volume.
+
+To pin the version, the port or the names, set these variables before `bash`. `install.sh --help` lists them all.
+
+| Variable | Default | Use |
+|---|---|---|
+| `RUSTYBAR_VERSION` | `latest` | The image tag. Set an exact version, for example `0.3.1`, so that a second run does not upgrade. |
+| `RUSTYBAR_HTTP_PORT` | `8080` | The host port in localhost mode. |
+| `RUSTYBAR_CONTAINER` | `rustybar` | The container name. In the next steps, replace `rustybar` after `docker exec` with this name. |
+| `RUSTYBAR_VOLUME` | `rustybar` | The volume of `/data`. It holds the database, the event spool and the app key. |
+
+For example, a second instance on port 8090:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
+  | RUSTYBAR_VERSION=0.3.1 RUSTYBAR_HTTP_PORT=8090 RUSTYBAR_CONTAINER=rustybar-test RUSTYBAR_VOLUME=rustybar-test \
+    bash -s -- --non-interactive
+```
+
+Use the same values each time that you run the installer for that instance. Another `RUSTYBAR_VOLUME` starts an empty instance.
 
 ### Upgrade from v0.2.0
 
@@ -93,7 +112,7 @@ EOF
 ```
 
 - Do not copy `.env.example` to `.env`. That file is for development. It sets `APP_ENV=local` and `APP_DEBUG=true`.
-- The Compose stack listens on `127.0.0.1:8080` with no HTTPS. For a domain, tell the human to put a reverse proxy with TLS in front of it.
+- The Compose stack listens on `127.0.0.1:8080` with no HTTPS. `APP_PORT` in `.env` changes the port. For a domain, tell the human to put a reverse proxy with TLS in front of it.
 - Start the stack with `docker compose up -d --build`.
 - Run `docker compose ps` every 10 seconds. Continue when the `web` service shows `healthy`.
 - If `web` is not `healthy` after 5 minutes, run `docker compose logs --tail 50 web`. Report the last error line.
@@ -141,7 +160,7 @@ docker exec rustybar rustybar doctor --json --no-interaction
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
-On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
+On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
 
 For a short summary of the instance, run `rustybar status --json --no-interaction`.
 
@@ -202,7 +221,7 @@ A destructive tool returns a preview first. It changes data only after a second 
 
 Give the human these items:
 
-- The app URL: `https://<domain>`, or `http://localhost:8080`.
+- The app URL: `https://<domain>`, or `http://localhost:<port>`. The port is `RUSTYBAR_HTTP_PORT`, `8080` by default.
 - The `login_url` from step 4. It works one time, for 15 minutes.
 - The DSN, the Rollbar endpoints and the Rollbar token of the first project.
 - The next step: "Log in. The first-run page shows the SDK snippets for your app. To add people, open Members and copy an invitation link."

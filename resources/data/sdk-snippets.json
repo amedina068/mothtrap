@@ -183,14 +183,14 @@
                             "code": "composer require rollbar/rollbar-laravel"
                         },
                         {
-                            "title": "Add the token to .env. Add the rollbar channel to the log stack.",
+                            "title": "Add the token and the endpoint to .env. Add the rollbar channel to the log stack.",
                             "language": "dotenv",
-                            "code": "ROLLBAR_TOKEN={{ROLLBAR_TOKEN}}\nLOG_STACK=single,rollbar"
+                            "code": "ROLLBAR_TOKEN={{ROLLBAR_TOKEN}}\nROLLBAR_ENDPOINT={{ROLLBAR_ENDPOINT}}\nLOG_STACK=single,rollbar"
                         },
                         {
-                            "title": "Add the endpoint to the rollbar channel in config/logging.php.",
+                            "title": "Add the endpoint, person_fn and code_version to the rollbar channel in config/logging.php. person_fn sends the logged-in user. code_version sends the release. Set APP_VERSION on each deploy, for example to the Git commit.",
                             "language": "php",
-                            "code": "'rollbar' => [\n    'driver' => 'monolog',\n    'handler' => \\Rollbar\\Laravel\\MonologHandler::class,\n    'access_token' => env('ROLLBAR_TOKEN'),\n    'endpoint' => '{{ROLLBAR_ENDPOINT}}',\n    'level' => 'debug',\n],"
+                            "code": "'rollbar' => [\n    'driver' => 'monolog',\n    'handler' => \\Rollbar\\Laravel\\MonologHandler::class,\n    'access_token' => env('ROLLBAR_TOKEN'),\n    'endpoint' => env('ROLLBAR_ENDPOINT'),\n    'level' => 'debug',\n    'person_fn' => 'Auth::user',\n    'code_version' => env('APP_VERSION'),\n],"
                         }
                     ]
                 },

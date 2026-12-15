@@ -26,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `status` no longer prints "Storage link".
 - The MCP `initialize` answer has the app version in `serverInfo.version`. Before, it was `1.0.0`.
 - An MCP tool refuses an argument that it does not take, with an `invalid_arguments` error that lists the arguments of the tool. Before, `list-issues {"limit": 3}` ignored `limit`.
+- Docs: the README health check uses port 8080, the feature list has no "v0.1" heading, INSTALL.md lists the variables that pin the version, the port, the container and the volume, and the `MAIL_*` notes say that `localhost` is the container itself.
+- Docs: the rollbar-laravel snippet reads the endpoint with `env('ROLLBAR_ENDPOINT')` and adds `person_fn` and `code_version`. "Move from Rollbar" says that the user needs `person_fn` and the releases need `code_version`.
 
 ## [0.3.1] - 2026-12-14
 

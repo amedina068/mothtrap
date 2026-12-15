@@ -104,6 +104,28 @@ fn the_rollbar_laravel_snippet_adds_the_channel_to_the_log_stack() {
 }
 
 #[test]
+fn the_rollbar_laravel_snippet_reads_the_endpoint_from_env_and_sends_the_user_and_the_release() {
+    // The dogfood of 2026-12-15: 3 of 4 apps sent no person and 0 of 4 sent a release.
+    let data = sdk_snippets::data().expect("the data file is valid");
+    let rollbar = data
+        .groups
+        .iter()
+        .find(|group| group.id == "rollbar")
+        .expect("the rollbar group");
+    let code: Vec<&str> = rollbar.snippets[0]
+        .steps
+        .iter()
+        .map(|step| step.code.as_str())
+        .collect();
+    let code = code.join("\n");
+
+    assert!(code.contains("ROLLBAR_ENDPOINT={{ROLLBAR_ENDPOINT}}"), "{code}");
+    assert!(code.contains("'endpoint' => env('ROLLBAR_ENDPOINT'),"), "{code}");
+    assert!(code.contains("'person_fn' => 'Auth::user',"), "{code}");
+    assert!(code.contains("'code_version' => env('APP_VERSION'),"), "{code}");
+}
+
+#[test]
 fn the_readme_shows_the_same_snippets_as_the_data_file() {
     let readme = include_str!("../README.md");
     let block = sdk_snippets::readme_block().expect("the README block renders");

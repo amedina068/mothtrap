@@ -78,15 +78,21 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         )
         .equals(
             "snippets.groups.1.snippets.0.steps.1.code",
-            "ROLLBAR_TOKEN=<post_server_item token>\nLOG_STACK=single,rollbar",
+            "ROLLBAR_TOKEN=<post_server_item token>\nROLLBAR_ENDPOINT=http://localhost/api/1/\nLOG_STACK=single,rollbar",
         )
         .equals("snippets.groups.1.snippets.2.id", "rollbar-js")
         .equals("firstEvent", json!(null));
 
-    assert!(contains(
-        page.prop("snippets.groups.1.snippets.0.steps.2.code"),
-        "'endpoint' => 'http://localhost/api/1/',"
-    ));
+    for line in [
+        "'endpoint' => env('ROLLBAR_ENDPOINT'),",
+        "'person_fn' => 'Auth::user',",
+        "'code_version' => env('APP_VERSION'),",
+    ] {
+        assert!(
+            contains(page.prop("snippets.groups.1.snippets.0.steps.2.code"), line),
+            "{line}"
+        );
+    }
     assert!(contains(
         page.prop("snippets.groups.1.snippets.2.steps.1.code"),
         &format!("accessToken: '{}'", client.public_key)
