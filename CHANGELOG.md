@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- SQLite: an invitation accept, an issue status change and the other writes of the app no longer fail with HTTP 500 "database is locked" while the ingest writes. Each write transaction of the app now takes the SQLite write lock first and waits for the ingest, up to the busy timeout.
+
 ## [0.3.1] - 2026-12-14
 
 This release gives the commands short names and removes the last PHP parts. Read "Breaking" before you upgrade. The URLs, the API and MCP answers, the DSNs and the data do not change.

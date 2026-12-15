@@ -9,10 +9,10 @@
 //! organization thus run one after the other, and the second request reads the result of the
 //! first. SQLite has no row locks, but it lets only one transaction write at a time.
 
-use laravel::db;
 use laravel::validation::invalid;
 
 use crate::models::{Organization, OrganizationUser, Role, User};
+use crate::support::transaction;
 
 pub const LAST_OWNER: &str = "The organization must keep at least one owner.";
 
@@ -41,7 +41,7 @@ pub async fn guard_member_change(organization_id: i64, member_id: i64) -> larave
 pub async fn delete_account(user: &User) -> laravel::Result<()> {
     let user_id = user.id;
 
-    db::transaction(async move |_| {
+    transaction::write(async move |_| {
         let organization_ids = OrganizationUser::query()
             .filter(OrganizationUser::user_id.eq(user_id))
             .pluck(OrganizationUser::organization_id)

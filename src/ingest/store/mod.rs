@@ -19,6 +19,7 @@ use chrono::{DateTime, Duration, Utc};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
+use crate::support::transaction;
 
 /// The format of a time column (`docs/schema.md`, "Value formats").
 pub fn db_time(time: &DateTime<Utc>) -> String {
@@ -351,12 +352,10 @@ async fn write_in_transaction(
     rules: &[ThresholdRule],
     now: &DateTime<Utc>,
 ) -> laravel::Result<BatchResult> {
-    if !pg {
-        // The framework starts a deferred transaction. A write as the first statement takes the
-        // SQLite write lock now, with the busy timeout, so a later write of the batch cannot fail
-        // with SQLITE_BUSY_SNAPSHOT after a read.
-        q(tx, pg, "UPDATE issues SET id = id WHERE 1 = 0").update().await?;
-    }
+    // The framework starts a deferred transaction. The batch takes the SQLite write lock now,
+    // with the busy timeout, so a later write of the batch cannot fail with
+    // SQLITE_BUSY_SNAPSHOT after a read.
+    transaction::take_write_lock(tx).await?;
 
     let now_text = db_time(now);
     let mut result = BatchResult::default();

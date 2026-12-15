@@ -12,6 +12,7 @@ use laravel::validation::invalid;
 use crate::http::handlers::invitations as invitation_pages;
 use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
 use crate::services::app_url;
+use crate::support::transaction;
 
 pub const ALREADY_MEMBER: &str = "This person is already a member.";
 
@@ -51,7 +52,7 @@ pub async fn invite(
     let token = OrganizationInvitation::new_token();
     let token_hash = OrganizationInvitation::hash_token(&token);
 
-    let (invitation, renewed) = db::transaction(async move |_| {
+    let (invitation, renewed) = transaction::write(async move |_| {
         let renewed = OrganizationInvitation::query()
             .filter(
                 OrganizationInvitation::organization_id.eq(organization_id)
@@ -87,7 +88,7 @@ pub async fn invite(
 /// Accepts an invitation. The row lock makes a second request with the same link wait, and then
 /// it sees the link as used and fails on `token`.
 pub async fn accept(invitation_id: i64, joiner: Joiner) -> laravel::Result<User> {
-    db::transaction(async move |_| {
+    transaction::write(async move |_| {
         let locked = OrganizationInvitation::query()
             .filter(OrganizationInvitation::id.eq(invitation_id))
             .lock_for_update()
