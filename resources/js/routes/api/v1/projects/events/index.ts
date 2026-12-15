@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Api\V1\EventController::show
-* @see app/Http/Controllers/Api/V1/EventController.php:26
 * @route '/api/v1/projects/{project}/events/{eventId}'
 */
 export const show = (args: { project: number | { id: number }, eventId: string | number } | [project: number | { id: number }, eventId: string | number ], options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ show.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\EventController::show
-* @see app/Http/Controllers/Api/V1/EventController.php:26
 * @route '/api/v1/projects/{project}/events/{eventId}'
 */
 show.url = (args: { project: number | { id: number }, eventId: string | number } | [project: number | { id: number }, eventId: string | number ], options?: RouteQueryOptions) => {
@@ -43,8 +39,6 @@ show.url = (args: { project: number | { id: number }, eventId: string | number }
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\EventController::show
-* @see app/Http/Controllers/Api/V1/EventController.php:26
 * @route '/api/v1/projects/{project}/events/{eventId}'
 */
 show.get = (args: { project: number | { id: number }, eventId: string | number } | [project: number | { id: number }, eventId: string | number ], options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -53,8 +47,6 @@ show.get = (args: { project: number | { id: number }, eventId: string | number }
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\EventController::show
-* @see app/Http/Controllers/Api/V1/EventController.php:26
 * @route '/api/v1/projects/{project}/events/{eventId}'
 */
 show.head = (args: { project: number | { id: number }, eventId: string | number } | [project: number | { id: number }, eventId: string | number ], options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -63,8 +55,6 @@ show.head = (args: { project: number | { id: number }, eventId: string | number 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\EventController::show
-* @see app/Http/Controllers/Api/V1/EventController.php:26
 * @route '/api/v1/projects/{project}/events/{eventId}'
 */
 const showForm = (args: { project: number | { id: number }, eventId: string | number } | [project: number | { id: number }, eventId: string | number ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -73,8 +63,6 @@ const showForm = (args: { project: number | { id: number }, eventId: string | nu
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\EventController::show
-* @see app/Http/Controllers/Api/V1/EventController.php:26
 * @route '/api/v1/projects/{project}/events/{eventId}'
 */
 showForm.get = (args: { project: number | { id: number }, eventId: string | number } | [project: number | { id: number }, eventId: string | number ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -83,8 +71,6 @@ showForm.get = (args: { project: number | { id: number }, eventId: string | numb
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\EventController::show
-* @see app/Http/Controllers/Api/V1/EventController.php:26
 * @route '/api/v1/projects/{project}/events/{eventId}'
 */
 showForm.head = (args: { project: number | { id: number }, eventId: string | number } | [project: number | { id: number }, eventId: string | number ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({

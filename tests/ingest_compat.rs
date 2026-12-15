@@ -36,7 +36,7 @@ fn sdk_requests() -> Vec<SdkRequest> {
     vec![
         SdkRequest {
             sdk: "sentry-laravel",
-            file: "sentry-php-laravel-queue-job.envelope",
+            file: "sentry-laravel-queue-job.envelope",
             uri: "/api/1/envelope/".into(),
             content_type: "application/x-sentry-envelope",
             auth: Some(format!(

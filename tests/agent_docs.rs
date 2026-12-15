@@ -19,7 +19,7 @@ async fn llms_txt_is_the_text_of_the_fixture(app: Application) {
     response
         .assert_ok()
         .assert_header("content-type", "text/plain; charset=UTF-8");
-    assert_eq!(response.text(), fixture("llms.txt"));
+    assert_eq!(response.text(), fixture("golden-llms.txt"));
 }
 
 #[laravel::test]
@@ -70,7 +70,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
         .assert_header("content-type", "text/markdown; charset=UTF-8");
 
     let text = response.text();
-    assert_eq!(text, fixture("php-skill.md"));
+    assert_eq!(text, fixture("golden-skill.md"));
     assert!(text.starts_with("---\nname: rustybar\ndescription: "));
     assert!(text.contains(app::mcp::ServerKind::Product.instructions()));
     assert!(text.contains("claude mcp add --transport http rustybar http://localhost/mcp"));

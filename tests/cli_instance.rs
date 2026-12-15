@@ -269,6 +269,7 @@ async fn the_status_text_has_one_line_for_each_part(app: Application) {
     ] {
         result.assert_output_contains(label);
     }
+    result.assert_output_contains(app::services::mcp_connect::V020_CONFIG_NOTE);
 }
 
 #[laravel::test(app = default_spool_app)]
@@ -494,6 +495,7 @@ async fn the_doctor_text_has_a_fix_line_for_each_problem(app: Application) {
     assert!(output.contains("owner"));
     assert!(output.contains("Fix: "));
     assert!(output.contains(" ok, ") && output.contains(" warn, ") && output.contains(" fail."));
+    assert!(output.contains(app::services::mcp_connect::V020_CONFIG_NOTE));
 }
 
 #[laravel::test]

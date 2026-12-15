@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::index
-* @see app/Http/Controllers/Projects/AlertRuleController.php:29
 * @route '/projects/{project}/alerts'
 */
 export const index = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::index
-* @see app/Http/Controllers/Projects/AlertRuleController.php:29
 * @route '/projects/{project}/alerts'
 */
 index.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -48,8 +44,6 @@ index.url = (args: { project: number | { id: number } } | [project: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::index
-* @see app/Http/Controllers/Projects/AlertRuleController.php:29
 * @route '/projects/{project}/alerts'
 */
 index.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -58,8 +52,6 @@ index.get = (args: { project: number | { id: number } } | [project: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::index
-* @see app/Http/Controllers/Projects/AlertRuleController.php:29
 * @route '/projects/{project}/alerts'
 */
 index.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -68,8 +60,6 @@ index.head = (args: { project: number | { id: number } } | [project: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::index
-* @see app/Http/Controllers/Projects/AlertRuleController.php:29
 * @route '/projects/{project}/alerts'
 */
 const indexForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -78,8 +68,6 @@ const indexForm = (args: { project: number | { id: number } } | [project: number
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::index
-* @see app/Http/Controllers/Projects/AlertRuleController.php:29
 * @route '/projects/{project}/alerts'
 */
 indexForm.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -88,8 +76,6 @@ indexForm.get = (args: { project: number | { id: number } } | [project: number |
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::index
-* @see app/Http/Controllers/Projects/AlertRuleController.php:29
 * @route '/projects/{project}/alerts'
 */
 indexForm.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -105,8 +91,6 @@ indexForm.head = (args: { project: number | { id: number } } | [project: number 
 index.form = indexForm
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::store
-* @see app/Http/Controllers/Projects/AlertRuleController.php:62
 * @route '/projects/{project}/alerts'
 */
 export const store = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -120,8 +104,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::store
-* @see app/Http/Controllers/Projects/AlertRuleController.php:62
 * @route '/projects/{project}/alerts'
 */
 store.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -153,8 +135,6 @@ store.url = (args: { project: number | { id: number } } | [project: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::store
-* @see app/Http/Controllers/Projects/AlertRuleController.php:62
 * @route '/projects/{project}/alerts'
 */
 store.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -163,8 +143,6 @@ store.post = (args: { project: number | { id: number } } | [project: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::store
-* @see app/Http/Controllers/Projects/AlertRuleController.php:62
 * @route '/projects/{project}/alerts'
 */
 const storeForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -173,8 +151,6 @@ const storeForm = (args: { project: number | { id: number } } | [project: number
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::store
-* @see app/Http/Controllers/Projects/AlertRuleController.php:62
 * @route '/projects/{project}/alerts'
 */
 storeForm.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -185,8 +161,6 @@ storeForm.post = (args: { project: number | { id: number } } | [project: number 
 store.form = storeForm
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::update
-* @see app/Http/Controllers/Projects/AlertRuleController.php:77
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 export const update = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -200,8 +174,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::update
-* @see app/Http/Controllers/Projects/AlertRuleController.php:77
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 update.url = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -230,8 +202,6 @@ update.url = (args: { project: number | { id: number }, alertRule: number | { id
 }
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::update
-* @see app/Http/Controllers/Projects/AlertRuleController.php:77
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 update.patch = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -240,8 +210,6 @@ update.patch = (args: { project: number | { id: number }, alertRule: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::update
-* @see app/Http/Controllers/Projects/AlertRuleController.php:77
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 const updateForm = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -255,8 +223,6 @@ const updateForm = (args: { project: number | { id: number }, alertRule: number 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::update
-* @see app/Http/Controllers/Projects/AlertRuleController.php:77
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 updateForm.patch = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -272,8 +238,6 @@ updateForm.patch = (args: { project: number | { id: number }, alertRule: number 
 update.form = updateForm
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::destroy
-* @see app/Http/Controllers/Projects/AlertRuleController.php:99
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 export const destroy = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -287,8 +251,6 @@ destroy.definition = {
 } satisfies RouteDefinition<["delete"]>
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::destroy
-* @see app/Http/Controllers/Projects/AlertRuleController.php:99
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 destroy.url = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -317,8 +279,6 @@ destroy.url = (args: { project: number | { id: number }, alertRule: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::destroy
-* @see app/Http/Controllers/Projects/AlertRuleController.php:99
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 destroy.delete = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -327,8 +287,6 @@ destroy.delete = (args: { project: number | { id: number }, alertRule: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::destroy
-* @see app/Http/Controllers/Projects/AlertRuleController.php:99
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 const destroyForm = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -342,8 +300,6 @@ const destroyForm = (args: { project: number | { id: number }, alertRule: number
 })
 
 /**
-* @see \App\Http\Controllers\Projects\AlertRuleController::destroy
-* @see app/Http/Controllers/Projects/AlertRuleController.php:99
 * @route '/projects/{project}/alerts/{alertRule}'
 */
 destroyForm.delete = (args: { project: number | { id: number }, alertRule: number | { id: number } } | [project: number | { id: number }, alertRule: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

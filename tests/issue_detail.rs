@@ -18,7 +18,7 @@ fn page_url(project_id: i64, issue_id: i64) -> String {
 async fn the_page_with_the_latest_and_a_selected_event(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Member).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
-    let (_, older) = create_event(issue, fixture("php-laravel-queue-job")).await?;
+    let (_, older) = create_event(issue, fixture("laravel-queue-job")).await?;
     let (_, latest) = create_event(issue, fixture("message-only")).await?;
     let url = page_url(project.id, issue);
 
@@ -74,7 +74,7 @@ async fn the_page_with_the_latest_and_a_selected_event(app: Application) -> lara
 async fn the_laravel_queue_job_event(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
-    create_event(issue, fixture("php-laravel-queue-job")).await?;
+    create_event(issue, fixture("laravel-queue-job")).await?;
 
     let page = app
         .get(page_url(project.id, issue))
@@ -325,7 +325,7 @@ async fn the_assignee_and_a_broken_payload(app: Application) -> laravel::Result<
         },
     )
     .await?;
-    let (event, event_id) = create_event(issue, fixture("php-laravel-queue-job")).await?;
+    let (event, event_id) = create_event(issue, fixture("laravel-queue-job")).await?;
     db::table("events")
         .filter(col("id").eq(event))
         .update(db::values! { payload: b"not gzip".to_vec() })
@@ -441,7 +441,7 @@ async fn an_issue_of_another_project_or_organization_answers_404(app: Applicatio
 async fn a_large_payload_keeps_the_issue_page_fast(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
-    let mut payload = fixture("php-laravel-queue-job");
+    let mut payload = fixture("laravel-queue-job");
     let mut frame = payload["exception"]["values"][0]["stacktrace"]["frames"][3].clone();
     frame["vars"] = json!({ "payload": "x".repeat(3200) });
     payload["exception"]["values"][0]["stacktrace"]["frames"] = Value::Array(vec![frame; 250]);

@@ -9,6 +9,11 @@ pub const SERVER_NAME: &str = "rustybar";
 pub const TOKEN_ENV: &str = "RUSTYBAR_TOKEN";
 pub const CLIENTS: [&str; 4] = ["claude", "codex", "cursor", "json"];
 
+/// The upgrade note for the MCP configs of v0.2.0. The image has no `php` command, so a config
+/// that starts the admin server with PHP stops working. The text output of `rustybar:status`
+/// and `rustybar:doctor` shows it. The commands do not look for old configs.
+pub const V020_CONFIG_NOTE: &str = "Note: an MCP config of v0.2.0 that starts the admin server with PHP stops working. Change its command to rustybar mcp:start rustybar-admin. Run rustybar rustybar:mcp:connect to print the new config.";
+
 /// The URL of `/mcp` on `APP_URL`.
 pub fn url() -> String {
     format!("{}/mcp", laravel::config().app.url.trim_end_matches('/'))

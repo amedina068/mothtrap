@@ -76,20 +76,11 @@ case "$setup_url" in
     http://localhost:8080/setup\?token=*) pass "rustybar:setup-url gives the setup URL" ;;
     *) fail "rustybar:setup-url gave no setup URL: $setup_url" ;;
 esac
-# The php shim of the v0.2.0 MCP configs runs `rustybar <command>`.
-status=$(docker exec "$name" rustybar migrate:status --no-interaction)
-shim_status=$(docker exec "$name" php artisan migrate:status --no-interaction)
-if [ -n "$status" ] && [ "$shim_status" = "$status" ]; then
-    pass "php artisan migrate:status runs the rustybar command"
+# The image has no php command.
+if docker exec "$name" sh -c 'command -v php' > /dev/null 2>&1; then
+    fail "the image has a php command"
 else
-    fail "php artisan migrate:status gave: $shim_status"
-fi
-shim_status=0
-shim_out=$(docker exec "$name" php -v 2> /dev/null) || shim_status=$?
-if [ "$shim_status" -eq 2 ] && [ -z "$shim_out" ]; then
-    pass "php with no artisan argument exits 2 and writes nothing to stdout"
-else
-    fail "php -v exited $shim_status with the output: $shim_out"
+    pass "the image has no php command"
 fi
 sleep 1
 logs=$(docker logs "$name" 2>&1)

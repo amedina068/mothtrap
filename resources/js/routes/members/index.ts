@@ -1,8 +1,6 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../wayfinder'
 import invitations from './invitations'
 /**
-* @see \App\Http\Controllers\Organization\MemberController::index
-* @see app/Http/Controllers/Organization/MemberController.php:30
 * @route '/members'
 */
 export const index = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -16,8 +14,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::index
-* @see app/Http/Controllers/Organization/MemberController.php:30
 * @route '/members'
 */
 index.url = (options?: RouteQueryOptions) => {
@@ -25,8 +21,6 @@ index.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::index
-* @see app/Http/Controllers/Organization/MemberController.php:30
 * @route '/members'
 */
 index.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -35,8 +29,6 @@ index.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::index
-* @see app/Http/Controllers/Organization/MemberController.php:30
 * @route '/members'
 */
 index.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -45,8 +37,6 @@ index.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::index
-* @see app/Http/Controllers/Organization/MemberController.php:30
 * @route '/members'
 */
 const indexForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -55,8 +45,6 @@ const indexForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::index
-* @see app/Http/Controllers/Organization/MemberController.php:30
 * @route '/members'
 */
 indexForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -65,8 +53,6 @@ indexForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::index
-* @see app/Http/Controllers/Organization/MemberController.php:30
 * @route '/members'
 */
 indexForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -82,8 +68,6 @@ indexForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 index.form = indexForm
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::invite
-* @see app/Http/Controllers/Organization/MemberController.php:70
 * @route '/members/invitations'
 */
 export const invite = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -97,8 +81,6 @@ invite.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::invite
-* @see app/Http/Controllers/Organization/MemberController.php:70
 * @route '/members/invitations'
 */
 invite.url = (options?: RouteQueryOptions) => {
@@ -106,8 +88,6 @@ invite.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::invite
-* @see app/Http/Controllers/Organization/MemberController.php:70
 * @route '/members/invitations'
 */
 invite.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -116,8 +96,6 @@ invite.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::invite
-* @see app/Http/Controllers/Organization/MemberController.php:70
 * @route '/members/invitations'
 */
 const inviteForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -126,8 +104,6 @@ const inviteForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =>
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::invite
-* @see app/Http/Controllers/Organization/MemberController.php:70
 * @route '/members/invitations'
 */
 inviteForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -138,8 +114,6 @@ inviteForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 invite.form = inviteForm
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 export const update = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -153,8 +127,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 update.url = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -186,8 +158,6 @@ update.url = (args: { member: number | { id: number } } | [member: number | { id
 }
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 update.patch = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -196,8 +166,6 @@ update.patch = (args: { member: number | { id: number } } | [member: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 const updateForm = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -211,8 +179,6 @@ const updateForm = (args: { member: number | { id: number } } | [member: number 
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::update
-* @see app/Http/Controllers/Organization/MemberController.php:108
 * @route '/members/{member}'
 */
 updateForm.patch = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -228,8 +194,6 @@ updateForm.patch = (args: { member: number | { id: number } } | [member: number 
 update.form = updateForm
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 export const destroy = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -243,8 +207,6 @@ destroy.definition = {
 } satisfies RouteDefinition<["delete"]>
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 destroy.url = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -276,8 +238,6 @@ destroy.url = (args: { member: number | { id: number } } | [member: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 destroy.delete = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -286,8 +246,6 @@ destroy.delete = (args: { member: number | { id: number } } | [member: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 const destroyForm = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -301,8 +259,6 @@ const destroyForm = (args: { member: number | { id: number } } | [member: number
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:136
 * @route '/members/{member}'
 */
 destroyForm.delete = (args: { member: number | { id: number } } | [member: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

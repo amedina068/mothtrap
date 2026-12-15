@@ -137,7 +137,7 @@ def start():
 def body_file():
     """The sentry-laravel envelope of the fixtures, with no event id, so
     each request is a new event."""
-    path = os.path.join(ROOT, "tests/fixtures/raw/sentry-php-laravel-queue-job.envelope")
+    path = os.path.join(ROOT, "tests/fixtures/raw/sentry-laravel-queue-job.envelope")
     with open(path, "rb") as f:
         lines = f.read().split(b"\n")
     header = json.loads(lines[0])

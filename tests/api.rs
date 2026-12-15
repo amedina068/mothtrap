@@ -419,7 +419,7 @@ async fn the_page_size_is_clamped(app: Application) -> laravel::Result<()> {
 async fn get_an_issue_with_the_detail(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
-    let (_, older) = create_event(issue, fixture("php-laravel-queue-job")).await?;
+    let (_, older) = create_event(issue, fixture("laravel-queue-job")).await?;
     create_event(issue, fixture("python-chained-exception")).await?;
     let token = token(&user, &["issues:read"]).await;
 

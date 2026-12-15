@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::edit
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:32
 * @route '/projects/{project}/settings'
 */
 export const edit = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ edit.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::edit
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:32
 * @route '/projects/{project}/settings'
 */
 edit.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -48,8 +44,6 @@ edit.url = (args: { project: number | { id: number } } | [project: number | { id
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::edit
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:32
 * @route '/projects/{project}/settings'
 */
 edit.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -58,8 +52,6 @@ edit.get = (args: { project: number | { id: number } } | [project: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::edit
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:32
 * @route '/projects/{project}/settings'
 */
 edit.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -68,8 +60,6 @@ edit.head = (args: { project: number | { id: number } } | [project: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::edit
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:32
 * @route '/projects/{project}/settings'
 */
 const editForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -78,8 +68,6 @@ const editForm = (args: { project: number | { id: number } } | [project: number 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::edit
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:32
 * @route '/projects/{project}/settings'
 */
 editForm.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -88,8 +76,6 @@ editForm.get = (args: { project: number | { id: number } } | [project: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::edit
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:32
 * @route '/projects/{project}/settings'
 */
 editForm.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -105,8 +91,6 @@ editForm.head = (args: { project: number | { id: number } } | [project: number |
 edit.form = editForm
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:59
 * @route '/projects/{project}/settings'
 */
 export const update = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -120,8 +104,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:59
 * @route '/projects/{project}/settings'
 */
 update.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -153,8 +135,6 @@ update.url = (args: { project: number | { id: number } } | [project: number | { 
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:59
 * @route '/projects/{project}/settings'
 */
 update.patch = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -163,8 +143,6 @@ update.patch = (args: { project: number | { id: number } } | [project: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:59
 * @route '/projects/{project}/settings'
 */
 const updateForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -178,8 +156,6 @@ const updateForm = (args: { project: number | { id: number } } | [project: numbe
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:59
 * @route '/projects/{project}/settings'
 */
 updateForm.patch = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

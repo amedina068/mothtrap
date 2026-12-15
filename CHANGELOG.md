@@ -6,9 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Breaking
+
+- The image has no `php` command. An MCP client config of v0.2.0 that starts the admin server with PHP stops working. Change the MCP config command from `php artisan mcp:start rustybar-admin` to `rustybar mcp:start rustybar-admin`. Run `docker exec rustybar rustybar rustybar:mcp:connect` to print the new config.
+
 ### Changed
 
-- Command texts now use `rustybar <command>`. `php artisan <command>` still works through the shim.
+- Command texts now use `rustybar <command>`.
 
 ## [0.3.0] - 2026-12-14
 

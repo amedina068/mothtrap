@@ -169,12 +169,6 @@ COPY --chmod=755 deploy/docker/rustybar/env.sh deploy/docker/rustybar/init.sh /e
 COPY --chmod=755 deploy/docker/rustybar/rustybar /usr/local/bin/rustybar
 COPY deploy/docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 
-# The `php` shim keeps the MCP client configs of v0.2.0 working. The shim
-# file tells the old command form. The shim runs `rustybar mcp:start`. It
-# accepts only `artisan` as the first argument. When no config uses it, it
-# costs nothing.
-COPY --chmod=755 deploy/docker/rustybar/php /usr/local/bin/php
-
 # The app reads public/, resources/views/ and storage/ from APP_BASE_PATH.
 # storage/ is a link to /data/storage, so the sessions and the files of the
 # app stay in the volume.

@@ -99,7 +99,7 @@ fn the_model_reads_the_typed_fields() {
 
 #[test]
 fn decode_reads_the_payload_that_php_wrote() {
-    let bytes = fs::read(fixtures("payload").join("message-only.php.json.gz")).unwrap();
+    let bytes = fs::read(fixtures("payload").join("message-only.v0.2.0.json.gz")).unwrap();
     let expected: Event = serde_json::from_value(message_only()).unwrap();
 
     assert_eq!(payload::decode(&bytes).expect("decode the PHP payload"), expected);
@@ -113,8 +113,7 @@ fn the_committed_rust_payload_is_current() {
     assert_eq!(payload::decode(&bytes).expect("decode the Rust payload"), expected);
 }
 
-/// Writes `tests/fixtures/payload/message-only.rust.json.gz`. The PHP test
-/// `EventPayloadTest` decodes this file. Run it with
+/// Writes `tests/fixtures/payload/message-only.rust.json.gz`. Run it with
 /// `cargo test -- --ignored write_the_rust_golden_payload` after a change to
 /// the codec.
 #[test]

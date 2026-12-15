@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:106
 * @route '/api/v1/issues/{issue}/comments'
 */
 export const index = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:106
 * @route '/api/v1/issues/{issue}/comments'
 */
 index.url = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -48,8 +44,6 @@ index.url = (args: { issue: number | { id: number } } | [issue: number | { id: n
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:106
 * @route '/api/v1/issues/{issue}/comments'
 */
 index.get = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -58,8 +52,6 @@ index.get = (args: { issue: number | { id: number } } | [issue: number | { id: n
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:106
 * @route '/api/v1/issues/{issue}/comments'
 */
 index.head = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -68,8 +60,6 @@ index.head = (args: { issue: number | { id: number } } | [issue: number | { id: 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:106
 * @route '/api/v1/issues/{issue}/comments'
 */
 const indexForm = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -78,8 +68,6 @@ const indexForm = (args: { issue: number | { id: number } } | [issue: number | {
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:106
 * @route '/api/v1/issues/{issue}/comments'
 */
 indexForm.get = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -88,8 +76,6 @@ indexForm.get = (args: { issue: number | { id: number } } | [issue: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:106
 * @route '/api/v1/issues/{issue}/comments'
 */
 indexForm.head = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -105,8 +91,6 @@ indexForm.head = (args: { issue: number | { id: number } } | [issue: number | { 
 index.form = indexForm
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::store
-* @see app/Http/Controllers/Api/V1/IssueController.php:124
 * @route '/api/v1/issues/{issue}/comments'
 */
 export const store = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -120,8 +104,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::store
-* @see app/Http/Controllers/Api/V1/IssueController.php:124
 * @route '/api/v1/issues/{issue}/comments'
 */
 store.url = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -153,8 +135,6 @@ store.url = (args: { issue: number | { id: number } } | [issue: number | { id: n
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::store
-* @see app/Http/Controllers/Api/V1/IssueController.php:124
 * @route '/api/v1/issues/{issue}/comments'
 */
 store.post = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -163,8 +143,6 @@ store.post = (args: { issue: number | { id: number } } | [issue: number | { id: 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::store
-* @see app/Http/Controllers/Api/V1/IssueController.php:124
 * @route '/api/v1/issues/{issue}/comments'
 */
 const storeForm = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -173,8 +151,6 @@ const storeForm = (args: { issue: number | { id: number } } | [issue: number | {
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::store
-* @see app/Http/Controllers/Api/V1/IssueController.php:124
 * @route '/api/v1/issues/{issue}/comments'
 */
 storeForm.post = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

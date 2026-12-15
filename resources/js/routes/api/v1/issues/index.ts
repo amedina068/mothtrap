@@ -2,8 +2,6 @@ import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFo
 import events from './events'
 import comments from './comments'
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::show
-* @see app/Http/Controllers/Api/V1/IssueController.php:66
 * @route '/api/v1/issues/{issue}'
 */
 export const show = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -17,8 +15,6 @@ show.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::show
-* @see app/Http/Controllers/Api/V1/IssueController.php:66
 * @route '/api/v1/issues/{issue}'
 */
 show.url = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -50,8 +46,6 @@ show.url = (args: { issue: number | { id: number } } | [issue: number | { id: nu
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::show
-* @see app/Http/Controllers/Api/V1/IssueController.php:66
 * @route '/api/v1/issues/{issue}'
 */
 show.get = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -60,8 +54,6 @@ show.get = (args: { issue: number | { id: number } } | [issue: number | { id: nu
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::show
-* @see app/Http/Controllers/Api/V1/IssueController.php:66
 * @route '/api/v1/issues/{issue}'
 */
 show.head = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -70,8 +62,6 @@ show.head = (args: { issue: number | { id: number } } | [issue: number | { id: n
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::show
-* @see app/Http/Controllers/Api/V1/IssueController.php:66
 * @route '/api/v1/issues/{issue}'
 */
 const showForm = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -80,8 +70,6 @@ const showForm = (args: { issue: number | { id: number } } | [issue: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::show
-* @see app/Http/Controllers/Api/V1/IssueController.php:66
 * @route '/api/v1/issues/{issue}'
 */
 showForm.get = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -90,8 +78,6 @@ showForm.get = (args: { issue: number | { id: number } } | [issue: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::show
-* @see app/Http/Controllers/Api/V1/IssueController.php:66
 * @route '/api/v1/issues/{issue}'
 */
 showForm.head = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -107,8 +93,6 @@ showForm.head = (args: { issue: number | { id: number } } | [issue: number | { i
 show.form = showForm
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::update
-* @see app/Http/Controllers/Api/V1/IssueController.php:93
 * @route '/api/v1/issues/{issue}'
 */
 export const update = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -122,8 +106,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::update
-* @see app/Http/Controllers/Api/V1/IssueController.php:93
 * @route '/api/v1/issues/{issue}'
 */
 update.url = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -155,8 +137,6 @@ update.url = (args: { issue: number | { id: number } } | [issue: number | { id: 
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::update
-* @see app/Http/Controllers/Api/V1/IssueController.php:93
 * @route '/api/v1/issues/{issue}'
 */
 update.patch = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -165,8 +145,6 @@ update.patch = (args: { issue: number | { id: number } } | [issue: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::update
-* @see app/Http/Controllers/Api/V1/IssueController.php:93
 * @route '/api/v1/issues/{issue}'
 */
 const updateForm = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -180,8 +158,6 @@ const updateForm = (args: { issue: number | { id: number } } | [issue: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::update
-* @see app/Http/Controllers/Api/V1/IssueController.php:93
 * @route '/api/v1/issues/{issue}'
 */
 updateForm.patch = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

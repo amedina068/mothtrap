@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../wayfinder'
 /**
-* @see \App\Http\Controllers\InvitationController::show
-* @see app/Http/Controllers/InvitationController.php:23
 * @route '/invitations/{token}'
 */
 export const show = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ show.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\InvitationController::show
-* @see app/Http/Controllers/InvitationController.php:23
 * @route '/invitations/{token}'
 */
 show.url = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions) => {
@@ -42,8 +38,6 @@ show.url = (args: { token: string | number } | [token: string | number ] | strin
 }
 
 /**
-* @see \App\Http\Controllers\InvitationController::show
-* @see app/Http/Controllers/InvitationController.php:23
 * @route '/invitations/{token}'
 */
 show.get = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -52,8 +46,6 @@ show.get = (args: { token: string | number } | [token: string | number ] | strin
 })
 
 /**
-* @see \App\Http\Controllers\InvitationController::show
-* @see app/Http/Controllers/InvitationController.php:23
 * @route '/invitations/{token}'
 */
 show.head = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -62,8 +54,6 @@ show.head = (args: { token: string | number } | [token: string | number ] | stri
 })
 
 /**
-* @see \App\Http\Controllers\InvitationController::show
-* @see app/Http/Controllers/InvitationController.php:23
 * @route '/invitations/{token}'
 */
 const showForm = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -72,8 +62,6 @@ const showForm = (args: { token: string | number } | [token: string | number ] |
 })
 
 /**
-* @see \App\Http\Controllers\InvitationController::show
-* @see app/Http/Controllers/InvitationController.php:23
 * @route '/invitations/{token}'
 */
 showForm.get = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -82,8 +70,6 @@ showForm.get = (args: { token: string | number } | [token: string | number ] | s
 })
 
 /**
-* @see \App\Http\Controllers\InvitationController::show
-* @see app/Http/Controllers/InvitationController.php:23
 * @route '/invitations/{token}'
 */
 showForm.head = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -99,8 +85,6 @@ showForm.head = (args: { token: string | number } | [token: string | number ] | 
 show.form = showForm
 
 /**
-* @see \App\Http\Controllers\InvitationController::accept
-* @see app/Http/Controllers/InvitationController.php:55
 * @route '/invitations/{token}'
 */
 export const accept = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -114,8 +98,6 @@ accept.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\InvitationController::accept
-* @see app/Http/Controllers/InvitationController.php:55
 * @route '/invitations/{token}'
 */
 accept.url = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions) => {
@@ -141,8 +123,6 @@ accept.url = (args: { token: string | number } | [token: string | number ] | str
 }
 
 /**
-* @see \App\Http\Controllers\InvitationController::accept
-* @see app/Http/Controllers/InvitationController.php:55
 * @route '/invitations/{token}'
 */
 accept.post = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -151,8 +131,6 @@ accept.post = (args: { token: string | number } | [token: string | number ] | st
 })
 
 /**
-* @see \App\Http\Controllers\InvitationController::accept
-* @see app/Http/Controllers/InvitationController.php:55
 * @route '/invitations/{token}'
 */
 const acceptForm = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -161,8 +139,6 @@ const acceptForm = (args: { token: string | number } | [token: string | number ]
 })
 
 /**
-* @see \App\Http\Controllers\InvitationController::accept
-* @see app/Http/Controllers/InvitationController.php:55
 * @route '/invitations/{token}'
 */
 acceptForm.post = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

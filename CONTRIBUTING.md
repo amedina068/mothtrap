@@ -134,7 +134,7 @@ Run the frontend checks before you push. `npm run check` runs the types (`npm ru
 npm run check
 ```
 
-The route helpers in `resources/js/routes` and `resources/js/wayfinder` are committed files. The Wayfinder generator of the PHP app made them one time. For a new route, add a helper by hand in the same shape as its sibling files.
+The route helpers in `resources/js/routes` and `resources/js/wayfinder` are committed files. No tool makes them. For a new route, add a helper by hand in the same shape as its sibling files.
 
 `npm run types` also checks `tests/e2e`, `playwright.config.ts`, `vite.config.ts` and `vitest.config.ts` with the Node types (`tsconfig.node.json`).
 

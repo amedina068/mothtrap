@@ -1,6 +1,6 @@
 //! The MCP wire protocol of `/mcp` and `/mcp/admin` against the transcripts of the PHP app.
 //!
-//! `tests/fixtures/mcp/transcripts.json` holds the requests and the answers of the php-final
+//! `tests/fixtures/mcp/golden-transcripts.json` holds the requests and the answers of the php-final
 //! app (`laravel/mcp` v1.4.0), recorded over HTTP. The command texts in it use the
 //! `rustybar <command>` form of the Rust app. Each case here sends the same request to the
 //! Rust app and compares the status, the content type, the `WWW-Authenticate` header and the
@@ -21,7 +21,10 @@ use laravel::time::ToSpan;
 use serde_json::Value;
 
 static TRANSCRIPTS: LazyLock<Value> = LazyLock::new(|| {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mcp/transcripts.json");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/mcp/golden-transcripts.json"
+    );
 
     serde_json::from_str(&std::fs::read_to_string(path).expect("the transcripts exist")).expect("JSON")
 });

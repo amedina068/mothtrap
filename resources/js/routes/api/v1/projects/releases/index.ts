@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Api\V1\ReleaseController::index
-* @see app/Http/Controllers/Api/V1/ReleaseController.php:29
 * @route '/api/v1/projects/{project}/releases'
 */
 export const index = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\ReleaseController::index
-* @see app/Http/Controllers/Api/V1/ReleaseController.php:29
 * @route '/api/v1/projects/{project}/releases'
 */
 index.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -48,8 +44,6 @@ index.url = (args: { project: number | { id: number } } | [project: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\ReleaseController::index
-* @see app/Http/Controllers/Api/V1/ReleaseController.php:29
 * @route '/api/v1/projects/{project}/releases'
 */
 index.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -58,8 +52,6 @@ index.get = (args: { project: number | { id: number } } | [project: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ReleaseController::index
-* @see app/Http/Controllers/Api/V1/ReleaseController.php:29
 * @route '/api/v1/projects/{project}/releases'
 */
 index.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -68,8 +60,6 @@ index.head = (args: { project: number | { id: number } } | [project: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ReleaseController::index
-* @see app/Http/Controllers/Api/V1/ReleaseController.php:29
 * @route '/api/v1/projects/{project}/releases'
 */
 const indexForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -78,8 +68,6 @@ const indexForm = (args: { project: number | { id: number } } | [project: number
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ReleaseController::index
-* @see app/Http/Controllers/Api/V1/ReleaseController.php:29
 * @route '/api/v1/projects/{project}/releases'
 */
 indexForm.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -88,8 +76,6 @@ indexForm.get = (args: { project: number | { id: number } } | [project: number |
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ReleaseController::index
-* @see app/Http/Controllers/Api/V1/ReleaseController.php:29
 * @route '/api/v1/projects/{project}/releases'
 */
 indexForm.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
