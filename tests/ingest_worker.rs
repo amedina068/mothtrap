@@ -361,11 +361,14 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
     }
 }
 
-/// Marks the issue resolved, as Laravel does.
-async fn resolve(app: &TestApp, release: Option<&str>) {
+/// Marks the issue resolved, as Laravel does. `next_release` is "Resolve in the next release":
+/// then `release` is the latest release at the resolve.
+async fn resolve(app: &TestApp, release: Option<&str>, next_release: bool) {
     let release = release.map_or("NULL".to_string(), |r| format!("'{r}'"));
+    let next_release = if next_release { "'1'" } else { "'0'" };
     app.exec(&format!(
-        "UPDATE issues SET status = 'resolved', resolved_at = '2026-12-11 10:30:00', is_regression = '0', resolved_in_release = {release}"
+        "UPDATE issues SET status = 'resolved', resolved_at = '2026-12-11 10:30:00', is_regression = '0', \
+         resolved_in_release = {release}, resolved_in_next_release = {next_release}"
     ))
     .await;
 }
@@ -386,7 +389,7 @@ async fn an_event_for_a_resolved_issue_is_a_regression(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         send_event(&app, &released("1.0")).await;
         app.process().await;
-        resolve(&app, None).await;
+        resolve(&app, None, false).await;
 
         app.set_time("2026-12-11T11:00:00Z");
         send_event(&app, &released("1.0")).await;
@@ -420,14 +423,15 @@ async fn an_event_for_a_resolved_issue_is_a_regression(laravel: Application) {
 }
 
 #[laravel::test]
-async fn resolved_in_release_respects_the_release_order(laravel: Application) {
+async fn resolved_in_the_next_release_respects_the_release_order(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
-        // The releases in order: 1.0, 1.1, then 1.2 later.
+        // The releases in order: 1.0, 1.1, then 1.2 later. The issue is resolved in the next
+        // release after 1.1.
         send_event(&app, &released("1.0")).await;
         app.process().await;
         send_event(&app, &released("1.1")).await;
         app.process().await;
-        resolve(&app, Some("1.1")).await;
+        resolve(&app, Some("1.1"), true).await;
 
         // The same release and an older release: no regression.
         send_event(&app, &released("1.1")).await;

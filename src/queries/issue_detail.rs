@@ -160,6 +160,7 @@ pub async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
         "regressed_at": utc::iso_opt(issue.regressed_at),
         "resolved_at": utc::iso_opt(issue.resolved_at),
         "resolved_in_release": issue.resolved_in_release,
+        "resolved_in_next_release": issue.resolved_in_next_release,
         "muted_until": utc::iso_opt(issue.muted_until),
         "first_seen": utc::iso(issue.first_seen),
         "first_release": issue.first_release,

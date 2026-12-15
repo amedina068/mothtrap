@@ -77,6 +77,20 @@ describe('StatusBadge', () => {
         expect(badge(/Resolved in/)).toHaveTextContent('Resolved in web@1.4.2');
     });
 
+    it('shows the release before the fix of an issue resolved in the next release', () => {
+        render(
+            <StatusBadge
+                status="resolved"
+                resolvedInRelease="cc-1.0.0"
+                resolvedInNextRelease
+            />,
+        );
+
+        expect(badge(/Resolved in/)).toHaveTextContent(
+            'Resolved in the next release after cc-1.0.0',
+        );
+    });
+
     it('shows a muted issue', () => {
         render(<StatusBadge status="muted" />);
 

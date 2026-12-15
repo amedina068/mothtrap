@@ -19,6 +19,7 @@ export type IssueRow = {
     is_regression: boolean;
     // The old state that a bulk Undo sends back.
     resolved_in_release: string | null;
+    resolved_in_next_release: boolean;
     muted_until: string | null;
     times_seen: number;
     users_seen: number;
@@ -77,6 +78,9 @@ export type IssueSummary = {
     regressed_at: string | null;
     resolved_at: string | null;
     resolved_in_release: string | null;
+    // True: resolved_in_release is the latest release at the resolve, and
+    // the fix ships in a later release.
+    resolved_in_next_release: boolean;
     muted_until: string | null;
     first_seen: string;
     last_seen: string;

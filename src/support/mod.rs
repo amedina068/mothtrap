@@ -2,4 +2,5 @@
 
 pub mod event_payload;
 pub mod laravel_context;
+pub mod transaction;
 pub mod utc;

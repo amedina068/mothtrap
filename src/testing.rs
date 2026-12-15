@@ -10,6 +10,13 @@ pub fn create() -> Application {
 /// `TEST_DATABASE_URL` to run the same tests on Postgres, for example
 /// `postgres://postgres:postgres@127.0.0.1:5432/rustybar_test`.
 pub fn configure() -> ApplicationBuilder {
+    configure_without_refresh().refresh_database()
+}
+
+/// The test app with no `refresh_database`: each write commits. A test that needs commits, for
+/// example a test of two connections on one SQLite file, sets `DATABASE_URL` and runs the
+/// migrations itself.
+pub fn configure_without_refresh() -> ApplicationBuilder {
     let database_url = database_url(std::env::var("TEST_DATABASE_URL").ok());
     let connection = if database_url.starts_with("postgres") {
         "pgsql"
@@ -17,33 +24,30 @@ pub fn configure() -> ApplicationBuilder {
         "sqlite"
     };
 
-    crate::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_envs([
-            ("APP_ENV", "testing"),
-            ("APP_DEBUG", "true"),
-            ("APP_URL", "http://localhost"),
-            ("APP_KEY", "base64:2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10="),
-            ("BCRYPT_ROUNDS", "4"),
-            ("BROADCAST_CONNECTION", "discard"),
-            ("CACHE_STORE", "memory"),
-            ("DB_CONNECTION", connection),
-            ("DATABASE_URL", database_url.as_str()),
-            ("FEATURE_STORE", "memory"),
-            ("INERTIA_SSR", "false"),
-            ("MAIL_MAILER", "log"),
-            ("OTEL_SDK_DISABLED", "true"),
-            ("QUEUE_CONNECTION", "sync"),
-            (
-                "RUSTYBAR_SETUP_NONCE_FILE",
-                concat!(env!("CARGO_MANIFEST_DIR"), "/target/testing/setup_nonce"),
-            ),
-            ("SEARCH_ENGINE", "database"),
-            ("SESSION_DRIVER", "memory"),
-            ("SMS_SENDER", "log"),
-            ("WORKFLOW_STORE", "memory"),
-        ])
-        .refresh_database()
+    crate::configure().for_testing(env!("CARGO_MANIFEST_DIR")).with_envs([
+        ("APP_ENV", "testing"),
+        ("APP_DEBUG", "true"),
+        ("APP_URL", "http://localhost"),
+        ("APP_KEY", "base64:2fl+Ktvkfl+Fuz4Qp/A75G2RTiWVA/ZoKZvp6fiiM10="),
+        ("BCRYPT_ROUNDS", "4"),
+        ("BROADCAST_CONNECTION", "discard"),
+        ("CACHE_STORE", "memory"),
+        ("DB_CONNECTION", connection),
+        ("DATABASE_URL", database_url.as_str()),
+        ("FEATURE_STORE", "memory"),
+        ("INERTIA_SSR", "false"),
+        ("MAIL_MAILER", "log"),
+        ("OTEL_SDK_DISABLED", "true"),
+        ("QUEUE_CONNECTION", "sync"),
+        (
+            "RUSTYBAR_SETUP_NONCE_FILE",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/target/testing/setup_nonce"),
+        ),
+        ("SEARCH_ENGINE", "database"),
+        ("SESSION_DRIVER", "memory"),
+        ("SMS_SENDER", "log"),
+        ("WORKFLOW_STORE", "memory"),
+    ])
 }
 
 /// The database of the test app. An unset or empty `TEST_DATABASE_URL` gives in-memory SQLite.

@@ -10,6 +10,7 @@ use laravel::db;
 
 use crate::jobs::PurgeProject;
 use crate::models::{Project, ProjectKey};
+use crate::support::transaction;
 
 #[derive(db::FromRow)]
 struct IssueId {
@@ -30,7 +31,7 @@ pub enum Progress {
 pub async fn start_delete(project: &Project) -> laravel::Result<()> {
     let project_id = project.id;
 
-    db::transaction(async move |_| {
+    transaction::write(async move |_| {
         let now = laravel::now();
 
         db::query!("UPDATE projects SET deleted_at = {now}, updated_at = {now} WHERE id = {project_id}")

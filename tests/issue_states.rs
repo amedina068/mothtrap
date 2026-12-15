@@ -82,7 +82,7 @@ async fn the_status_endpoint_resolves_in_the_next_release(app: Application) -> l
         .assert_inertia()
         .flash(
             "toast",
-            json!({ "type": "success", "message": "Issue resolved in 2026.12.3." }),
+            json!({ "type": "success", "message": "Issue resolved in the next release after 2026.12.3." }),
         );
 
     assert_eq!(status_of(s.issue).await?, "resolved");
@@ -90,7 +90,13 @@ async fn the_status_endpoint_resolves_in_the_next_release(app: Application) -> l
         column::<String>(s.issue, "resolved_in_release").await.as_deref(),
         Some("2026.12.3")
     );
+    assert_eq!(column::<bool>(s.issue, "resolved_in_next_release").await, Some(true));
     assert_eq!(activity_types(s.issue).await?, ["resolved_in_release"]);
+    let data: Option<serde_json::Value> = db::table("issue_activity")
+        .filter(col("issue_id").eq(s.issue))
+        .value("data")
+        .await?;
+    assert_eq!(data, Some(json!({ "release": "2026.12.3", "next_release": true })));
 
     Ok(())
 }
