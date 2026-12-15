@@ -4,13 +4,13 @@ This guide tells you how to run rustybar on your computer, how to test a change,
 
 ## Stack
 
-- Rust 1.99 or later and [Laravel for Rust](https://laravel.com/rust/docs) (crate `laravel-rust` 0.3.0, on Axum and Tokio) for the dashboard. The app is at the repo root: `Cargo.toml`, `src/`, `database/` and `tests/`.
+- Rust 1.99 or later and [Laravel for Rust](https://laravel.com/rust/docs) (crate `laravel-rust` 0.3.0, on Axum and Tokio) for the app. The app is at the repo root: `Cargo.toml`, `src/`, `database/` and `tests/`.
 - Inertia 3, React 19, TypeScript, shadcn/ui, Tailwind CSS 4 and Vite 8 for the frontend in `resources/js`.
 - The ingest of the SDK events is part of the app (`src/ingest/`): the routes, a spool on disk, and a worker tick that writes to the database. The crate `crates/ingest-core` has the event model, the normalization, the PII scrubber and the grouping. It is a member of the Cargo workspace of the app.
 - `cargo test` for the Rust tests. Vitest for the frontend unit tests.
 - SQLite by default, and Postgres 17 as an option. MySQL is not supported.
 
-The tag `php-final` marks the last commit of the Laravel PHP app. The port moves one part of the app at a time. The dashboard has the setup page, the login, the logout and the project list now.
+One binary serves the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the last PHP commit.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the parts. `docs/schema.md` is the database contract of the tables that the ingest writes and the dashboard reads.
 
@@ -57,7 +57,7 @@ The app serves the ingest routes of the SDKs on the same port as the dashboard.
 
 ## First day: send an event
 
-The `rustybar:install` command is not ported yet. Use the setup page to create the owner and the first project.
+Use the setup page to create the owner and the first project. Or run `laravel rustybar:install --name="Ada" --email=ada@example.com`. The command prints a one-time login link.
 
 Send one Sentry event. Put the key of the DSN in place of `<key>`. The first-run page and the Keys page of the project show the DSN. The `1` in the URL is the project id.
 
@@ -134,7 +134,7 @@ Run the frontend checks before you push. `npm run check` runs the types (`npm ru
 npm run check
 ```
 
-The Wayfinder helpers in `resources/js/routes`, `resources/js/actions` and `resources/js/wayfinder` are committed files. The generator needs PHP, so `php artisan wayfinder:generate` made them one time from the PHP app (tag `php-final`). For a new route, add a helper by hand in the same shape as its sibling files.
+The route helpers in `resources/js/routes` and `resources/js/wayfinder` are committed files. The Wayfinder generator of the PHP app made them one time. For a new route, add a helper by hand in the same shape as its sibling files.
 
 `npm run types` also checks `tests/e2e`, `playwright.config.ts`, `vite.config.ts` and `vitest.config.ts` with the Node types (`tsconfig.node.json`).
 
@@ -151,7 +151,7 @@ npm run check:bundle
 
 ### E2E smoke
 
-`npm run smoke` runs the Playwright tests in `tests/e2e` with axe. It needs no PHP and no other service.
+`npm run smoke` runs the Playwright tests in `tests/e2e` with axe. It needs no other service.
 
 ```bash
 cargo build
@@ -182,7 +182,7 @@ The app owns every migration. The ingest never changes the schema.
 
 ## The installer
 
-The test of `install.sh` was a PHP test. It is not ported yet. Run `shellcheck install.sh` after you change the installer.
+`tests/install_script.rs` runs `install.sh` against a fake `docker` command. After you change the installer, run `cargo test --test install_script` and `shellcheck install.sh`.
 
 - Keep all the code in functions. The last line calls `main`, so a partial download runs nothing.
 - Before you open the pull request, run `bash install.sh --dry-run`.
@@ -191,7 +191,7 @@ If you change the install steps or a `rustybar:` command, also change `README.md
 
 ## The SDK snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets of the official Sentry and Rollbar SDKs. The first-run page of a project and `README.md` show the same text. The script that wrote the README block was a PHP script. It is not ported yet, so change the README block by hand.
+`resources/data/sdk-snippets.json` holds the setup snippets of the official Sentry and Rollbar SDKs. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
 
 ## Rules for Rust code
 

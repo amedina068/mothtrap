@@ -8,17 +8,17 @@ One Laravel for Rust application serves the ingest routes of the SDKs, the dashb
 
 **Tech stack:**
 
-- Laravel 13 with the streamlined skeleton (`bootstrap/app.php`), PHP 8.3 or later (the image uses PHP 8.4)
-- Inertia 3, Vue 3, Vite, Tailwind CSS 4 and shadcn-vue for the dashboard
-- Fortify (web authentication and two-factor authentication) and Wayfinder (typed route helpers)
-- Laravel for Rust (`laravel-rust` 0.3.0, on axum and Tokio) for the app and the ingest (`src/ingest/`). The crate `crates/ingest-core` has the event model, the normalization, the PII scrubber, the grouping and the payload codec.
+- Laravel for Rust (`laravel-rust` 0.3.0, on Axum and Tokio) for the app and the ingest (`src/ingest/`). The crate `crates/ingest-core` has the event model, the normalization, the PII scrubber, the grouping and the payload codec.
+- Inertia 3, React 19, TypeScript, Vite, Tailwind CSS 4 and shadcn/ui on Radix for the dashboard. SSR is off.
 - SQLite with WAL mode by default, Postgres 17 as an option. rustybar does not support MySQL.
+
+v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the last PHP commit.
 
 The one-container Docker image uses SQLite and the database queue. The tests run on SQLite and on Postgres 17.
 
 This file describes the code on `main`. When you change a table, a route group, the event pipeline or the runtime, change this file in the same pull request.
 
-For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). For the contribution rules, read [CONTRIBUTING.md](CONTRIBUTING.md). For the database contract between Laravel and Rust, read [docs/schema.md](docs/schema.md).
+For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). For the contribution rules, read [CONTRIBUTING.md](CONTRIBUTING.md). For the contract of the tables that the ingest writes and the dashboard reads, read [docs/schema.md](docs/schema.md).
 
 ---
 
@@ -35,7 +35,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **Event** | One accepted error. The normalized payload is a compressed JSON blob. The searchable fields are columns. |
 | **EventTag** | One tag of an event, with copies of `project_id` and `issue_id` for a search with no join. |
 | **IssueHourlyCount** | The count of events of an issue in one hour, for the charts. |
-| **IssueSignal** | The outbox from Rust to Laravel: `new_issue`, `regression` or `threshold`. |
+| **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
 | **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. |
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord or webhook target of an organization. |
@@ -45,7 +45,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 
 ## Database Schema
 
-Laravel owns every migration. Rust never runs DDL. `docs/schema.md` lists each column that Rust reads or writes, and who writes it. `SchemaDocumentTest` compares that document with the database on SQLite and on Postgres. Most tables also have `created_at` and `updated_at`.
+The app owns every migration (`database/migrations/`). The ingest never runs DDL. `docs/schema.md` lists each column that the ingest reads or writes, and who writes it. Most tables also have `created_at` and `updated_at`.
 
 ### Accounts and organizations
 
@@ -126,13 +126,13 @@ issue_comments                issue_activity
 └── issue_id, user_id, body   └── issue_id, user_id, type, data, created_at
 ```
 
-The model of `notification_channels` encrypts `config` with `APP_KEY`.
+The app encrypts `notification_channels.config` with `APP_KEY`.
 
 The schema marker is the last migration that the ingest needs (`EXPECTED_MIGRATION` in `src/ingest/store/schema.rs`). The ingest worker writes to the database only when the `migrations` table has its row. If a new migration changes a table in `docs/schema.md`, set `EXPECTED_MIGRATION` to its name. `tests/database.rs` checks that the migration exists.
 
 ### Framework tables
 
-`cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `sessions` and `password_reset_tokens` come from Laravel.
+`cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `sessions` and `password_reset_tokens` come from the framework migrations (`0001_01_01_*`).
 
 ---
 
@@ -151,38 +151,46 @@ Organization ─┬─< organization_user >─ User
                                       └─< IssueComment, IssueActivity
 ```
 
-Each table has an Eloquent model in `app/Models`. `OrganizationInvitation` holds the open invitations of an organization. `App\Support\EventPayload` decodes the payload blob of an event.
+Each table has a model in `src/models/`, with its factory. `OrganizationInvitation` holds the open invitations of an organization. `support::event_payload` decodes the payload blob of an event.
 
 ---
 
 ## Application Layers
 
-### Actions (`app/Actions`)
+Handlers in `src/http/handlers/` stay small. A handler validates the input, calls an action, a service or a query, and answers.
 
-- `Instance\CreateInstanceOwner`: creates the owner, the first organization and the first project. The setup page and `rustybar:install` both use it. `createFirstOwner()` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
-- `Projects\CreateProject`: creates a project with a Sentry key and a Rollbar `post_server_item` token, so an SDK can send at once.
-- `Organizations\InviteMember`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
-- `Issues\*`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions.
-- `Fortify\CreateNewUser`, `Fortify\ResetUserPassword`: the Fortify actions of the starter kit.
+### Actions (`src/actions/`)
 
-### Support (`app/Support`)
+The write operations.
 
-| Class | Role |
+- `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `rustybar:install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
+- `create_project`: creates a project with a Sentry key and a Rollbar `post_server_item` token, so an SDK can send at once.
+- `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
+- `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions.
+- `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
+
+### Services and queries (`src/services/`, `src/queries/`)
+
+| Module | Role |
 |-------|------|
-| `InstanceSetup` | The first-run state. Setup is necessary while the `users` table is empty. The setup token is an HMAC of `APP_KEY` and a random nonce in `/data/.secrets/setup_nonce` (mode 600). The boot script runs `rustybar:setup-url --rotate` on each start, so a setup URL from an old log stops working. |
-| `Instance\LoginLink` | A one-time signed login URL (15 minutes) with a nonce in the cache. `rustybar:install` and `rustybar:demo` return it. The link replaces the password only. A user with two-factor authentication on must pass the two-factor challenge after the link. |
-| `RuntimeDefaults` | Derives `APP_URL` (`APP_URL`, then `https://APP_DOMAIN`, then `http://localhost:8080`), the app key (`APP_KEY`, then `APP_KEY_FILE`) and the secure cookie flag. |
-| `SdkSnippets` | Reads `resources/data/sdk-snippets.json` and replaces the placeholders with the values of a project. It also makes the README block. |
+| `services::instance_setup` | The first-run state. Setup is necessary while the `users` table is empty. The setup token is an HMAC of `APP_KEY` and a random nonce in `/data/.secrets/setup_nonce` (mode 600). The start script runs `rustybar:setup-url --rotate` on each start, so a setup URL from an old log stops working. |
+| `services::login_link` | A one-time signed login URL (15 minutes) with a nonce in the cache. `rustybar:install` and `rustybar:demo` return it. The link replaces the password only. A user with two-factor authentication on must pass the two-factor challenge after the link. |
+| `services::app_url` | Absolute URLs on `APP_URL`. Each link that leaves the app, for example in an email, uses it. |
+| `services::api_tokens` | The API tokens of the REST API and the MCP servers, in the Sanctum 4 format of v0.2.0, so old tokens keep working. |
+| `services::two_factor` | TOTP codes and recovery codes. The secret and the codes are encrypted with `APP_KEY`, in the format of v0.2.0. |
+| `services::sdk_snippets` | Reads `resources/data/sdk-snippets.json` and replaces the placeholders with the values of a project. It also makes the README block. |
+| `services::project_access` | Finds a project for the current user. A project of another organization answers 404. |
+| `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
-### Console commands (`app/Console/Commands`)
+### Console commands (`src/console/`)
 
-`main` has `rustybar:install` (`--prepare`, `--json`) and `rustybar:setup-url`. `Concerns\WritesJsonOutput` writes the JSON shape of the agent contract: `{"ok":true,"command":"...","schema":1,"data":{},"errors":[]}`. The exit codes are `0` success, `1` failed, `2` bad input and `3` conflict.
+`src/console/envelope.rs` writes the JSON shape of the agent contract: `{"ok":true,"command":"...","schema":1,"data":{},"errors":[]}`. The exit codes are `0` success, `1` failed, `2` bad input and `3` conflict.
 
-The other commands are `rustybar:status`, `rustybar:doctor [--fix]`, `rustybar:token:create|list|revoke`, `rustybar:mcp:connect`, `rustybar:user:list`, `rustybar:user:password`, `rustybar:project:create|list|keys`, `rustybar:demo`, `rustybar:prune`, `rustybar:issues:unmute`, `rustybar:alerts:dispatch` and `rustybar:openapi`. Run `php artisan list rustybar` for the full list.
+The commands are `rustybar:install`, `rustybar:setup-url`, `rustybar:status`, `rustybar:doctor [--fix]`, `rustybar:token:create|list|revoke`, `rustybar:mcp:connect`, `rustybar:user:list`, `rustybar:user:password`, `rustybar:project:create|list|keys`, `rustybar:demo`, `rustybar:prune`, `rustybar:issues:unmute`, `rustybar:alerts:dispatch`, `rustybar:openapi` and `mcp:start`. Run `rustybar list` for the full list.
 
-### Listeners
+### Ingest health
 
-`CheckIngestHealth` listens to `DiagnosingHealth`. When `RUSTYBAR_INGEST_HEALTH_URL` is set and `RUSTYBAR_INGEST` is not false, `/up` fails if the ingest does not answer `{"status":"ok"}`.
+`services::ingest_health` reads `/healthz` of the server over HTTP, because a command runs in another process. `rustybar:status` and `rustybar:doctor` show the result. `RUSTYBAR_INGEST_HEALTH_URL` changes the URL. `RUSTYBAR_INGEST=false` turns the check off.
 
 ---
 
@@ -190,7 +198,7 @@ The other commands are `rustybar:status`, `rustybar:doctor [--fix]`, `rustybar:t
 
 1. On the first start with an empty database, the start script of the image makes `APP_KEY` in `/data/.secrets/app_key` (mode 600). On each start, it runs the migrations.
 2. The ready service prints the setup URL as the last log line: `→ Open http://localhost:8080/setup?token=...`.
-3. While no user exists, `RedirectToSetup` sends `GET /` and `GET /login` to `/setup`, and `/register` goes to `/setup`.
+3. While no user exists, the `setup` middleware (`src/http/middleware/setup.rs`) sends `GET /` and `GET /login` to `/setup`, and `/register` goes to `/setup`.
 4. `/setup` shows the form only for the correct token. Without the token, it shows the commands that print the setup URL.
 5. The form creates the owner, the organization and the first project. Then it logs the owner in and opens `/projects/<id>/first-event`.
 6. After the first user exists, `GET /setup` goes to `/login`, `POST /setup` answers 404, and `/register` answers 404.
@@ -235,11 +243,11 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
 5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal of the mail server (a 5xx reply) fails the job with no other try.
 
-The Slack, Discord and webhook bodies are byte-identical to the PHP app. `tests/alerts_golden.rs` compares them with bodies that the PHP code recorded.
+The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts_golden.rs` compares them with bodies that v0.2.0 recorded.
 
 The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. It stops after 10 s and reads at most 64 KiB of an answer. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
 
-`notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the PHP app and the Rust app read the same rows. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
+`notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the rows of v0.2.0 still decrypt. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 
 The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
 
@@ -259,7 +267,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 
 ## Routing Architecture
 
-### Web routes (`routes/web.php`, `routes/settings.php`)
+### Web routes (`src/routes/web.rs`)
 
 | Route | Notes |
 |-------|-------|
@@ -270,12 +278,12 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/projects/{project}/...` | The issues, an issue page, the releases, the alert rules, the keys and the settings of one project. |
-| `GET /projects/{project}/first-event` | The first-run page of a project (`Projects\FirstEventController`). It answers 404 for a user of another organization. |
+| `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
 | `/settings/*` | Profile, security (password and two-factor) and appearance. |
 
-Fortify adds the login, logout, password reset, email verification and two-factor routes.
+The same file has the login, logout, password reset, email verification and two-factor routes.
 
-`routes/api.php` has the REST API under `/api/v1`, with Sanctum tokens. `routes/ai.php` has the product MCP server at `/mcp`, the instance-admin MCP server (`rustybar-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
+`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`rustybar-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
 
 ### Ingest routes (`src/routes/ingest.rs`)
 
@@ -294,18 +302,19 @@ The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptI
 
 ### Error pages
 
-`resources/views/errors/` has the 401, 403, 404, 419, 429, 500 and 503 pages. `errors/layout.blade.php` loads no build assets and no outside fonts. It copies the color tokens of `resources/css/app.css` into an inline `<style>`, with a dark theme. Each page says what happened and gives one next step.
+`resources/views/errors/` has the 401, 403, 404, 419, 429, 500 and 503 pages. The pages are MiniJinja views. `errors/layout.html` loads no build assets and no outside fonts. It copies the color tokens of `resources/css/app.css` into an inline `<style>`, with a dark theme. Each page says what happened and gives one next step.
 
 ---
 
 ## Authentication & Authorization
 
-- Fortify handles the login, password reset, email verification and two-factor authentication.
-- Public registration is off (`config/fortify.php`). The setup page creates the owner. An owner or an admin invites other people on the Members page. The page shows the invitation link one time, and the person opens it to make an account or to join with an existing account.
+- The app has its own session login, password reset, email verification and two-factor authentication (`src/http/handlers/`). The sessions are in the database.
+- There is no public registration. The setup page creates the owner. An owner or an admin invites other people on the Members page. The page shows the invitation link one time, and the person opens it to make an account or to join with an existing account.
+- The secret, QR code and recovery codes routes of two-factor authentication answer only before the confirmation. After the confirmation, they answer 404. The recovery codes show one time after the confirmation and after a new set is made.
 - The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, rotate keys, revoke all tokens and delete data.
 - In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.
 
-API tokens are Sanctum tokens with abilities (`App\Support\TokenAbilities`): `issues:read`, `issues:write`, `projects:read`, `projects:write` and `releases:read`. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less.
+API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write` and `releases:read`. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less.
 
 ---
 
@@ -313,9 +322,9 @@ API tokens are Sanctum tokens with abilities (`App\Support\TokenAbilities`): `is
 
 `resources/data/sdk-snippets.json` holds the setup snippets of the official SDKs: Laravel, PHP, JavaScript, Vue, React, Node.js and Python for Sentry, and Laravel, PHP, JavaScript, Node.js and Python for Rollbar. It also holds the `curl` test command, which sends a minimal Sentry envelope.
 
-- The first-run page renders the snippets with the values of the project through `SdkSnippets::render()`.
+- The first-run page shows the snippets with the values of the project through `sdk_snippets::render()`.
 - `README.md` shows the same snippets with example values between the `sdk-snippets` markers.
-- After a change to the JSON file, run `php scripts/sync-readme-snippets.php`. `SdkSnippetsTest` fails when the README block is not the same.
+- If you change the JSON file, change the README block to match. `tests/sdk_snippets.rs` fails when the README block is not the same.
 
 The first-run page polls the `firstEvent` prop every 3 seconds with an Inertia partial reload. It stops when the first event exists.
 
@@ -367,7 +376,7 @@ The health check passes with `waiting: rustybar runs the migrations` while the s
 - No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable.
 - `deploy/docker/rustybar/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/rustybar` reads it, so `docker exec rustybar rustybar <command>` has the key.
 - The app reads the `DB_*` variables, and `DB_SEARCH_PATH` for Postgres. The ingest uses the connection of the app.
-- `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR`, `RUSTYBAR_INGEST_HEALTH_URL`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect.
+- `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `RUSTYBAR_INGEST` and `RUSTYBAR_INGEST_HEALTH_URL` change only the ingest check of `rustybar:status` and `rustybar:doctor`.
 
 `docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume.
 
@@ -375,14 +384,15 @@ The health check passes with `waiting: rustybar runs the migrations` while the s
 
 ## Tests
 
-- `tests/Feature/Instance`: the install command, the setup page, the setup URL and `/up`.
-- `tests/Feature/Database`: the schema on SQLite and Postgres, and the contract with `docs/schema.md` and the Rust marker.
-- `tests/Feature/Projects/FirstEventPageTest.php`: the first-run page and its access rule.
-- `tests/Feature/ErrorPagesTest.php` and `tests/Feature/Auth`: the error pages, the login, and the closed registration.
+- `tests/*.rs`: the HTTP feature tests (`#[laravel::test]`), one file for each resource. They run on SQLite, and on Postgres 17 with `TEST_DATABASE_URL`.
+- `tests/setup.rs`, `tests/cli_install.rs` and `tests/cli_*.rs`: the setup page, the install command and the other commands.
+- `tests/database.rs`: the migrations and the schema marker of the ingest.
 - `tests/docker_files.rs`: the defaults, the start script, the s6 services and the compose files of the image.
+- `tests/install_script.rs`: `install.sh` against a fake `docker` command.
+- `tests/ingest_*.rs`: the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app. `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
+- `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary.
 - `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
 - `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN.
-- `tests/ingest_*.rs`: the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app. `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
 
 CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh` and `scripts/test-upgrade.sh`.
 
@@ -390,8 +400,8 @@ CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on P
 
 ## Key Patterns & Conventions
 
-- Laravel owns the schema. Rust reads the migration marker at start and stops with a clear error when the schema is not the expected schema.
-- Times are UTC. On SQLite, both processes write the text format `YYYY-MM-DD HH:MM:SS`, so text comparison and `ORDER BY` work.
+- The app owns the schema. The ingest reads the migration marker and writes nothing until the schema is the expected schema.
+- Times are UTC. The ingest writes the text format `YYYY-MM-DD HH:MM:SS`. Write and compare times through `support::utc`, so text comparison and `ORDER BY` work on SQLite.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres.
 - A project of another organization answers 404, not 403.
 - Each `rustybar:` command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.

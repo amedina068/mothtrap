@@ -11,11 +11,11 @@ These files belong to the contract:
 | `crates/ingest-core/src/model.rs` | The serde structs of the model. |
 | `crates/ingest-core/src/payload.rs` | The gzip codec in Rust. |
 | `crates/ingest-core/src/limits.rs` | The size limits in Rust. |
-| `app/Support/EventPayload.php` | The gzip codec in PHP. |
+| `src/support/event_payload.rs` | The gzip codec that the dashboard uses to read the column. |
 | `tests/fixtures/events/*.json` | Normalized events. Each one matches the JSON Schema. |
 | `tests/fixtures/raw/` | Raw SDK input and the normalized event that it must produce. |
 
-`ingest-core/tests/fixtures.rs` and `tests/Feature/Contract/EventFixturesTest.php` read the same fixtures. If the model and a fixture are different, both test suites fail.
+`crates/ingest-core/tests/fixtures.rs` reads the fixtures. If the model and a fixture are different, the tests fail.
 
 ## The payload column
 
@@ -393,7 +393,7 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 
 `tests/fixtures/raw/` has the raw input of 4 SDKs. `tests/fixtures/raw/pairs.json` names the normalized event that each raw file must produce. It also gives the `received_at` value, the IP address of the HTTP client, and the content type. The default PII rules are on.
 
-`tests/fixtures/payload/` has the same event, encoded by PHP (`message-only.php.json.gz`) and by Rust (`message-only.rust.json.gz`). Each language decodes the file of the other language.
+`tests/fixtures/payload/` has the same event, encoded by the PHP app of v0.2.0 (`message-only.php.json.gz`) and by Rust (`message-only.rust.json.gz`). The Rust tests decode both files, so the payloads that v0.2.0 wrote stay readable.
 
 ### Use the golden pairs in an ingest test
 

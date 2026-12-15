@@ -122,7 +122,7 @@ Each level has a word, an icon and a color. Color is never the only signal.
 
 | Family | Source | Use |
 |--------|--------|-----|
-| Instrument Sans 400, 500, 600 | `bunny()` in `vite.config.ts`, added by `@fonts` in `resources/views/app.blade.php` | Headings, body text, labels, buttons |
+| Instrument Sans 400, 500, 600 | `bunny()` in `vite.config.ts`, added by `{{ fonts() }}` in `resources/views/app.html` | Headings, body text, labels, buttons |
 | The system monospace font | Tailwind `font-mono` | Everything a person copies or compares |
 
 - Use `font-mono` for ids, event ids, fingerprints, DSNs, tokens, URLs, times, releases, file paths and stack frames.
@@ -181,7 +181,7 @@ Use named imports from `lucide-react`, for example `import { Copy } from 'lucide
 
 ## Components
 
-The base components are the shadcn files in `resources/js/components/ui`. Slice B1c restyled these files:
+The base components are the shadcn files in `resources/js/components/ui`. rustybar restyled these files:
 
 | Component | Rules |
 |-----------|-------|
@@ -197,9 +197,9 @@ The base components are the shadcn files in `resources/js/components/ui`. Slice 
 
 - Use one primary button in each view. A dialog is a separate view.
 - A destructive action uses `outline` or `ghost`. Use the `destructive` variant only in the confirm dialog.
-- Do not change a file in `components/ui` for one page. After B2, the folder is frozen.
+- Do not change a file in `components/ui` for one page. The folder is frozen.
 
-The shared components come from slice B2: `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline` and `TagSummary`. Each DSN, token, key, command and snippet has a `CopyButton`.
+The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline` and `TagSummary`. Each DSN, token, key, command and snippet has a `CopyButton`.
 
 ## Accessibility
 
@@ -284,7 +284,7 @@ A button in flight is disabled and shows a spinner. Undo exists only for issue s
 
 ## Error pages
 
-The HTTP error pages (`resources/views/errors/`) load no build assets and no outside fonts. `errors/layout.blade.php` copies the token values that it needs into an inline `<style>`, with a `prefers-color-scheme: dark` block. `resources/views/app.blade.php` copies `--background` for the first paint. No step generates these copies. If you change one of these tokens in `app.css`, copy the new value into both files in the same commit.
+The HTTP error pages (`resources/views/errors/`) load no build assets and no outside fonts. `errors/layout.html` copies the token values that it needs into an inline `<style>`, with a `prefers-color-scheme: dark` block. `resources/views/app.html` copies `--background` for the first paint. No step generates these copies. If you change one of these tokens in `app.css`, copy the new value into both files in the same commit.
 
 ## Banned
 
