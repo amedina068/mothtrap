@@ -169,7 +169,7 @@ pub fn llms_txt(site: &str) -> String {
             "",
             "Create the owner, the first project and an API token:",
             "",
-            "    docker exec rustybar php artisan rustybar:install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
+            "    docker exec rustybar rustybar rustybar:install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
             "",
             "The command prints one JSON object. Give data.login_url to the person. The link works one time.",
         ]
@@ -198,7 +198,7 @@ pub fn llms_txt(site: &str) -> String {
         String::new(),
         "The admin server operates the instance. It runs over stdio. Start it through SSH:".to_owned(),
         String::new(),
-        format!("    ssh <host> docker exec -i rustybar php artisan mcp:start {ADMIN_HANDLE}"),
+        format!("    ssh <host> docker exec -i rustybar rustybar mcp:start {ADMIN_HANDLE}"),
         String::new(),
         "A destructive tool returns a preview first and needs confirm: true.".to_owned(),
         String::new(),

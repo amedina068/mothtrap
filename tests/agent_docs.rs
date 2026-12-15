@@ -1,6 +1,6 @@
 //! The discovery files for agents and the API reference. Ported from `AgentDocsTest` and
 //! `ApiDocsAccessTest` (php-final). `llms.txt` and `skill.md` must be the text that the PHP app
-//! rendered for the same URL.
+//! rendered for the same URL. The command lines in them use the `rustybar <command>` form.
 
 use app::models::{Organization, OrganizationUser, Role, User};
 use laravel::model::create;
@@ -13,13 +13,13 @@ fn fixture(name: &str) -> String {
 }
 
 #[laravel::test]
-async fn llms_txt_is_the_text_of_the_php_app(app: Application) {
+async fn llms_txt_is_the_text_of_the_fixture(app: Application) {
     let response = app.get("/llms.txt").await;
 
     response
         .assert_ok()
         .assert_header("content-type", "text/plain; charset=UTF-8");
-    assert_eq!(response.text(), fixture("php-llms.txt"));
+    assert_eq!(response.text(), fixture("llms.txt"));
 }
 
 #[laravel::test]

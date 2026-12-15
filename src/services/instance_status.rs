@@ -15,7 +15,7 @@ use crate::support::utc;
 
 /// The command that starts the instance-admin MCP server over stdio.
 pub fn admin_stdio_command() -> String {
-    format!("php artisan mcp:start {ADMIN_HANDLE}")
+    format!("rustybar mcp:start {ADMIN_HANDLE}")
 }
 
 /// The snapshot. A database that does not answer gives `null` for the values that need it.

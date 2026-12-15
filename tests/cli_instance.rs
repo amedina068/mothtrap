@@ -170,10 +170,7 @@ async fn the_status_has_every_field_of_the_contract(app: Application) -> laravel
     assert_eq!(data["ingest"]["url"], ingest_health::url());
     assert_eq!(data["mcp"]["url"], "http://localhost/mcp");
     assert_eq!(data["mcp"]["enabled"], true);
-    assert_eq!(
-        data["mcp"]["admin_stdio_command"],
-        "php artisan mcp:start rustybar-admin"
-    );
+    assert_eq!(data["mcp"]["admin_stdio_command"], "rustybar mcp:start rustybar-admin");
     assert_eq!(data["mcp"]["admin_http_enabled"], false);
     assert_eq!(data["owner_exists"], true);
     assert_eq!(data["projects_count"], 1);

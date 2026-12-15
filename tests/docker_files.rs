@@ -301,3 +301,92 @@ fn each_database_attempt_of_the_start_script_has_a_time_limit() {
     assert!(init.contains("timeout 10 /app/rustybar migrate:status"));
     assert!(init.contains("waited=$(($(date +%s) - wait_start))"));
 }
+
+/// The product and its docs show the `rustybar <command>` form. The old form stays only where it
+/// is correct: the `php` shim and its tests, the old PHP image in the upgrade test, the INSTALL
+/// line about old MCP configs, the changelog, and `sentry:test` of a Laravel app that uses the
+/// Sentry SDK.
+#[test]
+fn the_product_shows_no_php_artisan_command() {
+    const OLD_FORM: &str = "php artisan";
+    const ALLOWED_FILES: [&str; 5] = [
+        "CHANGELOG.md",
+        "deploy/docker/rustybar/php",
+        "scripts/test-image.sh",
+        "scripts/test-upgrade.sh",
+        "tests/docker_files.rs",
+    ];
+    const ALLOWED_LINES: [(&str, &str); 3] = [
+        ("INSTALL.md", "Old MCP client configs that run `php artisan mcp:start`"),
+        ("README.md", "php artisan sentry:test"),
+        ("resources/data/sdk-snippets.json", "php artisan sentry:test"),
+    ];
+    const ROOTS: [&str; 22] = [
+        "src",
+        "resources",
+        "docs",
+        "qa",
+        "scripts",
+        "deploy",
+        "tests",
+        "crates",
+        "database",
+        "README.md",
+        "INSTALL.md",
+        "CONTRIBUTING.md",
+        "ARCHITECTURE.md",
+        "SUPPORT.md",
+        "SECURITY.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CHANGELOG.md",
+        "install.sh",
+        "Dockerfile",
+        "docker-compose.yml",
+        "docker-compose.image.yml",
+    ];
+
+    fn walk(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+        if dir.is_file() {
+            found.push(dir.to_path_buf());
+            return;
+        }
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path
+                .file_name()
+                .is_some_and(|name| name == "node_modules" || name == "target")
+            {
+                continue;
+            }
+            walk(&path, found);
+        }
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut paths = Vec::new();
+    for name in ROOTS {
+        walk(&root.join(name), &mut paths);
+    }
+
+    let mut offenders = Vec::new();
+    for path in paths {
+        let relative = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        if ALLOWED_FILES.contains(&relative.as_str()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for (number, line) in text.lines().enumerate() {
+            let allowed = ALLOWED_LINES
+                .iter()
+                .any(|(file, needle)| *file == relative && line.contains(needle));
+            if line.contains(OLD_FORM) && !allowed {
+                offenders.push(format!("{relative}:{}", number + 1));
+            }
+        }
+    }
+
+    assert!(offenders.is_empty(), "use `rustybar <command>`: {offenders:?}");
+}

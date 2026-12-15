@@ -83,7 +83,7 @@ pub fn codex_toml() -> String {
 
 /// The instance-admin server runs over stdio on the server itself.
 pub fn admin() -> Value {
-    let command = format!("docker exec -i rustybar php artisan mcp:start {ADMIN_HANDLE}");
+    let command = format!("docker exec -i rustybar rustybar mcp:start {ADMIN_HANDLE}");
 
     json!({
         "stdio": format!("ssh <host> {command}"),

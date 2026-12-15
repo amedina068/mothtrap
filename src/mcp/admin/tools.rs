@@ -130,7 +130,7 @@ async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         return Ok(error(
             "organization_not_found",
             "The organization does not exist.",
-            "Call `list-projects` to read the organization slugs, or run php artisan rustybar:install first.",
+            "Call `list-projects` to read the organization slugs, or run rustybar rustybar:install first.",
         ));
     };
 
@@ -671,7 +671,7 @@ async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> l
         return Ok(error(
             "retry_failed",
             "The queue:retry command did not retry each job.",
-            "Run php artisan queue:retry on the server and read its output.",
+            "Run rustybar queue:retry on the server and read its output.",
         ));
     }
 

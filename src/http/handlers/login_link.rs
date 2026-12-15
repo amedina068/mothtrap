@@ -9,7 +9,7 @@ use crate::models::User;
 use crate::services::login_link;
 
 const REFUSED: &str =
-    "This login link expired or was used. Run php artisan rustybar:install --json on the server to get a new link.";
+    "This login link expired or was used. Run rustybar rustybar:install --json on the server to get a new link.";
 
 /// `GET /login/link/{user}/{nonce}`. The route has no guest middleware, as in the PHP app.
 pub async fn show(

@@ -202,7 +202,7 @@ async fn migrations() -> Check {
         Some(pending) => Check::warn(
             "migrations",
             format!("{pending} migrations did not run."),
-            "Run php artisan migrate --force. The doctor does not run migrations.",
+            "Run rustybar migrate --force. The doctor does not run migrations.",
         ),
     }
 }
@@ -218,7 +218,7 @@ async fn schema_marker() -> Check {
             format!(
                 "The ingest schema migration {EXPECTED_MIGRATION} did not run. The Rust ingest does not start without it."
             ),
-            "Run php artisan migrate --force. Then restart the ingest.",
+            "Run rustybar migrate --force. Then restart the ingest.",
         ),
         None => Check::fail(
             "schema_marker",
@@ -313,7 +313,7 @@ fn spool() -> Check {
         Check::warn(
             "spool",
             format!("The spool folder {path} does not exist."),
-            "Run php artisan rustybar:doctor --fix, or set RUSTYBAR_SPOOL_DIR to the spool folder of the ingest.",
+            "Run rustybar rustybar:doctor --fix, or set RUSTYBAR_SPOOL_DIR to the spool folder of the ingest.",
         )
     } else if spool["writable"] != Value::Bool(true) {
         Check::fail(
@@ -366,7 +366,7 @@ async fn queue_heartbeat() -> Check {
                     )
                 },
             ),
-            "Start the worker: php artisan queue:work. The scheduler must also run, because it sends the heartbeat job.",
+            "Start the worker: rustybar queue:work. The scheduler must also run, because it sends the heartbeat job.",
         ),
     }
 }
@@ -384,7 +384,7 @@ async fn scheduler_heartbeat() -> Check {
                 || "The scheduler did not run yet. The retention job does not delete old events.".to_owned(),
                 |at| format!("The scheduler last ran at {}.", iso8601(at)),
             ),
-            "Run php artisan schedule:work, or add a cron entry for php artisan schedule:run each minute.",
+            "Run rustybar schedule:work, or add a cron entry for rustybar schedule:run each minute.",
         ),
     }
 }
@@ -414,7 +414,7 @@ async fn alert_dispatcher() -> Check {
                 "{waiting} {} waited longer than {SIGNAL_STALE_MINUTES} minutes. The alert dispatcher does not run, so no alert goes out.",
                 if waiting == 1 { "alert signal" } else { "alert signals" }
             ),
-            "In the Docker image, the s6 service rustybar-alerts runs the dispatcher: read docker logs, and make sure that RUSTYBAR_ALERTS is not false. Outside Docker, run php artisan rustybar:alerts:dispatch --loop as a service.",
+            "In the Docker image, the s6 service rustybar-alerts runs the dispatcher: read docker logs, and make sure that RUSTYBAR_ALERTS is not false. Outside Docker, run rustybar rustybar:alerts:dispatch --loop as a service.",
         ),
     }
 }
@@ -468,7 +468,7 @@ async fn owner() -> Check {
         Check::warn(
             "owner",
             "This instance has no owner yet.",
-            "Run php artisan rustybar:install --name=\"Your Name\" --email=you@example.com --json, or open the setup URL.",
+            "Run rustybar rustybar:install --name=\"Your Name\" --email=you@example.com --json, or open the setup URL.",
         )
     }
 }

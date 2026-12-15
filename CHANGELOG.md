@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Command texts now use `rustybar <command>`. `php artisan <command>` still works through the shim.
+
 ## [0.3.0] - 2026-12-14
 
 rustybar is now one [Laravel for Rust](https://laravel.com/rust/docs) binary. The binary is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The image has no PHP. The React and shadcn/ui dashboard is the same as before. The URLs, the API and MCP answers, the DSNs and the `--json` output of the commands do not change.

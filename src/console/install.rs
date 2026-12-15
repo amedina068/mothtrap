@@ -107,7 +107,7 @@ pub async fn install(
             EXIT_BAD_INPUT,
             "missing_option",
             "Give --name and --email to create the owner.",
-            "Run php artisan rustybar:install --name=\"Your Name\" --email=you@example.com --json.",
+            "Run rustybar rustybar:install --name=\"Your Name\" --email=you@example.com --json.",
         );
     };
 

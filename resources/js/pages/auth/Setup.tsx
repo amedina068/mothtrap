@@ -68,7 +68,7 @@ function FindSetupUrl({
                     <code className="font-mono text-[0.8125rem] text-foreground">
                         docker exec &lt;container&gt;
                     </code>{' '}
-                    before the artisan command.
+                    before the rustybar command.
                 </p>
             </div>
 

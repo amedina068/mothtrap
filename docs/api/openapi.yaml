@@ -5,7 +5,7 @@ info:
   description: |-
     The rustybar API reads the projects, issues, events and releases of one rustybar instance, and changes the state of issues. Each instance has its own URL.
 
-    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `php artisan rustybar:token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write` and `releases:read`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
+    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `rustybar rustybar:token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write` and `releases:read`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
 
     Each request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.
 

@@ -36,13 +36,13 @@ pub async fn token_create(
                 EXIT_BAD_INPUT,
                 "user_not_found",
                 &format!("No user has the email {email}."),
-                "Run php artisan rustybar:user:list to find the email.",
+                "Run rustybar rustybar:user:list to find the email.",
             ),
             None => output.fail(
                 EXIT_BAD_INPUT,
                 "no_owner",
                 "This instance has no owner.",
-                "Run php artisan rustybar:install first, or give --user=<email>.",
+                "Run rustybar rustybar:install first, or give --user=<email>.",
             ),
         };
     };
@@ -109,7 +109,7 @@ pub async fn token_list(
                     EXIT_BAD_INPUT,
                     "user_not_found",
                     &format!("No user has the email {email}."),
-                    "Run php artisan rustybar:user:list to find the email.",
+                    "Run rustybar rustybar:user:list to find the email.",
                 );
             };
 
@@ -193,7 +193,7 @@ pub async fn token_revoke(
             EXIT_BAD_INPUT,
             "invalid_id",
             &format!("The token id \"{id}\" is not a number."),
-            "Run php artisan rustybar:token:list to find the id.",
+            "Run rustybar rustybar:token:list to find the id.",
         );
     };
 
@@ -202,7 +202,7 @@ pub async fn token_revoke(
             EXIT_BAD_INPUT,
             "token_not_found",
             &format!("No token has the id {id}. Nothing changed."),
-            "Run php artisan rustybar:token:list to find the id.",
+            "Run rustybar rustybar:token:list to find the id.",
         );
     }
 

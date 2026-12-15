@@ -29,7 +29,7 @@ pub async fn status(
                 text(&data["database"]["driver"]),
                 text(&data["database"]["error"])
             ),
-            "Make sure that the DB_* variables are correct and that the database server runs. Then run php artisan rustybar:doctor.",
+            "Make sure that the DB_* variables are correct and that the database server runs. Then run rustybar rustybar:doctor.",
         )]
     };
 
