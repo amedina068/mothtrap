@@ -239,9 +239,12 @@ async fn dispatch(
     }
 
     let event = event(signal).await?;
+    // A rule with no active channel sends nothing, so it does not count as fired. Else its
+    // "Last alert" shows a time when no alert went out, for example on the default "New issues"
+    // rule of a new project.
     let matched: Vec<&ActiveRule> = rules
         .iter()
-        .filter(|rule| matches(&rule.rule, kind, signal, issue, &event))
+        .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &event))
         .collect();
 
     if matched.is_empty() {

@@ -460,6 +460,8 @@ start_container() {
         args+=(-p "$port")
     done
     args+=(-v "$RUSTYBAR_VOLUME:/data")
+    # The app prints this name in the commands that it shows, for example mcp:connect.
+    args+=(-e "RUSTYBAR_CONTAINER=$RUSTYBAR_CONTAINER")
     if [ -n "$RUSTYBAR_ENV_FILE" ]; then
         args+=(--env-file "$RUSTYBAR_ENV_FILE")
     fi
@@ -553,8 +555,12 @@ summary() {
     lines+=("It holds the database, the event spool and APP_KEY.")
     lines+=("APP_KEY encrypts the notification settings.")
     lines+=("")
-    lines+=("Next: open the setup URL and create the owner account.")
-    lines+=("Then the app shows the DSN of the first project.")
+    if [ -n "$SETUP_URL" ]; then
+        lines+=("Next: open the setup URL and create the owner account.")
+        lines+=("Then the app shows the DSN of the first project.")
+    else
+        lines+=("An owner account exists. Log in with it.")
+    fi
     if [ "$DOMAIN" != "localhost" ]; then
         lines+=("")
         lines+=("DNS: point $DOMAIN to this server.")

@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- An alert rule with no channel no longer shows a "Last alert" time. The dispatcher counts a rule as fired only when it sends to a channel.
+- A search such as `is:unresolved` that finds no issue shows a hint: the search reads only the title and the culprit.
+- A second `install.sh` run on an instance with an owner says "An owner account exists. Log in with it." Before, it said to open the setup URL.
+- `mcp:connect` prints the real container name in the admin command. `install.sh` and the Compose files set `RUSTYBAR_CONTAINER`. The Compose stack now names its container `rustybar` (or `RUSTYBAR_CONTAINER`).
+- The `mail` fix of `doctor` says to click "Send a test" on an email channel. Before, it named an MCP admin tool.
+- `status` no longer prints "Storage link".
+- The MCP `initialize` answer has the app version in `serverInfo.version`. Before, it was `1.0.0`.
+- An MCP tool refuses an argument that it does not take, with an `invalid_arguments` error that lists the arguments of the tool. Before, `list-issues {"limit": 3}` ignored `limit`.
+
 ## [0.3.1] - 2026-12-14
 
 This release gives the commands short names and removes the last PHP parts. Read "Breaking" before you upgrade. The URLs, the API and MCP answers, the DSNs and the data do not change.

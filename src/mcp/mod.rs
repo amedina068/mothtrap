@@ -39,8 +39,10 @@ impl ServerKind {
         }
     }
 
-    pub fn version(self) -> &'static str {
-        "1.0.0"
+    /// The version of the app (`APP_VERSION` of the image, or the version of the crate), so a
+    /// client sees which rustybar it talks to. Both servers have the same version.
+    pub fn version(self) -> String {
+        crate::services::instance_status::version()
     }
 
     pub fn instructions(self) -> &'static str {

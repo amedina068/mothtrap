@@ -15,7 +15,7 @@ use std::process::{Command, Output};
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
 /// The fake docker answers the read-only calls of the script. With FAKE_EXISTING=1 the container
-/// exists, as in an upgrade.
+/// exists, as in an upgrade. With FAKE_OWNER=1 an owner exists, so `setup-url` prints no URL.
 const FAKE_DOCKER: &str = r#"#!/usr/bin/env bash
 echo "$*" >> "$(dirname "$0")/../docker-calls"
 case "$*" in
@@ -24,7 +24,7 @@ case "$*" in
     "container inspect "*) [ "${FAKE_EXISTING:-0}" = "1" ] || exit 1 ;;
     "image inspect "*) exit 1 ;;
     "inspect -f {{.State.Running}} "*) echo "${FAKE_RUNNING:-true}" ;;
-    "exec "*"rustybar setup-url"*) echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
+    "exec "*"rustybar setup-url"*) [ "${FAKE_OWNER:-0}" = "1" ] || echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
     "logs "*) echo "→ Open http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
     *) exit 0 ;;
 esac
@@ -209,6 +209,45 @@ fn an_upgrade_replaces_the_container_and_keeps_the_volume() {
             .any(|call| call.starts_with("run -d --name rustybar") && call.contains("-v rustybar:/data"))
     );
     assert!(!calls.iter().any(|call| call.starts_with("volume rm")));
+}
+
+/// A second run on an instance that has an owner: the summary says to log in, not to open the
+/// setup URL.
+#[test]
+fn a_second_run_with_an_owner_says_to_log_in() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--non-interactive"],
+        &[("FAKE_EXISTING", "1"), ("FAKE_OWNER", "1"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("An owner account exists. Log in with it."), "{text}");
+    assert!(text.contains("Log in:     http://localhost:48360/login"), "{text}");
+    assert!(!text.contains("open the setup URL"), "{text}");
+    assert!(!text.contains("Setup URL:"), "{text}");
+}
+
+/// The container gets its own name, so the app prints it in mcp:connect.
+#[test]
+fn the_container_knows_its_name() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--non-interactive"],
+        &[("RUSTYBAR_CONTAINER", "rustybar-dogfood"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+    );
+    let calls = sandbox.docker_calls();
+
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert!(
+        calls.iter().any(|call| call.starts_with("run -d --name rustybar-dogfood")
+            && call.contains("-e RUSTYBAR_CONTAINER=rustybar-dogfood")),
+        "{calls:#?}"
+    );
+    assert!(stdout(&output).contains("docker exec rustybar-dogfood rustybar mcp:connect --client=claude"));
 }
 
 #[test]
