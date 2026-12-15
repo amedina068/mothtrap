@@ -28,7 +28,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, and `issue_signals`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, and `issue_signals`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. Rust also inserts the `regressed` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -87,12 +87,24 @@ One row for each group of events. Rust inserts the row for a new fingerprint and
 
 On a new event for an existing issue, Rust sets `last_seen`, adds 1 to `times_seen`, sets `last_release` when the event has a release, and sets `updated_at`.
 
-Regression: when `status = 'resolved'`, a new event is a regression in these two cases:
+Regression: when `status = 'resolved'`, Rust decides if a new event is a regression. The rule compares releases by the time that the project first saw them, not by their version text. A version such as `cc-1.0.10` does not sort reliably. Rust inserts the `releases` row of a release in the batch of its first event, so a higher `releases.id` means a release that the project saw later. "First seen after X" means "the `releases.id` is higher than the id of X".
 
-- `resolved_in_release` is null.
-- `resolved_in_release` is set, the event has a release, and the release is not equal to `resolved_in_release`. When both releases are in `releases`, the release of the event must also be newer: its `releases.id` is higher. An event from an older release is not a regression.
+The rule has three cases:
 
-On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'`. This is the only change of `status` that Rust makes. The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
+- `resolved_in_release` is null ("Resolve"): each new event is a regression.
+- `resolved_in_next_release` is false ("Resolve in release X"): `resolved_in_release` is X, the release that has the fix.
+  - An event from X is a regression, because X has the fix.
+  - An event from a release first seen after X is a regression.
+  - An event from a release first seen before X is not a regression.
+  - While X has no `releases` row, no event came from X yet. Each event release is older than X, so it is not a regression.
+- `resolved_in_next_release` is true ("Resolve in the next release"): `resolved_in_release` is the latest release of the issue at the resolve. The fix ships in a later release.
+  - An event from that release, or from a release first seen before it, is not a regression.
+  - An event from a release first seen after it is a regression.
+  - If that release has no `releases` row, an event from another release is a regression.
+
+In the last two cases, an event with no release is not a regression.
+
+On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'` and one `issue_activity` row with `type = 'regressed'`. This is the only change of `status` that Rust makes. The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -109,7 +121,8 @@ On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_re
 | `is_regression` | `tinyint(1)` | `boolean` | no | Laravel, Rust | Rust sets true on a regression. Laravel sets false when a user resolves the issue. |
 | `regressed_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time of the last regression. |
 | `resolved_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | Laravel sets it on resolve. Rust sets null on a regression. |
-| `resolved_in_release` | `varchar` | `character varying(200)` | yes | Laravel | Rust reads it for the regression rule. "Resolve in next release" sets it to the latest release of the issue. |
+| `resolved_in_release` | `varchar` | `character varying(200)` | yes | Laravel | Rust reads it for the regression rule. "Resolve in release X" sets it to X. "Resolve in the next release" sets it to the latest release of the issue. |
+| `resolved_in_next_release` | `tinyint(1)` | `boolean` | no | Laravel | Default `false`. True when the user chose "Resolve in the next release". Rust reads it for the regression rule. The migration `2026_12_15_000100` set it to true on the issues that were resolved in a release before it ran, because the old rule was the "next release" rule. |
 | `muted_until` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `assigned_user_id` | `integer` | `bigint` | yes | Laravel | |
 | `first_seen` | `datetime` | `timestamp(0) without time zone` | no | Rust | Set at insert. |
@@ -216,6 +229,19 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 | `issue_id` | `integer` | `bigint` | no | Rust | |
 | `release` | `varchar` | `character varying(200)` | no | Rust | |
 
+### `issue_activity`
+
+The Activity feed of an issue. Laravel inserts a row when a user changes the issue, and when a mute ends. Rust inserts one row on each regression, in the same transaction as the regression.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `id` | `integer` | `bigint` | no | Laravel, Rust | |
+| `issue_id` | `integer` | `bigint` | no | Laravel, Rust | |
+| `user_id` | `integer` | `bigint` | yes | Laravel | The user who acted. Null for a row of Rust and for the end of a mute. |
+| `type` | `varchar` | `character varying(32)` | no | Laravel, Rust | Rust writes only `regressed`. Laravel writes `resolved`, `resolved_in_release`, `unresolved`, `muted`, `unmuted`, `assigned`, `unassigned` and `commented`. |
+| `data` | `text` | `json` | yes | Laravel, Rust | For `regressed`: `{"event_id": "…", "release": "cc-1.0.2"}`. The release is null when the event has no release. For `resolved_in_release`: `{"release": "cc-1.0.0"}`, with `"next_release": true` for "Resolve in the next release". |
+| `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
+
 ### `issue_signals`
 
 The outbox from Rust to the Laravel alert dispatcher. Rust inserts a row. Laravel reads the rows with `processed_at IS NULL` in `id` order, sends the notifications, and sets `processed_at`.
@@ -243,7 +269,7 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 
 ### `releases`
 
-Rust inserts a row for each new release that an event names, with `ON CONFLICT (project_id, version) DO NOTHING`. A later deploy API will let Laravel add a release.
+Rust inserts a row for each new release that an event names, with `ON CONFLICT (project_id, version) DO NOTHING`. A later deploy API will let Laravel add a release. The order of `id` in a project is the order in which the project first saw the releases. The regression rule of `issues` uses this order.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -289,4 +315,4 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 
 ## Tables that only Laravel uses
 
-Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `issue_activity`, `organization_invitations`, `personal_access_tokens` (the API tokens), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them.
+Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them.

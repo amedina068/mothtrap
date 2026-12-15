@@ -108,6 +108,7 @@ struct IssueState {
     id: i64,
     status: String,
     resolved_in_release: Option<String>,
+    resolved_in_next_release: bool,
 }
 
 /// The issues of a batch: (project id, issue id) and the id of the last event. The threshold
@@ -136,14 +137,22 @@ impl<'a> Pairs<'a> {
     }
 }
 
-/// The decision of the regression rule (`docs/schema.md`, `issues`).
+/// The decision of the regression rule for an event of a resolved issue (`docs/schema.md`,
+/// `issues`). A release is first seen after another release when its `releases.id` is higher:
+/// the ingest inserts the row of a release on its first event.
 ///
 /// - `resolved_in_release` is null: a regression.
-/// - It is set and the event has a release that is not equal: a regression, except when the
-///   release of the event is older. A release is older when its `releases.id` is lower. An event
-///   with no release is not a regression.
+/// - The event has no release: not a regression.
+/// - "Resolve in release X" (`next_release` false): an event of X, or of a release first seen
+///   after X, is a regression. An event of an older release is not. While X has no row in
+///   `releases`, no event came from X yet, so each release of an event is older.
+/// - "Resolve in the next release" (`next_release` true): `resolved_in_release` is the latest
+///   release at the resolve. An event of that release or of an older release is not a
+///   regression. An event of a release first seen after it is. When that release has no row,
+///   an event of another release is a regression.
 fn is_regression(
     resolved_in_release: Option<&str>,
+    next_release: bool,
     event_release: Option<&str>,
     release_ids: Option<(Option<i64>, Option<i64>)>,
 ) -> bool {
@@ -154,11 +163,11 @@ fn is_regression(
         return false;
     };
     if release == resolved {
-        return false;
+        return !next_release;
     }
     match release_ids {
         Some((Some(event_id), Some(resolved_id))) => event_id > resolved_id,
-        _ => true,
+        _ => next_release,
     }
 }
 
@@ -441,6 +450,7 @@ async fn write_in_transaction(
                 let regression = issue.status == "resolved"
                     && is_regression(
                         issue.resolved_in_release.as_deref(),
+                        issue.resolved_in_next_release,
                         event.release.as_deref(),
                         release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
                     );
@@ -448,6 +458,7 @@ async fn write_in_transaction(
                 if regressed {
                     let signal = Signal::new(event.project_id, issue.id, "regression", &event.event_id);
                     insert_signal(tx, pg, signal, &now_text).await?;
+                    insert_regression_activity(tx, pg, issue.id, event, &now_text).await?;
                     result.regressions += 1;
                 }
                 issue.id
@@ -566,6 +577,7 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
         id: row.try_get(0)?,
         status: row.try_get(1)?,
         resolved_in_release: row.try_get(2)?,
+        resolved_in_next_release: row.try_get(3)?,
     })
 }
 
@@ -573,7 +585,8 @@ async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> lar
     let row = q(
         tx,
         pg,
-        "SELECT id, status, resolved_in_release FROM issues WHERE project_id = ? AND fingerprint = ?",
+        "SELECT id, status, resolved_in_release, resolved_in_next_release FROM issues \
+         WHERE project_id = ? AND fingerprint = ?",
     )
     .bind(event.project_id)
     .bind(event.fingerprint.as_str())
@@ -585,7 +598,7 @@ async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> lar
             q(
                 tx,
                 pg,
-                "SELECT id, status, resolved_in_release FROM issues \
+                "SELECT id, status, resolved_in_release, resolved_in_next_release FROM issues \
                  WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1",
             )
             .bind(event.project_id)
@@ -715,6 +728,30 @@ async fn release_ids(
             .await?;
     }
     Ok(Some((ids[0], ids[1])))
+}
+
+/// The `regressed` row of the activity of the issue, with no user: the ingest opened the issue
+/// again. The data names the event and its release.
+async fn insert_regression_activity(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    issue_id: i64,
+    event: &NewEvent,
+    now: &str,
+) -> laravel::Result<()> {
+    let data = serde_json::json!({ "event_id": event.event_id, "release": event.release }).to_string();
+    q(
+        tx,
+        pg,
+        "INSERT INTO issue_activity (issue_id, user_id, type, data, created_at) VALUES (?, NULL, ?, ?json, ?ts)",
+    )
+    .bind(issue_id)
+    .bind("regressed")
+    .bind(data)
+    .bind(now)
+    .statement()
+    .await?;
+    Ok(())
 }
 
 async fn insert_signal(tx: &mut Transaction<'_>, pg: bool, signal: Signal<'_>, now: &str) -> laravel::Result<()> {
@@ -872,17 +909,39 @@ mod tests {
     }
 
     #[test]
-    fn the_regression_rule() {
+    fn the_regression_rule_with_no_release() {
         // Resolved with no release: each event is a regression.
-        assert!(is_regression(None, None, None));
-        assert!(is_regression(None, Some("1.0"), None));
-        // Resolved in 1.0: an event of 1.0 or with no release is not.
-        assert!(!is_regression(Some("1.0"), Some("1.0"), None));
-        assert!(!is_regression(Some("1.0"), None, None));
-        // A newer release is a regression. An older release is not.
-        assert!(is_regression(Some("1.0"), Some("1.1"), Some((Some(5), Some(3)))));
-        assert!(!is_regression(Some("1.0"), Some("0.9"), Some((Some(2), Some(3)))));
-        // The resolved release is not in the table: a regression.
-        assert!(is_regression(Some("1.0"), Some("1.1"), Some((Some(5), None))));
+        assert!(is_regression(None, false, None, None));
+        assert!(is_regression(None, false, Some("1.0"), None));
+    }
+
+    #[test]
+    fn the_regression_rule_of_resolve_in_the_next_release() {
+        // Resolved in the next release after 1.0: an event of 1.0 or with no release is not.
+        assert!(!is_regression(Some("1.0"), true, Some("1.0"), None));
+        assert!(!is_regression(Some("1.0"), true, None, None));
+        // A release first seen after 1.0 is a regression. An older release is not.
+        assert!(is_regression(Some("1.0"), true, Some("1.1"), Some((Some(5), Some(3)))));
+        assert!(!is_regression(Some("1.0"), true, Some("0.9"), Some((Some(2), Some(3)))));
+        // 1.0 is not in the table: another release is a regression.
+        assert!(is_regression(Some("1.0"), true, Some("1.1"), Some((Some(5), None))));
+    }
+
+    #[test]
+    fn the_regression_rule_of_resolve_in_a_release() {
+        // Resolved in 1.2: an event of 1.2 is a regression, because 1.2 has the fix.
+        assert!(is_regression(Some("1.2"), false, Some("1.2"), Some((Some(7), Some(7)))));
+        // A release first seen after 1.2 is a regression. An older release is not.
+        assert!(is_regression(Some("1.2"), false, Some("1.3"), Some((Some(8), Some(7)))));
+        assert!(!is_regression(
+            Some("1.2"),
+            false,
+            Some("1.1"),
+            Some((Some(6), Some(7)))
+        ));
+        // 1.2 is not in the table yet: no event came from it, so 1.1 is older.
+        assert!(!is_regression(Some("1.2"), false, Some("1.1"), Some((Some(6), None))));
+        // An event with no release is not a regression.
+        assert!(!is_regression(Some("1.2"), false, None, None));
     }
 }

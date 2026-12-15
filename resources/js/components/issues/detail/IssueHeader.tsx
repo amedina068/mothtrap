@@ -30,6 +30,7 @@ export function IssueHeader({ issue, link, actions }: IssueHeaderProps) {
                         status={issue.status}
                         regression={issue.is_regression}
                         resolvedInRelease={issue.resolved_in_release}
+                        resolvedInNextRelease={issue.resolved_in_next_release}
                     />
                     {mutedUntil && (
                         <span className="text-sm text-muted-foreground">
