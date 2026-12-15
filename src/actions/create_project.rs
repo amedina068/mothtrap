@@ -28,7 +28,9 @@ pub async fn create_project(
     let name = name.to_owned();
     let platform = platform.map(str::to_owned);
 
-    db::transaction(async move |_| {
+    // On SQLite, another process can write after this transaction read. Then the transaction runs
+    // again. Inside the transaction of a caller, it runs one time.
+    db::transaction_with_attempts(3, async move |_| {
         let slug = unique_slug(organization_id, &name).await?;
 
         let project = create!(Project {

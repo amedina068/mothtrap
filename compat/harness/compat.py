@@ -128,7 +128,7 @@ def wait_ready(timeout: int = 300) -> float:
 
 def install() -> dict[str, Any]:
     result = sh(
-        ["docker", "exec", CORE, "php", "artisan", "rustybar:install", "--name=Compat Owner",
+        ["docker", "exec", CORE, "rustybar", "rustybar:install", "--name=Compat Owner",
          "--email=compat@example.com", "--organization=Compat", "--project=Compat harness", "--json"],
         check=False,
         timeout=120,
@@ -186,12 +186,12 @@ def harness_checks(run: Run, envelope: dict[str, Any], store: DbStore, ready_sec
     run.add(target, sdk, "healthz", "healthz", health)
 
     # Only a client on the loopback gets the full JSON (docs/ingest-health.md).
-    result = sh(["docker", "exec", CORE, "curl", "-s", "-w", "\\n%{http_code}", "http://127.0.0.1:8000/healthz"], check=False, timeout=30)
+    result = sh(["docker", "exec", CORE, "curl", "-s", "-w", "\\n%{http_code}", "http://127.0.0.1:8080/healthz"], check=False, timeout=30)
     body_text, _, code = result.stdout.rstrip().rpartition("\n")
     try:
         full = checks.health(int(code), json.loads(body_text))
     except ValueError as error:
-        full = checks.Result(checks.FAIL, f"GET http://127.0.0.1:8000/healthz in the container failed: {result.stdout[-200:]} ({error})")
+        full = checks.Result(checks.FAIL, f"GET http://127.0.0.1:8080/healthz in the container failed: {result.stdout[-200:]} ({error})")
     run.add(target, sdk, "healthz", "healthz_full", full)
 
     logged = [r for r in read_proxy_log(run) if r["path"] == "/healthz"]

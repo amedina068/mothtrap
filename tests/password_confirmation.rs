@@ -68,7 +68,7 @@ async fn a_wrong_password_is_an_error(app: Application) -> laravel::Result<()> {
         .from("/user/confirm-password")
         .form([("password", "wrong")])
         .await
-        .assert_invalid_messages(&[("password", "The provided password is incorrect.")])
+        .assert_invalid_messages(&[("password", "The provided password was incorrect.")])
         .assert_session_missing("auth.password_confirmed_at");
 
     Ok(())

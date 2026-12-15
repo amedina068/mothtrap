@@ -28,11 +28,15 @@ pub struct NewOwner {
 /// Creates the owner only when the instance has no user yet. Two requests can pass the first
 /// check at the same time. The lock and the second check inside the transaction make sure that
 /// only one owner gets created. Returns `None` when a user already exists.
+///
+/// On SQLite, the queue worker and the scheduler of a new container write at the same time as
+/// `rustybar:install`. A transaction that read before such a write cannot write, so the
+/// transaction runs again, up to 3 times.
 pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>> {
     cache::lock("rustybar:instance-setup", 30.seconds())?
         .block(10.seconds())
         .get(async move || {
-            db::transaction(async move |_| {
+            db::transaction_with_attempts(3, async move |_| {
                 if !instance_setup::is_needed().await? {
                     return Ok(None);
                 }

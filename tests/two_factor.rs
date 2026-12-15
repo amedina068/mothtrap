@@ -584,3 +584,51 @@ async fn the_disable_removes_the_secret_and_the_codes(app: Application) -> larav
 
     Ok(())
 }
+
+/// A JSON client gets `200` with an empty JSON string, as the Fortify responses
+/// (`TwoFactorEnabledResponse`, `TwoFactorConfirmedResponse`, `TwoFactorDisabledResponse` and
+/// `RecoveryCodesGeneratedResponse`) answer a request that wants JSON.
+#[laravel::test]
+async fn a_json_client_gets_200_from_each_setup_write(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.post("/user/two-factor-authentication")
+        .acting_as(&user)
+        .with_session(confirmed())
+        .header("accept", "application/json")
+        .await
+        .assert_ok();
+
+    let pending = User::find_or_fail(user.id).await?;
+    let secret = actions::secret(&pending)?.expect("a pending secret");
+    let code = two_factor::code_at(&secret, two_factor::current_step()).expect("a valid secret");
+
+    app.post("/user/confirmed-two-factor-authentication")
+        .acting_as(&pending)
+        .with_session(confirmed())
+        .header("accept", "application/json")
+        .json(json!({ "code": code }))
+        .await
+        .assert_ok();
+
+    let confirmed_user = User::find_or_fail(user.id).await?;
+    assert!(confirmed_user.has_enabled_two_factor_authentication());
+
+    app.post("/user/two-factor-recovery-codes")
+        .acting_as(&confirmed_user)
+        .with_session(confirmed())
+        .header("accept", "application/json")
+        .await
+        .assert_ok();
+
+    app.delete("/user/two-factor-authentication")
+        .acting_as(&confirmed_user)
+        .with_session(confirmed())
+        .header("accept", "application/json")
+        .await
+        .assert_ok();
+
+    assert!(User::find_or_fail(user.id).await?.two_factor_secret.is_none());
+
+    Ok(())
+}

@@ -44,11 +44,42 @@ pub async fn enable(user: &mut User) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The session key of the last page load with no confirmed two-factor authentication.
+const EMPTY_AT: &str = "two_factor_empty_at";
+
+/// The session key of the first page load of a pending setup.
+const CONFIRMING_AT: &str = "two_factor_confirming_at";
+
+/// The old input of a wrong code in the confirm step.
+const OLD_CODE: &str = "_old_input.code";
+
 /// Ends a setup that the user did not confirm, as Fortify `ensureStateIsValid()` does when the
-/// security page loads.
-pub async fn clear_pending_setup(user: &mut User) -> laravel::Result<()> {
-    if user.two_factor_secret.is_some() && user.two_factor_confirmed_at.is_none() {
-        disable(user).await?;
+/// security page loads. The page load right after the enable request keeps the setup and marks
+/// its time, so the dialog can read the QR code. A later page load ends the setup, except the
+/// load after a wrong code, which keeps the code as old input.
+pub async fn ensure_state_is_valid(user: &mut User, session: &Session) -> laravel::Result<()> {
+    let now = laravel::now().timestamp().as_second();
+    let pending = user.two_factor_secret.is_some() && user.two_factor_confirmed_at.is_none();
+
+    if !user.has_enabled_two_factor_authentication() {
+        session.put(EMPTY_AT, now);
+    }
+
+    if pending && session.has(EMPTY_AT) && session.get::<i64>(CONFIRMING_AT).is_none() {
+        session.put(CONFIRMING_AT, now);
+    }
+
+    let never_finished = !session.has(OLD_CODE)
+        && user.two_factor_confirmed_at.is_none()
+        && session.get::<i64>(CONFIRMING_AT).unwrap_or(0) != now;
+
+    if never_finished {
+        // Fortify `DisableTwoFactorAuthentication` writes only when there is something to clear.
+        if user.two_factor_secret.is_some() || user.two_factor_recovery_codes.is_some() {
+            disable(user).await?;
+        }
+        session.put(EMPTY_AT, now);
+        session.forget(CONFIRMING_AT);
     }
 
     Ok(())

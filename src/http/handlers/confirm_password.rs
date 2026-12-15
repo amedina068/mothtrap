@@ -32,7 +32,8 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<ConfirmPassword>) -> lar
     };
 
     if !confirmed {
-        invalid!(password => "The provided password is incorrect.");
+        // The text of the Fortify `ConfirmablePasswordController`, which the e2e smoke checks.
+        invalid!(password => "The provided password was incorrect.");
     }
 
     let request = form.request();

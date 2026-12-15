@@ -1,0 +1,10 @@
+#!/command/with-contenv sh
+# The HTTP server: the dashboard, the ingest routes of the SDKs and /healthz.
+# It listens on SERVER_HOST:SERVER_PORT (0.0.0.0:8080). The ingest worker runs
+# in this process and writes the spooled events to the database.
+#
+# On SIGTERM the server stops new connections, waits for the open requests
+# (SERVER_SHUTDOWN_TIMEOUT), and writes the spool one last time.
+. /etc/rustybar/env.sh
+
+exec /app/rustybar

@@ -30,9 +30,10 @@ jobs:
         env:
           OWNER: ${{ github.repository_owner }}
 
-      # QEMU runs the PHP and Node stages for arm64. The Rust stage does not
-      # use QEMU: it runs on the platform of the runner and cross-compiles a
-      # static musl binary with cargo-zigbuild.
+      # QEMU runs only the short RUN steps of the arm64 runtime stage (apk add
+      # and one link). The Node stage and the Rust stage run on the platform
+      # of the runner. The Rust stage cross-compiles a static musl binary for
+      # each architecture with cargo-zigbuild.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 

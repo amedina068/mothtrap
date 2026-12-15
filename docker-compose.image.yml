@@ -27,6 +27,10 @@
 # happens only when you change the value. To update, run:
 #   docker compose -f docker-compose.image.yml pull
 #   docker compose -f docker-compose.image.yml up -d
+# An update from v0.2.0 keeps the data volume. The first start of the new
+# image runs the new migrations. Keep the volume: it holds the app key.
+# To show the setup URL again, run:
+#   docker compose -f docker-compose.image.yml exec web rustybar rustybar:setup-url
 
 x-app: &app
   image: ${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}:${RUSTYBAR_VERSION:-latest}
@@ -43,7 +47,6 @@ x-app: &app
     # With SQLite, the database file is in the data volume.
     DB_DATABASE: ${DB_DATABASE:-/data/database.sqlite}
     LOG_CHANNEL: stderr
-    INERTIA_SSR_ENABLED: "false"
     # Caddy in the image gives automatic HTTPS on the ports 80 and 443. This
     # stack expects a reverse proxy on the host, so Caddy is off by default.
     CADDY_ENABLED: ${CADDY_ENABLED:-false}
@@ -62,7 +65,7 @@ services:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
     stop_grace_period: 60s
     # The health check comes from the image. It checks /up, and it passes
-    # with "waiting" while the entrypoint runs a long migration.
+    # with "waiting" while the start script runs a long migration.
     # The web container waits for Postgres only when the "postgres" profile is
     # active. `up` does not wait for the web container itself, so it does not
     # fail while the migrations run.

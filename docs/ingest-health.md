@@ -151,7 +151,7 @@ If the spool is full during the wait, the routes answer `429` with `Retry-After:
 
 An empty database has no tables. Then the key cache is empty, each key gets `403`, and the `ingest-keys` tick loads the keys again every 5 seconds.
 
-In the Docker image, the entrypoint runs the migrations before the services start, with no time limit. While the entrypoint runs, the image health check passes with the output `waiting: the entrypoint runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' rustybar` shows the output.
+In the Docker image, the start script runs the migrations before the services start, with no time limit. While the start script runs, the image health check passes with the output `waiting: rustybar runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' rustybar` shows the output.
 
 ## The spool size lines in the log
 
@@ -181,8 +181,8 @@ A DSN is public, so the ingest limits the cost of each request before it trusts 
 | The requests with a key that is not valid, for each client IP address. | 60 each minute | `429` |
 | The share of the spool of one project (`RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`). The other projects can still write. | 50 % | `429` (`10::project`) |
 
-Before an early answer, the ingest reads the body to the end and discards it, with no decode. Then NGINX gives the status code to the SDK, not `502`.
+Before an early answer, the ingest reads the body to the end and discards it, with no decode. Then a reverse proxy in front of the app gives the status code to the SDK, not `502`.
 
-## Test the routes through NGINX
+## Test the routes in the image
 
-`scripts/test-image.sh <image>` starts the image, sends large bodies through NGINX, and checks the `401`, `403`, `413` and `429` answers. It also sends a gzip bomb with no key, and checks that `/ingest/healthz` shows only the status. It also checks the wait for the schema, the health check during a slow migration, and `docker stop`: the median of three stops must be less than 3 seconds, with no lost event.
+`scripts/test-image.sh <image>` starts the image, sends large bodies to the app on port 8080, and checks the `401`, `403`, `413` and `429` answers. It also sends a gzip bomb with no key, and checks that `/ingest/healthz` shows only the status. It also checks the wait for the schema, the health check while the start script runs, the app key rules, and `docker stop`: the median of three stops must be less than 3 seconds, with no lost event.

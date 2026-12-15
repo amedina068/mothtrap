@@ -5,3 +5,5 @@ resources/js/routes/*
 resources/js/wayfinder/*
 resources/views/*.html
 resources/views/errors/*
+# The MCP tool lists and instructions are byte copies of the PHP app output.
+resources/mcp/*

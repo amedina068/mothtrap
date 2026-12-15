@@ -31,7 +31,7 @@ The screenshots show the demo data of `php artisan rustybar:demo`.
 - **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
 - **A Laravel dashboard.** Laravel for Rust, Inertia and React serve the dashboard. The PHP app served the API, the CLI and the MCP server. These parts are not ported yet.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
-- **One container.** NGINX, PHP-FPM, the Rust ingest, the queue worker and the scheduler run in one image with SQLite in the `/data` volume. Postgres 17 is an option for high volume.
+- **One container.** One Rust binary is the dashboard, the ingest, the queue worker and the scheduler. It runs in one image with SQLite in the `/data` volume. Postgres 17 is an option for high volume.
 - **MIT license.**
 
 `docs/schema.md` is the contract of the tables that the ingest writes and the dashboard reads. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
@@ -473,14 +473,14 @@ claude mcp add --transport http rustybar https://errors.example.com/mcp \
   --header "Authorization: Bearer ${RUSTYBAR_TOKEN}"
 ```
 
-To show the lines again, run `docker exec rustybar php artisan rustybar:mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
+To show the lines again, run `docker exec rustybar rustybar rustybar:mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
 
 With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
 
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 
 ```bash
-claude mcp add rustybar-admin -- ssh my-server docker exec -i rustybar php artisan mcp:start rustybar-admin
+claude mcp add rustybar-admin -- ssh my-server docker exec -i rustybar rustybar mcp:start rustybar-admin
 ```
 
 ## Postgres
@@ -558,7 +558,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `rustybar:demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `rustybar:mcp:connect` | Prints the line that connects an AI agent. |
 
-Run a command in the container: `docker exec rustybar php artisan rustybar:doctor`.
+Run a command in the container: `docker exec rustybar rustybar rustybar:doctor`.
 
 The ingest has its own health route: `curl http://localhost:8000/healthz`. It answers `503` when the database does not answer.
 

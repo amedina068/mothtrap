@@ -25,4 +25,7 @@ pub fn routes(route: &mut Router) {
         });
 
     route.get("/healthz", ingest::health);
+    // The v0.2.0 image served the health route of the ingest at this path (NGINX). The docs and
+    // the monitors of operators use it.
+    route.get("/ingest/healthz", ingest::health);
 }

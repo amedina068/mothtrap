@@ -21,8 +21,8 @@ pub struct UpdatePassword {
 
 /// `GET /settings/security`. The route needs a recent password confirmation. A setup that the
 /// user did not confirm ends here, as Fortify `ensureStateIsValid()` does.
-pub async fn edit(Authenticated(mut user): Authenticated<User>) -> laravel::Result<Page> {
-    two_factor::clear_pending_setup(&mut user).await?;
+pub async fn edit(Authenticated(mut user): Authenticated<User>, session: Session) -> laravel::Result<Page> {
+    two_factor::ensure_state_is_valid(&mut user, &session).await?;
 
     Ok(inertia::render(
         "settings/Security",

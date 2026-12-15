@@ -9,6 +9,7 @@
 use laravel::auth::Authenticated;
 use laravel::inertia;
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
 
 use crate::actions::two_factor;
@@ -25,29 +26,29 @@ pub struct ConfirmCode {
 }
 
 /// `POST /user/two-factor-authentication`: starts the setup.
-pub async fn enable(Authenticated(mut user): Authenticated<User>) -> laravel::Result<Redirect> {
+pub async fn enable(Authenticated(mut user): Authenticated<User>, request: Request) -> laravel::Result<Response> {
     two_factor::enable(&mut user).await?;
 
-    Ok(Redirect::back().with("status", "two-factor-authentication-enabled"))
+    Ok(answer(&request, "two-factor-authentication-enabled"))
 }
 
 /// `POST /user/confirmed-two-factor-authentication`: turns two-factor authentication on with a
 /// code from the app. The recovery codes show one time in the flash.
 pub async fn confirm(
     Authenticated(mut user): Authenticated<User>,
-    Valid(form): Valid<ConfirmCode>,
-) -> laravel::Result<Redirect> {
+    form: ValidRequest<ConfirmCode>,
+) -> laravel::Result<Response> {
     let codes = two_factor::confirm(&mut user, form.code.as_deref()).await?;
     inertia::flash(RECOVERY_CODES_FLASH, codes)?;
 
-    Ok(Redirect::back().with("status", "two-factor-authentication-confirmed"))
+    Ok(answer(form.request(), "two-factor-authentication-confirmed"))
 }
 
 /// `DELETE /user/two-factor-authentication`.
-pub async fn disable(Authenticated(mut user): Authenticated<User>) -> laravel::Result<Redirect> {
+pub async fn disable(Authenticated(mut user): Authenticated<User>, request: Request) -> laravel::Result<Response> {
     two_factor::disable(&mut user).await?;
 
-    Ok(Redirect::back().with("status", "two-factor-authentication-disabled"))
+    Ok(answer(&request, "two-factor-authentication-disabled"))
 }
 
 /// `GET /user/two-factor-qr-code`: `{svg, url}` of a pending setup.
@@ -72,11 +73,24 @@ pub async fn recovery_codes(Authenticated(user): Authenticated<User>) -> laravel
 
 /// `POST /user/two-factor-recovery-codes`: replaces the codes. The new codes show one time in the
 /// flash.
-pub async fn regenerate_recovery_codes(Authenticated(mut user): Authenticated<User>) -> laravel::Result<Redirect> {
+pub async fn regenerate_recovery_codes(
+    Authenticated(mut user): Authenticated<User>,
+    request: Request,
+) -> laravel::Result<Response> {
     let codes = two_factor::regenerate_recovery_codes(&mut user).await?;
     inertia::flash(RECOVERY_CODES_FLASH, codes)?;
 
-    Ok(Redirect::back().with("status", "recovery-codes-generated"))
+    Ok(answer(&request, "recovery-codes-generated"))
+}
+
+/// The answer of a setup write, as the Fortify responses: `200` with an empty JSON string for a
+/// client that wants JSON, else a redirect back with the `status` flash.
+fn answer(request: &Request, status: &'static str) -> Response {
+    if request.wants_json() {
+        return Json(json!("")).into_response();
+    }
+
+    Redirect::back().with("status", status).into_response()
 }
 
 /// The secret of a pending setup. Answers 404 when the user has no setup or confirmed it.

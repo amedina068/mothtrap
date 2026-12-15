@@ -5,6 +5,7 @@ mod alerts_dispatch;
 mod demo;
 mod demo_data;
 mod doctor;
+pub mod e2e;
 pub mod envelope;
 mod install;
 mod mcp_connect;

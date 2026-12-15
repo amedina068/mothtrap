@@ -11,7 +11,8 @@ import {
 } from '@playwright/test';
 
 /**
- * The records that tests/e2e/seed.php writes on top of `rustybar:demo`.
+ * The records that `rustybar e2e:seed` writes on top of the demo data
+ * (`src/console/demo_data.rs`).
  * Every user has the same password.
  *
  * - owner: the demo owner of "Example Inc" with 2 projects.
@@ -254,6 +255,15 @@ export async function logInOnce(page: Page, user: E2eUser): Promise<void> {
     }
 
     await logIn(page, user);
+    savedSessions.set(user.email, await page.context().cookies());
+}
+
+/**
+ * Saves the current session cookies of the page as the session of `user`.
+ * A password change starts a new session and ends the other sessions of
+ * the user, so the session that `logInOnce` saved stops working.
+ */
+export async function keepSession(page: Page, user: E2eUser): Promise<void> {
     savedSessions.set(user.email, await page.context().cookies());
 }
 

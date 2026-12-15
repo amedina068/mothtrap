@@ -28,7 +28,9 @@
 #   RUSTYBAR_WAIT_SECONDS   The time limit for the first start. Default: 300
 #
 # You can run the script again. It replaces the container and keeps the volume.
-# This is also the upgrade procedure.
+# This is also the upgrade procedure, also from v0.2.0 (the PHP image): the
+# new image reads the same volume, the same app key file and the same
+# variables, and runs the new migrations on its first start.
 #
 # All the code is in functions. The last line calls main, so a partial download
 # runs nothing.
@@ -485,6 +487,8 @@ wait_until_ready() {
 
     if [ "$EXISTING_CONTAINER" = false ]; then
         info "The first start creates the database and the secrets."
+    else
+        info "The new container keeps the volume. It runs the new migrations first."
     fi
     local deadline=$((SECONDS + RUSTYBAR_WAIT_SECONDS))
     while [ "$SECONDS" -lt "$deadline" ]; do
@@ -507,7 +511,7 @@ read_setup_url() {
     step "Read the setup URL"
 
     if [ "$DRY_RUN" = true ]; then
-        printf '      %s$ docker exec %s php artisan rustybar:setup-url%s\n' "$DIM" "$RUSTYBAR_CONTAINER" "$RESET"
+        printf '      %s$ docker exec %s rustybar rustybar:setup-url%s\n' "$DIM" "$RUSTYBAR_CONTAINER" "$RESET"
         SETUP_URL="$APP_URL/setup?token=<token>"
         step_done "Skipped in a dry run"
         return
@@ -515,7 +519,7 @@ read_setup_url() {
 
     local output
     # The setup URL goes to the terminal only, never to the log.
-    output="$(docker exec "$RUSTYBAR_CONTAINER" php artisan rustybar:setup-url --no-ansi 2>/dev/null || true)"
+    output="$(docker exec "$RUSTYBAR_CONTAINER" rustybar rustybar:setup-url --no-interaction 2>/dev/null || true)"
     SETUP_URL="$(printf '%s\n' "$output" | grep -Eo 'https?://[^[:space:]"]+/setup\?token=[A-Za-z0-9]+' | head -n 1 || true)"
 
     if [ -n "$SETUP_URL" ]; then
@@ -561,7 +565,7 @@ summary() {
     fi
     lines+=("")
     lines+=("Connect an AI agent:")
-    lines+=("  docker exec $RUSTYBAR_CONTAINER php artisan rustybar:mcp:connect --client=claude")
+    lines+=("  docker exec $RUSTYBAR_CONTAINER rustybar rustybar:mcp:connect --client=claude")
 
     local width=0 line
     for line in "${lines[@]}"; do

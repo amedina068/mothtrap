@@ -7,6 +7,7 @@ import {
     expectNoAxeViolations,
     fixtures,
     jsonHeaders,
+    keepSession,
     logInOnce,
     totp,
     type E2eUser,
@@ -76,6 +77,8 @@ test.describe('security settings', () => {
         await page.getByRole('button', { name: 'Change the password' }).click();
         await expect(page.getByText('Password updated.')).toBeVisible();
         await expect(current).toHaveValue('');
+        // The change started a new session. The other tests reuse it.
+        await keepSession(page, users.owner);
     });
 
     test.describe('two-factor authentication', () => {

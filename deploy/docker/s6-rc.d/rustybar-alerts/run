@@ -1,16 +1,16 @@
 #!/command/with-contenv sh
-# The alert dispatcher. It reads the issue signals that the Rust ingest
-# writes, matches the alert rules, and queues one notification job for each
-# channel. The queue worker sends the notifications.
+# The alert dispatcher. It reads the issue signals that the ingest writes,
+# matches the alert rules, and queues one notification job for each channel.
+# The queue worker sends the notifications.
 #
 # The command checks for new signals every 2 seconds. It stops after one
-# hour, and s6 starts a new process, so the memory stays small.
+# hour, and s6 starts a new process.
 #
 # Set RUSTYBAR_ALERTS=false when another container runs the dispatcher.
-cd /var/www/html || exit 1
+. /etc/rustybar/env.sh
 
 if [ "${RUSTYBAR_ALERTS:-true}" != "true" ]; then
-    exec /command/s6-pause
+    exec s6-pause
 fi
 
-exec php artisan rustybar:alerts:dispatch --loop --sleep=2 --max-time=3600 --no-interaction > /dev/null
+exec /app/rustybar rustybar:alerts:dispatch --loop --sleep=2 --max-time=3600 --no-interaction > /dev/null

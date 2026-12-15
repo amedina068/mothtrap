@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, laravel-rust]
   pull_request:
 
 permissions:
@@ -15,66 +15,49 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  PHP_VERSION: "8.4"
-  PHP_EXTENSIONS: pdo_pgsql, pdo_sqlite, zip
+  # The toolchain of the checks. The Docker image builds with the minimum
+  # version of Cargo.toml (rust-version), so CI checks both.
+  RUST_TOOLCHAIN: "1.100.1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
 
 jobs:
-  # Pint and PHPStan run in one job, so the job installs Composer one time.
-  # `composer check` runs the same scripts and the PHP tests.
-  php-static:
-    name: PHP static checks
+  # cargo fmt and Clippy in one job, so the job compiles the crates one time.
+  rust-lint:
+    name: Rust fmt and Clippy
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: ${{ env.PHP_EXTENSIONS }}
-          coverage: none
-
-      - name: Find the Composer cache folder
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-
-
-      - name: Install Composer dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
-
-      - name: Check the code style
-        run: composer test:lint
-
-      # Larastan boots the app. With no APP_KEY, the container cannot make
-      # the password broker, and PHPStan reports a false error.
-      - name: Prepare the environment
+      - name: Install the toolchain
         run: |
-          cp .env.example .env
-          php artisan key:generate
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+          rustup default "$RUST_TOOLCHAIN"
 
-      # The cache key changes with each commit, so each run saves the new
-      # result cache. The restore key loads the cache of an older run.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: storage/framework/cache/phpstan
-          key: phpstan-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ github.sha }}
-          restore-keys: phpstan-${{ runner.os }}-php${{ env.PHP_VERSION }}-
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
 
-      - name: Run PHPStan
-        run: composer analyse -- --no-progress --error-format=github
+      - name: Check the format
+        run: cargo fmt --all --check
 
-  # The suite runs on SQLite (the default of the Docker image) and on
-  # Postgres 17. The sqlite job starts no service: an empty image name skips
-  # it.
-  php-tests:
-    name: PHP tests (${{ matrix.db }})
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # The tests run on SQLite and on Postgres 17. The sqlite job starts no
+  # service: an empty image name skips it. TEST_DATABASE_URL moves the tests
+  # to Postgres.
+  rust-tests:
+    name: Rust tests (${{ matrix.db }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -93,248 +76,74 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
-    # phpunit.xml sets sqlite and :memory:. A variable of the job wins.
     env:
-      DB_CONNECTION: ${{ matrix.db }}
-      DB_DATABASE: ${{ matrix.db == 'pgsql' && 'rustybar_test' || ':memory:' }}
-      DB_HOST: 127.0.0.1
-      DB_PORT: 5432
-      DB_USERNAME: postgres
-      DB_PASSWORD: postgres
+      TEST_DATABASE_URL: ${{ matrix.db == 'pgsql' && 'postgres://postgres:postgres@127.0.0.1:5432/rustybar_test' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: ${{ env.PHP_EXTENSIONS }}
-          coverage: none
+      - name: Install the toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
 
-      - name: Find the Composer cache folder
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
-
+      # Both test jobs build the same test binaries, so they share the cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-
-
-      - name: Install Composer dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
 
       - name: Prepare the environment
-        run: |
-          cp .env.example .env
-          php artisan key:generate
+        run: cp .env.example .env
 
-      # Prove that the full migration chain builds a new database.
-      - name: Run each migration on a new database
-        run: |
-          touch /tmp/ci.sqlite
-          php artisan migrate --force --no-interaction
-        env:
-          DB_DATABASE: ${{ matrix.db == 'pgsql' && 'rustybar_test' || '/tmp/ci.sqlite' }}
+      - name: Run the tests
+        run: cargo test --workspace --locked -- --test-threads=4
 
-      - name: Run the PHP tests
-        run: composer test -- --compact
-
-  frontend:
-    name: Frontend build and lint
+  # The debug binary, built one time. The e2e job and the binary smoke use
+  # it, so they do not compile the app again.
+  rust-build:
+    name: Build the binary
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: ${{ env.PHP_EXTENSIONS }}
-          coverage: none
-
-      - name: Find the Composer cache folder
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-
-
-      # The npm cache key changes when package-lock.json changes.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
+      - name: Install the toolchain
         run: |
-          composer install --no-interaction --no-progress --prefer-dist
-          npm ci
-
-      # The React code imports the route helpers that Wayfinder generates from
-      # the PHP routes.
-      - name: Generate the route helpers
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-          php artisan wayfinder:generate --with-form
-
-      # The same command as on a developer machine: the types, the lint, the
-      # format, the color contrast and the Vitest unit tests.
-      - name: Check the frontend
-        run: npm run check
-
-      - name: Build the frontend
-        run: npm run build
-
-      # Fails when a file in public/build is over its gzip budget.
-      - name: Check the bundle size
-        run: npm run check:bundle
-
-  # The Playwright smoke with axe, on Postgres 17 like production. It runs
-  # only on pull requests to main and feature/react, so a slice PR into
-  # another branch does not wait for it. tests/e2e/seed.php seeds the
-  # database with `rustybar:demo` and the e2e fixtures. No event goes
-  # through the Rust ingest.
-  e2e:
-    name: E2E smoke
-    if: github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == 'feature/react')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: rustybar_e2e
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
-    env:
-      E2E_DB_CONNECTION: pgsql
-      E2E_DB_HOST: 127.0.0.1
-      E2E_DB_PORT: 5432
-      E2E_DB_DATABASE: rustybar_e2e
-      E2E_DB_USERNAME: postgres
-      E2E_DB_PASSWORD: postgres
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: ${{ env.PHP_EXTENSIONS }}
-          coverage: none
-
-      - name: Find the Composer cache folder
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-php${{ env.PHP_VERSION }}-
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: |
-          composer install --no-interaction --no-progress --prefer-dist
-          npm ci
-
-      - name: Prepare the environment
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-
-      - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
-
-      # `npm run smoke` builds the frontend, seeds the database, starts the
-      # app and runs tests/e2e. CI=true sets 1 retry.
-      - name: Run the smoke
-        run: npm run smoke
-
-      # The screenshots at 360 and 1280 px, light and dark, and the trace of
-      # each failed test.
-      - name: Upload the screenshots and the traces
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-results
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # The ingest uses the toolchain of ingest/rust-toolchain.toml. rustup on the
-  # runner installs it on the first cargo command. The Postgres service runs
-  # the Postgres test of ingest-db.
-  rust:
-    name: Rust fmt, clippy and tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: ingest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: rustybar_test
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
-    env:
-      CARGO_TERM_COLOR: always
-      TEST_PG_HOST: 127.0.0.1
-      TEST_PG_PASSWORD: postgres
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ingest/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('ingest/rust-toolchain.toml', 'ingest/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
 
-      - name: Install the pinned toolchain
-        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build the binary
+        run: cargo build --locked --bin rustybar
 
-      - name: Check the format
-        run: cargo fmt --all --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rustybar-binary
+          path: target/debug/rustybar
+          if-no-files-found: error
+          retention-days: 3
 
-      - name: Run Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
-
-      - name: Run the tests
-        run: cargo test --locked
-
-  # The schema contract: the Rust binary starts on a database that
-  # `php artisan migrate` made, and /healthz answers.
-  ingest-schema:
-    name: Ingest on a migrated database (${{ matrix.db }})
+  # The binary migrates a new database and serves /up and /healthz, on
+  # SQLite and on Postgres 17.
+  binary-smoke:
+    name: Binary on a new database (${{ matrix.db }})
+    needs: rust-build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -354,71 +163,125 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
+      APP_ENV: production
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       DB_CONNECTION: ${{ matrix.db }}
       DB_DATABASE: ${{ matrix.db == 'pgsql' && 'rustybar' || '/tmp/ci.sqlite' }}
       DB_HOST: 127.0.0.1
       DB_PORT: 5432
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
+      RUSTYBAR_SPOOL_DIR: /tmp/rustybar-spool
+      SERVER_PORT: 8000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: ${{ env.PHP_EXTENSIONS }}
-          coverage: none
+          name: rustybar-binary
+          path: bin
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ingest/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('ingest/rust-toolchain.toml', 'ingest/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
-
-      - name: Install Composer dependencies
-        run: composer install --no-interaction --no-progress --prefer-dist
-
-      - name: Migrate a new database
+      - name: Run each migration on a new database
         run: |
-          cp .env.example .env
-          php artisan key:generate
-          touch /tmp/ci.sqlite
-          php artisan migrate --force --no-interaction
+          chmod +x bin/rustybar
+          bin/rustybar migrate --force --no-interaction
 
-      # The Rust tests load ingest/testdata/schema. The SQLite file must be
-      # the schema that the migrations make.
-      - name: Check the schema of the Rust tests
-        if: matrix.db == 'sqlite'
+      - name: Start the server and read /up and /healthz
         run: |
-          ingest/testdata/schema/dump.sh /tmp/ci.sqlite
-          git diff --exit-code ingest/testdata/schema/sqlite.sql
-
-      - name: Start the ingest and read /healthz
-        working-directory: ingest
-        env:
-          RUSTYBAR_SPOOL_DIR: /tmp/rustybar-spool
-        run: |
-          cargo build --locked --bin rustybar-ingest
-          target/debug/rustybar-ingest &
+          bin/rustybar &
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8081/healthz; then
+            if curl -fsS -o /dev/null http://127.0.0.1:8000/up \
+              && curl -fsS http://127.0.0.1:8000/healthz; then
               exit 0
             fi
             sleep 1
           done
-          echo "The ingest did not answer on /healthz."
+          echo "The binary did not answer on /up and /healthz."
           exit 1
 
-  # A build of the image for amd64, and a build of the Rust stage for arm64.
-  # The Rust stage runs on the platform of the runner, so the arm64 build
-  # proves the cross-compile with no QEMU.
+  frontend:
+    name: Frontend checks and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The npm cache key changes when package-lock.json changes.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The same command as on a developer machine: the types, the lint, the
+      # format, the color contrast and the Vitest unit tests.
+      - name: Check the frontend
+        run: npm run check
+
+      - name: Build the frontend
+        run: npm run build
+
+      # Fails when a file in public/build is over its gzip budget.
+      - name: Check the bundle size
+        run: npm run check:bundle
+
+  # The Playwright suite with axe, against the binary of rust-build on
+  # SQLite. playwright.config.ts seeds the database with the hidden command
+  # e2e:seed and starts the binary two times (tests/e2e/servers.ts).
+  e2e:
+    name: E2E
+    needs: rust-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      E2E_BINARY: bin/rustybar
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rustybar-binary
+          path: bin
+
+      - name: Prepare the binary
+        run: chmod +x bin/rustybar
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      # `npm run smoke` builds the frontend and runs tests/e2e. CI=true sets
+      # 1 retry.
+      - name: Run the e2e suite
+        run: npm run smoke
+
+      # The screenshots at 360 and 1280 px, light and dark, and the trace of
+      # each failed test.
+      - name: Upload the screenshots and the traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A build of the image for amd64 with the image test, and a build of the
+  # binary stage for arm64. The binary stage runs on the platform of the
+  # runner, so the arm64 build proves the cross-compile with no QEMU.
   docker:
     name: Docker build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -437,16 +300,27 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # The ingest routes through NGINX: large bodies get 401, 403, 413 and
-      # 429, never 502.
-      - name: Test the ingest routes through NGINX
-        run: ingest/scripts/test-image.sh rustybar:ci
+      # The ingest limits, the app key rules, the health check during the
+      # start, and the stop time of the container.
+      - name: Test the image
+        run: scripts/test-image.sh rustybar:ci
 
-      - name: Build the Rust stage (arm64, no QEMU)
+      # The v0.2.0 image (PHP) writes the data. The new image starts on the
+      # same volume, reads the key file and the encrypted settings, and
+      # accepts the old DSN.
+      - name: Test the upgrade from v0.2.0
+        run: scripts/test-upgrade.sh rustybar:ci ghcr.io/amedina068/rustybar:0.2.0
+
+      - name: Build the binary stage (arm64, no QEMU)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          target: ingest
+          target: binary
           platforms: linux/arm64
           push: false
-          cache-from: type=gha
+          # The arm64 layers of the binary stage have their own cache scope,
+          # so they do not push the amd64 layers out of the cache.
+          cache-from: |
+            type=gha
+            type=gha,scope=arm64
+          cache-to: type=gha,mode=max,scope=arm64
