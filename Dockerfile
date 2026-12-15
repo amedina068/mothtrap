@@ -117,10 +117,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo zigbuild --release --locked --target "$target" --bin rustybar; \
     rm -r src
 
-# The build reads the migrations, the schema dump, the SDK snippets and the
-# demo events (tests/fixtures/events) at compile time.
+# The build reads the migrations, the schema dump, the SDK snippets, the
+# OpenAPI files, the MCP tool lists and the demo events
+# (tests/fixtures/events) at compile time.
 COPY database/ ./database/
+COPY docs/api/ ./docs/api/
 COPY resources/data/ ./resources/data/
+COPY resources/mcp/ ./resources/mcp/
 COPY tests/fixtures/events/ ./tests/fixtures/events/
 COPY src/ ./src/
 
