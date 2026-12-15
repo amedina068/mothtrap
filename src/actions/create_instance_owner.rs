@@ -2,7 +2,6 @@
 //! owner gets a verified email and the owner role in the organization.
 
 use laravel::cache;
-use laravel::db;
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::prelude::*;
@@ -10,6 +9,7 @@ use laravel::prelude::*;
 use crate::actions::create_project::create_project;
 use crate::models::{Organization, OrganizationUser, Role, User};
 use crate::services::instance_setup;
+use crate::support::transaction;
 
 pub const DEFAULT_ORGANIZATION: &str = "My organization";
 
@@ -36,7 +36,7 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>
     cache::lock("rustybar:instance-setup", 30.seconds())?
         .block(10.seconds())
         .get(async move || {
-            db::transaction_with_attempts(3, async move |_| {
+            transaction::write(async move |_| {
                 if !instance_setup::is_needed().await? {
                     return Ok(None);
                 }

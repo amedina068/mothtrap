@@ -8,12 +8,12 @@
 //! A DSN is public by design, so a new project accepts at most 1,000 events each minute. The keys
 //! get no own limit, so a higher project limit applies to every key.
 
-use laravel::db;
 use laravel::model::create;
 use laravel::prelude::*;
 
 use crate::models::{AlertRule, KeyKind, KeyScope, Organization, Project, ProjectKey, SignalKind};
 use crate::services::random;
+use crate::support::transaction;
 
 pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
 
@@ -30,7 +30,7 @@ pub async fn create_project(
 
     // On SQLite, another process can write after this transaction read. Then the transaction runs
     // again. Inside the transaction of a caller, it runs one time.
-    db::transaction_with_attempts(3, async move |_| {
+    transaction::write(async move |_| {
         let slug = unique_slug(organization_id, &name).await?;
 
         let project = create!(Project {

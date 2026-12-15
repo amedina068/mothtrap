@@ -6,7 +6,7 @@ use laravel::validation::invalid;
 use serde_json::json;
 
 use crate::models::{Project, User};
-use crate::support::utc;
+use crate::support::{transaction, utc};
 
 use super::change_state::{self, ActivityRow};
 
@@ -23,7 +23,7 @@ pub async fn comment(project: &Project, issue_id: i64, actor: &User, body: &str)
         invalid!(body => LENGTH_ERROR);
     }
 
-    let id = db::transaction(async |_| {
+    let id = transaction::write(async |_| {
         let now = utc::now();
         let id = db::table("issue_comments")
             .insert_get_id(
