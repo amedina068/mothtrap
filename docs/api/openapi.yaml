@@ -534,6 +534,8 @@ paths:
                           type:
                             - string
                             - 'null'
+                        resolved_in_next_release:
+                          type: boolean
                         muted_until:
                           type:
                             - string
@@ -582,6 +584,7 @@ paths:
                         - regressed_at
                         - resolved_at
                         - resolved_in_release
+                        - resolved_in_next_release
                         - muted_until
                         - first_seen
                         - last_seen
@@ -724,6 +727,8 @@ paths:
                             type:
                               - string
                               - 'null'
+                          resolved_in_next_release:
+                            type: boolean
                           muted_until:
                             type:
                               - string
@@ -772,6 +777,7 @@ paths:
                           - regressed_at
                           - resolved_at
                           - resolved_in_release
+                          - resolved_in_next_release
                           - muted_until
                           - first_seen
                           - last_seen
@@ -1208,8 +1214,9 @@ paths:
       description: |-
         Changes the status or the assignee. Send `status` with `resolved`,
         `unresolved` or `muted`. With `resolved`, send `in_release` to resolve
-        the issue in a release, or `in_next_release: true` for the latest
-        release of the issue. Send only one of the two. `in_release` with
+        the issue in a release, or `in_next_release: true` when the fix ships
+        in a release after the latest release of the issue. Send only one of
+        the two. `in_release` with
         `in_next_release: false` gets a 422, so send `in_next_release` only
         when it is true. With `muted`, `muted_until` is optional and must be in
         the future. Send `assignee_id` (the id of a member of the organization,
@@ -1284,6 +1291,8 @@ paths:
                         type:
                           - string
                           - 'null'
+                      resolved_in_next_release:
+                        type: boolean
                       muted_until:
                         type:
                           - string
@@ -1332,6 +1341,7 @@ paths:
                       - regressed_at
                       - resolved_at
                       - resolved_in_release
+                      - resolved_in_next_release
                       - muted_until
                       - first_seen
                       - last_seen
@@ -1765,6 +1775,8 @@ paths:
                             type:
                               - string
                               - 'null'
+                          resolved_in_next_release:
+                            type: boolean
                           muted_until:
                             type:
                               - string
@@ -1813,6 +1825,7 @@ paths:
                           - regressed_at
                           - resolved_at
                           - resolved_in_release
+                          - resolved_in_next_release
                           - muted_until
                           - first_seen
                           - last_seen

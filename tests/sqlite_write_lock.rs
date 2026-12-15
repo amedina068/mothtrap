@@ -1,0 +1,175 @@
+//! The writes of the app while the ingest writes, on one SQLite file in WAL mode, as in the
+//! container. A transaction of the app that reads and then writes must not fail when the ingest
+//! commits between the read and the write (`SQLITE_BUSY_SNAPSHOT`), or holds the write lock at
+//! the time of the write (`SQLITE_BUSY`).
+//!
+//! The test app has no `refresh_database`, so each write commits, as in production. The test
+//! makes its own SQLite file and runs the migrations.
+
+mod ingest_support;
+
+use std::path::PathBuf;
+
+use app::actions::invitations::{self, Joiner};
+use app::actions::issues::{self, IssueStateChange};
+use app::models::{IssueStatus, OrganizationUser, Project, Role, User};
+use ingest_support::{TestApp, new_id, send_event, sentry_event};
+use laravel::hash::Password;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+/// The rounds of the test. Each round sends events to the ingest, changes the status of an
+/// issue and accepts an invitation.
+const ROUNDS: usize = 40;
+
+/// The folder of the SQLite file, one for each test process.
+fn database_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target/testing")
+        .join(format!("sqlite-write-lock-{}", std::process::id()))
+}
+
+fn file_sqlite_app() -> Application {
+    let dir = database_dir();
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("make the database folder");
+    let url = format!("sqlite://{}?mode=rwc", dir.join("database.sqlite").display());
+
+    app::testing::configure_without_refresh()
+        .with_env("DB_CONNECTION", "sqlite")
+        .with_env("DATABASE_URL", url.as_str())
+        .create()
+}
+
+fn status_change(status: IssueStatus) -> IssueStateChange {
+    IssueStateChange {
+        status: Some(status),
+        in_release: None,
+        in_next_release: false,
+        muted_until: None,
+        changes_assignee: false,
+        assignee_id: None,
+    }
+}
+
+#[laravel::test(app = file_sqlite_app)]
+async fn app_writes_do_not_fail_while_the_ingest_writes(app: Application) -> laravel::Result<()> {
+    app.command("migrate --force").await.assert_successful();
+
+    let mut ingest = TestApp::new(&app).await;
+    send_event(&ingest, &sentry_event(&new_id(), "KeyError", "checkout", 10)).await;
+    ingest.process().await;
+
+    let issue_id = ingest.count("SELECT MIN(id) FROM issues").await;
+    let project = Project::find(1).await?.expect("the seed project");
+    let owner = User::factory().create().await?;
+    create!(OrganizationUser {
+        organization_id: 1,
+        user_id: owner.id,
+        role: Role::Owner,
+    })
+    .await?;
+
+    let mut invitation_ids = Vec::new();
+    for round in 0..ROUNDS {
+        let email = format!("dev{round}@example.com");
+        let invitation = invitations::invite(1, &email, Role::Member, Some(owner.id)).await?;
+        invitation_ids.push(invitation.invitation.id);
+    }
+
+    // The ingest writer: each event updates the issue of the status changes, and each fourth
+    // event makes a new issue.
+    let writer = async {
+        for round in 0..ROUNDS * 2 {
+            let function = if round % 4 == 0 {
+                format!("worker_{round}")
+            } else {
+                "checkout".to_owned()
+            };
+            send_event(&ingest, &sentry_event(&new_id(), "KeyError", &function, 10)).await;
+            ingest.process().await;
+        }
+    };
+
+    let app_writes = async {
+        let mut failures = Vec::new();
+
+        for (round, invitation_id) in invitation_ids.iter().enumerate() {
+            let status = if round % 2 == 0 {
+                IssueStatus::Resolved
+            } else {
+                IssueStatus::Unresolved
+            };
+
+            if let Err(error) = issues::change_one(&project, issue_id, &owner, &status_change(status)).await {
+                failures.push(format!("status change {round}: {error:#}"));
+            }
+
+            let joiner = Joiner::New {
+                name: format!("Dev {round}"),
+                password: Password::from("a-long-password-1234".to_owned()),
+            };
+
+            if let Err(error) = invitations::accept(*invitation_id, joiner).await {
+                failures.push(format!("invitation accept {round}: {error:#}"));
+            }
+        }
+
+        failures
+    };
+
+    let ((), failures) = tokio::join!(writer, app_writes);
+
+    assert!(
+        failures.is_empty(),
+        "{} app writes failed: {failures:#?}",
+        failures.len()
+    );
+    assert_eq!(
+        ingest
+            .count("SELECT COUNT(*) FROM organization_user WHERE role = 'member'")
+            .await,
+        ROUNDS as i64
+    );
+
+    drop(ingest);
+    let _ = std::fs::remove_dir_all(database_dir());
+
+    Ok(())
+}
+
+/// The write transactions of the app go through `support::transaction::write`, so each one
+/// takes the SQLite write lock first. Only that module and the ingest store begin a transaction.
+#[laravel::test]
+fn the_app_starts_write_transactions_only_with_the_helper() {
+    let mut folders = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let mut offenders = Vec::new();
+
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("read a source folder") {
+            let path = entry.expect("a folder entry").path();
+
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+
+            let name = path.to_string_lossy().replace('\\', "/");
+            let allowed = name.ends_with("src/support/transaction.rs") || name.contains("src/ingest/store/");
+
+            if allowed || !name.ends_with(".rs") {
+                continue;
+            }
+
+            let text = std::fs::read_to_string(&path).expect("read a source file");
+
+            for pattern in ["db::transaction(", "db::transaction_with_attempts(", "db::begin("] {
+                if text.contains(pattern) {
+                    offenders.push(format!("{name}: {pattern}"));
+                }
+            }
+        }
+    }
+
+    assert!(offenders.is_empty(), "use support::transaction::write: {offenders:#?}");
+}

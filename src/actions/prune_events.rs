@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::models::Project;
-use crate::support::utc;
+use crate::support::{transaction, utc};
 
 /// The most events of one delete.
 pub const BATCH: i64 = 5000;
@@ -81,7 +81,7 @@ async fn prune_project(project: &Project) -> laravel::Result<u64> {
 
         let count = ids.len() as u64;
 
-        db::transaction(async |_| {
+        transaction::write(async |_| {
             db::query!("DELETE FROM event_tags WHERE event_id IN ({...ids})")
                 .delete()
                 .await?;

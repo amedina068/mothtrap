@@ -178,6 +178,7 @@ The app owns every migration. The ingest never changes the schema.
 - If a migration changes a table in `docs/schema.md`, change the document in the same pull request.
 - If the migration changes a table that the ingest reads or writes, set `EXPECTED_MIGRATION` in `src/ingest/store/schema.rs` to the name of the new migration.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres. `cargo test` with `TEST_DATABASE_URL` runs the tests on Postgres.
+- Start each write transaction of the app with `support::transaction::write`, not with `db::transaction`. On SQLite, it takes the write lock with the first statement and waits for the ingest, up to the busy timeout. A plain `db::transaction` that reads and then writes fails with "database is locked" when the ingest writes between the read and the write.
 - The app stores whole seconds (time precision 0). On SQLite, a `Timestamp` field writes `2026-12-14T10:00:00+00:00`, but the ingest writes `2026-12-14 10:00:00`. Do not compare a time column as text with a value of the other format.
 
 ## The installer

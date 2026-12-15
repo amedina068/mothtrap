@@ -202,7 +202,7 @@
     {
         "name": "resolve-issue",
         "title": "Resolve an issue",
-        "description": "Marks an issue as resolved, the same as the Resolve button of the dashboard. Call it after the fix is merged or deployed. Give in_release with the release version that has the fix: then only an event from another release reopens the issue as a regression. Give in_next_release true to resolve it in the latest release that the issue saw. Give one of the two, not both. Without them, the next event reopens it. unresolve-issue reverts this change.",
+        "description": "Marks an issue as resolved, the same as the Resolve button of the dashboard. Call it after the fix is merged or deployed. Give in_release with the release version that has the fix: an event from that release, or from a release first seen after it, reopens the issue as a regression, and an event from an older release does not. Give in_next_release true when the fix ships in a release after the latest release of the issue: then only an event from a release first seen after that latest release reopens the issue. Give one of the two, not both. Without them, the next event reopens it. unresolve-issue reverts this change.",
         "inputSchema": {
             "properties": {
                 "issue_id": {
@@ -214,7 +214,7 @@
                     "type": "string"
                 },
                 "in_next_release": {
-                    "description": "True resolves the issue in its latest release. Do not send it with in_release.",
+                    "description": "True: the fix ships in a release after the latest release of the issue. Do not send it with in_release.",
                     "type": "boolean"
                 }
             },

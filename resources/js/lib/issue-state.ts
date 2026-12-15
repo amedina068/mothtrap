@@ -24,6 +24,7 @@ export type IssueStateSnapshot = {
     id: number;
     status: IssueStatus;
     resolved_in_release?: string | null;
+    resolved_in_next_release?: boolean;
     muted_until?: string | null;
     assignee?: { id: number } | null;
 };
@@ -62,7 +63,9 @@ function inverse(
                 return null;
             }
 
-            if (snapshot.resolved_in_release !== null) {
+            if (snapshot.resolved_in_next_release === true) {
+                result.in_next_release = true;
+            } else if (snapshot.resolved_in_release !== null) {
                 result.in_release = snapshot.resolved_in_release;
             }
         }

@@ -10,6 +10,7 @@ use crate::console::envelope::{EXIT_CONFLICT, Output};
 use crate::models::{Organization, Project};
 use crate::services::login_link;
 use crate::services::two_factor::random_alphanumeric;
+use crate::support::transaction;
 
 /// Seed a demo organization with 2 projects, about 30 issues and their events.
 #[command("demo")]
@@ -89,7 +90,7 @@ pub async fn demo(
 async fn delete_organization(organization: &Organization) -> laravel::Result<()> {
     let organization_id = organization.id;
 
-    db::transaction(async move |_| {
+    transaction::write(async move |_| {
         let projects: Vec<i64> = Project::query()
             .filter(Project::organization_id.eq(organization_id))
             .pluck(Project::id)

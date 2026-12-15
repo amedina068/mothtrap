@@ -87,6 +87,9 @@ async fn change(user: User, project_id: i64, issue_id: i64, input: StateChangeIn
     let message = match change.status {
         Some(IssueStatus::Resolved) => match &issue.resolved_in_release {
             None => "Issue resolved.".to_owned(),
+            Some(release) if issue.resolved_in_next_release => {
+                format!("Issue resolved in the next release after {release}.")
+            }
             Some(release) => format!("Issue resolved in {release}."),
         },
         Some(IssueStatus::Unresolved) => "Issue unresolved.".to_owned(),

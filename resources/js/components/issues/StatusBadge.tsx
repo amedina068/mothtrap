@@ -12,6 +12,11 @@ type StatusBadgeProps = {
      */
     regression?: boolean;
     resolvedInRelease?: string | null;
+    /**
+     * The issue was resolved in the next release. Then resolvedInRelease
+     * is the latest release at the resolve, not the release of the fix.
+     */
+    resolvedInNextRelease?: boolean;
     mutedUntil?: string | null;
 };
 
@@ -19,6 +24,7 @@ export function StatusBadge({
     status,
     regression = false,
     resolvedInRelease = null,
+    resolvedInNextRelease = false,
     mutedUntil = null,
 }: StatusBadgeProps) {
     return (
@@ -28,7 +34,9 @@ export function StatusBadge({
                     <CircleCheck aria-hidden="true" />
                     {resolvedInRelease ? (
                         <>
-                            Resolved in{' '}
+                            {resolvedInNextRelease
+                                ? 'Resolved in the next release after'
+                                : 'Resolved in'}{' '}
                             <span
                                 title={resolvedInRelease}
                                 className="min-w-0 truncate font-mono"
