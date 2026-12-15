@@ -508,6 +508,8 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 
 ## Upgrade
 
+To upgrade from v0.2.0, read the v0.3.0 section of [CHANGELOG.md](CHANGELOG.md) first. It gives the backup, the upgrade and the rollback steps.
+
 Run the installer again. Or pull the image and start a new container with the same volume:
 
 ```bash
