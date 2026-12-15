@@ -5,7 +5,6 @@
 //! authentication is on only after the user confirms a code from the app.
 
 use laravel::cache;
-use laravel::db;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -13,6 +12,7 @@ use laravel::validation::InvalidInput;
 
 use crate::models::User;
 use crate::services::two_factor;
+use crate::support::transaction;
 
 /// The error of a wrong code in the setup dialog and in the challenge.
 pub const INVALID_CODE: &str = "The provided two factor authentication code was invalid.";
@@ -185,7 +185,7 @@ pub async fn use_recovery_code(user_id: i64, code: &str) -> laravel::Result<bool
         return Ok(false);
     }
 
-    db::transaction_with_attempts(3, async move |_| {
+    transaction::write(async move |_| {
         let Some(mut user) = User::query()
             .filter(User::id.eq(user_id))
             .lock_for_update()

@@ -24,7 +24,7 @@ use crate::alerts::json::php_decoded;
 use crate::alerts::message::{AlertMessage, SignalParts};
 use crate::jobs::send_alert_notification::SendAlertNotification;
 use crate::models::{AlertRule, AlertRuleChannel, Issue, IssueStatus, Level, NotificationChannel, Project, SignalKind};
-use crate::support::utc;
+use crate::support::{transaction, utc};
 
 /// The most signals of one pass.
 pub const BATCH: usize = 500;
@@ -281,7 +281,7 @@ async fn dispatch(
     );
     let count = channels.len() as u64;
 
-    db::transaction(async |_| {
+    transaction::write(async |_| {
         for channel_id in &channels {
             SendAlertNotification {
                 channel_id: *channel_id,

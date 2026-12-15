@@ -4,8 +4,8 @@ use laravel::time::Timestamp;
 use crate::models::{IssueStatus, Level};
 
 /// The ingest inserts issues and writes the counters and the regression. The app writes the state
-/// columns: `status`, `is_regression`, `resolved_at`, `resolved_in_release`, `muted_until` and
-/// `assigned_user_id`.
+/// columns: `status`, `is_regression`, `resolved_at`, `resolved_in_release`,
+/// `resolved_in_next_release`, `muted_until` and `assigned_user_id`.
 #[model]
 pub struct Issue {
     pub id: i64,
@@ -25,6 +25,10 @@ pub struct Issue {
     pub regressed_at: Option<Timestamp>,
     pub resolved_at: Option<Timestamp>,
     pub resolved_in_release: Option<String>,
+    /// True when the user chose "Resolve in the next release". Then `resolved_in_release` is the
+    /// latest release at the resolve, not the release that has the fix.
+    #[default]
+    pub resolved_in_next_release: bool,
     pub muted_until: Option<Timestamp>,
     pub assigned_user_id: Option<i64>,
     pub first_seen: Timestamp,

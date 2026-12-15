@@ -33,6 +33,7 @@ function row(overrides: Partial<IssueRow> = {}): IssueRow {
         status: 'unresolved',
         is_regression: false,
         resolved_in_release: null,
+        resolved_in_next_release: false,
         muted_until: null,
         times_seen: 1240,
         users_seen: 86,

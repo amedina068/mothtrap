@@ -24,7 +24,7 @@ use crate::models::{
     OrganizationInvitation, OrganizationUser, Project, ProjectKey, Release, Role, SignalKind, User,
 };
 use crate::services::two_factor::random_alphanumeric;
-use crate::support::{event_payload, utc};
+use crate::support::{event_payload, transaction, utc};
 
 pub const ORGANIZATION_SLUG: &str = "example-demo";
 
@@ -382,7 +382,7 @@ pub async fn seed(email: &str, password: &str) -> laravel::Result<Seeded> {
     let email = email.to_owned();
     let password = password.to_owned();
 
-    db::transaction(async move |_| seed_rows(&email, &password).await).await
+    transaction::write(async move |_| seed_rows(&email, &password).await).await
 }
 
 async fn seed_rows(email: &str, password: &str) -> laravel::Result<Seeded> {

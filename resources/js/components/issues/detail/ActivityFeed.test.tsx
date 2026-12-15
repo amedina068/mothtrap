@@ -112,6 +112,42 @@ describe('ActivityFeed', () => {
         expect(screen.getByText(/You can read this issue/)).toBeInTheDocument();
     });
 
+    it('describes a resolve in the next release after a release', () => {
+        expect(
+            describeActivity({
+                ...activity[1],
+                type: 'resolved_in_release',
+                data: { release: 'cc-1.0.0', next_release: true },
+            }),
+        ).toBe('resolved the issue in the next release after cc-1.0.0');
+        expect(
+            describeActivity({
+                ...activity[1],
+                type: 'resolved_in_release',
+                data: { release: 'cc-1.0.2' },
+            }),
+        ).toBe('resolved the issue in cc-1.0.2');
+    });
+
+    it('describes a regression of the ingest', () => {
+        expect(
+            describeActivity({
+                ...activity[1],
+                type: 'regressed',
+                data: { release: 'cc-1.0.2', event_id: 'abc' },
+            }),
+        ).toBe(
+            'reopened the issue as a regression: a new event came from cc-1.0.2',
+        );
+        expect(
+            describeActivity({
+                ...activity[1],
+                type: 'regressed',
+                data: { release: null },
+            }),
+        ).toBe('reopened the issue as a regression: a new event came');
+    });
+
     it('describes a mute with no end and an unknown type', () => {
         expect(
             describeActivity({ ...activity[1], type: 'muted', data: null }),

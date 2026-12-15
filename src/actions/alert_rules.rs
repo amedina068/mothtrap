@@ -1,10 +1,10 @@
 //! Creates and saves the alert rules of a project. A rule and its channel links are one
 //! transaction.
 
-use laravel::db;
 use laravel::model::{create, update};
 
 use crate::models::{AlertRule, AlertRuleChannel, Level, SignalKind};
+use crate::support::transaction;
 
 /// The values of a rule, after validation.
 #[derive(Debug, Clone)]
@@ -38,7 +38,7 @@ impl RuleValues {
 pub async fn create_alert_rule(project_id: i64, values: RuleValues) -> laravel::Result<AlertRule> {
     let values = values.normalized();
 
-    db::transaction(async move |_| {
+    transaction::write(async move |_| {
         let rule = create!(AlertRule {
             project_id,
             name: &values.name,
@@ -62,8 +62,12 @@ pub async fn create_alert_rule(project_id: i64, values: RuleValues) -> laravel::
 pub async fn update_alert_rule(rule: &mut AlertRule, values: RuleValues) -> laravel::Result<()> {
     let values = values.normalized();
     let rule_id = rule.id;
+    let current = rule.clone();
 
-    db::transaction(async |_| {
+    // A copy of the rule, so the transaction can run again.
+    *rule = transaction::write(async move |_| {
+        let mut rule = current;
+
         update!(rule {
             name: &values.name,
             trigger: values.trigger,
@@ -76,9 +80,13 @@ pub async fn update_alert_rule(rule: &mut AlertRule, values: RuleValues) -> lara
         })
         .await?;
 
-        sync_channels(rule_id, &values.channel_ids).await
+        sync_channels(rule_id, &values.channel_ids).await?;
+
+        Ok(rule)
     })
-    .await
+    .await?;
+
+    Ok(())
 }
 
 /// Makes the channel links of the rule equal to `channel_ids`.
