@@ -82,7 +82,7 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
     },
-    "level": { "enum": ["fatal", "error", "warning", "info", "debug"] },
+    "level": { "enum": ["fatal", "critical", "error", "warning", "info", "debug"] },
     "stringMap": {
       "type": "object",
       "additionalProperties": { "type": "string" }

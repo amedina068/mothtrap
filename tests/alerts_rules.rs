@@ -41,7 +41,10 @@ async fn the_alert_rules_page_and_crud(app: Application) -> laravel::Result<()> 
             json!([{ "id": ours.id, "name": "On call", "type": "email", "is_active": true }]),
         )
         .equals("environments", json!(["production"]))
-        .equals("levels", json!(["fatal", "error", "warning", "info", "debug"]))
+        .equals(
+            "levels",
+            json!(["fatal", "critical", "error", "warning", "info", "debug"]),
+        )
         .equals("triggers", json!(["new_issue", "regression", "threshold"]))
         .equals("can.manage", true)
         .has_count("rules", 1)

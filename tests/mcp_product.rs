@@ -405,7 +405,7 @@ async fn an_invalid_argument_error_names_the_argument_as_the_caller_wrote_it(app
         (
             "list-issues",
             json!({ "project": "shop", "level": "bogus" }),
-            "The level must be one of: fatal, error, warning, info, debug.",
+            "The level must be one of: fatal, critical, error, warning, info, debug.",
         ),
         (
             "list-issues",

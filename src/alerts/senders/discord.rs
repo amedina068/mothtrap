@@ -12,7 +12,7 @@ use crate::alerts::text;
 /// The embed color of a level.
 pub fn color(level: &str) -> u32 {
     match level {
-        "fatal" => 0xB9_1C1C,
+        "fatal" | "critical" => 0xB9_1C1C,
         "error" => 0xDC_2626,
         "warning" => 0xD9_7706,
         "debug" => 0x73_7373,
