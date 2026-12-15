@@ -802,11 +802,23 @@ async fn a_tool_refuses_an_argument_that_it_does_not_take(app: Application) -> l
 
     assert!(result.is_error, "{}", result.text);
     assert_eq!(result.data()["error"]["code"], "invalid_arguments");
-    let message = result.data()["error"]["message"].as_str().unwrap_or_default().to_owned();
-    assert!(message.starts_with("The limit argument is not allowed. list-issues takes "), "{message}");
+    let message = result.data()["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        message.starts_with("The limit argument is not allowed. list-issues takes "),
+        "{message}"
+    );
     assert!(message.contains("per_page"), "{message}");
 
-    let result = call(&app, &full, "get-issue", json!({ "issue_id": shop.issue, "a": 1, "b": 2 })).await;
+    let result = call(
+        &app,
+        &full,
+        "get-issue",
+        json!({ "issue_id": shop.issue, "a": 1, "b": 2 }),
+    )
+    .await;
     assert!(result.is_error);
     assert!(
         result.data()["error"]["message"]

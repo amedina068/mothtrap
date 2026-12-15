@@ -536,7 +536,9 @@ fn unknown_arguments(name: &str, tool: &Value, arguments: &Map<String, Value>) -
     } else {
         ("arguments", "are")
     };
-    let takes: Vec<&str> = properties.map(|map| map.keys().map(String::as_str).collect()).unwrap_or_default();
+    let takes: Vec<&str> = properties
+        .map(|map| map.keys().map(String::as_str).collect())
+        .unwrap_or_default();
 
     Some(format!(
         "The {} {field} {verb} not allowed. {name} takes {}.",

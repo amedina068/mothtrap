@@ -119,7 +119,7 @@ fn a_dry_run_on_localhost_prints_the_docker_commands_and_changes_nothing() {
     assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
     assert!(text.contains("$ docker pull ghcr.io/amedina068/rustybar:latest"));
     assert!(text.contains(
-        "$ docker run -d --name rustybar --restart unless-stopped -p 127.0.0.1:48360:8080 -v rustybar:/data -e APP_URL=http://localhost:48360 ghcr.io/amedina068/rustybar:latest"
+        "$ docker run -d --name rustybar --restart unless-stopped -p 127.0.0.1:48360:8080 -v rustybar:/data -e RUSTYBAR_CONTAINER=rustybar -e APP_URL=http://localhost:48360 ghcr.io/amedina068/rustybar:latest"
     ));
     assert!(text.contains("$ docker exec rustybar rustybar setup-url"));
     assert!(text.contains("Setup URL:  http://localhost:48360/setup?token=<token>"));
@@ -149,7 +149,7 @@ fn a_dry_run_with_a_domain_publishes_the_https_ports() {
 
     assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
     assert!(text.contains(
-        "-p 80:80 -p 443:443 -p 443:443/udp -v rustybar:/data -e APP_DOMAIN=errors.example.com ghcr.io/amedina068/rustybar:latest"
+        "-p 80:80 -p 443:443 -p 443:443/udp -v rustybar:/data -e RUSTYBAR_CONTAINER=rustybar -e APP_DOMAIN=errors.example.com ghcr.io/amedina068/rustybar:latest"
     ));
 }
 
@@ -219,7 +219,11 @@ fn a_second_run_with_an_owner_says_to_log_in() {
 
     let output = sandbox.install(
         &["--non-interactive"],
-        &[("FAKE_EXISTING", "1"), ("FAKE_OWNER", "1"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+        &[
+            ("FAKE_EXISTING", "1"),
+            ("FAKE_OWNER", "1"),
+            ("RUSTYBAR_WAIT_SECONDS", "5"),
+        ],
     );
     let text = stdout(&output);
 
@@ -237,14 +241,19 @@ fn the_container_knows_its_name() {
 
     let output = sandbox.install(
         &["--non-interactive"],
-        &[("RUSTYBAR_CONTAINER", "rustybar-dogfood"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+        &[
+            ("RUSTYBAR_CONTAINER", "rustybar-dogfood"),
+            ("RUSTYBAR_WAIT_SECONDS", "5"),
+        ],
     );
     let calls = sandbox.docker_calls();
 
     assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
     assert!(
-        calls.iter().any(|call| call.starts_with("run -d --name rustybar-dogfood")
-            && call.contains("-e RUSTYBAR_CONTAINER=rustybar-dogfood")),
+        calls
+            .iter()
+            .any(|call| call.starts_with("run -d --name rustybar-dogfood")
+                && call.contains("-e RUSTYBAR_CONTAINER=rustybar-dogfood")),
         "{calls:#?}"
     );
     assert!(stdout(&output).contains("docker exec rustybar-dogfood rustybar mcp:connect --client=claude"));
