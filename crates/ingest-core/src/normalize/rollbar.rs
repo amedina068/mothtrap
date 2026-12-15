@@ -40,6 +40,12 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
     let (platform, runtime) = language(get("language"), data);
     let server = get("server").and_then(Value::as_object);
     let client = get("client").and_then(Value::as_object);
+    // The project folder on the server. The frames show their paths relative to it.
+    let root = server
+        .and_then(|s| s.get("root"))
+        .and_then(Value::as_str)
+        .map(|root| root.trim_end_matches('/'))
+        .filter(|root| !root.is_empty());
 
     let release = text(get("code_version"), MAX_RELEASE_CHARS)
         .or_else(|| text(server.and_then(|s| s.get("code_version")), MAX_RELEASE_CHARS))
@@ -61,9 +67,9 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
     let mut message = None;
     let mut crash_report = None;
     if let Some(trace) = body_get("trace") {
-        exceptions.extend(trace_value(trace));
+        exceptions.extend(trace_value(trace, root));
     } else if let Some(Value::Array(chain)) = body_get("trace_chain") {
-        exceptions.extend(chain.iter().rev().filter_map(trace_value));
+        exceptions.extend(chain.iter().rev().filter_map(|trace| trace_value(trace, root)));
     } else if let Some(Value::Object(body_message)) = message_body {
         message = text(body_message.get("body"), MAX_MESSAGE_CHARS).map(|formatted| Message {
             formatted,
@@ -211,7 +217,7 @@ fn language(value: Option<&Value>, data: &Map<String, Value>) -> (String, Option
     (platform.to_string(), runtime)
 }
 
-fn trace_value(trace: &Value) -> Option<Exception> {
+fn trace_value(trace: &Value, root: Option<&str>) -> Option<Exception> {
     let trace = trace.as_object()?;
     let exception = trace.get("exception").and_then(Value::as_object);
     let ty = text(exception.and_then(|e| e.get("class")), 256);
@@ -220,7 +226,7 @@ fn trace_value(trace: &Value) -> Option<Exception> {
         return None;
     }
     let frames: Vec<Frame> = match trace.get("frames") {
-        Some(Value::Array(frames)) => frames.iter().filter_map(frame).collect(),
+        Some(Value::Array(frames)) => frames.iter().filter_map(|value| frame(value, root)).collect(),
         _ => Vec::new(),
     };
     Some(Exception {
@@ -243,13 +249,16 @@ fn trace_value(trace: &Value) -> Option<Exception> {
     })
 }
 
-fn frame(value: &Value) -> Option<Frame> {
+/// One frame. `filename` is the path relative to `server.root`, and `abs_path` keeps the path
+/// that the SDK sent. A path outside the root stays as it is.
+fn frame(value: &Value, root: Option<&str>) -> Option<Frame> {
     let map = value.as_object()?;
-    let filename = text(map.get("filename"), 1024);
+    let abs_path = text(map.get("filename"), 1024);
+    let filename = abs_path.as_deref().map(|path| relative_to(path, root).to_owned());
     let context = map.get("context").and_then(Value::as_object);
     Some(Frame {
-        in_app: default_in_app(filename.as_deref(), None),
-        abs_path: filename.clone(),
+        in_app: default_in_app(abs_path.as_deref(), None),
+        abs_path,
         module: text(map.get("class_name"), 256),
         function: text(map.get("method"), 256),
         lineno: unsigned(map.get("lineno")),
@@ -260,6 +269,44 @@ fn frame(value: &Value) -> Option<Frame> {
         vars: free_object(map.get("locals")),
         filename,
     })
+}
+
+/// `path` with no `root/` prefix.
+fn relative_to<'a>(path: &'a str, root: Option<&str>) -> &'a str {
+    root.and_then(|root| path.strip_prefix(root))
+        .and_then(|rest| rest.strip_prefix('/'))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(path)
+}
+
+/// The notifier name of rollbar-php. rollbar-laravel sends with rollbar-php.
+const ROLLBAR_PHP: &str = "rollbar-php";
+
+/// rollbar-php names each frame with the function that its line calls, as a PHP backtrace does.
+/// The issue page needs the function that holds the line. So the name of each frame moves to the
+/// next newer frame, as the Sentry PHP SDK does it: the oldest frame gets no name, and the frame of
+/// the throw gets the function that threw. Returns true when the event is a rollbar-php event.
+///
+/// The worker calls this after the grouping. The fingerprint reads the names as rollbar-php sends
+/// them, so the events of an issue that exists still join it.
+pub fn name_php_frames(event: &mut Event) -> bool {
+    let from_rollbar_php = event.source.protocol == Protocol::Rollbar
+        && event.sdk.as_ref().is_some_and(|sdk| sdk.name == ROLLBAR_PHP);
+    if !from_rollbar_php {
+        return false;
+    }
+    for exception in event.exception.iter_mut().flat_map(|list| list.values.iter_mut()) {
+        let Some(stacktrace) = exception.stacktrace.as_mut() else {
+            continue;
+        };
+        let mut caller = None;
+        for frame in &mut stacktrace.frames {
+            let called = frame.function.take();
+            frame.function = caller;
+            caller = called;
+        }
+    }
+    true
 }
 
 fn telemetry(items: &[Value], event_time: &Time) -> Option<Vec<Breadcrumb>> {
@@ -289,6 +336,8 @@ fn telemetry(items: &[Value], event_time: &Time) -> Option<Vec<Breadcrumb>> {
                 }
                 "navigation" => ("navigation", Some("navigation".to_string()), None),
                 "error" => ("error", Some("error".to_string()), take(&mut body, "message")),
+                // `Rollbar::log` and the telemetry of rollbar-php put the text in `body.message`.
+                "manual" => ("default", Some("manual".to_string()), take(&mut body, "message")),
                 other => ("default", Some(other.to_string()), None),
             };
             let time = item
@@ -438,6 +487,88 @@ mod tests {
         let event = normalize(&item, &received()).unwrap();
         assert_eq!(event.platform, "node");
         assert_eq!(event.level, Level::Info);
+    }
+
+    #[test]
+    fn a_path_under_the_server_root_becomes_relative() {
+        assert_eq!(relative_to("/var/www/app/routes/web.php", Some("/var/www/app")), "routes/web.php");
+        // A path outside the root, or the root itself, stays.
+        assert_eq!(relative_to("/usr/lib/php/x.php", Some("/var/www/app")), "/usr/lib/php/x.php");
+        assert_eq!(relative_to("/var/www/application/x.php", Some("/var/www/app")), "/var/www/application/x.php");
+        assert_eq!(relative_to("/var/www/app", Some("/var/www/app")), "/var/www/app");
+        assert_eq!(relative_to("/var/www/app/x.php", None), "/var/www/app/x.php");
+    }
+
+    #[test]
+    fn the_frames_keep_the_absolute_path() {
+        let item = json!({"data": {
+            "server": {"root": "/srv/app/"},
+            "body": {"trace": {
+                "exception": {"class": "E", "message": "m"},
+                "frames": [
+                    {"filename": "/srv/app/vendor/lib/a.php", "lineno": 1},
+                    {"filename": "/srv/app/app/b.php", "lineno": 2}
+                ]
+            }}
+        }});
+        let event = normalize(&item, &received()).unwrap();
+        let frames = &event.exception.unwrap().values[0].stacktrace.clone().unwrap().frames;
+        assert_eq!(frames[0].filename.as_deref(), Some("vendor/lib/a.php"));
+        assert!(!frames[0].in_app);
+        assert_eq!(frames[1].filename.as_deref(), Some("app/b.php"));
+        assert_eq!(frames[1].abs_path.as_deref(), Some("/srv/app/app/b.php"));
+        assert!(frames[1].in_app);
+    }
+
+    fn php_item(notifier: &str) -> Value {
+        json!({"data": {
+            "notifier": {"name": notifier},
+            "body": {"trace": {
+                "exception": {"class": "E", "message": "m"},
+                "frames": [
+                    {"filename": "/app/index.php", "lineno": 3, "method": "run"},
+                    {"filename": "/app/run.php", "lineno": 9, "method": "charge"},
+                    {"filename": "/app/charge.php", "lineno": 4}
+                ]
+            }}
+        }})
+    }
+
+    fn functions(event: &Event) -> Vec<Option<String>> {
+        event.exception.as_ref().unwrap().values[0]
+            .stacktrace
+            .as_ref()
+            .unwrap()
+            .frames
+            .iter()
+            .map(|frame| frame.function.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_names_of_rollbar_php_frames_move_to_the_next_newer_frame() {
+        let mut event = normalize(&php_item("rollbar-php"), &received()).unwrap();
+        assert!(name_php_frames(&mut event));
+        assert_eq!(functions(&event), [None, Some("run".into()), Some("charge".into())]);
+
+        // Another notifier keeps its names.
+        let mut event = normalize(&php_item("pyrollbar"), &received()).unwrap();
+        assert!(!name_php_frames(&mut event));
+        assert_eq!(functions(&event), [Some("run".into()), Some("charge".into()), None]);
+    }
+
+    #[test]
+    fn a_manual_telemetry_item_has_its_message() {
+        let item = json!({"data": {"body": {
+            "message": {"body": "x"},
+            "telemetry": [{"type": "manual", "level": "warning", "body": {"message": "Slow answer", "ms": 4200}}]
+        }}});
+        let event = normalize(&item, &received()).unwrap();
+        let crumb = &event.breadcrumbs.unwrap()[0];
+        assert_eq!(crumb.category.as_deref(), Some("manual"));
+        assert_eq!(crumb.message.as_deref(), Some("Slow answer"));
+        assert_eq!(crumb.level, Level::Warning);
+        assert_eq!(crumb.data.as_ref().unwrap()["ms"], 4200);
     }
 
     #[test]

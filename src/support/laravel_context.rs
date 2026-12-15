@@ -130,11 +130,19 @@ pub fn from(payload: &Map<String, Value>) -> Option<Value> {
         "queue_job": non_empty(queue_job),
         "command": non_empty(command),
         "versions": {
-            "laravel": text(path(payload, &["modules", "laravel/framework"])),
+            "laravel": text(path(payload, &["modules", "laravel/framework"])).or_else(|| rollbar_laravel_version(payload)),
             "php": php,
             "sdk": Some(sdk.trim().to_owned()).filter(|sdk| !sdk.is_empty()),
         },
     }))
+}
+
+/// The Laravel version of a rollbar-laravel event: `framework` is `laravel 12.70.2`.
+fn rollbar_laravel_version(payload: &Map<String, Value>) -> Option<String> {
+    let framework = path(payload, &["contexts", "rollbar", "framework"])?.as_str()?.trim();
+    let (name, version) = framework.split_once(char::is_whitespace)?;
+    let version = version.trim();
+    (name.eq_ignore_ascii_case("laravel") && !version.is_empty()).then(|| version.to_owned())
 }
 
 fn is_laravel(payload: &Map<String, Value>) -> bool {

@@ -432,7 +432,7 @@ paths:
         -
           name: level
           in: query
-          description: 'One level: fatal, error, warning, info or debug.'
+          description: 'One level: fatal, critical, error, warning, info or debug.'
           schema:
             type: string
         -
@@ -506,6 +506,7 @@ paths:
                           type: string
                           enum:
                             - fatal
+                            - critical
                             - error
                             - warning
                             - info
@@ -696,6 +697,7 @@ paths:
                             type: string
                             enum:
                               - fatal
+                              - critical
                               - error
                               - warning
                               - info
@@ -809,6 +811,7 @@ paths:
                             type: string
                             enum:
                               - fatal
+                              - critical
                               - error
                               - warning
                               - info
@@ -1256,6 +1259,7 @@ paths:
                         type: string
                         enum:
                           - fatal
+                          - critical
                           - error
                           - warning
                           - info
@@ -1435,6 +1439,7 @@ paths:
                           type: string
                           enum:
                             - fatal
+                            - critical
                             - error
                             - warning
                             - info
@@ -1737,6 +1742,7 @@ paths:
                             type: string
                             enum:
                               - fatal
+                              - critical
                               - error
                               - warning
                               - info
@@ -1850,6 +1856,7 @@ paths:
                             type: string
                             enum:
                               - fatal
+                              - critical
                               - error
                               - warning
                               - info

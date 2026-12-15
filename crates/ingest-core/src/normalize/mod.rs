@@ -143,7 +143,8 @@ pub fn level(value: Option<&Value>) -> Option<Level> {
         _ => return None,
     };
     match text.as_str() {
-        "fatal" | "critical" => Some(Level::Fatal),
+        "fatal" => Some(Level::Fatal),
+        "critical" => Some(Level::Critical),
         "error" => Some(Level::Error),
         "warning" | "warn" => Some(Level::Warning),
         "info" | "log" => Some(Level::Info),
@@ -455,7 +456,7 @@ mod tests {
 
     #[test]
     fn levels() {
-        assert_eq!(level(Some(&json!("CRITICAL"))), Some(Level::Fatal));
+        assert_eq!(level(Some(&json!("CRITICAL"))), Some(Level::Critical));
         assert_eq!(level(Some(&json!("warn"))), Some(Level::Warning));
         assert_eq!(level(Some(&json!("log"))), Some(Level::Info));
         assert_eq!(level(Some(&json!("loud"))), None);

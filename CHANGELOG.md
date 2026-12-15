@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- The frame paths and the culprit of a Rollbar event are relative to `server.root`, for example `app/Services/Payments.php`. Each frame keeps the full path in `abs_path`.
+- A Rollbar telemetry item of type `manual` shows its `body.message` as the breadcrumb text.
+- The frames of rollbar-php and rollbar-laravel show the function that holds each line. Before, each frame showed the function that its line calls, and the frame of the throw showed no function. The fingerprint does not change, so the events of an existing issue still join it.
+- The Rollbar level `critical` stays `critical`. Before, it became `fatal`. The level filter, the alert rules, the REST API and MCP `list-issues` accept `critical`.
+- The Laravel block of a rollbar-laravel event shows the Laravel version from the `framework` field.
+
 ## [0.3.1] - 2026-12-14
 
 This release gives the commands short names and removes the last PHP parts. Read "Breaking" before you upgrade. The URLs, the API and MCP answers, the DSNs and the data do not change.

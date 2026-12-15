@@ -103,7 +103,7 @@ On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_re
 | `grouping_version` | `integer` | `smallint` | no | Rust | The `projects.grouping_version` at insert. |
 | `title` | `varchar` | `character varying(1024)` | no | Rust | Set at insert. For an exception: `Type: message`. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Rust | Set at insert. The function or the route of the top in-app frame. |
-| `level` | `varchar` | `character varying(16)` | no | Rust | Set at insert. `fatal`, `error`, `warning`, `info`, or `debug`. Rust maps the Rollbar level `critical` to `fatal`. |
+| `level` | `varchar` | `character varying(16)` | no | Rust | Set at insert. `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. Only the Rollbar SDKs send `critical`. Its severity is between `error` and `fatal`. |
 | `platform` | `varchar` | `character varying(32)` | yes | Rust | Set at insert. The Sentry platform, for example `php` or `javascript`. |
 | `status` | `varchar` | `character varying(20)` | no | Laravel, Rust | `unresolved`, `resolved`, or `muted`. Default `unresolved`. Rust writes only the regression change. |
 | `is_regression` | `tinyint(1)` | `boolean` | no | Laravel, Rust | Rust sets true on a regression. Laravel sets false when a user resolves the issue. |

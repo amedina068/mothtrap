@@ -108,6 +108,7 @@ pub enum DropReason {
 fn level_name(level: Level) -> &'static str {
     match level {
         Level::Fatal => "fatal",
+        Level::Critical => "critical",
         Level::Error => "error",
         Level::Warning => "warning",
         Level::Info => "info",
@@ -139,16 +140,21 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason
     if !trim::fit(&mut event) {
         return Err(DropReason::TooLarge);
     }
-    new_event(&event, meta.project_id, project.grouping_version, &received_at)
+    new_event(&mut event, meta.project_id, project.grouping_version, &received_at)
 }
 
 fn new_event(
-    event: &Event,
+    event: &mut Event,
     project_id: i64,
     grouping_version: i64,
     received_at: &DateTime<Utc>,
 ) -> Result<NewEvent, DropReason> {
-    let grouping = grouping::group(event);
+    let mut grouping = grouping::group(event);
+    // The fingerprint reads the frame names of rollbar-php as the SDK sends them, so the issues
+    // that exist keep their events. The stored event and the culprit get the moved names.
+    if normalize::rollbar::name_php_frames(event) {
+        grouping.culprit = grouping::culprit(event);
+    }
     // The shared codec of `events.payload`, the same one that the pages read with.
     let value = serde_json::to_value(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
     let json_size = event_payload::json(&value).len();

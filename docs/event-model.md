@@ -48,7 +48,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `timestamp` | time | yes | The time from the SDK. If the SDK sent no time, the worker uses `received_at`. `events.occurred_at` gets this value. |
 | `received_at` | time | yes | The time when the server accepted the event. `events.received_at` gets this value. |
 | `platform` | string | yes | A Sentry platform name, for example `php`, `javascript`, `node`, `python`. If the SDK sent no platform, the value is `other`. |
-| `level` | string | yes | `fatal`, `error`, `warning`, `info`, or `debug`. See "Levels". |
+| `level` | string | yes | `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. See "Levels". |
 | `logger` | string | no | The name of the logger. |
 | `transaction` | string | no | The route, the job, or the task. Rollbar: `data.context`. |
 | `server_name` | string | no | The host name. |
@@ -202,7 +202,8 @@ The worker maps the level of the event and of each breadcrumb with this table.
 
 | Input | Model |
 |---|---|
-| `fatal`, `critical` | `fatal` |
+| `fatal` | `fatal` |
+| `critical` | `critical` (Rollbar only) |
 | `error` | `error` |
 | `warning`, `warn` | `warning` |
 | `info`, `log` | `info` |
@@ -269,7 +270,7 @@ The worker drops the other keys, for example `endpoint`, `attributes`, `notifier
 | `exception.class` | `type` |
 | `exception.message` | `value` |
 | `exception.description` | `mechanism` = `{"type": "rollbar", "description": ...}` |
-| `frames[].filename` | `filename` and `abs_path` |
+| `frames[].filename` | `abs_path`, and `filename` relative to `server.root` |
 | `frames[].lineno`, `frames[].colno` | `lineno`, `colno` |
 | `frames[].method` | `function` |
 | `frames[].class_name` | `module` |
@@ -277,11 +278,17 @@ The worker drops the other keys, for example `endpoint`, `attributes`, `notifier
 | `frames[].context.pre`, `frames[].context.post` | `pre_context`, `post_context` |
 | `frames[].locals` | `vars` |
 
-A Rollbar frame has no `in_app`. The worker applies "In-app frames". The worker drops `argspec`, `varargspec`, `keywordspec`, and `args`.
+A Rollbar frame has no `in_app`. The worker applies "In-app frames" to `abs_path`. The worker drops `argspec`, `varargspec`, `keywordspec`, and `args`.
+
+`filename` is the path relative to the project folder of the app. When `server.root` is set and `frames[].filename` starts with it, the worker removes `server.root` and the next `/`. Another path stays as it is. `abs_path` keeps the path that the SDK sent. The Sentry input has no root field: sentry-php sends `filename` relative to the project folder itself.
+
+rollbar-php (and rollbar-laravel, which sends with rollbar-php) names each frame with the function that the line calls, as a PHP backtrace does. The frame of the throw has no `method`. After the grouping, the worker moves each name to the next newer frame, as the Sentry PHP SDK does. Then each frame has the function that holds its line, and the oldest frame has no function. The worker does this only when `notifier.name` is `rollbar-php`.
+
+The grouping reads the names before the move, so a rollbar-php event gets the fingerprint of v0.3.1, and it joins the issue of v0.3.1. The culprit and the stored event use the moved names. The culprit of an issue of v0.3.1 does not change, because the worker writes the culprit only on a new issue.
 
 ### Rollbar language
 
-`language` can have a version, for example `python 3.13.1`. The worker reads the first word as the name, in lowercase. If the value has a second word, the worker writes `contexts.runtime` = `{"name": <name>, "version": <second word>}`.
+`language` can have a version, for example `python 3.13.1`. rollbar-php 4.2.1 sends only `php`, with no version. The worker reads the first word as the name, in lowercase. If the value has a second word, the worker writes `contexts.runtime` = `{"name": <name>, "version": <second word>}`.
 
 | Name | `platform` |
 |---|---|
@@ -300,6 +307,7 @@ A Rollbar frame has no `in_app`. The worker applies "In-app frames". The worker 
 | `dom` | `default` | `ui.` + `body.subtype`, for example `ui.click` | `body.element` |
 | `navigation` | `navigation` | `navigation` | none |
 | `error` | `error` | `error` | `body.message` |
+| `manual` | `default` | `manual` | `body.message` |
 | other | `default` | the Rollbar `type` | none |
 
 ## In-app frames

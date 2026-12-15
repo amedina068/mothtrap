@@ -53,6 +53,7 @@ export const ISSUE_SORT_LABELS: Record<IssueSort, string> = {
 /** The levels, most severe first, with the label of the level filter. */
 export const ISSUE_LEVEL_LABELS: Record<Level, string> = {
     fatal: 'Fatal',
+    critical: 'Critical',
     error: 'Error',
     warning: 'Warning',
     info: 'Info',

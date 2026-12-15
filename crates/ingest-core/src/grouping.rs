@@ -210,8 +210,8 @@ fn title(event: &Event) -> String {
     }
 }
 
-/// The function of the top in-app frame, or the transaction.
-fn culprit(event: &Event) -> Option<String> {
+/// The function, else the module, else the file of the newest in-app frame. Else the transaction.
+pub fn culprit(event: &Event) -> Option<String> {
     let frames: &[Frame] = match event.exception.as_ref().and_then(|list| list.values.last()) {
         Some(value) => frames_of(value),
         None => event
