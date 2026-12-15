@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-15
+
+This release corrects one alert fault of v0.3.2. It has no breaking change for the URLs, the API, the DSNs or the data.
+
 ### Fixed
 
 - Alert rules with minimum level `fatal` now use `critical`, so they keep firing for Rollbar `critical` events. v0.3.2 stopped those alerts.
@@ -368,7 +372,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/amedina068/rustybar/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/amedina068/rustybar/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/amedina068/rustybar/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/amedina068/rustybar/compare/v0.2.0...v0.3.0
