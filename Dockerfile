@@ -105,10 +105,15 @@ ENV CARGO_PROFILE_RELEASE_STRIP=symbols \
 # change to the app code does not build them again. The target folder stays
 # in the layer, so the cache of CI (type=gha) keeps the compiled
 # dependencies.
+#
+# The amd64 and the arm64 builds use the same cargo registry cache. With
+# sharing=locked, one build at a time uses it. Without the lock, the two
+# builds unpack the same crate at the same time, and cargo fails with
+# "File exists (os error 17)".
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY .cargo/ ./.cargo/
 COPY crates/ ./crates/
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     set -eu; \
     target="$(musl-target "$TARGETARCH")"; \
     mkdir -p src; \
@@ -128,7 +133,7 @@ COPY tests/fixtures/events/ ./tests/fixtures/events/
 COPY src/ ./src/
 
 # touch: the new source files must be newer than the build of the empty app.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     set -eu; \
     target="$(musl-target "$TARGETARCH")"; \
     touch src/main.rs src/lib.rs build.rs; \
