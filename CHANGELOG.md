@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Docs: the README health check uses port 8080, the feature list has no "v0.1" heading, INSTALL.md lists the variables that pin the version, the port, the container and the volume, and the `MAIL_*` notes say that `localhost` is the container itself.
+- Docs: the rollbar-laravel snippet reads the endpoint with `env('ROLLBAR_ENDPOINT')` and adds `person_fn` and `code_version`. "Move from Rollbar" says that the user needs `person_fn` and the releases need `code_version`.
+
 ## [0.3.1] - 2026-12-14
 
 This release gives the commands short names and removes the last PHP parts. Read "Breaking" before you upgrade. The URLs, the API and MCP answers, the DSNs and the data do not change.

@@ -33,7 +33,7 @@ The screenshots show the demo data of `rustybar demo`.
 
 `docs/schema.md` is the contract of the tables that the ingest writes and the dashboard reads. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
 
-## Features of v0.1
+## Features
 
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs (Rollbar telemetry), the tags, the user, the request, the release and the environment.
@@ -253,22 +253,25 @@ Use the official Rollbar SDK. Set the access token and the endpoint to the rusty
    composer require rollbar/rollbar-laravel
    ```
 
-2. Add the token to .env. Add the rollbar channel to the log stack.
+2. Add the token and the endpoint to .env. Add the rollbar channel to the log stack.
 
    ```dotenv
    ROLLBAR_TOKEN=<post_server_item token>
+   ROLLBAR_ENDPOINT=https://rustybar.example.com/api/1/
    LOG_STACK=single,rollbar
    ```
 
-3. Add the endpoint to the rollbar channel in config/logging.php.
+3. Add the endpoint, person_fn and code_version to the rollbar channel in config/logging.php. person_fn sends the logged-in user. code_version sends the release. Set APP_VERSION on each deploy, for example to the Git commit.
 
    ```php
    'rollbar' => [
        'driver' => 'monolog',
        'handler' => \Rollbar\Laravel\MonologHandler::class,
        'access_token' => env('ROLLBAR_TOKEN'),
-       'endpoint' => 'https://rustybar.example.com/api/1/',
+       'endpoint' => env('ROLLBAR_ENDPOINT'),
        'level' => 'debug',
+       'person_fn' => 'Auth::user',
+       'code_version' => env('APP_VERSION'),
    ],
    ```
 
@@ -384,15 +387,17 @@ printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","p
 
 ## Move from Rollbar
 
-rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Access-Token`). Keep your Rollbar SDK and your code. Change two settings:
+rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Access-Token`). Keep your Rollbar SDK and your code. Do these steps:
 
 1. Create a project in rustybar. Copy its Rollbar server token from the **Keys** page. For a browser app, copy the browser token from the first-run page.
 2. In your app, set the access token to the rustybar token.
 3. Set the endpoint of the SDK to your rustybar server:
-   - `rollbar/rollbar` and `rollbar/rollbar-laravel`: `endpoint` is `https://<your rustybar host>/api/1/`. The SDK adds `item/`.
+   - `rollbar/rollbar` and `rollbar/rollbar-laravel`: `endpoint` is `https://<your rustybar host>/api/1/`. The SDK adds `item/`. In Laravel, keep the value in `.env` (`ROLLBAR_ENDPOINT`) and write `'endpoint' => env('ROLLBAR_ENDPOINT')` in the `rollbar` channel of `config/logging.php`.
    - `pyrollbar`: `endpoint` is `https://<your rustybar host>/api/1/`.
    - `rollbar.js` in the browser and in Node: `endpoint` is `https://<your rustybar host>/api/1/item/`.
-4. Deploy the app. Then send an error and open the project in rustybar.
+4. To see the user of each error, set `person_fn`. For example, rollbar-laravel takes `'person_fn' => 'Auth::user'` in the `rollbar` channel. Without it, the issues show no user.
+5. To see releases, set `code_version`, for example `'code_version' => env('APP_VERSION')`. Set `APP_VERSION` on each deploy. Without a release, the Releases page stays empty, and "Resolve in the next release" is not possible.
+6. Deploy the app. Then send an error and open the project in rustybar.
 
 A new rustybar project has two Rollbar tokens: a server token with the `post_server_item` scope and a browser token with the `post_client_item` scope. In a browser, use the browser token, because each visitor can read it. The **Keys** page makes more tokens. A project from v0.1 has no browser token: the first-run page has a **Create browser token** button.
 
@@ -434,7 +439,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked.
-- To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log.
+- To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name.
 - To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/rustybar .`
@@ -560,7 +565,12 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 
 Run a command in the container: `docker exec rustybar rustybar doctor`.
 
-The ingest has its own health route: `curl http://localhost:8000/healthz`. It answers `503` when the database does not answer.
+The ingest has its own health route, `/healthz`. It answers `503` when the database does not answer. The container serves it on port 8080. On the host, use the port of the container: 8080 by default, or the `RUSTYBAR_HTTP_PORT` of the installer.
+
+```bash
+curl http://localhost:8080/healthz
+docker exec rustybar curl -fsS http://127.0.0.1:8080/healthz
+```
 
 ## Contributing
 
