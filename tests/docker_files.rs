@@ -208,6 +208,26 @@ fn the_rust_stage_cross_compiles_with_the_minimum_toolchain() {
     assert!(dockerfile.contains("COPY --from=binary /rustybar /app/rustybar"));
 }
 
+/// The amd64 and the arm64 builds run the Rust stage at the same time and use the same cargo
+/// cache. Each cargo cache mount must lock, or the two builds unpack a crate at the same time and
+/// cargo stops with "File exists (os error 17)".
+#[test]
+fn each_cargo_cache_mount_locks() {
+    let dockerfile = file("Dockerfile");
+    let mounts: Vec<&str> = dockerfile
+        .lines()
+        .filter(|line| line.contains("--mount=type=cache") && line.contains("/usr/local/cargo"))
+        .collect();
+
+    assert!(!mounts.is_empty(), "the Dockerfile has no cargo cache mount");
+    for mount in mounts {
+        assert!(
+            mount.contains("sharing=locked"),
+            "this cargo cache mount does not lock: {mount}"
+        );
+    }
+}
+
 #[test]
 fn the_compose_files_offer_postgres_17_behind_a_profile() {
     for name in ["docker-compose.yml", "docker-compose.image.yml"] {
