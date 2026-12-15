@@ -69,7 +69,7 @@ rustybar accepts the other Sentry item types (transactions, sessions, replays, p
 After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real DSN and browser token, and a **Copy** button for each one. The page does not show the server token. The server snippets show a placeholder, and the **Keys** page shows the token. When the first event arrives, the page shows "First event received" and a link to the issue.
 
 <!-- sdk-snippets:start -->
-<!-- resources/data/sdk-snippets.json makes this block. To change it, edit the file and run: php scripts/sync-readme-snippets.php -->
+<!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
 
 ### Sentry SDK
 

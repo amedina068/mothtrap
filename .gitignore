@@ -1,9 +1,7 @@
-/bootstrap/ssr
 /node_modules
 /public/build
 /public/fonts-manifest.dev.json
 /public/hot
-/public/storage
 .DS_Store
 .env
 .env.backup

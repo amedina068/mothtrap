@@ -13,8 +13,6 @@ target
 node_modules
 public/build
 public/hot
-public/storage
-bootstrap/ssr
 storage
 database/*.sqlite
 test-results

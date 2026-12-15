@@ -1,5 +1,5 @@
 {
-    "about": "The SDK setup snippets. The first-run page of a project and the README show the same text. After a change, run: php scripts/sync-readme-snippets.php",
+    "about": "The SDK setup snippets. The first-run page of a project and the README show the same text. After a change, change the README block to match. cargo test --test sdk_snippets compares them.",
     "placeholders": {
         "DSN": {
             "description": "dsn of Project::connectionDetails().",
