@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -27,11 +28,28 @@ export const binary = process.env.E2E_BINARY ?? 'target/debug/rustybar';
 /** A fixed key for the e2e servers only. Never use it in production. */
 const APP_KEY = 'base64:ZTJlLXRlc3Qta2V5LW9ubHktZm9yLXBsYXl3cmlnaHQ=';
 
+/** The folder of the e2e databases, the spools and the state files. */
+const stateDir = path.resolve('tests/e2e/.state');
+
+/**
+ * The app opens its database before the seed command runs, and SQLite
+ * cannot make a file in a folder that does not exist. A new checkout, for
+ * example in CI, has no state folder, so make the folder and the file here.
+ */
+function sqliteFile(suffix: '' | '_first_run'): string {
+    const file = path.join(stateDir, `e2e${suffix}.sqlite`);
+
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.closeSync(fs.openSync(file, 'a'));
+
+    return file;
+}
+
 function database(suffix: '' | '_first_run'): Record<string, string> {
     if (connection === 'sqlite') {
         return {
             DB_CONNECTION: 'sqlite',
-            DB_DATABASE: path.resolve(`tests/e2e/.state/e2e${suffix}.sqlite`),
+            DB_DATABASE: sqliteFile(suffix),
         };
     }
 
