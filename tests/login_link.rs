@@ -1,5 +1,5 @@
 //! The one-time login link of the CLI. Ports `tests/Feature/Auth/LoginLinkTwoFactorTest.php` (the
-//! two `rustybar:user:password` tests belong to the CLI slice) and the login-link part of
+//! two `user:password` tests belong to the CLI slice) and the login-link part of
 //! `SetupPageTest`, with the rules K2 to K8 of INVENTORY 5.8.
 
 use app::models::User;
@@ -10,7 +10,7 @@ use laravel::testing::prelude::*;
 const SECRET: &str = "JBSWY3DPEHPK3PXP";
 
 const REFUSED: &str =
-    "This login link expired or was used. Run rustybar rustybar:install --json on the server to get a new link.";
+    "This login link expired or was used. Run rustybar install --json on the server to get a new link.";
 
 async fn user_with_two_factor() -> laravel::Result<User> {
     create!(User::factory() {

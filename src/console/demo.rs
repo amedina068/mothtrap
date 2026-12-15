@@ -1,4 +1,4 @@
-//! `rustybar:demo`: seeds a demo organization with 2 projects, about 30 issues and their events,
+//! `demo`: seeds a demo organization with 2 projects, about 30 issues and their events,
 //! so a new instance has data to look at. Each name and address uses example.com.
 
 use laravel::console::{Console, command};
@@ -12,7 +12,7 @@ use crate::services::login_link;
 use crate::services::two_factor::random_alphanumeric;
 
 /// Seed a demo organization with 2 projects, about 30 issues and their events.
-#[command("rustybar:demo")]
+#[command("demo")]
 pub async fn demo(
     /// The email of the demo owner. An existing user is reused.
     #[arg(long, default_value = "ana@example.com")]
@@ -28,7 +28,7 @@ pub async fn demo(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:demo", json);
+    let mut output = Output::new(console, "demo", json);
     let existing = Organization::query()
         .filter(Organization::slug.eq(ORGANIZATION_SLUG))
         .first()

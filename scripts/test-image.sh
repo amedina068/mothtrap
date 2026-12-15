@@ -71,10 +71,10 @@ if [ "$mode" = "600 33" ]; then
 else
     fail "the key file has the mode and owner \"$mode\", expected \"600 33\""
 fi
-setup_url=$(docker exec "$name" rustybar rustybar:setup-url --no-interaction)
+setup_url=$(docker exec "$name" rustybar setup-url --no-interaction)
 case "$setup_url" in
-    http://localhost:8080/setup\?token=*) pass "rustybar:setup-url gives the setup URL" ;;
-    *) fail "rustybar:setup-url gave no setup URL: $setup_url" ;;
+    http://localhost:8080/setup\?token=*) pass "setup-url gives the setup URL" ;;
+    *) fail "setup-url gave no setup URL: $setup_url" ;;
 esac
 # The image has no php command.
 if docker exec "$name" sh -c 'command -v php' > /dev/null 2>&1; then

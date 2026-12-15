@@ -27,8 +27,8 @@ If the container, the volume or the port is in use, the script stops and changes
 1. It selects the image. The default is `rustybar-qa:local`. If that image does not exist, the script builds it from this checkout.
 2. It creates the volume and starts the container with the labels `qa.council=1` and `qa.volume=<name>-data`.
 3. It waits until `/up` answers 200.
-4. It runs `rustybar:install`. This creates the instance owner Omar Outsider (`omar@example.com`) in the organization "Other Corp" with the project "Other API".
-5. It runs `rustybar:demo`. This creates the organization "Example Inc" with Ana (owner), Ben (admin), Cleo (member), the projects "Storefront" and "Checkout web", and about 30 issues.
+4. It runs `install`. This creates the instance owner Omar Outsider (`omar@example.com`) in the organization "Other Corp" with the project "Other API".
+5. It runs `demo`. This creates the organization "Example Inc" with Ana (owner), Ben (admin), Cleo (member), the projects "Storefront" and "Checkout web", and about 30 issues.
 6. It sets known passwords for Ben, Cleo and Omar.
 7. It reads the keys of each project and prints the instance facts.
 
@@ -87,4 +87,4 @@ qa/down.sh --all      # every container and volume with the label qa.council=1
 
 ## Known problem: demo fixtures
 
-`rustybar:demo` reads the files in `tests/fixtures/events/`. The `.dockerignore` file keeps `tests/` out of the image, so the demo command fails in every container, also in the published `0.1.0` image. Until the image ships the fixtures, `qa/up.sh` copies them from the checkout into the container before it runs the demo.
+`demo` reads the files in `tests/fixtures/events/`. The `.dockerignore` file keeps `tests/` out of the image, so the demo command fails in every container, also in the published `0.1.0` image. Until the image ships the fixtures, `qa/up.sh` copies them from the checkout into the container before it runs the demo.

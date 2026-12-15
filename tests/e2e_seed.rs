@@ -11,7 +11,7 @@ use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn the_demo_issue_pages_render(app: Application) -> laravel::Result<()> {
-    app.command_args(["rustybar:demo", "--email=ana@example.com"])
+    app.command_args(["demo", "--email=ana@example.com"])
         .await
         .assert_successful();
     let owner = User::query()

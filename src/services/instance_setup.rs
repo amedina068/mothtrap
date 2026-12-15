@@ -3,7 +3,7 @@
 //! An instance needs setup while the users table has no rows. The setup token is the first 32 hex
 //! characters of `HMAC-SHA256("rustybar-setup|" + nonce)` with `APP_KEY` as the key, as in the PHP
 //! app. The nonce is in a file with mode 600 (`Rustybar::setup_nonce_path`).
-//! `rustybar:setup-url --rotate` writes a new nonce, so each old setup URL stops working.
+//! `setup-url --rotate` writes a new nonce, so each old setup URL stops working.
 
 use std::fs;
 use std::io::Write;

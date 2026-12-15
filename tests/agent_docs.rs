@@ -40,7 +40,7 @@ async fn llms_txt_lists_every_tool_every_ability_and_the_install_line(app: Appli
     }
 
     for line in [
-        "rustybar:install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
+        "install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
         "http://localhost/mcp",
         "mcp:start rustybar-admin",
         "http://localhost/skill.md",

@@ -106,8 +106,8 @@ log "The app is up after $(( $(date +%s) - START )) seconds."
 rustybar_cmd() { docker exec -i "$NAME" rustybar "$@"; }
 
 if [[ "${QA_EMPTY:-0}" == "1" ]]; then
-    SETUP_URL=$(rustybar_cmd rustybar:setup-url --json 2>/dev/null | jq -r '.data.url // empty')
-    [[ -n "$SETUP_URL" ]] || fail "rustybar:setup-url returned no URL."
+    SETUP_URL=$(rustybar_cmd setup-url --json 2>/dev/null | jq -r '.data.url // empty')
+    [[ -n "$SETUP_URL" ]] || fail "setup-url returned no URL."
     log "Ready. The instance is empty. Open the setup URL."
     jq -n --arg name "$NAME" --arg url "$URL" --arg image "$IMAGE" --arg volume "$VOLUME" \
         --arg setup_url "$SETUP_URL" \
@@ -117,29 +117,29 @@ if [[ "${QA_EMPTY:-0}" == "1" ]]; then
     exit 0
 fi
 
-# 4. The instance owner and the second organization. rustybar:install must
-#    run before rustybar:demo, because the demo users are not instance owners.
-INSTALL_JSON=$(rustybar_cmd rustybar:install --name="Omar Outsider" --email="$OUTSIDER_EMAIL" \
+# 4. The instance owner and the second organization. install must
+#    run before demo, because the demo users are not instance owners.
+INSTALL_JSON=$(rustybar_cmd install --name="Omar Outsider" --email="$OUTSIDER_EMAIL" \
     --organization="Other Corp" --project="Other API" --json 2>/dev/null) \
-    || fail "rustybar:install failed: $INSTALL_JSON"
+    || fail "install failed: $INSTALL_JSON"
 OTHER_DSN=$(jq -r '.data.project.dsn // empty' <<<"$INSTALL_JSON")
-[[ -n "$OTHER_DSN" ]] || fail "rustybar:install returned no DSN."
+[[ -n "$OTHER_DSN" ]] || fail "install returned no DSN."
 
 # 5. The demo organization: Example Inc with Ana (owner), Ben (admin) and
 #    Cleo (member), 2 projects and about 30 issues. The binary holds the
 #    event fixtures of the demo, so the image needs no tests/ folder.
-DEMO_JSON=$(rustybar_cmd rustybar:demo --email="$OWNER_EMAIL" --password="$OWNER_PASSWORD" --json 2>/dev/null) \
-    || fail "rustybar:demo failed: $DEMO_JSON"
+DEMO_JSON=$(rustybar_cmd demo --email="$OWNER_EMAIL" --password="$OWNER_PASSWORD" --json 2>/dev/null) \
+    || fail "demo failed: $DEMO_JSON"
 
-# 6. Known passwords for the other persona accounts. rustybar:user:password
+# 6. Known passwords for the other persona accounts. user:password
 #    makes a one-time reset link. The script opens the link and posts the new
 #    password to the reset form, as a person does in the browser.
 set_password() {
     local email="$1" password="$2" link_json reset_url token jar xsrf status
-    link_json=$(rustybar_cmd rustybar:user:password "$email" --json 2>/dev/null) \
-        || fail "rustybar:user:password failed for $email: $link_json"
+    link_json=$(rustybar_cmd user:password "$email" --json 2>/dev/null) \
+        || fail "user:password failed for $email: $link_json"
     reset_url=$(jq -r '.data.reset_url // empty' <<<"$link_json")
-    [[ -n "$reset_url" ]] || fail "rustybar:user:password returned no link for $email."
+    [[ -n "$reset_url" ]] || fail "user:password returned no link for $email."
     token="${reset_url#*/reset-password/}"
     token="${token%%\?*}"
 
@@ -161,9 +161,9 @@ set_password "$MEMBER_EMAIL" "$MEMBER_PASSWORD"
 set_password "$OUTSIDER_EMAIL" "$OUTSIDER_PASSWORD"
 
 # 7. The keys of the demo projects.
-STOREFRONT_JSON=$(rustybar_cmd rustybar:project:keys example-demo/storefront --json 2>/dev/null) \
+STOREFRONT_JSON=$(rustybar_cmd project:keys example-demo/storefront --json 2>/dev/null) \
     || fail "Could not read the keys of example-demo/storefront."
-CHECKOUT_JSON=$(rustybar_cmd rustybar:project:keys example-demo/checkout-web --json 2>/dev/null) \
+CHECKOUT_JSON=$(rustybar_cmd project:keys example-demo/checkout-web --json 2>/dev/null) \
     || fail "Could not read the keys of example-demo/checkout-web."
 
 project_facts() {

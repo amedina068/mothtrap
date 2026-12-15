@@ -1,4 +1,4 @@
-//! `rustybar:token:create`, `rustybar:token:list` and `rustybar:token:revoke`, as
+//! `token:create`, `token:list` and `token:revoke`, as
 //! `TokenCommandsTest` of the PHP app.
 
 mod cli_support;
@@ -17,7 +17,7 @@ fn list(items: &[&str]) -> Vec<String> {
 #[laravel::test]
 async fn create_gives_the_first_owner_every_product_ability_by_default(app: Application) -> laravel::Result<()> {
     let owner = owner().await?;
-    let (code, json, _) = run_json(&app, &["rustybar:token:create", "--name=agent"]).await;
+    let (code, json, _) = run_json(&app, &["token:create", "--name=agent"]).await;
 
     assert_eq!(code, 0);
     let token = &json["data"]["token"];
@@ -39,7 +39,7 @@ async fn create_accepts_a_list_of_abilities_and_an_expiry(app: Application) -> l
     let (code, json, _) = run_json(
         &app,
         &[
-            "rustybar:token:create",
+            "token:create",
             "--name=reader",
             "--abilities=issues:read, projects:read",
             "--expires=30d",
@@ -54,11 +54,7 @@ async fn create_accepts_a_list_of_abilities_and_an_expiry(app: Application) -> l
     );
     assert!(json["data"]["token"]["expires_at"].is_string());
 
-    let (_, json, _) = run_json(
-        &app,
-        &["rustybar:token:create", "--name=writer", "--abilities=issues:write"],
-    )
-    .await;
+    let (_, json, _) = run_json(&app, &["token:create", "--name=writer", "--abilities=issues:write"]).await;
     assert_eq!(
         json["data"]["token"]["abilities"],
         json!(["issues:read", "issues:write"])
@@ -83,7 +79,7 @@ async fn create_refuses_an_unknown_or_an_admin_ability_and_a_bad_expiry(app: App
     ];
 
     for (options, text) in cases {
-        let mut arguments = vec!["rustybar:token:create", "--name=ops"];
+        let mut arguments = vec!["token:create", "--name=ops"];
         arguments.extend(options);
         let (code, json, _) = run_json(&app, &arguments).await;
 
@@ -103,11 +99,7 @@ async fn create_refuses_an_unknown_or_an_admin_ability_and_a_bad_expiry(app: App
 #[laravel::test]
 async fn an_instance_admin_token_is_for_an_owner_only_and_expires_soon(app: Application) -> laravel::Result<()> {
     owner().await?;
-    let (code, json, _) = run_json(
-        &app,
-        &["rustybar:token:create", "--name=ops", "--abilities=instance_admin"],
-    )
-    .await;
+    let (code, json, _) = run_json(&app, &["token:create", "--name=ops", "--abilities=instance_admin"]).await;
 
     assert_eq!(code, 0);
     assert_eq!(json["data"]["token"]["abilities"], json!(["instance_admin"]));
@@ -119,15 +111,11 @@ async fn an_instance_admin_token_is_for_an_owner_only_and_expires_soon(app: Appl
 #[laravel::test]
 async fn create_needs_a_name_and_a_known_user(app: Application) -> laravel::Result<()> {
     owner().await?;
-    let (code, json, _) = run_json(&app, &["rustybar:token:create"]).await;
+    let (code, json, _) = run_json(&app, &["token:create"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "missing_option");
 
-    let (code, json, _) = run_json(
-        &app,
-        &["rustybar:token:create", "--name=x", "--user=nobody@example.com"],
-    )
-    .await;
+    let (code, json, _) = run_json(&app, &["token:create", "--name=x", "--user=nobody@example.com"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "user_not_found");
 
@@ -136,7 +124,7 @@ async fn create_needs_a_name_and_a_known_user(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn a_new_instance_has_no_owner_for_a_token(app: Application) {
-    let (code, json, _) = run_json(&app, &["rustybar:token:create", "--name=x"]).await;
+    let (code, json, _) = run_json(&app, &["token:create", "--name=x"]).await;
 
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "no_owner");
@@ -155,7 +143,7 @@ async fn list_never_shows_a_token_value(app: Application) -> laravel::Result<()>
         .await?
         .unwrap();
 
-    let (code, json, raw) = run_json(&app, &["rustybar:token:list"]).await;
+    let (code, json, raw) = run_json(&app, &["token:list"]).await;
     assert_eq!(code, 0);
     let tokens = json["data"]["tokens"].as_array().unwrap();
     assert_eq!(tokens.len(), 2);
@@ -174,14 +162,14 @@ async fn list_never_shows_a_token_value(app: Application) -> laravel::Result<()>
     );
     assert!(!raw.contains(&secret));
 
-    let (_, json, _) = run_json(&app, &["rustybar:token:list", "--user=owner@example.com"]).await;
+    let (_, json, _) = run_json(&app, &["token:list", "--user=owner@example.com"]).await;
     assert_eq!(json["data"]["tokens"].as_array().unwrap().len(), 1);
     assert_eq!(json["data"]["tokens"][0]["name"], "agent");
 
-    let (code, _, _) = run_json(&app, &["rustybar:token:list", "--user=nobody@example.com"]).await;
+    let (code, _, _) = run_json(&app, &["token:list", "--user=nobody@example.com"]).await;
     assert_eq!(code, 2);
 
-    app.command("rustybar:token:list")
+    app.command("token:list")
         .await
         .assert_successful()
         .assert_output_contains("agent")
@@ -198,14 +186,14 @@ async fn revoke_refuses_an_id_that_no_token_has(app: Application) -> laravel::Re
         .unwrap();
     let id = token.token.id.to_string();
 
-    let (code, json, _) = run_json(&app, &["rustybar:token:revoke", &id]).await;
+    let (code, json, _) = run_json(&app, &["token:revoke", &id]).await;
     assert_eq!(code, 0);
     assert_eq!(json["data"]["status"], "revoked");
     assert_eq!(PersonalAccessToken::query().count().await?, 0);
 
     // A script must see a mistyped id or a second run as a failure, not as a revoke.
     for missing in [id.as_str(), "9999"] {
-        let (code, json, _) = run_json(&app, &["rustybar:token:revoke", missing]).await;
+        let (code, json, _) = run_json(&app, &["token:revoke", missing]).await;
 
         assert_eq!(code, 2);
         assert_eq!(json["ok"], false);
@@ -218,7 +206,7 @@ async fn revoke_refuses_an_id_that_no_token_has(app: Application) -> laravel::Re
         );
     }
 
-    let (code, json, _) = run_json(&app, &["rustybar:token:revoke", "abc"]).await;
+    let (code, json, _) = run_json(&app, &["token:revoke", "abc"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "invalid_id");
 

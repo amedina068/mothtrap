@@ -33,7 +33,7 @@ pub const BATCH: usize = 500;
 pub const MAX_ATTEMPTS: i16 = 5;
 
 /// The cache lock that lets one dispatcher run at a time. It ends by itself if the process dies.
-pub const LOCK: &str = "rustybar:alerts:dispatch";
+pub const LOCK: &str = "rustybar:alert-dispatcher";
 
 /// The counts of one pass.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]

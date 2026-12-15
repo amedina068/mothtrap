@@ -28,7 +28,7 @@ const NO_STORE: &str = "no-store, private";
 const SETUP_URL_COMMANDS: [(&str, &str); 3] = [
     ("Docker", "docker logs rustybar"),
     ("Docker Compose", "docker compose logs web"),
-    ("Any install", "rustybar rustybar:setup-url"),
+    ("Any install", "rustybar setup-url"),
 ];
 
 #[laravel::query]
@@ -117,7 +117,7 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
         .unwrap_or_else(|| session.get::<String>(SESSION_TOKEN).unwrap_or_default());
 
     if !instance_setup::token_matches(&token)? {
-        invalid!(token => "The setup token is not correct. Copy the setup URL from the log of the container, or run rustybar rustybar:setup-url.");
+        invalid!(token => "The setup token is not correct. Copy the setup URL from the log of the container, or run rustybar setup-url.");
     }
 
     let owner = create_instance_owner::create_first_owner(NewOwner {

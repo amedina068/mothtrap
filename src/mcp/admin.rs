@@ -118,7 +118,7 @@ pub fn user_not_found(email: Option<&str>) -> ToolOutput {
         None => error(
             "no_owner",
             "This instance has no owner.",
-            "Run `rustybar rustybar:install` on the server. An MCP tool cannot create the owner.",
+            "Run `rustybar install` on the server. An MCP tool cannot create the owner.",
         ),
     }
 }

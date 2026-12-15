@@ -212,19 +212,19 @@ def route_through_proxy(url: str, tag: str, mode: str) -> str:
 
 
 class Instance:
-    """Runs the agent CLI of the app (rustybar rustybar:* --json) in the rustybar container."""
+    """Runs the agent CLI of the app (rustybar <command> --json) in the rustybar container."""
 
     def __init__(self, artisan):
         self.artisan = artisan
 
     def create_project(self, name: str, platform: str | None = None) -> Project:
-        args = ["rustybar:project:create", f"--name={name}"]
+        args = ["project:create", f"--name={name}"]
         if platform:
             args.append(f"--platform={platform}")
         envelope = self.artisan(args + ["--json"])
         if not envelope.get("ok"):
             errors = "; ".join(f"{e.get('code')}: {e.get('message')}" for e in envelope.get("errors") or [])
-            raise StoreError(f"rustybar:project:create failed: {errors or envelope}")
+            raise StoreError(f"project:create failed: {errors or envelope}")
         project = envelope["data"]["project"]
         rollbar = project.get("rollbar") or {}
         return Project(

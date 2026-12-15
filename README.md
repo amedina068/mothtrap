@@ -21,7 +21,7 @@ The app answers only at its own URL. The default URL is `http://localhost:8080`.
 | **The first-run page** | **The client keys** |
 | ![The first-run page with the DSN, the Rollbar token, the endpoints and the SDK snippets](.github/screenshots/first-event.webp) | ![The Sentry DSN and the Rollbar tokens of a project](.github/screenshots/keys.webp) |
 
-The screenshots show the demo data of `rustybar:demo`.
+The screenshots show the demo data of `rustybar demo`.
 
 ## What rustybar is
 
@@ -44,7 +44,7 @@ The screenshots show the demo data of `rustybar:demo`.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** rustybar removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
-- **Agent-first.** Each `rustybar:` command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue.
+- **Agent-first.** Each rustybar command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue.
 
 ### Planned
 
@@ -469,7 +469,7 @@ claude mcp add --transport http rustybar https://errors.example.com/mcp \
   --header "Authorization: Bearer ${RUSTYBAR_TOKEN}"
 ```
 
-To show the lines again, run `docker exec rustybar rustybar rustybar:mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
+To show the lines again, run `docker exec rustybar rustybar mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
 
 With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
 
@@ -510,6 +510,8 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 
 To upgrade from v0.2.0, read the v0.3.0 section of [CHANGELOG.md](CHANGELOG.md) first. It gives the backup, the upgrade and the rollback steps.
 
+To upgrade from v0.3.0, read the v0.3.1 section of [CHANGELOG.md](CHANGELOG.md) first. The commands have new names, so scripts, cron lines and MCP configs that use an old name must change.
+
 Run the installer again. Or pull the image and start a new container with the same volume:
 
 ```bash
@@ -544,19 +546,19 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 
 | Command | What it does |
 |---|---|
-| `rustybar:status` | Shows the version, the database, the queue, the scheduler and the health of the ingest. |
-| `rustybar:doctor` | Finds problems and gives the fix for each. `--fix` applies the safe fixes. |
-| `rustybar:install` | Creates the owner. Returns a one-time login link. `--with-token` also makes an API token. |
-| `rustybar:token:create` | Makes an API token. `rustybar:token:list` and `rustybar:token:revoke` manage the tokens. |
-| `rustybar:setup-url` | Shows the setup URL again. |
-| `rustybar:user:list` | Lists the users. |
-| `rustybar:user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
-| `rustybar:project:create` | Creates a project and prints its DSN and Rollbar token. `rustybar:project:list` and `rustybar:project:keys` show the projects and their keys. |
-| `rustybar:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
-| `rustybar:demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
-| `rustybar:mcp:connect` | Prints the line that connects an AI agent. |
+| `status` | Shows the version, the database, the queue, the scheduler and the health of the ingest. |
+| `doctor` | Finds problems and gives the fix for each. `--fix` applies the safe fixes. |
+| `install` | Creates the owner. Returns a one-time login link. `--with-token` also makes an API token. |
+| `token:create` | Makes an API token. `token:list` and `token:revoke` manage the tokens. |
+| `setup-url` | Shows the setup URL again. |
+| `user:list` | Lists the users. |
+| `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
+| `project:create` | Creates a project and prints its DSN and Rollbar token. `project:list` and `project:keys` show the projects and their keys. |
+| `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
+| `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
+| `mcp:connect` | Prints the line that connects an AI agent. |
 
-Run a command in the container: `docker exec rustybar rustybar rustybar:doctor`.
+Run a command in the container: `docker exec rustybar rustybar doctor`.
 
 The ingest has its own health route: `curl http://localhost:8000/healthz`. It answers `503` when the database does not answer.
 
@@ -569,7 +571,7 @@ npm install
 cp .env.example .env
 laravel key:generate
 laravel migrate
-laravel rustybar:setup-url
+laravel setup-url
 laravel dev
 ```
 

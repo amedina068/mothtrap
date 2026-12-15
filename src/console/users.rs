@@ -1,4 +1,4 @@
-//! `rustybar:user:list` and `rustybar:user:password`: the users of the instance, and a one-time
+//! `user:list` and `user:password`: the users of the instance, and a one-time
 //! link that sets a new password with no email. No command takes or shows a password.
 
 use laravel::console::{Console, command};
@@ -11,7 +11,7 @@ use crate::models::User;
 use crate::services::users;
 
 /// List the users of this instance.
-#[command("rustybar:user:list")]
+#[command("user:list")]
 pub async fn user_list(
     /// Show only the users whose name or email contains this text.
     #[arg(long)]
@@ -21,7 +21,7 @@ pub async fn user_list(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:user:list", json);
+    let mut output = Output::new(console, "user:list", json);
     let found = users::search(search.as_deref().unwrap_or_default(), None).await?;
     let list = users::describe(&found).await?;
 
@@ -73,7 +73,7 @@ pub async fn user_list(
 }
 
 /// Make a one-time link that sets a new password for a user, without email.
-#[command("rustybar:user:password")]
+#[command("user:password")]
 pub async fn user_password(
     /// The email of the user.
     email: String,
@@ -85,13 +85,13 @@ pub async fn user_password(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:user:password", json);
+    let mut output = Output::new(console, "user:password", json);
     let Some(mut user) = User::query().filter(User::email.eq(&email)).first().await? else {
         return output.fail(
             EXIT_BAD_INPUT,
             "user_not_found",
             &format!("No user has the email {email}."),
-            "Run rustybar rustybar:user:list to find the email.",
+            "Run rustybar user:list to find the email.",
         );
     };
 

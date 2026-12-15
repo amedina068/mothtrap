@@ -55,12 +55,12 @@ async fn setup() -> laravel::Result<Setup> {
 }
 
 async fn dispatch_json(app: &Application) -> Value {
-    let run = app.command("rustybar:alerts:dispatch --json").await;
+    let run = app.command("alerts:dispatch --json").await;
     run.assert_successful();
     let output: Value = serde_json::from_str(run.output()).expect("the output is JSON");
 
     assert_eq!(output["ok"], true);
-    assert_eq!(output["command"], "rustybar:alerts:dispatch");
+    assert_eq!(output["command"], "alerts:dispatch");
     assert_eq!(output["schema"], 1);
     assert_eq!(output["errors"], json!([]));
 
@@ -139,7 +139,7 @@ async fn a_rule_matches_only_its_trigger(app: Application) -> laravel::Result<()
     signal(&issue, SignalKind::NewIssue, None, None, None).await?;
     let regression = signal(&issue, SignalKind::Regression, None, None, None).await?;
 
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
 
     queue.assert_pushed_times::<SendAlertNotification>(1);
     queue.assert_pushed_where::<SendAlertNotification>(|job| job.message.kind == "issue.regression");
@@ -222,7 +222,7 @@ async fn a_muted_issue_sends_nothing(app: Application) -> laravel::Result<()> {
     let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Muted).await?;
     let signal = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
 
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
 
     queue.assert_nothing_pushed();
     assert!(fresh(&signal).await.processed_at.is_some());
@@ -242,7 +242,7 @@ async fn a_deleted_project_sends_nothing(app: Application) -> laravel::Result<()
         .update()
         .await?;
 
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
 
     queue.assert_nothing_pushed();
     assert!(fresh(&signal).await.processed_at.is_some());
@@ -262,7 +262,7 @@ async fn inactive_rules_and_channels_send_nothing(app: Application) -> laravel::
     let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
     signal(&issue, SignalKind::NewIssue, None, None, None).await?;
 
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
 
     queue.assert_nothing_pushed();
 
@@ -291,7 +291,7 @@ async fn a_threshold_signal_uses_its_rule_and_the_cooldown(app: Application) -> 
         Some(json!({ "count": 120, "window_minutes": 60 })),
     )
     .await?;
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
 
     queue.assert_pushed_times::<SendAlertNotification>(1);
     let email_id = s.email.id;
@@ -310,7 +310,7 @@ async fn a_threshold_signal_uses_its_rule_and_the_cooldown(app: Application) -> 
         Some(json!({ "count": 130, "window_minutes": 60 })),
     )
     .await?;
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
     queue.assert_pushed_times::<SendAlertNotification>(1);
 
     app.travel(31.minutes());
@@ -322,7 +322,7 @@ async fn a_threshold_signal_uses_its_rule_and_the_cooldown(app: Application) -> 
         Some(json!({ "count": 140, "window_minutes": 60 })),
     )
     .await?;
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
     queue.assert_pushed_times::<SendAlertNotification>(2);
 
     Ok(())
@@ -356,7 +356,7 @@ async fn the_slack_and_discord_messages(app: Application) -> laravel::Result<()>
     .await?;
     signal(&issue, SignalKind::Regression, None, None, None).await?;
 
-    app.command("rustybar:alerts:dispatch").await.assert_successful();
+    app.command("alerts:dispatch").await.assert_successful();
 
     let sent = http.sent();
     let slack_body: Value = serde_json::from_str(
@@ -399,7 +399,7 @@ async fn a_failed_send_keeps_the_error_on_the_channel(app: Application) -> larav
     signal(&issue, SignalKind::NewIssue, None, None, None).await?;
 
     // The sync queue runs the job at once, and the job fails, so the queue can try again.
-    app.command("rustybar:alerts:dispatch").await;
+    app.command("alerts:dispatch").await;
 
     let stored = s.webhook.fresh().await?.unwrap();
     assert!(stored.last_error.unwrap_or_default().contains("410"));
@@ -512,7 +512,7 @@ async fn the_loop_option_stops_at_the_max_time(app: Application) -> laravel::Res
 
     let start = std::time::Instant::now();
     let run = app
-        .command("rustybar:alerts:dispatch --loop --max-time=1 --sleep=0.2 --json")
+        .command("alerts:dispatch --loop --max-time=1 --sleep=0.2 --json")
         .await;
     run.assert_successful();
     let output: Value = serde_json::from_str(run.output()).unwrap();
@@ -525,7 +525,7 @@ async fn the_loop_option_stops_at_the_max_time(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn one_pass_prints_the_counts(app: Application) {
-    app.command("rustybar:alerts:dispatch")
+    app.command("alerts:dispatch")
         .await
         .assert_successful()
         .assert_error_output_contains("Read 0 signals. Queued 0 notifications.");

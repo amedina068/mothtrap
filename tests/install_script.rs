@@ -24,7 +24,7 @@ case "$*" in
     "container inspect "*) [ "${FAKE_EXISTING:-0}" = "1" ] || exit 1 ;;
     "image inspect "*) exit 1 ;;
     "inspect -f {{.State.Running}} "*) echo "${FAKE_RUNNING:-true}" ;;
-    "exec "*"rustybar rustybar:setup-url"*) echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
+    "exec "*"rustybar setup-url"*) echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
     "logs "*) echo "→ Open http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
     *) exit 0 ;;
 esac
@@ -121,9 +121,9 @@ fn a_dry_run_on_localhost_prints_the_docker_commands_and_changes_nothing() {
     assert!(text.contains(
         "$ docker run -d --name rustybar --restart unless-stopped -p 127.0.0.1:48360:8080 -v rustybar:/data -e APP_URL=http://localhost:48360 ghcr.io/amedina068/rustybar:latest"
     ));
-    assert!(text.contains("$ docker exec rustybar rustybar rustybar:setup-url"));
+    assert!(text.contains("$ docker exec rustybar rustybar setup-url"));
     assert!(text.contains("Setup URL:  http://localhost:48360/setup?token=<token>"));
-    assert!(text.contains("docker exec rustybar rustybar rustybar:mcp:connect --client=claude"));
+    assert!(text.contains("docker exec rustybar rustybar mcp:connect --client=claude"));
     for call in sandbox.docker_calls() {
         assert!(
             [
@@ -171,7 +171,7 @@ fn the_setup_url_goes_to_the_terminal_and_never_to_the_log() {
         sandbox
             .docker_calls()
             .iter()
-            .any(|call| call == "exec rustybar rustybar rustybar:setup-url --no-interaction")
+            .any(|call| call == "exec rustybar rustybar setup-url --no-interaction")
     );
 }
 

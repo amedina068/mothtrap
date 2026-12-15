@@ -1,10 +1,9 @@
-//! The health checks of `rustybar:doctor` and of the `run-doctor` MCP tool, as `InstanceDoctor` in
+//! The health checks of `doctor` and of the `run-doctor` MCP tool, as `InstanceDoctor` in
 //! the PHP app. Each check has an id, a status (`ok`, `warn` or `fail`), a message and a fix. An
 //! `ok` check has no fix.
 //!
-//! The ids are the ids of the PHP app, so a script that reads them keeps working. Two checks
-//! describe the Rust app: it serves no uploaded files (`storage_link`), and it is not PHP
-//! (`sqlite_php`).
+//! The ids are the ids of the PHP app, so a script that reads them keeps working. v0.3.1 removed
+//! the two PHP-only checks `storage_link` and `sqlite_php`.
 
 use laravel::db::{self, col};
 use laravel::prelude::*;
@@ -22,19 +21,18 @@ pub const WARN: &str = "warn";
 pub const FAIL: &str = "fail";
 
 /// The checks that `--fix` can repair.
-pub const SAFE_FIXES: [&str; 2] = ["storage_link", "spool"];
+pub const SAFE_FIXES: [&str; 1] = ["spool"];
 
 /// A signal that waits longer than this has no dispatcher.
 pub const SIGNAL_STALE_MINUTES: i64 = 5;
 
 /// The ids of the checks, in order.
-pub const IDS: [&str; 17] = [
+pub const IDS: [&str; 15] = [
     "app_key",
     "database",
     "migrations",
     "schema_marker",
     "storage_writable",
-    "storage_link",
     "ingest",
     "spool",
     "queue_heartbeat",
@@ -45,7 +43,6 @@ pub const IDS: [&str; 17] = [
     "owner",
     "app_env",
     "app_debug",
-    "sqlite_php",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -135,10 +132,6 @@ async fn check(id: &'static str) -> Check {
         "migrations" => migrations().await,
         "schema_marker" => schema_marker().await,
         "storage_writable" => storage_writable(),
-        "storage_link" => Check::ok(
-            "storage_link",
-            "The Rust app serves no uploaded files, so it needs no public/storage link.",
-        ),
         "ingest" => ingest().await,
         "spool" => spool(),
         "queue_heartbeat" => queue_heartbeat().await,
@@ -148,8 +141,7 @@ async fn check(id: &'static str) -> Check {
         "mail" => mail(),
         "owner" => owner().await,
         "app_env" => app_env(),
-        "app_debug" => app_debug(),
-        _ => sqlite(),
+        _ => app_debug(),
     }
 }
 
@@ -313,7 +305,7 @@ fn spool() -> Check {
         Check::warn(
             "spool",
             format!("The spool folder {path} does not exist."),
-            "Run rustybar rustybar:doctor --fix, or set RUSTYBAR_SPOOL_DIR to the spool folder of the ingest.",
+            "Run rustybar doctor --fix, or set RUSTYBAR_SPOOL_DIR to the spool folder of the ingest.",
         )
     } else if spool["writable"] != Value::Bool(true) {
         Check::fail(
@@ -414,7 +406,7 @@ async fn alert_dispatcher() -> Check {
                 "{waiting} {} waited longer than {SIGNAL_STALE_MINUTES} minutes. The alert dispatcher does not run, so no alert goes out.",
                 if waiting == 1 { "alert signal" } else { "alert signals" }
             ),
-            "In the Docker image, the s6 service rustybar-alerts runs the dispatcher: read docker logs, and make sure that RUSTYBAR_ALERTS is not false. Outside Docker, run rustybar rustybar:alerts:dispatch --loop as a service.",
+            "In the Docker image, the s6 service rustybar-alerts runs the dispatcher: read docker logs, and make sure that RUSTYBAR_ALERTS is not false. Outside Docker, run rustybar alerts:dispatch --loop as a service.",
         ),
     }
 }
@@ -468,7 +460,7 @@ async fn owner() -> Check {
         Check::warn(
             "owner",
             "This instance has no owner yet.",
-            "Run rustybar rustybar:install --name=\"Your Name\" --email=you@example.com --json, or open the setup URL.",
+            "Run rustybar install --name=\"Your Name\" --email=you@example.com --json, or open the setup URL.",
         )
     }
 }
@@ -499,16 +491,4 @@ fn app_debug() -> Check {
     } else {
         Check::ok("app_debug", "APP_DEBUG is false.")
     }
-}
-
-/// The PHP app warned about the SQLite transaction mode of PHP 8.3. The Rust app is not PHP.
-fn sqlite() -> Check {
-    if laravel::config().database.default != "sqlite" {
-        return Check::ok("sqlite_php", "The database is not SQLite.");
-    }
-
-    Check::ok(
-        "sqlite_php",
-        "The app is a Rust binary, not PHP. The SQLite transaction mode of PHP 8.3 does not apply.",
-    )
 }

@@ -4,7 +4,7 @@ use crate::actions::prune_events::prune_events;
 use crate::console::envelope;
 
 /// Delete the events that are older than the retention days of each project.
-#[command("rustybar:prune")]
+#[command("events:prune")]
 pub async fn prune(
     /// Write one JSON object to stdout.
     #[arg(long)]
@@ -14,7 +14,7 @@ pub async fn prune(
     let result = prune_events().await?;
 
     if json {
-        return envelope::write_ok(console, "rustybar:prune", &result);
+        return envelope::write_ok(console, "events:prune", &result);
     }
 
     console.info(format!(

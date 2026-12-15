@@ -1,4 +1,4 @@
-//! `rustybar:mcp:connect`, `rustybar:user:*`, `rustybar:project:*` and the envelope of each agent
+//! `mcp:connect`, `user:*`, `project:*` and the envelope of each agent
 //! command, as `AgentCommandsTest` of the PHP app.
 
 mod cli_support;
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel::Result<()> {
     owner().await?;
 
-    let (code, json, _) = run_json(&app, &["rustybar:mcp:connect", "--client=claude"]).await;
+    let (code, json, _) = run_json(&app, &["mcp:connect", "--client=claude"]).await;
     assert_eq!(code, 0);
     assert_eq!(
         json["data"]["command"],
@@ -29,7 +29,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
             .contains("mcp:start rustybar-admin")
     );
 
-    let (_, json, _) = run_json(&app, &["rustybar:mcp:connect", "--client=codex"]).await;
+    let (_, json, _) = run_json(&app, &["mcp:connect", "--client=codex"]).await;
     assert_eq!(
         json["data"]["command"],
         "codex mcp add rustybar --url http://localhost/mcp --bearer-token-env-var RUSTYBAR_TOKEN"
@@ -41,17 +41,17 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
             .contains("[mcp_servers.rustybar]")
     );
 
-    let (_, json, _) = run_json(&app, &["rustybar:mcp:connect", "--client=cursor"]).await;
+    let (_, json, _) = run_json(&app, &["mcp:connect", "--client=cursor"]).await;
     assert_eq!(
         json["data"]["config"]["mcpServers"]["rustybar"]["url"],
         "http://localhost/mcp"
     );
 
-    let (code, json, _) = run_json(&app, &["rustybar:mcp:connect", "--client=vim"]).await;
+    let (code, json, _) = run_json(&app, &["mcp:connect", "--client=vim"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "invalid_client");
 
-    app.command("rustybar:mcp:connect")
+    app.command("mcp:connect")
         .await
         .assert_successful()
         .assert_output_contains("export RUSTYBAR_TOKEN=<token>")
@@ -63,7 +63,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
 #[laravel::test]
 async fn mcp_connect_with_a_new_token_puts_the_token_in_the_output(app: Application) -> laravel::Result<()> {
     let owner = owner().await?;
-    let (code, json, _) = run_json(&app, &["rustybar:mcp:connect", "--client=json", "--token=new"]).await;
+    let (code, json, _) = run_json(&app, &["mcp:connect", "--client=json", "--token=new"]).await;
 
     assert_eq!(code, 0);
     let value = json["data"]["token"]["value"].as_str().unwrap();
@@ -75,7 +75,7 @@ async fn mcp_connect_with_a_new_token_puts_the_token_in_the_output(app: Applicat
     assert_eq!(json["data"]["env"], format!("export RUSTYBAR_TOKEN='{value}'"));
     assert_eq!(api_tokens::authenticate(value).await?.unwrap().user.id, owner.id);
 
-    let (code, json, _) = run_json(&app, &["rustybar:mcp:connect", "--token=old"]).await;
+    let (code, json, _) = run_json(&app, &["mcp:connect", "--token=old"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "invalid_token_option");
 
@@ -91,7 +91,7 @@ async fn user_list_shows_the_users_and_their_organizations(app: Application) -> 
     })
     .await?;
 
-    let (code, json, _) = run_json(&app, &["rustybar:user:list"]).await;
+    let (code, json, _) = run_json(&app, &["user:list"]).await;
     assert_eq!(code, 0);
     let users = json["data"]["users"].as_array().unwrap();
     let emails: Vec<&str> = users.iter().map(|user| user["email"].as_str().unwrap()).collect();
@@ -113,15 +113,15 @@ async fn user_list_shows_the_users_and_their_organizations(app: Application) -> 
     assert_eq!(users[0]["is_owner"], true);
     assert_eq!(users[0]["organizations"][0]["role"], "owner");
 
-    let (_, json, _) = run_json(&app, &["rustybar:user:list", "--search=second"]).await;
+    let (_, json, _) = run_json(&app, &["user:list", "--search=second"]).await;
     assert_eq!(json["data"]["users"].as_array().unwrap().len(), 1);
     assert_eq!(json["data"]["users"][0]["email"], "second@example.com");
 
     // A percent sign is text, not a wildcard.
-    let (_, json, _) = run_json(&app, &["rustybar:user:list", "--search=%"]).await;
+    let (_, json, _) = run_json(&app, &["user:list", "--search=%"]).await;
     assert_eq!(json["data"]["users"], json!([]));
 
-    app.command("rustybar:user:list")
+    app.command("user:list")
         .await
         .assert_successful()
         .assert_output_contains("second@example.com")
@@ -140,11 +140,7 @@ async fn user_password_returns_a_one_time_reset_link_and_no_password(app: Applic
     })
     .await?;
 
-    let (code, json, _) = run_json(
-        &app,
-        &["rustybar:user:password", "owner@example.com", "--reset-two-factor"],
-    )
-    .await;
+    let (code, json, _) = run_json(&app, &["user:password", "owner@example.com", "--reset-two-factor"]).await;
 
     assert_eq!(code, 0);
     let data = &json["data"];
@@ -173,7 +169,7 @@ async fn user_password_returns_a_one_time_reset_link_and_no_password(app: Applic
         .assert_redirect_to("/login");
     assert!(hash::check("new-password", &User::find(owner.id).await?.unwrap().password).await);
 
-    let (code, json, _) = run_json(&app, &["rustybar:user:password", "nobody@example.com"]).await;
+    let (code, json, _) = run_json(&app, &["user:password", "nobody@example.com"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "user_not_found");
 
@@ -183,7 +179,7 @@ async fn user_password_returns_a_one_time_reset_link_and_no_password(app: Applic
 #[laravel::test]
 async fn user_password_has_no_password_option(app: Application) {
     let result = app
-        .command_args(["rustybar:user:password", "owner@example.com", "--password=x"])
+        .command_args(["user:password", "owner@example.com", "--password=x"])
         .await;
 
     assert_ne!(result.exit_code(), 0);
@@ -192,11 +188,7 @@ async fn user_password_has_no_password_option(app: Application) {
 #[laravel::test]
 async fn project_create_returns_the_dsn_and_the_rollbar_token(app: Application) -> laravel::Result<()> {
     owner().await?;
-    let (code, json, _) = run_json(
-        &app,
-        &["rustybar:project:create", "--name=Billing API", "--platform=php"],
-    )
-    .await;
+    let (code, json, _) = run_json(&app, &["project:create", "--name=Billing API", "--platform=php"]).await;
 
     assert_eq!(code, 0);
     let project = &json["data"]["project"];
@@ -216,19 +208,15 @@ async fn project_create_returns_the_dsn_and_the_rollbar_token(app: Application) 
     let id = project["id"].as_i64().unwrap();
     assert_eq!(Project::find(id).await?.unwrap().platform.as_deref(), Some("php"));
 
-    let (code, json, _) = run_json(&app, &["rustybar:project:create", "--platform=php"]).await;
+    let (code, json, _) = run_json(&app, &["project:create", "--platform=php"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "missing_option");
 
-    let (code, json, _) = run_json(&app, &["rustybar:project:create", "--name=X", "--organization=nope"]).await;
+    let (code, json, _) = run_json(&app, &["project:create", "--name=X", "--organization=nope"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "organization_not_found");
 
-    let (code, json, _) = run_json(
-        &app,
-        &["rustybar:project:create", "--name=X", "--platform=Not A Platform!"],
-    )
-    .await;
+    let (code, json, _) = run_json(&app, &["project:create", "--name=X", "--platform=Not A Platform!"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "invalid_project");
 
@@ -244,7 +232,7 @@ async fn project_create_picks_the_organization_by_slug(app: Application) -> lara
     })
     .await?;
 
-    let (_, json, _) = run_json(&app, &["rustybar:project:create", "--name=Web", "--organization=beta"]).await;
+    let (_, json, _) = run_json(&app, &["project:create", "--name=Web", "--organization=beta"]).await;
 
     assert_eq!(json["data"]["project"]["organization"]["id"], other.id);
 
@@ -253,7 +241,7 @@ async fn project_create_picks_the_organization_by_slug(app: Application) -> lara
 
 #[laravel::test]
 async fn a_new_instance_has_no_organization_for_a_project(app: Application) {
-    let (code, json, _) = run_json(&app, &["rustybar:project:create", "--name=Web"]).await;
+    let (code, json, _) = run_json(&app, &["project:create", "--name=Web"]).await;
 
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "no_organization");
@@ -263,7 +251,7 @@ async fn a_new_instance_has_no_organization_for_a_project(app: Application) {
 async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> {
     owner().await?;
 
-    let (code, json, _) = run_json(&app, &["rustybar:project:list"]).await;
+    let (code, json, _) = run_json(&app, &["project:list"]).await;
     assert_eq!(code, 0);
     let projects = json["data"]["projects"].as_array().unwrap();
     assert_eq!(projects.len(), 1);
@@ -272,14 +260,14 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
     assert_eq!(projects[0]["rollbar"]["endpoint"], "http://localhost/api/1/");
     assert_eq!(projects[0]["unresolved_issues"], 0);
 
-    let (code, json, _) = run_json(&app, &["rustybar:project:list", "--organization=nope"]).await;
+    let (code, json, _) = run_json(&app, &["project:list", "--organization=nope"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "organization_not_found");
 
     let id = first_project().await?.id.to_string();
 
     for reference in ["shop", id.as_str(), "acme/shop"] {
-        let (code, json, _) = run_json(&app, &["rustybar:project:keys", reference]).await;
+        let (code, json, _) = run_json(&app, &["project:keys", reference]).await;
 
         assert_eq!(code, 0, "{reference}");
         let mut kinds: Vec<&str> = json["data"]["keys"]
@@ -308,15 +296,15 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
         );
     }
 
-    let (code, json, _) = run_json(&app, &["rustybar:project:keys", "missing"]).await;
+    let (code, json, _) = run_json(&app, &["project:keys", "missing"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "project_not_found");
 
-    app.command("rustybar:project:list")
+    app.command("project:list")
         .await
         .assert_successful()
         .assert_output_contains("shop");
-    app.command("rustybar:project:keys shop")
+    app.command("project:keys shop")
         .await
         .assert_successful()
         .assert_output_contains("Rollbar endpoint (rollbar.js): http://localhost/api/1/item/");
@@ -326,21 +314,21 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
 
 #[laravel::test]
 async fn setup_url_has_the_json_envelope(app: Application) -> laravel::Result<()> {
-    let (code, json, _) = run_json(&app, &["rustybar:setup-url"]).await;
+    let (code, json, _) = run_json(&app, &["setup-url"]).await;
     assert_eq!(code, 0);
     assert_eq!(json["data"]["setup_needed"], true);
     let url = json["data"]["url"].as_str().unwrap().to_owned();
     assert!(url.starts_with("http://localhost/setup?token="), "{url}");
     assert_eq!(url, app::services::instance_setup::url()?);
 
-    app.command("rustybar:setup-url")
+    app.command("setup-url")
         .await
         .assert_successful()
         .assert_output_contains(&url);
 
     owner().await?;
 
-    let (code, json, _) = run_json(&app, &["rustybar:setup-url"]).await;
+    let (code, json, _) = run_json(&app, &["setup-url"]).await;
     assert_eq!(code, 0);
     assert_eq!(json["data"], json!({ "setup_needed": false, "url": null }));
 
@@ -351,21 +339,21 @@ async fn setup_url_has_the_json_envelope(app: Application) -> laravel::Result<()
 async fn every_agent_command_accepts_json(app: Application) -> laravel::Result<()> {
     owner().await?;
     let commands: [&[&str]; 15] = [
-        &["rustybar:status"],
-        &["rustybar:doctor"],
-        &["rustybar:setup-url"],
-        &["rustybar:install", "--prepare"],
-        &["rustybar:token:list"],
-        &["rustybar:token:create", "--name=agent"],
-        &["rustybar:token:revoke", "9999"],
-        &["rustybar:user:list"],
-        &["rustybar:user:password", "owner@example.com"],
-        &["rustybar:project:list"],
-        &["rustybar:project:keys", "shop"],
-        &["rustybar:project:create", "--name=Web"],
-        &["rustybar:mcp:connect"],
-        &["rustybar:prune"],
-        &["rustybar:issues:unmute"],
+        &["status"],
+        &["doctor"],
+        &["setup-url"],
+        &["install", "--prepare"],
+        &["token:list"],
+        &["token:create", "--name=agent"],
+        &["token:revoke", "9999"],
+        &["user:list"],
+        &["user:password", "owner@example.com"],
+        &["project:list"],
+        &["project:keys", "shop"],
+        &["project:create", "--name=Web"],
+        &["mcp:connect"],
+        &["events:prune"],
+        &["issues:unmute"],
     ];
     let _http = laravel::http::client::fake();
 

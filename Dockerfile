@@ -6,7 +6,7 @@
 #   - rustybar-web: the HTTP server on port 8080 (dashboard, ingest, /healthz)
 #   - rustybar-queue: the queue worker (queue:work)
 #   - rustybar-scheduler: the scheduler (schedule:work)
-#   - rustybar-alerts: the alert dispatcher (rustybar:alerts:dispatch --loop)
+#   - rustybar-alerts: the alert dispatcher (alerts:dispatch --loop)
 #   - rustybar-caddy: Caddy with automatic HTTPS, only when APP_DOMAIN is set
 #   - rustybar-ready: prints the URL to open
 # The oneshot rustybar-init runs first: it prepares /data, the app key and

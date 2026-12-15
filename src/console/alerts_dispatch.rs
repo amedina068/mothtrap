@@ -5,12 +5,12 @@ use laravel::console::{Console, command};
 use crate::alerts::dispatcher::{self, BATCH, DispatchResult};
 use crate::console::envelope;
 
-const NAME: &str = "rustybar:alerts:dispatch";
+const NAME: &str = "alerts:dispatch";
 
 /// Match the new issue signals to the alert rules and queue the notifications.
 ///
 /// The Docker image runs it as the s6 service `rustybar-alerts` with `--loop`.
-#[command("rustybar:alerts:dispatch", long_running)]
+#[command("alerts:dispatch", long_running)]
 pub async fn alerts_dispatch(
     /// Run again and again until --max-time.
     #[arg(long = "loop")]

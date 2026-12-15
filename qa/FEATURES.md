@@ -24,7 +24,7 @@ Each persona gets its own instance. `instance.json` gives these facts:
 | `accounts.member` | Cleo Example, member of "Example Inc". |
 | `accounts.outsider` | Omar Outsider, owner of a second organization, "Other Corp". Omar is also the instance owner. |
 | `projects` | The id, the name, the organization and the DSN of each project. |
-| `cli` | The command prefix for the `rustybar:*` commands, for example `docker exec -i qa-technical rustybar`. |
+| `cli` | The command prefix for the rustybar commands, for example `docker exec -i qa-technical rustybar`. |
 | `mail_log` | The command that shows the container log. The app writes each email to this log. No email leaves the instance. |
 | `setup_url` | Only for an empty instance. The setup URL with its token. |
 
@@ -99,7 +99,7 @@ The 403, 404, 419 and 500 pages have a "Go to the dashboard" link.
 ### F-01 First setup
 
 - Role: the operator of a new server, before any account exists.
-- Location: `<url>/setup`. The container log and `rustybar:setup-url` give the setup URL with its token.
+- Location: `<url>/setup`. The container log and `setup-url` give the setup URL with its token.
 - Must do: create the owner account, the organization and the first project. Then show the first-event page. The page closes for good when the first user exists.
 - Needs: an empty instance (`QA_EMPTY=1`). On a seeded instance, only do steps 8 and 9.
 
@@ -662,16 +662,16 @@ QA steps:
 ### F-35 API tokens
 
 - Role: a user of the instance. The operator makes the token on the server.
-- Location: the CLI `rustybar:token:create`, `rustybar:token:list` and `rustybar:token:revoke`. The dashboard has no token page.
+- Location: the CLI `token:create`, `token:list` and `token:revoke`. The dashboard has no token page.
 - Must do: make a bearer token for one user with a list of abilities and an optional expiry. Show the token value one time. A revoked token stops at once.
 
 QA steps:
 
-1. Run `<cli> rustybar:token:create --user=ana@example.com --name=qa --json`. Expected: one JSON object with the token value, the abilities and `expires_at`.
-2. Run `<cli> rustybar:token:create --user=cleo@example.com --name=qa-read --abilities=issues:read --expires=1d --json`. Expected: a token with one ability and an expiry.
-3. Run `<cli> rustybar:token:list --json`. Expected: the tokens with no values.
-4. Run `<cli> rustybar:token:revoke <id> --json`. Then call the API with that token. Expected: 401.
-5. Run `rustybar:token:create` with an unknown ability. Expected: exit code 2 and a clear error.
+1. Run `<cli> token:create --user=ana@example.com --name=qa --json`. Expected: one JSON object with the token value, the abilities and `expires_at`.
+2. Run `<cli> token:create --user=cleo@example.com --name=qa-read --abilities=issues:read --expires=1d --json`. Expected: a token with one ability and an expiry.
+3. Run `<cli> token:list --json`. Expected: the tokens with no values.
+4. Run `<cli> token:revoke <id> --json`. Then call the API with that token. Expected: 401.
+5. Run `token:create` with an unknown ability. Expected: exit code 2 and a clear error.
 
 ### F-36 REST API
 
@@ -705,7 +705,7 @@ QA steps:
 
 QA steps:
 
-1. Run `<cli> rustybar:mcp:connect --client=claude`. Expected: the two lines of the README. The token is not in the second line.
+1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README. The token is not in the second line.
 2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue` and `list-releases`.
 3. Call `tools/list` with the read-only token. Expected: no write tools.
 4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames.
@@ -723,7 +723,7 @@ QA steps:
 QA steps:
 
 1. Start the server with `<cli> mcp:start rustybar-admin`. Send `initialize` and `tools/list` over stdin. Expected: the admin tools.
-2. Call `get-instance-status`. Expected: the same data as `rustybar:status --json`.
+2. Call `get-instance-status`. Expected: the same data as `status --json`.
 3. Call `invite-user` with `qa.admin@example.com` and no `confirm`. Expected: a preview with "Nothing changed." No invitation exists.
 4. Call it again with `confirm: true`. Expected: an invitation link that works for 7 days.
 5. Call `create-api-token` with `confirm: true`. Expected: a token value one time.
@@ -732,20 +732,20 @@ QA steps:
 ### F-39 CLI commands
 
 - Role: the operator of the server, or an agent with a shell on it.
-- Location: `<cli> rustybar:<command>`.
+- Location: `<cli> <command>`.
 - Must do: each command accepts `--json` and then prints one JSON object with `ok`, `command`, `schema`, `data` and `errors`. The exit code is 0 for success, 1 for a failure, 2 for bad input and 3 for a conflict.
 
 QA steps:
 
-1. Run `rustybar:status`, then `rustybar:status --json`. Expected: readable text, then valid JSON with the version, the database, the queue and the ingest health.
-2. Run `rustybar:doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem.
-3. Run `rustybar:project:list --json` and `rustybar:project:keys example-demo/storefront --json`. Expected: the projects, and the DSN and tokens of Storefront.
-4. Run `rustybar:project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
-5. Run `rustybar:project:create --name="CLI project" --json`. Expected: a new project with its DSN.
-6. Run `rustybar:user:list --json`. Expected: the users.
-7. Run `rustybar:user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output.
-8. Run `rustybar:demo --json` a second time. Expected: exit code 3 and the error code `demo_exists`.
-9. Run `rustybar:setup-url --json` on a seeded instance. Expected: `setup_needed: false`.
+1. Run `status`, then `status --json`. Expected: readable text, then valid JSON with the version, the database, the queue and the ingest health.
+2. Run `doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem.
+3. Run `project:list --json` and `project:keys example-demo/storefront --json`. Expected: the projects, and the DSN and tokens of Storefront.
+4. Run `project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
+5. Run `project:create --name="CLI project" --json`. Expected: a new project with its DSN.
+6. Run `user:list --json`. Expected: the users.
+7. Run `user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output.
+8. Run `demo --json` a second time. Expected: exit code 3 and the error code `demo_exists`.
+9. Run `setup-url --json` on a seeded instance. Expected: `setup_needed: false`.
 10. Run each command with `--help`. Expected: the options match the README.
 
 ### F-40 Agent docs
