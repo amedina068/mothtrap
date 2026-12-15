@@ -17,7 +17,7 @@ class PrefixTest(unittest.TestCase):
         )
 
     def test_a_path_without_a_prefix_is_plain(self):
-        self.assertEqual(proxy.split_prefix("/ingest/healthz"), ("-", "plain", "/ingest/healthz"))
+        self.assertEqual(proxy.split_prefix("/healthz"), ("-", "plain", "/healthz"))
 
     def test_an_unknown_mode_is_plain_and_stays_in_the_path(self):
         self.assertEqual(proxy.split_prefix("/c/x/zip/api/1/item/"), ("x", "plain", "/zip/api/1/item/"))

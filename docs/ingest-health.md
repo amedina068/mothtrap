@@ -1,12 +1,12 @@
 # The health route of the ingest
 
-The Rust ingest answers `GET /healthz` on `RUSTYBAR_INGEST_ADDR` (`127.0.0.1:8081` in the image). NGINX serves the same route as `/ingest/healthz`. Laravel reads it for `/up` (`App\Listeners\CheckIngestHealth`). The `get-ingest-health` command of the agent stream reads it too.
+The app answers `GET /healthz` on its own port (`SERVER_HOST` and `SERVER_PORT`, `127.0.0.1:8000` by default). The ingest routes and the health route are in the same process as the dashboard.
 
 ## Who gets the full JSON
 
-Only a client on the loopback (`127.0.0.1` or `::1`) gets the full JSON. Laravel (`/up`, `rustybar:status`, `rustybar:doctor`) and `get-ingest-health` call `127.0.0.1:8081` directly, so they get it.
+Only a client on the loopback (`127.0.0.1` or `::1`) gets the full JSON. The kernel reads `X-Forwarded-For` only from a proxy on the loopback (`src/app.rs`), so a request through a local proxy gets the address of the real client.
 
-Every other client gets only the status: `{"status":"ok"}` with `200`, or `{"status":"fail"}` with `503`. NGINX sends `/ingest/healthz` with the client address in `X-Forwarded-For`. So a remote client gets only the status, and the counters and the version stay private. Inside the container, `curl http://127.0.0.1:8080/ingest/healthz` gets the full JSON.
+Every other client gets only the status: `{"status":"ok"}` with `200`, or `{"status":"fail"}` with `503`. A proxy sends the client address in `X-Forwarded-For`. So a remote client gets only the status, and the counters and the version stay private. On the server, `curl http://127.0.0.1:8000/healthz` gets the full JSON.
 
 ## Status codes
 
@@ -139,19 +139,19 @@ The folder has a limit of 64 MiB. After each write, the worker removes the oldes
 
 ## During an upgrade
 
-The worker writes to the database only when the `migrations` table has a row for `EXPECTED_MIGRATION` (`ingest/crates/ingest-db/src/schema.rs`). While the row is missing, for example while a long migration runs, the ingest does not exit:
+The worker writes to the database only when the `migrations` table has a row for `EXPECTED_MIGRATION` (`src/ingest/store/schema.rs`). While the row is missing, for example while a long migration runs, the app does not exit:
 
 - The HTTP side accepts the events and writes them to the spool.
 - `worker.status` is `waiting`, and `worker.lag_seconds` grows.
 - The ingest checks the schema every 2 seconds. It writes this line at the start of the wait, and then one time every 30 seconds:
-  `rustybar-ingest is waiting for the schema. The database schema is not ready. The migrations table has no row for <name>. ...`
+  `The ingest worker is waiting for the schema. The database schema is not ready. The migrations table has no row for <name>. ...`
 - When the row appears, the worker writes the events of the spool to the database. The process does not restart.
 
 If the spool is full during the wait, the routes answer `429` with `Retry-After: 10`, and `rate_limited` counts each answer. The SDKs send the events again later. With events of 2 KiB, the default spool of 512 MiB holds about 260,000 events. At 1,000 events each second, that is about 4 minutes. If a migration runs longer and the SDKs send many events, set `RUSTYBAR_SPOOL_MAX_MB` higher before the upgrade.
 
-An empty database has no tables. Then the ingest waits for the schema before it listens.
+An empty database has no tables. Then the key cache is empty, each key gets `403`, and the `ingest-keys` tick loads the keys again every 5 seconds.
 
-In the Docker image, the entrypoint runs the migrations before the services start, with no time limit. While the entrypoint runs, the image health check passes with the output `waiting: the entrypoint runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' rustybar` shows the output.
+In the Docker image, the start script runs the migrations before the services start, with no time limit. While the start script runs, the image health check passes with the output `waiting: rustybar runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' rustybar` shows the output.
 
 ## The spool size lines in the log
 
@@ -181,8 +181,8 @@ A DSN is public, so the ingest limits the cost of each request before it trusts 
 | The requests with a key that is not valid, for each client IP address. | 60 each minute | `429` |
 | The share of the spool of one project (`RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`). The other projects can still write. | 50 % | `429` (`10::project`) |
 
-Before an early answer, the ingest reads the body to the end and discards it, with no decode. Then NGINX gives the status code to the SDK, not `502`.
+Before an early answer, the ingest reads the body to the end and discards it, with no decode. Then a reverse proxy in front of the app gives the status code to the SDK, not `502`.
 
-## Test the routes through NGINX
+## Test the routes in the image
 
-`ingest/scripts/test-image.sh <image>` starts the image, sends large bodies through NGINX, and checks the `401`, `403`, `413` and `429` answers. It also sends a gzip bomb with no key, and checks that `/ingest/healthz` shows only the status. It also checks the wait for the schema, the health check during a slow migration, and `docker stop`: the median of three stops must be less than 3 seconds, with no lost event.
+`scripts/test-image.sh <image>` starts the image, sends large bodies to the app on port 8080, and checks the `401`, `403`, `413` and `429` answers. It also sends a gzip bomb with no key, and checks that `/ingest/healthz` shows only the status. It also checks the wait for the schema, the health check while the start script runs, the app key rules, and `docker stop`: the median of three stops must be less than 3 seconds, with no lost event.

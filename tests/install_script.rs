@@ -1,0 +1,226 @@
+//! Runs `install.sh` against a fake `docker` command. The fake command records each call, so the
+//! tests prove that a dry run changes nothing. The image has no PHP, so the script runs the
+//! commands of the app with the `rustybar` wrapper.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test stops on the first failure"
+)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+/// The fake docker answers the read-only calls of the script. With FAKE_EXISTING=1 the container
+/// exists, as in an upgrade.
+const FAKE_DOCKER: &str = r#"#!/usr/bin/env bash
+echo "$*" >> "$(dirname "$0")/../docker-calls"
+case "$*" in
+    "info --format {{.ServerVersion}}") echo "27.3.1" ;;
+    "compose version --short") echo "2.29.7" ;;
+    "container inspect "*) [ "${FAKE_EXISTING:-0}" = "1" ] || exit 1 ;;
+    "image inspect "*) exit 1 ;;
+    "inspect -f {{.State.Running}} "*) echo "${FAKE_RUNNING:-true}" ;;
+    "exec "*"rustybar rustybar:setup-url"*) echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
+    "logs "*) echo "→ Open http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
+    *) exit 0 ;;
+esac
+"#;
+
+struct Sandbox {
+    dir: tempfile::TempDir,
+}
+
+impl Sandbox {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let docker = bin.join("docker");
+        std::fs::write(&docker, FAKE_DOCKER).unwrap();
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        Self { dir }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn install(&self, arguments: &[&str], env: &[(&str, &str)]) -> Output {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("install.sh");
+        let path = format!("{}:{}", self.path("bin").display(), std::env::var("PATH").unwrap());
+        let mut command = Command::new("bash");
+        command
+            .arg(script)
+            .args(arguments)
+            .env("PATH", path)
+            .env("RUSTYBAR_LOG_FILE", self.path("install.log"))
+            .env("RUSTYBAR_HTTP_PORT", "48360")
+            .env("APP_DOMAIN", "")
+            .env("NO_COLOR", "1");
+        for (key, value) in env {
+            command.env(key, value);
+        }
+
+        command.output().unwrap()
+    }
+
+    fn docker_calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.path("docker-calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.path("install.log")).unwrap_or_default()
+    }
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn the_help_lists_the_options_and_runs_no_docker_command() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(&["--help"], &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    for option in [
+        "--domain=<host>",
+        "--non-interactive",
+        "--env-file=<path>",
+        "--dry-run",
+        "RUSTYBAR_IMAGE",
+    ] {
+        assert!(stdout(&output).contains(option), "{option}");
+    }
+    assert!(sandbox.docker_calls().is_empty());
+}
+
+#[test]
+fn a_dry_run_on_localhost_prints_the_docker_commands_and_changes_nothing() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(&["--dry-run", "--non-interactive"], &[]);
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("$ docker pull ghcr.io/amedina068/rustybar:latest"));
+    assert!(text.contains(
+        "$ docker run -d --name rustybar --restart unless-stopped -p 127.0.0.1:48360:8080 -v rustybar:/data -e APP_URL=http://localhost:48360 ghcr.io/amedina068/rustybar:latest"
+    ));
+    assert!(text.contains("$ docker exec rustybar rustybar rustybar:setup-url"));
+    assert!(text.contains("Setup URL:  http://localhost:48360/setup?token=<token>"));
+    assert!(text.contains("docker exec rustybar rustybar rustybar:mcp:connect --client=claude"));
+    for call in sandbox.docker_calls() {
+        assert!(
+            [
+                "info ",
+                "compose version",
+                "container inspect ",
+                "image inspect ",
+                "port "
+            ]
+            .iter()
+            .any(|read| call.starts_with(read)),
+            "the dry run called docker {call}"
+        );
+    }
+}
+
+#[test]
+fn a_dry_run_with_a_domain_publishes_the_https_ports() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(&["--dry-run", "--domain=Errors.Example.com"], &[]);
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains(
+        "-p 80:80 -p 443:443 -p 443:443/udp -v rustybar:/data -e APP_DOMAIN=errors.example.com ghcr.io/amedina068/rustybar:latest"
+    ));
+}
+
+#[test]
+fn the_setup_url_goes_to_the_terminal_and_never_to_the_log() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(&["--non-interactive"], &[("RUSTYBAR_WAIT_SECONDS", "5")]);
+
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert!(stdout(&output).contains(&format!("Setup URL:  http://localhost:48360/setup?token={TOKEN}")));
+    assert!(
+        sandbox
+            .log()
+            .contains("docker run -d --name rustybar --restart unless-stopped")
+    );
+    assert!(!sandbox.log().contains(TOKEN));
+    assert!(
+        sandbox
+            .docker_calls()
+            .iter()
+            .any(|call| call == "exec rustybar rustybar rustybar:setup-url --no-interaction")
+    );
+}
+
+#[test]
+fn the_container_log_in_the_install_log_has_no_setup_token() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--non-interactive"],
+        &[("FAKE_RUNNING", "false"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+    );
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(sandbox.log().contains("/setup?token=<hidden>"));
+    assert!(!sandbox.log().contains(TOKEN));
+}
+
+/// An upgrade, also from v0.2.0: the script replaces the container and keeps the volume.
+#[test]
+fn an_upgrade_replaces_the_container_and_keeps_the_volume() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--non-interactive"],
+        &[("FAKE_EXISTING", "1"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+    );
+    let calls = sandbox.docker_calls();
+
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert!(stdout(&output).contains("The new container keeps the volume. It runs the new migrations first."));
+    assert!(calls.iter().any(|call| call == "rm -f rustybar"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.starts_with("run -d --name rustybar") && call.contains("-v rustybar:/data"))
+    );
+    assert!(!calls.iter().any(|call| call.starts_with("volume rm")));
+}
+
+#[test]
+fn bad_input_stops_the_script_with_a_fix() {
+    let sandbox = Sandbox::new();
+
+    let unknown = sandbox.install(&["--color"], &[]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(stderr(&unknown).contains("Unknown option: --color"));
+    assert!(stderr(&unknown).contains("Fix:"));
+
+    let domain = sandbox.install(&["--dry-run", "--domain=not a domain"], &[]);
+    assert_eq!(domain.status.code(), Some(1));
+    assert!(stderr(&domain).contains("is not a valid domain"));
+}

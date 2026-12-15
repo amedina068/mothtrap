@@ -1,0 +1,67 @@
+use std::path::{Path, PathBuf};
+
+use laravel::config::Section;
+
+/// The settings of rustybar itself.
+#[derive(Debug, Clone, Section)]
+pub struct Rustybar {
+    /// The file that holds the nonce of the setup token.
+    #[env("RUSTYBAR_SETUP_NONCE_FILE")]
+    pub setup_nonce_file: Option<String>,
+    /// The file of the app key in the Docker image. The nonce file goes next to it.
+    #[env("APP_KEY_FILE")]
+    pub app_key_file: Option<String>,
+    /// Lets a webhook channel send to a private network (RFC 1918, CGNAT, IPv6 ULA). Loopback,
+    /// link-local and metadata addresses stay blocked.
+    #[env("RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS", default = false)]
+    pub allow_private_webhooks: bool,
+    /// The requests a minute of each user on the REST API. The minimum is 1.
+    #[env("RUSTYBAR_API_RATE_LIMIT", default = 300)]
+    pub api_rate_limit: u32,
+    /// Serves the instance-admin MCP server over HTTP at `/mcp/admin`. The stdio server
+    /// (`mcp:start rustybar-admin`) does not need it.
+    #[env("MCP_ADMIN_ENABLED", default = false)]
+    pub mcp_admin_enabled: bool,
+    /// The ingest of this process. False when another container runs the ingest.
+    #[env("RUSTYBAR_INGEST", default = true)]
+    pub ingest_enabled: bool,
+    /// The health URL of the ingest that `rustybar:status` and `rustybar:doctor` call. The
+    /// default is `/healthz` of the server of this app (`SERVER_HOST` and `SERVER_PORT`).
+    #[env("RUSTYBAR_INGEST_HEALTH_URL")]
+    pub ingest_health_url: Option<String>,
+    /// The version of the Docker image. The default is the version of the crate.
+    #[env("APP_VERSION")]
+    pub app_version: Option<String>,
+}
+
+impl Rustybar {
+    /// The nonce file: `RUSTYBAR_SETUP_NONCE_FILE`, else `setup_nonce` next to `APP_KEY_FILE`,
+    /// else `storage/app/private/setup_nonce`.
+    pub fn setup_nonce_path(&self) -> PathBuf {
+        if let Some(file) = present(&self.setup_nonce_file) {
+            return from_base_path(file);
+        }
+
+        if let Some(key_file) = present(&self.app_key_file) {
+            let folder = Path::new(key_file).parent().unwrap_or(Path::new("."));
+
+            return from_base_path(&folder.join("setup_nonce").to_string_lossy());
+        }
+
+        from_base_path("storage/app/private/setup_nonce")
+    }
+}
+
+fn present(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|value| !value.trim().is_empty())
+}
+
+fn from_base_path(path: &str) -> PathBuf {
+    let path = Path::new(path);
+
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        laravel::config().app.base_path.join(path)
+    }
+}

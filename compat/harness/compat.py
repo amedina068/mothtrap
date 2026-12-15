@@ -128,7 +128,7 @@ def wait_ready(timeout: int = 300) -> float:
 
 def install() -> dict[str, Any]:
     result = sh(
-        ["docker", "exec", CORE, "php", "artisan", "rustybar:install", "--name=Compat Owner",
+        ["docker", "exec", CORE, "rustybar", "rustybar:install", "--name=Compat Owner",
          "--email=compat@example.com", "--organization=Compat", "--project=Compat harness", "--json"],
         check=False,
         timeout=120,
@@ -145,7 +145,7 @@ def install() -> dict[str, Any]:
 
 
 def harness_checks(run: Run, envelope: dict[str, Any], store: DbStore, ready_seconds: float) -> None:
-    """The checks that pass with no ingest route: the install output, /ingest/healthz, the proxy and the database read."""
+    """The checks that pass with no ingest route: the install output, /healthz, the proxy and the database read."""
     target, sdk = "harness", "rustybar image"
     data = envelope.get("data") or {}
     project = data.get("project") or {}
@@ -171,7 +171,7 @@ def harness_checks(run: Run, envelope: dict[str, Any], store: DbStore, ready_sec
     probe = (
         "import json,urllib.request,urllib.error\n"
         "try:\n"
-        "    r=urllib.request.urlopen('http://rustybar:8080/ingest/healthz',timeout=10); code=r.status; body=r.read()\n"
+        "    r=urllib.request.urlopen('http://rustybar:8080/healthz',timeout=10); code=r.status; body=r.read()\n"
         "except urllib.error.HTTPError as e:\n"
         "    code=e.code; body=e.read()\n"
         "print(json.dumps({'status': code, 'body': body.decode('utf-8','replace')}))"
@@ -182,21 +182,21 @@ def harness_checks(run: Run, envelope: dict[str, Any], store: DbStore, ready_sec
         body = json.loads(answer["body"])
         health = checks.public_health(answer["status"], body)
     except (json.JSONDecodeError, KeyError) as error:
-        health = checks.Result(checks.FAIL, f"GET /ingest/healthz through the proxy failed: {(result.stdout + result.stderr).strip()[-200:]} ({error})")
+        health = checks.Result(checks.FAIL, f"GET /healthz through the proxy failed: {(result.stdout + result.stderr).strip()[-200:]} ({error})")
     run.add(target, sdk, "healthz", "healthz", health)
 
     # Only a client on the loopback gets the full JSON (docs/ingest-health.md).
-    result = sh(["docker", "exec", CORE, "curl", "-s", "-w", "\\n%{http_code}", "http://127.0.0.1:8081/healthz"], check=False, timeout=30)
+    result = sh(["docker", "exec", CORE, "curl", "-s", "-w", "\\n%{http_code}", "http://127.0.0.1:8080/healthz"], check=False, timeout=30)
     body_text, _, code = result.stdout.rstrip().rpartition("\n")
     try:
         full = checks.health(int(code), json.loads(body_text))
     except ValueError as error:
-        full = checks.Result(checks.FAIL, f"GET http://127.0.0.1:8081/healthz in the container failed: {result.stdout[-200:]} ({error})")
+        full = checks.Result(checks.FAIL, f"GET http://127.0.0.1:8080/healthz in the container failed: {result.stdout[-200:]} ({error})")
     run.add(target, sdk, "healthz", "healthz_full", full)
 
-    logged = [r for r in read_proxy_log(run) if r["path"] == "/ingest/healthz"]
+    logged = [r for r in read_proxy_log(run) if r["path"] == "/healthz"]
     ok = bool(logged) and logged[-1]["status"] == 200
-    message = "the proxy logged GET /ingest/healthz 200" if ok else "the proxy log has no /ingest/healthz 200"
+    message = "the proxy logged GET /healthz 200" if ok else "the proxy log has no /healthz 200"
     run.add(target, sdk, "healthz", "proxy_log", checks.Result(checks.PASS if ok else checks.FAIL, message))
 
     try:

@@ -1,0 +1,24 @@
+{% extends "errors.layout" %}
+
+{#
+    A request for a host that is not in APP_URL or TRUSTED_HOSTS gets 400
+    (crate::http::middleware::TrustHosts). Then the page tells the user which
+    variable to set. `crate::http::error_pages` gives the page `bad_host`,
+    `bad_url` and `app_url`. Another 400 has no `bad_host`.
+#}
+
+{% block title %}{% if bad_host %}This address is not set up{% else %}The request is not correct{% endif %}{% endblock %}
+
+{% block message %}
+{% if bad_host %}
+    <p>You opened rustybar at <code>{{ bad_host }}</code>. This instance answers only at <code>{{ app_url }}</code>, at <code>localhost</code>, and at the hosts in <code>TRUSTED_HOSTS</code>.</p>
+    <p>To use another address, set one of these variables on the container:</p>
+    <p>For a domain name with HTTPS: <code>APP_DOMAIN=errors.example.com</code></p>
+    <p>For this address in the dashboard, the DSN, and the email links: <code>APP_URL={{ bad_url }}</code></p>
+    <p>To also accept this address and keep the current URL: <code>TRUSTED_HOSTS={{ bad_host }}</code></p>
+    <p>Then remove the container and start it again with the same volume. The data stays in the volume.</p>
+{% else %}
+    <p>The server cannot read this request. Go back, and then try again.</p>
+    <a class="action" href="/">Go to the dashboard</a>
+{% endif %}
+{% endblock %}

@@ -1,33 +1,20 @@
-/.phpunit.cache
 /bootstrap/ssr
 /node_modules
 /public/build
 /public/fonts-manifest.dev.json
 /public/hot
 /public/storage
-/storage/*.key
-/storage/pail
-/resources/js/actions
-/resources/js/routes
-/resources/js/wayfinder
-/vendor
 .DS_Store
 .env
 .env.backup
 .env.production
-.phpactor.json
-.phpunit.result.cache
-Homestead.json
-Homestead.yaml
 npm-debug.log
 yarn-error.log
-/auth.json
 /.fleet
 /.idea
 /.nova
 /.vscode
 /.zed
-/.agents
 /.amp
 /.claude
 /.codex
@@ -40,5 +27,12 @@ yarn-error.log
 /opencode.json
 /opencode.jsonc
 
-# The Rust build output of the ingest workspace.
-/ingest/target
+# The e2e smoke: the seeded database, the fixture ids and the results.
+/tests/e2e/.state
+/test-results
+/playwright-report
+
+# The Rust build output of the app and the Cargo config of one computer.
+/target
+/.cargo/config.local.toml
+/storage/logs/*.log

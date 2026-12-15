@@ -1,0 +1,175 @@
+import { Eye, Pencil, RefreshCw } from 'lucide-react';
+
+import { CopyField } from '@/components/common/CopyButton';
+import { Time } from '@/components/common/Time';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import type { KeyAction, ProjectKey } from '@/types/projects';
+
+/** QA-mobile-2: each key button is 44 px high on a touch screen. */
+const KEY_BUTTON_CLASS = 'pointer-coarse:h-11';
+
+type KeyListProps = {
+    keys: ProjectKey[];
+    canManage: boolean;
+    onRotate: (key: ProjectKey) => void;
+    onEdit: (key: ProjectKey) => void;
+    onToggle: (key: ProjectKey) => void;
+    onReveal: (key: ProjectKey) => void;
+    /** True while the request of this action of this key runs. */
+    busy: (action: KeyAction, key: ProjectKey) => boolean;
+};
+
+function KeyValue({
+    projectKey,
+    canManage,
+    onReveal,
+    busy,
+}: {
+    projectKey: ProjectKey;
+} & Pick<KeyListProps, 'canManage' | 'onReveal' | 'busy'>) {
+    if (projectKey.dsn) {
+        return (
+            <CopyField
+                value={projectKey.dsn}
+                label={`Copy the DSN of ${projectKey.name}`}
+                muted={!projectKey.is_active}
+            />
+        );
+    }
+
+    if (!projectKey.masked) {
+        return (
+            <CopyField
+                value={projectKey.public_key}
+                label={`Copy the token ${projectKey.name}`}
+                muted={!projectKey.is_active}
+            />
+        );
+    }
+
+    // A server token: the props hold a masked value only.
+    return (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-col gap-1">
+                <code className="truncate font-mono text-[0.8125rem] text-muted-foreground">
+                    {projectKey.public_key}
+                </code>
+                <p className="text-sm text-muted-foreground">
+                    {canManage
+                        ? 'Reveal shows the full server token one time. rustybar asks for your password first.'
+                        : 'Only an owner or an admin can see this server token.'}
+                </p>
+            </div>
+            {canManage && (
+                <Button
+                    size="sm"
+                    variant="outline"
+                    className={KEY_BUTTON_CLASS}
+                    loading={busy('reveal', projectKey)}
+                    onClick={() => onReveal(projectKey)}
+                >
+                    <Eye aria-hidden />
+                    Reveal <span className="sr-only">{projectKey.name}</span>
+                </Button>
+            )}
+        </div>
+    );
+}
+
+export function KeyList({
+    keys,
+    canManage,
+    onRotate,
+    onEdit,
+    onToggle,
+    onReveal,
+    busy,
+}: KeyListProps) {
+    return (
+        <ul className="flex flex-col gap-4">
+            {keys.map((key) => (
+                <li
+                    key={key.id}
+                    className="flex min-w-0 flex-col gap-4 rounded-xl bg-card p-5 text-card-foreground shadow-sm ring-1 ring-edge"
+                >
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex min-w-0 flex-col gap-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="text-base font-semibold break-all">
+                                    {key.name}
+                                </h3>
+                                {key.scope && (
+                                    <Badge
+                                        variant="outline"
+                                        className="font-mono"
+                                    >
+                                        {key.scope}
+                                    </Badge>
+                                )}
+                                <Badge
+                                    variant={
+                                        key.is_active ? 'success' : 'secondary'
+                                    }
+                                >
+                                    {key.is_active ? 'Active' : 'Disabled'}
+                                </Badge>
+                            </div>
+                            <p className="text-sm text-muted-foreground">
+                                {key.rate_limit_per_minute
+                                    ? `Limit: ${key.rate_limit_per_minute} events a minute.`
+                                    : 'No rate limit.'}{' '}
+                                Last used{' '}
+                                <Time
+                                    value={key.last_used_at}
+                                    fallback="never"
+                                />
+                                .
+                            </p>
+                        </div>
+                        {canManage && (
+                            <div className="flex shrink-0 flex-wrap gap-2">
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className={KEY_BUTTON_CLASS}
+                                    onClick={() => onEdit(key)}
+                                >
+                                    <Pencil aria-hidden />
+                                    Edit{' '}
+                                    <span className="sr-only">{key.name}</span>
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className={KEY_BUTTON_CLASS}
+                                    onClick={() => onRotate(key)}
+                                >
+                                    <RefreshCw aria-hidden />
+                                    Rotate{' '}
+                                    <span className="sr-only">{key.name}</span>
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className={KEY_BUTTON_CLASS}
+                                    loading={busy('toggle', key)}
+                                    onClick={() => onToggle(key)}
+                                >
+                                    {key.is_active ? 'Disable' : 'Enable'}{' '}
+                                    <span className="sr-only">{key.name}</span>
+                                </Button>
+                            </div>
+                        )}
+                    </div>
+                    <KeyValue
+                        projectKey={key}
+                        canManage={canManage}
+                        onReveal={onReveal}
+                        busy={busy}
+                    />
+                </li>
+            ))}
+        </ul>
+    );
+}

@@ -1,13 +1,16 @@
 # syntax=docker/dockerfile:1
 
-# One image runs all of rustybar. s6-overlay keeps these processes running:
-#   - NGINX and PHP-FPM (the dashboard), from serversideup/php
-#   - rustybar-ingest, the Rust server for the Sentry and Rollbar routes
-#   - the queue worker (queue:work)
-#   - the scheduler (schedule:work)
-#   - the alert dispatcher (rustybar:alerts:dispatch --loop)
-#   - Caddy with automatic HTTPS, only when APP_DOMAIN is set
-#   - the ready service, which prints the URL to open
+# One image runs all of rustybar. One Rust binary (/app/rustybar) is the
+# dashboard, the ingest of the SDKs, the queue worker and the scheduler.
+# s6-overlay keeps these processes running:
+#   - rustybar-web: the HTTP server on port 8080 (dashboard, ingest, /healthz)
+#   - rustybar-queue: the queue worker (queue:work)
+#   - rustybar-scheduler: the scheduler (schedule:work)
+#   - rustybar-alerts: the alert dispatcher (rustybar:alerts:dispatch --loop)
+#   - rustybar-caddy: Caddy with automatic HTTPS, only when APP_DOMAIN is set
+#   - rustybar-ready: prints the URL to open
+# The oneshot rustybar-init runs first: it prepares /data, the app key and
+# the migrations (deploy/docker/rustybar/init.sh).
 #
 # The volume /data holds the SQLite database, the app key, the storage
 # folder, the spool of the ingest and the Caddy certificates. With no
@@ -17,22 +20,38 @@
 #
 # docker-compose.yml also runs this image with Postgres 17 (the "postgres"
 # profile).
-ARG PHP_IMAGE=serversideup/php:8.4-fpm-nginx-trixie-v5.1.2
 ARG NODE_IMAGE=node:24-trixie-slim
-ARG CADDY_IMAGE=caddy:2.10-alpine
-# The same Rust version as ingest/rust-toolchain.toml.
 ARG RUST_IMAGE=rust:1.99.1-slim-trixie
+ARG CADDY_IMAGE=caddy:2.10-alpine
+ARG RUNTIME_IMAGE=alpine:3.22
 ARG ZIG_VERSION=0.15.2
 ARG CARGO_ZIGBUILD_VERSION=0.24.1
 
 ############################################
-# The Rust ingest: a static musl binary
+# The frontend (Vite). The files in public/build are the same on each
+# architecture, so this stage runs on the platform of the builder.
+############################################
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS assets
+
+WORKDIR /src
+
+COPY package.json package-lock.json .npmrc ./
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --no-audit --no-fund
+
+COPY vite.config.ts tsconfig.json tsconfig.node.json components.json ./
+COPY resources/ ./resources/
+COPY public/ ./public/
+RUN npm run build
+
+############################################
+# The Rust binary: a static musl binary
 #
 # This stage runs on the platform of the builder, not on the target
 # platform. cargo-zigbuild uses Zig as the C compiler and the linker for the
 # musl target, so an arm64 image builds on an amd64 runner with no QEMU.
 ############################################
-FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS ingest
+FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS binary
 
 ARG BUILDARCH
 ARG TARGETARCH
@@ -65,69 +84,56 @@ RUN set -eu; \
     tar -xJf /tmp/zigbuild.tar.xz -C /usr/local/bin --strip-components=1 "cargo-zigbuild-${arch}-unknown-linux-gnu/cargo-zigbuild"; \
     rm /tmp/zig.tar.xz /tmp/zigbuild.tar.xz
 
+# Both musl targets, so the arm64 and the amd64 builds share this layer.
+# musl-target prints the Rust target of a Docker architecture.
+RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
+    && printf '%s\n' '#!/bin/sh' \
+        'case "$1" in' \
+        '    amd64) echo x86_64-unknown-linux-musl ;;' \
+        '    arm64) echo aarch64-unknown-linux-musl ;;' \
+        '    *) echo "The target architecture $1 is not supported." >&2; exit 1 ;;' \
+        'esac' > /usr/local/bin/musl-target \
+    && chmod 755 /usr/local/bin/musl-target
+
 WORKDIR /src
 
-# The toolchain of the image is the pinned toolchain. This variable makes
-# rustup skip the components of rust-toolchain.toml (rustfmt and clippy),
-# because the build does not need them.
-ENV RUSTUP_TOOLCHAIN=1.99.1
+# The release binary has no symbols. The panic messages keep their text.
+ENV CARGO_PROFILE_RELEASE_STRIP=symbols \
+    CARGO_TERM_COLOR=never
 
-COPY ingest/ ./
-
+# The dependencies first, with an empty app, in a layer of their own. A
+# change to the app code does not build them again. The target folder stays
+# in the layer, so the cache of CI (type=gha) keeps the compiled
+# dependencies.
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY .cargo/ ./.cargo/
+COPY crates/ ./crates/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target,sharing=locked \
     set -eu; \
-    case "$TARGETARCH" in \
-        amd64) target=x86_64-unknown-linux-musl ;; \
-        arm64) target=aarch64-unknown-linux-musl ;; \
-        *) echo "The target architecture $TARGETARCH is not supported." >&2; exit 1 ;; \
-    esac; \
-    rustup target add "$target"; \
-    cargo zigbuild --release --locked --target "$target" --bin rustybar-ingest; \
-    cp "target/$target/release/rustybar-ingest" /rustybar-ingest
+    target="$(musl-target "$TARGETARCH")"; \
+    mkdir -p src; \
+    echo 'fn main() {}' > src/main.rs; \
+    : > src/lib.rs; \
+    cargo zigbuild --release --locked --target "$target" --bin rustybar; \
+    rm -r src
 
-############################################
-# Base: PHP with NGINX. The image has each PHP extension that the
-# composer.lock needs, so this stage installs no extension.
-############################################
-FROM ${PHP_IMAGE} AS base
+# The build reads the migrations, the schema dump, the SDK snippets, the
+# OpenAPI files, the MCP tool lists and the demo events
+# (tests/fixtures/events) at compile time.
+COPY database/ ./database/
+COPY docs/api/ ./docs/api/
+COPY resources/data/ ./resources/data/
+COPY resources/mcp/ ./resources/mcp/
+COPY tests/fixtures/events/ ./tests/fixtures/events/
+COPY src/ ./src/
 
-############################################
-# Composer dependencies, without dev packages
-############################################
-FROM base AS vendor
-
-COPY --chown=www-data:www-data composer.json composer.lock ./
-RUN composer install \
-        --no-dev \
-        --no-interaction \
-        --no-progress \
-        --no-scripts \
-        --no-autoloader \
-        --prefer-dist
-
-############################################
-# Frontend build (Vite). The Wayfinder plugin runs `php artisan`,
-# so this stage has PHP and Node.
-############################################
-FROM ${NODE_IMAGE} AS node
-
-FROM base AS assets
-
-USER root
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
-RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-USER www-data
-
-COPY --chown=www-data:www-data package.json package-lock.json .npmrc ./
-RUN npm ci --no-audit --no-fund
-
-COPY --chown=www-data:www-data . .
-COPY --from=vendor --chown=www-data:www-data /var/www/html/vendor ./vendor
-RUN composer dump-autoload --no-dev --optimize \
-    && npm run build
+# touch: the new source files must be newer than the build of the empty app.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    set -eu; \
+    target="$(musl-target "$TARGETARCH")"; \
+    touch src/main.rs src/lib.rs build.rs; \
+    cargo zigbuild --release --locked --target "$target" --bin rustybar; \
+    cp "target/$target/release/rustybar" /rustybar
 
 ############################################
 # The Caddy binary for automatic HTTPS
@@ -137,116 +143,88 @@ FROM ${CADDY_IMAGE} AS caddy
 ############################################
 # Application image
 ############################################
-FROM base AS app
+FROM ${RUNTIME_IMAGE} AS app
 
 # The release version. The publish workflow sets it from the git tag.
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
 
-USER root
+# s6-overlay keeps the services running. curl is for the health check, the
+# ready service and the commands of INSTALL.md. sqlite (the sqlite3 CLI) is
+# for the compat suite and for backups. The user rustybar has the uid and the
+# gid 33, as www-data in the v0.2.0 image, so an old /data volume stays
+# writable after an upgrade.
+RUN apk add --no-cache ca-certificates curl s6-overlay sqlite tzdata \
+    && addgroup -S -g 33 rustybar \
+    && adduser -S -D -H -u 33 -G rustybar -h /app -s /sbin/nologin rustybar \
+    && mkdir -p /data /run \
+    && chown rustybar:rustybar /data /run
 
-# The database clients: sqlite3 for SQLite, and psql (postgresql-client) for
-# Postgres. Laravel uses them to load a schema dump.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        postgresql-client \
-        sqlite3 \
-    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
-
-COPY --from=ingest /rustybar-ingest /usr/local/bin/rustybar-ingest
 COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
 COPY deploy/docker/Caddyfile /etc/caddy/Caddyfile
 
-# serversideup/php includes each file in /etc/nginx/server-opts.d in the
-# server block. This file sends the ingest routes to rustybar-ingest.
-COPY deploy/docker/nginx/rustybar-ingest.conf /etc/nginx/server-opts.d/rustybar-ingest.conf
+# --chmod also sets the mode of the new folder /etc/rustybar, so it must keep
+# the x bit.
+COPY --chmod=755 deploy/docker/rustybar/env.sh deploy/docker/rustybar/init.sh /etc/rustybar/
+COPY --chmod=755 deploy/docker/rustybar/rustybar /usr/local/bin/rustybar
+COPY deploy/docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 
-# The access log keeps no setup token and no login link. The file in
-# conf.d removes them from the request line and the Referer. The log format
-# "main" of the base image uses its variables. The grep stops the build if a
-# new base image changes the log format.
-COPY deploy/docker/nginx/rustybar-access-log.conf /etc/nginx/conf.d/rustybar-access-log.conf
-RUN sed -i \
-        -e 's/"\$request"/"$rustybar_log_request"/' \
-        -e 's/"\$http_referer"/"$rustybar_log_referer"/' \
-        /etc/nginx/nginx.conf.template \
-    && grep -q '"\$rustybar_log_request"' /etc/nginx/nginx.conf.template \
-    && grep -q '"\$rustybar_log_referer"' /etc/nginx/nginx.conf.template
+# The `php` shim keeps the MCP client configs of v0.2.0 working: they run
+# `php artisan mcp:start`. The shim runs `rustybar mcp:start`. It accepts
+# only `artisan` as the first argument. When no config uses it, it costs
+# nothing.
+COPY --chmod=755 deploy/docker/rustybar/php /usr/local/bin/php
 
-# The image entrypoint runs these scripts at start, before s6 starts the
-# services: 05 prepares /data, 50 (serversideup) runs the migrations, and 60
-# prepares the instance.
-COPY --chmod=755 deploy/docker/entrypoint.d/ /etc/entrypoint.d/
+# The app reads public/, resources/views/ and storage/ from APP_BASE_PATH.
+# storage/ is a link to /data/storage, so the sessions and the files of the
+# app stay in the volume.
+WORKDIR /app
+COPY --from=binary /rustybar /app/rustybar
+COPY resources/views/ /app/resources/views/
+COPY --from=assets /src/public/ /app/public/
+RUN ln -s /data/storage /app/storage
 
-# The s6 services. Each one is a longrun that depends on "base". The ready
-# service prints the last lines of the boot log, so it starts after the web
-# server, the ingest, the queue worker and the scheduler.
-COPY --chmod=755 deploy/docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
-RUN for service in rustybar-ingest rustybar-queue rustybar-scheduler rustybar-alerts rustybar-caddy rustybar-ready; do \
-        echo longrun > "/etc/s6-overlay/s6-rc.d/${service}/type" \
-        && mkdir -p "/etc/s6-overlay/s6-rc.d/${service}/dependencies.d" \
-        && touch "/etc/s6-overlay/s6-rc.d/${service}/dependencies.d/base" \
-        && touch "/etc/s6-overlay/user-bundles.d/user/contents.d/${service}"; \
-    done \
-    && for service in nginx php-fpm rustybar-ingest rustybar-queue rustybar-scheduler; do \
-        touch "/etc/s6-overlay/s6-rc.d/rustybar-ready/dependencies.d/${service}"; \
-    done \
-    && mkdir -p /data/storage/app /data/spool \
-    && chown -R www-data:www-data /data
-
-USER www-data
+USER rustybar
 
 # The defaults for one container with SQLite. Each value can change with -e.
-# APP_URL has no default here: config/app.php derives it from APP_DOMAIN, or
-# uses http://localhost:8080.
+# APP_URL has no default here: env.sh derives it from APP_DOMAIN, or uses
+# http://localhost:8080. SERVER_PORT has no default here: env.sh uses
+# NGINX_HTTP_PORT (a v0.2.0 variable), else 8080.
 ENV APP_NAME=rustybar \
     APP_ENV=production \
     APP_DEBUG=false \
+    APP_BASE_PATH=/app \
     APP_KEY_FILE=/data/.secrets/app_key \
-    LARAVEL_STORAGE_PATH=/data/storage \
+    SERVER_HOST=0.0.0.0 \
+    SERVER_SHUTDOWN_TIMEOUT=5 \
     LOG_CHANNEL=stderr \
     DB_CONNECTION=sqlite \
     DB_DATABASE=/data/database.sqlite \
     QUEUE_CONNECTION=database \
-    CACHE_STORE=file \
+    CACHE_STORE=database \
     SESSION_DRIVER=file \
     MAIL_MAILER=log \
-    INERTIA_SSR_ENABLED=false \
-    AUTORUN_ENABLED=true \
-    AUTORUN_LARAVEL_MIGRATION_ISOLATION=true \
-    AUTORUN_LARAVEL_MIGRATION_TIMEOUT=300 \
-    RUSTYBAR_PREPARE_ON_START=true \
-    RUSTYBAR_INGEST_ADDR=127.0.0.1:8081 \
-    RUSTYBAR_INGEST_HEALTH_URL=http://127.0.0.1:8081/healthz \
-    PHP_OPCACHE_ENABLE=1 \
-    HEALTHCHECK_PATH=/up \
-    SHOW_WELCOME_MESSAGE=false \
-    S6_KILL_GRACETIME=500
-
-COPY --chown=www-data:www-data . .
-COPY --from=vendor --chown=www-data:www-data /var/www/html/vendor ./vendor
-COPY --from=assets --chown=www-data:www-data /var/www/html/public/build ./public/build
-
-RUN composer dump-autoload --no-dev --optimize \
-    && mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+    RUSTYBAR_SPOOL_DIR=/data/spool \
+    S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0 \
+    S6_BEHAVIOUR_IF_STAGE2_FAILS=2 \
+    S6_SERVICES_GRACETIME=8000 \
+    S6_KILL_GRACETIME=500 \
+    S6_VERBOSITY=1
 
 VOLUME ["/data"]
 EXPOSE 8080 80 443
 
-# `docker stop` sends SIGTERM. s6 stops each service with its own signal
-# (SIGQUIT for NGINX and PHP-FPM, SIGTERM for the others), and each one
-# stops in less than one second. The ingest writes its spool position
-# first. The base image uses SIGQUIT, but s6 does not stop on SIGQUIT, so
-# Docker killed the container after 10 seconds. After the services stop,
-# s6 waits S6_KILL_GRACETIME (500 ms, not 3 s) for the other processes.
+# `docker stop` sends SIGTERM. s6 stops each service with SIGTERM. The server
+# finishes the open requests (SERVER_SHUTDOWN_TIMEOUT, 5 s) and writes the
+# spool one last time. s6 waits S6_SERVICES_GRACETIME (8 s) for the services.
 STOPSIGNAL SIGTERM
 
-# /up also checks the ingest. The entrypoint runs the migrations before the
-# web server starts, with no time limit. During an upgrade of a large
-# database, they can run for many minutes. While the entrypoint runs (it is
-# process 1 until it starts s6), the check passes with the output
-# "waiting: the entrypoint runs the migrations", so the container does not
-# become unhealthy. AUTORUN_LARAVEL_MIGRATION_TIMEOUT is only the wait for
-# the database connection.
+# The start script runs the migrations before the server starts. During an
+# upgrade of a large database, they can run for many minutes. While
+# /run/rustybar/starting exists, the check passes with the output
+# "waiting: rustybar runs the migrations", so the container does not become
+# unhealthy.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=300s --start-interval=2s --retries=3 \
-    CMD ["sh", "-c", "curl --silent --fail --output /dev/null http://127.0.0.1:${NGINX_HTTP_PORT:-8080}${HEALTHCHECK_PATH} && exit 0; grep -q serversideup-entrypoint /proc/1/cmdline || exit 1; echo 'waiting: the entrypoint runs the migrations'"]
+    CMD ["sh", "-c", "curl --silent --fail --output /dev/null http://127.0.0.1:${SERVER_PORT:-${NGINX_HTTP_PORT:-8080}}/up && exit 0; [ -e /run/rustybar/starting ] || exit 1; echo 'waiting: rustybar runs the migrations'"]
+
+ENTRYPOINT ["/init"]

@@ -1,0 +1,697 @@
+//! The REST API under `/api/v1`. Ported from `ApiTest`, `PageShapeTest` and `NotFoundBodyTest`
+//! (php-final), with the token rules of the Sanctum guard.
+
+mod issue_support;
+
+use app::models::{IssueComment, Organization, PersonalAccessToken, Project, Role, User};
+use app::services::api_tokens;
+use issue_support::*;
+use laravel::db::{self, col, values};
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
+use serde_json::Value;
+
+async fn token(user: &User, abilities: &[&str]) -> String {
+    let abilities: Vec<String> = abilities.iter().map(|ability| (*ability).to_owned()).collect();
+
+    api_tokens::create_token(user, "agent", &abilities, None)
+        .await
+        .expect("the database answers")
+        .expect("the token request is valid")
+        .plain_text
+}
+
+fn token_id(token: &str) -> i64 {
+    token.split('|').next().unwrap_or_default().parse().unwrap_or_default()
+}
+
+fn titles(body: &Value) -> Vec<String> {
+    body["data"]
+        .as_array()
+        .expect("a data list")
+        .iter()
+        .map(|item| item["title"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+#[laravel::test]
+async fn a_request_with_no_token_gets_401(app: Application) -> laravel::Result<()> {
+    app.get("/api/v1/projects")
+        .await
+        .assert_status(401)
+        .assert_exact_json(json!({ "message": "Unauthenticated." }));
+
+    // A browser request also gets JSON, not a redirect to the login page.
+    app.get("/api/v1/projects")
+        .header("accept", "text/html")
+        .await
+        .assert_status(401);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_session_alone_gets_401(app: Application) -> laravel::Result<()> {
+    let (user, _, _) = workspace(Role::Owner).await?;
+
+    app.get("/api/v1/projects").acting_as(&user).await.assert_status(401);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_real_bearer_token_works_and_checks_its_ability(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["projects:read"]).await;
+
+    app.get("/api/v1/projects")
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.0.id", project.id);
+    app.get(format!("/api/v1/projects/{}/issues", project.id))
+        .token(&token)
+        .await
+        .assert_status(403)
+        .assert_exact_json(json!({ "message": "This token does not have the issues:read ability." }));
+
+    let used = PersonalAccessToken::query().first().await?.expect("the token row");
+    assert!(used.last_used_at.is_some(), "the guard writes last_used_at");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_token_from_the_php_app_keeps_working(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+
+    // Sanctum stored the SHA-256 of the part after `|`, and NULL, `[]` or `["*"]` for full access.
+    for (name, abilities) in [("null", None), ("empty", Some("[]")), ("star", Some("[\"*\"]"))] {
+        let secret = format!("{name}-secret-from-php");
+        let row = create!(PersonalAccessToken {
+            tokenable_type: "App\\Models\\User",
+            tokenable_id: user.id,
+            name: name,
+            token: api_tokens::hash(&secret),
+            abilities: abilities.map(str::to_owned),
+        })
+        .await?;
+
+        app.get(format!("/api/v1/projects/{}/issues", project.id))
+            .token(format!("{}|{secret}", row.id))
+            .await
+            .assert_ok();
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_guard_refuses_bad_tokens(app: Application) -> laravel::Result<()> {
+    let (user, _, _) = workspace(Role::Owner).await?;
+    let valid = token(&user, &["projects:read"]).await;
+    let (id, secret) = valid.split_once('|').expect("id|secret");
+
+    for bad in [
+        secret.to_owned(),
+        format!("{id}|wrong"),
+        format!("x{id}|{secret}"),
+        format!("{id}|{secret}{}", "a".repeat(600)),
+        format!("999{id}|{secret}"),
+    ] {
+        app.get("/api/v1/projects").token(&bad).await.assert_status(401);
+    }
+
+    // The token only works in the Authorization header.
+    app.get(format!("/api/v1/projects?token={valid}"))
+        .await
+        .assert_status(401);
+
+    let expired = token(&user, &["projects:read"]).await;
+    let past = app::support::utc::civil(laravel::now().timestamp().checked_sub(1.minute())?);
+    db::table("personal_access_tokens")
+        .filter(col("id").eq(token_id(&expired)))
+        .update(values! { expires_at: past })
+        .await?;
+    app.get("/api/v1/projects").token(&expired).await.assert_status(401);
+
+    let broken = token(&user, &["projects:read"]).await;
+    db::table("personal_access_tokens")
+        .filter(col("id").eq(token_id(&broken)))
+        .update(values! { abilities: "not json" })
+        .await?;
+    app.get("/api/v1/projects").token(&broken).await.assert_status(401);
+
+    db::table("personal_access_tokens")
+        .filter(col("id").eq(token_id(&valid)))
+        .update(values! { tokenable_id: 999_999 })
+        .await?;
+    app.get("/api/v1/projects").token(&valid).await.assert_status(401);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_projects(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let other = create!(Organization {
+        name: "Other",
+        slug: "other"
+    })
+    .await?;
+    let hidden = create!(Project::factory() { organization_id: other.id }).await?;
+    let token = token(&user, &["projects:read"]).await;
+
+    app.get("/api/v1/projects")
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 1)
+        .assert_json_path("data.0.name", "Backend")
+        .assert_json_path("meta.total", Value::Null);
+
+    let body = app
+        .get(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.connection.rollbar.endpoint", "http://localhost/api/1/")
+        .assert_json_path("data.connection.rollbar.item_url", "http://localhost/api/1/item/")
+        .assert_json_missing_path("data.connection.rollbar_endpoint")
+        .json();
+
+    // A read token of an owner gets the masked server token: it needs projects:write.
+    assert_eq!(
+        body["data"]["connection"]["rollbar"]["access_token_masked"],
+        json!(true)
+    );
+
+    app.get(format!("/api/v1/projects/{}", hidden.id))
+        .token(&token)
+        .await
+        .assert_status(404)
+        .assert_exact_json(json!({ "message": "We cannot find this page." }));
+    app.get("/api/v1/projects/abc").token(&token).await.assert_status(404);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_owner_write_token_sees_the_server_token(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["projects:write"]).await;
+
+    app.get(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.connection.rollbar.access_token_masked", false)
+        .assert_json_path_where("data.connection.rollbar.access_token", |token: String| {
+            token.len() == 32 && !token.contains('•')
+        });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Admin).await?;
+    let token = token(&user, &["projects:write"]).await;
+
+    app.post("/api/v1/projects")
+        .token(&token)
+        .json(json!({ "name": "Mobile", "platform": "react" }))
+        .await
+        .assert_created()
+        .assert_json_path("data.name", "Mobile")
+        .assert_json_path("data.platform", "react")
+        .assert_json_path_where("data.connection.dsn", |dsn: String| dsn.starts_with("http://"));
+
+    app.post("/api/v1/projects")
+        .token(&token)
+        .json(json!({ "name": "No platform" }))
+        .await
+        .assert_created()
+        .assert_json_path("data.platform", Value::Null);
+
+    app.post("/api/v1/projects")
+        .token(&token)
+        .json(json!({ "platform": "cobol" }))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["name", "platform"]);
+
+    app.patch(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .json(json!({ "event_retention_days": 14 }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.event_retention_days", 14)
+        .assert_json_path("data.name", "Backend");
+    app.patch(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .json(json!({ "event_retention_days": 0 }))
+        .await
+        .assert_status(422);
+    app.patch(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .json(json!({ "rate_limit_per_minute": null }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.rate_limit_per_minute", Value::Null);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_member_cannot_create_or_change_projects(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let token = token(&user, &api_tokens::PRODUCT).await;
+    let refused = json!({ "message": "This action is unauthorized." });
+
+    app.post("/api/v1/projects")
+        .token(&token)
+        .json(json!({ "name": "X" }))
+        .await
+        .assert_status(403)
+        .assert_exact_json(refused.clone());
+    app.patch(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .json(json!({ "name": "Y" }))
+        .await
+        .assert_status(403)
+        .assert_exact_json(refused);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn list_issues_with_filters_and_cursor_pages(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+
+    for (title, seen) in [
+        ("A", "2026-12-14 10:03:00"),
+        ("B", "2026-12-14 10:02:00"),
+        ("C", "2026-12-14 10:01:00"),
+    ] {
+        create_issue(
+            project.id,
+            NewIssue {
+                last_seen: Some(at(seen)),
+                ..NewIssue::titled(title)
+            },
+        )
+        .await?;
+    }
+    create_issue(
+        project.id,
+        NewIssue {
+            status: "resolved",
+            ..NewIssue::titled("Done")
+        },
+    )
+    .await?;
+    let token = token(&user, &["issues:read"]).await;
+    let url = format!("/api/v1/projects/{}/issues", project.id);
+
+    let first = app
+        .get(format!("{url}?per_page=2"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(titles(&first), ["A", "B"]);
+    assert_eq!(first["meta"]["prev_cursor"], Value::Null);
+    let cursor = first["meta"]["next_cursor"].as_str().expect("a next cursor").to_owned();
+
+    let second = app
+        .get(format!("{url}?per_page=2&cursor={cursor}"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(titles(&second), ["C"]);
+    assert_eq!(second["meta"]["next_cursor"], Value::Null);
+    assert!(second["meta"].get("current_page").is_none());
+    let previous = second["meta"]["prev_cursor"]
+        .as_str()
+        .expect("a previous cursor")
+        .to_owned();
+
+    let back = app
+        .get(format!("{url}?per_page=2&cursor={previous}"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(titles(&back), ["A", "B"]);
+    assert_eq!(back["meta"]["prev_cursor"], Value::Null);
+
+    app.get(format!("{url}?status=resolved"))
+        .token(&token)
+        .await
+        .assert_json_path("data.0.title", "Done");
+    app.get(format!("{url}?status=closed"))
+        .token(&token)
+        .await
+        .assert_status(422)
+        .assert_invalid(&["status"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_changed_cursor_or_a_cursor_of_another_sort_gets_422(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+
+    for title in ["A", "B", "C"] {
+        create_issue(project.id, NewIssue::titled(title)).await?;
+    }
+    let token = token(&user, &["issues:read"]).await;
+    let url = format!("/api/v1/projects/{}/issues", project.id);
+    let first = app.get(format!("{url}?per_page=1")).token(&token).await.json();
+    let cursor = first["meta"]["next_cursor"].as_str().expect("a cursor").to_owned();
+    let (encoded, signature) = cursor.split_once('.').expect("encoded.signature");
+    let message = "The cursor is not valid. Send the next_cursor or prev_cursor value of the last page, with the same filters and sort.";
+
+    for bad in [
+        format!("{encoded}.{}", "0".repeat(signature.len())),
+        format!("{encoded}x.{signature}"),
+        encoded.to_owned(),
+        "abc".to_owned(),
+    ] {
+        app.get(format!("{url}?cursor={bad}"))
+            .token(&token)
+            .await
+            .assert_status(422)
+            .assert_json_path("errors.cursor.0", message);
+    }
+
+    // The cursor of the default sort has no `times_seen`, so the events sort refuses it.
+    app.get(format!("{url}?sort=events&cursor={cursor}"))
+        .token(&token)
+        .await
+        .assert_status(422)
+        .assert_invalid(&["cursor"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_page_size_is_clamped(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["issues:read"]).await;
+    let url = format!("/api/v1/projects/{}/issues", project.id);
+
+    for (value, size) in [("0", 1), ("500", 100), ("abc", 25), ("7", 7)] {
+        app.get(format!("{url}?per_page={value}"))
+            .token(&token)
+            .await
+            .assert_ok()
+            .assert_json_path("meta.per_page", size);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn get_an_issue_with_the_detail(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (_, older) = create_event(issue, fixture("php-laravel-queue-job")).await?;
+    create_event(issue, fixture("python-chained-exception")).await?;
+    let token = token(&user, &["issues:read"]).await;
+
+    app.get(format!("/api/v1/issues/{issue}"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.exceptions.0.type", "RefundError")
+        .assert_json_path("data.navigation.older", older.clone());
+    app.get(format!("/api/v1/issues/{issue}?event={older}"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.laravel.queue_job.queue", "emails")
+        .assert_json_path(
+            "data.exceptions.0.frames.0.function",
+            "App\\Services\\InvoiceMailer::send",
+        )
+        .assert_json_missing_path("data.frames");
+    app.get(format!(
+        "/api/v1/issues/{issue}?event=00000000-0000-4000-8000-000000000000"
+    ))
+    .token(&token)
+    .await
+    .assert_status(404);
+
+    let (_, other, _) = workspace(Role::Owner).await?;
+    let foreign_project = app::actions::create_project::create_project(&other, "Theirs", None).await?;
+    let foreign = create_issue(foreign_project.id, NewIssue::default()).await?;
+    app.get(format!("/api/v1/issues/{foreign}"))
+        .token(&token)
+        .await
+        .assert_status(404)
+        .assert_exact_json(json!({ "message": "We cannot find this page." }));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn update_the_status_and_the_assignee(app: Application) -> laravel::Result<()> {
+    let (user, organization, project) = workspace(Role::Member).await?;
+    let colleague = member_of(&organization, Role::Member).await?;
+    let issue = create_issue(
+        project.id,
+        NewIssue {
+            last_release: Some("3.1.0".into()),
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+    let token = token(&user, &["issues:write"]).await;
+    let url = format!("/api/v1/issues/{issue}");
+
+    app.patch(&url)
+        .token(&token)
+        .json(json!({ "status": "resolved", "in_next_release": true }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.status", "resolved")
+        .assert_json_path("data.resolved_in_release", "3.1.0");
+    app.patch(&url)
+        .token(&token)
+        .json(json!({ "status": "muted", "muted_until": "2099-01-01T00:00:00Z" }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.muted_until", "2099-01-01T00:00:00Z");
+    app.patch(&url)
+        .token(&token)
+        .json(json!({ "status": "unresolved", "assignee_id": colleague.id }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.status", "unresolved")
+        .assert_json_path("data.assignee.id", colleague.id);
+    app.patch(&url)
+        .token(&token)
+        .json(json!({ "assignee_id": null }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.assignee", Value::Null);
+
+    app.patch(&url).token(&token).json(json!({})).await.assert_status(422);
+    app.patch(&url)
+        .token(&token)
+        .json(json!({ "status": "muted", "muted_until": "2001-01-01T00:00:00Z" }))
+        .await
+        .assert_status(422);
+    app.patch(&url)
+        .token(&token)
+        .json(json!({ "status": "resolved", "in_release": "3.1.0", "in_next_release": false }))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["in_release", "in_next_release"]);
+
+    let stranger = create!(Organization {
+        name: "Far",
+        slug: "far"
+    })
+    .await?;
+    let outsider = member_of(&stranger, Role::Member).await?;
+    app.patch(&url)
+        .token(&token)
+        .json(json!({ "assignee_id": outsider.id }))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["assignee_id"]);
+
+    assert_eq!(status_of(issue).await?, "unresolved");
+    assert_eq!(activity_types(issue).await?.len(), 5);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_read_token_cannot_write(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let token = token(&user, &["issues:read"]).await;
+
+    app.patch(format!("/api/v1/issues/{issue}"))
+        .token(&token)
+        .json(json!({ "status": "resolved" }))
+        .await
+        .assert_status(403);
+    app.post(format!("/api/v1/issues/{issue}/comments"))
+        .token(&token)
+        .json(json!({ "body": "x" }))
+        .await
+        .assert_status(403);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn comments(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let token = token(&user, &["issues:read", "issues:write"]).await;
+    let url = format!("/api/v1/issues/{issue}/comments");
+
+    app.post(&url)
+        .token(&token)
+        .json(json!({ "body": "Fixed in #42." }))
+        .await
+        .assert_created()
+        .assert_json_path("data.body", "Fixed in #42.")
+        .assert_json_path("data.user.id", user.id);
+    app.post(&url)
+        .token(&token)
+        .json(json!({ "body": "" }))
+        .await
+        .assert_status(422);
+    app.get(&url)
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 1);
+
+    // A comment POST is not idempotent: the same body two times makes two comments.
+    app.post(&url)
+        .token(&token)
+        .json(json!({ "body": "Fixed in #42." }))
+        .await
+        .assert_created();
+    app.get(&url)
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 2)
+        .assert_json_missing_path("meta");
+
+    // A comment of a deleted user shows no user.
+    let mut first = IssueComment::query().first().await?.expect("a comment");
+    update!(first { user_id: None::<i64> }).await?;
+    app.get(&url)
+        .token(&token)
+        .await
+        .assert_json_path("data.0.user", Value::Null);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_events(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let mut ids = Vec::new();
+
+    for _ in 0..3 {
+        ids.push(create_event(issue, fixture("message-only")).await?.1);
+    }
+    let token = token(&user, &["issues:read"]).await;
+
+    let list = app
+        .get(format!("/api/v1/issues/{issue}/events?per_page=2"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_missing_path("data.0.payload")
+        .json();
+    let listed: Vec<&str> = list["data"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|event| event["event_id"].as_str())
+        .collect();
+    assert_eq!(listed, [ids[2].as_str(), ids[1].as_str()]);
+
+    app.get(format!("/api/v1/projects/{}/events/{}", project.id, ids[0]))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.event.event_id", ids[0].clone())
+        .assert_json_path("data.issue.id", issue);
+
+    // Sentry SDKs log the id with no hyphens.
+    app.get(format!(
+        "/api/v1/projects/{}/events/{}",
+        project.id,
+        ids[0].replace('-', "")
+    ))
+    .token(&token)
+    .await
+    .assert_ok();
+    app.get(format!(
+        "/api/v1/projects/{}/events/00000000-0000-4000-8000-000000000000",
+        project.id
+    ))
+    .token(&token)
+    .await
+    .assert_status(404);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_releases(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    add_release(project.id, "1.0.0").await?;
+    let token = token(&user, &["releases:read"]).await;
+
+    app.get(format!("/api/v1/projects/{}/releases", project.id))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.0.version", "1.0.0")
+        .assert_json_path("data.0.new_issues", 0)
+        .assert_json_missing_path("data.0.released_at")
+        .assert_json_path("meta.next_cursor", Value::Null);
+
+    Ok(())
+}
+
+fn limited_app() -> Application {
+    app::testing::configure()
+        .with_env("RUSTYBAR_API_RATE_LIMIT", "2")
+        .create()
+}
+
+#[laravel::test(app = limited_app)]
+async fn the_rate_limit(app: Application) -> laravel::Result<()> {
+    let (user, _, _) = workspace(Role::Owner).await?;
+    let token = token(&user, &api_tokens::PRODUCT).await;
+
+    app.get("/api/v1/projects").token(&token).await.assert_ok();
+    app.get("/api/v1/projects").token(&token).await.assert_ok();
+    app.get("/api/v1/projects")
+        .token(&token)
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after")
+        .assert_header("x-ratelimit-limit", "2")
+        .assert_json_path("message", "Too Many Attempts.");
+
+    Ok(())
+}

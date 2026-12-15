@@ -1,15 +1,14 @@
-import {
-    defineConfigWithVueTs,
-    vueTsConfigs,
-} from '@vue/eslint-config-typescript';
+import { defineConfig } from 'eslint/config';
 import prettier from 'eslint-config-prettier';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { importX } from 'eslint-plugin-import-x';
-import vue from 'eslint-plugin-vue';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import react from 'eslint-plugin-react';
+import reactHooks from 'eslint-plugin-react-hooks';
+import reactPackage from 'react/package.json' with { type: 'json' };
+import tseslint from 'typescript-eslint';
 
-export default defineConfigWithVueTs(
-    vue.configs['flat/essential'],
-    vueTsConfigs.recommended,
+export default defineConfig(
     {
         ignores: [
             'vendor',
@@ -22,7 +21,30 @@ export default defineConfigWithVueTs(
             'resources/js/routes/**',
             'resources/js/wayfinder/**',
             'resources/js/components/ui/*',
+            // The Vue code that Track B has not ported yet. B9 deletes it.
+            'resources/js/composables/**',
         ],
+    },
+    tseslint.configs.recommended,
+    {
+        files: ['resources/js/**/*.{ts,tsx}'],
+        extends: [
+            react.configs.flat.recommended,
+            react.configs.flat['jsx-runtime'],
+            reactHooks.configs.flat.recommended,
+            jsxA11y.flatConfigs.recommended,
+        ],
+        settings: {
+            // eslint-plugin-react cannot detect the version on ESLint 10.
+            react: {
+                version: reactPackage.version,
+            },
+        },
+        rules: {
+            'react/prop-types': 'off',
+            'react/no-danger': 'error',
+            'react-hooks/exhaustive-deps': 'error',
+        },
     },
     {
         plugins: {
@@ -37,7 +59,6 @@ export default defineConfigWithVueTs(
             ],
         },
         rules: {
-            'vue/multi-word-component-names': 'off',
             '@typescript-eslint/no-explicit-any': 'off',
             'import-x/order': [
                 'error',

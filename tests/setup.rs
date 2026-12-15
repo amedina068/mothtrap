@@ -1,0 +1,205 @@
+use app::models::{AlertRule, Organization, OrganizationUser, Project, ProjectKey, Role, User};
+use app::services::instance_setup;
+use laravel::testing::prelude::*;
+
+fn owner_form(token: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("token", token.to_owned()),
+        ("name", "Ada Owner".to_owned()),
+        ("email", "Ada@Example.com".to_owned()),
+        ("password", "correct horse".to_owned()),
+        ("password_confirmation", "correct horse".to_owned()),
+        ("organization", "Acme".to_owned()),
+        ("project", "Backend".to_owned()),
+    ]
+}
+
+#[laravel::test]
+async fn the_entry_pages_go_to_setup_while_no_user_exists(app: Application) {
+    app.get("/").await.assert_redirect_to("/setup");
+    app.get("/login").await.assert_redirect_to("/setup");
+    app.get("/register").await.assert_redirect_to("/setup");
+}
+
+#[laravel::test]
+async fn the_page_without_a_token_shows_where_to_find_the_url(app: Application) {
+    app.get("/setup")
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "no-store, private")
+        .assert_inertia()
+        .component("auth/Setup")
+        .equals("tokenIsValid", false)
+        .equals("tokenWasWrong", false)
+        .has_count("setupUrlCommands", 3)
+        .equals("defaults.organization", "My organization")
+        .equals("defaults.project", "My first project")
+        .missing("token");
+}
+
+#[laravel::test]
+async fn a_valid_token_moves_from_the_url_to_the_session(app: Application) -> laravel::Result<()> {
+    let token = instance_setup::token()?;
+
+    let response = app.get(format!("/setup?token={token}")).await;
+    response
+        .assert_redirect_to("/setup")
+        .assert_session_has("setup_token", token.as_str());
+
+    app.get("/setup")
+        .with_cookies_from(&response)
+        .await
+        .assert_inertia()
+        .equals("tokenIsValid", true)
+        .missing("token");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_wrong_token_flashes_a_notice(app: Application) {
+    app.get("/setup?token=wrong")
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .equals("tokenIsValid", false)
+        .equals("tokenWasWrong", true);
+}
+
+#[laravel::test]
+async fn the_form_creates_the_owner_the_organization_and_the_project(app: Application) -> laravel::Result<()> {
+    let token = instance_setup::token()?;
+
+    let response = app.post("/setup").form(owner_form(&token)).await;
+    response
+        .assert_header("cache-control", "no-store, private")
+        .assert_session_missing("setup_token");
+
+    let owner = User::query()
+        .filter(User::email.eq("ada@example.com"))
+        .first()
+        .await?
+        .expect("the owner exists");
+    assert!(owner.is_owner);
+    assert!(owner.email_verified_at.is_some());
+
+    let organization = Organization::query()
+        .filter(Organization::slug.eq("acme"))
+        .first()
+        .await?
+        .expect("the organization exists");
+    let membership = OrganizationUser::query()
+        .filter(OrganizationUser::user_id.eq(owner.id))
+        .first()
+        .await?
+        .expect("the membership exists");
+    assert_eq!(membership.organization_id, organization.id);
+    assert_eq!(membership.role, Role::Owner);
+
+    let project = Project::query()
+        .filter(Project::organization_id.eq(organization.id))
+        .first()
+        .await?
+        .expect("the project exists");
+    assert_eq!(project.name, "Backend");
+    // The first-run page of the first project shows the DSN and the SDK snippets.
+    response.assert_redirect_to(format!("/projects/{}/first-event", project.id));
+    assert_eq!(project.slug, "backend");
+    assert_eq!(project.rate_limit_per_minute, Some(1000));
+    assert_eq!(
+        ProjectKey::query()
+            .filter(ProjectKey::project_id.eq(project.id))
+            .count()
+            .await?,
+        3
+    );
+    assert_eq!(
+        AlertRule::query()
+            .filter(AlertRule::project_id.eq(project.id))
+            .count()
+            .await?,
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_form_logs_the_owner_in(app: Application) -> laravel::Result<()> {
+    let token = instance_setup::token()?;
+
+    let response = app.post("/setup").form(owner_form(&token)).await;
+    let owner = User::query()
+        .filter(User::email.eq("ada@example.com"))
+        .first()
+        .await?
+        .expect("the owner exists");
+
+    app.get("/projects")
+        .with_cookies_from(&response)
+        .await
+        .assert_ok()
+        .assert_authenticated_as(&owner);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_form_uses_the_token_in_the_session(app: Application) -> laravel::Result<()> {
+    let token = instance_setup::token()?;
+    let form: Vec<_> = owner_form("").into_iter().filter(|(key, _)| *key != "token").collect();
+
+    app.post("/setup")
+        .with_session(json!({ "setup_token": token }))
+        .form(form)
+        .await
+        .assert_redirect();
+
+    assert!(User::query().exists().await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_form_refuses_a_wrong_token(app: Application) -> laravel::Result<()> {
+    app.post("/setup")
+        .from("/setup")
+        .form(owner_form("wrong"))
+        .await
+        .assert_invalid(&["token"]);
+
+    assert!(!User::query().exists().await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_form_with_no_token_anywhere_is_refused(app: Application) -> laravel::Result<()> {
+    let form: Vec<_> = owner_form("").into_iter().filter(|(key, _)| *key != "token").collect();
+
+    app.post("/setup")
+        .from("/setup")
+        .form(form)
+        .await
+        .assert_invalid(&["token"]);
+
+    assert!(!User::query().exists().await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_page_closes_after_the_setup(app: Application) -> laravel::Result<()> {
+    User::factory().create().await?;
+    let token = instance_setup::token()?;
+
+    app.get("/setup")
+        .await
+        .assert_redirect_to("/login")
+        .assert_header("cache-control", "no-store, private")
+        .assert_session_has("status", "This instance is already set up. Log in with your account.");
+    app.post("/setup").form(owner_form(&token)).await.assert_not_found();
+    app.get("/register").await.assert_not_found();
+
+    Ok(())
+}

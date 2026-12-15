@@ -1,0 +1,157 @@
+//! The state of the instance in one fast read, as `InstanceStatus` in the PHP app.
+//! `rustybar:status` and the `get-instance-status` MCP tool show the same snapshot.
+
+use laravel::db::{self, col};
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+use crate::config::rustybar::Rustybar;
+use crate::ingest::store::schema::EXPECTED_MIGRATION;
+use crate::mcp::ADMIN_HANDLE;
+use crate::models::{Project, User};
+use crate::services::api_tokens::iso8601;
+use crate::services::{heartbeats, ingest_health, instance_setup, mcp_connect};
+use crate::support::utc;
+
+/// The command that starts the instance-admin MCP server over stdio.
+pub fn admin_stdio_command() -> String {
+    format!("php artisan mcp:start {ADMIN_HANDLE}")
+}
+
+/// The snapshot. A database that does not answer gives `null` for the values that need it.
+pub async fn snapshot() -> Value {
+    let config = laravel::config();
+    let database = database().await;
+    let connected = database["connected"] == json!(true);
+    let queue_beat = heartbeats::last(heartbeats::QUEUE).await;
+    let scheduler_beat = heartbeats::last(heartbeats::SCHEDULER).await;
+    let queue = config.queue.default.clone();
+    let worker = worker(&queue);
+
+    json!({
+        "version": version(),
+        "app_url": config.app.url,
+        "environment": config.app.env.as_str(),
+        "database": database,
+        "ingest": ingest_health::check().await,
+        "queue": {
+            "connection": queue,
+            "worker": worker,
+            "heartbeat_at": queue_beat.map(iso8601),
+            // The sync driver runs each job inside the request. No worker exists, so no beat is
+            // necessary.
+            "healthy": queue == "sync" || heartbeats::is_fresh(queue_beat),
+        },
+        "scheduler": {
+            "last_run_at": scheduler_beat.map(iso8601),
+            "healthy": heartbeats::is_fresh(scheduler_beat),
+        },
+        "storage": {
+            // The Rust app serves no uploaded files, so it needs no `public/storage` link.
+            "link": true,
+            "writable": ingest_health::is_writable(&config.app.base_path.join("storage/app")),
+        },
+        "mail_driver": config.mail.default,
+        "cache_driver": config.cache.default,
+        "mcp": {
+            "enabled": true,
+            "url": mcp_connect::url(),
+            "admin_stdio_command": admin_stdio_command(),
+            "admin_http_enabled": config.section::<Rustybar>().mcp_admin_enabled,
+        },
+        "owner_exists": connected && owner_exists().await.unwrap_or(false),
+        "projects_count": if connected { projects_count().await.ok() } else { None },
+        "events_last_hour": if connected { events_since(60).await.ok() } else { None },
+        "setup_url": if connected && instance_setup::is_needed().await.unwrap_or(false) {
+            instance_setup::url().ok()
+        } else {
+            None
+        },
+    })
+}
+
+/// `APP_VERSION` of the image, or the version of the crate.
+pub fn version() -> String {
+    laravel::config()
+        .section::<Rustybar>()
+        .app_version
+        .clone()
+        .filter(|version| !version.trim().is_empty())
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned())
+}
+
+/// The process that works the queue.
+pub fn worker(connection: &str) -> &'static str {
+    if matches!(connection, "sync" | "null") {
+        "none"
+    } else {
+        "queue:work"
+    }
+}
+
+/// `{driver, connected, pending_migrations, error}`.
+pub async fn database() -> Value {
+    let driver = laravel::config().database.default.clone();
+
+    if let Err(error) = db::query!("SELECT 1").scalar::<i64>().await {
+        return json!({
+            "driver": driver,
+            "connected": false,
+            "pending_migrations": null,
+            "error": error.to_string().lines().next().unwrap_or_default(),
+        });
+    }
+
+    json!({
+        "driver": driver,
+        "connected": true,
+        "pending_migrations": pending_migrations().await,
+        "error": null,
+    })
+}
+
+include!(concat!(env!("OUT_DIR"), "/migration_names.rs"));
+
+/// The migrations of this build that did not run, or `None` when the state cannot be read.
+pub async fn pending_migrations() -> Option<u64> {
+    // A database with no migrations table has run nothing.
+    let ran: Vec<String> = db::table("migrations")
+        .pluck::<String>("migration")
+        .await
+        .unwrap_or_default();
+
+    Some(
+        MIGRATION_NAMES
+            .iter()
+            .filter(|name| !ran.iter().any(|item| item == *name))
+            .count() as u64,
+    )
+}
+
+/// True when the migrations table has the row that the ingest needs before it starts.
+pub async fn schema_marker_ran() -> Option<bool> {
+    db::table("migrations")
+        .filter(col("migration").eq(EXPECTED_MIGRATION))
+        .exists()
+        .await
+        .ok()
+}
+
+async fn owner_exists() -> laravel::Result<bool> {
+    User::query().filter(User::is_owner.eq(true)).exists().await
+}
+
+async fn projects_count() -> laravel::Result<u64> {
+    Project::query().filter(Project::is_live()).count().await
+}
+
+/// The events received in the last `minutes` minutes.
+pub async fn events_since(minutes: i64) -> laravel::Result<u64> {
+    let now = laravel::now().timestamp();
+    let since = now.checked_sub(minutes.minutes()).unwrap_or(now);
+
+    db::table("events")
+        .filter(col("received_at").ge(utc::civil(since)))
+        .count()
+        .await
+}

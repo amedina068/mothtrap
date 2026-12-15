@@ -763,13 +763,13 @@ QA steps:
 ### F-41 Health routes
 
 - Role: the operator and the monitoring system.
-- Location: `<url>/up` and `<url>/ingest/healthz`.
+- Location: `<url>/up` and `<url>/healthz`.
 - Must do: answer 200 when the app and the ingest work.
 
 QA steps:
 
 1. Call `<url>/up`. Expected: 200.
-2. Call `<url>/ingest/healthz`. Expected: 200 `{"status":"ok"}`.
+2. Call `<url>/healthz`. Expected: 200 `{"status":"ok"}`.
 3. Compare the answers with the public doc `docs/ingest-health.md`. Expected: the documented fields for a remote caller.
 
 ---

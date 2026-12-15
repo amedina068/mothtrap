@@ -1,6 +1,0 @@
-# The Rust version of the ingest workspace. The Dockerfile and the CI use the
-# same version. Change all three together.
-[toolchain]
-channel = "1.99.1"
-components = ["rustfmt", "clippy"]
-profile = "minimal"

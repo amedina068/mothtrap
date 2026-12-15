@@ -1,0 +1,251 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { RuleForm } from '@/components/alerts/RuleForm';
+import { useBackCloses } from '@/hooks/use-back-closes';
+import type { AlertChannel, AlertRule } from '@/types/alerts';
+
+type Sent = { url: string; method: string; data: Record<string, unknown> };
+
+type SubmitOptions = {
+    onSuccess?: () => void;
+    onHttpException?: (response: { status: number }) => boolean;
+};
+
+// The requests that the form sent, the errors and the processing state of
+// the next render, and the HTTP status of the next response.
+const inertia = vi.hoisted(() => ({
+    sent: [] as Sent[],
+    errors: {} as Record<string, string>,
+    processing: false,
+    status: 302,
+}));
+
+// use-back-closes.test.ts tests the history. Here it is a spy.
+vi.mock('@/hooks/use-back-closes', () => ({ useBackCloses: vi.fn() }));
+
+vi.mock('@inertiajs/react', async () => {
+    const { useState } = await import('react');
+
+    return {
+        Link: ({ children, href }: { children: ReactNode; href: unknown }) => (
+            <a href={String((href as { url: string }).url)}>{children}</a>
+        ),
+        useForm: <T extends Record<string, unknown>>(initial: T) => {
+            const [data, setState] = useState(initial);
+
+            return {
+                data,
+                errors: inertia.errors,
+                processing: inertia.processing,
+                setData: (key: keyof T, value: unknown) =>
+                    setState((current) => ({ ...current, [key]: value })),
+                submit: (
+                    route: { url: string; method: string },
+                    options: SubmitOptions,
+                ) => {
+                    inertia.sent.push({ ...route, data });
+
+                    if (inertia.status >= 500) {
+                        options.onHttpException?.({ status: inertia.status });
+                    } else {
+                        options.onSuccess?.();
+                    }
+                },
+            };
+        },
+    };
+});
+
+const channels: AlertChannel[] = [
+    { id: 1, name: 'On-call email', type: 'email', is_active: true },
+    { id: 2, name: 'Incident bot', type: 'webhook', is_active: false },
+];
+
+const rule: AlertRule = {
+    id: 7,
+    name: 'Old staging',
+    trigger: 'new_issue',
+    threshold_count: null,
+    threshold_window_minutes: null,
+    environment: 'staging',
+    min_level: 'error',
+    cooldown_minutes: 60,
+    is_active: false,
+    last_fired_at: null,
+    channel_ids: [2],
+};
+
+function renderForm(
+    props: Partial<Parameters<typeof RuleForm>[0]> = {},
+): ReturnType<typeof vi.fn> {
+    const onOpenChange = vi.fn();
+    render(
+        <RuleForm
+            open
+            onOpenChange={onOpenChange}
+            project={{ id: 3, name: 'Storefront' }}
+            rule={null}
+            channels={channels}
+            environments={['production']}
+            levels={['warning', 'error', 'fatal']}
+            triggers={['new_issue', 'regression', 'threshold']}
+            {...props}
+        />,
+    );
+
+    return onOpenChange;
+}
+
+function save(): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Save the rule' }));
+}
+
+beforeAll(() => {
+    // The Radix dialog and checkbox measure their size. jsdom has no
+    // ResizeObserver.
+    globalThis.ResizeObserver ??= class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    };
+});
+
+beforeEach(() => {
+    inertia.sent = [];
+    inertia.errors = {};
+    inertia.processing = false;
+    inertia.status = 302;
+});
+
+describe('RuleForm', () => {
+    it('creates a threshold rule with the active channels', () => {
+        const onOpenChange = renderForm();
+
+        expect(screen.getByLabelText(/On-call email/)).toBeChecked();
+        expect(screen.getByLabelText(/Incident bot/)).not.toBeChecked();
+        expect(screen.queryByLabelText('Events')).not.toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Name'), {
+            target: { value: 'Spikes' },
+        });
+        fireEvent.change(screen.getByLabelText('Send when'), {
+            target: { value: 'threshold' },
+        });
+        fireEvent.change(screen.getByLabelText('Events'), {
+            target: { value: '10' },
+        });
+        fireEvent.change(screen.getByLabelText('In minutes'), {
+            target: { value: '5' },
+        });
+        save();
+
+        expect(inertia.sent).toEqual([
+            {
+                url: '/projects/3/alerts',
+                method: 'post',
+                data: expect.objectContaining({
+                    name: 'Spikes',
+                    trigger: 'threshold',
+                    threshold_count: '10',
+                    threshold_window_minutes: '5',
+                    environment: '',
+                    channel_ids: [1],
+                    is_active: true,
+                }),
+            },
+        ]);
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('keeps the hidden environment of a rule, so a save does not change the scope', () => {
+        renderForm({ rule });
+
+        const environment = screen.getByLabelText('Environment');
+        expect(environment).toHaveValue('staging');
+        expect(environment).toHaveAccessibleDescription(
+            'This environment is hidden. The rule still uses it.',
+        );
+
+        save();
+
+        expect(inertia.sent[0]).toMatchObject({
+            url: '/projects/3/alerts/7',
+            method: 'patch',
+            data: {
+                environment: 'staging',
+                min_level: 'error',
+                is_active: false,
+                channel_ids: [2],
+            },
+        });
+    });
+
+    it('links each server error to its input', () => {
+        inertia.errors = {
+            name: 'The name field is required.',
+            'channel_ids.0': 'The selected channel is invalid.',
+        };
+        renderForm();
+
+        expect(screen.getByLabelText('Name')).toHaveAccessibleDescription(
+            'The name field is required.',
+        );
+        expect(
+            screen.getByRole('group', { name: 'Channels' }),
+        ).toHaveAccessibleDescription('The selected channel is invalid.');
+    });
+
+    it('links to the channels page when the organization has no channel', () => {
+        renderForm({ channels: [] });
+
+        expect(
+            screen.getByRole('link', { name: 'Add a channel' }),
+        ).toHaveAttribute('href', '/channels');
+    });
+
+    it('closes on Back while it is open', () => {
+        const onOpenChange = renderForm();
+        const [open, onBack] = vi.mocked(useBackCloses).mock.lastCall ?? [];
+
+        expect(open).toBe(true);
+        onBack?.();
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('disables Save the rule and marks it busy while the save runs', () => {
+        inertia.processing = true;
+        renderForm();
+
+        const button = screen.getByRole('button', { name: 'Save the rule' });
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toHaveAttribute('aria-busy', 'true');
+
+        // A second click while the save runs sends nothing.
+        fireEvent.click(button);
+        expect(inertia.sent).toHaveLength(0);
+    });
+
+    it('shows a server error with Try again and stays open', () => {
+        inertia.status = 500;
+        const onOpenChange = renderForm();
+        fireEvent.change(screen.getByLabelText('Name'), {
+            target: { value: 'Spikes' },
+        });
+        save();
+
+        const banner = screen.getByRole('alert');
+        expect(banner).toHaveTextContent('The rule was not saved.');
+        expect(banner).toHaveTextContent(
+            'The server had an error. Try again later.',
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+        expect(inertia.sent).toHaveLength(2);
+        expect(inertia.sent[1].data).toMatchObject({ name: 'Spikes' });
+        expect(onOpenChange).not.toHaveBeenCalled();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+});

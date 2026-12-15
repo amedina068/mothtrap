@@ -1,0 +1,8 @@
+{% extends "errors.layout" %}
+
+{% block title %}This page expired{% endblock %}
+
+{% block message %}
+    <p>The form was open for too long. Go back. Reload the page, and then send the form again.</p>
+    <a class="action" href="/">Go to the dashboard</a>
+{% endblock %}

@@ -1,0 +1,18 @@
+#!/bin/sh
+# A compatibility shim for MCP client configs of the v0.2.0 (PHP) image.
+# Those configs start the MCP server with:
+#
+#   docker exec -i rustybar php artisan mcp:start
+#
+# The image has no PHP. This shim accepts only `php artisan <command>` and
+# runs `rustybar <command>`. It writes nothing to stdout, because stdout is
+# the MCP transport. Any other use exits with the status 2.
+set -eu
+
+if [ "$#" -lt 1 ] || [ "$1" != "artisan" ]; then
+    echo "This image has no PHP. Use: rustybar <command>" >&2
+    exit 2
+fi
+
+shift
+exec /usr/local/bin/rustybar "$@"

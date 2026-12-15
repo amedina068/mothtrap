@@ -208,7 +208,7 @@ def count(issues: list[dict[str, Any]], expected: int, events_stored: int) -> Re
 
 
 def public_health(status: int | None, body: Any) -> Result:
-    """GET /ingest/healthz from outside the container answers only {"status":"ok"} (docs/ingest-health.md)."""
+    """GET /healthz from outside the container answers only {"status":"ok"} (docs/ingest-health.md)."""
     problems = []
     if status != 200:
         problems.append(f"the status code is {status}, expected 200")
@@ -218,12 +218,12 @@ def public_health(status: int | None, body: Any) -> Result:
         if extra:
             problems.append(f"the public answer shows {', '.join(extra)}")
     if problems:
-        return Result(FAIL, "GET /ingest/healthz through the proxy: " + "; ".join(problems))
+        return Result(FAIL, "GET /healthz through the proxy: " + "; ".join(problems))
     return Result(PASS, 'public answer {"status":"ok"}')
 
 
 def health(status: int | None, body: Any) -> Result:
-    """GET /healthz on 127.0.0.1:8081 answers the full JSON of docs/ingest-health.md."""
+    """GET /healthz on 127.0.0.1:8080 answers the full JSON of docs/ingest-health.md."""
     body = body if isinstance(body, dict) else {}
     ingest = body.get("ingest") if isinstance(body.get("ingest"), dict) else {}
     spool = ingest.get("spool") if isinstance(ingest.get("spool"), dict) else {}
@@ -240,5 +240,5 @@ def health(status: int | None, body: Any) -> Result:
         if not isinstance(ingest.get(key), dict):
             problems.append(f"ingest.{key} is missing")
     if problems:
-        return Result(FAIL, "GET /ingest/healthz: " + "; ".join(problems))
+        return Result(FAIL, "GET /healthz: " + "; ".join(problems))
     return Result(PASS, f"ok, version {body.get('version')}, {spool.get('pending_events', 0)} pending events")

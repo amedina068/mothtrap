@@ -1,47 +1,37 @@
 .git
 .github
 .claude
+.agents
 .idea
 .vscode
 .env
 .env.*
 !.env.example
-.phpunit.cache
-.phpunit.result.cache
+
+# The build output of a developer machine. The image builds its own.
+target
 node_modules
-vendor
 public/build
 public/hot
 public/storage
 bootstrap/ssr
-bootstrap/cache/*.php
-storage/app/*
-!storage/app/.gitignore
-!storage/app/public
-storage/app/public/*
-!storage/app/public/.gitignore
-storage/framework/cache/data/*
-storage/framework/cache/phpstan
-storage/framework/sessions/*
-storage/framework/views/*
-storage/logs/*
+storage
 database/*.sqlite
-ingest/target
-resources/js/actions
-resources/js/routes
-resources/js/wayfinder
+test-results
+playwright-report
+
+# The tests do not go into the image. The Rust build embeds the demo events.
 tests
+!tests/fixtures/events
+
 docker-compose*.yml
 Dockerfile
 
-# The SDK compat suite runs next to the image, not in it.
+# The SDK compat suite and the QA tools run next to the image, not in it.
 compat
+qa
 
-# Laravel Boost and the coding agents read these files. The image does not.
-.mcp.json
-.ai
+# The coding agents read these files. The image does not.
 AGENTS.md
 CLAUDE.md
-boost.json
-.cursor
-.junie
+build-logs

@@ -1,0 +1,57 @@
+use laravel::db;
+use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::time::Timestamp;
+
+use crate::models::Organization;
+
+/// The id of a project is the project id in the Sentry DSN.
+#[model]
+pub struct Project {
+    pub id: i64,
+    pub organization_id: i64,
+    pub team_id: Option<i64>,
+    pub name: String,
+    pub slug: String,
+    pub platform: Option<String>,
+    #[default]
+    pub grouping_version: i16,
+    #[default]
+    pub scrub_defaults: bool,
+    pub scrub_rules: Option<serde_json::Value>,
+    pub rate_limit_per_minute: Option<i32>,
+    #[default]
+    pub event_retention_days: i16,
+    /// Set by a delete. The dashboard hides the project, and the `PurgeProject` job removes it.
+    pub deleted_at: Option<Timestamp>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
+
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+}
+
+impl Project {
+    /// The projects that no delete has started on. Each dashboard list of projects uses it.
+    pub fn is_live() -> db::Condition {
+        Project::deleted_at.is_null()
+    }
+}
+
+#[factory(Project)]
+pub struct ProjectFactory;
+
+impl ProjectFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Project> {
+        let name = fake.unique().word();
+
+        create!(Project {
+            organization_id: 0,
+            team_id: None::<i64>,
+            slug: name.clone(),
+            name,
+            platform: None::<String>,
+            scrub_rules: None::<serde_json::Value>,
+            rate_limit_per_minute: 1000,
+        })
+    }
+}

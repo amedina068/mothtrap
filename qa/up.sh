@@ -103,7 +103,7 @@ until [[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/up" || true)" == "200" 
 done
 log "The app is up after $(( $(date +%s) - START )) seconds."
 
-artisan() { docker exec -i "$NAME" php artisan "$@"; }
+artisan() { docker exec -i "$NAME" rustybar "$@"; }
 
 if [[ "${QA_EMPTY:-0}" == "1" ]]; then
     SETUP_URL=$(artisan rustybar:setup-url --json 2>/dev/null | jq -r '.data.url // empty')
@@ -111,7 +111,7 @@ if [[ "${QA_EMPTY:-0}" == "1" ]]; then
     log "Ready. The instance is empty. Open the setup URL."
     jq -n --arg name "$NAME" --arg url "$URL" --arg image "$IMAGE" --arg volume "$VOLUME" \
         --arg setup_url "$SETUP_URL" \
-        --arg cli "docker exec -i $NAME php artisan" --arg mail_log "docker logs $NAME" \
+        --arg cli "docker exec -i $NAME rustybar" --arg mail_log "docker logs $NAME" \
         '{name: $name, url: $url, setup_url: $setup_url, image: $image, container: $name,
           volume: $volume, cli: $cli, mail_log: $mail_log, empty: true, accounts: {}, projects: []}'
     exit 0
@@ -126,32 +126,39 @@ OTHER_DSN=$(jq -r '.data.project.dsn // empty' <<<"$INSTALL_JSON")
 [[ -n "$OTHER_DSN" ]] || fail "rustybar:install returned no DSN."
 
 # 5. The demo organization: Example Inc with Ana (owner), Ben (admin) and
-#    Cleo (member), 2 projects and about 30 issues.
-#    Workaround: rustybar:demo reads tests/fixtures/events/*.json, but
-#    .dockerignore keeps tests/ out of the image. If the fixtures are not in
-#    the image, copy them from the checkout that the image came from.
-FIXTURES_SOURCE="${QA_SOURCE:-$REPO_ROOT}/tests/fixtures/events"
-if ! docker exec "$NAME" test -d /var/www/html/tests/fixtures/events; then
-    [[ -d "$FIXTURES_SOURCE" ]] || fail "The image has no demo fixtures, and $FIXTURES_SOURCE does not exist."
-    log "The image has no demo fixtures. Copying them from $FIXTURES_SOURCE."
-    docker exec -u root "$NAME" mkdir -p /var/www/html/tests/fixtures
-    docker cp "$FIXTURES_SOURCE" "$NAME:/var/www/html/tests/fixtures/events" >/dev/null
-    docker exec -u root "$NAME" chmod -R a+rX /var/www/html/tests
-fi
+#    Cleo (member), 2 projects and about 30 issues. The binary holds the
+#    event fixtures of the demo, so the image needs no tests/ folder.
 DEMO_JSON=$(artisan rustybar:demo --email="$OWNER_EMAIL" --password="$OWNER_PASSWORD" --json 2>/dev/null) \
     || fail "rustybar:demo failed: $DEMO_JSON"
 
-# 6. Known passwords for the other persona accounts.
-artisan tinker --execute "
-foreach ([
-    '$ADMIN_EMAIL' => '$ADMIN_PASSWORD',
-    '$MEMBER_EMAIL' => '$MEMBER_PASSWORD',
-    '$OUTSIDER_EMAIL' => '$OUTSIDER_PASSWORD',
-] as \$email => \$password) {
-    \$user = App\Models\User::query()->where('email', \$email)->firstOrFail();
-    \$user->forceFill(['password' => Illuminate\Support\Facades\Hash::make(\$password), 'email_verified_at' => now()])->save();
+# 6. Known passwords for the other persona accounts. rustybar:user:password
+#    makes a one-time reset link. The script opens the link and posts the new
+#    password to the reset form, as a person does in the browser.
+set_password() {
+    local email="$1" password="$2" link_json reset_url token jar xsrf status
+    link_json=$(artisan rustybar:user:password "$email" --json 2>/dev/null) \
+        || fail "rustybar:user:password failed for $email: $link_json"
+    reset_url=$(jq -r '.data.reset_url // empty' <<<"$link_json")
+    [[ -n "$reset_url" ]] || fail "rustybar:user:password returned no link for $email."
+    token="${reset_url#*/reset-password/}"
+    token="${token%%\?*}"
+
+    jar=$(mktemp)
+    curl -s -o /dev/null -c "$jar" -b "$jar" "$reset_url"
+    xsrf=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$jar")
+    xsrf=$(printf '%b' "${xsrf//%/\\x}")
+    status=$(jq -n --arg token "$token" --arg email "$email" --arg password "$password" \
+        '{token: $token, email: $email, password: $password, password_confirmation: $password}' |
+        curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -c "$jar" -b "$jar" \
+            -H 'Content-Type: application/json' -H "X-XSRF-TOKEN: $xsrf" \
+            --data @- "$URL/reset-password")
+    rm -f "$jar"
+    [[ "$status" =~ ^30[23]\ .*/login$ ]] || fail "Could not set the password of $email (HTTP $status)."
 }
-" >/dev/null || fail "Could not set the persona passwords."
+
+set_password "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
+set_password "$MEMBER_EMAIL" "$MEMBER_PASSWORD"
+set_password "$OUTSIDER_EMAIL" "$OUTSIDER_PASSWORD"
 
 # 7. The keys of the demo projects.
 STOREFRONT_JSON=$(artisan rustybar:project:keys example-demo/storefront --json 2>/dev/null) \
@@ -190,7 +197,7 @@ jq -n \
     --arg url "$URL" \
     --arg image "$IMAGE" \
     --arg volume "$VOLUME" \
-    --arg cli "docker exec -i $NAME php artisan" \
+    --arg cli "docker exec -i $NAME rustybar" \
     --arg owner_email "$OWNER_EMAIL" --arg owner_password "$OWNER_PASSWORD" \
     --arg admin_email "$ADMIN_EMAIL" --arg admin_password "$ADMIN_PASSWORD" \
     --arg member_email "$MEMBER_EMAIL" --arg member_password "$MEMBER_PASSWORD" \

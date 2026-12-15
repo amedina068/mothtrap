@@ -4,6 +4,9 @@
 
 A self-hosted error tracker that accepts the official Sentry and Rollbar SDKs. You keep your errors on your own server. Your apps change only the DSN or the Rollbar endpoint.
 
+> [!NOTE]
+> This branch moves the dashboard from Laravel PHP to [Laravel for Rust](https://laravel.com/rust/docs). The port is not complete. The setup page, the login, the logout and the project list work now. The Docker image, the CLI, the API and the MCP server still describe the PHP app (tag `php-final`).
+
 ```bash
 docker run -d --name rustybar -p 127.0.0.1:8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar
 docker logs -f rustybar
@@ -26,12 +29,12 @@ The screenshots show the demo data of `php artisan rustybar:demo`.
 ## What rustybar is
 
 - **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
-- **A Laravel dashboard.** Laravel 13, Inertia and Vue 3 serve the dashboard, the API, the CLI and the MCP server.
-- **A Rust ingest.** A Rust binary receives the events, writes them to a spool on disk, and answers at once. A worker groups the events into issues.
-- **One container.** NGINX, PHP-FPM, the Rust ingest, the queue worker and the scheduler run in one image with SQLite in the `/data` volume. Postgres 17 is an option for high volume.
+- **A Laravel dashboard.** Laravel for Rust, Inertia and React serve the dashboard. The PHP app served the API, the CLI and the MCP server. These parts are not ported yet.
+- **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
+- **One container.** One Rust binary is the dashboard, the ingest, the queue worker and the scheduler. It runs in one image with SQLite in the `/data` volume. Postgres 17 is an option for high volume.
 - **MIT license.**
 
-`docs/schema.md` is the database contract between Laravel and the Rust ingest. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
+`docs/schema.md` is the contract of the tables that the ingest writes and the dashboard reads. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
 
 ## Features of v0.1
 
@@ -436,7 +439,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked.
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log.
-- To run the ingest in a separate container, set `RUSTYBAR_INGEST=false` in the app container. To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
+- To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. Before the first tag, build the image from a clone: `docker build -t ghcr.io/amedina068/rustybar .`
 
@@ -470,19 +473,19 @@ claude mcp add --transport http rustybar https://errors.example.com/mcp \
   --header "Authorization: Bearer ${RUSTYBAR_TOKEN}"
 ```
 
-To show the lines again, run `docker exec rustybar php artisan rustybar:mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
+To show the lines again, run `docker exec rustybar rustybar rustybar:mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
 
 With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
 
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 
 ```bash
-claude mcp add rustybar-admin -- ssh my-server docker exec -i rustybar php artisan mcp:start rustybar-admin
+claude mcp add rustybar-admin -- ssh my-server docker exec -i rustybar rustybar mcp:start rustybar-admin
 ```
 
 ## Postgres
 
-The default database is SQLite in the `/data` volume, with WAL mode. The Rust ingest writes in batches, so SQLite is enough for one server. For a high volume of events, use Postgres 17. rustybar does not support MySQL.
+The default database is SQLite in the `/data` volume, with WAL mode. The ingest writes in batches, so SQLite is enough for one server. For a high volume of events, use Postgres 17. rustybar does not support MySQL.
 
 The Compose file has a `postgres` profile:
 
@@ -505,7 +508,7 @@ docker compose up -d --build
 docker compose logs -f web
 ```
 
-The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a reverse proxy with TLS on the host in front of it. The Rust ingest reads the same `DB_*` variables as Laravel.
+The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a reverse proxy with TLS on the host in front of it. The ingest uses the database connection of the app.
 
 ## Upgrade
 
@@ -517,7 +520,7 @@ docker rm -f rustybar
 docker run -d --name rustybar ...   # the same command as before
 ```
 
-The container runs the new migrations when it starts. On a large database, they can take minutes. During that time, the health check shows "waiting" and the container does not become unhealthy. If the Rust ingest starts before the migrations are complete, it does not exit. It keeps the events in its spool and logs "waiting for the schema". When the migrations are complete, it writes the events to the database.
+The container runs the new migrations when it starts. On a large database, they can take minutes. During that time, the health check shows "waiting" and the container does not become unhealthy. If the app serves before the migrations are complete, the ingest keeps the events in its spool and logs "waiting for the schema". When the migrations are complete, it writes the events to the database.
 
 ## Backup
 
@@ -555,21 +558,24 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `rustybar:demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `rustybar:mcp:connect` | Prints the line that connects an AI agent. |
 
-Run a command in the container: `docker exec rustybar php artisan rustybar:doctor`.
+Run a command in the container: `docker exec rustybar rustybar rustybar:doctor`.
 
-The ingest has its own health route: `curl http://localhost:8080/ingest/healthz`. The `/up` route of the app also checks the ingest.
+The ingest has its own health route: `curl http://localhost:8000/healthz`. It answers `503` when the database does not answer.
 
 ## Contributing
 
-You need PHP 8.3 or later, Composer, Node 24 and SQLite. The Rust ingest builds in Docker, so you do not need Rust on your computer.
+You need Rust, Node 24 and the [Laravel CLI](https://laravel.com/rust/docs/installation). SQLite needs no server.
 
 ```bash
-composer setup
-php artisan rustybar:setup-url
-composer dev
+npm install
+cp .env.example .env
+laravel key:generate
+laravel migrate
+laravel rustybar:setup-url
+laravel dev
 ```
 
-Open the setup URL. Run the tests with `php artisan test`. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before you change a page.
+Open the setup URL. Run the tests with `cargo test` and `npm run check`. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request, and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) before you change a page.
 
 Report a security problem in private, as [SECURITY.md](SECURITY.md) describes. For questions, read [SUPPORT.md](SUPPORT.md). One person maintains this project, so answers are not immediate.
 

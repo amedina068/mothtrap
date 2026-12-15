@@ -1,0 +1,161 @@
+use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail};
+use laravel::http::Method;
+use laravel::http::middleware::Throttle;
+use laravel::prelude::*;
+
+use crate::http::handlers::settings::{appearance, profile, security};
+use crate::http::handlers::{
+    alert_rules, channels, confirm_password, dashboard, email_verification, first_event, home, invitations,
+    issue_comments, issue_states, issues, login_link, member_invitations, members, password_reset, project_keys,
+    project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
+};
+use crate::http::middleware::{flash_session_end, require_password};
+
+pub fn routes(route: &mut Router) {
+    route.get("/", home::show);
+
+    // The REST API reference. Public, as Scramble served it in the PHP app.
+    route.get("/docs/api", crate::http::handlers::agent_docs::reference);
+    route.get("/docs/api.json", crate::http::handlers::agent_docs::openapi);
+
+    route.middleware(RedirectIfAuthenticated).group(|route| {
+        // The first-run page. It creates the owner, the organization and the first project, and
+        // closes when a user exists. No public sign-up: /register goes to setup or answers 404.
+        route
+            .middleware(Throttle::per_minute(10).bucket("setup"))
+            .group(|route| {
+                route.get("/setup", setup::show);
+                route.post("/setup", setup::store);
+                route.on(&[Method::GET, Method::POST], "/register", setup::register);
+            });
+
+        route.get("/login", session::create);
+        route.post("/login", session::store);
+
+        route.get("/forgot-password", password_reset::create);
+        route.post("/forgot-password", password_reset::store);
+        route.get("/reset-password/{token}", password_reset::edit);
+        route.post("/reset-password", password_reset::update);
+
+        route.get("/two-factor-challenge", two_factor_challenge::create);
+        route.post("/two-factor-challenge", two_factor_challenge::store);
+    });
+
+    // The one-time login link of the CLI. No guest middleware, as in the PHP app.
+    route
+        .get("/login/link/{user}/{nonce}", login_link::show)
+        .middleware(Throttle::per_minute(10).bucket("login-link"));
+
+    // The invitation link. A guest makes an account, and a logged-in user joins with one click.
+    route
+        .middleware(Throttle::per_minute(20).bucket("invitations"))
+        .group(|route| {
+            route.get("/invitations/{token}", invitations::show);
+            route.post("/invitations/{token}", invitations::store);
+        });
+
+    route.middleware(flash_session_end).group(|route| {
+        route.middleware(Authenticate).group(|route| {
+            route.post("/logout", session::destroy);
+
+            route.get("/email/verify", email_verification::notice);
+            route
+                .get("/email/verify/{id}/{hash}", email_verification::verify)
+                .middleware(Throttle::per_minute(6).bucket("verification-verify"));
+            route
+                .post("/email/verification-notification", email_verification::store)
+                .middleware(Throttle::per_minute(6).bucket("verification-send"));
+
+            route.get("/user/confirm-password", confirm_password::show);
+            route
+                .post("/user/confirm-password", confirm_password::store)
+                .middleware(Throttle::per_minute(6).bucket("confirm-password"));
+            route.get("/user/confirmed-password-status", confirm_password::status);
+
+            route.middleware(require_password).group(|route| {
+                route.post("/user/two-factor-authentication", two_factor::enable);
+                route.post("/user/confirmed-two-factor-authentication", two_factor::confirm);
+                route.delete("/user/two-factor-authentication", two_factor::disable);
+                route.get("/user/two-factor-qr-code", two_factor::qr_code);
+                route.get("/user/two-factor-secret-key", two_factor::secret_key);
+                route.get("/user/two-factor-recovery-codes", two_factor::recovery_codes);
+                route.post("/user/two-factor-recovery-codes", two_factor::regenerate_recovery_codes);
+            });
+
+            // An unverified user can still correct the email address.
+            route.redirect("/settings", "/settings/profile");
+            route.get("/settings/profile", profile::edit);
+            route.patch("/settings/profile", profile::update);
+
+            route.middleware(RequireVerifiedEmail).group(|route| {
+                route.any("/dashboard", dashboard::show);
+                route.get("/projects", projects::index);
+                route.get("/projects/create", projects::create);
+                route.post("/projects", projects::store);
+
+                // One project. A project of another organization answers 404, the same as a missing
+                // project. A key or an environment of another project also answers 404.
+                route.prefix("/projects/{project}").group(|route| {
+                    route.get("/", projects::show);
+                    route.delete("/", project_settings::destroy);
+
+                    // The first-run page: the DSN, the SDK snippets and a test command. It polls
+                    // until the first event arrives.
+                    route.get("/first-event", first_event::show);
+
+                    route.get("/releases", releases::index);
+
+                    route.get("/keys", project_keys::index);
+                    route.post("/keys", project_keys::store);
+                    route.patch("/keys/{key}", project_keys::update);
+                    route.post("/keys/{key}/rotate", project_keys::rotate);
+                    route.middleware(require_password).group(|route| {
+                        route.post("/keys/{key}/reveal", project_keys::reveal);
+                    });
+
+                    route.get("/settings", project_settings::edit);
+                    route.patch("/settings", project_settings::update);
+                    route.patch("/environments/{environment}", project_settings::environment);
+                });
+
+                route.get("/projects/{project}/issues", issues::index);
+                route.post("/projects/{project}/issues/bulk", issue_states::bulk);
+                route.get("/projects/{project}/issues/{issue}", issues::show);
+                route.post("/projects/{project}/issues/{issue}/status", issue_states::status);
+                route.post("/projects/{project}/issues/{issue}/assignee", issue_states::assignee);
+                route.post("/projects/{project}/issues/{issue}/comments", issue_comments::store);
+
+                route.get("/members", members::index);
+                route.post("/members/invitations", member_invitations::store);
+                route.delete("/members/invitations/{invitation}", member_invitations::destroy);
+                route.patch("/members/{member}", members::update);
+                route.delete("/members/{member}", members::destroy);
+
+                // The notification channels of the organization, and the alert rules of a project.
+                route.get("/channels", channels::index);
+                route.post("/channels", channels::store);
+                route.patch("/channels/{channel}", channels::update);
+                route.delete("/channels/{channel}", channels::destroy);
+                route
+                    .post("/channels/{channel}/test", channels::test)
+                    .middleware(Throttle::per_minute(10).bucket("channel-test"));
+
+                route.get("/projects/{project}/alerts", alert_rules::index);
+                route.post("/projects/{project}/alerts", alert_rules::store);
+                route.patch("/projects/{project}/alerts/{rule}", alert_rules::update);
+                route.delete("/projects/{project}/alerts/{rule}", alert_rules::destroy);
+
+                route
+                    .get("/settings/security", security::edit)
+                    .middleware(require_password);
+                route
+                    .put("/settings/password", security::update)
+                    .middleware(Throttle::per_minute(6).bucket("password-update"));
+                route.get("/settings/appearance", appearance::edit);
+                route.delete("/settings/profile", profile::destroy);
+            });
+        });
+    });
+
+    route.fallback(async || laravel::abort(404));
+}

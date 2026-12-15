@@ -1,0 +1,46 @@
+//! Adds a comment to an issue. The body is plain text of 1 to 10,000 characters. The comment and
+//! its `commented` activity row are one transaction.
+
+use laravel::db::{self, values};
+use laravel::validation::invalid;
+use serde_json::json;
+
+use crate::models::{Project, User};
+use crate::support::utc;
+
+use super::change_state::{self, ActivityRow};
+
+pub const MAX_LENGTH: usize = 10_000;
+pub const LENGTH_ERROR: &str = "The comment must have 1 to 10,000 characters.";
+
+/// Stores the trimmed comment and returns its id.
+pub async fn comment(project: &Project, issue_id: i64, actor: &User, body: &str) -> laravel::Result<i64> {
+    change_state::authorize(project, actor).await?;
+
+    let body = body.trim();
+
+    if body.is_empty() || body.chars().count() > MAX_LENGTH {
+        invalid!(body => LENGTH_ERROR);
+    }
+
+    let id = db::transaction(async |_| {
+        let now = utc::now();
+        let id = db::table("issue_comments")
+            .insert_get_id(
+                values! { issue_id: issue_id, user_id: actor.id, body: body, created_at: now, updated_at: now },
+                "id",
+            )
+            .await?;
+        let activity = ActivityRow {
+            issue_id,
+            kind: "commented",
+            data: Some(json!({ "comment_id": id })),
+        };
+        change_state::record(actor, vec![activity]).await?;
+
+        Ok(id)
+    })
+    .await?;
+
+    Ok(id)
+}

@@ -1,0 +1,129 @@
+//! Deletes a project with its keys, issues, events and alert rules.
+//!
+//! A project can hold millions of events, so the request does not delete them. The request sets
+//! `deleted_at` and deletes the keys: the dashboard hides the project at once, and the ingest
+//! refuses its events within 5 seconds. The `PurgeProject` job then deletes the rows in batches,
+//! and deletes the project row last. The foreign keys cascade the few rows that are left: the
+//! releases, the environments and the alert rules.
+
+use laravel::db;
+
+use crate::jobs::PurgeProject;
+use crate::models::{Project, ProjectKey};
+
+#[derive(db::FromRow)]
+struct IssueId {
+    id: i64,
+}
+
+/// The result of one run of `purge_rows`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// The project and all its rows are gone.
+    Done,
+    /// The run used its budget. Run it again.
+    More,
+}
+
+/// Hides the project, deletes its keys and queues the job that deletes the rest. The job waits
+/// for the commit.
+pub async fn start_delete(project: &Project) -> laravel::Result<()> {
+    let project_id = project.id;
+
+    db::transaction(async move |_| {
+        let now = laravel::now();
+
+        db::query!("UPDATE projects SET deleted_at = {now}, updated_at = {now} WHERE id = {project_id}")
+            .update()
+            .await?;
+
+        ProjectKey::query()
+            .filter(ProjectKey::project_id.eq(project_id))
+            .delete()
+            .await?;
+
+        PurgeProject { project_id }.dispatch().await?;
+
+        Ok(())
+    })
+    .await
+}
+
+/// Deletes at most `max_batches` batches of at most `batch_size` rows each. Each batch is its own
+/// statement, so no statement holds a lock for long.
+pub async fn purge_rows(project_id: i64, batch_size: i64, max_batches: usize) -> laravel::Result<Progress> {
+    let mut batches = 0;
+
+    while batches < max_batches {
+        batches += 1;
+
+        if delete_event_tags(project_id, batch_size).await? == 0 {
+            break;
+        }
+    }
+
+    while batches < max_batches {
+        batches += 1;
+
+        if delete_events(project_id, batch_size).await? == 0 {
+            break;
+        }
+    }
+
+    // The issues go in small groups. Their hourly counts, filter pairs and signals go first.
+    let issues_per_batch = (batch_size / 50).max(1);
+
+    while batches < max_batches {
+        batches += 1;
+
+        let ids: Vec<i64> =
+            db::query!("SELECT id FROM issues WHERE project_id = {project_id} ORDER BY id LIMIT {issues_per_batch}")
+                .select_as::<IssueId>()
+                .await?
+                .into_iter()
+                .map(|row| row.id)
+                .collect();
+
+        if ids.is_empty() {
+            db::query!("DELETE FROM projects WHERE id = {project_id}")
+                .delete()
+                .await?;
+
+            return Ok(Progress::Done);
+        }
+
+        db::query!("DELETE FROM issue_hourly_counts WHERE issue_id IN ({...ids})")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM issue_environments WHERE issue_id IN ({...ids})")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM issue_releases WHERE issue_id IN ({...ids})")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM issue_signals WHERE issue_id IN ({...ids})")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM issues WHERE id IN ({...ids})").delete().await?;
+    }
+
+    Ok(Progress::More)
+}
+
+async fn delete_event_tags(project_id: i64, batch_size: i64) -> laravel::Result<u64> {
+    db::query!(
+        "DELETE FROM event_tags WHERE id IN \
+         (SELECT id FROM event_tags WHERE project_id = {project_id} LIMIT {batch_size})"
+    )
+    .delete()
+    .await
+}
+
+async fn delete_events(project_id: i64, batch_size: i64) -> laravel::Result<u64> {
+    db::query!(
+        "DELETE FROM events WHERE id IN \
+         (SELECT id FROM events WHERE project_id = {project_id} LIMIT {batch_size})"
+    )
+    .delete()
+    .await
+}

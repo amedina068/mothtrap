@@ -1,0 +1,57 @@
+use laravel::prelude::*;
+
+use crate::http::handlers::api::{events, issues, projects, releases};
+use crate::http::middleware::{authenticate_token, ensure_token_ability, throttle_token};
+use crate::services::api_tokens::{ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ};
+
+/// The REST API under `/api/v1`, as `routes/api.php` of the PHP app. Each route needs an API token
+/// in the `Authorization: Bearer` header and one token ability, and the user may send
+/// `RUSTYBAR_API_RATE_LIMIT` requests a minute (default 300).
+///
+/// The ingest routes `/api/{id}/envelope/`, `/api/{id}/store/` and `/api/1/item/` are in
+/// `routes/ingest.rs`.
+pub fn routes(route: &mut Router, rate_limit: u32) {
+    route
+        .prefix("/v1")
+        .middleware((authenticate_token, throttle_token(rate_limit, "api")))
+        .group(|route| {
+            route
+                .get("/projects", projects::index)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .post("/projects", projects::store)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+            route
+                .get("/projects/{project}", projects::show)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .patch("/projects/{project}", projects::update)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+
+            route
+                .get("/projects/{project}/issues", issues::index)
+                .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .get("/projects/{project}/events/{event}", events::show)
+                .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .get("/projects/{project}/releases", releases::index)
+                .middleware(ensure_token_ability(RELEASES_READ));
+
+            route
+                .get("/issues/{issue}", issues::show)
+                .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .patch("/issues/{issue}", issues::update)
+                .middleware(ensure_token_ability(ISSUES_WRITE));
+            route
+                .get("/issues/{issue}/events", issues::events)
+                .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .get("/issues/{issue}/comments", issues::comments)
+                .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .post("/issues/{issue}/comments", issues::comment)
+                .middleware(ensure_token_ability(ISSUES_WRITE));
+        });
+}

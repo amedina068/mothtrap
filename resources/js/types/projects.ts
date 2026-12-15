@@ -1,0 +1,56 @@
+export type ProjectRef = { id: number; name: string };
+
+export type Workspace = {
+    organization: { id: number; name: string; role: string | null };
+    projects: { id: number; name: string; platform: string | null }[];
+    project: { id: number; name: string; platform: string | null } | null;
+};
+
+/** One choice of the platform field. */
+export type PlatformOption = { value: string; label: string };
+
+/** The fields that the new project page and the settings page share. */
+export type GeneralValues = { name: string; platform: string };
+
+/** The `project` prop of the project settings page. */
+export type ProjectSettings = {
+    id: number;
+    name: string;
+    slug: string;
+    platform: string | null;
+    event_retention_days: number;
+    rate_limit_per_minute: number | null;
+    scrub_defaults: boolean;
+    scrub_rules: string[];
+    grouping_version: number;
+};
+
+/** An environment of a project, from the `environments` prop. */
+export type ProjectEnvironment = {
+    id: number;
+    name: string;
+    is_hidden: boolean;
+};
+
+/** A key of the `keys` prop of the project keys page. */
+export type ProjectKey = {
+    id: number;
+    name: string;
+    kind: 'sentry' | 'rollbar';
+    /** Masked for a post_server_item token. See `masked`. */
+    public_key: string;
+    /** True for a post_server_item token. The page always masks it. */
+    masked: boolean;
+    scope: 'post_server_item' | 'post_client_item' | null;
+    is_active: boolean;
+    rate_limit_per_minute: number | null;
+    last_used_at: string | null;
+    created_at: string | null;
+    dsn: string | null;
+};
+
+/** The `server_token` flash of a create, rotate or reveal. It shows one time. */
+export type ServerToken = { id: number; name: string; value: string };
+
+/** A row action of a project key that sends a request. */
+export type KeyAction = 'toggle' | 'reveal';

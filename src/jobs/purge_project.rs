@@ -1,0 +1,33 @@
+use laravel::queue::{Queueable, job};
+
+use crate::actions::delete_project::{self, Progress};
+
+/// Deletes the rows of a deleted project in batches, then the project row. A run stops after
+/// `MAX_BATCHES` batches and queues the next run, so one job never holds the worker for long.
+#[derive(Queueable)]
+pub struct PurgeProject {
+    pub project_id: i64,
+}
+
+impl PurgeProject {
+    pub const BATCH_SIZE: i64 = 5_000;
+
+    pub const MAX_BATCHES: usize = 100;
+}
+
+#[job(name = "rustybar::purge_project", tries = 3, timeout = 5.minutes())]
+impl PurgeProject {
+    pub async fn handle(self) -> laravel::Result<()> {
+        let progress = delete_project::purge_rows(self.project_id, Self::BATCH_SIZE, Self::MAX_BATCHES).await?;
+
+        if progress == Progress::More {
+            PurgeProject {
+                project_id: self.project_id,
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(())
+    }
+}

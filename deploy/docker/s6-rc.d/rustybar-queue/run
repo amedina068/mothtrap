@@ -5,26 +5,24 @@
 #
 # Set RUSTYBAR_QUEUE_WORKER=false when another container runs the worker.
 #
-# The worker writes no line for each job. The exception of a failed job still
-# goes to the log (LOG_CHANNEL=stderr). Set RUSTYBAR_QUEUE_VERBOSE=true to see
-# a line for each job.
-cd /var/www/html || exit 1
+# The worker writes no line for each job. The error of a failed job still
+# goes to the log. Set RUSTYBAR_QUEUE_VERBOSE=true to see a line for each job.
+# The worker stops after one hour, and s6 starts a new process.
+. /etc/rustybar/env.sh
 
 if [ "${RUSTYBAR_QUEUE_WORKER:-true}" != "true" ]; then
-    exec /command/s6-pause
+    exec s6-pause
 fi
 
 case "${QUEUE_CONNECTION:-sync}" in
     sync | null)
-        exec /command/s6-pause
-        ;;
-    *)
-        quiet="--quiet"
-        [ "${RUSTYBAR_QUEUE_VERBOSE:-false}" = "true" ] && quiet=""
-        # --timeout must stay below retry_after of the database queue (90 s).
-        # shellcheck disable=SC2086
-        exec php artisan queue:work "${QUEUE_CONNECTION}" $quiet \
-            --queue=default \
-            --sleep=1 --tries=3 --timeout=60 --memory=256 --max-time=3600
+        exec s6-pause
         ;;
 esac
+
+quiet="--quiet"
+[ "${RUSTYBAR_QUEUE_VERBOSE:-false}" = "true" ] && quiet=""
+
+# shellcheck disable=SC2086
+exec /app/rustybar queue:work "${QUEUE_CONNECTION}" $quiet \
+    --queue=default --sleep=1 --max-time=3600 --no-interaction

@@ -4,14 +4,14 @@
 
 rustybar is a self-hosted error tracker. The official Sentry SDKs and the official Rollbar SDKs send errors to it. The user changes only the DSN or the Rollbar endpoint. rustybar has no SDKs of its own.
 
-Two processes share one database. A Rust binary (`rustybar-ingest`) receives the events, groups them into issues and writes them. A Laravel app serves the dashboard, the API, the CLI and the MCP server, and sends the alerts.
+One Laravel for Rust application serves the ingest routes of the SDKs, the dashboard, the API, the CLI and the MCP server. The ingest receives the events, groups them into issues and writes them to the database of the app. The app sends the alerts.
 
 **Tech stack:**
 
 - Laravel 13 with the streamlined skeleton (`bootstrap/app.php`), PHP 8.3 or later (the image uses PHP 8.4)
 - Inertia 3, Vue 3, Vite, Tailwind CSS 4 and shadcn-vue for the dashboard
 - Fortify (web authentication and two-factor authentication) and Wayfinder (typed route helpers)
-- Rust 1.99 with axum and sqlx for the ingest (`ingest/`)
+- Laravel for Rust (`laravel-rust` 0.3.0, on axum and Tokio) for the app and the ingest (`src/ingest/`). The crate `crates/ingest-core` has the event model, the normalization, the PII scrubber, the grouping and the payload codec.
 - SQLite with WAL mode by default, Postgres 17 as an option. rustybar does not support MySQL.
 
 The one-container Docker image uses SQLite and the database queue. The tests run on SQLite and on Postgres 17.
@@ -128,7 +128,7 @@ issue_comments                issue_activity
 
 The model of `notification_channels` encrypts `config` with `APP_KEY`.
 
-The schema marker is the last migration that the ingest needs (`EXPECTED_MIGRATION` in `ingest/crates/ingest-db/src/schema.rs`). At start, Rust waits until the `migrations` table has its row. The first marker, `2026_12_11_000900_ingest_schema_v1`, changes no table. If a new migration changes a table in `docs/schema.md`, set `EXPECTED_MIGRATION` to its name. `IngestSchemaContractTest` checks the two names.
+The schema marker is the last migration that the ingest needs (`EXPECTED_MIGRATION` in `src/ingest/store/schema.rs`). The ingest worker writes to the database only when the `migrations` table has its row. If a new migration changes a table in `docs/schema.md`, set `EXPECTED_MIGRATION` to its name. `tests/database.rs` checks that the migration exists.
 
 ### Framework tables
 
@@ -188,7 +188,7 @@ The other commands are `rustybar:status`, `rustybar:doctor [--fix]`, `rustybar:t
 
 ## Instance Setup
 
-1. On the first start, the entrypoint makes `APP_KEY` in `/data/.secrets/app_key` (mode 600) and runs the migrations.
+1. On the first start with an empty database, the start script of the image makes `APP_KEY` in `/data/.secrets/app_key` (mode 600). On each start, it runs the migrations.
 2. The ready service prints the setup URL as the last log line: `→ Open http://localhost:8080/setup?token=...`.
 3. While no user exists, `RedirectToSetup` sends `GET /` and `GET /login` to `/setup`, and `/register` goes to `/setup`.
 4. `/setup` shows the form only for the correct token. Without the token, it shows the commands that print the setup URL.
@@ -201,33 +201,49 @@ The other commands are `rustybar:status`, `rustybar:doctor [--fix]`, `rustybar:t
 
 ## The Event Pipeline
 
-The M1 ingest stream builds this part. Check this section after the merge. On `main`, the Rust server answers only `GET /healthz`.
-
 ```
-SDK ──HTTP──> NGINX :8080 ──/api/<id>/envelope|store/, /api/1/item/──> rustybar-ingest :8081
-                  │                                                         │
-                  │                                              spool on /data/spool
-                  │                                                         │
-                  │                                            worker: normalize, scrub,
-                  │                                            fingerprint, write in batches
-                  │                                                         │
-                  └──everything else──> PHP-FPM (Laravel) <──── database ───┘
-                                             │
-                                queue worker, scheduler, alert dispatcher
+SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/──> ingest handlers (src/ingest/http)
+                 │                                                          │
+                 │                                                 spool on RUSTYBAR_SPOOL_DIR
+                 │                                                          │
+                 │                                       ingest-worker tick: normalize, scrub,
+                 │                                       fingerprint, write in batches
+                 │                                                          │
+                 └──everything else──> dashboard, API <────── database ─────┘
 ```
 
 1. The HTTP handler reads the key from `X-Sentry-Auth`, the `sentry_key` query parameter, the `dsn` of the envelope header, or `X-Rollbar-Access-Token`. It finds the project in a memory cache and applies the rate limit of the project and of the key.
-2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
-3. A worker task reads the spool. It normalizes the Sentry event or the Rollbar item into one event model.
+2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
+3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the Sentry event or the Rollbar item into one event model on a blocking thread.
 4. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
 5. The worker computes the fingerprint (see "Grouping").
-6. The worker writes in batches, one transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs.
+6. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
 7. The worker writes an `issue_signals` row for a new issue, a regression or a threshold match.
-8. The Laravel alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
+8. The alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
 
-The ingest reloads `projects`, `project_keys` and the threshold rules every 5 seconds when `MAX(updated_at)` or `COUNT(*)` changes. Both processes use WAL mode and a busy timeout of 5 seconds on SQLite.
+The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rules every 5 seconds when `MAX(updated_at)` or `COUNT(*)` changes. The ingest writes through the database layer of the app (`src/ingest/store/`), with the same connection and the same SQLite busy timeout.
 
 A regression: an event for a resolved issue sets `status = unresolved` and `is_regression = true` in the same transaction. If `resolved_in_release` is set, only an event from another release is a regression. A muted issue gets its events but no state change.
+
+### Alert delivery
+
+The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
+
+1. `rustybar:alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alerts:dispatch`, 120 s) lets one dispatcher run at a time.
+2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. A muted issue sends nothing.
+3. In one transaction, the pass queues one `SendAlertNotification` job for each channel and sets `last_fired_at` on the matched rules. Each signal gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
+4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
+5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal of the mail server (a 5xx reply) fails the job with no other try.
+
+The Slack, Discord and webhook bodies are byte-identical to the PHP app. `tests/alerts_golden.rs` compares them with bodies that the PHP code recorded.
+
+The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. It stops after 10 s and reads at most 64 KiB of an answer. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
+
+`notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the PHP app and the Rust app read the same rows. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
+
+The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
+
+The schedule is in `src/console/mod.rs`: `rustybar:prune` each day at 03:15, `rustybar:issues:unmute` each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
 
 ### Grouping
 
@@ -261,18 +277,20 @@ Fortify adds the login, logout, password reset, email verification and two-facto
 
 `routes/api.php` has the REST API under `/api/v1`, with Sanctum tokens. `routes/ai.php` has the product MCP server at `/mcp`, the instance-admin MCP server (`rustybar-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
 
-### Ingest routes (NGINX)
+### Ingest routes (`src/routes/ingest.rs`)
 
-`deploy/docker/nginx/rustybar-ingest.conf` sends these paths to `127.0.0.1:8081`. PHP never sees them.
+The route file has no session, no CSRF and no Inertia. The handlers read the body as a stream with their own limits, so the framework body limits are off. `IngestCors` gives the CORS answers.
 
 - `POST /api/<project id>/envelope/` and `POST /api/<project id>/store/` (Sentry)
 - `POST /api/1/item/` (Rollbar)
-- `GET /ingest/healthz` (the health route of the ingest)
+- `GET /healthz` (the health of the database, the spool and the worker)
+
+The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptIngest` in `src/ingest/http/except_ingest.rs`). The SDKs send the host of their DSN, and their bodies are not forms. The kernel trusts `X-Forwarded-For` from the loopback (`src/app.rs`).
 
 ### Health
 
-- `/up` is the Laravel health route. `CheckIngestHealth` makes it fail when the ingest does not answer.
-- The Docker `HEALTHCHECK` reads `/up`.
+- `/up` is the framework health route. It answers after the boot.
+- `/healthz` answers `503` when the database does not answer. Only a client on the loopback gets the spool and worker detail (`docs/ingest-health.md`).
 
 ### Error pages
 
@@ -305,45 +323,53 @@ The first-run page polls the `firstEvent` prop every 3 seconds with an Inertia p
 
 ## Self-hosted Runtime
 
-One image on `serversideup/php:8.4-fpm-nginx-trixie`. A Rust build stage cross-compiles `rustybar-ingest` with `cargo-zigbuild` and copies it to `/usr/local/bin`.
+One image on `alpine:3.22` with s6-overlay. It holds one static musl binary (`/app/rustybar`), the frontend build (`/app/public`), the root view (`/app/resources/views`) and Caddy. The binary is the dashboard, the ingest, the queue worker and the scheduler. The image runs as the user `rustybar` with the uid and the gid 33, as `www-data` in the v0.2.0 image, so an old `/data` volume stays writable.
+
+The `Dockerfile` has three build stages: `assets` (Node, `npm run build`), `binary` (Rust with cargo-zigbuild, on the platform of the builder, for amd64 and arm64 with no QEMU) and `app` (the runtime). The dependencies of the binary build in a layer of their own.
 
 ### s6 services
 
 | Service | What it runs | Opt-out |
 |---------|--------------|---------|
-| `nginx`, `php-fpm` | The web server (serversideup) | |
-| `rustybar-ingest` | The Rust ingest on `RUSTYBAR_INGEST_ADDR` (`127.0.0.1:8081`) | `RUSTYBAR_INGEST=false` |
+| `rustybar-init` (oneshot) | `deploy/docker/rustybar/init.sh`: prepares `/data`, the app key and the migrations | `RUSTYBAR_MIGRATE=false` skips the migrations |
+| `rustybar-web` | The HTTP server on `SERVER_PORT` (8080): the dashboard, the ingest routes, `/healthz`, and the ingest worker | |
 | `rustybar-queue` | `queue:work` (not for the `sync` or `null` queue) | `RUSTYBAR_QUEUE_WORKER=false` |
 | `rustybar-scheduler` | `schedule:work` | `RUSTYBAR_SCHEDULER=false` |
+| `rustybar-alerts` | `rustybar:alerts:dispatch --loop` | `RUSTYBAR_ALERTS=false` |
 | `rustybar-caddy` | Caddy with automatic HTTPS, only when `APP_DOMAIN` is set | `CADDY_ENABLED=false` |
 | `rustybar-ready` | Waits for `/up`, then prints the ready line and the URL to open | |
+
+Each longrun service depends on `rustybar-init`. If the start script fails, the container stops.
 
 ### The `/data` volume
 
 ```
-/data/.secrets/app_key   the app key (mode 600), made on the first start
-/data/database.sqlite    the SQLite database
-/data/storage            the Laravel storage folder (LARAVEL_STORAGE_PATH)
-/data/spool              the events that the ingest accepted
-/data/caddy              the TLS certificates
+/data/.secrets/app_key      the app key (mode 600), made on the first start
+/data/.secrets/setup_nonce  the nonce of the setup token
+/data/database.sqlite       the SQLite database
+/data/storage               the storage folder of the app (/app/storage is a link)
+/data/spool                 the events that the ingest accepted
+/data/caddy                 the TLS certificates
 ```
 
-### Entrypoint scripts (`deploy/docker/entrypoint.d`)
+### The start script (`deploy/docker/rustybar/init.sh`)
 
-- `05-rustybar-data.sh` prepares `/data`, writes the app key file, and creates the SQLite file.
-- serversideup runs the migrations (`AUTORUN_ENABLED=true`).
-- `60-rustybar-setup.sh` runs `rustybar:install --prepare`.
+1. It checks that `/data` is writable and makes the folders.
+2. It waits for the database (`RUSTYBAR_DB_WAIT_SECONDS`, 300 by default) with `migrate:status`.
+3. With no `APP_KEY` and no key file, it makes the key file only when the database is empty. A database with data and no key stops the start.
+4. It runs `migrate --force`.
+5. It makes a new setup token (`rustybar:setup-url --rotate`).
 
-An `export` in an entrypoint script does not reach PHP, because each script runs in a subshell. For this reason, the app key goes to a file and `config/app.php` reads `APP_KEY_FILE`.
+The health check passes with `waiting: rustybar runs the migrations` while the script runs.
 
 ### Variables
 
-- No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable. `RuntimeDefaults` derives `APP_URL` and the secure cookie flag from it.
-- `RUSTYBAR_INGEST_HEALTH_URL` is the health URL that `/up` reads.
-- `RUSTYBAR_PREPARE_ON_START=false` skips `60-rustybar-setup.sh`.
-- The Rust ingest reads the same `DB_*` variables as Laravel, and `DB_SEARCH_PATH` for Postgres.
+- No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable.
+- `deploy/docker/rustybar/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/rustybar` reads it, so `docker exec rustybar rustybar <command>` has the key.
+- The app reads the `DB_*` variables, and `DB_SEARCH_PATH` for Postgres. The ingest uses the connection of the app.
+- `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR`, `RUSTYBAR_INGEST_HEALTH_URL`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect.
 
-`docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`.
+`docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume.
 
 ---
 
@@ -353,11 +379,12 @@ An `export` in an entrypoint script does not reach PHP, because each script runs
 - `tests/Feature/Database`: the schema on SQLite and Postgres, and the contract with `docs/schema.md` and the Rust marker.
 - `tests/Feature/Projects/FirstEventPageTest.php`: the first-run page and its access rule.
 - `tests/Feature/ErrorPagesTest.php` and `tests/Feature/Auth`: the error pages, the login, and the closed registration.
-- `tests/Unit/InstallScriptTest.php`: `install.sh --dry-run` against a fake `docker` command, and `shellcheck`.
-- `tests/Unit/DockerRuntimeFilesTest.php`: the entrypoint scripts and the s6 services of the image.
-- `ingest/`: `cargo test` runs the Rust tests, also against a database that `php artisan migrate` made.
+- `tests/docker_files.rs`: the defaults, the start script, the s6 services and the compose files of the image.
+- `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
+- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN.
+- `tests/ingest_*.rs`: the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app. `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
 
-CI runs the PHP suite on SQLite and on Postgres 17, the frontend checks, `cargo fmt`, `cargo clippy -D warnings`, `cargo test` and the Docker build.
+CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh` and `scripts/test-upgrade.sh`.
 
 ---
 

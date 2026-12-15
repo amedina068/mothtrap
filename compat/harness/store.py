@@ -212,7 +212,7 @@ def route_through_proxy(url: str, tag: str, mode: str) -> str:
 
 
 class Instance:
-    """Runs the agent CLI of the app (php artisan rustybar:* --json) in the rustybar container."""
+    """Runs the agent CLI of the app (rustybar rustybar:* --json) in the rustybar container."""
 
     def __init__(self, artisan):
         self.artisan = artisan
@@ -238,17 +238,17 @@ class Instance:
 
 
 def docker_artisan(container: str):
-    """An artisan runner for Instance: php artisan <args> in the container, JSON on stdout."""
+    """A CLI runner for Instance: rustybar <args> in the container, JSON on stdout."""
 
     def run(args: list[str]) -> dict[str, Any]:
         result = subprocess.run(
-            ["docker", "exec", container, "php", "artisan", *args], capture_output=True, text=True, timeout=120
+            ["docker", "exec", container, "rustybar", *args], capture_output=True, text=True, timeout=120
         )
         try:
             return json.loads(result.stdout)
         except json.JSONDecodeError as error:
             raise StoreError(
-                f"php artisan {args[0]} did not write JSON (exit {result.returncode}): {(result.stdout + result.stderr)[:300]}"
+                f"rustybar {args[0]} did not write JSON (exit {result.returncode}): {(result.stdout + result.stderr)[:300]}"
             ) from error
 
     return run
