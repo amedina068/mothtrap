@@ -290,8 +290,8 @@ const ROLLBAR_PHP: &str = "rollbar-php";
 /// The worker calls this after the grouping. The fingerprint reads the names as rollbar-php sends
 /// them, so the events of an issue that exists still join it.
 pub fn name_php_frames(event: &mut Event) -> bool {
-    let from_rollbar_php = event.source.protocol == Protocol::Rollbar
-        && event.sdk.as_ref().is_some_and(|sdk| sdk.name == ROLLBAR_PHP);
+    let from_rollbar_php =
+        event.source.protocol == Protocol::Rollbar && event.sdk.as_ref().is_some_and(|sdk| sdk.name == ROLLBAR_PHP);
     if !from_rollbar_php {
         return false;
     }
@@ -491,10 +491,19 @@ mod tests {
 
     #[test]
     fn a_path_under_the_server_root_becomes_relative() {
-        assert_eq!(relative_to("/var/www/app/routes/web.php", Some("/var/www/app")), "routes/web.php");
+        assert_eq!(
+            relative_to("/var/www/app/routes/web.php", Some("/var/www/app")),
+            "routes/web.php"
+        );
         // A path outside the root, or the root itself, stays.
-        assert_eq!(relative_to("/usr/lib/php/x.php", Some("/var/www/app")), "/usr/lib/php/x.php");
-        assert_eq!(relative_to("/var/www/application/x.php", Some("/var/www/app")), "/var/www/application/x.php");
+        assert_eq!(
+            relative_to("/usr/lib/php/x.php", Some("/var/www/app")),
+            "/usr/lib/php/x.php"
+        );
+        assert_eq!(
+            relative_to("/var/www/application/x.php", Some("/var/www/app")),
+            "/var/www/application/x.php"
+        );
         assert_eq!(relative_to("/var/www/app", Some("/var/www/app")), "/var/www/app");
         assert_eq!(relative_to("/var/www/app/x.php", None), "/var/www/app/x.php");
     }

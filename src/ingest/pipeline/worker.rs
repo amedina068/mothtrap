@@ -156,7 +156,7 @@ fn new_event(
         grouping.culprit = grouping::culprit(event);
     }
     // The shared codec of `events.payload`, the same one that the pages read with.
-    let value = serde_json::to_value(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    let value = serde_json::to_value(&*event).map_err(|error| DropReason::Invalid(error.to_string()))?;
     let json_size = event_payload::json(&value).len();
     let payload = event_payload::encode(&value);
     Ok(NewEvent {
