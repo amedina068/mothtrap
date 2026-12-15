@@ -6,13 +6,48 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-14
+
+This release gives the commands short names and removes the last PHP parts. Read "Breaking" before you upgrade. The URLs, the API and MCP answers, the DSNs and the data do not change.
+
 ### Breaking
 
-- The image has no `php` command. An MCP client config of v0.2.0 that starts the admin server with PHP stops working. Change the MCP config command from `php artisan mcp:start rustybar-admin` to `rustybar mcp:start rustybar-admin`. Run `docker exec rustybar rustybar rustybar:mcp:connect` to print the new config.
+- The commands have no `rustybar:` prefix. For example, `docker exec rustybar rustybar rustybar:doctor` is now `docker exec rustybar rustybar doctor`. An old name does not work. It gets the normal unknown command error and a non-zero exit code. Change each script, cron line and MCP config that uses an old name. `mcp:start` keeps its name.
+- `rustybar:prune` becomes `events:prune`, not `prune`. The framework also has `cache:prune` and `workflow:prune`, so a bare `prune` is not clear.
+- The `command` field of the `--json` output has the new name, for example `"command": "doctor"`.
+- The image has no `php` command. An MCP client config of v0.2.0 that starts the admin server with PHP stops working. Change the MCP config command from `php artisan mcp:start rustybar-admin` to `rustybar mcp:start rustybar-admin`. Run `docker exec rustybar rustybar mcp:connect` to print the new config.
+
+The old and new names:
+
+| Old name | New name |
+|---|---|
+| `rustybar:alerts:dispatch` | `alerts:dispatch` |
+| `rustybar:demo` | `demo` |
+| `rustybar:doctor` | `doctor` |
+| `rustybar:install` | `install` |
+| `rustybar:issues:unmute` | `issues:unmute` |
+| `rustybar:mcp:connect` | `mcp:connect` |
+| `rustybar:openapi` | `openapi` |
+| `rustybar:project:create` | `project:create` |
+| `rustybar:project:keys` | `project:keys` |
+| `rustybar:project:list` | `project:list` |
+| `rustybar:prune` | `events:prune` |
+| `rustybar:setup-url` | `setup-url` |
+| `rustybar:status` | `status` |
+| `rustybar:token:create` | `token:create` |
+| `rustybar:token:list` | `token:list` |
+| `rustybar:token:revoke` | `token:revoke` |
+| `rustybar:user:list` | `user:list` |
+| `rustybar:user:password` | `user:password` |
 
 ### Changed
 
 - Command texts now use `rustybar <command>`.
+- The image has no PHP. The `php` shim of v0.3.0 is removed.
+
+### Removed
+
+- The doctor checks `storage_link` and `sqlite_php`. They were for the PHP app and always passed in v0.3.0. `doctor --json` and the `run-doctor` MCP tool no longer return these check ids.
 
 ## [0.3.0] - 2026-12-14
 
