@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:95
 * @route '/projects/{project}/environments/{environment}'
 */
 export const update = (args: { project: number | { id: number }, environment: number | { id: number } } | [project: number | { id: number }, environment: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -15,8 +13,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:95
 * @route '/projects/{project}/environments/{environment}'
 */
 update.url = (args: { project: number | { id: number }, environment: number | { id: number } } | [project: number | { id: number }, environment: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -45,8 +41,6 @@ update.url = (args: { project: number | { id: number }, environment: number | { 
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:95
 * @route '/projects/{project}/environments/{environment}'
 */
 update.patch = (args: { project: number | { id: number }, environment: number | { id: number } } | [project: number | { id: number }, environment: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -55,8 +49,6 @@ update.patch = (args: { project: number | { id: number }, environment: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:95
 * @route '/projects/{project}/environments/{environment}'
 */
 const updateForm = (args: { project: number | { id: number }, environment: number | { id: number } } | [project: number | { id: number }, environment: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -70,8 +62,6 @@ const updateForm = (args: { project: number | { id: number }, environment: numbe
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectSettingsController::update
-* @see app/Http/Controllers/Projects/ProjectSettingsController.php:95
 * @route '/projects/{project}/environments/{environment}'
 */
 updateForm.patch = (args: { project: number | { id: number }, environment: number | { id: number } } | [project: number | { id: number }, environment: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

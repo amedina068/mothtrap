@@ -1,6 +1,6 @@
 //! The Slack, Discord, webhook and email bodies must stay byte-identical to the PHP app.
-//! `tests/fixtures/alerts/payloads.php.json` holds the bodies that the PHP code (`php-final`)
-//! made for five messages. `record-payloads.php` in the same folder records them again.
+//! `tests/fixtures/alerts/golden-payloads.json` holds the bodies that the PHP code (`php-final`)
+//! made for five messages. The file is a fixed record. Change it by hand when a body changes.
 
 use app::alerts::message::AlertMessage;
 use app::alerts::senders::{discord, slack, webhook};
@@ -9,7 +9,7 @@ use app::mail::alert_mail::AlertMail;
 use serde_json::Value;
 
 fn cases() -> Vec<(String, Value)> {
-    let text = include_str!("fixtures/alerts/payloads.php.json");
+    let text = include_str!("fixtures/alerts/golden-payloads.json");
     let golden: Value = serde_json::from_str(text).expect("the golden file is JSON");
 
     golden["cases"]

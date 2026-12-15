@@ -71,8 +71,8 @@ v0.2.0 is the last PHP image. The new image is one Rust binary. It uses the same
 - The first start runs the new migrations. During the migrations, the health check prints `waiting: rustybar runs the migrations`.
 - Never start the new image with an empty or a new volume on a database with data. The app key is in the volume. With no key, the container stops with the message `The database has data, but rustybar has no app key.` Restore the volume or set `APP_KEY`.
 - `CACHE_STORE=file` is not supported. The image uses `database` and prints one warning line. Remove `CACHE_STORE` from your settings.
-- In the container, run each command with `rustybar` in place of `php artisan`. For example: `docker exec rustybar rustybar rustybar:setup-url`.
-- Old MCP client configs run `php artisan mcp:start`. They keep working: the `php` command of the image accepts only `php artisan <command>` and runs `rustybar <command>`.
+- In the container, run each command as `rustybar <command>`. For example: `docker exec rustybar rustybar rustybar:setup-url`.
+- Breaking: the image has no `php` command. Change the MCP config command from `php artisan mcp:start rustybar-admin` to `rustybar mcp:start rustybar-admin`. Run `docker exec rustybar rustybar rustybar:mcp:connect` to print the new config.
 - `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR` and `RUSTYBAR_INGEST_HEALTH_URL` have no effect. The app serves the ingest and `/healthz` on port 8080.
 
 ### Postgres mode (only if the human asks for it)

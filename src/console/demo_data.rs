@@ -50,7 +50,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "RuntimeException: Invoice 1042 has no customer email.",
         "App\\Services\\InvoiceMailer::send",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "error",
         "unresolved",
         1240,
@@ -70,7 +70,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Illuminate\\Database\\QueryException: SQLSTATE[40001]: Serialization failure: 1213 Deadlock found",
         "App\\Jobs\\SyncInventory::handle",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "fatal",
         "unresolved",
         57,
@@ -90,7 +90,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Illuminate\\Http\\Client\\ConnectionException: cURL error 28: Operation timed out after 10001 milliseconds",
         "App\\Services\\ShippingRates::quote",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "error",
         "unresolved",
         96,
@@ -100,7 +100,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "ErrorException: Undefined array key \"sku\"",
         "App\\Imports\\ProductImport::map",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "error",
         "unresolved",
         18,
@@ -110,7 +110,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Illuminate\\Queue\\MaxAttemptsExceededException: App\\Jobs\\SendInvoiceEmail has been attempted too many times.",
         "App\\Jobs\\SendInvoiceEmail",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "error",
         "unresolved",
         33,
@@ -130,7 +130,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Stripe\\Exception\\RateLimitException: Request rate limit exceeded.",
         "App\\Billing\\StripeGateway::refund",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "error",
         "unresolved",
         9,
@@ -150,7 +150,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Illuminate\\Contracts\\Filesystem\\FileNotFoundException: File does not exist at path exports/orders-2026-12.csv",
         "App\\Console\\Commands\\ExportOrders::handle",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "error",
         "resolved",
         12,
@@ -200,7 +200,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "RedisException: read error on connection to 10.0.0.12:6379",
         "Illuminate\\Redis\\Connections\\PhpRedisConnection::command",
-        "php-laravel-queue-job",
+        "laravel-queue-job",
         "fatal",
         "unresolved",
         6,
@@ -964,7 +964,7 @@ async fn activity(times: &IssueTimes<'_>, team: &[User], assignee: Option<&User>
 
 fn fixture_json(name: &str) -> &'static str {
     match name {
-        "php-laravel-queue-job" => include_str!("../../tests/fixtures/events/php-laravel-queue-job.json"),
+        "laravel-queue-job" => include_str!("../../tests/fixtures/events/laravel-queue-job.json"),
         "pii-scrubbed" => include_str!("../../tests/fixtures/events/pii-scrubbed.json"),
         "message-only" => include_str!("../../tests/fixtures/events/message-only.json"),
         "rollbar-message" => include_str!("../../tests/fixtures/events/rollbar-message.json"),

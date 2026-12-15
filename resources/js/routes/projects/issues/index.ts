@@ -1,8 +1,6 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../wayfinder'
 import comments from './comments'
 /**
-* @see \App\Http\Controllers\Projects\IssueController::index
-* @see app/Http/Controllers/Projects/IssueController.php:38
 * @route '/projects/{project}/issues'
 */
 export const index = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -16,8 +14,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::index
-* @see app/Http/Controllers/Projects/IssueController.php:38
 * @route '/projects/{project}/issues'
 */
 index.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -49,8 +45,6 @@ index.url = (args: { project: number | { id: number } } | [project: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::index
-* @see app/Http/Controllers/Projects/IssueController.php:38
 * @route '/projects/{project}/issues'
 */
 index.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -59,8 +53,6 @@ index.get = (args: { project: number | { id: number } } | [project: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::index
-* @see app/Http/Controllers/Projects/IssueController.php:38
 * @route '/projects/{project}/issues'
 */
 index.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -69,8 +61,6 @@ index.head = (args: { project: number | { id: number } } | [project: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::index
-* @see app/Http/Controllers/Projects/IssueController.php:38
 * @route '/projects/{project}/issues'
 */
 const indexForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -79,8 +69,6 @@ const indexForm = (args: { project: number | { id: number } } | [project: number
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::index
-* @see app/Http/Controllers/Projects/IssueController.php:38
 * @route '/projects/{project}/issues'
 */
 indexForm.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -89,8 +77,6 @@ indexForm.get = (args: { project: number | { id: number } } | [project: number |
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::index
-* @see app/Http/Controllers/Projects/IssueController.php:38
 * @route '/projects/{project}/issues'
 */
 indexForm.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -106,8 +92,6 @@ indexForm.head = (args: { project: number | { id: number } } | [project: number 
 index.form = indexForm
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::bulk
-* @see app/Http/Controllers/Projects/IssueStateController.php:59
 * @route '/projects/{project}/issues/bulk'
 */
 export const bulk = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -121,8 +105,6 @@ bulk.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::bulk
-* @see app/Http/Controllers/Projects/IssueStateController.php:59
 * @route '/projects/{project}/issues/bulk'
 */
 bulk.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -154,8 +136,6 @@ bulk.url = (args: { project: number | { id: number } } | [project: number | { id
 }
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::bulk
-* @see app/Http/Controllers/Projects/IssueStateController.php:59
 * @route '/projects/{project}/issues/bulk'
 */
 bulk.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -164,8 +144,6 @@ bulk.post = (args: { project: number | { id: number } } | [project: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::bulk
-* @see app/Http/Controllers/Projects/IssueStateController.php:59
 * @route '/projects/{project}/issues/bulk'
 */
 const bulkForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -174,8 +152,6 @@ const bulkForm = (args: { project: number | { id: number } } | [project: number 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::bulk
-* @see app/Http/Controllers/Projects/IssueStateController.php:59
 * @route '/projects/{project}/issues/bulk'
 */
 bulkForm.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -186,8 +162,6 @@ bulkForm.post = (args: { project: number | { id: number } } | [project: number |
 bulk.form = bulkForm
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::show
-* @see app/Http/Controllers/Projects/IssueController.php:91
 * @route '/projects/{project}/issues/{issue}'
 */
 export const show = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -201,8 +175,6 @@ show.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::show
-* @see app/Http/Controllers/Projects/IssueController.php:91
 * @route '/projects/{project}/issues/{issue}'
 */
 show.url = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -231,8 +203,6 @@ show.url = (args: { project: number | { id: number }, issue: number | { id: numb
 }
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::show
-* @see app/Http/Controllers/Projects/IssueController.php:91
 * @route '/projects/{project}/issues/{issue}'
 */
 show.get = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -241,8 +211,6 @@ show.get = (args: { project: number | { id: number }, issue: number | { id: numb
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::show
-* @see app/Http/Controllers/Projects/IssueController.php:91
 * @route '/projects/{project}/issues/{issue}'
 */
 show.head = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -251,8 +219,6 @@ show.head = (args: { project: number | { id: number }, issue: number | { id: num
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::show
-* @see app/Http/Controllers/Projects/IssueController.php:91
 * @route '/projects/{project}/issues/{issue}'
 */
 const showForm = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -261,8 +227,6 @@ const showForm = (args: { project: number | { id: number }, issue: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::show
-* @see app/Http/Controllers/Projects/IssueController.php:91
 * @route '/projects/{project}/issues/{issue}'
 */
 showForm.get = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -271,8 +235,6 @@ showForm.get = (args: { project: number | { id: number }, issue: number | { id: 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueController::show
-* @see app/Http/Controllers/Projects/IssueController.php:91
 * @route '/projects/{project}/issues/{issue}'
 */
 showForm.head = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -288,8 +250,6 @@ showForm.head = (args: { project: number | { id: number }, issue: number | { id:
 show.form = showForm
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::status
-* @see app/Http/Controllers/Projects/IssueStateController.php:34
 * @route '/projects/{project}/issues/{issue}/status'
 */
 export const status = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -303,8 +263,6 @@ status.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::status
-* @see app/Http/Controllers/Projects/IssueStateController.php:34
 * @route '/projects/{project}/issues/{issue}/status'
 */
 status.url = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -333,8 +291,6 @@ status.url = (args: { project: number | { id: number }, issue: number | { id: nu
 }
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::status
-* @see app/Http/Controllers/Projects/IssueStateController.php:34
 * @route '/projects/{project}/issues/{issue}/status'
 */
 status.post = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -343,8 +299,6 @@ status.post = (args: { project: number | { id: number }, issue: number | { id: n
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::status
-* @see app/Http/Controllers/Projects/IssueStateController.php:34
 * @route '/projects/{project}/issues/{issue}/status'
 */
 const statusForm = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -353,8 +307,6 @@ const statusForm = (args: { project: number | { id: number }, issue: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::status
-* @see app/Http/Controllers/Projects/IssueStateController.php:34
 * @route '/projects/{project}/issues/{issue}/status'
 */
 statusForm.post = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -365,8 +317,6 @@ statusForm.post = (args: { project: number | { id: number }, issue: number | { i
 status.form = statusForm
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::assign
-* @see app/Http/Controllers/Projects/IssueStateController.php:39
 * @route '/projects/{project}/issues/{issue}/assignee'
 */
 export const assign = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -380,8 +330,6 @@ assign.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::assign
-* @see app/Http/Controllers/Projects/IssueStateController.php:39
 * @route '/projects/{project}/issues/{issue}/assignee'
 */
 assign.url = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -410,8 +358,6 @@ assign.url = (args: { project: number | { id: number }, issue: number | { id: nu
 }
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::assign
-* @see app/Http/Controllers/Projects/IssueStateController.php:39
 * @route '/projects/{project}/issues/{issue}/assignee'
 */
 assign.post = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -420,8 +366,6 @@ assign.post = (args: { project: number | { id: number }, issue: number | { id: n
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::assign
-* @see app/Http/Controllers/Projects/IssueStateController.php:39
 * @route '/projects/{project}/issues/{issue}/assignee'
 */
 const assignForm = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -430,8 +374,6 @@ const assignForm = (args: { project: number | { id: number }, issue: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::assign
-* @see app/Http/Controllers/Projects/IssueStateController.php:39
 * @route '/projects/{project}/issues/{issue}/assignee'
 */
 assignForm.post = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

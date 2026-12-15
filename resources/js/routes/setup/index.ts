@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition } from './../../wayfinder'
 /**
-* @see \App\Http\Controllers\SetupController::show
-* @see app/Http/Controllers/SetupController.php:39
 * @route '/setup'
 */
 export const show = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ show.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\SetupController::show
-* @see app/Http/Controllers/SetupController.php:39
 * @route '/setup'
 */
 show.url = (options?: RouteQueryOptions) => {
@@ -24,8 +20,6 @@ show.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\SetupController::show
-* @see app/Http/Controllers/SetupController.php:39
 * @route '/setup'
 */
 show.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -34,8 +28,6 @@ show.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\SetupController::show
-* @see app/Http/Controllers/SetupController.php:39
 * @route '/setup'
 */
 show.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -44,8 +36,6 @@ show.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\SetupController::show
-* @see app/Http/Controllers/SetupController.php:39
 * @route '/setup'
 */
 const showForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -54,8 +44,6 @@ const showForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\SetupController::show
-* @see app/Http/Controllers/SetupController.php:39
 * @route '/setup'
 */
 showForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -64,8 +52,6 @@ showForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\SetupController::show
-* @see app/Http/Controllers/SetupController.php:39
 * @route '/setup'
 */
 showForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -81,8 +67,6 @@ showForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 show.form = showForm
 
 /**
-* @see \App\Http\Controllers\SetupController::store
-* @see app/Http/Controllers/SetupController.php:90
 * @route '/setup'
 */
 export const store = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -96,8 +80,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\SetupController::store
-* @see app/Http/Controllers/SetupController.php:90
 * @route '/setup'
 */
 store.url = (options?: RouteQueryOptions) => {
@@ -105,8 +87,6 @@ store.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\SetupController::store
-* @see app/Http/Controllers/SetupController.php:90
 * @route '/setup'
 */
 store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -115,8 +95,6 @@ store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\SetupController::store
-* @see app/Http/Controllers/SetupController.php:90
 * @route '/setup'
 */
 const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -125,8 +103,6 @@ const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 })
 
 /**
-* @see \App\Http\Controllers\SetupController::store
-* @see app/Http/Controllers/SetupController.php:90
 * @route '/setup'
 */
 storeForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

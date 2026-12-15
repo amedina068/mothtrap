@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../wayfinder'
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::index
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:31
 * @route '/channels'
 */
 export const index = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::index
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:31
 * @route '/channels'
 */
 index.url = (options?: RouteQueryOptions) => {
@@ -24,8 +20,6 @@ index.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::index
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:31
 * @route '/channels'
 */
 index.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -34,8 +28,6 @@ index.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::index
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:31
 * @route '/channels'
 */
 index.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -44,8 +36,6 @@ index.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::index
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:31
 * @route '/channels'
 */
 const indexForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -54,8 +44,6 @@ const indexForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::index
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:31
 * @route '/channels'
 */
 indexForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -64,8 +52,6 @@ indexForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::index
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:31
 * @route '/channels'
 */
 indexForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -81,8 +67,6 @@ indexForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 index.form = indexForm
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::store
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:55
 * @route '/channels'
 */
 export const store = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -96,8 +80,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::store
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:55
 * @route '/channels'
 */
 store.url = (options?: RouteQueryOptions) => {
@@ -105,8 +87,6 @@ store.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::store
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:55
 * @route '/channels'
 */
 store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -115,8 +95,6 @@ store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::store
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:55
 * @route '/channels'
 */
 const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -125,8 +103,6 @@ const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::store
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:55
 * @route '/channels'
 */
 storeForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -137,8 +113,6 @@ storeForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => (
 store.form = storeForm
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::update
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:74
 * @route '/channels/{channel}'
 */
 export const update = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -152,8 +126,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::update
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:74
 * @route '/channels/{channel}'
 */
 update.url = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -185,8 +157,6 @@ update.url = (args: { channel: number | { id: number } } | [channel: number | { 
 }
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::update
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:74
 * @route '/channels/{channel}'
 */
 update.patch = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -195,8 +165,6 @@ update.patch = (args: { channel: number | { id: number } } | [channel: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::update
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:74
 * @route '/channels/{channel}'
 */
 const updateForm = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -210,8 +178,6 @@ const updateForm = (args: { channel: number | { id: number } } | [channel: numbe
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::update
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:74
 * @route '/channels/{channel}'
 */
 updateForm.patch = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -227,8 +193,6 @@ updateForm.patch = (args: { channel: number | { id: number } } | [channel: numbe
 update.form = updateForm
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::destroy
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:96
 * @route '/channels/{channel}'
 */
 export const destroy = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -242,8 +206,6 @@ destroy.definition = {
 } satisfies RouteDefinition<["delete"]>
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::destroy
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:96
 * @route '/channels/{channel}'
 */
 destroy.url = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -275,8 +237,6 @@ destroy.url = (args: { channel: number | { id: number } } | [channel: number | {
 }
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::destroy
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:96
 * @route '/channels/{channel}'
 */
 destroy.delete = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -285,8 +245,6 @@ destroy.delete = (args: { channel: number | { id: number } } | [channel: number 
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::destroy
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:96
 * @route '/channels/{channel}'
 */
 const destroyForm = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -300,8 +258,6 @@ const destroyForm = (args: { channel: number | { id: number } } | [channel: numb
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::destroy
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:96
 * @route '/channels/{channel}'
 */
 destroyForm.delete = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -317,8 +273,6 @@ destroyForm.delete = (args: { channel: number | { id: number } } | [channel: num
 destroy.form = destroyForm
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::test
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:114
 * @route '/channels/{channel}/test'
 */
 export const test = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -332,8 +286,6 @@ test.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::test
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:114
 * @route '/channels/{channel}/test'
 */
 test.url = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -365,8 +317,6 @@ test.url = (args: { channel: number | { id: number } } | [channel: number | { id
 }
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::test
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:114
 * @route '/channels/{channel}/test'
 */
 test.post = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -375,8 +325,6 @@ test.post = (args: { channel: number | { id: number } } | [channel: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::test
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:114
 * @route '/channels/{channel}/test'
 */
 const testForm = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -385,8 +333,6 @@ const testForm = (args: { channel: number | { id: number } } | [channel: number 
 })
 
 /**
-* @see \App\Http\Controllers\Organization\NotificationChannelController::test
-* @see app/Http/Controllers/Organization/NotificationChannelController.php:114
 * @route '/channels/{channel}/test'
 */
 testForm.post = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

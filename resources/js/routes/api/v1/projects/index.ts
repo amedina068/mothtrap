@@ -3,8 +3,6 @@ import issues from './issues'
 import events from './events'
 import releases from './releases'
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::index
-* @see app/Http/Controllers/Api/V1/ProjectController.php:35
 * @route '/api/v1/projects'
 */
 export const index = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -18,8 +16,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::index
-* @see app/Http/Controllers/Api/V1/ProjectController.php:35
 * @route '/api/v1/projects'
 */
 index.url = (options?: RouteQueryOptions) => {
@@ -27,8 +23,6 @@ index.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::index
-* @see app/Http/Controllers/Api/V1/ProjectController.php:35
 * @route '/api/v1/projects'
 */
 index.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -37,8 +31,6 @@ index.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::index
-* @see app/Http/Controllers/Api/V1/ProjectController.php:35
 * @route '/api/v1/projects'
 */
 index.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -47,8 +39,6 @@ index.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::index
-* @see app/Http/Controllers/Api/V1/ProjectController.php:35
 * @route '/api/v1/projects'
 */
 const indexForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -57,8 +47,6 @@ const indexForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::index
-* @see app/Http/Controllers/Api/V1/ProjectController.php:35
 * @route '/api/v1/projects'
 */
 indexForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -67,8 +55,6 @@ indexForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::index
-* @see app/Http/Controllers/Api/V1/ProjectController.php:35
 * @route '/api/v1/projects'
 */
 indexForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -84,8 +70,6 @@ indexForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 index.form = indexForm
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::store
-* @see app/Http/Controllers/Api/V1/ProjectController.php:74
 * @route '/api/v1/projects'
 */
 export const store = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -99,8 +83,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::store
-* @see app/Http/Controllers/Api/V1/ProjectController.php:74
 * @route '/api/v1/projects'
 */
 store.url = (options?: RouteQueryOptions) => {
@@ -108,8 +90,6 @@ store.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::store
-* @see app/Http/Controllers/Api/V1/ProjectController.php:74
 * @route '/api/v1/projects'
 */
 store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -118,8 +98,6 @@ store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::store
-* @see app/Http/Controllers/Api/V1/ProjectController.php:74
 * @route '/api/v1/projects'
 */
 const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -128,8 +106,6 @@ const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::store
-* @see app/Http/Controllers/Api/V1/ProjectController.php:74
 * @route '/api/v1/projects'
 */
 storeForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -140,8 +116,6 @@ storeForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => (
 store.form = storeForm
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::show
-* @see app/Http/Controllers/Api/V1/ProjectController.php:60
 * @route '/api/v1/projects/{project}'
 */
 export const show = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -155,8 +129,6 @@ show.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::show
-* @see app/Http/Controllers/Api/V1/ProjectController.php:60
 * @route '/api/v1/projects/{project}'
 */
 show.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -188,8 +160,6 @@ show.url = (args: { project: number | { id: number } } | [project: number | { id
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::show
-* @see app/Http/Controllers/Api/V1/ProjectController.php:60
 * @route '/api/v1/projects/{project}'
 */
 show.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -198,8 +168,6 @@ show.get = (args: { project: number | { id: number } } | [project: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::show
-* @see app/Http/Controllers/Api/V1/ProjectController.php:60
 * @route '/api/v1/projects/{project}'
 */
 show.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -208,8 +176,6 @@ show.head = (args: { project: number | { id: number } } | [project: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::show
-* @see app/Http/Controllers/Api/V1/ProjectController.php:60
 * @route '/api/v1/projects/{project}'
 */
 const showForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -218,8 +184,6 @@ const showForm = (args: { project: number | { id: number } } | [project: number 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::show
-* @see app/Http/Controllers/Api/V1/ProjectController.php:60
 * @route '/api/v1/projects/{project}'
 */
 showForm.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -228,8 +192,6 @@ showForm.get = (args: { project: number | { id: number } } | [project: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::show
-* @see app/Http/Controllers/Api/V1/ProjectController.php:60
 * @route '/api/v1/projects/{project}'
 */
 showForm.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -245,8 +207,6 @@ showForm.head = (args: { project: number | { id: number } } | [project: number |
 show.form = showForm
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::update
-* @see app/Http/Controllers/Api/V1/ProjectController.php:95
 * @route '/api/v1/projects/{project}'
 */
 export const update = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -260,8 +220,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::update
-* @see app/Http/Controllers/Api/V1/ProjectController.php:95
 * @route '/api/v1/projects/{project}'
 */
 update.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -293,8 +251,6 @@ update.url = (args: { project: number | { id: number } } | [project: number | { 
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::update
-* @see app/Http/Controllers/Api/V1/ProjectController.php:95
 * @route '/api/v1/projects/{project}'
 */
 update.patch = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -303,8 +259,6 @@ update.patch = (args: { project: number | { id: number } } | [project: number | 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::update
-* @see app/Http/Controllers/Api/V1/ProjectController.php:95
 * @route '/api/v1/projects/{project}'
 */
 const updateForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -318,8 +272,6 @@ const updateForm = (args: { project: number | { id: number } } | [project: numbe
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\ProjectController::update
-* @see app/Http/Controllers/Api/V1/ProjectController.php:95
 * @route '/api/v1/projects/{project}'
 */
 updateForm.patch = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

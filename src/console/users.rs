@@ -91,7 +91,7 @@ pub async fn user_password(
             EXIT_BAD_INPUT,
             "user_not_found",
             &format!("No user has the email {email}."),
-            "Run php artisan rustybar:user:list to find the email.",
+            "Run rustybar rustybar:user:list to find the email.",
         );
     };
 

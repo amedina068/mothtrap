@@ -121,7 +121,7 @@ class ContractFixturesTest(unittest.TestCase):
         return EventView(payload, row={"user_id": None}, tags=[])
 
     def test_decodes_the_payload_that_rust_and_php_wrote(self):
-        for name in ("message-only.php.json.gz", "message-only.rust.json.gz"):
+        for name in ("message-only.v0.2.0.json.gz", "message-only.rust.json.gz"):
             payload = store.decode_payload((FIXTURES / "payload" / name).read_bytes())
             self.assertIn("event_id", payload, name)
 
@@ -140,7 +140,7 @@ class ContractFixturesTest(unittest.TestCase):
         self.assertIsNotNone(event.user_id())
 
     def test_reads_a_laravel_queue_event(self):
-        event = self.view("php-laravel-queue-job")
+        event = self.view("laravel-queue-job")
         self.assertIn("InvoiceMailer::send", event.frames()[-1]["function"])
         self.assertTrue(event.tags())
 

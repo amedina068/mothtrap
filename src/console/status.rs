@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_FAILED, EXIT_OK, ErrorItem, Output};
 use crate::console::projects::text;
-use crate::services::instance_status;
+use crate::services::{instance_status, mcp_connect};
 
 /// Show the version, database, ingest, queue, scheduler, mail and MCP state of this instance.
 #[command("rustybar:status")]
@@ -29,7 +29,7 @@ pub async fn status(
                 text(&data["database"]["driver"]),
                 text(&data["database"]["error"])
             ),
-            "Make sure that the DB_* variables are correct and that the database server runs. Then run php artisan rustybar:doctor.",
+            "Make sure that the DB_* variables are correct and that the database server runs. Then run rustybar rustybar:doctor.",
         )]
     };
 
@@ -105,4 +105,7 @@ fn render(output: &mut Output<'_>, data: &Value) {
     if let Some(url) = data["setup_url"].as_str() {
         output.line(format!("  {:<24} {url}", "Setup URL"));
     }
+
+    output.line("");
+    output.line(format!("  {}", mcp_connect::V020_CONFIG_NOTE));
 }

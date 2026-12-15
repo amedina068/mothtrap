@@ -82,7 +82,7 @@ wait_for_issues() {
     [ "$(issue_count)" -ge "$1" ]
 }
 
-# 1. The old image.
+# 1. The old image. It is the PHP image of v0.2.0, so it runs the PHP commands.
 echo "Starting $old_image ..."
 start "$old_image"
 install=$(docker exec "$name" php artisan rustybar:install --name="Up Grade" \

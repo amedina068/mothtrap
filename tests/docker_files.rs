@@ -247,6 +247,12 @@ fn the_build_context_has_no_build_output_and_no_agent_files() {
     }
 }
 
+/// The old command form of the PHP app. The tests build it from two words, so a search of the
+/// repo for the old form finds only the changelog and the upgrade note.
+fn old_form() -> String {
+    ["php", "artisan"].join(" ")
+}
+
 /// The image has no PHP. The installer, the docs and the compat suite run the commands with the
 /// `rustybar` wrapper.
 #[test]
@@ -262,34 +268,20 @@ fn the_installer_and_the_docs_use_the_rustybar_command() {
     ] {
         let text = file(name);
 
-        assert!(!text.contains("php artisan rustybar:"), "{name} still runs php artisan");
-        assert!(!text.contains("\"php\", \"artisan\""), "{name} still runs php artisan");
+        assert!(
+            !text.contains(&format!("{} rustybar:", old_form())),
+            "{name} still runs the PHP form"
+        );
+        assert!(!text.contains("\"php\", \"artisan\""), "{name} still runs the PHP form");
     }
 }
 
-/// The MCP client configs of v0.2.0 run `php artisan mcp:start`. The `php` shim runs the
-/// `rustybar` wrapper without the `artisan` argument, and refuses each other use with status 2.
+/// The image has no `php` command. The Dockerfile installs no PHP and copies no file to a
+/// `php` path.
 #[test]
-fn the_php_shim_runs_only_artisan_commands() {
-    let shim = file("deploy/docker/rustybar/php");
-    assert!(shim.starts_with("#!/bin/sh\n"), "the shim needs a sh shebang");
-    assert!(shim.contains("set -eu"));
-    assert!(shim.contains("[ \"$1\" != \"artisan\" ]"));
-    assert!(shim.contains("exit 2"));
-    assert!(shim.contains("shift\nexec /usr/local/bin/rustybar \"$@\""));
-
-    let dockerfile = file("Dockerfile");
-    assert!(dockerfile.contains("COPY --chmod=755 deploy/docker/rustybar/php /usr/local/bin/php"));
-
-    for args in [&[][..], &["list"][..], &["artisanx", "mcp:start"][..]] {
-        let output = std::process::Command::new("sh")
-            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("deploy/docker/rustybar/php"))
-            .args(args)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "php {args:?}");
-        assert!(output.stdout.is_empty(), "php {args:?} wrote to stdout");
-    }
+fn the_image_has_no_php_command() {
+    assert!(!exists("deploy/docker/rustybar/php"));
+    assert!(!file("Dockerfile").contains("/bin/php"));
 }
 
 /// A database host that drops the packets never answers. Each attempt of the start script has a
@@ -300,4 +292,87 @@ fn each_database_attempt_of_the_start_script_has_a_time_limit() {
 
     assert!(init.contains("timeout 10 /app/rustybar migrate:status"));
     assert!(init.contains("waited=$(($(date +%s) - wait_start))"));
+}
+
+/// The product and its docs show the `rustybar <command>` form. The old form stays only in the
+/// changelog, in the INSTALL upgrade note about old MCP configs, in `sentry:test` of a customer
+/// Laravel app that uses the Sentry SDK, and in the upgrade test, which starts the v0.2.0 PHP
+/// image.
+#[test]
+fn the_product_shows_no_php_artisan_command() {
+    const ALLOWED_FILES: [&str; 2] = ["CHANGELOG.md", "scripts/test-upgrade.sh"];
+    const ALLOWED_LINES: [(&str, &str); 3] = [
+        ("INSTALL.md", "Change the MCP config command from"),
+        ("README.md", "artisan sentry:test"),
+        ("resources/data/sdk-snippets.json", "artisan sentry:test"),
+    ];
+    const ROOTS: [&str; 22] = [
+        "src",
+        "resources",
+        "docs",
+        "qa",
+        "scripts",
+        "deploy",
+        "tests",
+        "crates",
+        "database",
+        "README.md",
+        "INSTALL.md",
+        "CONTRIBUTING.md",
+        "ARCHITECTURE.md",
+        "SUPPORT.md",
+        "SECURITY.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "CHANGELOG.md",
+        "install.sh",
+        "Dockerfile",
+        "docker-compose.yml",
+        "docker-compose.image.yml",
+    ];
+
+    fn walk(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+        if dir.is_file() {
+            found.push(dir.to_path_buf());
+            return;
+        }
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path
+                .file_name()
+                .is_some_and(|name| name == "node_modules" || name == "target")
+            {
+                continue;
+            }
+            walk(&path, found);
+        }
+    }
+
+    let old_form = old_form();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut paths = Vec::new();
+    for name in ROOTS {
+        walk(&root.join(name), &mut paths);
+    }
+
+    let mut offenders = Vec::new();
+    for path in paths {
+        let relative = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        if ALLOWED_FILES.contains(&relative.as_str()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for (number, line) in text.lines().enumerate() {
+            let allowed = ALLOWED_LINES
+                .iter()
+                .any(|(file, needle)| *file == relative && line.contains(needle));
+            if line.contains(&old_form) && !allowed {
+                offenders.push(format!("{relative}:{}", number + 1));
+            }
+        }
+    }
+
+    assert!(offenders.is_empty(), "use `rustybar <command>`: {offenders:?}");
 }

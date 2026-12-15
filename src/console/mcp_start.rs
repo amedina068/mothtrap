@@ -1,4 +1,4 @@
-//! The stdio transport of the MCP servers, as `php artisan mcp:start <handle>` of `laravel/mcp`:
+//! The stdio transport of the MCP servers, `rustybar mcp:start <handle>`, as `mcp:start` of `laravel/mcp`:
 //! one JSON-RPC message on each line of stdin, and one answer on each line of stdout.
 //!
 //! - `rustybar-admin` is the instance-admin server. Shell access to the server is the access

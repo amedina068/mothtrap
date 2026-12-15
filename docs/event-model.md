@@ -381,7 +381,7 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 
 | File | Case |
 |---|---|
-| `php-laravel-queue-job.json` | sentry-laravel: an exception in a queue job, with the job in `contexts.trace` and in a breadcrumb. |
+| `laravel-queue-job.json` | sentry-laravel: an exception in a queue job, with the job in `contexts.trace` and in a breadcrumb. |
 | `js-browser-breadcrumbs.json` | @sentry/browser: an uncaught error with navigation, fetch, console, and click breadcrumbs. |
 | `python-chained-exception.json` | sentry-python (Django): a chained exception with `vars`. |
 | `node-unhandled-rejection.json` | @sentry/node: an unhandled rejection with a custom fingerprint. |
@@ -393,7 +393,7 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 
 `tests/fixtures/raw/` has the raw input of 4 SDKs. `tests/fixtures/raw/pairs.json` names the normalized event that each raw file must produce. It also gives the `received_at` value, the IP address of the HTTP client, and the content type. The default PII rules are on.
 
-`tests/fixtures/payload/` has the same event, encoded by the PHP app of v0.2.0 (`message-only.php.json.gz`) and by Rust (`message-only.rust.json.gz`). The Rust tests decode both files, so the payloads that v0.2.0 wrote stay readable.
+`tests/fixtures/payload/` has the same event, encoded by the PHP app of v0.2.0 (`message-only.v0.2.0.json.gz`) and by Rust (`message-only.rust.json.gz`). The Rust tests decode both files, so the payloads that v0.2.0 wrote stay readable.
 
 ### Use the golden pairs in an ingest test
 

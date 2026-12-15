@@ -295,17 +295,11 @@ async fn the_text_query_reads_percent_underscore_and_exclamation_mark_as_text(ap
 async fn the_environment_release_and_tag_filters(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let chrome = create_issue(project.id, NewIssue::titled("Checkout failed")).await?;
-    let (event, _) = create_event_in(
-        chrome,
-        fixture("php-laravel-queue-job"),
-        Some("staging"),
-        Some("2026.12.2"),
-    )
-    .await?;
+    let (event, _) = create_event_in(chrome, fixture("laravel-queue-job"), Some("staging"), Some("2026.12.2")).await?;
     add_tag(event, "browser", "Chrome 120").await?;
     add_tag(event, "os", "Linux").await?;
     let other = create_issue(project.id, NewIssue::titled("Import failed")).await?;
-    let (event, _) = create_event(other, fixture("php-laravel-queue-job")).await?;
+    let (event, _) = create_event(other, fixture("laravel-queue-job")).await?;
     add_tag(event, "browser", "Firefox").await?;
 
     for (query, expected) in [
@@ -338,7 +332,7 @@ async fn the_tags_of_another_project_do_not_match(app: Application) -> laravel::
     let (user, organization, project) = workspace(Role::Owner).await?;
     let other = app::actions::create_project::create_project(&organization, "Other", None).await?;
     let foreign = create_issue(other.id, NewIssue::default()).await?;
-    let (event, _) = create_event(foreign, fixture("php-laravel-queue-job")).await?;
+    let (event, _) = create_event(foreign, fixture("laravel-queue-job")).await?;
     add_tag(event, "browser", "Chrome").await?;
 
     assert!(
@@ -450,7 +444,7 @@ async fn the_total_is_cached_for_30_seconds_for_each_filter_set(app: Application
 async fn the_same_tags_in_another_form_or_order_share_one_total(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
-    let (event, _) = create_event(issue, fixture("php-laravel-queue-job")).await?;
+    let (event, _) = create_event(issue, fixture("laravel-queue-job")).await?;
     add_tag(event, "a", "1").await?;
     add_tag(event, "b", "2").await?;
 

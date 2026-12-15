@@ -1,8 +1,6 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition } from './../../wayfinder'
 import loginDf2c2a from './login'
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticatedSessionController.php:41
 * @route '/two-factor-challenge'
 */
 export const login = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -16,8 +14,6 @@ login.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticatedSessionController.php:41
 * @route '/two-factor-challenge'
 */
 login.url = (options?: RouteQueryOptions) => {
@@ -25,8 +21,6 @@ login.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticatedSessionController.php:41
 * @route '/two-factor-challenge'
 */
 login.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -35,8 +29,6 @@ login.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticatedSessionController.php:41
 * @route '/two-factor-challenge'
 */
 login.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -45,8 +37,6 @@ login.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticatedSessionController.php:41
 * @route '/two-factor-challenge'
 */
 const loginForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -55,8 +45,6 @@ const loginForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticatedSessionController.php:41
 * @route '/two-factor-challenge'
 */
 loginForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -65,8 +53,6 @@ loginForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticatedSessionController.php:41
 * @route '/two-factor-challenge'
 */
 loginForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -82,8 +68,6 @@ loginForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 login.form = loginForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::enable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:22
 * @route '/user/two-factor-authentication'
 */
 export const enable = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -97,8 +81,6 @@ enable.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::enable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:22
 * @route '/user/two-factor-authentication'
 */
 enable.url = (options?: RouteQueryOptions) => {
@@ -106,8 +88,6 @@ enable.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::enable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:22
 * @route '/user/two-factor-authentication'
 */
 enable.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -116,8 +96,6 @@ enable.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::enable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:22
 * @route '/user/two-factor-authentication'
 */
 const enableForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -126,8 +104,6 @@ const enableForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =>
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::enable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:22
 * @route '/user/two-factor-authentication'
 */
 enableForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -138,8 +114,6 @@ enableForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 enable.form = enableForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedTwoFactorAuthenticationController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedTwoFactorAuthenticationController.php:19
 * @route '/user/confirmed-two-factor-authentication'
 */
 export const confirm = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -153,8 +127,6 @@ confirm.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedTwoFactorAuthenticationController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedTwoFactorAuthenticationController.php:19
 * @route '/user/confirmed-two-factor-authentication'
 */
 confirm.url = (options?: RouteQueryOptions) => {
@@ -162,8 +134,6 @@ confirm.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedTwoFactorAuthenticationController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedTwoFactorAuthenticationController.php:19
 * @route '/user/confirmed-two-factor-authentication'
 */
 confirm.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -172,8 +142,6 @@ confirm.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedTwoFactorAuthenticationController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedTwoFactorAuthenticationController.php:19
 * @route '/user/confirmed-two-factor-authentication'
 */
 const confirmForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -182,8 +150,6 @@ const confirmForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedTwoFactorAuthenticationController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedTwoFactorAuthenticationController.php:19
 * @route '/user/confirmed-two-factor-authentication'
 */
 confirmForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -194,8 +160,6 @@ confirmForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =>
 confirm.form = confirmForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::disable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:44
 * @route '/user/two-factor-authentication'
 */
 export const disable = (options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -209,8 +173,6 @@ disable.definition = {
 } satisfies RouteDefinition<["delete"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::disable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:44
 * @route '/user/two-factor-authentication'
 */
 disable.url = (options?: RouteQueryOptions) => {
@@ -218,8 +180,6 @@ disable.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::disable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:44
 * @route '/user/two-factor-authentication'
 */
 disable.delete = (options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -228,8 +188,6 @@ disable.delete = (options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::disable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:44
 * @route '/user/two-factor-authentication'
 */
 const disableForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -243,8 +201,6 @@ const disableForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController::disable
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorAuthenticationController.php:44
 * @route '/user/two-factor-authentication'
 */
 disableForm.delete = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -260,8 +216,6 @@ disableForm.delete = (options?: RouteQueryOptions): RouteFormDefinition<'post'> 
 disable.form = disableForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController::qrCode
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorQrCodeController.php:16
 * @route '/user/two-factor-qr-code'
 */
 export const qrCode = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -275,8 +229,6 @@ qrCode.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController::qrCode
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorQrCodeController.php:16
 * @route '/user/two-factor-qr-code'
 */
 qrCode.url = (options?: RouteQueryOptions) => {
@@ -284,8 +236,6 @@ qrCode.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController::qrCode
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorQrCodeController.php:16
 * @route '/user/two-factor-qr-code'
 */
 qrCode.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -294,8 +244,6 @@ qrCode.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController::qrCode
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorQrCodeController.php:16
 * @route '/user/two-factor-qr-code'
 */
 qrCode.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -304,8 +252,6 @@ qrCode.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController::qrCode
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorQrCodeController.php:16
 * @route '/user/two-factor-qr-code'
 */
 const qrCodeForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -314,8 +260,6 @@ const qrCodeForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => 
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController::qrCode
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorQrCodeController.php:16
 * @route '/user/two-factor-qr-code'
 */
 qrCodeForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -324,8 +268,6 @@ qrCodeForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController::qrCode
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorQrCodeController.php:16
 * @route '/user/two-factor-qr-code'
 */
 qrCodeForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -341,8 +283,6 @@ qrCodeForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 qrCode.form = qrCodeForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController::secretKey
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorSecretKeyController.php:17
 * @route '/user/two-factor-secret-key'
 */
 export const secretKey = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -356,8 +296,6 @@ secretKey.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController::secretKey
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorSecretKeyController.php:17
 * @route '/user/two-factor-secret-key'
 */
 secretKey.url = (options?: RouteQueryOptions) => {
@@ -365,8 +303,6 @@ secretKey.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController::secretKey
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorSecretKeyController.php:17
 * @route '/user/two-factor-secret-key'
 */
 secretKey.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -375,8 +311,6 @@ secretKey.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController::secretKey
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorSecretKeyController.php:17
 * @route '/user/two-factor-secret-key'
 */
 secretKey.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -385,8 +319,6 @@ secretKey.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController::secretKey
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorSecretKeyController.php:17
 * @route '/user/two-factor-secret-key'
 */
 const secretKeyForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -395,8 +327,6 @@ const secretKeyForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> 
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController::secretKey
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorSecretKeyController.php:17
 * @route '/user/two-factor-secret-key'
 */
 secretKeyForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -405,8 +335,6 @@ secretKeyForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> =>
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController::secretKey
-* @see vendor/laravel/fortify/src/Http/Controllers/TwoFactorSecretKeyController.php:17
 * @route '/user/two-factor-secret-key'
 */
 secretKeyForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -422,8 +350,6 @@ secretKeyForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> =
 secretKey.form = secretKeyForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::recoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:19
 * @route '/user/two-factor-recovery-codes'
 */
 export const recoveryCodes = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -437,8 +363,6 @@ recoveryCodes.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::recoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:19
 * @route '/user/two-factor-recovery-codes'
 */
 recoveryCodes.url = (options?: RouteQueryOptions) => {
@@ -446,8 +370,6 @@ recoveryCodes.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::recoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:19
 * @route '/user/two-factor-recovery-codes'
 */
 recoveryCodes.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -456,8 +378,6 @@ recoveryCodes.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::recoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:19
 * @route '/user/two-factor-recovery-codes'
 */
 recoveryCodes.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -466,8 +386,6 @@ recoveryCodes.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => (
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::recoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:19
 * @route '/user/two-factor-recovery-codes'
 */
 const recoveryCodesForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -476,8 +394,6 @@ const recoveryCodesForm = (options?: RouteQueryOptions): RouteFormDefinition<'ge
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::recoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:19
 * @route '/user/two-factor-recovery-codes'
 */
 recoveryCodesForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -486,8 +402,6 @@ recoveryCodesForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::recoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:19
 * @route '/user/two-factor-recovery-codes'
 */
 recoveryCodesForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -503,8 +417,6 @@ recoveryCodesForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get
 recoveryCodes.form = recoveryCodesForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::regenerateRecoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:38
 * @route '/user/two-factor-recovery-codes'
 */
 export const regenerateRecoveryCodes = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -518,8 +430,6 @@ regenerateRecoveryCodes.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::regenerateRecoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:38
 * @route '/user/two-factor-recovery-codes'
 */
 regenerateRecoveryCodes.url = (options?: RouteQueryOptions) => {
@@ -527,8 +437,6 @@ regenerateRecoveryCodes.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::regenerateRecoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:38
 * @route '/user/two-factor-recovery-codes'
 */
 regenerateRecoveryCodes.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -537,8 +445,6 @@ regenerateRecoveryCodes.post = (options?: RouteQueryOptions): RouteDefinition<'p
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::regenerateRecoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:38
 * @route '/user/two-factor-recovery-codes'
 */
 const regenerateRecoveryCodesForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -547,8 +453,6 @@ const regenerateRecoveryCodesForm = (options?: RouteQueryOptions): RouteFormDefi
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\RecoveryCodeController::regenerateRecoveryCodes
-* @see vendor/laravel/fortify/src/Http/Controllers/RecoveryCodeController.php:38
 * @route '/user/two-factor-recovery-codes'
 */
 regenerateRecoveryCodesForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

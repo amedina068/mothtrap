@@ -170,10 +170,7 @@ async fn the_status_has_every_field_of_the_contract(app: Application) -> laravel
     assert_eq!(data["ingest"]["url"], ingest_health::url());
     assert_eq!(data["mcp"]["url"], "http://localhost/mcp");
     assert_eq!(data["mcp"]["enabled"], true);
-    assert_eq!(
-        data["mcp"]["admin_stdio_command"],
-        "php artisan mcp:start rustybar-admin"
-    );
+    assert_eq!(data["mcp"]["admin_stdio_command"], "rustybar mcp:start rustybar-admin");
     assert_eq!(data["mcp"]["admin_http_enabled"], false);
     assert_eq!(data["owner_exists"], true);
     assert_eq!(data["projects_count"], 1);
@@ -272,6 +269,7 @@ async fn the_status_text_has_one_line_for_each_part(app: Application) {
     ] {
         result.assert_output_contains(label);
     }
+    result.assert_output_contains(app::services::mcp_connect::V020_CONFIG_NOTE);
 }
 
 #[laravel::test(app = default_spool_app)]
@@ -497,6 +495,7 @@ async fn the_doctor_text_has_a_fix_line_for_each_problem(app: Application) {
     assert!(output.contains("owner"));
     assert!(output.contains("Fix: "));
     assert!(output.contains(" ok, ") && output.contains(" warn, ") && output.contains(" fail."));
+    assert!(output.contains(app::services::mcp_connect::V020_CONFIG_NOTE));
 }
 
 #[laravel::test]

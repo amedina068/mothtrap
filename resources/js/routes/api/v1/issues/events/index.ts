@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:143
 * @route '/api/v1/issues/{issue}/events'
 */
 export const index = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:143
 * @route '/api/v1/issues/{issue}/events'
 */
 index.url = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -48,8 +44,6 @@ index.url = (args: { issue: number | { id: number } } | [issue: number | { id: n
 }
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:143
 * @route '/api/v1/issues/{issue}/events'
 */
 index.get = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -58,8 +52,6 @@ index.get = (args: { issue: number | { id: number } } | [issue: number | { id: n
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:143
 * @route '/api/v1/issues/{issue}/events'
 */
 index.head = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -68,8 +60,6 @@ index.head = (args: { issue: number | { id: number } } | [issue: number | { id: 
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:143
 * @route '/api/v1/issues/{issue}/events'
 */
 const indexForm = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -78,8 +68,6 @@ const indexForm = (args: { issue: number | { id: number } } | [issue: number | {
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:143
 * @route '/api/v1/issues/{issue}/events'
 */
 indexForm.get = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -88,8 +76,6 @@ indexForm.get = (args: { issue: number | { id: number } } | [issue: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Api\V1\IssueController::index
-* @see app/Http/Controllers/Api/V1/IssueController.php:143
 * @route '/api/v1/issues/{issue}/events'
 */
 indexForm.head = (args: { issue: number | { id: number } } | [issue: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({

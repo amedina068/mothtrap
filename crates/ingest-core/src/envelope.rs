@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn the_fixture_envelopes_parse() {
-        for name in ["sentry-browser-error.envelope", "sentry-php-laravel-queue-job.envelope"] {
+        for name in ["sentry-browser-error.envelope", "sentry-laravel-queue-job.envelope"] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../tests/fixtures/raw")
                 .join(name);

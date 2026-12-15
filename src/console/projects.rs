@@ -43,13 +43,13 @@ pub async fn project_create(
                 EXIT_BAD_INPUT,
                 "organization_not_found",
                 &format!("No organization has the id or slug {reference}."),
-                "Run php artisan rustybar:project:list to see the organizations.",
+                "Run rustybar rustybar:project:list to see the organizations.",
             ),
             None => output.fail(
                 EXIT_BAD_INPUT,
                 "no_organization",
                 "This instance has no organization.",
-                "Run php artisan rustybar:install first.",
+                "Run rustybar rustybar:install first.",
             ),
         };
     };
@@ -107,7 +107,7 @@ pub async fn project_list(
                 EXIT_BAD_INPUT,
                 "organization_not_found",
                 &format!("No organization has the id or slug {reference}."),
-                "Run php artisan rustybar:project:list without --organization to see the organizations.",
+                "Run rustybar rustybar:project:list without --organization to see the organizations.",
             );
         };
 
@@ -174,7 +174,7 @@ pub async fn project_keys(
             EXIT_BAD_INPUT,
             "project_not_found",
             &format!("No project has the id or slug {project}."),
-            "Run php artisan rustybar:project:list to find the project.",
+            "Run rustybar rustybar:project:list to find the project.",
         );
     };
     let keys = projects::keys(&found).await?;

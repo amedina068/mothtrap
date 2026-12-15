@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition } from './../wayfinder'
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
 * @route '/login'
 */
 export const login = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ login.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
 * @route '/login'
 */
 login.url = (options?: RouteQueryOptions) => {
@@ -24,8 +20,6 @@ login.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
 * @route '/login'
 */
 login.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -34,8 +28,6 @@ login.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
 * @route '/login'
 */
 login.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -44,8 +36,6 @@ login.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
 * @route '/login'
 */
 const loginForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -54,8 +44,6 @@ const loginForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
 * @route '/login'
 */
 loginForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -64,8 +52,6 @@ loginForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
 * @route '/login'
 */
 loginForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -81,8 +67,6 @@ loginForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 login.form = loginForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::logout
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:100
 * @route '/logout'
 */
 export const logout = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -96,8 +80,6 @@ logout.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::logout
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:100
 * @route '/logout'
 */
 logout.url = (options?: RouteQueryOptions) => {
@@ -105,8 +87,6 @@ logout.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::logout
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:100
 * @route '/logout'
 */
 logout.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -115,8 +95,6 @@ logout.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::logout
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:100
 * @route '/logout'
 */
 const logoutForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -125,8 +103,6 @@ const logoutForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =>
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::logout
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:100
 * @route '/logout'
 */
 logoutForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -137,8 +113,6 @@ logoutForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 logout.form = logoutForm
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::llms
-* @see app/Http/Controllers/AgentDocsController.php:15
 * @route '/llms.txt'
 */
 export const llms = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -152,8 +126,6 @@ llms.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::llms
-* @see app/Http/Controllers/AgentDocsController.php:15
 * @route '/llms.txt'
 */
 llms.url = (options?: RouteQueryOptions) => {
@@ -161,8 +133,6 @@ llms.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::llms
-* @see app/Http/Controllers/AgentDocsController.php:15
 * @route '/llms.txt'
 */
 llms.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -171,8 +141,6 @@ llms.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::llms
-* @see app/Http/Controllers/AgentDocsController.php:15
 * @route '/llms.txt'
 */
 llms.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -181,8 +149,6 @@ llms.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::llms
-* @see app/Http/Controllers/AgentDocsController.php:15
 * @route '/llms.txt'
 */
 const llmsForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -191,8 +157,6 @@ const llmsForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::llms
-* @see app/Http/Controllers/AgentDocsController.php:15
 * @route '/llms.txt'
 */
 llmsForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -201,8 +165,6 @@ llmsForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::llms
-* @see app/Http/Controllers/AgentDocsController.php:15
 * @route '/llms.txt'
 */
 llmsForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -218,8 +180,6 @@ llmsForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 llms.form = llmsForm
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::skill
-* @see app/Http/Controllers/AgentDocsController.php:22
 * @route '/skill.md'
 */
 export const skill = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -233,8 +193,6 @@ skill.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::skill
-* @see app/Http/Controllers/AgentDocsController.php:22
 * @route '/skill.md'
 */
 skill.url = (options?: RouteQueryOptions) => {
@@ -242,8 +200,6 @@ skill.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::skill
-* @see app/Http/Controllers/AgentDocsController.php:22
 * @route '/skill.md'
 */
 skill.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -252,8 +208,6 @@ skill.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::skill
-* @see app/Http/Controllers/AgentDocsController.php:22
 * @route '/skill.md'
 */
 skill.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -262,8 +216,6 @@ skill.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::skill
-* @see app/Http/Controllers/AgentDocsController.php:22
 * @route '/skill.md'
 */
 const skillForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -272,8 +224,6 @@ const skillForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::skill
-* @see app/Http/Controllers/AgentDocsController.php:22
 * @route '/skill.md'
 */
 skillForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -282,8 +232,6 @@ skillForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see \App\Http\Controllers\AgentDocsController::skill
-* @see app/Http/Controllers/AgentDocsController.php:22
 * @route '/skill.md'
 */
 skillForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -299,7 +247,6 @@ skillForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 skill.form = skillForm
 
 /**
-* @see routes/web.php:25
 * @route '/'
 */
 export const home = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -313,7 +260,6 @@ home.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see routes/web.php:25
 * @route '/'
 */
 home.url = (options?: RouteQueryOptions) => {
@@ -321,7 +267,6 @@ home.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see routes/web.php:25
 * @route '/'
 */
 home.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -330,7 +275,6 @@ home.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see routes/web.php:25
 * @route '/'
 */
 home.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -339,7 +283,6 @@ home.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see routes/web.php:25
 * @route '/'
 */
 const homeForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -348,7 +291,6 @@ const homeForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see routes/web.php:25
 * @route '/'
 */
 homeForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -357,7 +299,6 @@ homeForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 })
 
 /**
-* @see routes/web.php:25
 * @route '/'
 */
 homeForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -373,8 +314,6 @@ homeForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
 home.form = homeForm
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 export const dashboard = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -388,8 +327,6 @@ dashboard.definition = {
 } satisfies RouteDefinition<["get","head","post","put","patch","delete","options","query"]>
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.url = (options?: RouteQueryOptions) => {
@@ -397,8 +334,6 @@ dashboard.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -407,8 +342,6 @@ dashboard.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -417,8 +350,6 @@ dashboard.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -427,8 +358,6 @@ dashboard.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.put = (options?: RouteQueryOptions): RouteDefinition<'put'> => ({
@@ -437,8 +366,6 @@ dashboard.put = (options?: RouteQueryOptions): RouteDefinition<'put'> => ({
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.patch = (options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -447,8 +374,6 @@ dashboard.patch = (options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.delete = (options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -457,8 +382,6 @@ dashboard.delete = (options?: RouteQueryOptions): RouteDefinition<'delete'> => (
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.options = (options?: RouteQueryOptions): RouteDefinition<'options'> => ({
@@ -467,8 +390,6 @@ dashboard.options = (options?: RouteQueryOptions): RouteDefinition<'options'> =>
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboard.query = (options?: RouteQueryOptions): RouteDefinition<'query'> => ({
@@ -477,8 +398,6 @@ dashboard.query = (options?: RouteQueryOptions): RouteDefinition<'query'> => ({
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 const dashboardForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -487,8 +406,6 @@ const dashboardForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> 
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -497,8 +414,6 @@ dashboardForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> =>
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -512,8 +427,6 @@ dashboardForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> =
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -522,8 +435,6 @@ dashboardForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> 
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.put = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -537,8 +448,6 @@ dashboardForm.put = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.patch = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -552,8 +461,6 @@ dashboardForm.patch = (options?: RouteQueryOptions): RouteFormDefinition<'post'>
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.delete = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -567,8 +474,6 @@ dashboardForm.delete = (options?: RouteQueryOptions): RouteFormDefinition<'post'
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.options = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -582,8 +487,6 @@ dashboardForm.options = (options?: RouteQueryOptions): RouteFormDefinition<'get'
 })
 
 /**
-* @see \Illuminate\Routing\RedirectController::__invoke
-* @see vendor/laravel/framework/src/Illuminate/Routing/RedirectController.php:17
 * @route '/dashboard'
 */
 dashboardForm.query = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

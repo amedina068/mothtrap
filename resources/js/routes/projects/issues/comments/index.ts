@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::store
-* @see app/Http/Controllers/Projects/IssueStateController.php:44
 * @route '/projects/{project}/issues/{issue}/comments'
 */
 export const store = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -15,8 +13,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::store
-* @see app/Http/Controllers/Projects/IssueStateController.php:44
 * @route '/projects/{project}/issues/{issue}/comments'
 */
 store.url = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -45,8 +41,6 @@ store.url = (args: { project: number | { id: number }, issue: number | { id: num
 }
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::store
-* @see app/Http/Controllers/Projects/IssueStateController.php:44
 * @route '/projects/{project}/issues/{issue}/comments'
 */
 store.post = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -55,8 +49,6 @@ store.post = (args: { project: number | { id: number }, issue: number | { id: nu
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::store
-* @see app/Http/Controllers/Projects/IssueStateController.php:44
 * @route '/projects/{project}/issues/{issue}/comments'
 */
 const storeForm = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -65,8 +57,6 @@ const storeForm = (args: { project: number | { id: number }, issue: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Projects\IssueStateController::store
-* @see app/Http/Controllers/Projects/IssueStateController.php:44
 * @route '/projects/{project}/issues/{issue}/comments'
 */
 storeForm.post = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

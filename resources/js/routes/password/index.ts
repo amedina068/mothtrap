@@ -1,8 +1,6 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../wayfinder'
 import confirmD7e05f from './confirm'
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::request
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:22
 * @route '/forgot-password'
 */
 export const request = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -16,8 +14,6 @@ request.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::request
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:22
 * @route '/forgot-password'
 */
 request.url = (options?: RouteQueryOptions) => {
@@ -25,8 +21,6 @@ request.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::request
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:22
 * @route '/forgot-password'
 */
 request.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -35,8 +29,6 @@ request.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::request
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:22
 * @route '/forgot-password'
 */
 request.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -45,8 +37,6 @@ request.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::request
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:22
 * @route '/forgot-password'
 */
 const requestForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -55,8 +45,6 @@ const requestForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> =>
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::request
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:22
 * @route '/forgot-password'
 */
 requestForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -65,8 +53,6 @@ requestForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::request
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:22
 * @route '/forgot-password'
 */
 requestForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -82,8 +68,6 @@ requestForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => 
 request.form = requestForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::reset
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:45
 * @route '/reset-password/{token}'
 */
 export const reset = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -97,8 +81,6 @@ reset.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::reset
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:45
 * @route '/reset-password/{token}'
 */
 reset.url = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions) => {
@@ -124,8 +106,6 @@ reset.url = (args: { token: string | number } | [token: string | number ] | stri
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::reset
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:45
 * @route '/reset-password/{token}'
 */
 reset.get = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -134,8 +114,6 @@ reset.get = (args: { token: string | number } | [token: string | number ] | stri
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::reset
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:45
 * @route '/reset-password/{token}'
 */
 reset.head = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -144,8 +122,6 @@ reset.head = (args: { token: string | number } | [token: string | number ] | str
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::reset
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:45
 * @route '/reset-password/{token}'
 */
 const resetForm = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -154,8 +130,6 @@ const resetForm = (args: { token: string | number } | [token: string | number ] 
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::reset
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:45
 * @route '/reset-password/{token}'
 */
 resetForm.get = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -164,8 +138,6 @@ resetForm.get = (args: { token: string | number } | [token: string | number ] | 
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::reset
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:45
 * @route '/reset-password/{token}'
 */
 resetForm.head = (args: { token: string | number } | [token: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -181,8 +153,6 @@ resetForm.head = (args: { token: string | number } | [token: string | number ] |
 reset.form = resetForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::email
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:30
 * @route '/forgot-password'
 */
 export const email = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -196,8 +166,6 @@ email.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::email
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:30
 * @route '/forgot-password'
 */
 email.url = (options?: RouteQueryOptions) => {
@@ -205,8 +173,6 @@ email.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::email
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:30
 * @route '/forgot-password'
 */
 email.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -215,8 +181,6 @@ email.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::email
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:30
 * @route '/forgot-password'
 */
 const emailForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -225,8 +189,6 @@ const emailForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\PasswordResetLinkController::email
-* @see vendor/laravel/fortify/src/Http/Controllers/PasswordResetLinkController.php:30
 * @route '/forgot-password'
 */
 emailForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -237,8 +199,6 @@ emailForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => (
 email.form = emailForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::update
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:56
 * @route '/reset-password'
 */
 export const update = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -252,8 +212,6 @@ update.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::update
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:56
 * @route '/reset-password'
 */
 update.url = (options?: RouteQueryOptions) => {
@@ -261,8 +219,6 @@ update.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::update
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:56
 * @route '/reset-password'
 */
 update.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -271,8 +227,6 @@ update.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::update
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:56
 * @route '/reset-password'
 */
 const updateForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -281,8 +235,6 @@ const updateForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> =>
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\NewPasswordController::update
-* @see vendor/laravel/fortify/src/Http/Controllers/NewPasswordController.php:56
 * @route '/reset-password'
 */
 updateForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -293,8 +245,6 @@ updateForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 update.form = updateForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmablePasswordController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmablePasswordController.php:40
 * @route '/user/confirm-password'
 */
 export const confirm = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -308,8 +258,6 @@ confirm.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmablePasswordController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmablePasswordController.php:40
 * @route '/user/confirm-password'
 */
 confirm.url = (options?: RouteQueryOptions) => {
@@ -317,8 +265,6 @@ confirm.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmablePasswordController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmablePasswordController.php:40
 * @route '/user/confirm-password'
 */
 confirm.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -327,8 +273,6 @@ confirm.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmablePasswordController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmablePasswordController.php:40
 * @route '/user/confirm-password'
 */
 confirm.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -337,8 +281,6 @@ confirm.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmablePasswordController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmablePasswordController.php:40
 * @route '/user/confirm-password'
 */
 const confirmForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -347,8 +289,6 @@ const confirmForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> =>
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmablePasswordController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmablePasswordController.php:40
 * @route '/user/confirm-password'
 */
 confirmForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -357,8 +297,6 @@ confirmForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => (
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmablePasswordController::confirm
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmablePasswordController.php:40
 * @route '/user/confirm-password'
 */
 confirmForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -374,8 +312,6 @@ confirmForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => 
 confirm.form = confirmForm
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedPasswordStatusController::confirmation
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedPasswordStatusController.php:17
 * @route '/user/confirmed-password-status'
 */
 export const confirmation = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -389,8 +325,6 @@ confirmation.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedPasswordStatusController::confirmation
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedPasswordStatusController.php:17
 * @route '/user/confirmed-password-status'
 */
 confirmation.url = (options?: RouteQueryOptions) => {
@@ -398,8 +332,6 @@ confirmation.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedPasswordStatusController::confirmation
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedPasswordStatusController.php:17
 * @route '/user/confirmed-password-status'
 */
 confirmation.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -408,8 +340,6 @@ confirmation.get = (options?: RouteQueryOptions): RouteDefinition<'get'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedPasswordStatusController::confirmation
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedPasswordStatusController.php:17
 * @route '/user/confirmed-password-status'
 */
 confirmation.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -418,8 +348,6 @@ confirmation.head = (options?: RouteQueryOptions): RouteDefinition<'head'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedPasswordStatusController::confirmation
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedPasswordStatusController.php:17
 * @route '/user/confirmed-password-status'
 */
 const confirmationForm = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -428,8 +356,6 @@ const confirmationForm = (options?: RouteQueryOptions): RouteFormDefinition<'get
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedPasswordStatusController::confirmation
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedPasswordStatusController.php:17
 * @route '/user/confirmed-password-status'
 */
 confirmationForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -438,8 +364,6 @@ confirmationForm.get = (options?: RouteQueryOptions): RouteFormDefinition<'get'>
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\ConfirmedPasswordStatusController::confirmation
-* @see vendor/laravel/fortify/src/Http/Controllers/ConfirmedPasswordStatusController.php:17
 * @route '/user/confirmed-password-status'
 */
 confirmationForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({

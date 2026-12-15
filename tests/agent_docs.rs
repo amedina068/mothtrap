@@ -1,6 +1,6 @@
 //! The discovery files for agents and the API reference. Ported from `AgentDocsTest` and
 //! `ApiDocsAccessTest` (php-final). `llms.txt` and `skill.md` must be the text that the PHP app
-//! rendered for the same URL.
+//! rendered for the same URL. The command lines in them use the `rustybar <command>` form.
 
 use app::models::{Organization, OrganizationUser, Role, User};
 use laravel::model::create;
@@ -13,13 +13,13 @@ fn fixture(name: &str) -> String {
 }
 
 #[laravel::test]
-async fn llms_txt_is_the_text_of_the_php_app(app: Application) {
+async fn llms_txt_is_the_text_of_the_fixture(app: Application) {
     let response = app.get("/llms.txt").await;
 
     response
         .assert_ok()
         .assert_header("content-type", "text/plain; charset=UTF-8");
-    assert_eq!(response.text(), fixture("php-llms.txt"));
+    assert_eq!(response.text(), fixture("golden-llms.txt"));
 }
 
 #[laravel::test]
@@ -70,7 +70,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
         .assert_header("content-type", "text/markdown; charset=UTF-8");
 
     let text = response.text();
-    assert_eq!(text, fixture("php-skill.md"));
+    assert_eq!(text, fixture("golden-skill.md"));
     assert!(text.starts_with("---\nname: rustybar\ndescription: "));
     assert!(text.contains(app::mcp::ServerKind::Product.instructions()));
     assert!(text.contains("claude mcp add --transport http rustybar http://localhost/mcp"));

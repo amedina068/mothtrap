@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::index
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:30
 * @route '/projects/{project}/keys'
 */
 export const index = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -15,8 +13,6 @@ index.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::index
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:30
 * @route '/projects/{project}/keys'
 */
 index.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -48,8 +44,6 @@ index.url = (args: { project: number | { id: number } } | [project: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::index
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:30
 * @route '/projects/{project}/keys'
 */
 index.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -58,8 +52,6 @@ index.get = (args: { project: number | { id: number } } | [project: number | { i
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::index
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:30
 * @route '/projects/{project}/keys'
 */
 index.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -68,8 +60,6 @@ index.head = (args: { project: number | { id: number } } | [project: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::index
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:30
 * @route '/projects/{project}/keys'
 */
 const indexForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -78,8 +68,6 @@ const indexForm = (args: { project: number | { id: number } } | [project: number
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::index
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:30
 * @route '/projects/{project}/keys'
 */
 indexForm.get = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -88,8 +76,6 @@ indexForm.get = (args: { project: number | { id: number } } | [project: number |
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::index
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:30
 * @route '/projects/{project}/keys'
 */
 indexForm.head = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -105,8 +91,6 @@ indexForm.head = (args: { project: number | { id: number } } | [project: number 
 index.form = indexForm
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::store
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:55
 * @route '/projects/{project}/keys'
 */
 export const store = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -120,8 +104,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::store
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:55
 * @route '/projects/{project}/keys'
 */
 store.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -153,8 +135,6 @@ store.url = (args: { project: number | { id: number } } | [project: number | { i
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::store
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:55
 * @route '/projects/{project}/keys'
 */
 store.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -163,8 +143,6 @@ store.post = (args: { project: number | { id: number } } | [project: number | { 
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::store
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:55
 * @route '/projects/{project}/keys'
 */
 const storeForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -173,8 +151,6 @@ const storeForm = (args: { project: number | { id: number } } | [project: number
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::store
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:55
 * @route '/projects/{project}/keys'
 */
 storeForm.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -185,8 +161,6 @@ storeForm.post = (args: { project: number | { id: number } } | [project: number 
 store.form = storeForm
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::update
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:83
 * @route '/projects/{project}/keys/{key}'
 */
 export const update = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -200,8 +174,6 @@ update.definition = {
 } satisfies RouteDefinition<["patch"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::update
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:83
 * @route '/projects/{project}/keys/{key}'
 */
 update.url = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -230,8 +202,6 @@ update.url = (args: { project: number | { id: number }, key: number | { id: numb
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::update
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:83
 * @route '/projects/{project}/keys/{key}'
 */
 update.patch = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -240,8 +210,6 @@ update.patch = (args: { project: number | { id: number }, key: number | { id: nu
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::update
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:83
 * @route '/projects/{project}/keys/{key}'
 */
 const updateForm = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -255,8 +223,6 @@ const updateForm = (args: { project: number | { id: number }, key: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::update
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:83
 * @route '/projects/{project}/keys/{key}'
 */
 updateForm.patch = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -272,8 +238,6 @@ updateForm.patch = (args: { project: number | { id: number }, key: number | { id
 update.form = updateForm
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::rotate
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:108
 * @route '/projects/{project}/keys/{key}/rotate'
 */
 export const rotate = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -287,8 +251,6 @@ rotate.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::rotate
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:108
 * @route '/projects/{project}/keys/{key}/rotate'
 */
 rotate.url = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -317,8 +279,6 @@ rotate.url = (args: { project: number | { id: number }, key: number | { id: numb
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::rotate
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:108
 * @route '/projects/{project}/keys/{key}/rotate'
 */
 rotate.post = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -327,8 +287,6 @@ rotate.post = (args: { project: number | { id: number }, key: number | { id: num
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::rotate
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:108
 * @route '/projects/{project}/keys/{key}/rotate'
 */
 const rotateForm = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -337,8 +295,6 @@ const rotateForm = (args: { project: number | { id: number }, key: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::rotate
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:108
 * @route '/projects/{project}/keys/{key}/rotate'
 */
 rotateForm.post = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -349,8 +305,6 @@ rotateForm.post = (args: { project: number | { id: number }, key: number | { id:
 rotate.form = rotateForm
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::reveal
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:124
 * @route '/projects/{project}/keys/{key}/reveal'
 */
 export const reveal = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -364,8 +318,6 @@ reveal.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::reveal
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:124
 * @route '/projects/{project}/keys/{key}/reveal'
 */
 reveal.url = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions) => {
@@ -394,8 +346,6 @@ reveal.url = (args: { project: number | { id: number }, key: number | { id: numb
 }
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::reveal
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:124
 * @route '/projects/{project}/keys/{key}/reveal'
 */
 reveal.post = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -404,8 +354,6 @@ reveal.post = (args: { project: number | { id: number }, key: number | { id: num
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::reveal
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:124
 * @route '/projects/{project}/keys/{key}/reveal'
 */
 const revealForm = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -414,8 +362,6 @@ const revealForm = (args: { project: number | { id: number }, key: number | { id
 })
 
 /**
-* @see \App\Http\Controllers\Projects\ProjectKeyController::reveal
-* @see app/Http/Controllers/Projects/ProjectKeyController.php:124
 * @route '/projects/{project}/keys/{key}/reveal'
 */
 revealForm.post = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

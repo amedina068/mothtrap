@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../wayfinder'
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:95
 * @route '/members/invitations/{invitation}'
 */
 export const destroy = (args: { invitation: number | { id: number } } | [invitation: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -15,8 +13,6 @@ destroy.definition = {
 } satisfies RouteDefinition<["delete"]>
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:95
 * @route '/members/invitations/{invitation}'
 */
 destroy.url = (args: { invitation: number | { id: number } } | [invitation: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
@@ -48,8 +44,6 @@ destroy.url = (args: { invitation: number | { id: number } } | [invitation: numb
 }
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:95
 * @route '/members/invitations/{invitation}'
 */
 destroy.delete = (args: { invitation: number | { id: number } } | [invitation: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
@@ -58,8 +52,6 @@ destroy.delete = (args: { invitation: number | { id: number } } | [invitation: n
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:95
 * @route '/members/invitations/{invitation}'
 */
 const destroyForm = (args: { invitation: number | { id: number } } | [invitation: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -73,8 +65,6 @@ const destroyForm = (args: { invitation: number | { id: number } } | [invitation
 })
 
 /**
-* @see \App\Http\Controllers\Organization\MemberController::destroy
-* @see app/Http/Controllers/Organization/MemberController.php:95
 * @route '/members/invitations/{invitation}'
 */
 destroyForm.delete = (args: { invitation: number | { id: number } } | [invitation: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({

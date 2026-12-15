@@ -1,7 +1,5 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../wayfinder'
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::store
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:58
 * @route '/login'
 */
 export const store = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -15,8 +13,6 @@ store.definition = {
 } satisfies RouteDefinition<["post"]>
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::store
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:58
 * @route '/login'
 */
 store.url = (options?: RouteQueryOptions) => {
@@ -24,8 +20,6 @@ store.url = (options?: RouteQueryOptions) => {
 }
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::store
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:58
 * @route '/login'
 */
 store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -34,8 +28,6 @@ store.post = (options?: RouteQueryOptions): RouteDefinition<'post'> => ({
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::store
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:58
 * @route '/login'
 */
 const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -44,8 +36,6 @@ const storeForm = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => 
 })
 
 /**
-* @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::store
-* @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:58
 * @route '/login'
 */
 storeForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
@@ -56,8 +46,6 @@ storeForm.post = (options?: RouteQueryOptions): RouteFormDefinition<'post'> => (
 store.form = storeForm
 
 /**
-* @see \App\Http\Controllers\LoginLinkController::__invoke
-* @see app/Http/Controllers/LoginLinkController.php:24
 * @route '/login/link/{user}/{nonce}'
 */
 export const link = (args: { user: string | number, nonce: string | number } | [user: string | number, nonce: string | number ], options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -71,8 +59,6 @@ link.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see \App\Http\Controllers\LoginLinkController::__invoke
-* @see app/Http/Controllers/LoginLinkController.php:24
 * @route '/login/link/{user}/{nonce}'
 */
 link.url = (args: { user: string | number, nonce: string | number } | [user: string | number, nonce: string | number ], options?: RouteQueryOptions) => {
@@ -97,8 +83,6 @@ link.url = (args: { user: string | number, nonce: string | number } | [user: str
 }
 
 /**
-* @see \App\Http\Controllers\LoginLinkController::__invoke
-* @see app/Http/Controllers/LoginLinkController.php:24
 * @route '/login/link/{user}/{nonce}'
 */
 link.get = (args: { user: string | number, nonce: string | number } | [user: string | number, nonce: string | number ], options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -107,8 +91,6 @@ link.get = (args: { user: string | number, nonce: string | number } | [user: str
 })
 
 /**
-* @see \App\Http\Controllers\LoginLinkController::__invoke
-* @see app/Http/Controllers/LoginLinkController.php:24
 * @route '/login/link/{user}/{nonce}'
 */
 link.head = (args: { user: string | number, nonce: string | number } | [user: string | number, nonce: string | number ], options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -117,8 +99,6 @@ link.head = (args: { user: string | number, nonce: string | number } | [user: st
 })
 
 /**
-* @see \App\Http\Controllers\LoginLinkController::__invoke
-* @see app/Http/Controllers/LoginLinkController.php:24
 * @route '/login/link/{user}/{nonce}'
 */
 const linkForm = (args: { user: string | number, nonce: string | number } | [user: string | number, nonce: string | number ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -127,8 +107,6 @@ const linkForm = (args: { user: string | number, nonce: string | number } | [use
 })
 
 /**
-* @see \App\Http\Controllers\LoginLinkController::__invoke
-* @see app/Http/Controllers/LoginLinkController.php:24
 * @route '/login/link/{user}/{nonce}'
 */
 linkForm.get = (args: { user: string | number, nonce: string | number } | [user: string | number, nonce: string | number ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -137,8 +115,6 @@ linkForm.get = (args: { user: string | number, nonce: string | number } | [user:
 })
 
 /**
-* @see \App\Http\Controllers\LoginLinkController::__invoke
-* @see app/Http/Controllers/LoginLinkController.php:24
 * @route '/login/link/{user}/{nonce}'
 */
 linkForm.head = (args: { user: string | number, nonce: string | number } | [user: string | number, nonce: string | number ], options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
