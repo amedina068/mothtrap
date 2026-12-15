@@ -88,7 +88,10 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         "'person_fn' => 'Auth::user',",
         "'code_version' => env('APP_VERSION'),",
     ] {
-        assert!(contains(page.prop("snippets.groups.1.snippets.0.steps.2.code"), line), "{line}");
+        assert!(
+            contains(page.prop("snippets.groups.1.snippets.0.steps.2.code"), line),
+            "{line}"
+        );
     }
     assert!(contains(
         page.prop("snippets.groups.1.snippets.2.steps.1.code"),

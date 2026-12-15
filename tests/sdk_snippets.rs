@@ -112,7 +112,11 @@ fn the_rollbar_laravel_snippet_reads_the_endpoint_from_env_and_sends_the_user_an
         .iter()
         .find(|group| group.id == "rollbar")
         .expect("the rollbar group");
-    let code: Vec<&str> = rollbar.snippets[0].steps.iter().map(|step| step.code.as_str()).collect();
+    let code: Vec<&str> = rollbar.snippets[0]
+        .steps
+        .iter()
+        .map(|step| step.code.as_str())
+        .collect();
     let code = code.join("\n");
 
     assert!(code.contains("ROLLBAR_ENDPOINT={{ROLLBAR_ENDPOINT}}"), "{code}");
