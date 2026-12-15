@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- SQLite: an invitation accept, an issue status change and the other writes of the app no longer fail with HTTP 500 "database is locked" while the ingest writes. Each write transaction of the app now takes the SQLite write lock first and waits for the ingest, up to the busy timeout.
 - "Resolve in release X" uses the correct regression rule. An event from a release that the project saw before X keeps the issue resolved. An event from X, or from a release that the project saw after X, reopens the issue. Before, an event from an older release reopened the issue, and an event from X did not. `docs/schema.md` has the rule. The issues that were resolved in a release before the upgrade keep the old "next release" rule, so the upgrade sends no new regression alert.
 - "Resolve in the next release" shows "Resolved in the next release after cc-1.0.0" on the issue page, in the Activity feed and in the toast. Before, it showed "Resolved in cc-1.0.0". The API and MCP issue have the new field `resolved_in_next_release`.
 - The Activity feed shows an automatic regression: "rustybar reopened the issue as a regression", with the release of the event.

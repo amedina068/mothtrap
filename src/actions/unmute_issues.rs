@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use laravel::db::{self, Values, col};
 
 use crate::queries::issue_list;
-use crate::support::utc;
+use crate::support::{transaction, utc};
 
 /// The issues of one read.
 const CHUNK: u64 = 500;
@@ -52,7 +52,7 @@ pub async fn unmute_issues() -> laravel::Result<u64> {
         for issue in issues {
             let id = issue.id;
 
-            db::transaction(async |_| {
+            transaction::write(async |_| {
                 let now = utc::now();
 
                 db::table("issues")
