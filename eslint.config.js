@@ -11,18 +11,11 @@ import tseslint from 'typescript-eslint';
 export default defineConfig(
     {
         ignores: [
-            'vendor',
             'node_modules',
             'public',
-            'bootstrap/ssr',
-            'tailwind.config.js',
-            'ingest',
-            'resources/js/actions/**',
             'resources/js/routes/**',
             'resources/js/wayfinder/**',
             'resources/js/components/ui/*',
-            // The Vue code that Track B has not ported yet. B9 deletes it.
-            'resources/js/composables/**',
         ],
     },
     tseslint.configs.recommended,

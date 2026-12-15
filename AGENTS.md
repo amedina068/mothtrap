@@ -1,8 +1,8 @@
 # rustybar
 
-rustybar is a self-hosted error tracker. The official Sentry and Rollbar SDKs send errors to it. One Laravel for Rust app is the dashboard and the ingest. The ingest (`src/ingest/`) receives the events of the SDKs and writes them to the database.
+rustybar is a self-hosted error tracker. The official Sentry and Rollbar SDKs send errors to it. One Laravel for Rust binary is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The ingest (`src/ingest/`) receives the events of the SDKs and writes them to the database.
 
-The dashboard moves from Laravel PHP to Laravel for Rust one slice at a time. The tag `php-final` is the last PHP commit. Use it as the guide for behavior: `git show php-final:<path>`.
+v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the last PHP commit. To see the old behavior, run `git show php-final:<path>`.
 
 ## Read these files first
 
@@ -24,9 +24,10 @@ The dashboard moves from Laravel PHP to Laravel for Rust one slice at a time. Th
 - `src/models/`: one file for each table, with its factory.
 - `src/config/`: the config sections. `database.rs` reads the `DB_*` variables.
 - `src/console/`: the console commands, for example `rustybar:setup-url`.
+- `src/routes/api.rs`, `src/routes/mcp.rs`, `src/mcp/`: the REST API and the two MCP servers.
 - `src/view.rs`: MiniJinja functions for the root view `resources/views/app.html`.
-- `database/migrations/`: the Rust migrations. The file names are the names of the PHP migrations.
-- `resources/js/pages/`: the React pages. `resources/js/routes`, `actions` and `wayfinder` are committed Wayfinder helpers.
+- `database/migrations/`: the migrations. The file name is the name in the `migrations` table. Never rename a migration that ran.
+- `resources/js/pages/`: the React pages. `resources/js/routes` and `wayfinder` are committed route helpers.
 - `tests/`: the feature tests (`#[laravel::test]`), one file for each resource.
 
 ## Commands
@@ -41,7 +42,7 @@ The dashboard moves from Laravel PHP to Laravel for Rust one slice at a time. Th
 
 - Read the framework docs of the installed version before you use a Laravel for Rust API. Do not guess an API from Laravel PHP. The `writing-laravel-rust-apps` skill tells where the docs are.
 - Keep handlers small and resource-oriented: `index`, `show`, `create`, `store`, `edit`, `update` and `destroy`. Put shared logic in `src/actions/`, `src/services/` or `src/queries/`.
-- Keep the URLs, the Inertia component names and the prop shapes of the PHP app, so the React pages render with no change.
+- Keep the URLs, the Inertia component names, the prop shapes, the JSON shapes and the CLI output stable. The SDKs, the API clients and the MCP clients of v0.2.0 depend on them.
 - Send a list of fields to a page, not a model. A secret never goes into a prop.
 - Write HTTP feature tests with the framework fakes. Do not test the framework.
 
@@ -72,9 +73,8 @@ The dashboard uses React 19, `@inertiajs/react` v3, TypeScript strict, shadcn/ui
 - Pages are in `resources/js/pages/**/*.tsx`. `resources/js/app.tsx` loads each page lazily.
 - Do not change the shadcn components in `resources/js/components/ui/*`. Do not run `npx shadcn add`.
 - Do not overwrite `components/ui/sonner.tsx` or `hooks/use-mobile.ts` with the shadcn version.
-- The `.vue` files are old code that the build does not use. Do not import a `.vue` file.
 - Inertia props are the only server state. Do not add React Query, SWR, Zustand or Redux.
-- Import the routes from `@/routes` or `@/actions`. For a new route, add a helper by hand in the shape of the generated files.
+- Import the routes from `@/routes`. For a new route, add a helper by hand in the shape of the generated files.
 - Do not use `dangerouslySetInnerHTML`. Show event data as text.
 - Each page has one `h1` and the landmarks `header`, `nav` and `main`. Each input has a label.
 - Use sentence case. Do not use an em dash. A button label is a verb and an object.

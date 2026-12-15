@@ -24,7 +24,7 @@ Each persona gets its own instance. `instance.json` gives these facts:
 | `accounts.member` | Cleo Example, member of "Example Inc". |
 | `accounts.outsider` | Omar Outsider, owner of a second organization, "Other Corp". Omar is also the instance owner. |
 | `projects` | The id, the name, the organization and the DSN of each project. |
-| `cli` | The command prefix for the `rustybar:*` commands, for example `docker exec -i qa-technical php artisan`. |
+| `cli` | The command prefix for the `rustybar:*` commands, for example `docker exec -i qa-technical rustybar`. |
 | `mail_log` | The command that shows the container log. The app writes each email to this log. No email leaves the instance. |
 | `setup_url` | Only for an empty instance. The setup URL with its token. |
 

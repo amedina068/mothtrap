@@ -127,7 +127,7 @@ pub fn readme_block() -> laravel::Result<String> {
 
     let mut lines = vec![
         README_START.to_owned(),
-        "<!-- resources/data/sdk-snippets.json makes this block. To change it, edit the file and run: php scripts/sync-readme-snippets.php -->".to_owned(),
+        "<!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->".to_owned(),
         String::new(),
     ];
 

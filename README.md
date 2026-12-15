@@ -4,9 +4,6 @@
 
 A self-hosted error tracker that accepts the official Sentry and Rollbar SDKs. You keep your errors on your own server. Your apps change only the DSN or the Rollbar endpoint.
 
-> [!NOTE]
-> This branch moves the dashboard from Laravel PHP to [Laravel for Rust](https://laravel.com/rust/docs). The port is not complete. The setup page, the login, the logout and the project list work now. The Docker image, the CLI, the API and the MCP server still describe the PHP app (tag `php-final`).
-
 ```bash
 docker run -d --name rustybar -p 127.0.0.1:8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar
 docker logs -f rustybar
@@ -24,14 +21,14 @@ The app answers only at its own URL. The default URL is `http://localhost:8080`.
 | **The first-run page** | **The client keys** |
 | ![The first-run page with the DSN, the Rollbar token, the endpoints and the SDK snippets](.github/screenshots/first-event.webp) | ![The Sentry DSN and the Rollbar tokens of a project](.github/screenshots/keys.webp) |
 
-The screenshots show the demo data of `php artisan rustybar:demo`.
+The screenshots show the demo data of `rustybar:demo`.
 
 ## What rustybar is
 
 - **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
-- **A Laravel dashboard.** Laravel for Rust, Inertia and React serve the dashboard. The PHP app served the API, the CLI and the MCP server. These parts are not ported yet.
+- **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
-- **One container.** One Rust binary is the dashboard, the ingest, the queue worker and the scheduler. It runs in one image with SQLite in the `/data` volume. Postgres 17 is an option for high volume.
+- **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option for high volume.
 - **MIT license.**
 
 `docs/schema.md` is the contract of the tables that the ingest writes and the dashboard reads. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
@@ -51,9 +48,8 @@ The screenshots show the demo data of `php artisan rustybar:demo`.
 
 ### Planned
 
-These features are not in v0.2.0:
+These features are not in v0.3.0:
 
-- **v0.3:** the React dashboard.
 - **v0.4:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`). v0.4 also adds these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
   - Ticket creation in Linear, GitHub Issues and Jira.
@@ -69,7 +65,7 @@ rustybar accepts the other Sentry item types (transactions, sessions, replays, p
 After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real DSN and browser token, and a **Copy** button for each one. The page does not show the server token. The server snippets show a placeholder, and the **Keys** page shows the token. When the first event arrives, the page shows "First event received" and a link to the issue.
 
 <!-- sdk-snippets:start -->
-<!-- resources/data/sdk-snippets.json makes this block. To change it, edit the file and run: php scripts/sync-readme-snippets.php -->
+<!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
 
 ### Sentry SDK
 
@@ -441,7 +437,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log.
 - To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
 
-A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. Before the first tag, build the image from a clone: `docker build -t ghcr.io/amedina068/rustybar .`
+A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/rustybar .`
 
 ## Add users
 
