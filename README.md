@@ -48,7 +48,7 @@ The screenshots show the demo data of `rustybar demo`.
 
 ### Planned
 
-These features are not in v0.3.0:
+These features are not in v0.3.2:
 
 - **v0.4:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`). v0.4 also adds these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
@@ -516,6 +516,8 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 To upgrade from v0.2.0, read the v0.3.0 section of [CHANGELOG.md](CHANGELOG.md) first. It gives the backup, the upgrade and the rollback steps.
 
 To upgrade from v0.3.0, read the v0.3.1 section of [CHANGELOG.md](CHANGELOG.md) first. The commands have new names, so scripts, cron lines and MCP configs that use an old name must change.
+
+To upgrade from v0.3.1, read the "Changed" list in the v0.3.2 section of [CHANGELOG.md](CHANGELOG.md) first. The Compose container has a new name, MCP tools refuse unknown arguments, and alert rules see the new level `critical`.
 
 Run the installer again. Or pull the image and start a new container with the same volume:
 
