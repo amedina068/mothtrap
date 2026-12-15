@@ -32,6 +32,10 @@ pub struct Rustybar {
     /// The version of the Docker image. The default is the version of the crate.
     #[env("APP_VERSION")]
     pub app_version: Option<String>,
+    /// The name of the container of this app. `install.sh` and the compose files set it. The
+    /// app prints it in the `docker exec` commands that it shows. The default is `rustybar`.
+    #[env("RUSTYBAR_CONTAINER")]
+    pub container: Option<String>,
 }
 
 impl Rustybar {

@@ -152,11 +152,15 @@ async fn replay(app: &Application, tokens: &Tokens, name: &str) {
         return;
     }
 
-    let want = expected["body"].as_str().unwrap_or_default();
+    // The PHP app sent `serverInfo.version` 1.0.0. The Rust app sends its own version.
+    let want = expected["body"]
+        .as_str()
+        .unwrap_or_default()
+        .replace("{{app_version}}", env!("CARGO_PKG_VERSION"));
 
     if SHAPE_ONLY.contains(&name) {
         let got: Value = serde_json::from_str(&text).expect("JSON");
-        let want: Value = serde_json::from_str(want).expect("JSON");
+        let want: Value = serde_json::from_str(&want).expect("JSON");
         assert_eq!(shape(&got), shape(&want), "{name}");
         return;
     }

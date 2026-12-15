@@ -434,7 +434,7 @@ fn mail() -> Check {
             format!(
                 "{health} Invitations and password reset emails also do not leave this server. Slack, Discord and webhook alerts work."
             ),
-            "Set MAIL_MAILER=smtp with MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS. Then call send-test-email.",
+            "Set MAIL_MAILER=smtp with MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS. Then open Channels in the app, and click \"Send a test\" on an email channel.",
         ),
         None => Check::ok("mail", format!("The mailer is {}.", laravel::config().mail.default)),
     }

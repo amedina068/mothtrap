@@ -116,7 +116,7 @@ EOF
 - Start the stack with `docker compose up -d --build`.
 - Run `docker compose ps` every 10 seconds. Continue when the `web` service shows `healthy`.
 - If `web` is not `healthy` after 5 minutes, run `docker compose logs --tail 50 web`. Report the last error line.
-- In the next steps, replace `docker exec rustybar` with `docker compose exec -T web`. Run it in the `rustybar` folder.
+- In the next steps, replace `docker exec rustybar` with `docker compose exec -T web`. Run it in the `rustybar` folder. The stack also names the container `rustybar` (`RUSTYBAR_CONTAINER`), so `docker exec rustybar` works too.
 - Never run `docker compose down -v`. It deletes the database volume.
 
 ## 4. Create the owner and an API token
@@ -212,6 +212,8 @@ A second MCP server operates the instance: status, doctor, users, tokens, projec
 ```bash
 claude mcp add rustybar-admin -- ssh <host> docker exec -i rustybar rustybar mcp:start rustybar-admin
 ```
+
+`rustybar` after `docker exec -i` is the container name. The installer and the Compose files set it in `RUSTYBAR_CONTAINER` (default `rustybar`). `rustybar mcp:connect` prints this command with the name of the container.
 
 A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
 

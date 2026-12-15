@@ -2,7 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
+import {
+    IssueListEmpty,
+    searchHint,
+} from '@/components/issues/list/IssueListEmpty';
 import type { IssueFilters } from '@/lib/issue-filters';
 import { DEFAULT_ISSUE_FILTERS } from '@/lib/issue-filters';
 
@@ -45,6 +48,30 @@ describe('IssueListEmpty', () => {
             screen.getByRole('button', { name: 'Clear the filters' }),
         );
         expect(onClearFilters).toHaveBeenCalledOnce();
+    });
+
+    it('explains that the search does not know filter words such as is:unresolved', () => {
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ query: 'is:unresolved' })}
+                counts={counts}
+                onClearFilters={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByText(/The search reads only the title and the culprit/),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/is:unresolved/)).toBeInTheDocument();
+    });
+
+    it('gives no search hint for plain words or a culprit with a colon in it', () => {
+        expect(searchHint('timeout')).toBeNull();
+        expect(searchHint('App\\Jobs\\Send::handle')).toBeNull();
+        expect(searchHint(null)).toBeNull();
+        expect(searchHint('https://shop.example.com/pay')).toBeNull();
+        expect(searchHint('level:error')).not.toBeNull();
     });
 
     it('says "No unresolved issues." when every issue is resolved or muted', () => {

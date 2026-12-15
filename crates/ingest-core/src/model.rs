@@ -79,6 +79,8 @@ pub struct Event {
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Fatal,
+    /// The Rollbar level `critical`. Sentry has no such level.
+    Critical,
     Error,
     Warning,
     Info,

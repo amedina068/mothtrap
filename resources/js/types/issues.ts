@@ -1,6 +1,7 @@
 import type { Member } from './members';
 
-export type Level = 'fatal' | 'error' | 'warning' | 'info' | 'debug';
+export type Level =
+    'fatal' | 'critical' | 'error' | 'warning' | 'info' | 'debug';
 export type IssueStatus = 'unresolved' | 'resolved' | 'muted';
 
 /** The choices of the issue list filters: the `filters_options` prop. */

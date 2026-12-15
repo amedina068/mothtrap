@@ -239,9 +239,12 @@ async fn dispatch(
     }
 
     let event = event(signal).await?;
+    // A rule with no active channel sends nothing, so it does not count as fired. Else its
+    // "Last alert" shows a time when no alert went out, for example on the default "New issues"
+    // rule of a new project.
     let matched: Vec<&ActiveRule> = rules
         .iter()
-        .filter(|rule| matches(&rule.rule, kind, signal, issue, &event))
+        .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &event))
         .collect();
 
     if matched.is_empty() {
@@ -342,14 +345,16 @@ fn matches(rule: &AlertRule, kind: SignalKind, signal: &SignalRow, issue: &Issue
         .is_none_or(|min_level| severity(issue.level) >= severity(min_level))
 }
 
-/// The severity of a level: debug 1 to fatal 5.
+/// The severity of a level: debug 1 to fatal 6. The Rollbar level `critical` is between `error`
+/// and `fatal`.
 pub fn severity(level: Level) -> u8 {
     match level {
         Level::Debug => 1,
         Level::Info => 2,
         Level::Warning => 3,
         Level::Error => 4,
-        Level::Fatal => 5,
+        Level::Critical => 5,
+        Level::Fatal => 6,
     }
 }
 

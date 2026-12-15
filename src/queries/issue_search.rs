@@ -316,7 +316,7 @@ fn levels(param: Option<&Param>) -> Result<Vec<Level>, InvalidFilter> {
         Some(Param::Text(text)) => vec![Some(text.clone())],
         Some(Param::List(items)) => items.clone(),
     };
-    let invalid = || InvalidFilter::one_of("level", &["fatal", "error", "warning", "info", "debug"]);
+    let invalid = || InvalidFilter::one_of("level", &["fatal", "critical", "error", "warning", "info", "debug"]);
     let mut levels = Vec::new();
 
     for item in items {
@@ -339,6 +339,7 @@ fn levels(param: Option<&Param>) -> Result<Vec<Level>, InvalidFilter> {
 fn parse_level(value: &str) -> Option<Level> {
     match value {
         "fatal" => Some(Level::Fatal),
+        "critical" => Some(Level::Critical),
         "error" => Some(Level::Error),
         "warning" => Some(Level::Warning),
         "info" => Some(Level::Info),
