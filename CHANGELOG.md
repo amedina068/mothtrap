@@ -6,6 +6,89 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+rustybar is now one [Laravel for Rust](https://laravel.com/rust/docs) binary. The binary is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The image has no PHP. The React and shadcn/ui dashboard is the same as before. The URLs, the API and MCP answers, the DSNs and the `--json` output of the commands do not change.
+
+Read "Upgrade" before you upgrade. Every user must log in again after the upgrade.
+
+### Upgrade
+
+Before you upgrade, back up the data volume. These commands stop the container, write the volume `rustybar` to a file in the current folder, and start the container again:
+
+```bash
+docker stop rustybar
+docker run --rm -v rustybar:/data -v "$PWD":/backup alpine \
+  tar czf /backup/rustybar-v0.2.0-$(date +%F).tar.gz -C /data .
+docker start rustybar
+```
+
+With Postgres, also back up the database with `pg_dump`.
+
+Upgrade the instance:
+
+1. Pull the new image: `docker pull ghcr.io/amedina068/rustybar:0.3.0`.
+2. Remove the old container: `docker rm -f rustybar`.
+3. Start the new image on the same volume, with the same environment variables and the same ports. You can also run `install.sh` again. It replaces the container and keeps the volume.
+
+What happens on the first start:
+
+- The start script runs the new migrations. During the migrations, the health check shows `waiting: rustybar runs the migrations`.
+- The app uses the app key in `/data/.secrets/app_key`. The passwords, the two-factor settings, the API tokens, the DSNs, the issues and the encrypted channel settings of v0.2.0 work with no change.
+- The sessions reset. Every user must log in again.
+- An open password reset link of v0.2.0 stops working. Ask for a new link.
+- `CACHE_STORE=file` becomes `database`. The log shows one warning line.
+
+Commands:
+
+- The new form of a command is `rustybar <command>`, for example `docker exec rustybar rustybar rustybar:doctor`.
+- `php artisan <command>` still works through a shim in the image. The shim runs `rustybar <command>`. Old MCP client configs that run `php artisan mcp:start` keep working.
+
+### Security
+
+- Two-factor authentication: after a user confirms the setup, the secret key, QR code and recovery codes routes answer 404. The recovery codes show one time after the confirmation and one time after a new set is made. This closes an exposure of the two-factor secrets in v0.2.0 (B-064).
+
+### Not carried over
+
+These features of v0.2.0 are not in v0.3.0:
+
+- The Postmark and Resend mailers. The `smtp`, `log` and `failover` mailers remain.
+- The breached-password check (`uncompromised`) of the production password rule.
+
+### Known gaps
+
+- The email verification link uses the origin of the request, not `APP_URL`. The trusted-host check limits the risk.
+- Static files from `public/` do not get `X-Content-Type-Options: nosniff` when Caddy does not serve the app.
+- The invitation accept page uses the global history encryption. A browser turns it off on an insecure origin.
+- A REST API route id that is not a number gets 401 with no token and 404 with a token. v0.2.0 answered 404 before the auth.
+- The texts of the commands still show `php artisan ...` command lines. The `php` shim runs them.
+- The doctor checks `storage_link` and `sqlite_php` always pass.
+- `rustybar:openapi` prints the committed OpenAPI files. It does not build them.
+- The 500 page does not show the `rustybar:doctor` line.
+- An ingest request with no end slash (`/api/1/store`) gets 404. Its `OPTIONS` request gets the CORS answer.
+- The issue sorts by `first_seen`, `events` and `users` have no index. The default sort has one.
+- The framework has no `array` mailer, so the "kept in memory" toast does not show.
+- The text limit counts a rare wide character outside the main East Asian ranges as 1 column, not 2.
+- An email subject gets a space in place of a line break.
+- On SQLite, the channel and rule forms write `updated_at` as RFC 3339 text. The alert times use the ingest format.
+- The PHP tests `PagePropsSecretsTest`, `SchemaDocumentTest` and the start tests for a wrong `DB_CONNECTION` and a missing SQLite file are not ported.
+- The security header tests do not cover the `/mcp` routes. No e2e test covers the REST API, MCP or the CLI. The Rust feature tests and the SDK compat suite cover them.
+- Under heavy machine load, some Postgres tests can time out at boot, and some Vitest tests can pass the 5-second limit.
+
+### Rollback
+
+1. Stop and remove the v0.3.0 container: `docker rm -f rustybar`.
+2. Restore the backup to the volume. Put the date of your backup in place of `<date>`:
+
+   ```bash
+   docker run --rm -v rustybar:/data -v "$PWD":/backup alpine \
+     sh -c 'rm -rf /data/* /data/.[!.]* && tar xzf /backup/rustybar-v0.2.0-<date>.tar.gz -C /data'
+   ```
+
+3. Start `ghcr.io/amedina068/rustybar:0.2.0` with the same variables and ports.
+
+v0.2.0 does not start on a database that v0.3.0 migrated. Always restore the backup first.
+
 ## [0.2.0] - 2026-12-14
 
 This release makes the REST API, the MCP server and the ingest more correct and more secure. It has breaking changes for API and MCP clients. Read "Upgrade" and "Breaking changes" before you upgrade. The new React dashboard is not in this release. It ships in v0.3.0.
@@ -199,7 +282,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/amedina068/rustybar/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/amedina068/rustybar/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/amedina068/rustybar/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/amedina068/rustybar/releases/tag/v0.1.0
