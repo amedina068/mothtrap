@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Alert rules with minimum level `fatal` now use `critical`, so they keep firing for Rollbar `critical` events. v0.3.2 stopped those alerts.
+
 ## [0.3.2] - 2026-12-15
 
 This release corrects the faults of the dogfood report of 2026-12-15. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: five changes can affect your alert rules, scripts or MCP clients.
