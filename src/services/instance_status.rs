@@ -1,5 +1,5 @@
 //! The state of the instance in one fast read, as `InstanceStatus` in the PHP app.
-//! `rustybar:status` and the `get-instance-status` MCP tool show the same snapshot.
+//! `status` and the `get-instance-status` MCP tool show the same snapshot.
 
 use laravel::db::{self, col};
 use laravel::prelude::*;

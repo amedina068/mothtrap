@@ -25,7 +25,7 @@ pub struct Rustybar {
     /// The ingest of this process. False when another container runs the ingest.
     #[env("RUSTYBAR_INGEST", default = true)]
     pub ingest_enabled: bool,
-    /// The health URL of the ingest that `rustybar:status` and `rustybar:doctor` call. The
+    /// The health URL of the ingest that `status` and `doctor` call. The
     /// default is `/healthz` of the server of this app (`SERVER_HOST` and `SERVER_PORT`).
     #[env("RUSTYBAR_INGEST_HEALTH_URL")]
     pub ingest_health_url: Option<String>,

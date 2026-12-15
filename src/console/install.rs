@@ -1,7 +1,7 @@
-//! `rustybar:install`: prepares the instance and creates the owner, the first organization and the
+//! `install`: prepares the instance and creates the owner, the first organization and the
 //! first project. A second run creates nothing and returns `exists`.
 //!
-//! The Docker entrypoint runs `rustybar:install --prepare --no-interaction`. The PHP app made the
+//! The Docker entrypoint runs `install --prepare --no-interaction`. The PHP app made the
 //! `public/storage` link there. The Rust app serves no uploaded files, so `prepared.storage_link`
 //! is `not_needed`.
 
@@ -20,10 +20,10 @@ use crate::services::api_tokens::{self, PRODUCT};
 use crate::services::two_factor::random_alphanumeric;
 use crate::services::{login_link, mcp_connect, projects};
 
-const NAME: &str = "rustybar:install";
+const NAME: &str = "install";
 
 /// Prepare this instance and create the owner, the organization and the first project.
-#[command("rustybar:install")]
+#[command("install")]
 pub async fn install(
     /// The name of the owner.
     #[arg(long)]
@@ -107,7 +107,7 @@ pub async fn install(
             EXIT_BAD_INPUT,
             "missing_option",
             "Give --name and --email to create the owner.",
-            "Run rustybar rustybar:install --name=\"Your Name\" --email=you@example.com --json.",
+            "Run rustybar install --name=\"Your Name\" --email=you@example.com --json.",
         );
     };
 

@@ -29,16 +29,13 @@ use crate::services::heartbeats;
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
     schedule
-        .command("rustybar:prune")
+        .command("events:prune")
         .daily_at("03:15")
         .without_overlapping()
         .on_one_runner();
-    schedule
-        .command("rustybar:issues:unmute")
-        .every_minute()
-        .without_overlapping();
+    schedule.command("issues:unmute").every_minute().without_overlapping();
 
-    // The heartbeats of rustybar:status and rustybar:doctor. The scheduler writes its own beat,
+    // The heartbeats of status and doctor. The scheduler writes its own beat,
     // and a queue worker writes the queue beat.
     schedule
         .call(scheduler_heartbeat)

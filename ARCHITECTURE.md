@@ -163,7 +163,7 @@ Handlers in `src/http/handlers/` stay small. A handler validates the input, call
 
 The write operations.
 
-- `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `rustybar:install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
+- `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
 - `create_project`: creates a project with a Sentry key and a Rollbar `post_server_item` token, so an SDK can send at once.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
 - `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions.
@@ -173,8 +173,8 @@ The write operations.
 
 | Module | Role |
 |-------|------|
-| `services::instance_setup` | The first-run state. Setup is necessary while the `users` table is empty. The setup token is an HMAC of `APP_KEY` and a random nonce in `/data/.secrets/setup_nonce` (mode 600). The start script runs `rustybar:setup-url --rotate` on each start, so a setup URL from an old log stops working. |
-| `services::login_link` | A one-time signed login URL (15 minutes) with a nonce in the cache. `rustybar:install` and `rustybar:demo` return it. The link replaces the password only. A user with two-factor authentication on must pass the two-factor challenge after the link. |
+| `services::instance_setup` | The first-run state. Setup is necessary while the `users` table is empty. The setup token is an HMAC of `APP_KEY` and a random nonce in `/data/.secrets/setup_nonce` (mode 600). The start script runs `setup-url --rotate` on each start, so a setup URL from an old log stops working. |
+| `services::login_link` | A one-time signed login URL (15 minutes) with a nonce in the cache. `install` and `demo` return it. The link replaces the password only. A user with two-factor authentication on must pass the two-factor challenge after the link. |
 | `services::app_url` | Absolute URLs on `APP_URL`. Each link that leaves the app, for example in an email, uses it. |
 | `services::api_tokens` | The API tokens of the REST API and the MCP servers, in the Sanctum 4 format of v0.2.0, so old tokens keep working. |
 | `services::two_factor` | TOTP codes and recovery codes. The secret and the codes are encrypted with `APP_KEY`, in the format of v0.2.0. |
@@ -186,11 +186,11 @@ The write operations.
 
 `src/console/envelope.rs` writes the JSON shape of the agent contract: `{"ok":true,"command":"...","schema":1,"data":{},"errors":[]}`. The exit codes are `0` success, `1` failed, `2` bad input and `3` conflict.
 
-The commands are `rustybar:install`, `rustybar:setup-url`, `rustybar:status`, `rustybar:doctor [--fix]`, `rustybar:token:create|list|revoke`, `rustybar:mcp:connect`, `rustybar:user:list`, `rustybar:user:password`, `rustybar:project:create|list|keys`, `rustybar:demo`, `rustybar:prune`, `rustybar:issues:unmute`, `rustybar:alerts:dispatch`, `rustybar:openapi` and `mcp:start`. Run `rustybar list` for the full list.
+The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `rustybar list` for the full list.
 
 ### Ingest health
 
-`services::ingest_health` reads `/healthz` of the server over HTTP, because a command runs in another process. `rustybar:status` and `rustybar:doctor` show the result. `RUSTYBAR_INGEST_HEALTH_URL` changes the URL. `RUSTYBAR_INGEST=false` turns the check off.
+`services::ingest_health` reads `/healthz` of the server over HTTP, because a command runs in another process. `status` and `doctor` show the result. `RUSTYBAR_INGEST_HEALTH_URL` changes the URL. `RUSTYBAR_INGEST=false` turns the check off.
 
 ---
 
@@ -203,7 +203,7 @@ The commands are `rustybar:install`, `rustybar:setup-url`, `rustybar:status`, `r
 5. The form creates the owner, the organization and the first project. Then it logs the owner in and opens `/projects/<id>/first-event`.
 6. After the first user exists, `GET /setup` goes to `/login`, `POST /setup` answers 404, and `/register` answers 404.
 
-`rustybar:install --name --email` does the same from the CLI and returns a one-time login link.
+`install --name --email` does the same from the CLI and returns a one-time login link.
 
 ---
 
@@ -237,7 +237,7 @@ A regression: an event for a resolved issue sets `status = unresolved` and `is_r
 
 The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
-1. `rustybar:alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alerts:dispatch`, 120 s) lets one dispatcher run at a time.
+1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alert-dispatcher`, 120 s) lets one dispatcher run at a time.
 2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. A muted issue sends nothing.
 3. In one transaction, the pass queues one `SendAlertNotification` job for each channel and sets `last_fired_at` on the matched rules. Each signal gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
@@ -251,7 +251,7 @@ The webhook client (`alerts::webhook_http`) is the only network path of the URL 
 
 The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
 
-The schedule is in `src/console/mod.rs`: `rustybar:prune` each day at 03:15, `rustybar:issues:unmute` each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
+The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `issues:unmute` each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
 
 ### Grouping
 
@@ -274,7 +274,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `GET /` | Goes to the dashboard or to the login page. |
 | `GET, POST /setup` | The first-run page. `guest` and `throttle:10,1` middleware. |
 | `GET, POST /register` | Goes to `/setup` on a new instance. After that, 404. There is no public sign-up. |
-| `GET /login/link/{user}/{nonce}` | The one-time login link of `rustybar:install` and `rustybar:demo`. If the user has two-factor authentication on, it sends the user to the two-factor challenge. |
+| `GET /login/link/{user}/{nonce}` | The one-time login link of `install` and `demo`. If the user has two-factor authentication on, it sends the user to the two-factor challenge. |
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/projects/{project}/...` | The issues, an issue page, the releases, the alert rules, the keys and the settings of one project. |
@@ -344,7 +344,7 @@ The `Dockerfile` has three build stages: `assets` (Node, `npm run build`), `bina
 | `rustybar-web` | The HTTP server on `SERVER_PORT` (8080): the dashboard, the ingest routes, `/healthz`, and the ingest worker | |
 | `rustybar-queue` | `queue:work` (not for the `sync` or `null` queue) | `RUSTYBAR_QUEUE_WORKER=false` |
 | `rustybar-scheduler` | `schedule:work` | `RUSTYBAR_SCHEDULER=false` |
-| `rustybar-alerts` | `rustybar:alerts:dispatch --loop` | `RUSTYBAR_ALERTS=false` |
+| `rustybar-alerts` | `alerts:dispatch --loop` | `RUSTYBAR_ALERTS=false` |
 | `rustybar-caddy` | Caddy with automatic HTTPS, only when `APP_DOMAIN` is set | `CADDY_ENABLED=false` |
 | `rustybar-ready` | Waits for `/up`, then prints the ready line and the URL to open | |
 
@@ -367,7 +367,7 @@ Each longrun service depends on `rustybar-init`. If the start script fails, the 
 2. It waits for the database (`RUSTYBAR_DB_WAIT_SECONDS`, 300 by default) with `migrate:status`.
 3. With no `APP_KEY` and no key file, it makes the key file only when the database is empty. A database with data and no key stops the start.
 4. It runs `migrate --force`.
-5. It makes a new setup token (`rustybar:setup-url --rotate`).
+5. It makes a new setup token (`setup-url --rotate`).
 
 The health check passes with `waiting: rustybar runs the migrations` while the script runs.
 
@@ -376,7 +376,7 @@ The health check passes with `waiting: rustybar runs the migrations` while the s
 - No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable.
 - `deploy/docker/rustybar/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/rustybar` reads it, so `docker exec rustybar rustybar <command>` has the key.
 - The app reads the `DB_*` variables, and `DB_SEARCH_PATH` for Postgres. The ingest uses the connection of the app.
-- `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `RUSTYBAR_INGEST` and `RUSTYBAR_INGEST_HEALTH_URL` change only the ingest check of `rustybar:status` and `rustybar:doctor`.
+- `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `RUSTYBAR_INGEST` and `RUSTYBAR_INGEST_HEALTH_URL` change only the ingest check of `status` and `doctor`.
 
 `docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume.
 
@@ -404,5 +404,5 @@ CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on P
 - Times are UTC. The ingest writes the text format `YYYY-MM-DD HH:MM:SS`. Write and compare times through `support::utc`, so text comparison and `ORDER BY` work on SQLite.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres.
 - A project of another organization answers 404, not 403.
-- Each `rustybar:` command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.
+- Each rustybar command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.
 - Docs, log lines and user-facing text use Simple English (ASD-STE100).

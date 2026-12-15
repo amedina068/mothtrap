@@ -5,7 +5,7 @@ use crate::console::envelope::Output;
 use crate::services::instance_setup;
 
 /// Print the URL of the setup page that creates the owner account.
-#[command("rustybar:setup-url")]
+#[command("setup-url")]
 async fn setup_url(
     /// Make a new setup token first. Each old setup URL stops working.
     #[arg(long)]
@@ -15,7 +15,7 @@ async fn setup_url(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:setup-url", json);
+    let mut output = Output::new(console, "setup-url", json);
 
     if rotate {
         instance_setup::rotate()?;

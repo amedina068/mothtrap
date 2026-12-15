@@ -1,4 +1,4 @@
-//! `rustybar:openapi`: the OpenAPI document of the REST API.
+//! `openapi`: the OpenAPI document of the REST API.
 //!
 //! The PHP app made the document with Scramble from the controllers. The Rust app has no
 //! generator, so `docs/api/openapi.yaml` is the source, and `docs/api/openapi.json` holds the
@@ -18,7 +18,7 @@ pub const YAML: &str = include_str!("../../docs/api/openapi.yaml");
 pub const JSON: &str = include_str!("../../docs/api/openapi.json");
 
 /// Write the OpenAPI document of the REST API as YAML.
-#[command("rustybar:openapi")]
+#[command("openapi")]
 pub async fn openapi(
     /// The file to write, relative to the project folder.
     #[arg(long, default_value = "docs/api/openapi.yaml")]
@@ -31,7 +31,7 @@ pub async fn openapi(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:openapi", json);
+    let mut output = Output::new(console, "openapi", json);
 
     if json {
         let mut document: Value = serde_json::from_str(JSON)?;

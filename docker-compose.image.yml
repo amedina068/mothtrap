@@ -30,7 +30,7 @@
 # An update from v0.2.0 keeps the data volume. The first start of the new
 # image runs the new migrations. Keep the volume: it holds the app key.
 # To show the setup URL again, run:
-#   docker compose -f docker-compose.image.yml exec web rustybar rustybar:setup-url
+#   docker compose -f docker-compose.image.yml exec web rustybar setup-url
 
 x-app: &app
   image: ${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}:${RUSTYBAR_VERSION:-latest}

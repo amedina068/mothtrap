@@ -1,4 +1,4 @@
-//! The output of the `rustybar:*` commands. With `--json`, stdout holds one JSON object:
+//! The output of the rustybar commands. With `--json`, stdout holds one JSON object:
 //! `{"ok": true, "command": "<name>", "schema": 1, "data": {...}, "errors": []}`, pretty with
 //! 4 spaces, unescaped slashes and Unicode, as the PHP app writes it.
 
@@ -80,7 +80,7 @@ pub fn pretty(value: &impl Serialize) -> laravel::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The output of one `rustybar:*` command, as the `WritesJsonOutput` trait of the PHP app. In JSON
+/// The output of one rustybar command, as the `WritesJsonOutput` trait of the PHP app. In JSON
 /// mode, stdout holds one envelope and each message for a human goes to stderr.
 pub struct Output<'a> {
     pub console: &'a mut Console,

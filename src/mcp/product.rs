@@ -48,7 +48,7 @@ pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -
         return error(
             "missing_ability",
             &format!("The token does not have the {ability} ability."),
-            &format!("Create a token with this ability: rustybar rustybar:token:create --abilities={ability}."),
+            &format!("Create a token with this ability: rustybar token:create --abilities={ability}."),
         );
     }
 

@@ -2,7 +2,7 @@
     {
         "name": "get-instance-status",
         "title": "Get instance status",
-        "description": "Returns the version, the app URL, the database state, the pending migrations, the health of the Rust ingest, the queue and scheduler heartbeats, the storage, the mail driver, the MCP state, whether an owner exists, the count of projects and the events of the last hour. The same data as rustybar rustybar:status --json.",
+        "description": "Returns the version, the app URL, the database state, the pending migrations, the health of the Rust ingest, the queue and scheduler heartbeats, the storage, the mail driver, the MCP state, whether an owner exists, the count of projects and the events of the last hour. The same data as rustybar status --json.",
         "inputSchema": {
             "type": "object",
             "properties": {}
@@ -18,7 +18,7 @@
     {
         "name": "run-doctor",
         "title": "Run doctor",
-        "description": "Runs the health checks of rustybar rustybar:doctor: the app key, the database, the migrations, the ingest schema marker, the storage, the Rust ingest, the spool, the queue and scheduler heartbeats, the alert dispatcher, the cache, the mail, the owner, APP_ENV, APP_DEBUG and SQLite on PHP older than 8.4. Each check has an id, a status (ok, warn or fail), a message and a fix. The output masks each token. This tool runs no fix. To run the safe fixes, run rustybar rustybar:doctor --fix on the server.",
+        "description": "Runs the health checks of rustybar doctor: the app key, the database, the migrations, the ingest schema marker, the storage, the Rust ingest, the spool, the queue and scheduler heartbeats, the alert dispatcher, the cache, the mail, the owner, APP_ENV and APP_DEBUG. Each check has an id, a status (ok, warn or fail), a message and a fix. The output masks each token. This tool runs no fix. To run the safe fixes, run rustybar doctor --fix on the server.",
         "inputSchema": {
             "type": "object",
             "properties": {}
@@ -50,7 +50,7 @@
     {
         "name": "list-projects",
         "title": "List projects",
-        "description": "Lists the projects of every organization of this instance: id, name, slug, platform, organization, the count of unresolved issues, the Sentry DSN and the Rollbar endpoint and access token. Give the DSN or the token to the app that must send its errors here. The same data as rustybar rustybar:project:list --json.",
+        "description": "Lists the projects of every organization of this instance: id, name, slug, platform, organization, the count of unresolved issues, the Sentry DSN and the Rollbar endpoint and access token. Give the DSN or the token to the app that must send its errors here. The same data as rustybar project:list --json.",
         "inputSchema": {
             "type": "object",
             "properties": {}

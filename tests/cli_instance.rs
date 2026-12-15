@@ -1,4 +1,4 @@
-//! `rustybar:status` and `rustybar:doctor`, as `StatusCommandTest` and `DoctorCommandTest` of the
+//! `status` and `doctor`, as `StatusCommandTest` and `DoctorCommandTest` of the
 //! PHP app. The health URL of the ingest goes to the fake HTTP client.
 
 mod cli_support;
@@ -135,7 +135,7 @@ async fn the_status_has_every_field_of_the_contract(app: Application) -> laravel
     event(issue, project.id, 5).await?;
     event(issue, project.id, 180).await?;
 
-    let (code, json, _) = run_json(&app, &["rustybar:status"]).await;
+    let (code, json, _) = run_json(&app, &["status"]).await;
 
     assert_eq!(code, 0);
     let data = &json["data"];
@@ -191,7 +191,7 @@ async fn the_status_has_every_field_of_the_contract(app: Application) -> laravel
 async fn the_heartbeats_show_in_the_status(app: Application) -> laravel::Result<()> {
     let _http = healthy();
 
-    let (_, json, _) = run_json(&app, &["rustybar:status"]).await;
+    let (_, json, _) = run_json(&app, &["status"]).await;
     assert!(json["data"]["queue"]["heartbeat_at"].is_null());
     assert_eq!(json["data"]["queue"]["healthy"], false);
     assert_eq!(json["data"]["scheduler"]["healthy"], false);
@@ -199,13 +199,13 @@ async fn the_heartbeats_show_in_the_status(app: Application) -> laravel::Result<
     heartbeats::beat(heartbeats::QUEUE).await?;
     heartbeats::beat(heartbeats::SCHEDULER).await?;
 
-    let (_, json, _) = run_json(&app, &["rustybar:status"]).await;
+    let (_, json, _) = run_json(&app, &["status"]).await;
     assert_eq!(json["data"]["queue"]["worker"], "queue:work");
     assert_eq!(json["data"]["queue"]["healthy"], true);
     assert!(json["data"]["scheduler"]["last_run_at"].is_string());
     assert_eq!(json["data"]["scheduler"]["healthy"], true);
 
-    let (_, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "queue_heartbeat")["status"], "ok");
     assert_eq!(check(&json, "scheduler_heartbeat")["status"], "ok");
 
@@ -216,7 +216,7 @@ async fn the_heartbeats_show_in_the_status(app: Application) -> laravel::Result<
 async fn a_new_instance_shows_the_setup_url(app: Application) {
     let _http = healthy();
 
-    let (_, json, _) = run_json(&app, &["rustybar:status"]).await;
+    let (_, json, _) = run_json(&app, &["status"]).await;
 
     assert_eq!(json["data"]["owner_exists"], false);
     assert!(
@@ -231,7 +231,7 @@ async fn a_new_instance_shows_the_setup_url(app: Application) {
 async fn an_ingest_that_does_not_answer_is_reported_and_does_not_fail_the_status(app: Application) {
     let _http = client::fake().with("*/healthz*", client::failed_connection());
 
-    let (code, json, _) = run_json(&app, &["rustybar:status"]).await;
+    let (code, json, _) = run_json(&app, &["status"]).await;
 
     assert_eq!(code, 0);
     assert_eq!(json["data"]["ingest"]["reachable"], false);
@@ -243,7 +243,7 @@ async fn an_ingest_that_does_not_answer_is_reported_and_does_not_fail_the_status
 async fn an_ingest_that_is_off_is_not_called(app: Application) {
     let http = client::fake();
 
-    let (_, json, _) = run_json(&app, &["rustybar:status"]).await;
+    let (_, json, _) = run_json(&app, &["status"]).await;
 
     assert_eq!(json["data"]["ingest"]["enabled"], false);
     assert_eq!(json["data"]["ingest"]["status"], "off");
@@ -254,7 +254,7 @@ async fn an_ingest_that_is_off_is_not_called(app: Application) {
 async fn the_status_text_has_one_line_for_each_part(app: Application) {
     let _http = healthy();
 
-    let result = app.command("rustybar:status").await;
+    let result = app.command("status").await;
     result.assert_successful();
 
     for label in [
@@ -277,7 +277,7 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
     let _http = healthy();
     owner().await?;
 
-    let (code, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (code, json, _) = run_json(&app, &["doctor"]).await;
     let list = checks(&json);
     let ids: Vec<&str> = list.iter().map(|check| check["id"].as_str().unwrap()).collect();
 
@@ -289,7 +289,6 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
             "migrations",
             "schema_marker",
             "storage_writable",
-            "storage_link",
             "ingest",
             "spool",
             "queue_heartbeat",
@@ -300,7 +299,6 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
             "owner",
             "app_env",
             "app_debug",
-            "sqlite_php",
         ]
     );
 
@@ -311,7 +309,6 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
         "ingest",
         "spool",
         "alert_dispatcher",
-        "storage_link",
     ] {
         assert_eq!(check(&json, id)["status"], "ok", "{id}");
     }
@@ -340,7 +337,7 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
 async fn an_ingest_that_does_not_answer_fails(app: Application) {
     let _http = client::fake().with("*/healthz*", client::failed_connection());
 
-    let (code, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (code, json, _) = run_json(&app, &["doctor"]).await;
 
     assert_eq!(code, 1);
     assert_eq!(check(&json, "ingest")["status"], "fail");
@@ -359,14 +356,14 @@ async fn the_spool_check_reads_the_size_and_the_limit(app: Application) {
     let folder = spool_folder("full");
     std::fs::write(folder.join("segment-00000000000000000001.log"), vec![b'x'; 870_000]).unwrap();
 
-    let (_, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "spool")["status"], "warn");
 
     std::fs::write(folder.join("segment-00000000000000000002.log"), vec![b'x'; 200_000]).unwrap();
     // A file that is not a segment does not count.
     std::fs::write(folder.join("cursor"), vec![b'x'; 900_000]).unwrap();
 
-    let (code, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (code, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "spool")["status"], "fail");
     assert!(check(&json, "spool")["message"].as_str().unwrap().contains("429"));
     assert_eq!(code, 1);
@@ -379,11 +376,11 @@ async fn fix_creates_a_missing_spool_folder(app: Application) {
     let _http = healthy();
     let folder = spool_folder("missing");
 
-    let (_, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "spool")["status"], "warn");
     assert!(!folder.exists());
 
-    let (_, json, _) = run_json(&app, &["rustybar:doctor", "--fix"]).await;
+    let (_, json, _) = run_json(&app, &["doctor", "--fix"]).await;
     assert_eq!(check(&json, "spool")["status"], "ok");
     assert_eq!(check(&json, "spool")["fixed"], true);
     assert!(folder.is_dir());
@@ -400,7 +397,7 @@ async fn the_schema_marker_must_have_run(app: Application) -> laravel::Result<()
         .delete()
         .await?;
 
-    let (code, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (code, json, _) = run_json(&app, &["doctor"]).await;
 
     assert_eq!(code, 1);
     assert_eq!(check(&json, "schema_marker")["status"], "fail");
@@ -423,18 +420,13 @@ async fn the_alert_dispatcher_warns_when_signals_wait(app: Application) -> larav
             .await?;
     }
 
-    let (_, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
     let dispatcher = check(&json, "alert_dispatcher");
 
     assert_eq!(dispatcher["status"], "warn");
     assert!(dispatcher["message"].as_str().unwrap().contains("1 alert signal "));
     assert!(dispatcher["fix"].as_str().unwrap().contains("rustybar-alerts"));
-    assert!(
-        dispatcher["fix"]
-            .as_str()
-            .unwrap()
-            .contains("rustybar:alerts:dispatch --loop")
-    );
+    assert!(dispatcher["fix"].as_str().unwrap().contains("alerts:dispatch --loop"));
 
     Ok(())
 }
@@ -444,11 +436,11 @@ async fn the_output_masks_a_token(app: Application) {
     let _http = client::fake().with("*/healthz*", client::failed_connection());
     let masked = format!("{}{}", &TOKEN[..4], "•".repeat(TOKEN.len() - 4));
 
-    let (_, json, raw) = run_json(&app, &["rustybar:doctor"]).await;
+    let (_, json, raw) = run_json(&app, &["doctor"]).await;
     assert!(check(&json, "ingest")["message"].as_str().unwrap().contains(&masked));
     assert!(!raw.contains(TOKEN));
 
-    let text = app.command("rustybar:doctor").await;
+    let text = app.command("doctor").await;
     assert!(!text.output().contains(TOKEN));
     assert!(!text.error_output().contains(TOKEN));
 }
@@ -457,7 +449,7 @@ async fn the_output_masks_a_token(app: Application) {
 async fn debug_mode_off_gets_no_debug_warning(app: Application) {
     let _http = healthy();
 
-    let (_, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
 
     assert_eq!(check(&json, "app_debug")["status"], "ok");
     assert_eq!(check(&json, "app_debug")["message"], "APP_DEBUG is false.");
@@ -467,7 +459,7 @@ async fn debug_mode_off_gets_no_debug_warning(app: Application) {
 async fn an_environment_that_is_not_production_and_debug_mode_warn(app: Application) {
     let _http = healthy();
 
-    let (_, json, _) = run_json(&app, &["rustybar:doctor"]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
     let environment = check(&json, "app_env");
     let debug = check(&json, "app_debug");
 
@@ -489,7 +481,7 @@ async fn an_environment_that_is_not_production_and_debug_mode_warn(app: Applicat
 async fn the_doctor_text_has_a_fix_line_for_each_problem(app: Application) {
     let _http = healthy();
 
-    let result = app.command("rustybar:doctor").await;
+    let result = app.command("doctor").await;
     let output = result.output();
 
     assert!(output.contains("owner"));
@@ -502,8 +494,44 @@ async fn the_doctor_text_has_a_fix_line_for_each_problem(app: Application) {
 async fn fix_with_json_writes_one_json_object(app: Application) {
     let _http = healthy();
 
-    let (code, json, _) = run_json(&app, &["rustybar:doctor", "--fix"]).await;
+    let (code, json, _) = run_json(&app, &["doctor", "--fix"]).await;
 
     assert!(code <= 1);
     assert!(json["data"]["checks"].is_array());
+}
+
+/// v0.3.1 removed the `rustybar:` prefix of the commands, with no alias. Each old name gets the
+/// unknown command error of the framework, a non-zero exit code and no stdout. The test builds
+/// each old name from the prefix, so the repo holds the old names only in the changelog.
+#[laravel::test]
+async fn an_old_command_name_is_unknown(app: Application) {
+    let prefix = ["rustybar", ":"].concat();
+
+    for name in [
+        "alerts:dispatch",
+        "demo",
+        "doctor",
+        "install",
+        "issues:unmute",
+        "mcp:connect",
+        "openapi",
+        "project:create",
+        "project:keys",
+        "project:list",
+        "prune",
+        "setup-url",
+        "status",
+        "token:create",
+        "token:list",
+        "token:revoke",
+        "user:list",
+        "user:password",
+    ] {
+        let old = format!("{prefix}{name}");
+        let result = app.command_args([old.as_str(), "--json"]).await;
+
+        result.assert_failed();
+        assert_eq!(result.output(), "", "{old} writes nothing to stdout");
+        assert!(result.error_output().contains(&old), "{old}: {}", result.error_output());
+    }
 }

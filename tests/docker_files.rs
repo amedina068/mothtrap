@@ -140,15 +140,15 @@ fn the_services_run_the_commands_of_the_binary() {
     assert!(run("rustybar-web").contains("exec /app/rustybar\n"));
     assert!(run("rustybar-queue").contains("exec /app/rustybar queue:work"));
     assert!(run("rustybar-scheduler").contains("exec /app/rustybar schedule:work"));
-    assert!(run("rustybar-alerts").contains("exec /app/rustybar rustybar:alerts:dispatch --loop"));
-    assert!(run("rustybar-ready").contains("/app/rustybar rustybar:setup-url"));
+    assert!(run("rustybar-alerts").contains("exec /app/rustybar alerts:dispatch --loop"));
+    assert!(run("rustybar-ready").contains("/app/rustybar setup-url"));
 }
 
 /// The commands that the services and the start script run must exist in the app.
 #[test]
 fn the_commands_of_the_image_exist_in_the_app() {
-    assert!(file("src/console/alerts_dispatch.rs").contains(r#"#[command("rustybar:alerts:dispatch""#));
-    assert!(file("src/console/setup_url.rs").contains(r#"#[command("rustybar:setup-url")]"#));
+    assert!(file("src/console/alerts_dispatch.rs").contains(r#"#[command("alerts:dispatch""#));
+    assert!(file("src/console/setup_url.rs").contains(r#"#[command("setup-url")]"#));
     assert!(file("src/console/setup_url.rs").contains("rotate: bool"));
 }
 
@@ -164,7 +164,7 @@ fn the_start_script_makes_a_key_only_for_an_empty_database() {
         .unwrap();
     let make = init.find(r#"printf '%s\n' "$key" > "$APP_KEY_FILE.tmp""#).unwrap();
     let migrate = init.find("/app/rustybar migrate --force --no-interaction").unwrap();
-    let rotate = init.find("/app/rustybar rustybar:setup-url --rotate").unwrap();
+    let rotate = init.find("/app/rustybar setup-url --rotate").unwrap();
 
     assert!(refuse < make, "the script checks the database before it makes a key");
     assert!(make < migrate, "the script makes the key before the migrations");
@@ -375,4 +375,79 @@ fn the_product_shows_no_php_artisan_command() {
     }
 
     assert!(offenders.is_empty(), "use `rustybar <command>`: {offenders:?}");
+}
+
+/// The names of the commands before v0.3.1, without the prefix. The test builds each old name from
+/// the prefix and this list, so the test file holds no old name.
+const OLD_COMMAND_NAMES: [&str; 18] = [
+    "alerts:dispatch",
+    "demo",
+    "doctor",
+    "install",
+    "issues:unmute",
+    "mcp:connect",
+    "openapi",
+    "project:create",
+    "project:keys",
+    "project:list",
+    "prune",
+    "setup-url",
+    "status",
+    "token:create",
+    "token:list",
+    "token:revoke",
+    "user:list",
+    "user:password",
+];
+
+/// True when `line` holds the old name `prefix:name` as a whole word, so `rustybar:prune-x` does
+/// not count.
+fn holds_old_name(line: &str, old: &str) -> bool {
+    line.match_indices(old).any(|(start, _)| {
+        line[start + old.len()..]
+            .chars()
+            .next()
+            .is_none_or(|next| !(next.is_ascii_alphanumeric() || next == '-' || next == '_'))
+    })
+}
+
+/// v0.3.1 removed the `rustybar:` prefix of the commands, with no alias. An old name stays only in
+/// the changelog, and in the upgrade test, which runs the v0.2.0 image that knows only the old
+/// names.
+#[test]
+fn no_file_names_an_old_command() {
+    const ALLOWED_FILES: [&str; 2] = ["CHANGELOG.md", "scripts/test-upgrade.sh"];
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let listing = std::process::Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(root)
+        .output()
+        .expect("git lists the files of the repo");
+    assert!(listing.status.success(), "git ls-files failed");
+
+    let prefix = ["rustybar", ":"].concat();
+    let old_names: Vec<String> = OLD_COMMAND_NAMES.iter().map(|name| format!("{prefix}{name}")).collect();
+    let wrapper_with_prefix = format!("rustybar {prefix}");
+
+    let mut offenders = Vec::new();
+    for relative in String::from_utf8(listing.stdout).unwrap().split('\0') {
+        if relative.is_empty() || ALLOWED_FILES.contains(&relative) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(root.join(relative)) else {
+            continue;
+        };
+        for (number, line) in text.lines().enumerate() {
+            let old = old_names.iter().any(|old| holds_old_name(line, old));
+            if old || line.contains(&wrapper_with_prefix) {
+                offenders.push(format!("{relative}:{}", number + 1));
+            }
+        }
+    }
+
+    assert!(
+        offenders.is_empty(),
+        "use the command name with no prefix: {offenders:?}"
+    );
 }

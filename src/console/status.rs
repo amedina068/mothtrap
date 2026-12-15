@@ -1,4 +1,4 @@
-//! `rustybar:status`: the version, database, ingest, queue, scheduler, mail and MCP state of the
+//! `status`: the version, database, ingest, queue, scheduler, mail and MCP state of the
 //! instance in one fast read.
 
 use laravel::console::{Console, command};
@@ -9,14 +9,14 @@ use crate::console::projects::text;
 use crate::services::{instance_status, mcp_connect};
 
 /// Show the version, database, ingest, queue, scheduler, mail and MCP state of this instance.
-#[command("rustybar:status")]
+#[command("status")]
 pub async fn status(
     /// Write one JSON object to stdout.
     #[arg(long)]
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:status", json);
+    let mut output = Output::new(console, "status", json);
     let data = instance_status::snapshot().await;
     let connected = data["database"]["connected"] == Value::Bool(true);
     let errors = if connected {
@@ -29,7 +29,7 @@ pub async fn status(
                 text(&data["database"]["driver"]),
                 text(&data["database"]["error"])
             ),
-            "Make sure that the DB_* variables are correct and that the database server runs. Then run rustybar rustybar:doctor.",
+            "Make sure that the DB_* variables are correct and that the database server runs. Then run rustybar doctor.",
         )]
     };
 

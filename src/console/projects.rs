@@ -1,4 +1,4 @@
-//! `rustybar:project:create`, `rustybar:project:list` and `rustybar:project:keys`: the projects and
+//! `project:create`, `project:list` and `project:keys`: the projects and
 //! the values that an SDK needs. The CLI sees the Rollbar server token in full.
 
 use laravel::console::{Console, command};
@@ -9,7 +9,7 @@ use crate::models::Project;
 use crate::services::{instance_projects, project_urls, projects};
 
 /// Create a project and print its DSN and Rollbar token.
-#[command("rustybar:project:create")]
+#[command("project:create")]
 pub async fn project_create(
     /// The name of the project.
     #[arg(long)]
@@ -25,7 +25,7 @@ pub async fn project_create(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:project:create", json);
+    let mut output = Output::new(console, "project:create", json);
     let name = name.unwrap_or_default().trim().to_owned();
 
     if name.is_empty() {
@@ -43,13 +43,13 @@ pub async fn project_create(
                 EXIT_BAD_INPUT,
                 "organization_not_found",
                 &format!("No organization has the id or slug {reference}."),
-                "Run rustybar rustybar:project:list to see the organizations.",
+                "Run rustybar project:list to see the organizations.",
             ),
             None => output.fail(
                 EXIT_BAD_INPUT,
                 "no_organization",
                 "This instance has no organization.",
-                "Run rustybar rustybar:install first.",
+                "Run rustybar install first.",
             ),
         };
     };
@@ -88,7 +88,7 @@ pub async fn project_create(
 }
 
 /// List the projects with their DSN and Rollbar token.
-#[command("rustybar:project:list")]
+#[command("project:list")]
 pub async fn project_list(
     /// Show only the projects of the organization with this id or slug.
     #[arg(long)]
@@ -98,7 +98,7 @@ pub async fn project_list(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:project:list", json);
+    let mut output = Output::new(console, "project:list", json);
     let mut query = Project::query().filter(Project::is_live());
 
     if let Some(reference) = &organization {
@@ -107,7 +107,7 @@ pub async fn project_list(
                 EXIT_BAD_INPUT,
                 "organization_not_found",
                 &format!("No organization has the id or slug {reference}."),
-                "Run rustybar rustybar:project:list without --organization to see the organizations.",
+                "Run rustybar project:list without --organization to see the organizations.",
             );
         };
 
@@ -159,7 +159,7 @@ pub async fn describe_all(list: Vec<Project>) -> laravel::Result<Vec<Value>> {
 }
 
 /// List the Sentry keys and Rollbar tokens of a project.
-#[command("rustybar:project:keys")]
+#[command("project:keys")]
 pub async fn project_keys(
     /// The id or slug of the project, or organization-slug/project-slug.
     project: String,
@@ -168,13 +168,13 @@ pub async fn project_keys(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:project:keys", json);
+    let mut output = Output::new(console, "project:keys", json);
     let Some(found) = projects::find(&project).await? else {
         return output.fail(
             EXIT_BAD_INPUT,
             "project_not_found",
             &format!("No project has the id or slug {project}."),
-            "Run rustybar rustybar:project:list to find the project.",
+            "Run rustybar project:list to find the project.",
         );
     };
     let keys = projects::keys(&found).await?;

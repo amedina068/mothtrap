@@ -1,4 +1,4 @@
-//! `rustybar:mcp:connect`: the command or the config that connects an MCP client to `/mcp`.
+//! `mcp:connect`: the command or the config that connects an MCP client to `/mcp`.
 
 use laravel::console::{Console, command};
 use serde_json::{Value, json};
@@ -9,7 +9,7 @@ use crate::services::api_tokens::{self, PRODUCT};
 use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_ENV};
 
 /// Print the command or config that connects an MCP client to this instance.
-#[command("rustybar:mcp:connect")]
+#[command("mcp:connect")]
 pub async fn mcp_connect(
     /// claude, codex, cursor or json.
     #[arg(long, default_value = "claude")]
@@ -25,7 +25,7 @@ pub async fn mcp_connect(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:mcp:connect", json);
+    let mut output = Output::new(console, "mcp:connect", json);
     let client = client.to_lowercase();
 
     if !CLIENTS.contains(&client.as_str()) {
@@ -54,7 +54,7 @@ pub async fn mcp_connect(
                 EXIT_BAD_INPUT,
                 "user_not_found",
                 "No user matches for the new token.",
-                "Run rustybar rustybar:install first, or give --user=<email>.",
+                "Run rustybar install first, or give --user=<email>.",
             );
         };
         let abilities: Vec<String> = PRODUCT.iter().map(|ability| (*ability).to_owned()).collect();
@@ -80,7 +80,7 @@ fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
     let client = data["client"].as_str().unwrap_or_default();
 
     if data["token"].is_null() && matches!(client, "claude" | "codex") {
-        output.line("# Set the token first. Create one with rustybar rustybar:token:create --name=agent.");
+        output.line("# Set the token first. Create one with rustybar token:create --name=agent.");
         output.line(format!("export {TOKEN_ENV}=<token>"));
     } else if let Some(env) = data["env"].as_str() {
         output.line(env);

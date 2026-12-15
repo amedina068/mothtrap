@@ -23,7 +23,7 @@ v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the las
 - `src/queries/`: read queries that do not fit one model, for example `project_stats`.
 - `src/models/`: one file for each table, with its factory.
 - `src/config/`: the config sections. `database.rs` reads the `DB_*` variables.
-- `src/console/`: the console commands, for example `rustybar:setup-url`.
+- `src/console/`: the console commands, for example `setup-url`.
 - `src/routes/api.rs`, `src/routes/mcp.rs`, `src/mcp/`: the REST API and the two MCP servers.
 - `src/view.rs`: MiniJinja functions for the root view `resources/views/app.html`.
 - `database/migrations/`: the migrations. The file name is the name in the `migrations` table. Never rename a migration that ran.

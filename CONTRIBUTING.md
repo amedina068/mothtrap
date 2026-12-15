@@ -35,7 +35,7 @@ One binary serves the dashboard, the ingest, the REST API, the MCP servers, the 
 5. Get the setup URL:
 
    ```bash
-   laravel rustybar:setup-url
+   laravel setup-url
    ```
 
 6. Start the app server, the queue worker and Vite. Then open the setup URL and create the owner account:
@@ -57,7 +57,7 @@ The app serves the ingest routes of the SDKs on the same port as the dashboard.
 
 ## First day: send an event
 
-Use the setup page to create the owner and the first project. Or run `laravel rustybar:install --name="Ada" --email=ada@example.com`. The command prints a one-time login link.
+Use the setup page to create the owner and the first project. Or run `laravel install --name="Ada" --email=ada@example.com`. The command prints a one-time login link.
 
 Send one Sentry event. Put the key of the DSN in place of `<key>`. The first-run page and the Keys page of the project show the DSN. The `1` in the URL is the project id.
 
@@ -187,7 +187,7 @@ The app owns every migration. The ingest never changes the schema.
 - Keep all the code in functions. The last line calls `main`, so a partial download runs nothing.
 - Before you open the pull request, run `bash install.sh --dry-run`.
 
-If you change the install steps or a `rustybar:` command, also change `README.md` and `INSTALL.md`. `INSTALL.md` gives the steps to an AI agent, so each command and each JSON field in it must be correct.
+If you change the install steps or a rustybar command, also change `README.md` and `INSTALL.md`. `INSTALL.md` gives the steps to an AI agent, so each command and each JSON field in it must be correct.
 
 ## The SDK snippets
 

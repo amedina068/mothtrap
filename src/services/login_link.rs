@@ -1,4 +1,4 @@
-//! One-time login links for the CLI. `rustybar:install` and `rustybar:demo` print one, so the
+//! One-time login links for the CLI. `install` and `demo` print one, so the
 //! owner can log in with no password.
 //!
 //! The URL is `/login/link/{user}/{nonce}?expires=..&signature=..`. The signature is relative, as

@@ -511,7 +511,7 @@ read_setup_url() {
     step "Read the setup URL"
 
     if [ "$DRY_RUN" = true ]; then
-        printf '      %s$ docker exec %s rustybar rustybar:setup-url%s\n' "$DIM" "$RUSTYBAR_CONTAINER" "$RESET"
+        printf '      %s$ docker exec %s rustybar setup-url%s\n' "$DIM" "$RUSTYBAR_CONTAINER" "$RESET"
         SETUP_URL="$APP_URL/setup?token=<token>"
         step_done "Skipped in a dry run"
         return
@@ -519,7 +519,7 @@ read_setup_url() {
 
     local output
     # The setup URL goes to the terminal only, never to the log.
-    output="$(docker exec "$RUSTYBAR_CONTAINER" rustybar rustybar:setup-url --no-interaction 2>/dev/null || true)"
+    output="$(docker exec "$RUSTYBAR_CONTAINER" rustybar setup-url --no-interaction 2>/dev/null || true)"
     SETUP_URL="$(printf '%s\n' "$output" | grep -Eo 'https?://[^[:space:]"]+/setup\?token=[A-Za-z0-9]+' | head -n 1 || true)"
 
     if [ -n "$SETUP_URL" ]; then
@@ -565,7 +565,7 @@ summary() {
     fi
     lines+=("")
     lines+=("Connect an AI agent:")
-    lines+=("  docker exec $RUSTYBAR_CONTAINER rustybar rustybar:mcp:connect --client=claude")
+    lines+=("  docker exec $RUSTYBAR_CONTAINER rustybar mcp:connect --client=claude")
 
     local width=0 line
     for line in "${lines[@]}"; do

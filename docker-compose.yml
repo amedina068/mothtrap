@@ -5,7 +5,7 @@
 #   docker compose logs -f web
 # The last log line is the URL to open. Open it and create the owner account.
 # To show the setup URL again, run:
-#   docker compose exec web rustybar rustybar:setup-url
+#   docker compose exec web rustybar setup-url
 #
 # Postgres 17 (the "postgres" profile):
 # 1. Write a .env file with these lines. Make the password with

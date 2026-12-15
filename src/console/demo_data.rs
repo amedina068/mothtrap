@@ -1,4 +1,4 @@
-//! The data of `rustybar:demo`, as `DemoData` in the PHP app: one organization with 3 members, an
+//! The data of `demo`, as `DemoData` in the PHP app: one organization with 3 members, an
 //! open invitation, 3 channels, and 2 projects with keys, releases, environments, alert rules,
 //! issues, hourly counts, events, tags, filter pairs, activity and comments.
 //!

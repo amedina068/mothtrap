@@ -22,7 +22,7 @@ done
 started="$(cat /run/rustybar/started-at 2>/dev/null || date +%s)"
 seconds=$(( $(date +%s) - started ))
 
-setup_url="$(/app/rustybar rustybar:setup-url --no-interaction 2>/dev/null)" || setup_url=""
+setup_url="$(/app/rustybar setup-url --no-interaction 2>/dev/null)" || setup_url=""
 case "$setup_url" in
     http://* | https://*) open_url="$setup_url" ;;
     *) open_url="$APP_URL" ;;

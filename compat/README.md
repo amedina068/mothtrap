@@ -15,7 +15,7 @@ harness/compat.py <── sqlite3 in rustybar-core ─────────�
 
 - `run.sh` runs the unit tests of the harness, then `harness/compat.py`.
 - `compose.yml` starts the rustybar image on a new volume and the recording proxy on the network `rustybar-compat`.
-- `harness/compat.py` creates the owner with `rustybar:install --json`. Then it creates one project for each target with `rustybar:project:create --json`, and one more project with a rate-limited key for the 429 check. The DSN and the Rollbar URLs come from this output. A `post_client_item` token is added for rollbar.js. It runs each case container and checks the result.
+- `harness/compat.py` creates the owner with `install --json`. Then it creates one project for each target with `project:create --json`, and one more project with a rate-limited key for the 429 check. The DSN and the Rollbar URLs come from this output. A `post_client_item` token is added for rollbar.js. It runs each case container and checks the result.
 - `harness/proxy.py` sends each request to rustybar and writes one JSON line for each request. A failed check uses this log to name the request, for example "the SDK got 404 from POST /api/2/envelope/".
 - `harness/store.py` is the only code that reads the results. Today it reads the SQLite database in the container with `sqlite3`, and it decodes `events.payload`. When `/api/v1` exists, a second class with the same methods can read the API.
 

@@ -13,4 +13,4 @@ if [ "${RUSTYBAR_ALERTS:-true}" != "true" ]; then
     exec s6-pause
 fi
 
-exec /app/rustybar rustybar:alerts:dispatch --loop --sleep=2 --max-time=3600 --no-interaction > /dev/null
+exec /app/rustybar alerts:dispatch --loop --sleep=2 --max-time=3600 --no-interaction > /dev/null

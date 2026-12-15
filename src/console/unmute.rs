@@ -5,7 +5,7 @@ use crate::actions::unmute_issues::unmute_issues;
 use crate::console::envelope;
 
 /// Unmute the issues whose mute ended.
-#[command("rustybar:issues:unmute")]
+#[command("issues:unmute")]
 pub async fn unmute(
     /// Write one JSON object to stdout.
     #[arg(long)]
@@ -15,7 +15,7 @@ pub async fn unmute(
     let count = unmute_issues().await?;
 
     if json {
-        return envelope::write_ok(console, "rustybar:issues:unmute", &json!({ "unmuted": count }));
+        return envelope::write_ok(console, "issues:unmute", &json!({ "unmuted": count }));
     }
 
     console.info(format!("Unmuted {count} issues."));

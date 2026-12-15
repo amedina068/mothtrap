@@ -1,5 +1,5 @@
 //! Proves that a queue worker runs. The scheduler dispatches this job each minute, and
-//! `rustybar:status` reads the time that it writes.
+//! `status` reads the time that it writes.
 
 use laravel::queue::{Queueable, job};
 

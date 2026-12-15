@@ -1,4 +1,4 @@
-//! `rustybar:install` and `rustybar:demo`, as `InstallCommandTest`, `InstallWithTokenTest` and
+//! `install` and `demo`, as `InstallCommandTest`, `InstallWithTokenTest` and
 //! `DemoCommandTest` of the PHP app.
 
 mod cli_support;
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 const OWNER: [&str; 2] = ["--name=Test", "--email=test@example.com"];
 
 fn install(extra: &[&'static str]) -> Vec<&'static str> {
-    let mut arguments = vec!["rustybar:install"];
+    let mut arguments = vec!["install"];
     arguments.extend(OWNER);
     arguments.extend(extra);
     arguments
@@ -86,7 +86,7 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
 #[laravel::test]
 async fn a_second_run_returns_exists_and_creates_nothing(app: Application) -> laravel::Result<()> {
     let (first, _, _) = run_json(&app, &install(&[])).await;
-    let (code, json, _) = run_json(&app, &["rustybar:install", "--name=Other", "--email=other@example.com"]).await;
+    let (code, json, _) = run_json(&app, &["install", "--name=Other", "--email=other@example.com"]).await;
 
     assert_eq!(first, 0);
     assert_eq!(code, 0);
@@ -110,7 +110,7 @@ async fn the_default_organization_and_project_names(app: Application) {
 
 #[laravel::test]
 async fn prepare_creates_no_account(app: Application) -> laravel::Result<()> {
-    let (code, json, _) = run_json(&app, &["rustybar:install", "--prepare"]).await;
+    let (code, json, _) = run_json(&app, &["install", "--prepare"]).await;
 
     assert_eq!(code, 0);
     assert_eq!(json["data"]["status"], "prepared");
@@ -122,11 +122,11 @@ async fn prepare_creates_no_account(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn missing_options_and_an_invalid_email_are_bad_input(app: Application) -> laravel::Result<()> {
-    let (code, json, _) = run_json(&app, &["rustybar:install", "--name=Test"]).await;
+    let (code, json, _) = run_json(&app, &["install", "--name=Test"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "missing_option");
 
-    let (code, json, _) = run_json(&app, &["rustybar:install", "--name=Test", "--email=not-an-email"]).await;
+    let (code, json, _) = run_json(&app, &["install", "--name=Test", "--email=not-an-email"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "invalid_input");
     assert_eq!(json["data"]["status"], "invalid");
@@ -260,7 +260,7 @@ async fn install_without_a_token_and_an_empty_token_name(app: Application) -> la
 
 #[laravel::test]
 async fn demo_seeds_a_demo_organization(app: Application) -> laravel::Result<()> {
-    let (code, json, _) = run_json(&app, &["rustybar:demo", "--password=a-demo-password"]).await;
+    let (code, json, _) = run_json(&app, &["demo", "--password=a-demo-password"]).await;
 
     assert_eq!(code, 0, "{json}");
     assert_eq!(json["data"]["status"], "created");
@@ -329,7 +329,7 @@ async fn demo_seeds_a_demo_organization(app: Application) -> laravel::Result<()>
 
 #[laravel::test]
 async fn the_demo_issues_have_the_filter_pairs_of_their_events(app: Application) -> laravel::Result<()> {
-    run_json(&app, &["rustybar:demo"]).await;
+    run_json(&app, &["demo"]).await;
 
     for (column, table) in [("environment", "issue_environments"), ("release", "issue_releases")] {
         let missing = db::table("events")
@@ -361,14 +361,14 @@ async fn the_demo_issues_have_the_filter_pairs_of_their_events(app: Application)
 
 #[laravel::test]
 async fn a_second_demo_run_is_a_conflict_and_fresh_seeds_again(app: Application) -> laravel::Result<()> {
-    run_json(&app, &["rustybar:demo"]).await;
+    run_json(&app, &["demo"]).await;
 
-    let (code, json, _) = run_json(&app, &["rustybar:demo"]).await;
+    let (code, json, _) = run_json(&app, &["demo"]).await;
     assert_eq!(code, 3);
     assert_eq!(json["errors"][0]["code"], "demo_exists");
     assert_eq!(json["data"]["status"], "exists");
 
-    let (code, json, _) = run_json(&app, &["rustybar:demo", "--fresh"]).await;
+    let (code, json, _) = run_json(&app, &["demo", "--fresh"]).await;
     assert_eq!(code, 0);
     assert!(
         json["data"]["password"].is_null(),

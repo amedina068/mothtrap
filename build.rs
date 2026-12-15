@@ -4,7 +4,7 @@ fn main() {
     println!("cargo::rerun-if-changed=database/migrations");
     println!("cargo::rerun-if-changed=database/schema");
 
-    // The names of the migrations, for the pending count of `rustybar:status`.
+    // The names of the migrations, for the pending count of `status`.
     let mut names: Vec<String> = std::fs::read_dir("database/migrations")
         .map(|entries| {
             entries

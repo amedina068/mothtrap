@@ -24,7 +24,8 @@ use crate::services::api_tokens::ApiToken;
 /// The largest MCP request body that the server reads.
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 
-pub const PRODUCT_TOKEN_MESSAGE: &str = "This route needs an API token with a product ability. Create one with rustybar rustybar:token:create --name=agent.";
+pub const PRODUCT_TOKEN_MESSAGE: &str =
+    "This route needs an API token with a product ability. Create one with rustybar token:create --name=agent.";
 
 pub const ADMIN_TOKEN_MESSAGE: &str =
     "This route needs an owner token with the instance_admin ability that expires in 7 days or less.";

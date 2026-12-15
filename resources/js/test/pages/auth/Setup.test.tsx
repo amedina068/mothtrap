@@ -40,7 +40,7 @@ vi.mock('@inertiajs/react', () => ({
 
 const commands = [
     { label: 'Docker', command: 'docker logs rustybar' },
-    { label: 'Any install', command: 'rustybar rustybar:setup-url' },
+    { label: 'Any install', command: 'rustybar setup-url' },
 ];
 
 function renderSetup(

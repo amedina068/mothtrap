@@ -130,7 +130,7 @@ async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         return Ok(error(
             "organization_not_found",
             "The organization does not exist.",
-            "Call `list-projects` to read the organization slugs, or run rustybar rustybar:install first.",
+            "Call `list-projects` to read the organization slugs, or run rustybar install first.",
         ));
     };
 

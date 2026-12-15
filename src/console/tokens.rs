@@ -1,4 +1,4 @@
-//! `rustybar:token:create`, `rustybar:token:list` and `rustybar:token:revoke`: the API tokens of
+//! `token:create`, `token:list` and `token:revoke`: the API tokens of
 //! the REST API and the MCP servers. No command shows a token value again after its creation.
 
 use laravel::console::{Console, command};
@@ -9,7 +9,7 @@ use crate::models::{PersonalAccessToken, User};
 use crate::services::api_tokens::{self, PRODUCT, USER_TYPE};
 
 /// Create an API token for a user.
-#[command("rustybar:token:create")]
+#[command("token:create")]
 pub async fn token_create(
     /// The email of the user. The default is the first owner.
     #[arg(long)]
@@ -29,20 +29,20 @@ pub async fn token_create(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:token:create", json);
+    let mut output = Output::new(console, "token:create", json);
     let Some(owner) = user_or_owner(user.as_deref()).await? else {
         return match user {
             Some(email) => output.fail(
                 EXIT_BAD_INPUT,
                 "user_not_found",
                 &format!("No user has the email {email}."),
-                "Run rustybar rustybar:user:list to find the email.",
+                "Run rustybar user:list to find the email.",
             ),
             None => output.fail(
                 EXIT_BAD_INPUT,
                 "no_owner",
                 "This instance has no owner.",
-                "Run rustybar rustybar:install first, or give --user=<email>.",
+                "Run rustybar install first, or give --user=<email>.",
             ),
         };
     };
@@ -91,7 +91,7 @@ pub async fn token_create(
 }
 
 /// List the API tokens. The values are never shown.
-#[command("rustybar:token:list")]
+#[command("token:list")]
 pub async fn token_list(
     /// Show only the tokens of the user with this email.
     #[arg(long)]
@@ -101,7 +101,7 @@ pub async fn token_list(
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:token:list", json);
+    let mut output = Output::new(console, "token:list", json);
     let tokens = match user.as_deref().filter(|email| !email.is_empty()) {
         Some(email) => {
             let Some(owner) = User::query().filter(User::email.eq(email)).first().await? else {
@@ -109,7 +109,7 @@ pub async fn token_list(
                     EXIT_BAD_INPUT,
                     "user_not_found",
                     &format!("No user has the email {email}."),
-                    "Run rustybar rustybar:user:list to find the email.",
+                    "Run rustybar user:list to find the email.",
                 );
             };
 
@@ -173,16 +173,16 @@ pub async fn describe_tokens(user_id: Option<i64>) -> laravel::Result<Vec<Value>
 }
 
 /// Revoke one API token.
-#[command("rustybar:token:revoke")]
+#[command("token:revoke")]
 pub async fn token_revoke(
-    /// The id of the token, from rustybar:token:list.
+    /// The id of the token, from token:list.
     id: String,
     /// Write one JSON object to stdout.
     #[arg(long)]
     json: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let mut output = Output::new(console, "rustybar:token:revoke", json);
+    let mut output = Output::new(console, "token:revoke", json);
     let parsed = id
         .parse::<i64>()
         .ok()
@@ -193,7 +193,7 @@ pub async fn token_revoke(
             EXIT_BAD_INPUT,
             "invalid_id",
             &format!("The token id \"{id}\" is not a number."),
-            "Run rustybar rustybar:token:list to find the id.",
+            "Run rustybar token:list to find the id.",
         );
     };
 
@@ -202,7 +202,7 @@ pub async fn token_revoke(
             EXIT_BAD_INPUT,
             "token_not_found",
             &format!("No token has the id {id}. Nothing changed."),
-            "Run rustybar rustybar:token:list to find the id.",
+            "Run rustybar token:list to find the id.",
         );
     }
 

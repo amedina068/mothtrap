@@ -1,6 +1,6 @@
 """The orchestrator of the SDK compat suite. compat/run.sh calls it.
 
-It starts rustybar on a new volume, creates the owner with rustybar:install,
+It starts rustybar on a new volume, creates the owner with install,
 creates one project for each target, runs each case container, and checks
 what rustybar stored. It prints a pass/fail table and writes results.json
 and results.md to the output folder.
@@ -128,7 +128,7 @@ def wait_ready(timeout: int = 300) -> float:
 
 def install() -> dict[str, Any]:
     result = sh(
-        ["docker", "exec", CORE, "rustybar", "rustybar:install", "--name=Compat Owner",
+        ["docker", "exec", CORE, "rustybar", "install", "--name=Compat Owner",
          "--email=compat@example.com", "--organization=Compat", "--project=Compat harness", "--json"],
         check=False,
         timeout=120,
@@ -137,7 +137,7 @@ def install() -> dict[str, Any]:
         return json.loads(result.stdout)
     except json.JSONDecodeError as error:
         raise SuiteError(
-            f"rustybar:install --json did not write JSON (exit {result.returncode}): {result.stdout[:300]}{result.stderr[:300]}"
+            f"install --json did not write JSON (exit {result.returncode}): {result.stdout[:300]}{result.stderr[:300]}"
         ) from error
 
 
@@ -231,7 +231,7 @@ def build_case(case: plan.Case, latest: bool) -> tuple[str, str | None]:
 
 
 def target_endpoints(target: plan.Target, project: Project, tag: str) -> dict[str, Any]:
-    """The values of rustybar:project:create (connectionDetails), with the proxy prefix in each URL."""
+    """The values of project:create (connectionDetails), with the proxy prefix in each URL."""
     return {
         "project_id": project.id,
         "sentry_dsn": route_through_proxy(project.dsn, tag, target.mode),

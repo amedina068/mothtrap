@@ -15,60 +15,51 @@ pub const TOKEN_ENV: &str = "RUSTYBAR_TOKEN";
 
 const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted rustybar instance collects from the Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.";
 
-/// The `rustybar:*` commands and their descriptions, in name order.
+/// The rustybar commands and their descriptions, in name order.
 pub const COMMANDS: [(&str, &str); 18] = [
     (
-        "rustybar:alerts:dispatch",
+        "alerts:dispatch",
         "Match the new issue signals to the alert rules and queue the notifications",
     ),
     (
-        "rustybar:demo",
+        "demo",
         "Seed a demo organization with 2 projects, about 30 issues and their events",
     ),
     (
-        "rustybar:doctor",
+        "doctor",
         "Check this instance and the ingest, and show how to correct each problem",
     ),
     (
-        "rustybar:install",
-        "Prepare this instance and create the owner, the organization and the first project",
-    ),
-    ("rustybar:issues:unmute", "Unmute the issues whose mute ended"),
-    (
-        "rustybar:mcp:connect",
-        "Print the command or config that connects an MCP client to this instance",
-    ),
-    ("rustybar:openapi", "Write the OpenAPI document of the REST API as YAML"),
-    (
-        "rustybar:project:create",
-        "Create a project and print its DSN and Rollbar token",
-    ),
-    (
-        "rustybar:project:keys",
-        "List the Sentry keys and Rollbar tokens of a project",
-    ),
-    (
-        "rustybar:project:list",
-        "List the projects with their DSN and Rollbar token",
-    ),
-    (
-        "rustybar:prune",
+        "events:prune",
         "Delete the events that are older than the retention days of each project",
     ),
     (
-        "rustybar:setup-url",
+        "install",
+        "Prepare this instance and create the owner, the organization and the first project",
+    ),
+    ("issues:unmute", "Unmute the issues whose mute ended"),
+    (
+        "mcp:connect",
+        "Print the command or config that connects an MCP client to this instance",
+    ),
+    ("openapi", "Write the OpenAPI document of the REST API as YAML"),
+    ("project:create", "Create a project and print its DSN and Rollbar token"),
+    ("project:keys", "List the Sentry keys and Rollbar tokens of a project"),
+    ("project:list", "List the projects with their DSN and Rollbar token"),
+    (
+        "setup-url",
         "Print the URL of the setup page that creates the owner account",
     ),
     (
-        "rustybar:status",
+        "status",
         "Show the version, database, ingest, queue, scheduler, mail and MCP state of this instance",
     ),
-    ("rustybar:token:create", "Create an API token for a user"),
-    ("rustybar:token:list", "List the API tokens. The values are never shown"),
-    ("rustybar:token:revoke", "Revoke one API token"),
-    ("rustybar:user:list", "List the users of this instance"),
+    ("token:create", "Create an API token for a user"),
+    ("token:list", "List the API tokens. The values are never shown"),
+    ("token:revoke", "Revoke one API token"),
+    ("user:list", "List the users of this instance"),
     (
-        "rustybar:user:password",
+        "user:password",
         "Make a one-time link that sets a new password for a user, without email",
     ),
 ];
@@ -118,7 +109,7 @@ pub fn llms_txt(site: &str) -> String {
         "## Send errors".to_owned(),
         String::new(),
         format!(
-            "- Sentry SDKs: set the DSN of the project: {}/<project_id>. rustybar:project:keys prints it.",
+            "- Sentry SDKs: set the DSN of the project: {}/<project_id>. project:keys prints it.",
             site.replacen("://", "://<public_key>@", 1)
         ),
         format!(
@@ -137,7 +128,7 @@ pub fn llms_txt(site: &str) -> String {
             abilities.join(", ")
         ),
         format!(
-            "- The `{INSTANCE_ADMIN}` ability opens only the instance-admin MCP server (below). It opens no product tool and no REST route. Only an owner can get it, it must be the only ability of the token, and it expires in {ADMIN_MAX_DAYS} days or less. Create it with rustybar:token:create --abilities={INSTANCE_ADMIN}."
+            "- The `{INSTANCE_ADMIN}` ability opens only the instance-admin MCP server (below). It opens no product tool and no REST route. Only an owner can get it, it must be the only ability of the token, and it expires in {ADMIN_MAX_DAYS} days or less. Create it with token:create --abilities={INSTANCE_ADMIN}."
         ),
         format!("- Connect Claude Code: {}", claude_line(site)),
         format!("- Connect Codex: {}", codex_line(site)),
@@ -169,7 +160,7 @@ pub fn llms_txt(site: &str) -> String {
             "",
             "Create the owner, the first project and an API token:",
             "",
-            "    docker exec rustybar rustybar rustybar:install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
+            "    docker exec rustybar rustybar install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
             "",
             "The command prints one JSON object. Give data.login_url to the person. The link works one time.",
         ]
@@ -182,7 +173,7 @@ pub fn llms_txt(site: &str) -> String {
         [
             "A second run creates no second owner. It returns \"status\": \"exists\" and exits 0.",
             "",
-            "Each rustybar: command accepts --json and --no-interaction. With --json, stdout is one object: {\"ok\", \"command\", \"schema\", \"data\", \"errors\"}. Exit codes: 0 success or no change, 1 failed, 2 bad input, 3 conflict.",
+            "Each rustybar command accepts --json and --no-interaction. With --json, stdout is one object: {\"ok\", \"command\", \"schema\", \"data\", \"errors\"}. Exit codes: 0 success or no change, 1 failed, 2 bad input, 3 conflict.",
             "",
         ]
         .map(str::to_owned),

@@ -1,7 +1,7 @@
 //! The last time that the queue worker and the scheduler did work.
 //!
 //! The scheduler writes its own beat each minute and dispatches `RecordQueueHeartbeat`, which a
-//! queue worker writes. `rustybar:status` and `rustybar:doctor` read the two values.
+//! queue worker writes. `status` and `doctor` read the two values.
 //!
 //! The values live in the cache. The Docker image uses the database cache, so the web, worker and
 //! scheduler processes share them. A heartbeat needs no table.

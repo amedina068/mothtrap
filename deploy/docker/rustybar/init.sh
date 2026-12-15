@@ -140,7 +140,7 @@ if [ "${RUSTYBAR_MIGRATE:-${AUTORUN_ENABLED:-true}}" = "true" ]; then
 fi
 
 # 5. A new setup token on each start. The ready service prints the new URL.
-/app/rustybar rustybar:setup-url --rotate --no-interaction > /dev/null 2>&1 \
+/app/rustybar setup-url --rotate --no-interaction > /dev/null 2>&1 \
     || echo "⚠️ rustybar cannot make a new setup token. The old setup URL still works."
 
 rm -f "$run_dir/starting"

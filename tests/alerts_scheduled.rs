@@ -55,10 +55,10 @@ async fn retention(project: &Project, days: i16) -> laravel::Result<Project> {
 }
 
 async fn prune_json(app: &Application) -> Value {
-    let run = app.command("rustybar:prune --json").await;
+    let run = app.command("events:prune --json").await;
     run.assert_successful();
     let output: Value = serde_json::from_str(run.output()).unwrap();
-    assert_eq!(output["command"], "rustybar:prune");
+    assert_eq!(output["command"], "events:prune");
 
     output["data"].clone()
 }
@@ -153,7 +153,7 @@ async fn it_deletes_old_processed_signals_only(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn the_prune_command_prints_the_counts(app: Application) {
-    app.command("rustybar:prune")
+    app.command("events:prune")
         .await
         .assert_successful()
         .assert_error_output_contains("Deleted 0 events and 0 processed signals.");
@@ -196,7 +196,7 @@ async fn unmute_opens_the_issues_whose_mute_ended(app: Application) -> laravel::
     let filters = IssueFilters::default();
     let before = issue_list::total(project.id, &filters).await?;
 
-    let run = app.command("rustybar:issues:unmute --json").await;
+    let run = app.command("issues:unmute --json").await;
     run.assert_successful();
     let output: Value = serde_json::from_str(run.output()).unwrap();
     assert_eq!(output["data"], json!({ "unmuted": 1 }));
@@ -217,7 +217,7 @@ async fn unmute_opens_the_issues_whose_mute_ended(app: Application) -> laravel::
     assert_eq!(later.fresh().await?.unwrap().status, IssueStatus::Muted);
     assert_eq!(forever.fresh().await?.unwrap().status, IssueStatus::Muted);
 
-    app.command("rustybar:issues:unmute")
+    app.command("issues:unmute")
         .await
         .assert_successful()
         .assert_error_output_contains("Unmuted 0 issues.");
@@ -232,8 +232,8 @@ async fn the_scheduler_runs_the_jobs(app: Application) {
     let listing = format!("{}{}", run.output(), run.error_output());
 
     for task in [
-        "rustybar:prune",
-        "rustybar:issues:unmute",
+        "events:prune",
+        "issues:unmute",
         "rustybar:scheduler-heartbeat",
         "rustybar:queue-heartbeat",
     ] {

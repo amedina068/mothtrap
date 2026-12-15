@@ -1,5 +1,5 @@
 //! The users of the instance for the CLI and the instance-admin MCP server, as `UserListCommand`
-//! in the PHP app, and the one-time password reset link of `rustybar:user:password`.
+//! in the PHP app, and the one-time password reset link of `user:password`.
 
 use std::collections::HashMap;
 
