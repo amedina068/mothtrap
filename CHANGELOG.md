@@ -6,28 +6,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
+This release corrects the faults of the dogfood report of 2026-12-15. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: five changes can affect your alert rules, scripts or MCP clients.
+
+### Changed
+
+- "Resolve in release X" uses a new regression rule. An event from X, or from a release that the project saw after X, reopens the issue. An event from a release that the project saw before X keeps the issue resolved. Before, an event from an older release reopened the issue, and an event from X did not. The app compares releases by the time that the project first saw them, not by the version text. `docs/schema.md` has the full rule.
+- Upgrade: the issues that are resolved in a release before the upgrade keep the old rule ("next release"). The migration marks them, so the upgrade sends no false regression alert. A new resolve uses the new rule.
+- The Rollbar level `critical` stays `critical`. Before, it became `fatal`. Its severity is between `error` and `fatal`. The level filter, the alert rules, the REST API and MCP `list-issues` accept `critical`.
+- Upgrade: an existing issue keeps its stored level `fatal`. A new issue from a Rollbar `critical` item gets `critical`. An alert rule with the minimum level `fatal` does not fire for `critical`. If you want alerts for `critical`, set the minimum level to `critical` or lower.
+- The Compose stack names its container `rustybar`, or the value of `RUSTYBAR_CONTAINER`. Before, Compose named it `<folder>-web-1`. Now `docker exec rustybar` works for Compose too, and `docker compose exec web` still works.
+- Upgrade: change each script that uses the old `<folder>-web-1` name. If the same host also runs a container named `rustybar` (for example from `install.sh`), set a different `RUSTYBAR_CONTAINER` for the Compose stack. The data volume does not change.
+- An MCP tool refuses an argument that it does not take. It returns an `invalid_arguments` error that lists the arguments of the tool. Before, the tool ignored the argument, so `list-issues {"limit": 3}` returned each issue. Upgrade: remove the unknown arguments from your MCP calls and prompts.
+- The MCP `initialize` answer has the app version in `serverInfo.version`, for example `0.3.2`. Before, it was always `1.0.0`.
+
 ### Fixed
 
 - SQLite: an invitation accept, an issue status change and the other writes of the app no longer fail with HTTP 500 "database is locked" while the ingest writes. Each write transaction of the app now takes the SQLite write lock first and waits for the ingest, up to the busy timeout.
-- "Resolve in release X" uses the correct regression rule. An event from a release that the project saw before X keeps the issue resolved. An event from X, or from a release that the project saw after X, reopens the issue. Before, an event from an older release reopened the issue, and an event from X did not. `docs/schema.md` has the rule. The issues that were resolved in a release before the upgrade keep the old "next release" rule, so the upgrade sends no new regression alert.
 - "Resolve in the next release" shows "Resolved in the next release after cc-1.0.0" on the issue page, in the Activity feed and in the toast. Before, it showed "Resolved in cc-1.0.0". The API and MCP issue have the new field `resolved_in_next_release`.
 - The Activity feed shows an automatic regression: "rustybar reopened the issue as a regression", with the release of the event.
 - The MCP `resolve-issue` tool describes `in_release` and `in_next_release` correctly.
 - The frame paths and the culprit of a Rollbar event are relative to `server.root`, for example `app/Services/Payments.php`. Each frame keeps the full path in `abs_path`.
 - A Rollbar telemetry item of type `manual` shows its `body.message` as the breadcrumb text.
 - The frames of rollbar-php and rollbar-laravel show the function that holds each line. Before, each frame showed the function that its line calls, and the frame of the throw showed no function. The fingerprint does not change, so the events of an existing issue still join it.
-- The Rollbar level `critical` stays `critical`. Before, it became `fatal`. The level filter, the alert rules, the REST API and MCP `list-issues` accept `critical`.
 - The Laravel block of a rollbar-laravel event shows the Laravel version from the `framework` field.
 - An alert rule with no channel no longer shows a "Last alert" time. The dispatcher counts a rule as fired only when it sends to a channel.
 - A search such as `is:unresolved` that finds no issue shows a hint: the search reads only the title and the culprit.
 - A second `install.sh` run on an instance with an owner says "An owner account exists. Log in with it." Before, it said to open the setup URL.
-- `mcp:connect` prints the real container name in the admin command. `install.sh` and the Compose files set `RUSTYBAR_CONTAINER`. The Compose stack now names its container `rustybar` (or `RUSTYBAR_CONTAINER`).
+- `mcp:connect` prints the real container name in the admin command. `install.sh` and the Compose files set `RUSTYBAR_CONTAINER`.
 - The `mail` fix of `doctor` says to click "Send a test" on an email channel. Before, it named an MCP admin tool.
-- `status` no longer prints "Storage link".
-- The MCP `initialize` answer has the app version in `serverInfo.version`. Before, it was `1.0.0`.
-- An MCP tool refuses an argument that it does not take, with an `invalid_arguments` error that lists the arguments of the tool. Before, `list-issues {"limit": 3}` ignored `limit`.
-- Docs: the README health check uses port 8080, the feature list has no "v0.1" heading, INSTALL.md lists the variables that pin the version, the port, the container and the volume, and the `MAIL_*` notes say that `localhost` is the container itself.
-- Docs: the rollbar-laravel snippet reads the endpoint with `env('ROLLBAR_ENDPOINT')` and adds `person_fn` and `code_version`. "Move from Rollbar" says that the user needs `person_fn` and the releases need `code_version`.
+- `status` no longer prints "Storage link". The `--json` output keeps `storage.link`.
+
+### Docs
+
+- The README health check uses port 8080, and the feature list has no "v0.1" heading.
+- INSTALL.md lists the variables that set the version, the port, the container and the volume: `RUSTYBAR_VERSION`, `RUSTYBAR_HTTP_PORT`, `RUSTYBAR_CONTAINER` and `RUSTYBAR_VOLUME`.
+- The `MAIL_*` notes say that `localhost` is the container itself, and how to reach a mail server on the host.
+- The rollbar-laravel snippet reads the endpoint with `env('ROLLBAR_ENDPOINT')` and adds `person_fn` and `code_version`. "Move from Rollbar" says that the user needs `person_fn` and the releases need `code_version`.
 
 ## [0.3.1] - 2026-12-14
 
@@ -348,7 +364,9 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/amedina068/rustybar/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/amedina068/rustybar/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/amedina068/rustybar/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/amedina068/rustybar/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/amedina068/rustybar/compare/v0.1.0...v0.1.1
