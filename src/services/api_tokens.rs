@@ -420,6 +420,17 @@ pub fn iso8601(time: Timestamp) -> String {
     time.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
 }
 
+/// Deletes each token of a user, for example after a password reset. Returns the number of
+/// tokens.
+pub async fn revoke_all_of_user(user_id: i64) -> laravel::Result<u64> {
+    let deleted = PersonalAccessToken::query()
+        .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id))
+        .delete()
+        .await?;
+
+    Ok(deleted)
+}
+
 /// Deletes one token. False when no token has this id.
 pub async fn revoke(id: i64) -> laravel::Result<bool> {
     match PersonalAccessToken::find(id).await? {

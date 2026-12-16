@@ -33,25 +33,40 @@ pub async fn create(session: Session) -> Page {
     )
 }
 
-/// Logs the user in. Five wrong passwords for one email and IP lock the form for a minute. A user
-/// with two-factor authentication goes to the challenge, and nobody is logged in yet.
+/// The wrong passwords for one email and one IP address each minute.
+const ADDRESS_LIMIT: Limit = Limit::per_minute(5);
+/// The wrong passwords for one email from all addresses each hour, so that many addresses cannot
+/// try passwords for one account.
+const EMAIL_LIMIT: Limit = Limit::per_hour(20);
+
+/// Logs the user in. Five wrong passwords for one email and IP lock the form for a minute. Twenty
+/// wrong passwords for one email from any address lock it for the rest of the hour. A user with
+/// two-factor authentication goes to the challenge, and nobody is logged in yet.
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let limit = Limit::per_minute(5);
-    let key = format!("login:{}|{}", login.email, login.request().ip());
+    let limits = [
+        (format!("login:{}|{}", login.email, login.request().ip()), ADDRESS_LIMIT),
+        (format!("login-email:{}", login.email), EMAIL_LIMIT),
+    ];
 
-    if let Err(lockout) = rate_limit::check(&key, limit).await? {
-        let seconds = lockout.retry_after().as_secs().max(1);
+    for (key, limit) in &limits {
+        if let Err(lockout) = rate_limit::check(key, *limit).await? {
+            let seconds = lockout.retry_after().as_secs().max(1);
 
-        invalid!(email => format!("Too many login attempts. Please try again in {seconds} seconds."));
+            invalid!(email => format!("Too many login attempts. Please try again in {seconds} seconds."));
+        }
     }
 
     let Some(user) = auth.validate(&login.email, &login.password).await? else {
-        rate_limit::hit(&key, limit).await?;
+        for (key, limit) in &limits {
+            rate_limit::hit(key, *limit).await?;
+        }
 
         invalid!(email => "These credentials do not match our records.");
     };
 
-    rate_limit::clear(&key).await?;
+    for (key, _) in &limits {
+        rate_limit::clear(key).await?;
+    }
 
     if user.has_enabled_two_factor_authentication() {
         let session = login.request().session()?;
