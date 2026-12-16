@@ -1,17 +1,8 @@
 use laravel::db::seeder;
-use laravel::model::create;
 
-use crate::models::User;
-
-/// Local development data. A new instance has no user, so it opens the setup page. Run
-/// `laravel db:seed` only when you want a user without the setup page.
+/// The default seeder creates no user, as in v0.2.0. A new instance opens the setup page, which
+/// creates the first user. The `demo` command adds demo data.
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    create!(User::factory() {
-        name: "Test User",
-        email: "test@example.com",
-    })
-    .await?;
-
     Ok(())
 }
