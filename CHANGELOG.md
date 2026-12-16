@@ -8,10 +8,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The PII scrubber failed open. If a project word was a part of a typed context field that is not a string (`sim` in `contexts.device.simulator`, `data` in `contexts.trace.data`), the scrubbed event did not match the model, and the worker stored the event with no PII rule applied. For example, `extra.password` and the `Authorization` header kept their values. Now the scrubber removes such a field. If the scrubbed event still does not match the model, the worker drops the event and never stores it raw.
+- A JSON body that an SDK sent as a string (`@sentry/node` does this) was cut to 1,024 characters before the scrubber. A body that was longer did not parse after the cut, and its `password` value stayed. Now the scrubber reads the full body, and the cut comes after it. JSON text that does not parse, for example a body that the SDK cut, gets `"key": "[Filtered]"` for each sensitive key.
+- The scrubber now applies the PII rules to `message.params` and to `exception.values[].mechanism.description`.
 - One request with a public DSN key could stop the event storage of every project. A timestamp at the largest year of chrono (`+262142-12-31T23:59:59.9999999`) made the worker panic while it rounded the fraction. The worker then read the same batch again and again. Now the time arithmetic is checked, and the event gets the time when the server received it.
 - The ingest accepted SDK times outside the years 0001 to 9999, and wrote them as `occurred_at` values that are not RFC 3339. Now such a time is not read, and the event gets the time when the server received it.
 - One request with no key could stop the ingest. The ingest made one decoder for each coding in `Content-Encoding`, with no limit. A header with 40,000 `gzip` codings overflowed the stack of a decode thread and stopped the process, and 10,000 codings used about 500 MB of memory. Now a request can have at most 2 codings (`identity` does not count). The ingest checks the header before it reads the body, and a request with more codings, or with an unknown coding, gets `400` with the same answer as an unknown coding before.
 - A form body (`application/x-www-form-urlencoded`) with millions of fields used a lot of memory. The ingest kept every field before it chose the payload field: 20 MiB of `a&` used about 800 MB. A browser DSN key is public, so any visitor of an app could send such a body. Now the ingest reads the fields one at a time and keeps only the field that it chooses. The chosen field is the same as before.
+
+### Fixed
+
+- The unmute job (`issues:unmute`) could undo a user change. It read the issues with an ended mute, and then set each one to unresolved with no check of the status. A resolve or a new mute between the read and the write was lost, and the activity showed a false "unmuted" row. Now the write checks the status and the mute end again, and writes the activity row only for an issue that it changed. Each chunk of 500 issues is one transaction.
+- An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
+- On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
 
 ## [0.3.6] - 2026-12-16
 
