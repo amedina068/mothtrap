@@ -4,8 +4,11 @@
 
 mod support;
 
+use std::sync::{Arc, Mutex};
+
+use app::actions::issues::{self, IssueStateChange};
 use app::models::{Organization, Project, Role, User};
-use laravel::db::{self, col};
+use laravel::db::{self, col, values};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use support::*;
@@ -749,6 +752,131 @@ async fn the_comment_action_refuses_a_user_of_another_organization(app: Applicat
     assert!(result.is_err());
     assert_eq!(db::table("issue_comments").count().await?, 0);
     assert!(activity_types(s.issue).await?.is_empty());
+
+    Ok(())
+}
+
+/// The cached issue totals of the project reset one time for a change of many issues.
+#[laravel::test]
+async fn a_bulk_change_resets_the_cached_totals_one_time(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let second = create_issue(s.project.id, NewIssue::default()).await?;
+    let third = create_issue(s.project.id, NewIssue::default()).await?;
+    let version_key = format!("project:{}:issues:version", s.project.id);
+
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .json(json!({ "ids": [s.issue, second, third], "status": "resolved" }))
+        .await
+        .assert_redirect();
+
+    assert_eq!(laravel::cache::get::<i64>(&version_key).await?, Some(1));
+
+    Ok(())
+}
+
+/// The assignee check runs inside the transaction and locks the membership row, so a removal of
+/// the member cannot commit between the check and the assignment. SQLite has no row locks, so the
+/// test checks the order of the queries. On Postgres, it also checks FOR UPDATE.
+#[laravel::test]
+async fn the_assignee_check_locks_the_membership_inside_the_transaction(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let colleague = member_of(&s.organization, Role::Member).await?;
+    let change = IssueStateChange {
+        status: None,
+        in_release: None,
+        in_next_release: false,
+        muted_until: None,
+        changes_assignee: true,
+        assignee_id: Some(colleague.id),
+    };
+
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = log.clone();
+    db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
+
+    issues::change_one(&s.project, s.issue, &s.user, &change).await?;
+
+    let queries = log.lock().unwrap().clone();
+    let transaction = queries
+        .iter()
+        .position(|sql| sql.starts_with("savepoint") || sql.starts_with("begin"))
+        .unwrap_or_else(|| panic!("No transaction in {queries:#?}"));
+    let membership = queries
+        .iter()
+        .enumerate()
+        .skip(transaction)
+        .position(|(_, sql)| sql.starts_with("select") && sql.contains("from \"organization_user\""))
+        .map(|offset| offset + transaction)
+        .unwrap_or_else(|| panic!("No membership read in the transaction: {queries:#?}"));
+    let update = queries
+        .iter()
+        .position(|sql| sql.starts_with("update \"issues\""))
+        .unwrap_or_else(|| panic!("No update in {queries:#?}"));
+    assert!(membership < update, "{queries:#?}");
+
+    if std::env::var("TEST_DATABASE_URL").is_ok_and(|url| url.starts_with("postgres")) {
+        assert!(queries[membership].contains("for update"), "{}", queries[membership]);
+    }
+
+    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+
+    Ok(())
+}
+
+/// The unmute job reads the due issues, then unmutes them. A user can resolve or mute an issue
+/// again between the read and the write. The write must then keep the new state and write no
+/// `unmuted` activity.
+#[laravel::test]
+async fn the_unmute_keeps_a_change_made_after_its_read(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let ended = Some(at("2026-12-11 09:00:00"));
+    let muted = |title: &str| NewIssue {
+        status: "muted",
+        muted_until: ended,
+        ..NewIssue::titled(title)
+    };
+    let resolved = create_issue(s.project.id, muted("Resolved after the read")).await?;
+    let muted_again = create_issue(s.project.id, muted("Muted again after the read")).await?;
+    let due = create_issue(s.project.id, muted("Still due")).await?;
+
+    // The changes of a user after the read of the job.
+    db::table("issues")
+        .filter(col("id").eq(resolved))
+        .update(values! { status: "resolved", muted_until: None::<String> })
+        .await?;
+    db::table("issues")
+        .filter(col("id").eq(muted_again))
+        .update(values! { muted_until: at("2026-12-12 10:00:00") })
+        .await?;
+
+    let pairs = [resolved, muted_again, due].map(|id| (id, s.project.id));
+    let count = app::actions::unmute_issues::unmute_due(&pairs).await?;
+
+    assert_eq!(count, 1);
+    assert_eq!(status_of(resolved).await?, "resolved");
+    assert_eq!(status_of(muted_again).await?, "muted");
+    assert_eq!(status_of(due).await?, "unresolved");
+    assert!(activity_types(resolved).await?.is_empty());
+    assert!(activity_types(muted_again).await?.is_empty());
+    assert_eq!(activity_types(due).await?, ["unmuted"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_comment_action_refuses_an_issue_of_another_project(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let (_, _, other_project) = workspace(Role::Owner).await?;
+    let foreign = create_issue(other_project.id, NewIssue::default()).await?;
+
+    let error = app::actions::issues::comment(&s.project, foreign, &s.user, "A note")
+        .await
+        .expect_err("the issue is not in the project");
+
+    assert_eq!(error.status(), 404);
+    assert_eq!(db::table("issue_comments").count().await?, 0);
+    assert!(activity_types(foreign).await?.is_empty());
 
     Ok(())
 }

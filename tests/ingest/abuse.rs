@@ -110,6 +110,138 @@ async fn a_bomb_with_no_valid_key_is_refused_before_the_decode(laravel: Applicat
     assert_eq!(app.state.spool().pending(), 0);
 }
 
+/// One decoder for each content coding used one stack frame and one buffer
+/// for each coding. 40,000 codings overflowed the stack of a blocking
+/// thread and stopped the process, before the key check. Now the handler
+/// counts the codings from the header before it reads the body.
+#[laravel::test]
+async fn a_long_list_of_codings_gets_400_before_the_read(laravel: Application) {
+    assert_eq!(http::MAX_CODINGS, 2);
+    let app = TestApp::new(&laravel).await;
+    let long = vec!["gzip"; 50_000].join(",");
+    let sentry_auth = format!("Sentry sentry_key={SENTRY_KEY}");
+    let cases: Vec<(&str, Request<Body>)> = vec![
+        (
+            "envelope with no key",
+            post_with(
+                "/api/1/envelope/",
+                &[
+                    ("content-type", "application/x-sentry-envelope"),
+                    ("content-encoding", &long),
+                ],
+                b"{}\n".to_vec(),
+            ),
+        ),
+        (
+            "envelope with a valid key",
+            post_with(
+                "/api/1/envelope/",
+                &[("x-sentry-auth", &sentry_auth), ("content-encoding", &long)],
+                b"{}\n".to_vec(),
+            ),
+        ),
+        (
+            "store with a valid key",
+            post_with(
+                &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
+                &[("content-type", "application/json"), ("content-encoding", &long)],
+                b"{}".to_vec(),
+            ),
+        ),
+        (
+            "Rollbar item with no header token",
+            post_with(
+                "/api/1/item/",
+                &[("content-type", "application/json"), ("content-encoding", &long)],
+                b"{}".to_vec(),
+            ),
+        ),
+        (
+            "Rollbar item with a valid token",
+            post_with(
+                "/api/1/item/",
+                &[("x-rollbar-access-token", ROLLBAR_SERVER), ("content-encoding", &long)],
+                b"{}".to_vec(),
+            ),
+        ),
+    ];
+    for (name, request) in cases {
+        let started = Instant::now();
+        let answer = app.send(request).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{name}: {}", answer.json);
+        assert!(
+            answer.text.contains("more than 2 content encodings"),
+            "{name}: {}",
+            answer.text
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{name}: {:?}",
+            started.elapsed()
+        );
+    }
+    assert_eq!(app.state.metrics().decoded_bytes.total(), 0);
+
+    // The Sentry answer has the same shape as for an unknown coding.
+    let answer = app
+        .send(post_with(
+            "/api/1/envelope/",
+            &[("content-encoding", "gzip, gzip, gzip")],
+            b"{}\n".to_vec(),
+        ))
+        .await;
+    assert_eq!(answer.json["detail"], "the request has more than 2 content encodings");
+    assert_eq!(
+        answer.header("x-sentry-error"),
+        Some("the request has more than 2 content encodings")
+    );
+    let answer = app
+        .send(post_with(
+            "/api/1/envelope/",
+            &[("content-encoding", "lzma")],
+            b"{}\n".to_vec(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer.json["detail"], "the content encoding \"lzma\" is not supported");
+
+    // Two codings still decode.
+    let id = new_id();
+    let header = json!({"event_id": id, "dsn": format!("http://{SENTRY_KEY}@localhost/1")});
+    let mut inner = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    inner.write_all(&envelope(&header, &small_event())).unwrap();
+    let mut outer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    outer.write_all(&inner.finish().unwrap()).unwrap();
+    let answer = app
+        .send(post_with(
+            "/api/1/envelope/",
+            &[("content-encoding", "gzip, gzip")],
+            outer.finish().unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json);
+    assert_eq!(answer.json["id"], id);
+}
+
+/// A form body of 20 MiB of `a&` is 10 million pairs. The ingest kept each
+/// pair in memory (about 800 MB). Now it reads the pairs one at a time. The
+/// tests run with no optimization, so these bodies are smaller.
+#[laravel::test]
+async fn a_form_with_many_pairs_gives_the_same_answer(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let form = "application/x-www-form-urlencoded";
+    let uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+    let answer = app.send(post(&uri, form, b"a&".repeat(MIB))).await;
+    // The body itself is the payload, and it is not an envelope.
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.json);
+
+    // Rollbar with the token only in the body: 1 MiB before the token check.
+    let mut body = b"a&".repeat(MIB / 2 - 64);
+    body.extend_from_slice(b"payload=%7B%7D");
+    let answer = app.send(post("/api/1/item/", form, body)).await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{}", answer.json);
+}
+
 #[laravel::test]
 async fn the_dsn_key_comes_from_the_first_line_only(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
@@ -830,4 +962,181 @@ async fn bodies_with_no_key_share_a_byte_budget(laravel: Application) {
     slow.abort();
     let _ = slow.await;
     assert_eq!(app.state.unverified_bytes(), 0);
+}
+
+// ---- The abuse limits of the review of 2026-12-16 ----
+
+/// Before the key check, a body that is not valid cost a decode and did not
+/// count in the failure limit. One client with no key could send such bodies
+/// in a loop. Now each refusal before the key check counts.
+#[laravel::test]
+async fn refusals_before_the_key_check_count_as_failures(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let sender = "203.0.113.20";
+    let sentry = || {
+        post_with(
+            "/api/1/envelope/",
+            &[("content-type", "text/plain"), ("x-forwarded-for", sender)],
+            b"not json\n{}\n".to_vec(),
+        )
+    };
+    for attempt in 0..60 {
+        let answer = app.send(sentry()).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "attempt {attempt}");
+        assert_eq!(
+            answer.json["detail"],
+            "The envelope is not valid: the envelope header is not a JSON object."
+        );
+    }
+    let answer = app.send(sentry()).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.json);
+    assert!(answer.header("x-sentry-rate-limits").is_some());
+    // A valid key from the same address still works.
+    let answer = app.send(store_from(sender, SENTRY_KEY)).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json);
+
+    // Rollbar with the token only in the body: a body that is not JSON, and
+    // a coding that is not known.
+    let other = "203.0.113.21";
+    let rollbar = |encoding: &'static str| {
+        post_with(
+            "/api/1/item/",
+            &[
+                ("content-type", "application/json"),
+                ("content-encoding", encoding),
+                ("x-forwarded-for", other),
+            ],
+            b"not json".to_vec(),
+        )
+    };
+    for attempt in 0..30 {
+        let answer = app.send(rollbar("identity")).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "attempt {attempt}");
+        assert_eq!(answer.json["message"], "The request body is not a JSON object.");
+        let answer = app.send(rollbar("lzma")).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "attempt {attempt}");
+    }
+    let answer = app.send(rollbar("identity")).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.json);
+    assert_eq!(answer.json["err"], 1);
+
+    // After the key check, a body that is not valid does not count.
+    let checked = "203.0.113.22";
+    for attempt in 0..70 {
+        let answer = app
+            .send(post_with(
+                "/api/1/item/",
+                &[
+                    ("content-type", "application/json"),
+                    ("x-rollbar-access-token", ROLLBAR_SERVER),
+                    ("x-forwarded-for", checked),
+                ],
+                b"not json".to_vec(),
+            ))
+            .await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "attempt {attempt}");
+    }
+}
+
+/// The Rollbar handler reads only `access_token` before the token check.
+/// The answers are the same as with the full parse.
+#[laravel::test]
+async fn the_rollbar_body_token_is_checked_before_the_item_is_built(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let send = |body: Vec<u8>| post("/api/1/item/", "application/json", body);
+    let item = |token: Value| {
+        serde_json::to_vec(&json!({
+            "access_token": token,
+            "data": {"platform": "linux", "body": {"message": {"body": "x"}}, "big": "y".repeat(100_000)}
+        }))
+        .unwrap()
+    };
+    let answer = app.send(send(item(json!(UNKNOWN_KEY)))).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.json);
+    let answer = app.send(send(item(json!(42)))).await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{}", answer.json);
+    let answer = app.send(send(item(Value::Null))).await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{}", answer.json);
+    let answer = app.send(send(b"[1]".to_vec())).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.json);
+
+    // An escaped token and a repeated key work as before.
+    let escaped = format!(
+        r#"{{"access_token":"1{}","data":{{"body":{{"message":{{"body":"x"}}}}}}}}"#,
+        &ROLLBAR_SERVER[1..]
+    );
+    let answer = app.send(send(escaped.into_bytes())).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json);
+    let repeated = format!(
+        r#"{{"access_token":"{UNKNOWN_KEY}","access_token":"{ROLLBAR_SERVER}","data":{{"body":{{"message":{{"body":"x"}}}}}}}}"#
+    );
+    let answer = app.send(send(repeated.into_bytes())).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json);
+    assert_eq!(app.process().await, 2);
+}
+
+/// A key over its rate limit got 429 only after the full read and decode.
+/// Now it gets 429 before the read, with the same headers.
+#[laravel::test]
+async fn a_key_over_its_rate_limit_gets_429_before_the_read(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    app.exec("UPDATE project_keys SET rate_limit_per_minute = 1 WHERE id IN (1, 2)")
+        .await;
+    app.reload().await;
+
+    // Sentry: one event, then a bomb with the key in the query.
+    assert_eq!(send_event(&app, &small_event()).await.status, StatusCode::OK);
+    let decoded = app.state.metrics().decoded_bytes.total();
+    let uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+    let answer = app.send(gzip_post(&uri, &[], bomb(8))).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.json);
+    assert_eq!(answer.header("x-sentry-rate-limits"), Some("60::key"));
+    assert_eq!(answer.header("retry-after"), Some("60"));
+    assert_eq!(answer.json["detail"], "The key or the project is over its rate limit.");
+    let answer = app
+        .send(gzip_post(
+            &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
+            &[],
+            bomb(1),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.json);
+    assert_eq!(app.state.metrics().decoded_bytes.total(), decoded);
+
+    // The key only in the DSN: the handler decodes only the first line.
+    let header = json!({"dsn": format!("http://{SENTRY_KEY}@localhost/1")});
+    let answer = app
+        .send(post(
+            "/api/1/envelope/",
+            "application/x-sentry-envelope",
+            envelope(&header, &small_event()),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.json);
+    assert_eq!(answer.header("x-sentry-rate-limits"), Some("60::key"));
+
+    // Rollbar with the token in the header.
+    let item = json!({"data": {"platform": "linux", "body": {"message": {"body": "x"}}}});
+    let rollbar = |body: Vec<u8>| {
+        post_with(
+            "/api/1/item/",
+            &[
+                ("content-type", "application/json"),
+                ("x-rollbar-access-token", ROLLBAR_SERVER),
+            ],
+            body,
+        )
+    };
+    let answer = app.send(rollbar(serde_json::to_vec(&item).unwrap())).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json);
+    let decoded = app.state.metrics().decoded_bytes.total();
+    let answer = app.send(rollbar(b"not json".to_vec())).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.json);
+    assert_eq!(answer.json["message"], "The access token is over its rate limit.");
+    assert_eq!(answer.header("x-rate-limit-limit"), Some("1"));
+    assert_eq!(answer.header("x-rate-limit-remaining"), Some("0"));
+    assert_eq!(answer.header("retry-after"), Some("60"));
+    assert!(answer.header("x-rate-limit-reset").is_some());
+    assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("60"));
+    assert_eq!(app.state.metrics().decoded_bytes.total(), decoded);
 }

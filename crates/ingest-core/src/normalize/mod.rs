@@ -211,6 +211,17 @@ pub fn free_root(value: &Value) -> Option<Value> {
     }
 }
 
+/// The body of a request (`request.data`). It is the same as `free_root`,
+/// but a string body keeps its full length here. The scrubber must read the
+/// full string, for example a JSON body of more than 1024 characters. Then
+/// `Scrubber::scrub` cuts it to `MAX_FREE_STRING_CHARS`.
+pub fn request_body(value: &Value) -> Option<Value> {
+    match value {
+        Value::String(text) => Some(Value::String(text.clone())),
+        other => free_root(other),
+    }
+}
+
 /// A map of strings. A value that is a scalar becomes a string. A key with
 /// `null` is dropped.
 pub fn string_map(value: Option<&Value>) -> Option<StringMap> {

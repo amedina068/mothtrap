@@ -1,7 +1,7 @@
 //! Adds a comment to an issue. The body is plain text of 1 to 10,000 characters. The comment and
 //! its `commented` activity row are one transaction.
 
-use laravel::db::{self, values};
+use laravel::db::{self, col, values};
 use laravel::validation::invalid;
 use serde_json::json;
 
@@ -13,7 +13,7 @@ use super::change_state::{self, ActivityRow};
 pub const MAX_LENGTH: usize = 10_000;
 pub const LENGTH_ERROR: &str = "The comment must have 1 to 10,000 characters.";
 
-/// Stores the trimmed comment and returns its id.
+/// Stores the trimmed comment and returns its id. An issue of another project answers 404.
 pub async fn comment(project: &Project, issue_id: i64, actor: &User, body: &str) -> laravel::Result<i64> {
     change_state::authorize(project, actor).await?;
 
@@ -24,6 +24,14 @@ pub async fn comment(project: &Project, issue_id: i64, actor: &User, body: &str)
     }
 
     let id = transaction::write(async |_| {
+        let found = db::table("issues")
+            .filter(col("id").eq(issue_id) & col("project_id").eq(project.id))
+            .exists()
+            .await?;
+        if !found {
+            laravel::abort!(404);
+        }
+
         let now = utc::now();
         let id = db::table("issue_comments")
             .insert_get_id(
