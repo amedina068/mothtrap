@@ -65,7 +65,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 
 ### `project_keys`
 
-A Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
+A Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. After a reload for a change, the next check reloads one more time, because a change in the same second as the reload does not change `MAX(updated_at)`. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|

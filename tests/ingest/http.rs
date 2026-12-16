@@ -306,7 +306,42 @@ async fn the_key_cache_reloads_when_a_key_changes(laravel: Application) {
     assert!(app.state.keys().refresh().await.unwrap());
     assert_eq!(send_event(&app, &small_event()).await.status, StatusCode::FORBIDDEN);
 
-    // No change: the cache does not load again.
+    // The next check loads one more time, for a change in the same second as the load. After
+    // that, with no change, the cache does not load again.
+    assert!(app.state.keys().refresh().await.unwrap());
+    assert!(!app.state.keys().refresh().await.unwrap());
+}
+
+/// `updated_at` has whole seconds. A key change in the same second as a load of the key cache,
+/// after the load, does not change `MAX(updated_at)` or the row count. The next check of the
+/// cache must still load the change, and the next request must get the new rate limit.
+#[laravel::test]
+async fn a_key_change_in_the_same_second_as_a_reload_is_seen(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let second = "2026-12-11 10:00:07";
+
+    app.exec(&format!(
+        "UPDATE project_keys SET rate_limit_per_minute = 100, updated_at = '{second}' WHERE id = 1"
+    ))
+    .await;
+    assert!(app.state.keys().refresh().await.unwrap(), "a new stamp loads the keys");
+
+    // In the same second, after the load, the limit of the key changes to 1 event each minute.
+    app.exec(&format!(
+        "UPDATE project_keys SET rate_limit_per_minute = 1, updated_at = '{second}' WHERE id = 1"
+    ))
+    .await;
+    assert!(
+        app.state.keys().refresh().await.unwrap(),
+        "the next check loads the keys again"
+    );
+
+    assert_eq!(send_event(&app, &small_event()).await.status, StatusCode::OK);
+    let answer = send_event(&app, &small_event()).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer.header("x-sentry-rate-limits"), Some("60::key"));
+
+    // Nothing changed after that load, so the cache does not load again.
     assert!(!app.state.keys().refresh().await.unwrap());
 }
 

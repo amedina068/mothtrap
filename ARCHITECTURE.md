@@ -229,7 +229,7 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
 7. The worker writes an `issue_signals` row for a new issue, a regression or a threshold match.
 8. The alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
 
-The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rules every 5 seconds when `MAX(updated_at)` or `COUNT(*)` changes. The ingest writes through the database layer of the app (`src/ingest/store/`), with the same connection and the same SQLite busy timeout.
+The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rules every 5 seconds when `MAX(updated_at)` or `COUNT(*)` changes. After such a reload, the next check reloads one more time: `updated_at` has whole seconds, so a change in the same second as the reload does not change the stamp. The ingest writes through the database layer of the app (`src/ingest/store/`), with the same connection and the same SQLite busy timeout.
 
 A regression: an event for a resolved issue sets `status = unresolved` and `is_regression = true` in the same transaction. If `resolved_in_release` is set, only an event from another release is a regression. A muted issue gets its events but no state change.
 

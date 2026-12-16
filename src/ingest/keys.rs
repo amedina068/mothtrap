@@ -4,6 +4,11 @@
 //! `project_keys`, `projects` or `alert_rules` changes. The ingest checks
 //! every 5 seconds (`docs/schema.md`).
 //!
+//! `updated_at` has whole seconds. A change in the same second as a load,
+//! after the load, does not change the stamp. So after each load with a new
+//! stamp, the next check loads the tables one more time. That load sees the
+//! change. A change in a later second makes a new stamp.
+//!
 //! The cache also keeps the time when each key was last used. It writes
 //! `project_keys.last_used_at` at most one time each minute for each key.
 
@@ -33,6 +38,10 @@ pub struct Snapshot {
     pub projects: HashMap<i64, Arc<Project>>,
     pub rules: Vec<ThresholdRule>,
     stamp: Stamp,
+    /// True when the load before this one had the same stamp. Then a change in the second of
+    /// the stamp came before this load. False after a load with a new stamp: the next check
+    /// loads again, because a change in the same second can follow the load.
+    settled: bool,
 }
 
 impl Snapshot {
@@ -70,11 +79,12 @@ impl KeyCache {
         self.snapshot.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Loads the tables again when the stamp changed. Returns true when it
-    /// loaded them.
+    /// Loads the tables again when the stamp changed, or one more time after
+    /// a load with a new stamp. Returns true when it loaded them.
     pub async fn refresh(&self) -> laravel::Result<bool> {
         let stamp = store::load_stamp().await?;
-        if stamp == self.snapshot().stamp {
+        let current = self.snapshot();
+        if stamp == current.stamp && current.settled {
             return Ok(false);
         }
         self.load_with(stamp).await?;
@@ -88,6 +98,7 @@ impl KeyCache {
     }
 
     async fn load_with(&self, stamp: Stamp) -> laravel::Result<()> {
+        let settled = stamp == self.snapshot().stamp;
         let keys = store::load_keys().await?;
         let projects = store::load_projects().await?;
         let rules = store::load_threshold_rules().await?;
@@ -113,6 +124,7 @@ impl KeyCache {
             projects,
             rules,
             stamp,
+            settled,
         };
         *self.snapshot.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(snapshot);
         Ok(())
