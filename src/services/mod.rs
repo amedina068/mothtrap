@@ -2,6 +2,7 @@
 
 pub mod agent_docs;
 pub mod api_tokens;
+pub mod app_logs;
 pub mod app_url;
 pub mod current_organization;
 pub mod heartbeats;
@@ -18,6 +19,7 @@ pub mod password_confirmation;
 pub mod password_rules;
 pub mod platforms;
 pub mod project_access;
+pub mod project_settings;
 pub mod project_urls;
 pub mod projects;
 pub mod random;
