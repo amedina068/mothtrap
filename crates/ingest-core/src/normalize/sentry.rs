@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use super::{
     NormalizeError, Received, boolean, context_line, context_lines, cut, cut_owned, default_in_app, finish,
-    free_object, free_root, free_value, level, map_frames, map_newest, platform, query_string, scalar_string,
+    free_object, free_value, level, map_frames, map_newest, platform, query_string, request_body, scalar_string,
     split_url, string_map, text, unsigned,
 };
 use crate::limits::{
@@ -233,7 +233,7 @@ fn request(value: &Value) -> Option<Request> {
         headers: map.get("headers").and_then(pairs_map),
         cookies: map.get("cookies").and_then(cookies),
         env: string_map(map.get("env")),
-        data: map.get("data").and_then(free_root),
+        data: map.get("data").and_then(request_body),
     };
     let empty = request.method.is_none()
         && request.url.is_none()
