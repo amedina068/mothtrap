@@ -1,0 +1,14 @@
+# The config of `cargo audit`. CI runs `cargo audit --deny warnings`, so
+# each new advisory, also an "unmaintained" warning, stops the build.
+#
+# Keep this list short. Ignore an advisory only when no fixed version
+# exists, and give the reason.
+
+[advisories]
+ignore = [
+    # chrono is unmaintained, and no fixed version exists. Only the ingest
+    # uses chrono. The app uses jiff. Read the time library note in
+    # ARCHITECTURE.md, "Key Patterns & Conventions":
+    # https://github.com/amedina068/rustybar/blob/main/ARCHITECTURE.md#key-patterns--conventions
+    "RUSTSEC-2026-0543",
+]
