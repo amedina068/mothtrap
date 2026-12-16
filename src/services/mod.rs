@@ -22,6 +22,7 @@ pub mod project_access;
 pub mod project_settings;
 pub mod project_urls;
 pub mod projects;
+pub mod proxy_trust;
 pub mod random;
 pub mod sdk_snippets;
 pub mod time_format;

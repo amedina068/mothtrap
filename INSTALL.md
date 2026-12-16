@@ -218,6 +218,11 @@ claude mcp add rustybar-admin -- ssh <host> docker exec -i rustybar rustybar mcp
 
 A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
 
+Keep the two MCP servers apart:
+
+- By default, the HTTP route `/mcp/admin` is off. Do not set `MCP_ADMIN_ENABLED=true`. Use the SSH command above.
+- Do not connect `rustybar` and `rustybar-admin` to the same agent session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
+
 ## 8. Report to the human
 
 Give the human these items:

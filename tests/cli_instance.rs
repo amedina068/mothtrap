@@ -67,6 +67,10 @@ fn no_debug_app() -> Application {
     app::testing::configure().with_env("APP_DEBUG", "false").create()
 }
 
+fn any_proxy_app() -> Application {
+    app::testing::configure().with_env("TRUSTED_PROXIES", "*").create()
+}
+
 fn ingest_off_app() -> Application {
     app::testing::configure().with_env("RUSTYBAR_INGEST", "false").create()
 }
@@ -301,6 +305,7 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
             "owner",
             "app_env",
             "app_debug",
+            "trusted_proxies",
         ]
     );
 
@@ -539,4 +544,51 @@ async fn an_old_command_name_is_unknown(app: Application) {
         assert_eq!(result.output(), "", "{old} writes nothing to stdout");
         assert!(result.error_output().contains(&old), "{old}: {}", result.error_output());
     }
+}
+
+#[laravel::test]
+async fn doctor_warns_about_requests_from_an_untrusted_private_address(app: Application) {
+    let _http = healthy();
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    assert_eq!(check(&json, "trusted_proxies")["status"], "ok");
+    assert_eq!(
+        check(&json, "trusted_proxies")["message"],
+        "The app trusts X-Forwarded-For from 127.0.0.1, ::1."
+    );
+
+    // A proxy on the host reaches the container from the gateway of the Docker network. The app
+    // does not trust it, so it removes the X-Forwarded-For header.
+    app.get("/login")
+        .with_ip([172, 18, 0, 77])
+        .header("x-forwarded-for", "203.0.113.10")
+        .await;
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    let proxies = check(&json, "trusted_proxies");
+    assert_eq!(proxies["status"], "warn");
+    assert!(
+        proxies["message"].as_str().unwrap().contains("172.18.0.77"),
+        "{proxies}"
+    );
+    assert!(
+        proxies["fix"].as_str().unwrap().contains("TRUSTED_PROXIES=172.18.0.77"),
+        "{proxies}"
+    );
+
+    // After one day the record is old, and the check is ok again.
+    app.travel(25.hours());
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    assert_eq!(check(&json, "trusted_proxies")["status"], "ok");
+}
+
+#[laravel::test(app = any_proxy_app)]
+async fn doctor_warns_about_a_star_in_trusted_proxies(app: Application) {
+    let _http = healthy();
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    let proxies = check(&json, "trusted_proxies");
+
+    assert_eq!(proxies["status"], "warn");
+    assert!(proxies["message"].as_str().unwrap().contains("TRUSTED_PROXIES is *"));
 }
