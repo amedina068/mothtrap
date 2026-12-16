@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A Sentry `client_report` with a very large `quantity`, for example `18446744073709551615` two times, made the `client_discarded` counter of `/healthz` wrap to a small number. A debug build stopped the request with a panic. Now the counters of `/healthz` stop at the largest number.
 - The unmute job (`issues:unmute`) could undo a user change. It read the issues with an ended mute, and then set each one to unresolved with no check of the status. A resolve or a new mute between the read and the write was lost, and the activity showed a false "unmuted" row. Now the write checks the status and the mute end again, and writes the activity row only for an issue that it changed. Each chunk of 500 issues is one transaction.
 - An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
 - On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
