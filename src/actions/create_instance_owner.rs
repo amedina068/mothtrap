@@ -49,8 +49,10 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>
 }
 
 async fn create_owner(owner: &NewOwner) -> laravel::Result<User> {
-    let organization_name = filled(&owner.organization).unwrap_or(DEFAULT_ORGANIZATION).to_owned();
-    let project_name = filled(&owner.project).unwrap_or(DEFAULT_PROJECT).to_owned();
+    let organization_name = filled(owner.organization.as_deref())
+        .unwrap_or(DEFAULT_ORGANIZATION)
+        .to_owned();
+    let project_name = filled(owner.project.as_deref()).unwrap_or(DEFAULT_PROJECT).to_owned();
 
     let user = create!(User {
         name: &owner.name,
@@ -79,8 +81,8 @@ async fn create_owner(owner: &NewOwner) -> laravel::Result<User> {
     Ok(user)
 }
 
-fn filled(value: &Option<String>) -> Option<&str> {
-    value.as_deref().map(str::trim).filter(|value| !value.is_empty())
+fn filled(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
 }
 
 /// A slug from the name that no other organization uses.

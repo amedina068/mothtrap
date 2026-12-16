@@ -54,6 +54,46 @@ pub enum IssueStatus {
     Muted,
 }
 
+impl IssueStatus {
+    /// The text in `issues.status`, for example `muted`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unresolved => "unresolved",
+            Self::Resolved => "resolved",
+            Self::Muted => "muted",
+        }
+    }
+}
+
+/// The `type` of an `issue_activity` row that the app writes. The ingest writes `regressed`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityKind {
+    Resolved,
+    ResolvedInRelease,
+    Unresolved,
+    Muted,
+    Unmuted,
+    Assigned,
+    Unassigned,
+    Commented,
+}
+
+impl ActivityKind {
+    /// The text in `issue_activity.type`, for example `resolved_in_release`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Resolved => "resolved",
+            Self::ResolvedInRelease => "resolved_in_release",
+            Self::Unresolved => "unresolved",
+            Self::Muted => "muted",
+            Self::Unmuted => "unmuted",
+            Self::Assigned => "assigned",
+            Self::Unassigned => "unassigned",
+            Self::Commented => "commented",
+        }
+    }
+}
+
 /// What an issue signal reports, and what an alert rule listens for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -65,7 +105,7 @@ pub enum SignalKind {
 
 #[cfg(test)]
 mod tests {
-    use super::Role;
+    use super::{ActivityKind, IssueStatus, Role};
 
     #[test]
     fn a_role_reads_its_name() {
@@ -73,5 +113,31 @@ mod tests {
             assert_eq!(role.as_str().parse::<Role>(), Ok(role));
         }
         assert_eq!("Admin".parse::<Role>(), Err(()));
+    }
+
+    /// The text of a status is its serde name, the value that the database stores.
+    #[test]
+    fn a_status_text_is_its_stored_name() {
+        for status in [IssueStatus::Unresolved, IssueStatus::Resolved, IssueStatus::Muted] {
+            assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
+        }
+    }
+
+    #[test]
+    fn the_activity_kinds_keep_their_stored_text() {
+        let kinds = [
+            (ActivityKind::Resolved, "resolved"),
+            (ActivityKind::ResolvedInRelease, "resolved_in_release"),
+            (ActivityKind::Unresolved, "unresolved"),
+            (ActivityKind::Muted, "muted"),
+            (ActivityKind::Unmuted, "unmuted"),
+            (ActivityKind::Assigned, "assigned"),
+            (ActivityKind::Unassigned, "unassigned"),
+            (ActivityKind::Commented, "commented"),
+        ];
+
+        for (kind, text) in kinds {
+            assert_eq!(kind.as_str(), text);
+        }
     }
 }

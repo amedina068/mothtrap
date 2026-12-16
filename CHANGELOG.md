@@ -26,6 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Docs
 
+- `docs/schema.md` had three errors: `issue_activity.created_at` is NOT NULL, and two notes named the PHP class `CreateProject` and the PHP path `App\Support\EventPayload`. A new test (`tests/schema_document.rs`, a port of the PHP `SchemaDocumentTest`) compares each documented table with the migrated database on SQLite and on Postgres.
 - INSTALL.md has a "Server size" section, from load tests of the v0.3.4 image at 1, 2 and 4 vCPU on SQLite and Postgres: sizes by monthly volume and peak rate, a disk formula, the retention setting, when to use Postgres, and a comparison with Sentry self-hosted. The README has a short version, and `docs/benchmarks.md` has the method, the commands and the raw results.
 
 ## [0.3.5] - 2026-12-16
