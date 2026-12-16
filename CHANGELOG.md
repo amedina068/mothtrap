@@ -8,7 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
-- A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
+- One request with no key could stop the ingest. The ingest made one decoder for each coding in `Content-Encoding`, with no limit. A header with 40,000 `gzip` codings overflowed the stack of a decode thread and stopped the process, and 10,000 codings used about 500 MB of memory. Now a request can have at most 2 codings (`identity` does not count). The ingest checks the header before it reads the body, and a request with more codings, or with an unknown coding, gets `400` with the same answer as an unknown coding before.
+- A form body (`application/x-www-form-urlencoded`) with millions of fields used a lot of memory. The ingest kept every field before it chose the payload field: 20 MiB of `a&` used about 800 MB. A browser DSN key is public, so any visitor of an app could send such a body. Now the ingest reads the fields one at a time and keeps only the field that it chooses. The chosen field is the same as before.
 
 ### Fixed
 
@@ -19,6 +20,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Two rustybar servers on the same spool folder wrote and deleted the same segment files, and could lose events. Now the spool takes a lock on `spool.lock` in its folder, and the second server does not start. Its error tells you to stop the other server or to give each server its own `RUSTYBAR_SPOOL_DIR`.
 - Segment files that the worker had acknowledged could stay on the disk after a stop or a failed delete. They counted in the spool size, so the ingest answered `429` too early. Now a failed delete tries again at the next acknowledgement, and the start deletes each segment file before the cursor.
 - A panic of the spool writer thread made the ingest answer `503` for each event with no log line. Now the ingest logs the panic as an error.
+
+## [0.3.6] - 2026-12-16
+
+This release corrects the four performance problems that the sizing benchmarks of v0.3.4 found, and a race in the key cache of the ingest. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: the rate limits of the REST API and the MCP servers now count in the memory of the process, so a restart sets them back to zero.
+
+The same load tests on the same host, before (v0.3.4) and after (`main` with these fixes): a restart on SQLite stopped the ingest for 3.6 s, not 12.7 s. On Postgres under ingest load, the REST issue list answered in 16 ms (p50) and 67 ms (p95), not 165 ms and 217 ms. After a prune, the SQLite WAL file had 0 bytes, not 94 MiB. `docs/benchmarks.md` has all the numbers.
+
+### Fixed
+
 - The ingest missed a change of a key or a project in the same second as a reload of its key cache. The cache reloads when the row count or `MAX(updated_at)` changes, and `updated_at` has whole seconds. A new rate limit, or a disabled key, thus stayed out of the cache until the next change. Now, after each reload for a change, the next check (5 seconds later) reloads one more time. This race also made the `rate_limit` check of the php-sentry compat suite fail at random.
 - When the spool is full, the ingest answers `429` before it reads or decodes the body, on the Sentry envelope and store routes and on the Rollbar item route. Before, the `429` came after the full decode, so clients that did not wait for `Retry-After` used the CPU of the writer. The answer, the status and the `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers are the same. With the key in the header or the query, the check also covers the share of the project.
 - A restart on SQLite stopped the ingest for about 13 seconds. The start script looked up the name `postgres` to warn about an unused Postgres service, and on some hosts the DNS server did not answer for 10 seconds. Now the script does the lookup only on a Docker network with the Docker DNS server, with a time limit of 1 second. Each attempt of the database wait has a time limit of 5 seconds (before: 10 seconds).
@@ -28,8 +38,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A REST API or MCP request writes to the database at most one time. The rate limits of `/api/v1`, `/mcp` and `/mcp/admin`, and the limit of 60 tokens that are not valid for each address, now count in the memory of the process, not in the cache tables. The token writes `last_used_at` at most one time each minute. Before, each request made 3 or 4 commits, and on Postgres under ingest load the p50 was about 165 ms. The limits and the `429` answers are the same. A restart sets the counts back to zero.
 
+### Security
+
+- A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
+
 ### Docs
 
+- `docs/benchmarks.md` has a "v0.3.6 update" section with the numbers of the load tests before and after the fixes of this release.
 - INSTALL.md has a "Server size" section, from load tests of the v0.3.4 image at 1, 2 and 4 vCPU on SQLite and Postgres: sizes by monthly volume and peak rate, a disk formula, the retention setting, when to use Postgres, and a comparison with Sentry self-hosted. The README has a short version, and `docs/benchmarks.md` has the method, the commands and the raw results.
 
 ## [0.3.5] - 2026-12-16
@@ -445,7 +460,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/amedina068/rustybar/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/amedina068/rustybar/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/amedina068/rustybar/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/amedina068/rustybar/compare/v0.3.2...v0.3.3
