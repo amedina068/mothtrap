@@ -171,7 +171,7 @@ fn no_sensitive_value(value: &Value, path: &str) -> Result<(), String> {
     }
 }
 
-fn frame(function: String, lineno: u64, in_app: bool) -> Value {
+fn frame(function: &str, lineno: u64, in_app: bool) -> Value {
     json!({"filename": "app/f.php", "abs_path": "/srv/app/app/f.php", "function": function,
            "lineno": lineno, "in_app": in_app})
 }
@@ -240,7 +240,7 @@ proptest! {
                     } else {
                         format!("App\\{name}::handle")
                     };
-                    frame(function, lines[index], in_app[index])
+                    frame(&function, lines[index], in_app[index])
                 })
                 .collect()
         };
