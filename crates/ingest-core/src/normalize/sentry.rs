@@ -595,4 +595,21 @@ mod tests {
         assert_eq!(user.ip_address.as_deref(), Some("203.0.113.9"));
         assert_eq!(user.data.unwrap()["segment"], "pro");
     }
+
+    #[test]
+    fn a_time_out_of_range_becomes_the_received_time() {
+        for timestamp in [
+            json!("+262142-12-31T23:59:59.9999999"),
+            json!("+10000-01-01T00:00:00Z"),
+            json!(1.0e15),
+        ] {
+            let event = normalize(
+                &json!({"timestamp": timestamp, "breadcrumbs": [{"timestamp": timestamp, "message": "m"}]}),
+                &received(),
+            )
+            .unwrap();
+            assert_eq!(event.timestamp, "2026-12-11T10:00:01.000000Z", "{timestamp}");
+            assert_eq!(event.breadcrumbs.unwrap()[0].timestamp, "2026-12-11T10:00:01.000000Z");
+        }
+    }
 }
