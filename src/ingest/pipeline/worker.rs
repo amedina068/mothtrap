@@ -334,12 +334,15 @@ impl Worker {
             self.on_reader(Reader::rewind).await?;
             self.unfinished = false;
         }
+        // The flag goes on before the read: a step that is cancelled while it waits for the
+        // read leaves the read to end on its blocking thread, and the reader moves on.
+        self.unfinished = true;
         let batch_size = self.batch_size;
         let records = self.on_reader(move |reader| reader.read(batch_size)).await??;
         if records.is_empty() {
+            self.unfinished = false;
             return Ok(0);
         }
-        self.unfinished = true;
         let result = self.write_and_ack(records).await;
         self.unfinished = false;
         result
