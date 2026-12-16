@@ -48,7 +48,7 @@ The screenshots show the demo data of `rustybar demo`.
 
 ### Planned
 
-These features are not in v0.3.4:
+These features are not in v0.3.5:
 
 - **v0.4:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`). v0.4 also adds these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
@@ -530,6 +530,8 @@ To upgrade from v0.3.1, read the "Changed" list in the v0.3.2 section of [CHANGE
 To upgrade from v0.3.2, read the v0.3.3 section of [CHANGELOG.md](CHANGELOG.md). The upgrade changes each alert rule with the minimum level `fatal` to `critical`, so the rule fires for Rollbar `critical` events again.
 
 To upgrade from v0.3.3, read the v0.3.4 section of [CHANGELOG.md](CHANGELOG.md). A PHP 8.4 or later app no longer gets a new issue for a new vendor line or a new deploy folder. The existing issues keep their history, and the upgrade needs no data migration.
+
+To upgrade from v0.3.4, read the v0.3.5 section of [CHANGELOG.md](CHANGELOG.md). Upgrade now: v0.3.5 corrects a high severity advisory in the zstd decoder of the ingest (RUSTSEC-2026-0344). After the upgrade, run `doctor` and read the new `trusted_proxies` check. A password reset now revokes the API tokens of the user, and an email change needs the current password.
 
 Run the installer again. Or pull the image and start a new container with the same volume:
 
