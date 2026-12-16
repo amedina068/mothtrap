@@ -13,6 +13,9 @@
 //! it decodes the body. A token in the body (`access_token`) needs the
 //! decode first. The decode runs on the blocking threads
 //! (`AppState::decode`).
+//!
+//! A full spool gets 429 before the handler reads or decodes the body. With
+//! a token in the header, the check also covers the share of the project.
 
 use std::fmt::Display;
 use std::sync::Arc;
@@ -29,8 +32,8 @@ use serde_json::{Map, Value, json};
 
 use crate::ingest::http::body::{self, BodyError};
 use crate::ingest::http::refusal::{
-    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, rate_limited, refuse_unread,
-    refused,
+    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, full_unread, rate_limited,
+    refuse_unread, refused,
 };
 use crate::ingest::keys::Snapshot;
 use crate::ingest::pipeline::spool::SpoolError;
@@ -93,6 +96,19 @@ fn rate_headers(response: &mut Response, limit: i64, remaining: u64, retry_after
     headers.insert("x-rate-limit-reset", HeaderValue::from(now + retry_after as i64));
     headers.insert("x-rate-limit-remaining-seconds", HeaderValue::from(retry_after));
     headers.insert("retry-after", HeaderValue::from(retry_after));
+}
+
+/// The 429 of a full spool, or of a project with its full share of the spool. `limit` is the
+/// limit of the token for `X-Rate-Limit-Limit` (0 when the token is not known yet).
+fn full_spool(problem: &SpoolError, limit: i64, now: i64) -> Option<Response> {
+    let message = match problem {
+        SpoolError::Full => "The server has too many items to write. Send again later.",
+        SpoolError::ProjectFull => "The project has too many items that the server did not write. Send again later.",
+        _ => return None,
+    };
+    let mut response = error(StatusCode::TOO_MANY_REQUESTS, message);
+    rate_headers(&mut response, limit, 0, SPOOL_FULL_RETRY, now);
+    Some(response)
 }
 
 /// The 503 answer when the ingest cannot write the item to the spool.
@@ -193,6 +209,18 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
             None
         }
     };
+    // A full spool gets 429 before the read and the decode of the body.
+    let room = match &early {
+        Some(key) => state.spool().room(key.project_id),
+        None if state.spool().is_full() => Err(SpoolError::Full),
+        None => Ok(()),
+    };
+    if let Err(problem) = room {
+        let token_limit = early.as_ref().and_then(|key| key.rate_limit_per_minute).unwrap_or(0);
+        if let Some(answer) = full_spool(&problem, token_limit, state.now().timestamp()) {
+            return full_unread(state, &ANSWERS, body, limit, answer).await;
+        }
+    }
     // With no token in the header, the token is in the body. Until the token check, the body
     // holds bytes of the budget of the requests with no checked key.
     let timeout = state.body_timeout();
@@ -330,17 +358,9 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
             state.keys().mark_used(key.id, now);
             axum::Json(json!({ "err": 0, "result": { "id": null, "uuid": answer_uuid } })).into_response()
         }
-        Err(problem @ (SpoolError::Full | SpoolError::ProjectFull)) => {
-            let message = if matches!(problem, SpoolError::Full) {
-                "The server has too many items to write. Send again later."
-            } else {
-                "The project has too many items that the server did not write. Send again later."
-            };
-            let mut response = error(StatusCode::TOO_MANY_REQUESTS, message);
-            let limit = key.rate_limit_per_minute.unwrap_or(0);
-            rate_headers(&mut response, limit, 0, SPOOL_FULL_RETRY, now.timestamp());
-            rate_limited(state, response)
-        }
-        Err(other) => cannot_store(&other),
+        Err(problem) => match full_spool(&problem, key.rate_limit_per_minute.unwrap_or(0), now.timestamp()) {
+            Some(answer) => rate_limited(state, answer),
+            None => cannot_store(&problem),
+        },
     }
 }

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- When the spool is full, the ingest answers `429` before it reads or decodes the body, on the Sentry envelope and store routes and on the Rollbar item route. Before, the `429` came after the full decode, so clients that did not wait for `Retry-After` used the CPU of the writer. The answer, the status and the `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers are the same. With the key in the header or the query, the check also covers the share of the project.
+
 ### Changed
 
 - The issue page and the REST API show the event that the ingest received last as the latest event, as the MCP `get-issue` tool does. Before, they showed the event with the highest id. The two are the same event except when the worker writes events out of order.

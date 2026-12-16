@@ -86,6 +86,21 @@ pub(crate) async fn refuse_unread(
     refused(state, answers, address, refusal)
 }
 
+/// The 429 of a full spool before the body is read. The handler discards the body with no decode.
+/// A body over the limit of the route gets 413, as for the other early answers.
+pub(crate) async fn full_unread(
+    state: &AppState,
+    answers: &Answers,
+    body: Body,
+    limit: usize,
+    answer: Response,
+) -> Response {
+    if body::drain(body, state.body_timeout()).await > limit {
+        return (answers.too_large)();
+    }
+    rate_limited(state, answer)
+}
+
 /// The check of the failure limit before the body is read, for a request
 /// with no key before the body. It gives the body back when the address is
 /// not over its limit. Over the limit, the handler discards the body with no
