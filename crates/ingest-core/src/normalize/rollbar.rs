@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use super::sentry::{fingerprint, method, pairs_map};
 use super::{
     NormalizeError, Received, context_line, context_lines, cut, cut_owned, default_in_app, finish, free_map,
-    free_object, free_root, level, map_frames, map_newest, query_string, scalar_string, split_url, text, unsigned,
+    free_object, level, map_frames, map_newest, query_string, request_body, scalar_string, split_url, text, unsigned,
 };
 use crate::limits::{MAX_BREADCRUMBS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTIONS, MAX_MESSAGE_CHARS, MAX_RELEASE_CHARS};
 use crate::model::{
@@ -401,8 +401,8 @@ fn request(request: Option<&Map<String, Value>>, browser: Option<&str>) -> Optio
         .or_else(|| url_query.map(|q| cut_owned(q, 2048)))
         .or_else(|| map.get("GET").filter(|value| !is_empty(value)).and_then(query_string));
     let data = match map.get("POST") {
-        Some(post) if !is_empty(post) => free_root(post),
-        _ => map.get("body").filter(|body| !is_empty(body)).and_then(free_root),
+        Some(post) if !is_empty(post) => request_body(post),
+        _ => map.get("body").filter(|body| !is_empty(body)).and_then(request_body),
     };
     let mut headers = map.get("headers").and_then(pairs_map);
     if let Some(browser) = browser {
