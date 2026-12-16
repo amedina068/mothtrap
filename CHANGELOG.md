@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- A restart on SQLite stopped the ingest for about 13 seconds. The start script looked up the name `postgres` to warn about an unused Postgres service, and on some hosts the DNS server did not answer for 10 seconds. Now the script does the lookup only on a Docker network with the Docker DNS server, with a time limit of 1 second. Each attempt of the database wait has a time limit of 5 seconds (before: 10 seconds).
+
 ## [0.3.5] - 2026-12-16
 
 This release corrects a high severity advisory in a dependency (RUSTSEC-2026-0344) and the findings of the security review of 2026-12-16. Update now. It has no breaking change for the URLs, the DSNs or the data. Read "Changed" before you upgrade: four changes can affect your MCP clients, your users and your API tokens.
