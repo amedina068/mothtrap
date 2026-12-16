@@ -11,6 +11,7 @@ use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_t
 use crate::ingest::Ingest;
 use crate::ingest::http::except_ingest::ExceptIngest;
 use crate::models::User;
+use crate::services::local_rate_limit::LocalRateLimits;
 use crate::{routes, view};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -28,6 +29,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_services(|app| {
             let rule = password_rule(app.config().app.env.is_production());
             app.instance(rule);
+            app.instance(LocalRateLimits::default());
             crate::mail::smtp::register(app);
             app.singleton(async |app| Ingest::from_config(app.config()).await);
         })
