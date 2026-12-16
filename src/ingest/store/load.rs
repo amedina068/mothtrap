@@ -1,0 +1,159 @@
+//! The reads of the key cache, the stamp of the cached tables, and `last_used_at` of a key.
+
+use chrono::{DateTime, Utc};
+use laravel::db;
+
+use super::{connection, db_time, sql};
+
+/// One row of `project_keys`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyRow {
+    pub id: i64,
+    pub project_id: i64,
+    /// `sentry` or `rollbar`.
+    pub kind: String,
+    pub public_key: String,
+    /// `post_server_item` or `post_client_item` for a Rollbar token.
+    pub scope: Option<String>,
+    pub is_active: bool,
+    pub rate_limit_per_minute: Option<i64>,
+}
+
+/// The columns of `projects` that the ingest reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRow {
+    pub id: i64,
+    pub grouping_version: i64,
+    pub scrub_defaults: bool,
+    /// The JSON text of `projects.scrub_rules`.
+    pub scrub_rules: Option<String>,
+    pub rate_limit_per_minute: Option<i64>,
+}
+
+/// An active `alert_rules` row with `trigger = 'threshold'`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThresholdRule {
+    pub id: i64,
+    pub project_id: i64,
+    pub count: i64,
+    pub window_minutes: i64,
+    pub environment: Option<String>,
+}
+
+/// The row count and the last `updated_at` of the cached tables. When the stamp changes, the
+/// ingest loads the tables again.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Stamp(pub Vec<(i64, Option<String>)>);
+
+/// Runs `SELECT 1`.
+pub async fn ping() -> laravel::Result<()> {
+    db::query!("SELECT 1").select_one().await.map(|_| ())
+}
+
+pub async fn load_stamp() -> laravel::Result<Stamp> {
+    let (connection, pg) = connection()?;
+    let mut stamp = Vec::new();
+    for template in [
+        "SELECT COUNT(*), CAST(MAX(updated_at) AS TEXT) FROM project_keys",
+        "SELECT COUNT(*), CAST(MAX(updated_at) AS TEXT) FROM projects",
+        "SELECT COUNT(*), CAST(MAX(updated_at) AS TEXT) FROM alert_rules",
+    ] {
+        let row = connection
+            .query(sql::query(template, pg))
+            .select_one()
+            .await?
+            .ok_or_else(|| laravel::Error::msg("COUNT(*) returned no row"))?;
+        stamp.push((row.try_get(0)?, row.try_get(1)?));
+    }
+    Ok(Stamp(stamp))
+}
+
+pub async fn load_keys() -> laravel::Result<Vec<KeyRow>> {
+    let (connection, pg) = connection()?;
+    let rows = connection
+        .query(sql::query(
+            "SELECT id, project_id, kind, public_key, scope, \
+             CAST(is_active AS INTEGER), CAST(rate_limit_per_minute AS BIGINT) \
+             FROM project_keys",
+            pg,
+        ))
+        .select()
+        .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(KeyRow {
+                id: row.try_get(0)?,
+                project_id: row.try_get(1)?,
+                kind: row.try_get(2)?,
+                public_key: row.try_get(3)?,
+                scope: row.try_get(4)?,
+                is_active: row.try_get::<i64>(5)? != 0,
+                rate_limit_per_minute: row.try_get(6)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
+    let (connection, pg) = connection()?;
+    let rows = connection
+        .query(sql::query(
+            "SELECT id, CAST(grouping_version AS BIGINT), CAST(scrub_defaults AS INTEGER), \
+             CAST(scrub_rules AS TEXT), CAST(rate_limit_per_minute AS BIGINT) FROM projects",
+            pg,
+        ))
+        .select()
+        .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(ProjectRow {
+                id: row.try_get(0)?,
+                grouping_version: row.try_get(1)?,
+                scrub_defaults: row.try_get::<i64>(2)? != 0,
+                scrub_rules: row.try_get(3)?,
+                rate_limit_per_minute: row.try_get(4)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn load_threshold_rules() -> laravel::Result<Vec<ThresholdRule>> {
+    let (connection, pg) = connection()?;
+    let rows = connection
+        .query(sql::query(
+            "SELECT id, project_id, CAST(threshold_count AS BIGINT), \
+             CAST(threshold_window_minutes AS BIGINT), environment FROM alert_rules \
+             WHERE \"trigger\" = 'threshold' AND CAST(is_active AS INTEGER) = 1 \
+             AND threshold_count IS NOT NULL AND threshold_window_minutes IS NOT NULL",
+            pg,
+        ))
+        .select()
+        .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(ThresholdRule {
+                id: row.try_get(0)?,
+                project_id: row.try_get(1)?,
+                count: row.try_get(2)?,
+                window_minutes: row.try_get(3)?,
+                environment: row.try_get(4)?,
+            })
+        })
+        .collect()
+}
+
+/// Sets `project_keys.last_used_at`. It does not change `updated_at`, so it does not start a
+/// reload of the key cache.
+pub async fn touch_key(id: i64, last_used: &DateTime<Utc>) -> laravel::Result<()> {
+    let (connection, pg) = connection()?;
+    connection
+        .query(sql::query(
+            "UPDATE project_keys SET last_used_at = ?ts WHERE id = ?",
+            pg,
+        ))
+        .bind(db_time(last_used))
+        .bind(id)
+        .update()
+        .await?;
+    Ok(())
+}

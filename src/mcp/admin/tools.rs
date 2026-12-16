@@ -1,7 +1,5 @@
 //! The bodies of the 16 instance-admin tools, as `app/Mcp/Admin/Tools/*Tool.php` of the PHP app.
 
-use std::path::{Path, PathBuf};
-
 use laravel::db::{self, FromRow, col};
 use laravel::mail::{self, Mailable, Message};
 use laravel::model::update;
@@ -20,27 +18,15 @@ use crate::mcp::{Caller, ToolOutput};
 use crate::models::{PersonalAccessToken, Project, Role};
 use crate::services::api_tokens::{self, PRODUCT, iso8601};
 use crate::services::{
-    heartbeats, ingest_health, instance_doctor, instance_projects, instance_status, projects, users,
+    app_logs, heartbeats, ingest_health, instance_doctor, instance_projects, instance_status, project_settings,
+    projects, users,
 };
 
 /// The default lifetime of a token from `create-api-token`.
 const DEFAULT_EXPIRY_DAYS: i64 = 90;
 
-/// The settings that `set-setting` can change, with their allowed values.
-const ALLOWED: [(&str, &str); 3] = [
-    ("event_retention_days", "An integer from 1 to 3650."),
-    (
-        "rate_limit_per_minute",
-        "An integer from 1 to 1000000, or none for no project limit.",
-    ),
-    ("scrub_defaults", "true or false."),
-];
-
 /// The roles that `invite-user` can give.
 const INVITABLE_ROLES: [&str; 2] = ["member", "admin"];
-
-/// The bytes at the end of a log file that `read-recent-errors` reads.
-const TAIL_BYTES: u64 = 2_000_000;
 
 pub(super) async fn run(caller: &Caller, name: &str, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
     let args = Args::new(arguments);
@@ -350,14 +336,6 @@ async fn revoke_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> la
     Ok(ok(&json!({ "status": "revoked", "token_id": token.id })))
 }
 
-fn setting_values(project: &Project) -> Value {
-    json!({
-        "event_retention_days": project.event_retention_days,
-        "rate_limit_per_minute": project.rate_limit_per_minute,
-        "scrub_defaults": project.scrub_defaults,
-    })
-}
-
 async fn get_settings() -> laravel::Result<ToolOutput> {
     let config = laravel::config();
     let list = Project::query()
@@ -366,7 +344,7 @@ async fn get_settings() -> laravel::Result<ToolOutput> {
         .get()
         .await?;
     let (spool_path, spool_limit) = ingest_health::spool_settings();
-    let allowed: Map<String, Value> = ALLOWED
+    let allowed: Map<String, Value> = project_settings::ALLOWED
         .iter()
         .map(|(key, text)| ((*key).to_owned(), json!(text)))
         .collect();
@@ -376,7 +354,7 @@ async fn get_settings() -> laravel::Result<ToolOutput> {
         "projects": list.iter().map(|project| json!({
             "id": project.id,
             "slug": project.slug,
-            "settings": setting_values(project),
+            "settings": project_settings::setting_values(project),
         })).collect::<Vec<_>>(),
         "read_only": {
             "app_url": config.app.url,
@@ -393,38 +371,6 @@ async fn get_settings() -> laravel::Result<ToolOutput> {
     })))
 }
 
-/// A setting value from the text of the argument: `Some(value)` when it is allowed for the key.
-fn parse_setting(key: &str, raw: &Value) -> Option<Value> {
-    let text = match raw {
-        Value::Bool(flag) => flag.to_string(),
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-    .trim()
-    .to_lowercase();
-    let integer = |low: i64, high: i64| {
-        text.bytes()
-            .all(|byte| byte.is_ascii_digit())
-            .then(|| text.parse::<i64>().ok())
-            .flatten()
-            .filter(|number| (low..=high).contains(number))
-    };
-
-    match key {
-        "event_retention_days" => integer(1, 3650).map(Value::from),
-        "rate_limit_per_minute" => match text.as_str() {
-            "none" | "null" | "" => Some(Value::Null),
-            _ => integer(1, 1_000_000).map(Value::from),
-        },
-        "scrub_defaults" => match text.as_str() {
-            "true" | "1" => Some(Value::Bool(true)),
-            "false" | "0" => Some(Value::Bool(false)),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
     if let Err(output) = args.check(&[
         ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
@@ -436,8 +382,8 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
     }
 
     let key = args.str("key").unwrap_or_default();
-    let Some((_, allowed)) = ALLOWED.iter().find(|(name, _)| *name == key) else {
-        let names: Vec<&str> = ALLOWED.iter().map(|(name, _)| *name).collect();
+    let Some((_, allowed)) = project_settings::ALLOWED.iter().find(|(name, _)| *name == key) else {
+        let names: Vec<&str> = project_settings::ALLOWED.iter().map(|(name, _)| *name).collect();
 
         return Ok(error_with(
             "setting_not_allowed",
@@ -459,7 +405,7 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
         Value::String(text) => text.clone(),
         other => other.to_string(),
     };
-    let Some(value) = parse_setting(key, &raw) else {
+    let Some(value) = project_settings::parse_setting(key, &raw) else {
         let details = (key != "scrub_defaults").then(|| json!({ "allowed": allowed }));
 
         return Ok(error_with(
@@ -469,7 +415,7 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
             details,
         ));
     };
-    let previous = setting_values(&project)[key].clone();
+    let previous = project_settings::setting_values(&project)[key].clone();
     let change = json!({
         "project": { "id": project.id, "slug": project.slug },
         "key": key,
@@ -641,7 +587,7 @@ fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         return Ok(output);
     }
 
-    let Some(file) = newest_log() else {
+    let Some(file) = app_logs::newest_log(AUDIT_LOG) else {
         return Ok(ok(&json!({
             "file": null,
             "entries": [],
@@ -656,7 +602,7 @@ fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
     }
 
     let limit = args.i64("limit").unwrap_or(20).max(1) as usize;
-    let entries: Vec<Value> = log_entries(&tail(&file)?)
+    let entries: Vec<Value> = app_logs::log_entries(&app_logs::tail(&file)?)
         .into_iter()
         .filter(|entry| levels.contains(&entry.level.as_str()))
         .rev()
@@ -675,119 +621,6 @@ fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         "file": file.file_name().map(|name| name.to_string_lossy().into_owned()),
         "entries": entries,
     })))
-}
-
-/// The newest `*.log` file of `storage/logs` that is not the audit log.
-fn newest_log() -> Option<PathBuf> {
-    let folder = laravel::config().app.base_path.join("storage/logs");
-
-    std::fs::read_dir(folder)
-        .ok()?
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-
-            name.ends_with(".log") && !name.starts_with(AUDIT_LOG)
-        })
-        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
-        .max_by_key(|(modified, _)| *modified)
-        .map(|(_, path)| path)
-}
-
-fn tail(file: &Path) -> laravel::Result<String> {
-    use std::io::{Read as _, Seek as _, SeekFrom};
-
-    let mut handle = std::fs::File::open(file)?;
-    let size = handle.metadata()?.len();
-    handle.seek(SeekFrom::Start(size.saturating_sub(TAIL_BYTES)))?;
-
-    let mut bytes = Vec::new();
-    handle.read_to_end(&mut bytes)?;
-
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-struct LogEntry {
-    time: String,
-    level: String,
-    message: String,
-    context: String,
-}
-
-/// The entries of a log: the lines of the PHP format (`[time] env.LEVEL: message`, with the
-/// lines after it as the context), and the JSON lines of the Rust app.
-fn log_entries(content: &str) -> Vec<LogEntry> {
-    let mut entries: Vec<LogEntry> = Vec::new();
-    let mut context: Vec<&str> = Vec::new();
-
-    let flush = |entries: &mut Vec<LogEntry>, context: &mut Vec<&str>| {
-        if let Some(last) = entries.last_mut()
-            && last.context.is_empty()
-        {
-            last.context = context.iter().take(8).copied().collect::<Vec<_>>().join("\n");
-        }
-        context.clear();
-    };
-
-    for line in content.lines() {
-        if let Some(entry) = json_entry(line).or_else(|| php_entry(line)) {
-            flush(&mut entries, &mut context);
-            entries.push(entry);
-        } else if !entries.is_empty() {
-            context.push(line);
-        }
-    }
-
-    flush(&mut entries, &mut context);
-
-    entries
-}
-
-fn php_entry(line: &str) -> Option<LogEntry> {
-    let rest = line.strip_prefix('[')?;
-    let (time, rest) = rest.split_once("] ")?;
-
-    if time.len() < 19 || !time.as_bytes()[..4].iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-
-    let (channel_level, message) = rest.split_once(": ")?;
-    let (_, level) = channel_level.rsplit_once('.')?;
-
-    if level.is_empty() || !level.bytes().all(|byte| byte.is_ascii_uppercase()) {
-        return None;
-    }
-
-    Some(LogEntry {
-        time: time.to_owned(),
-        level: level.to_owned(),
-        message: message.chars().take(1000).collect(),
-        context: String::new(),
-    })
-}
-
-fn json_entry(line: &str) -> Option<LogEntry> {
-    let Value::Object(mut entry) = serde_json::from_str::<Value>(line.trim()).ok()? else {
-        return None;
-    };
-    let time = entry.remove("time")?.as_str()?.to_owned();
-    let level = entry.remove("level")?.as_str()?.to_uppercase();
-    let message = entry
-        .remove("message")
-        .and_then(|message| message.as_str().map(str::to_owned))
-        .unwrap_or_default();
-    entry.remove("target");
-
-    Some(LogEntry {
-        time,
-        level: if level == "WARN" { "WARNING".to_owned() } else { level },
-        message: message.chars().take(1000).collect(),
-        context: if entry.is_empty() {
-            String::new()
-        } else {
-            Value::Object(entry).to_string()
-        },
-    })
 }
 
 async fn send_test_email(args: &Args<'_>) -> laravel::Result<ToolOutput> {
@@ -849,36 +682,5 @@ pub struct TextMail {
 impl Mailable for TextMail {
     fn build(&self) -> laravel::Result<Message> {
         Ok(Message::new().subject(&self.subject).text(&self.body))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::{log_entries, parse_setting};
-
-    #[test]
-    fn a_setting_value_is_checked() {
-        assert_eq!(parse_setting("event_retention_days", &json!("30")), Some(json!(30)));
-        assert_eq!(parse_setting("event_retention_days", &json!("0")), None);
-        assert_eq!(
-            parse_setting("rate_limit_per_minute", &json!("none")),
-            Some(json!(null))
-        );
-        assert_eq!(parse_setting("scrub_defaults", &json!(false)), Some(json!(false)));
-        assert_eq!(parse_setting("scrub_defaults", &json!("maybe")), None);
-    }
-
-    #[test]
-    fn both_log_formats_are_read() {
-        let entries = log_entries(
-            "[2026-12-14 10:00:00] testing.ERROR: Webhook failed\n#0 trace\n{\"time\":\"2026-12-14T10:00:01Z\",\"level\":\"warn\",\"message\":\"Slow\",\"target\":\"app\"}\n",
-        );
-
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].level, "ERROR");
-        assert_eq!(entries[0].context, "#0 trace");
-        assert_eq!(entries[1].level, "WARNING");
     }
 }
