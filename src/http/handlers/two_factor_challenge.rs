@@ -15,6 +15,10 @@ use crate::services::password_confirmation;
 
 const INVALID_RECOVERY_CODE: &str = "The provided two factor recovery code was invalid.";
 
+/// The wrong codes of one user each hour. Then only a recovery code works until the hour ends,
+/// so a stolen password plus many sessions cannot try all codes.
+const CODE_FAILURES: Limit = Limit::per_hour(20);
+
 #[laravel::input]
 #[validate(anyone)]
 pub struct Challenge {
@@ -32,7 +36,8 @@ pub async fn create(session: Session) -> laravel::Result<Response> {
 }
 
 /// `POST /two-factor-challenge`. Five tries a minute for each challenged user, also tries with a
-/// correct code. A right code or an unused recovery code logs the user in with a new session id.
+/// correct code. After 20 wrong codes in an hour, only a recovery code works until the hour ends.
+/// A right code or an unused recovery code logs the user in with a new session id.
 pub async fn store(auth: Auth<User>, form: ValidRequest<Challenge>) -> laravel::Result<Response> {
     let session = form.request().session()?.clone();
     let Some(user) = challenged_user(&session).await? else {
@@ -47,8 +52,22 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<Challenge>) -> laravel::
         if !two_factor::use_recovery_code(user.id, recovery_code).await? {
             invalid!(recovery_code => INVALID_RECOVERY_CODE);
         }
-    } else if !two_factor::verify_code(&user, form.code.as_deref().unwrap_or_default()).await? {
-        invalid!(code => two_factor::INVALID_CODE);
+    } else {
+        let failures = format!("rustybar:two-factor-failures:{}", user.id);
+
+        if let Err(lockout) = rate_limit::check(&failures, CODE_FAILURES).await? {
+            let minutes = lockout.retry_after().as_secs().div_ceil(60).max(1);
+
+            invalid!(code => format!(
+                "Too many wrong codes. Use a recovery code, or try a code again in {minutes} minutes."
+            ));
+        }
+
+        if !two_factor::verify_code(&user, form.code.as_deref().unwrap_or_default()).await? {
+            rate_limit::hit(&failures, CODE_FAILURES).await?;
+
+            invalid!(code => two_factor::INVALID_CODE);
+        }
     }
 
     let remember = session.get::<bool>("login.remember").unwrap_or(false);

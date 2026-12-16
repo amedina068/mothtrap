@@ -1,6 +1,7 @@
 use app::models::User;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 
 async fn user() -> laravel::Result<User> {
     create!(User::factory() {
@@ -147,6 +148,43 @@ async fn log_out_clears_the_browser_history(app: Application) -> laravel::Result
         .await
         .assert_ok()
         .assert_see_html(r#""clearHistory":true"#);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn twenty_wrong_passwords_from_many_addresses_lock_the_email(app: Application) -> laravel::Result<()> {
+    user().await?;
+
+    // Four wrong passwords from each of five addresses: no address is over its own limit.
+    for address in 1..=5u8 {
+        let ip = std::net::IpAddr::from([203, 0, 113, address]);
+        for _ in 0..4 {
+            app.post("/login")
+                .with_ip(ip)
+                .from("/login")
+                .form([("email", "taylor@example.com"), ("password", "wrong")])
+                .await
+                .assert_invalid_messages(&[("email", "These credentials do not match our records.")]);
+        }
+    }
+
+    // The email is locked for each address, also with the right password.
+    app.post("/login")
+        .with_ip(std::net::IpAddr::from([198, 51, 100, 9]))
+        .from("/login")
+        .form([("email", "taylor@example.com"), ("password", "secret-password")])
+        .await
+        .assert_invalid_messages(&[("email", "Too many login attempts. Please try again in")])
+        .assert_guest();
+
+    // After one hour the right password works again.
+    app.travel(61.minutes());
+    app.post("/login")
+        .with_ip(std::net::IpAddr::from([198, 51, 100, 9]))
+        .form([("email", "taylor@example.com"), ("password", "secret-password")])
+        .await
+        .assert_redirect_to("/dashboard");
 
     Ok(())
 }

@@ -2,9 +2,12 @@
 //! `tests/Feature/Settings/SecurityTest.php` (the passkey and the disabled-feature tests do not
 //! apply: passkeys do not exist and two-factor authentication is always on).
 
+use app::http::handlers::settings::profile;
+use app::mail::email_changed_mail::EmailChangedMail;
 use app::models::User;
 use app::services::two_factor;
 use laravel::hash;
+use laravel::mail;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -58,9 +61,16 @@ async fn the_profile_page_says_if_the_email_needs_a_verification(app: Applicatio
 async fn the_profile_can_be_updated(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
+    let mail = mail::fake();
+    let old_email = user.email.clone();
+
     app.patch("/settings/profile")
         .acting_as(&user)
-        .form([("name", "Test User"), ("email", "test@example.com")])
+        .form([
+            ("name", "Test User"),
+            ("email", "test@example.com"),
+            ("password", "password"),
+        ])
         .await
         .assert_valid(&[])
         .assert_redirect_to("/settings/profile");
@@ -69,6 +79,52 @@ async fn the_profile_can_be_updated(app: Application) -> laravel::Result<()> {
     assert_eq!(user.name, "Test User");
     assert_eq!(user.email, "test@example.com");
     assert!(user.email_verified_at.is_none());
+
+    // The old address gets a notice with both addresses.
+    mail.assert_queued_where::<EmailChangedMail>(|email| {
+        email.has_to(&old_email)
+            && email.mailable().new_email == "test@example.com"
+            && email.mailable().text().contains(&old_email)
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_email_change_needs_the_current_password(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = mail::fake();
+
+    for (password, message) in [
+        (None, profile::PASSWORD_REQUIRED),
+        (Some(""), profile::PASSWORD_REQUIRED),
+        (Some("wrong-password"), "The password is incorrect."),
+    ] {
+        let mut fields = vec![("name", "Test User"), ("email", "new@example.com")];
+        if let Some(password) = password {
+            fields.push(("password", password));
+        }
+        app.patch("/settings/profile")
+            .acting_as(&user)
+            .from("/settings/profile")
+            .form(fields)
+            .await
+            .assert_invalid_messages(&[("password", message)]);
+    }
+
+    let unchanged = User::find_or_fail(user.id).await?;
+    assert_eq!(unchanged.email, user.email);
+    assert!(unchanged.email_verified_at.is_some());
+    mail.assert_nothing_sent();
+
+    // A change of the name alone needs no password and sends no notice.
+    app.patch("/settings/profile")
+        .acting_as(&user)
+        .form([("name", "New Name"), ("email", user.email.as_str())])
+        .await
+        .assert_valid(&[]);
+    assert_eq!(User::find_or_fail(user.id).await?.name, "New Name");
+    mail.assert_nothing_sent();
 
     Ok(())
 }
@@ -79,7 +135,11 @@ async fn the_email_is_stored_in_lowercase_so_the_user_can_still_log_in(app: Appl
 
     app.patch("/settings/profile")
         .acting_as(&user)
-        .form([("name", "Test User"), ("email", "Test@Example.com")])
+        .form([
+            ("name", "Test User"),
+            ("email", "Test@Example.com"),
+            ("password", "password"),
+        ])
         .await
         .assert_valid(&[]);
 
