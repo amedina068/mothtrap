@@ -11,6 +11,7 @@
 use laravel::model::create;
 use laravel::prelude::*;
 
+use crate::actions::last_owner;
 use crate::models::{AlertRule, KeyKind, KeyScope, KeyValue, Organization, Project, ProjectKey, SignalKind};
 use crate::services::random;
 use crate::support::transaction;
@@ -29,8 +30,11 @@ pub async fn create_project(
     let platform = platform.map(str::to_owned);
 
     // On SQLite, another process can write after this transaction read. Then the transaction runs
-    // again. Inside the transaction of a caller, it runs one time.
+    // again. Inside the transaction of a caller, it runs one time. On Postgres, the organization
+    // lock makes two creates of one organization run one after the other, so the second create
+    // sees the slug of the first.
     transaction::write(async move |_| {
+        last_owner::lock_organizations(&[organization_id]).await?;
         let slug = unique_slug(organization_id, &name).await?;
 
         let project = create!(Project {

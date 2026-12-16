@@ -11,6 +11,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::last_owner;
 use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
 use crate::services::app_url;
 use crate::support::transaction;
@@ -65,7 +66,10 @@ pub async fn invite(
     let token = OrganizationInvitation::new_token();
     let token_hash = OrganizationInvitation::hash_token(&token);
 
+    // The organization lock makes two invitations of one email run one after the other on
+    // Postgres, so the second one replaces the first and only one stays pending.
     let (invitation, renewed) = transaction::write(async move |_| {
+        last_owner::lock_organizations(&[organization_id]).await?;
         let renewed = OrganizationInvitation::query()
             .filter(
                 OrganizationInvitation::organization_id.eq(organization_id)
