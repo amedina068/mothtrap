@@ -7,6 +7,11 @@ const DEFAULT_SQLITE_FILE: &str = "database/database.sqlite";
 /// The ingest compares time columns as `YYYY-MM-DD HH:MM:SS` text, so the app stores whole seconds.
 const TIME_PRECISION: u8 = 0;
 
+/// The largest size of the SQLite WAL file that stays after a checkpoint: 64 MiB. Without a limit,
+/// the WAL file keeps the size of its largest transaction. Each connection of the pool runs this
+/// statement when it opens.
+pub const SQLITE_JOURNAL_SIZE_LIMIT: &str = "PRAGMA journal_size_limit = 67108864";
+
 /// The `sqlite` and `pgsql` connections. Both read the `DB_*` variables that the Rust ingest also
 /// reads, so one `.env` file serves the two processes. `DB_CONNECTION` picks the connection, and
 /// `DATABASE_URL`, when set, replaces the settings of that connection.
@@ -29,6 +34,7 @@ fn sqlite(env: &Env) -> ConnectionConfig {
     let file = text(env, "DB_DATABASE").unwrap_or_else(|| DEFAULT_SQLITE_FILE.to_owned());
 
     ConnectionConfig::sqlite(SqliteOptions::new().filename(file).create_if_missing(true))
+        .initialize(SQLITE_JOURNAL_SIZE_LIMIT)
 }
 
 fn pgsql(env: &Env) -> ConnectionConfig {
