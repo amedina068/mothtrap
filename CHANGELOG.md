@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The debug text of the SMTP settings shows `[redacted]` in place of `MAIL_PASSWORD`. The debug text of a webhook request and of a checked webhook URL shows the masked URL, with no token of a Slack or Discord URL.
 - A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
 
 ### Fixed
@@ -19,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- A failed alert send now writes a warning to the log with a safe cause: the kind of the network error with no URL, or the SMTP reply code and the error kind with no server reply. The `last_error` text of the channel is the same. The logs of a failed MCP tool, a failed invitation email and a failed alert signal now hold the full cause chain.
 - A REST API or MCP request writes to the database at most one time. The rate limits of `/api/v1`, `/mcp` and `/mcp/admin`, and the limit of 60 tokens that are not valid for each address, now count in the memory of the process, not in the cache tables. The token writes `last_used_at` at most one time each minute. Before, each request made 3 or 4 commits, and on Postgres under ingest load the p50 was about 165 ms. The limits and the `429` answers are the same. A restart sets the counts back to zero.
 
 ### Docs
