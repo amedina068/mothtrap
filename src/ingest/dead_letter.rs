@@ -21,6 +21,7 @@ pub const DIR_NAME: &str = "dead-letter";
 pub const DEFAULT_MAX_BYTES: u64 = 64 * 1024 * 1024;
 const EXTENSION: &str = "record";
 
+#[derive(Clone)]
 pub struct DeadLetter {
     dir: PathBuf,
     max_bytes: u64,

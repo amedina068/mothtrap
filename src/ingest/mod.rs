@@ -209,12 +209,17 @@ impl Ingest {
     /// When the key tables cannot be read, for example before the first `migrate`, the cache
     /// starts empty and the `ingest-keys` tick loads it later. Until then each key gets 403.
     pub async fn start(settings: &Settings, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
-        let (spool, reader) = Spool::open(
-            &settings.spool_dir,
+        // The open reads each segment file of the backlog to count its records, so it runs on a
+        // blocking thread.
+        let (dir, max_bytes, project_max_bytes) = (
+            settings.spool_dir.clone(),
             settings.spool_max_bytes,
             settings.spool_project_max_bytes(),
-        )
-        .map_err(|source| {
+        );
+        let opened = tokio::task::spawn_blocking(move || Spool::open(dir, max_bytes, project_max_bytes))
+            .await
+            .unwrap_or_else(|error| Err(std::io::Error::other(error)));
+        let (spool, reader) = opened.map_err(|source| {
             let path = settings.spool_dir.display().to_string();
             if source.kind() == std::io::ErrorKind::WouldBlock {
                 StartError::SpoolLocked { path }

@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Two rustybar servers on the same spool folder wrote and deleted the same segment files, and could lose events. Now the spool takes a lock on `spool.lock` in its folder, and the second server does not start. Its error tells you to stop the other server or to give each server its own `RUSTYBAR_SPOOL_DIR`.
 - Segment files that the worker had acknowledged could stay on the disk after a stop or a failed delete. They counted in the spool size, so the ingest answered `429` too early. Now a failed delete tries again at the next acknowledgement, and the start deletes each segment file before the cursor.
 - A panic of the spool writer thread made the ingest answer `503` for each event with no log line. Now the ingest logs the panic as an error.
+- The ingest worker read and deleted the spool files on the request threads. A start with a large backlog, a read of up to 8 MiB, an acknowledgement and a dead-letter write held a runtime thread for up to 300 ms in a test with 80 MiB of events. Now these file operations run on the blocking threads, and the runtime thread waited at most 3 ms in the same test. A read also checks and copies only the records that the worker takes, not the full 8 MiB.
+- A database connection that hung stopped all the ingest writes. Now each batch write has a time limit of 60 seconds. After the limit, the worker keeps the events in the spool and tries again after its wait.
 
 ## [0.3.6] - 2026-12-16
 
