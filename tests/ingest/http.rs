@@ -892,6 +892,84 @@ async fn a_full_spool_answers_429(laravel: Application) {
     assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("10"));
 }
 
+/// A full spool answers 429 before the handler reads or decodes the body, on each route and for
+/// each place of the key. A body that is not valid gzip shows it: the decode would answer 400. The
+/// answers and the headers are the same as after a write to a full spool.
+#[laravel::test]
+async fn a_full_spool_answers_429_before_the_decode(laravel: Application) {
+    let app = TestApp::new(&laravel)
+        .await
+        .with_settings(|s| s.spool_max_bytes = 100)
+        .await;
+    assert_eq!(send_event(&app, &small_event()).await.status, StatusCode::OK);
+    let decoded = app.state.metrics().decoded_bytes.total();
+    let not_gzip = b"this is not gzip".to_vec();
+    let sentry_full = |answer: &Answer, route: &str| {
+        assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{route}: {}", answer.text);
+        assert_eq!(answer.header("retry-after"), Some("10"), "{route}");
+        assert_eq!(
+            answer.header("x-sentry-rate-limits"),
+            Some("10::organization"),
+            "{route}"
+        );
+        assert_eq!(
+            answer.json["detail"], "The server has too many events to write. Send again later.",
+            "{route}"
+        );
+    };
+
+    let headers = [("content-type", "application/json"), ("content-encoding", "gzip")];
+    let answer = app.send(post_with(&store_uri(), &headers, not_gzip.clone())).await;
+    sentry_full(&answer, "store");
+
+    let uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+    let headers = [
+        ("content-type", "application/x-sentry-envelope"),
+        ("content-encoding", "gzip"),
+    ];
+    let answer = app.send(post_with(&uri, &headers, not_gzip.clone())).await;
+    sentry_full(&answer, "envelope with the key in the query");
+
+    // With the key only in the DSN, the handler does not read the first bytes either.
+    let header = json!({ "dsn": format!("https://{SENTRY_KEY}@example.com/1") });
+    let answer = app
+        .send(post(
+            "/api/1/envelope/",
+            "text/plain",
+            envelope(&header, &small_event()),
+        ))
+        .await;
+    sentry_full(&answer, "envelope with the key in the DSN");
+
+    let headers = [
+        ("content-type", "application/json"),
+        ("content-encoding", "gzip"),
+        ("x-rollbar-access-token", ROLLBAR_SERVER),
+    ];
+    let answer = app.send(post_with("/api/1/item/", &headers, not_gzip)).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.text);
+    assert_eq!(answer.json["err"], 1);
+    assert_eq!(
+        answer.json["message"],
+        "The server has too many items to write. Send again later."
+    );
+    assert_eq!(answer.header("retry-after"), Some("10"));
+    assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("10"));
+
+    // A token in the body needs the decode, so the full spool answers first.
+    let mut item = rollbar_item("linux");
+    item["access_token"] = json!(ROLLBAR_SERVER);
+    let answer = app.send(item_request(None, &item)).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.text);
+    assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("10"));
+
+    assert_eq!(
+        app.state.metrics().decoded_bytes.total(),
+        decoded,
+        "no body was decoded"
+    );
+}
+
 // ---- Behaviors that the standalone ingest did not test ----
 
 #[laravel::test]

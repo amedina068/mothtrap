@@ -16,8 +16,12 @@
 //!    reads the key of the DSN. It reads the rest of the body after the key
 //!    check. These first bytes come from the budget of the requests with no
 //!    checked key (`body::read_prefix`).
-//! 3. After the key check, the handler decodes and parses the full body on
-//!    the blocking threads (`AppState::decode`).
+//! 3. After the key check, the handler checks that the spool has room for
+//!    the project. A full spool gets 429 before the handler reads or decodes
+//!    the body. With the key only in the DSN, a full spool gets 429 before
+//!    the first bytes, and a project with its full share after them.
+//! 4. The handler decodes and parses the full body on the blocking threads
+//!    (`AppState::decode`).
 
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -38,8 +42,8 @@ use serde_json::{Map, Value, json};
 use crate::ingest::http::body::{self, BodyError};
 use crate::ingest::http::ratelimit::Limited;
 use crate::ingest::http::refusal::{
-    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, rate_limited, refuse_unread,
-    refused,
+    Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, full_unread, rate_limited,
+    refuse_unread, refused,
 };
 use crate::ingest::pipeline::spool::SpoolError;
 use crate::ingest::pipeline::worker::{Meta, Source};
@@ -100,6 +104,24 @@ fn too_many(retry_after: u64, scope: &str, detail: &str) -> Response {
         headers.insert("x-sentry-rate-limits", value);
     }
     response
+}
+
+/// The 429 of a full spool, or of a project with its full share of the spool. The handlers give
+/// it before the body is read, and after the write when the spool became full in between.
+fn full_spool(problem: &SpoolError) -> Option<Response> {
+    match problem {
+        SpoolError::Full => Some(too_many(
+            SPOOL_FULL_RETRY,
+            "organization",
+            "The server has too many events to write. Send again later.",
+        )),
+        SpoolError::ProjectFull => Some(too_many(
+            SPOOL_FULL_RETRY,
+            "project",
+            "The project has too many events that the server did not write. Send again later.",
+        )),
+        _ => None,
+    }
 }
 
 fn decode_error(state: &AppState, problem: &DecodeError) -> Response {
@@ -412,21 +434,39 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
     // 2. With no such key, the key of the DSN in the first line. The handler holds only the first
     //    bytes of the body until the key check passes.
     let (accepted, raw) = match early {
-        Some(accepted) => match body::read(body, limit, timeout).await {
-            Ok(raw) => (accepted, raw),
-            Err(problem) => return read_error(state, &problem),
-        },
+        Some(accepted) => {
+            if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
+                return full_unread(state, &ANSWERS, body, limit, answer).await;
+            }
+            match body::read(body, limit, timeout).await {
+                Ok(raw) => (accepted, raw),
+                Err(problem) => return read_error(state, &problem),
+            }
+        }
         None => {
+            if state.spool().is_full()
+                && let Some(answer) = full_spool(&SpoolError::Full)
+            {
+                return full_unread(state, &ANSWERS, body, limit, answer).await;
+            }
             let prefix =
                 match body::read_prefix(body, DSN_PREFIX_BYTES, limit, timeout, state.unverified_budget()).await {
                     Ok(prefix) => prefix,
                     Err(problem) => return read_error(state, &problem),
                 };
             match dsn_key(state, &query, &parts.headers, prefix.head(), project_id).await {
-                Ok(accepted) => match prefix.read_rest(limit, timeout).await {
-                    Ok(raw) => (accepted, raw),
-                    Err(problem) => return read_error(state, &problem),
-                },
+                Ok(accepted) => {
+                    if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
+                        if prefix.discard(timeout).await > limit {
+                            return too_large();
+                        }
+                        return rate_limited(state, answer);
+                    }
+                    match prefix.read_rest(limit, timeout).await {
+                        Ok(raw) => (accepted, raw),
+                        Err(problem) => return read_error(state, &problem),
+                    }
+                }
                 Err(refusal) => {
                     // A body over the limit of the route gets 413, as before the key check.
                     if prefix.discard(timeout).await > limit {
@@ -536,6 +576,9 @@ pub async fn store(state: &AppState, request: Request, client_ip: Option<String>
             return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
         }
     };
+    if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
+        return full_unread(state, &ANSWERS, body, limit, answer).await;
+    }
     let raw = match body::read(body, limit, state.body_timeout()).await {
         Ok(raw) => raw,
         Err(problem) => return read_error(state, &problem),
@@ -614,23 +657,10 @@ async fn spool(state: &AppState, accepted: &Accepted, project_id: i64, records: 
             state.keys().mark_used(accepted.key_id, now);
             Ok(())
         }
-        Err(SpoolError::Full) => Err(rate_limited(
-            state,
-            too_many(
-                SPOOL_FULL_RETRY,
-                "organization",
-                "The server has too many events to write. Send again later.",
-            ),
-        )),
-        Err(SpoolError::ProjectFull) => Err(rate_limited(
-            state,
-            too_many(
-                SPOOL_FULL_RETRY,
-                "project",
-                "The project has too many events that the server did not write. Send again later.",
-            ),
-        )),
-        Err(other) => Err(cannot_store(&other)),
+        Err(problem) => match full_spool(&problem) {
+            Some(answer) => Err(rate_limited(state, answer)),
+            None => Err(cannot_store(&problem)),
+        },
     }
 }
 
