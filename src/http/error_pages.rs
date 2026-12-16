@@ -12,6 +12,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::middleware::UntrustedHost;
+use crate::services::local_rate_limit::LocalTooManyAttempts;
 
 /// The body of each JSON 404.
 pub const NOT_FOUND_MESSAGE: &str = "We cannot find this page.";
@@ -37,6 +38,16 @@ pub fn configure(errors: &mut Errors) {
     });
 
     errors.respond(|response, _error, _request| one_not_found_body(response));
+    errors.respond(|mut response, error, _request| {
+        if let Some(limited) = error.downcast_ref::<LocalTooManyAttempts>() {
+            for (name, value) in &limited.headers() {
+                if !response.headers().contains_key(name) {
+                    response.headers_mut().insert(name.clone(), value.clone());
+                }
+            }
+        }
+        response
+    });
 }
 
 /// Replaces the body of a JSON 404 with [`NOT_FOUND_MESSAGE`]. The other headers stay.

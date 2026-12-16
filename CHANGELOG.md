@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A restart on SQLite stopped the ingest for about 13 seconds. The start script looked up the name `postgres` to warn about an unused Postgres service, and on some hosts the DNS server did not answer for 10 seconds. Now the script does the lookup only on a Docker network with the Docker DNS server, with a time limit of 1 second. Each attempt of the database wait has a time limit of 5 seconds (before: 10 seconds).
 
+### Changed
+
+- A REST API or MCP request writes to the database at most one time. The rate limits of `/api/v1`, `/mcp` and `/mcp/admin`, and the limit of 60 tokens that are not valid for each address, now count in the memory of the process, not in the cache tables. The token writes `last_used_at` at most one time each minute. Before, each request made 3 or 4 commits, and on Postgres under ingest load the p50 was about 165 ms. The limits and the `429` answers are the same. A restart sets the counts back to zero.
+
 ## [0.3.5] - 2026-12-16
 
 This release corrects a high severity advisory in a dependency (RUSTSEC-2026-0344) and the findings of the security review of 2026-12-16. Update now. It has no breaking change for the URLs, the DSNs or the data. Read "Changed" before you upgrade: four changes can affect your MCP clients, your users and your API tokens.

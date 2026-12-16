@@ -8,24 +8,26 @@
 //! A client address that sends `TOKEN_FAILURES` tokens that are not valid gets 429 for each request
 //! with a token until the minute ends. The check comes before the token lookup, so a blocked
 //! address cannot try more tokens.
+//!
+//! The failure limit and the route limits count in the memory of the process
+//! (`services::local_rate_limit`), so a request writes no rate limit row to the database.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use laravel::http::header::WWW_AUTHENTICATE;
-use laravel::http::middleware::Throttle;
+use laravel::http::header::{HeaderValue, WWW_AUTHENTICATE};
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
 use serde_json::json;
 
 use crate::services::api_tokens::{self, ApiToken};
+use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 
 /// The body of each 401 of the API and of the MCP routes.
 pub const UNAUTHENTICATED: &str = "Unauthenticated.";
 
 /// The tokens that are not valid that one client address can send each minute. The ingest has the
 /// same limit for the keys that are not valid.
-pub const TOKEN_FAILURES: Limit = Limit::per_minute(60);
+pub const TOKEN_FAILURES: LocalLimit = LocalLimit::per_minute(60);
 
 /// The 401 answer: always JSON, as the PHP app renders `api/*` and the MCP clients ask for JSON.
 pub fn unauthenticated() -> Response {
@@ -36,8 +38,12 @@ pub fn unauthenticated() -> Response {
 
 /// Lets through only a request with a valid stored token.
 #[middleware]
-pub async fn authenticate_token(mut request: Request, next: Next) -> laravel::Result<Response> {
-    let Some(token) = bearer(&request).await? else {
+pub async fn authenticate_token(
+    limits: Inject<LocalRateLimits>,
+    mut request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
+    let Some(token) = bearer(&limits, &request).await? else {
         return Ok(unauthenticated());
     };
 
@@ -48,8 +54,12 @@ pub async fn authenticate_token(mut request: Request, next: Next) -> laravel::Re
 
 /// Like `authenticate_token`, and a 401 also gets the `WWW-Authenticate` header of `laravel/mcp`.
 #[middleware]
-pub async fn authenticate_mcp_token(mut request: Request, next: Next) -> laravel::Result<Response> {
-    let Some(token) = bearer(&request).await? else {
+pub async fn authenticate_mcp_token(
+    limits: Inject<LocalRateLimits>,
+    mut request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
+    let Some(token) = bearer(&limits, &request).await? else {
         return Ok(unauthenticated().with_header(WWW_AUTHENTICATE, "Bearer realm=\"mcp\", error=\"invalid_token\""));
     };
 
@@ -60,17 +70,17 @@ pub async fn authenticate_mcp_token(mut request: Request, next: Next) -> laravel
 
 /// The token of the `Authorization: Bearer` header. A token that is not valid counts in the
 /// failure limit of the client address. Over the limit, the answer is 429 with no token lookup.
-async fn bearer(request: &Request) -> laravel::Result<Option<ApiToken>> {
+async fn bearer(limits: &LocalRateLimits, request: &Request) -> laravel::Result<Option<ApiToken>> {
     let Some(value) = request.bearer_token() else {
         return Ok(None);
     };
     let key = format!("api-token-failures:{}", request.ip());
 
-    rate_limit::check(&key, TOKEN_FAILURES).await??;
+    limits.check(&key, TOKEN_FAILURES)?;
 
     let token = api_tokens::authenticate(value).await?;
     if token.is_none() {
-        rate_limit::hit(&key, TOKEN_FAILURES).await?;
+        limits.hit(&key, TOKEN_FAILURES);
     }
 
     Ok(token)
@@ -93,23 +103,28 @@ pub async fn ensure_token_ability(request: Request, next: Next, ability: &'stati
 }
 
 /// The rate limit of a token route, keyed by the user of the token, as `throttle:api` and
-/// `throttle:120,1` in the PHP app. Each bucket has its own counter.
+/// `throttle:120,1` in the PHP app. Each bucket has its own counter. Each answer has the
+/// `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers, as from `Throttle`.
 #[middleware]
 pub async fn throttle_token(
+    limits: Inject<LocalRateLimits>,
     request: Request,
     next: Next,
     per_minute: u32,
     bucket: &'static str,
 ) -> laravel::Result<Response> {
-    let key = request
-        .extension::<ApiToken>()
-        .map(|token| format!("user:{}", token.user.id));
-    let throttle = Throttle::per_minute(per_minute.max(1)).bucket(bucket);
+    let client = match request.extension::<ApiToken>() {
+        Some(token) => format!("user:{}", token.user.id),
+        None => format!("ip:{}", request.ip()),
+    };
+    let quota = limits.attempt(&format!("{bucket}|{client}"), LocalLimit::per_minute(per_minute))?;
 
-    match key {
-        Some(key) => throttle.by(key).handle(request, next).await,
-        None => throttle.handle(request, next).await,
-    }
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert("x-ratelimit-limit", HeaderValue::from(quota.limit));
+    headers.insert("x-ratelimit-remaining", HeaderValue::from(quota.remaining));
+
+    Ok(response)
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for ApiToken {
