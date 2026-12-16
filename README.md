@@ -253,7 +253,7 @@ Use the official Rollbar SDK. Set the access token and the endpoint to the rusty
    composer require rollbar/rollbar-laravel
    ```
 
-2. Add the token and the endpoint to .env. Add the rollbar channel to the log stack.
+2. Add the token and the endpoint to .env. The rollbar channel must be in the channels list of the stack channel. LOG_STACK=single,rollbar does this only when the stack channel in config/logging.php reads LOG_STACK, as in Laravel 11 and later. If your stack channel does not read LOG_STACK, add 'rollbar' to its channels list.
 
    ```dotenv
    ROLLBAR_TOKEN=<post_server_item token>
@@ -395,9 +395,10 @@ rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Acces
    - `rollbar/rollbar` and `rollbar/rollbar-laravel`: `endpoint` is `https://<your rustybar host>/api/1/`. The SDK adds `item/`. In Laravel, keep the value in `.env` (`ROLLBAR_ENDPOINT`) and write `'endpoint' => env('ROLLBAR_ENDPOINT')` in the `rollbar` channel of `config/logging.php`.
    - `pyrollbar`: `endpoint` is `https://<your rustybar host>/api/1/`.
    - `rollbar.js` in the browser and in Node: `endpoint` is `https://<your rustybar host>/api/1/item/`.
-4. To see the user of each error, set `person_fn`. For example, rollbar-laravel takes `'person_fn' => 'Auth::user'` in the `rollbar` channel. Without it, the issues show no user.
-5. To see releases, set `code_version`, for example `'code_version' => env('APP_VERSION')`. Set `APP_VERSION` on each deploy. Without a release, the Releases page stays empty, and "Resolve in the next release" is not possible.
-6. Deploy the app. Then send an error and open the project in rustybar.
+4. In Laravel, the `rollbar` channel must be in the `channels` list of the `stack` channel in `config/logging.php`. `LOG_STACK=single,rollbar` in `.env` does this only when the `stack` channel reads `LOG_STACK`. The `config/logging.php` of Laravel 11 and later reads it. If your `stack` channel has a fixed list, for example `'channels' => ['single']`, add `'rollbar'` to that list. Without it, Laravel sends no error to rustybar.
+5. To see the user of each error, set `person_fn`. For example, rollbar-laravel takes `'person_fn' => 'Auth::user'` in the `rollbar` channel. Without it, the issues show no user.
+6. To see releases, set `code_version`, for example `'code_version' => env('APP_VERSION')`. Set `APP_VERSION` on each deploy. Without a release, the Releases page stays empty, and "Resolve in the next release" is not possible.
+7. Deploy the app. Then send an error and open the project in rustybar.
 
 A new rustybar project has two Rollbar tokens: a server token with the `post_server_item` scope and a browser token with the `post_client_item` scope. In a browser, use the browser token, because each visitor can read it. The **Keys** page makes more tokens. A project from v0.1 has no browser token: the first-run page has a **Create browser token** button.
 
@@ -439,7 +440,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked.
-- To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name.
+- To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `RUSTYBAR_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
 - To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/rustybar .`

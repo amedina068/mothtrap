@@ -72,6 +72,7 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 | `RUSTYBAR_HTTP_PORT` | `8080` | The host port in localhost mode. |
 | `RUSTYBAR_CONTAINER` | `rustybar` | The container name. In the next steps, replace `rustybar` after `docker exec` with this name. |
 | `RUSTYBAR_VOLUME` | `rustybar` | The volume of `/data`. It holds the database, the event spool and the app key. |
+| `RUSTYBAR_NETWORK` | none | A Docker network that the container joins, for example the network of a mail container or a webhook receiver. The network must exist. Each run makes a new container, so set it on each run. The option `--network=<name>` does the same. |
 
 For example, a second instance on port 8090:
 
@@ -160,7 +161,7 @@ docker exec rustybar rustybar doctor --json --no-interaction
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
-On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
+On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. For a mail container, run the installer with `RUSTYBAR_NETWORK` set to the network of the mail container, and use its container name in `MAIL_HOST`. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
 
 For a short summary of the instance, run `rustybar status --json --no-interaction`.
 

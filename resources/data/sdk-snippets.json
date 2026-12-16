@@ -183,7 +183,7 @@
                             "code": "composer require rollbar/rollbar-laravel"
                         },
                         {
-                            "title": "Add the token and the endpoint to .env. Add the rollbar channel to the log stack.",
+                            "title": "Add the token and the endpoint to .env. The rollbar channel must be in the channels list of the stack channel. LOG_STACK=single,rollbar does this only when the stack channel in config/logging.php reads LOG_STACK, as in Laravel 11 and later. If your stack channel does not read LOG_STACK, add 'rollbar' to its channels list.",
                             "language": "dotenv",
                             "code": "ROLLBAR_TOKEN={{ROLLBAR_TOKEN}}\nROLLBAR_ENDPOINT={{ROLLBAR_ENDPOINT}}\nLOG_STACK=single,rollbar"
                         },
