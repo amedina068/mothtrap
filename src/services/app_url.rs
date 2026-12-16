@@ -17,6 +17,11 @@ pub fn to(path_or_url: &str) -> String {
     on_root(&root(), path_or_url)
 }
 
+/// The link of an invitation: `/invitations/{token}` on `APP_URL`. The token is URL-safe.
+pub fn invitation(token: &str) -> String {
+    to(&format!("/invitations/{token}"))
+}
+
 fn on_root(root: &str, path_or_url: &str) -> String {
     let path = match path_or_url.split_once("://") {
         Some((_, rest)) => rest.find(['/', '?', '#']).map_or("", |start| &rest[start..]),

@@ -21,6 +21,18 @@ impl Role {
     }
 }
 
+/// Reads the name of `as_str`, for example `admin`.
+impl std::str::FromStr for Role {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<Self, ()> {
+        [Self::Member, Self::Admin, Self::Owner]
+            .into_iter()
+            .find(|role| role.as_str() == name)
+            .ok_or(())
+    }
+}
+
 /// The level of an event or an issue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -49,4 +61,17 @@ pub enum SignalKind {
     NewIssue,
     Regression,
     Threshold,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Role;
+
+    #[test]
+    fn a_role_reads_its_name() {
+        for role in [Role::Member, Role::Admin, Role::Owner] {
+            assert_eq!(role.as_str().parse::<Role>(), Ok(role));
+        }
+        assert_eq!("Admin".parse::<Role>(), Err(()));
+    }
 }
