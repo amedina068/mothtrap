@@ -86,6 +86,29 @@ async fn the_index_names_match_the_php_schema(_app: Application) -> laravel::Res
     Ok(())
 }
 
+/// A delete of a user or of an alert rule sets these columns to null. Each one has an index, so
+/// the delete does not read the whole table.
+#[laravel::test]
+async fn each_set_null_foreign_key_has_an_index(_app: Application) -> laravel::Result<()> {
+    for (table, index) in [
+        ("issues", "issues_assigned_user_id_index"),
+        ("issue_activity", "issue_activity_user_id_index"),
+        ("issue_comments", "issue_comments_user_id_index"),
+        ("issue_signals", "issue_signals_alert_rule_id_index"),
+        (
+            "organization_invitations",
+            "organization_invitations_invited_by_user_id_index",
+        ),
+    ] {
+        assert!(
+            db::default_connection()?.schema().has_index(table, index).await?,
+            "{table} has no index {index}"
+        );
+    }
+
+    Ok(())
+}
+
 /// `db:seed` creates no user, as in v0.2.0. Before, it created `test@example.com` with the
 /// password `password`.
 #[laravel::test]

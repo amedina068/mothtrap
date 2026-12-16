@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The PII scrubber failed open. If a project word was a part of a typed context field that is not a string (`sim` in `contexts.device.simulator`, `data` in `contexts.trace.data`), the scrubbed event did not match the model, and the worker stored the event with no PII rule applied. For example, `extra.password` and the `Authorization` header kept their values. Now the scrubber removes such a field. If the scrubbed event still does not match the model, the worker drops the event and never stores it raw.
+- A JSON body that an SDK sent as a string (`@sentry/node` does this) was cut to 1,024 characters before the scrubber. A body that was longer did not parse after the cut, and its `password` value stayed. Now the scrubber reads the full body, and the cut comes after it. JSON text that does not parse, for example a body that the SDK cut, gets `"key": "[Filtered]"` for each sensitive key.
+- The scrubber now applies the PII rules to `message.params` and to `exception.values[].mechanism.description`.
 - `db:seed` no longer creates the user `test@example.com` with the password `password`. v0.2.0 removed this user, and the Rust port added it again. The default seeder now creates nothing. The setup page creates the first user, and `demo` adds demo data.
 - One request with no key could stop the ingest. The ingest made one decoder for each coding in `Content-Encoding`, with no limit. A header with 40,000 `gzip` codings overflowed the stack of a decode thread and stopped the process, and 10,000 codings used about 500 MB of memory. Now a request can have at most 2 codings (`identity` does not count). The ingest checks the header before it reads the body, and a request with more codings, or with an unknown coding, gets `400` with the same answer as an unknown coding before.
 - A form body (`application/x-www-form-urlencoded`) with millions of fields used a lot of memory. The ingest kept every field before it chose the payload field: 20 MiB of `a&` used about 800 MB. A browser DSN key is public, so any visitor of an app could send such a body. Now the ingest reads the fields one at a time and keeps only the field that it chooses. The chosen field is the same as before.
@@ -20,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 - When the two-factor secret or the recovery codes of a user do not decrypt (for example after a change of `APP_KEY`), the app logs a warning with the user id. The code check still fails, as before.
 
 ## [0.3.6] - 2026-12-16
