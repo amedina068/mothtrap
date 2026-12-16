@@ -69,7 +69,7 @@ fn each_raw_file_normalizes_to_the_expected_event() {
             }
             other => panic!("unknown endpoint {other}"),
         };
-        let event = Scrubber::defaults().scrub(event);
+        let event = Scrubber::defaults().scrub(event).unwrap();
         let actual = serde_json::to_value(&event).unwrap();
 
         assert_eq!(
