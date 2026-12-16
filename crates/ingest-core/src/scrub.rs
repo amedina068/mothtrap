@@ -14,13 +14,20 @@
 //!   rule 4.
 //!
 //! The scrubber ignores an item that it cannot read.
+//!
+//! The scrubber fails closed. If it cannot read the scrubbed event back
+//! into the model, `scrub` returns an error, and the worker drops the
+//! event. The worker never stores an event that the scrubber did not
+//! finish.
 
 use std::borrow::Cow;
 
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
+use crate::limits::MAX_FREE_STRING_CHARS;
 use crate::model::{Event, FILTERED};
+use crate::normalize::cut;
 
 /// The words of default rule 3. The scrubber compares them with the key
 /// after `normal_key`.
@@ -52,6 +59,22 @@ const SENSITIVE_HEADERS: [&str; 4] = ["authorization", "proxy-authorization", "c
 
 /// The maximum compiled size of one project pattern.
 const PATTERN_SIZE_LIMIT: usize = 1 << 20;
+
+/// The typed context fields that are not strings, as (context, key). A
+/// sensitive key here cannot hold `[Filtered]`, so the scrubber removes
+/// the field.
+const TYPED_NOT_STRING: [(&str, &str); 2] = [("device", "simulator"), ("trace", "data")];
+
+/// The scrubber cannot give a valid event. The worker must drop the event.
+#[derive(Debug, thiserror::Error)]
+pub enum ScrubError {
+    /// The event cannot become a JSON value.
+    #[error("the scrubber cannot read the event")]
+    Read(#[source] serde_json::Error),
+    /// The scrubbed value does not match the model.
+    #[error("the scrubbed event does not match the model")]
+    Model(#[source] serde_json::Error),
+}
 
 /// The rules for one project.
 #[derive(Debug, Clone, Default)]
@@ -103,17 +126,25 @@ impl Scrubber {
         Self::new(true, None)
     }
 
-    /// Returns the scrubbed event.
-    pub fn scrub(&self, event: Event) -> Event {
-        if !self.defaults && self.words.is_empty() && self.patterns.is_empty() {
-            return event;
-        }
-        let mut value = match serde_json::to_value(&event) {
-            Ok(value) => value,
-            Err(_) => return event,
+    /// Returns the scrubbed event. Then it cuts a string `request.data` to
+    /// `MAX_FREE_STRING_CHARS`: the normalization keeps the full string, so
+    /// that the scrubber can read a long JSON or form body.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ScrubError` when the scrubbed event does not match the
+    /// model. The caller must drop the event. It must not store the input.
+    pub fn scrub(&self, event: Event) -> Result<Event, ScrubError> {
+        let mut event = if !self.defaults && self.words.is_empty() && self.patterns.is_empty() {
+            event
+        } else {
+            let mut value = serde_json::to_value(&event).map_err(ScrubError::Read)?;
+            drop(event);
+            self.scrub_value(&mut value);
+            read_back(value)?
         };
-        self.scrub_value(&mut value);
-        serde_json::from_value(value).unwrap_or(event)
+        cut_body(&mut event);
+        Ok(event)
     }
 
     fn scrub_value(&self, event: &mut Value) {
@@ -127,6 +158,9 @@ impl Scrubber {
                     self.text_value(value);
                 }
             }
+            if let Some(params) = message.get_mut("params") {
+                self.deep(params);
+            }
         }
 
         if let Some(values) = root
@@ -138,8 +172,13 @@ impl Scrubber {
                 if let Some(value) = exception.get_mut("value") {
                     self.text_value(value);
                 }
-                if let Some(data) = exception.get_mut("mechanism").and_then(|m| m.get_mut("data")) {
-                    self.deep(data);
+                if let Some(Value::Object(mechanism)) = exception.get_mut("mechanism") {
+                    if let Some(description) = mechanism.get_mut("description") {
+                        self.text_value(description);
+                    }
+                    if let Some(data) = mechanism.get_mut("data") {
+                        self.deep(data);
+                    }
                 }
                 if let Some(stacktrace) = exception.get_mut("stacktrace") {
                     self.frames(stacktrace);
@@ -179,12 +218,21 @@ impl Scrubber {
                 let Value::Object(context) = context else {
                     continue;
                 };
+                let mut removed = Vec::new();
                 for (key, value) in context.iter_mut() {
                     let typed_id = name == "trace" && matches!(key.as_str(), "trace_id" | "span_id" | "parent_span_id");
                     if typed_id {
                         continue;
                     }
-                    self.entry(key, value);
+                    let not_string = TYPED_NOT_STRING.contains(&(name.as_str(), key.as_str()));
+                    if not_string && self.sensitive_key(key) {
+                        removed.push(key.clone());
+                    } else {
+                        self.entry(key, value);
+                    }
+                }
+                for key in removed {
+                    context.shift_remove(&key);
                 }
             }
         }
@@ -259,13 +307,24 @@ impl Scrubber {
     /// (`form` is true for `application/x-www-form-urlencoded`) or a string
     /// of `k=v&k=v` pairs gets the rules of `query_string`. Other text gets
     /// rule 4 only. It returns `None` when the string does not change.
+    ///
+    /// A JSON body that does not parse, for example a body that the SDK
+    /// cut, gets `filter_json_keys` and then rule 4.
     fn body_string(&self, body: &str, form: bool) -> Option<String> {
         let trimmed = body.trim_start();
-        if (trimmed.starts_with('{') || trimmed.starts_with('['))
-            && let Ok(mut value) = serde_json::from_str::<Value>(body)
-        {
-            self.deep(&mut value);
-            return serde_json::to_string(&value).ok();
+        if trimmed.starts_with('{') || trimmed.starts_with('[') {
+            if let Ok(mut value) = serde_json::from_str::<Value>(body) {
+                self.deep(&mut value);
+                return serde_json::to_string(&value).ok();
+            }
+            let filtered = self.filter_json_keys(body);
+            return match self.text(&filtered) {
+                Cow::Owned(scrubbed) => Some(scrubbed),
+                Cow::Borrowed(_) => match filtered {
+                    Cow::Owned(filtered) => Some(filtered),
+                    Cow::Borrowed(_) => None,
+                },
+            };
         }
         if form || is_pairs(body) {
             return Some(self.query_string(body));
@@ -273,6 +332,50 @@ impl Scrubber {
         match self.text(body) {
             Cow::Owned(scrubbed) => Some(scrubbed),
             Cow::Borrowed(_) => None,
+        }
+    }
+
+    /// Applies rule 3 to JSON text that does not parse. Each `"key": value`
+    /// with a sensitive key gets `"key": "[Filtered]"`. The value can be a
+    /// string, an object, an array or a scalar, and it can end at the end
+    /// of the text with no closing quote or bracket.
+    fn filter_json_keys<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        let bytes = text.as_bytes();
+        let mut output: Option<String> = None;
+        let mut copied = 0;
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes.get(index) != Some(&b'"') {
+                index += 1;
+                continue;
+            }
+            let key_end = json_string_end(bytes, index);
+            let colon = skip_space(bytes, key_end);
+            if bytes.get(colon) != Some(&b':') {
+                index = key_end;
+                continue;
+            }
+            let key = text.get(index..key_end).map(json_key).unwrap_or_default();
+            if !self.sensitive_key(&key) {
+                index = colon + 1;
+                continue;
+            }
+            let value_start = skip_space(bytes, colon + 1);
+            let value_end = json_value_end(bytes, value_start);
+            let out = output.get_or_insert_with(|| String::with_capacity(text.len()));
+            out.push_str(text.get(copied..value_start).unwrap_or_default());
+            out.push('"');
+            out.push_str(FILTERED);
+            out.push('"');
+            copied = value_end;
+            index = value_end.max(value_start + 1);
+        }
+        match output {
+            Some(mut out) => {
+                out.push_str(text.get(copied..).unwrap_or_default());
+                Cow::Owned(out)
+            }
+            None => Cow::Borrowed(text),
         }
     }
 
@@ -384,6 +487,92 @@ impl Scrubber {
             .collect::<Vec<_>>()
             .join("&")
     }
+}
+
+/// Reads the event back into the model after the scrubber changed it.
+fn read_back(value: Value) -> Result<Event, ScrubError> {
+    serde_json::from_value(value).map_err(ScrubError::Model)
+}
+
+/// Cuts a string `request.data` to `MAX_FREE_STRING_CHARS`, after the
+/// scrubber read the full string.
+fn cut_body(event: &mut Event) {
+    if let Some(Value::String(body)) = event.request.as_mut().and_then(|request| request.data.as_mut())
+        && body.chars().nth(MAX_FREE_STRING_CHARS).is_some()
+    {
+        *body = cut(body, MAX_FREE_STRING_CHARS);
+    }
+}
+
+/// The index after the JSON string that starts at `start` (a `"`). A
+/// string with no closing quote ends at the end of the text.
+fn json_string_end(bytes: &[u8], start: usize) -> usize {
+    let mut index = start + 1;
+    while let Some(&byte) = bytes.get(index) {
+        match byte {
+            b'\\' => index += 2,
+            b'"' => return index + 1,
+            _ => index += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// The index after the JSON value that starts at `start`. An object or an
+/// array ends at its closing bracket, or at the end of the text. A scalar
+/// ends before `,`, `}`, `]` or white space.
+fn json_value_end(bytes: &[u8], start: usize) -> usize {
+    match bytes.get(start) {
+        None => start,
+        Some(b'"') => json_string_end(bytes, start),
+        Some(b'{' | b'[') => {
+            let mut depth = 0_usize;
+            let mut index = start;
+            while let Some(&byte) = bytes.get(index) {
+                match byte {
+                    b'"' => {
+                        index = json_string_end(bytes, index);
+                        continue;
+                    }
+                    b'{' | b'[' => depth += 1,
+                    b'}' | b']' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            return index + 1;
+                        }
+                    }
+                    _ => {}
+                }
+                index += 1;
+            }
+            bytes.len()
+        }
+        Some(_) => {
+            let mut index = start;
+            while let Some(&byte) = bytes.get(index) {
+                if matches!(byte, b',' | b'}' | b']') || byte.is_ascii_whitespace() {
+                    break;
+                }
+                index += 1;
+            }
+            index
+        }
+    }
+}
+
+/// The index of the first byte at or after `start` that is not white space.
+fn skip_space(bytes: &[u8], start: usize) -> usize {
+    let mut index = start;
+    while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
+        index += 1;
+    }
+    index
+}
+
+/// The text of a JSON key, from the key with its quotes. A key with escapes
+/// is decoded. A key that does not decode keeps its raw text.
+fn json_key(quoted: &str) -> String {
+    serde_json::from_str::<String>(quoted).unwrap_or_else(|_| quoted.trim_matches('"').to_owned())
 }
 
 /// True when the text is `k=v` pairs joined by `&`: each part has `=`, and
@@ -515,7 +704,7 @@ mod tests {
             "contexts": {"billing": {"stripe_secret": "x", "plan": "pro"}},
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
         assert_eq!(scrubbed["message"]["formatted"], "Card [Filtered] failed");
         assert_eq!(scrubbed["request"]["query_string"], "token=[Filtered]&page=2");
@@ -556,7 +745,7 @@ mod tests {
             },
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
         for header in ["X-Api-Key", "X-Access-Key", "X-Session-Id", "X-XSRF-TOKEN"] {
             assert_eq!(scrubbed["request"]["headers"][header], FILTERED, "{header}");
@@ -580,7 +769,7 @@ mod tests {
         let rules = json!(["phone_number"]);
         let raw = event(json!({"extra": {"Phone-Number": "555-0100", "phone number": "555-0101"}}));
 
-        let scrubbed = serde_json::to_value(Scrubber::new(true, Some(&rules)).scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::new(true, Some(&rules)).scrub(raw).unwrap()).unwrap();
 
         assert_eq!(scrubbed["extra"]["Phone-Number"], FILTERED);
         assert_eq!(scrubbed["extra"]["phone number"], FILTERED);
@@ -592,7 +781,7 @@ mod tests {
             "request": {"url": "https://shop.example.com/cart/42?api-key=abc&page=2#top"},
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
         assert_eq!(
             scrubbed["request"]["url"],
@@ -619,7 +808,7 @@ mod tests {
             ],
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
         let crumbs = &scrubbed["breadcrumbs"];
 
         assert_eq!(
@@ -642,7 +831,7 @@ mod tests {
             "user": {"id": "token-42"},
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
         assert_eq!(scrubbed["transaction"], "/reset-password/{token}");
         assert_eq!(scrubbed["tags"]["session"], "abc");
@@ -676,7 +865,7 @@ mod tests {
             },
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
         assert_eq!(
             scrubbed["request"]["data"],
@@ -688,7 +877,7 @@ mod tests {
     fn a_body_string_with_pairs_or_json_is_scrubbed() {
         // No content type, but the string is `k=v&k=v` pairs.
         let raw = event(json!({"request": {"data": "user=ana&api-key=k1&card=4111111111111111"}}));
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
         assert_eq!(
             scrubbed["request"]["data"],
             "user=ana&api-key=[Filtered]&card=[Filtered]"
@@ -699,7 +888,7 @@ mod tests {
             "headers": {"content-type": "application/json"},
             "data": "{\"user\":\"ana\",\"password\":\"p\"}",
         }}));
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
         assert_eq!(
             scrubbed["request"]["data"],
             "{\"user\":\"ana\",\"password\":\"[Filtered]\"}"
@@ -707,7 +896,7 @@ mod tests {
 
         // Free text is not pairs. Only the card rule applies.
         let raw = event(json!({"request": {"data": "total = 5 & password later"}}));
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
         assert_eq!(scrubbed["request"]["data"], "total = 5 & password later");
     }
 
@@ -718,7 +907,7 @@ mod tests {
             "contexts": {"client": {"cookie_enabled": true}},
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
         assert_eq!(scrubbed["extra"]["cookie"], FILTERED);
         assert_eq!(scrubbed["extra"]["request_cookies"], FILTERED);
@@ -733,14 +922,14 @@ mod tests {
             "extra": {"iban_code": "DE00", "nickname": "ana", "password": "p"},
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::new(true, Some(&rules)).scrub(raw.clone())).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::new(true, Some(&rules)).scrub(raw.clone()).unwrap()).unwrap();
         assert_eq!(scrubbed["message"]["formatted"], "Account [Filtered] is locked");
         assert_eq!(scrubbed["extra"]["iban_code"], FILTERED);
         assert_eq!(scrubbed["extra"]["nickname"], FILTERED);
         assert_eq!(scrubbed["extra"]["password"], FILTERED);
 
         // With the defaults off, only the project rules apply.
-        let scrubbed = serde_json::to_value(Scrubber::new(false, Some(&rules)).scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::new(false, Some(&rules)).scrub(raw).unwrap()).unwrap();
         assert_eq!(scrubbed["extra"]["iban_code"], FILTERED);
         assert_eq!(scrubbed["extra"]["password"], "p");
     }
@@ -754,7 +943,7 @@ mod tests {
             "request": {"data": {"mobile_phone": "555-0101"}},
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::new(true, Some(&rules)).scrub(raw)).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::new(true, Some(&rules)).scrub(raw).unwrap()).unwrap();
         assert_eq!(scrubbed["extra"]["IBAN"], FILTERED);
         assert_eq!(scrubbed["extra"]["user"]["phone_number"], FILTERED);
         assert_eq!(scrubbed["extra"]["plan"], "pro");
@@ -767,5 +956,152 @@ mod tests {
         let scrubber = Scrubber::new(false, Some(&rules));
         assert!(scrubber.words.is_empty());
         assert!(scrubber.patterns.is_empty());
+    }
+
+    /// The event of a mobile SDK with a device and a trace context.
+    fn mobile_event() -> Event {
+        event(json!({
+            "request": {"headers": {"Authorization": "Bearer x", "Accept": "a"}},
+            "extra": {"password": "hunter2", "plan": "pro"},
+            "contexts": {
+                "device": {"name": "Pixel", "simulator": true},
+                "trace": {
+                    "trace_id": "abcdef0123456789abcdef0123456789",
+                    "op": "http.server",
+                    "data": {"route": "/pay"},
+                },
+            },
+        }))
+    }
+
+    #[test]
+    fn a_project_word_in_a_typed_bool_field_does_not_skip_the_scrubber() {
+        // `sim` is a part of `simulator`, an `Option<bool>` field.
+        let rules = json!(["sim"]);
+        let scrubbed = Scrubber::new(true, Some(&rules)).scrub(mobile_event()).unwrap();
+        let json = serde_json::to_value(&scrubbed).unwrap();
+
+        assert_eq!(json["extra"]["password"], FILTERED);
+        assert_eq!(json["request"]["headers"]["Authorization"], FILTERED);
+        assert_eq!(json["contexts"]["device"]["name"], "Pixel");
+        assert!(json["contexts"]["device"].get("simulator").is_none());
+    }
+
+    #[test]
+    fn a_project_word_in_a_typed_object_field_does_not_skip_the_scrubber() {
+        // `data` is an `Option<Object>` field of the trace context.
+        let rules = json!(["data"]);
+        let scrubbed = Scrubber::new(true, Some(&rules)).scrub(mobile_event()).unwrap();
+        let json = serde_json::to_value(&scrubbed).unwrap();
+
+        assert_eq!(json["extra"]["password"], FILTERED);
+        assert_eq!(json["request"]["headers"]["Authorization"], FILTERED);
+        assert_eq!(json["contexts"]["trace"]["op"], "http.server");
+        assert_eq!(
+            json["contexts"]["trace"]["trace_id"],
+            "abcdef0123456789abcdef0123456789"
+        );
+        assert!(json["contexts"]["trace"].get("data").is_none());
+    }
+
+    #[test]
+    fn a_value_that_does_not_match_the_model_is_an_error() {
+        let mut value = serde_json::to_value(mobile_event()).unwrap();
+        value["contexts"]["device"]["simulator"] = json!(FILTERED);
+
+        assert!(matches!(read_back(value), Err(ScrubError::Model(_))));
+    }
+
+    fn sentry_event(raw: &Value) -> Event {
+        let received = crate::normalize::Received {
+            event_id: "f0e1d2c3-b4a5-4968-8776-655443322110".into(),
+            received_at: crate::time::parse_text("2026-12-11T10:40:00Z").unwrap(),
+            client_ip: None,
+            endpoint: crate::model::Endpoint::Envelope,
+        };
+        crate::normalize::sentry::normalize(raw, &received).unwrap()
+    }
+
+    #[test]
+    fn a_json_body_longer_than_the_string_limit_is_scrubbed_before_the_cut() {
+        // @sentry/node sends a JSON body as a string.
+        let body = json!({"password": "hunter2", "note": "n".repeat(2000)}).to_string();
+        let raw = json!({"request": {"headers": {"content-type": "application/json"}, "data": body}});
+
+        let scrubbed = Scrubber::defaults().scrub(sentry_event(&raw)).unwrap();
+        let data = scrubbed.request.unwrap().data.unwrap();
+        let data = data.as_str().unwrap();
+
+        assert!(!data.contains("hunter2"), "{data}");
+        assert!(data.starts_with(r#"{"password":"[Filtered]","note":"nnn"#), "{data}");
+        assert_eq!(data.chars().count(), MAX_FREE_STRING_CHARS);
+        assert!(data.ends_with("..."));
+    }
+
+    #[test]
+    fn a_long_body_is_cut_also_with_no_rules() {
+        let raw = json!({"request": {"data": "x".repeat(2000)}});
+
+        let scrubbed = Scrubber::new(false, None).scrub(sentry_event(&raw)).unwrap();
+        let data = scrubbed.request.unwrap().data.unwrap();
+
+        assert_eq!(data.as_str().unwrap().chars().count(), MAX_FREE_STRING_CHARS);
+    }
+
+    #[test]
+    fn a_json_body_that_does_not_parse_has_its_sensitive_keys_filtered() {
+        // The SDK cut the body, so the JSON has no end.
+        let raw = event(json!({"request": {"data":
+            r#"{"user": "ana", "password" : "hun\"ter2", "auth": {"token": "t1", "n": [1, "}"]}, "api_key": 42, "card": "4111111111111111", "client_secret": "s3cr"#
+        }}));
+
+        let scrubbed = Scrubber::defaults().scrub(raw).unwrap();
+        let data = scrubbed.request.unwrap().data.unwrap();
+
+        assert_eq!(
+            data,
+            r#"{"user": "ana", "password" : "[Filtered]", "auth": "[Filtered]", "api_key": "[Filtered]", "card": "[Filtered]", "client_secret": "[Filtered]""#
+        );
+    }
+
+    #[test]
+    fn filter_json_keys_leaves_text_with_no_sensitive_key() {
+        let scrubber = Scrubber::defaults();
+        assert!(matches!(
+            scrubber.filter_json_keys(r#"{"a": "b", "c": [1, 2"#),
+            Cow::Borrowed(_)
+        ));
+        assert_eq!(
+            scrubber.filter_json_keys(r#"{"password": 1}"#),
+            r#"{"password": "[Filtered]"}"#
+        );
+        assert_eq!(scrubber.filter_json_keys(r#"{"token":"#), r#"{"token":"[Filtered]""#);
+    }
+
+    #[test]
+    fn message_params_and_the_mechanism_description_are_scrubbed() {
+        let rules = json!([{"type": "pattern", "value": "ACC-[0-9]+"}]);
+        let raw = event(json!({
+            "message": {
+                "formatted": "Charge failed",
+                "message": "Charge %s failed for %s",
+                "params": ["4111 1111 1111 1111", {"password": "p", "id": 7}, "ACC-1234"],
+            },
+            "exception": {"values": [{
+                "type": "E",
+                "mechanism": {"type": "rollbar", "description": "Card 4111111111111111 for ACC-99"},
+            }]},
+        }));
+
+        let scrubbed = serde_json::to_value(Scrubber::new(true, Some(&rules)).scrub(raw).unwrap()).unwrap();
+
+        assert_eq!(
+            scrubbed["message"]["params"],
+            json!([FILTERED, {"password": FILTERED, "id": 7}, FILTERED])
+        );
+        assert_eq!(
+            scrubbed["exception"]["values"][0]["mechanism"]["description"],
+            "Card [Filtered] for [Filtered]"
+        );
     }
 }

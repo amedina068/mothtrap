@@ -359,6 +359,40 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
     }
 }
 
+/// A project word that is a part of a typed context field (`sim` in `simulator`) made the scrubber
+/// fail open: the worker stored the raw event. Now the event is stored with the PII rules.
+#[laravel::test]
+async fn a_project_word_in_a_typed_context_field_does_not_skip_the_pii_rules(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec(r#"UPDATE projects SET scrub_rules = '["sim"]' WHERE id = 1"#)
+            .await;
+        app.reload().await;
+        let id = new_id();
+        let body = json!({"password": "hunter2", "note": "n".repeat(2000)}).to_string();
+        let event = json!({
+            "event_id": id,
+            "message": "Payment failed",
+            "request": {
+                "headers": {"Authorization": "Bearer x", "Content-Type": "application/json"},
+                "data": body
+            },
+            "extra": {"password": "hunter2"},
+            "contexts": {"device": {"name": "Pixel", "simulator": true}}
+        });
+        send_event(&app, &event).await;
+        app.process().await;
+
+        let stored = app.payload(&hyphens(&id)).await;
+        assert_eq!(stored["extra"]["password"], "[Filtered]");
+        assert_eq!(stored["request"]["headers"]["Authorization"], "[Filtered]");
+        assert_eq!(stored["contexts"]["device"]["name"], "Pixel");
+        assert!(stored["contexts"]["device"].get("simulator").is_none());
+        let data = stored["request"]["data"].as_str().unwrap();
+        assert!(data.starts_with(r#"{"password":"[Filtered]""#), "{data}");
+        assert!(!stored.to_string().contains("hunter2"));
+    }
+}
+
 /// Marks the issue resolved, as Laravel does. `next_release` is "Resolve in the next release":
 /// then `release` is the latest release at the resolve.
 async fn resolve(app: &TestApp, release: Option<&str>, next_release: bool) {
@@ -733,7 +767,12 @@ async fn a_regression_reopens_a_resolved_issue(laravel: Application) {
 #[laravel::test]
 async fn a_cancelled_step_does_not_skip_its_records(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
-    let answer = send_event(&app, &sentry_event(&new_id(), "E", "f", 1)).await;
+    // A large event keeps the prepare task busy for some milliseconds, so the step is still in
+    // the prepare when the time limit drops it. A drop during the database write would also
+    // drop the transaction of the test.
+    let mut large = sentry_event(&new_id(), "E", "f", 1);
+    large["message"] = json!("x".repeat(500_000));
+    let answer = send_event(&app, &large).await;
     assert_eq!(answer.status, StatusCode::OK);
 
     // The first poll reads the record and waits for the prepare task. The time limit then

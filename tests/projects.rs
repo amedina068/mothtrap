@@ -1,5 +1,8 @@
+use std::sync::{Arc, Mutex};
+
 use app::actions::create_project::create_project;
 use app::models::{Organization, OrganizationUser, Project, ProjectKey, Role, User};
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -313,6 +316,38 @@ async fn the_current_organization_is_the_first_one_joined(app: Application) -> l
             "workspace.project",
             json!({ "id": first_project.id, "name": "First app", "platform": null }),
         );
+
+    Ok(())
+}
+
+/// Two creates in one organization at the same time must not pick the same slug. The create
+/// locks the organization row before it reads the slugs. SQLite has no row locks, so the test
+/// checks the order of the queries. On Postgres, it also checks FOR UPDATE.
+#[laravel::test]
+async fn the_create_locks_the_organization_before_it_picks_the_slug(_app: Application) -> laravel::Result<()> {
+    let (_, organization) = member(Role::Owner).await?;
+
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = log.clone();
+    db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
+
+    create_project(&organization, "Backend", None).await?;
+
+    let queries = log.lock().unwrap().clone();
+    let position = |pattern: &dyn Fn(&str) -> bool| queries.iter().position(|sql| pattern(sql));
+    let transaction = position(&|sql| sql.starts_with("savepoint") || sql.starts_with("begin"));
+    let lock = position(&|sql| sql.starts_with("select") && sql.contains("from \"organizations\""));
+    let slug = position(&|sql| sql.starts_with("select") && sql.contains("from \"projects\"") && sql.contains("slug"));
+
+    let (Some(transaction), Some(lock), Some(slug)) = (transaction, lock, slug) else {
+        panic!("Missing transaction, lock or slug check in {queries:#?}");
+    };
+    assert!(transaction < lock, "{queries:#?}");
+    assert!(lock < slug, "{queries:#?}");
+
+    if std::env::var("TEST_DATABASE_URL").is_ok_and(|url| url.starts_with("postgres")) {
+        assert!(queries[lock].contains("for update"), "{}", queries[lock]);
+    }
 
     Ok(())
 }

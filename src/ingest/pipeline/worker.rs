@@ -139,7 +139,11 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason
     }
     .map_err(|error: NormalizeError| DropReason::Invalid(error.to_string()))?;
 
-    let mut event = project.scrubber.scrub(event);
+    // The scrubber fails closed: an event that it cannot finish is dropped, never stored raw.
+    let mut event = project
+        .scrubber
+        .scrub(event)
+        .map_err(|error| DropReason::Invalid(error.to_string()))?;
     if !trim::fit(&mut event) {
         return Err(DropReason::TooLarge);
     }
