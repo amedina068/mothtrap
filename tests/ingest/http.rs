@@ -8,15 +8,13 @@
     reason = "the test helpers stop the test on the first failure"
 )]
 
-mod ingest_support;
-
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::ingest_support::*;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use ingest_support::*;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 

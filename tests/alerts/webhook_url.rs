@@ -2,9 +2,7 @@
 //! private networks, the pinned connection and the error text. A port of
 //! `tests/Feature/Alerts/WebhookUrlSecurityTest.php`.
 
-mod alerts_support;
-
-use alerts_support::{channel, fake_http, workspace};
+use crate::alerts_support::{channel, fake_http, workspace};
 use app::alerts::deliver::deliver;
 use app::alerts::message::AlertMessage;
 use app::alerts::senders::ChannelType;
@@ -363,7 +361,7 @@ async fn a_failed_send_shows_the_status_code_but_never_the_response_body(app: Ap
         .post(format!("/channels/{}/test", channel.id))
         .acting_as(&user)
         .await;
-    let flash = alerts_support::flash(&response).to_string();
+    let flash = crate::alerts_support::flash(&response).to_string();
 
     assert!(flash.contains("HTTP 500"));
     assert!(!flash.contains("secret-internal-body"));

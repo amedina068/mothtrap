@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
-import type { LivePoll } from '@/hooks/useLivePoll';
+import type { LivePoll } from '@/hooks/use-live-poll';
 import { formatNumber } from '@/lib/format';
 import type { IssueCounts, IssueSummary } from '@/types/issues';
 

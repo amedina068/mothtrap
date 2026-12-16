@@ -1,4 +1,4 @@
-//! Absolute URLs on `APP_URL`, as `UseAppUrl` in the PHP app.
+//! Absolute URLs on `APP_URL`.
 //!
 //! During a request, the framework URL helpers (`laravel::url::route`, `laravel::url::to`, signed
 //! URLs and the password reset link) use the origin of the request: its `Host` header, or the

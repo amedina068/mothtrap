@@ -1,4 +1,4 @@
-//! The security headers of the web pages, as `SecurityHeaders` in the PHP app.
+//! The security headers of the web pages.
 //!
 //! The CSP allows the scripts of the app origin and the inline scripts with the nonce of the
 //! request. `vite()` and the inline script of `app.html` use that nonce. The inline styles stay

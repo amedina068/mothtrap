@@ -1,8 +1,8 @@
 import { fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Hotkey } from '@/hooks/useHotkeys';
-import { useHotkeys } from '@/hooks/useHotkeys';
+import type { Hotkey } from '@/hooks/use-hotkeys';
+import { useHotkeys } from '@/hooks/use-hotkeys';
 
 function mount(
     html: string,

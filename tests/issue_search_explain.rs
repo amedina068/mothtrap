@@ -2,15 +2,15 @@
 //! sequential scan on Postgres, so the test seeds 10,000 issues with 4 tags each, runs ANALYZE, and
 //! turns off the sequential scan inside its transaction. Ported from `TagSearchExplainTest`.
 
-mod issue_support;
+mod support;
 
 use app::models::Role;
 use app::queries::issue_list::PER_PAGE;
 use app::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
 use app::support::utc;
-use issue_support::*;
 use laravel::db::{self, Driver, Values, col};
 use laravel::testing::prelude::*;
+use support::*;
 
 const ISSUES: i64 = 10_000;
 

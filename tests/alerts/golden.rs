@@ -9,7 +9,7 @@ use app::mail::alert_mail::AlertMail;
 use serde_json::Value;
 
 fn cases() -> Vec<(String, Value)> {
-    let text = include_str!("fixtures/alerts/golden-payloads.json");
+    let text = include_str!("../fixtures/alerts/golden-payloads.json");
     let golden: Value = serde_json::from_str(text).expect("the golden file is JSON");
 
     golden["cases"]

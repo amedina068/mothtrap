@@ -1,4 +1,4 @@
-//! The hosts that the app answers for, as `TrustHosts` in the PHP app.
+//! The hosts that the app answers for.
 //!
 //! The app answers only for the host of `APP_URL`, the loopback names (the health checks use
 //! them) and the hosts in `TRUSTED_HOSTS`. A request with another host gets 400 and a help page.

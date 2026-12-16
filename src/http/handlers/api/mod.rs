@@ -1,4 +1,4 @@
-//! The REST API under `/api/v1`, as `routes/api.php` of the PHP app. Each request needs an API
+//! The REST API under `/api/v1`. Each request needs an API
 //! token in the `Authorization: Bearer` header, and each route needs one token ability.
 //!
 //! A project or an issue of another organization answers the same 404 as a missing record. A role

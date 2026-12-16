@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The issue page and the REST API show the event that the ingest received last as the latest event, as the MCP `get-issue` tool does. Before, they showed the event with the highest id. The two are the same event except when the worker writes events out of order.
+
 ### Security
 
 - The ingest limits the request bodies that have no checked key. With the key only in the DSN of an envelope, the ingest holds only the first 128 KiB of the body until the key check passes. Before, an anonymous client could make the server hold up to 20 MiB for each connection.

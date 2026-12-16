@@ -2,9 +2,7 @@
 //! `tests/Feature/Commands/PruneEventsCommandTest.php` and of the unmute test of
 //! `AlertDispatcherTest.php`.
 
-mod alerts_support;
-
-use alerts_support::{issue, signal, workspace};
+use crate::alerts_support::{issue, signal, workspace};
 use app::actions::prune_events::BATCH;
 use app::jobs::record_queue_heartbeat::RecordQueueHeartbeat;
 use app::models::{Issue, IssueActivity, IssueStatus, Level, Project, Role, SignalKind};
@@ -84,7 +82,7 @@ async fn it_deletes_the_old_events_of_each_project_and_keeps_the_issues(app: App
     db::query!("INSERT INTO issue_hourly_counts (issue_id, project_id, hour, count) VALUES ({issue_id}, {project_id}, {hour}, 3)")
         .insert()
         .await?;
-    let long_issue = alerts_support::issue(&long, "Kept", Level::Error, IssueStatus::Unresolved).await?;
+    let long_issue = crate::alerts_support::issue(&long, "Kept", Level::Error, IssueStatus::Unresolved).await?;
     let kept = old_event(&long_issue, 30).await?;
 
     let data = prune_json(&app).await;

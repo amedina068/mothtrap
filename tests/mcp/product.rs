@@ -1,12 +1,10 @@
 //! The tools of the product MCP server at `/mcp`. Ported from `ProductToolsTest` and
 //! `ListEventsToolTest` (php-final). Each call goes over HTTP with a real API token.
 
-mod issue_support;
-
+use crate::support::*;
 use app::actions::create_project::create_project;
 use app::models::{Organization, OrganizationUser, PersonalAccessToken, Project, Role, User};
 use app::services::api_tokens;
-use issue_support::*;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;

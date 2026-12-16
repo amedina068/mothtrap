@@ -45,7 +45,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
 }) => {
     test.slow();
     await page.addInitScript(() => {
-        // The test hook of hooks/useLivePoll.ts: poll every 300 ms.
+        // The test hook of hooks/use-live-poll.ts: poll every 300 ms.
         (
             window as Window & { __RUSTYBAR_LIVE_POLL_MS__?: number }
         ).__RUSTYBAR_LIVE_POLL_MS__ = 300;

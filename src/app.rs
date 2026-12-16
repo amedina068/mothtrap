@@ -90,7 +90,7 @@ pub fn create() -> Application {
     configure().create()
 }
 
-/// The password rules of each form, as `Password::default()` in the PHP app: strict in production,
+/// The password rules of each form: strict in production,
 /// and no extra rule in other environments.
 fn password_rule(production: bool) -> PasswordRule {
     if production {

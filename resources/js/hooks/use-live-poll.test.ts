@@ -2,8 +2,8 @@ import type { ReloadOptions } from '@inertiajs/core';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LivePollOptions } from '@/hooks/useLivePoll';
-import { LIVE_POLL_INTERVAL_MS, useLivePoll } from '@/hooks/useLivePoll';
+import type { LivePollOptions } from '@/hooks/use-live-poll';
+import { LIVE_POLL_INTERVAL_MS, useLivePoll } from '@/hooks/use-live-poll';
 
 const { reload } = vi.hoisted(() => ({
     reload: vi.fn<(options: ReloadOptions) => void>(),

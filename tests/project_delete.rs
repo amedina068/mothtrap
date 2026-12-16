@@ -10,7 +10,7 @@ use app::models::{KeyKind, KeyScope, Project, Role};
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
-use support::{count, event, issue, key, utc, workspace};
+use support::{count, event, issue, key, project_workspace, utc};
 
 /// Two issues with two events each, and two keys.
 async fn project_with_events(project: &Project) -> laravel::Result<()> {
@@ -28,7 +28,7 @@ async fn project_with_events(project: &Project) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn delete_the_project_with_its_events(app: Application) -> laravel::Result<()> {
-    let (user, project, organization) = workspace(Role::Owner).await?;
+    let (user, organization, project) = project_workspace(Role::Owner).await?;
     project_with_events(&project).await?;
     let kept = create!(Project::factory() {
         organization_id: organization.id,
@@ -69,7 +69,7 @@ async fn delete_the_project_with_its_events(app: Application) -> laravel::Result
 #[laravel::test]
 async fn the_delete_hides_the_project_at_once_and_queues_the_purge(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
-    let (user, project, _) = workspace(Role::Admin).await?;
+    let (user, _, project) = project_workspace(Role::Admin).await?;
     project_with_events(&project).await?;
 
     app.delete(format!("/projects/{}", project.id))
@@ -109,7 +109,7 @@ async fn the_delete_hides_the_project_at_once_and_queues_the_purge(app: Applicat
 
 #[laravel::test]
 async fn the_purge_deletes_the_rows_in_batches(_app: Application) -> laravel::Result<()> {
-    let (_, project, _) = workspace(Role::Owner).await?;
+    let (_, _, project) = project_workspace(Role::Owner).await?;
     project_with_events(&project).await?;
 
     // Two rows a batch and three batches a run. The first run deletes the 4 tags and checks that
@@ -139,7 +139,7 @@ async fn the_purge_deletes_the_rows_in_batches(_app: Application) -> laravel::Re
 
 #[laravel::test]
 async fn a_member_cannot_delete_a_project(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Member).await?;
+    let (user, _, project) = project_workspace(Role::Member).await?;
 
     app.delete(format!("/projects/{}", project.id))
         .acting_as(&user)

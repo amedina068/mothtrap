@@ -1,14 +1,14 @@
 //! The issue page: the detail of an event, the counts poll, the chart, the activity and the
 //! access rules. Ported from `IssueDetailTest`, `IssueChartsTest` and `IssuePagesTest` (php-final).
 
-mod issue_support;
+mod support;
 
 use app::models::Role;
-use issue_support::*;
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, ToSpan};
 use serde_json::Value;
+use support::*;
 
 fn page_url(project_id: i64, issue_id: i64) -> String {
     format!("/projects/{project_id}/issues/{issue_id}")
@@ -66,6 +66,31 @@ async fn the_page_with_the_latest_and_a_selected_event(app: Application) -> lara
         .acting_as(&user)
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_latest_event_is_the_one_received_last(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (_, received_last) = create_event(issue, fixture("message-only")).await?;
+    // The worker wrote this event later, but the ingest received it earlier.
+    let (late_row, written_last) = create_event(issue, fixture("laravel-queue-job")).await?;
+    let earlier = app::support::utc::civil(laravel::now().timestamp().checked_sub(1.hour())?);
+    db::table("events")
+        .filter(col("id").eq(late_row))
+        .update(db::values! { received_at: earlier })
+        .await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("detail.event.event_id", received_last.clone())
+        .equals("detail.navigation.latest", received_last.clone());
+    assert_ne!(received_last, written_last);
 
     Ok(())
 }

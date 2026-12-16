@@ -1,16 +1,16 @@
 //! The REST API under `/api/v1`. Ported from `ApiTest`, `PageShapeTest` and `NotFoundBodyTest`
 //! (php-final), with the token rules of the Sanctum guard.
 
-mod issue_support;
+mod support;
 
 use app::models::{IssueComment, Organization, PersonalAccessToken, Project, Role, User};
 use app::services::api_tokens;
-use issue_support::*;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 use serde_json::Value;
+use support::*;
 
 async fn token(user: &User, abilities: &[&str]) -> String {
     let abilities: Vec<String> = abilities.iter().map(|ability| (*ability).to_owned()).collect();

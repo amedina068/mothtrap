@@ -1,0 +1,6 @@
+{
+    "watch": ["src", "database/migrations", "database/schema", "Cargo.toml", "Cargo.lock", ".env"],
+    "ext": "rs,sql,toml,lock,env",
+    "delay": 300,
+    "signal": "SIGTERM"
+}

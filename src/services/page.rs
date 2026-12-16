@@ -1,4 +1,4 @@
-//! The one page shape of every list, as `App\Support\Page` in the PHP app: `{data, meta}`. A key
+//! The one page shape of every list: `{data, meta}`. A key
 //! of `meta` with no value is null. The cursor of an offset page is the page number as a string.
 
 use laravel::pagination::Paginator;

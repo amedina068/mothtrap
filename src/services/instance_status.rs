@@ -1,4 +1,4 @@
-//! The state of the instance in one fast read, as `InstanceStatus` in the PHP app.
+//! The state of the instance in one fast read.
 //! `status` and the `get-instance-status` MCP tool show the same snapshot.
 
 use laravel::db::{self, col};

@@ -1,4 +1,4 @@
-//! The one view-or-404 check of the project pages, as `AuthorizesProjects` in the PHP app.
+//! The one view-or-404 check of the project pages.
 //!
 //! A project or an issue of another organization answers the same 404 as a record that does not
 //! exist, so the answer never shows that the record exists. A deleted project also answers 404. A
