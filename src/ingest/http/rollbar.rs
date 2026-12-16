@@ -60,6 +60,22 @@ fn body_error(problem: BodyError) -> Response {
     }
 }
 
+/// The answer when the handler cannot read the body. `Busy` counts as a 429.
+fn read_error(state: &AppState, problem: BodyError) -> Response {
+    match problem {
+        BodyError::Timeout => error(StatusCode::REQUEST_TIMEOUT, "The request body did not arrive in time."),
+        BodyError::Busy => rate_limited(
+            state,
+            retry_later(
+                StatusCode::TOO_MANY_REQUESTS,
+                "The server holds too many requests with no checked token. Send again later.",
+                BUSY_RETRY,
+            ),
+        ),
+        other => body_error(other),
+    }
+}
+
 fn retry_later(status: StatusCode, message: &str, retry_after: u64) -> Response {
     let mut response = error(status, message);
     response
@@ -177,9 +193,19 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
             None
         }
     };
-    let raw = match body::read(body, limit).await {
-        Ok(raw) => raw,
-        Err(problem) => return body_error(problem),
+    // With no token in the header, the token is in the body. Until the token check, the body
+    // holds bytes of the budget of the requests with no checked key.
+    let timeout = state.body_timeout();
+    let (raw, hold) = if early.is_some() {
+        match body::read(body, limit, timeout).await {
+            Ok(raw) => (raw, None),
+            Err(problem) => return read_error(state, problem),
+        }
+    } else {
+        match body::read_unverified(body, limit, timeout, state.unverified_budget()).await {
+            Ok((raw, hold)) => (raw, Some(hold)),
+            Err(problem) => return read_error(state, problem),
+        }
     };
     let headers = parts.headers.clone();
     let (prepared, decoded) = match state
@@ -216,7 +242,9 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
         Some(key) => key,
         None => {
             let body_token = item.get("access_token").and_then(Value::as_str).map(str::to_string);
-            match check_token(&snapshot, body_token) {
+            let checked = check_token(&snapshot, body_token);
+            drop(hold);
+            match checked {
                 Ok(key) => key,
                 Err(refusal) => return refused(state, &ANSWERS, address, refusal),
             }
