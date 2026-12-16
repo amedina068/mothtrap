@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A restart on SQLite stopped the ingest for about 13 seconds. The start script looked up the name `postgres` to warn about an unused Postgres service, and on some hosts the DNS server did not answer for 10 seconds. Now the script does the lookup only on a Docker network with the Docker DNS server, with a time limit of 1 second. Each attempt of the database wait has a time limit of 5 seconds (before: 10 seconds).
 - The SQLite WAL file kept its largest size, for example 94 MiB after the prune of 100,000 events. Now each SQLite connection sets `journal_size_limit` to 64 MiB, and `events:prune` ends with `PRAGMA wal_checkpoint(TRUNCATE)`, which empties the WAL file.
 
 ## [0.3.5] - 2026-12-16
