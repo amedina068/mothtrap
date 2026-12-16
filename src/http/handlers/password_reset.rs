@@ -13,7 +13,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::models::User;
-use crate::services::{app_url, password_rules};
+use crate::services::{api_tokens, app_url, password_rules};
 
 pub const LINK_SENT: &str = "We have emailed your password reset link.";
 
@@ -104,9 +104,11 @@ pub async fn edit(Params(token): Params<String>, Query(query): Query<ResetQuery>
 }
 
 /// `POST /reset-password`. A wrong token is an error on `email`. The new password logs the user
-/// out of each other session. The user logs in on the login page.
+/// out of each other session and revokes each API token of the user, because a reset is the path
+/// to recover a stolen account. The user logs in on the login page.
 pub async fn update(passwords: Passwords<User>, Valid(form): Valid<ResetPassword>) -> laravel::Result<Redirect> {
-    passwords.reset(&form.email, &form.token, &form.password).await?;
+    let user = passwords.reset(&form.email, &form.token, &form.password).await?;
+    api_tokens::revoke_all_of_user(user.id).await?;
 
     Ok(Redirect::to("/login").with("status", RESET_DONE))
 }

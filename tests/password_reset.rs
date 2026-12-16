@@ -2,6 +2,7 @@
 //! of INVENTORY 5.4.
 
 use app::models::User;
+use app::services::api_tokens;
 use laravel::auth::ResetPasswordEmail;
 use laravel::hash;
 use laravel::mail;
@@ -111,6 +112,15 @@ async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> laravel::Result<()> {
     let user = user().await?;
+    let other = create!(User::factory() { email: "other@example.com" }).await?;
+    let token_of_user = api_tokens::create_token(&user, "agent", &["issues:read".to_owned()], None)
+        .await?
+        .expect("a valid token request")
+        .plain_text;
+    let token_of_other = api_tokens::create_token(&other, "agent", &["issues:read".to_owned()], None)
+        .await?
+        .expect("a valid token request")
+        .plain_text;
     let mail = mail::fake();
     let token = reset_token(&app, &mail, "taylor@example.com").await;
 
@@ -128,6 +138,10 @@ async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> larav
 
     let user = User::find_or_fail(user.id).await?;
     assert!(hash::check("new-password", &user.password).await);
+
+    // The reset revokes each API token of the user, and no token of another user.
+    assert!(api_tokens::authenticate(&token_of_user).await?.is_none());
+    assert!(api_tokens::authenticate(&token_of_other).await?.is_some());
 
     // The link works one time.
     app.post("/reset-password")

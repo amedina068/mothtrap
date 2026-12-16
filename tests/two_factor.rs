@@ -8,6 +8,7 @@ use app::services::two_factor;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 
 const SECRET: &str = "JBSWY3DPEHPK3PXP";
 
@@ -249,6 +250,61 @@ async fn a_recovery_code_works_one_time_and_is_replaced(app: Application) -> lar
         .await
         .assert_invalid(&["recovery_code"])
         .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn parallel_uses_of_one_code_pass_one_time(app: Application) -> laravel::Result<()> {
+    let user = user_with_two_factor(&[]).await?;
+    app.freeze_time();
+    let code = current_code();
+
+    let (first, second) = tokio::join!(actions::verify_code(&user, &code), actions::verify_code(&user, &code));
+    let passes = [first?, second?].iter().filter(|passed| **passed).count();
+
+    assert_eq!(passes, 1);
+    assert!(!actions::verify_code(&user, &code).await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn many_wrong_codes_in_an_hour_need_a_recovery_code(app: Application) -> laravel::Result<()> {
+    let user = user_with_two_factor(&["dddddddddd-dddddddddd"]).await?;
+
+    // Four wrong codes each minute stay under the limit of five a minute. The hour limit refills
+    // one try each 3 minutes, so 28 wrong codes in 7 minutes are over it.
+    for _ in 0..7 {
+        let login = start_challenge(&app).await;
+        for _ in 0..4 {
+            app.post("/two-factor-challenge")
+                .with_cookies_from(&login)
+                .from("/two-factor-challenge")
+                .form([("code", "000000")])
+                .await
+                .assert_invalid(&["code"]);
+        }
+        app.travel(61.seconds());
+    }
+
+    // The right code no longer works this hour.
+    let login = start_challenge(&app).await;
+    app.post("/two-factor-challenge")
+        .with_cookies_from(&login)
+        .from("/two-factor-challenge")
+        .form([("code", current_code().as_str())])
+        .await
+        .assert_invalid_messages(&[("code", "Too many wrong codes. Use a recovery code")])
+        .assert_guest();
+
+    // A recovery code still works.
+    app.post("/two-factor-challenge")
+        .with_cookies_from(&login)
+        .form([("recovery_code", "dddddddddd-dddddddddd")])
+        .await
+        .assert_redirect_to("/dashboard")
+        .assert_authenticated_as(&user);
 
     Ok(())
 }

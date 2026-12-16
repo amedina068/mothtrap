@@ -60,6 +60,14 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                                     required
                                     error={errors.email}
                                 />
+                                <Field
+                                    name="password"
+                                    label="Current password"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    hint="Only a change of the email address needs it."
+                                    error={errors.password}
+                                />
                                 <div>
                                     <Button type="submit" loading={processing}>
                                         Save the profile

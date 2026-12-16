@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- A client address that sends 60 API tokens that are not valid in one minute gets `429` on `/api/v1`, `/mcp` and `/mcp/admin` until the minute ends. The check comes before the token lookup, so a blocked address cannot try more tokens.
+- A change of the email address on the Profile page needs the current password. The old address gets an email about the change. Before, a stolen session could change the email and then reset the password.
+- The login locks an email for the rest of the hour after 20 wrong passwords from all addresses. Before, the only limit was 5 wrong passwords each minute for one email and one address.
+- After many wrong two-factor codes in one hour (20, with one more try each 3 minutes), the challenge accepts only a recovery code until the hour ends. Before, the only limit was 5 tries each minute.
+- A password reset revokes each API token of the user. A password change on the Security page does not. The README says how to revoke the tokens with `token:revoke`.
+
 ## [0.3.4] - 2026-12-15
 
 This release corrects the four new problems of the v0.3.3 dogfood report. It has no breaking change for the URLs, the API, the DSNs or the data.

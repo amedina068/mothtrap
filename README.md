@@ -459,6 +459,12 @@ A new invitation for the same email replaces the open one. On the Members page, 
 
 The `invite-user` tool of the instance-admin MCP server makes the same invitation. It first returns a preview. After you approve it, the agent calls the tool again with `confirm: true`. Then the tool returns the link, and it can also send the link through the mailer of the app.
 
+### If an account is stolen
+
+- A password reset with the "Forgot password" link revokes each API token of the user.
+- A password change on the Security page does not revoke the API tokens. To revoke them, run `rustybar token:list --user=<email>`, then run `rustybar token:revoke <id>` for each token.
+- A change of the email address needs the current password. rustybar sends a notice to the old address.
+
 ## Install with an AI agent
 
 Paste this prompt into Claude Code, Codex or another agent that has a shell on the server:
