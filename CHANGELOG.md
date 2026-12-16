@@ -6,9 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Security
+### Changed
 
-- A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
+- A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
+
+## [0.3.6] - 2026-12-16
+
+This release corrects the four performance problems that the sizing benchmarks of v0.3.4 found, and a race in the key cache of the ingest. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: the rate limits of the REST API and the MCP servers now count in the memory of the process, so a restart sets them back to zero.
+
+The same load tests on the same host, before (v0.3.4) and after (`main` with these fixes): a restart on SQLite stopped the ingest for 3.6 s, not 12.7 s. On Postgres under ingest load, the REST issue list answered in 16 ms (p50) and 67 ms (p95), not 165 ms and 217 ms. After a prune, the SQLite WAL file had 0 bytes, not 94 MiB. `docs/benchmarks.md` has all the numbers.
 
 ### Fixed
 
@@ -19,11 +25,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 - A REST API or MCP request writes to the database at most one time. The rate limits of `/api/v1`, `/mcp` and `/mcp/admin`, and the limit of 60 tokens that are not valid for each address, now count in the memory of the process, not in the cache tables. The token writes `last_used_at` at most one time each minute. Before, each request made 3 or 4 commits, and on Postgres under ingest load the p50 was about 165 ms. The limits and the `429` answers are the same. A restart sets the counts back to zero.
+
+### Security
+
+- A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
 
 ### Docs
 
+- `docs/benchmarks.md` has a "v0.3.6 update" section with the numbers of the load tests before and after the fixes of this release.
 - INSTALL.md has a "Server size" section, from load tests of the v0.3.4 image at 1, 2 and 4 vCPU on SQLite and Postgres: sizes by monthly volume and peak rate, a disk formula, the retention setting, when to use Postgres, and a comparison with Sentry self-hosted. The README has a short version, and `docs/benchmarks.md` has the method, the commands and the raw results.
 
 ## [0.3.5] - 2026-12-16
@@ -439,7 +449,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/amedina068/rustybar/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/amedina068/rustybar/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/amedina068/rustybar/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/amedina068/rustybar/compare/v0.3.2...v0.3.3
