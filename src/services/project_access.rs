@@ -87,6 +87,25 @@ pub async fn authorize_request(request: &Request, minimum: Role) -> laravel::Res
     Ok(true)
 }
 
+/// The issue, its project and the role of the user, when the user can see the project. `None` for
+/// an issue that does not exist, an issue of another organization and an issue of a deleted
+/// project, so the caller answers each case the same way.
+pub async fn find_issue(user: &User, issue_id: i64) -> laravel::Result<Option<(Issue, Project, Role)>> {
+    let Some(issue) = Issue::find(issue_id).await? else {
+        return Ok(None);
+    };
+    let Some(project) = Project::find(issue.project_id).await? else {
+        return Ok(None);
+    };
+    if project.deleted_at.is_some() {
+        return Ok(None);
+    }
+
+    Ok(role_in(user.id, project.organization_id)
+        .await?
+        .map(|role| (issue, project, role)))
+}
+
 /// Finds a project by the id of the URL and checks that the user can view it.
 pub async fn find(user: &User, project_id: i64) -> laravel::Result<(Project, Role)> {
     let project = Project::find(project_id).await?.or_abort(404)?;

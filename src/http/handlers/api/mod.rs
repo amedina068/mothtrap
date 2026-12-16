@@ -41,10 +41,8 @@ pub async fn project(token: &ApiToken, project_id: u64) -> laravel::Result<(Proj
 /// The issue of the route when the token user can see its project. Else 404.
 pub async fn issue(token: &ApiToken, issue_id: u64) -> laravel::Result<(Issue, Project, Role)> {
     let id = i64::try_from(issue_id).map_err(|_| laravel::abort(404))?;
-    let issue = Issue::find(id).await?.or_abort(404)?;
-    let (project, role) = project_access::find(&token.user, issue.project_id).await?;
 
-    Ok((issue, project, role))
+    project_access::find_issue(&token.user, id).await?.or_abort(404)
 }
 
 /// A JSON answer with a status.

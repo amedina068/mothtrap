@@ -188,6 +188,20 @@ pub struct NewToken {
     pub plain_text: String,
 }
 
+/// The abilities of a new token when the caller gives none: each product ability.
+pub fn default_abilities() -> Vec<String> {
+    PRODUCT.iter().map(|ability| (*ability).to_owned()).collect()
+}
+
+/// The JSON of a new token for the CLI and the MCP admin tool: the fields of `describe_with`
+/// and `value`, the plain text that shows one time.
+pub fn created_json(created: &NewToken, owner: &User) -> laravel::Result<serde_json::Value> {
+    let mut token = serde_json::to_value(describe_with(&created.token, Some(owner)))?;
+    token["value"] = serde_json::Value::String(created.plain_text.clone());
+
+    Ok(token)
+}
+
 /// Creates a token after the checks of `ApiTokens::create` in the PHP app.
 pub async fn create_token(
     user: &User,
