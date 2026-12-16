@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
+
 ### Fixed
 
 - The ingest missed a change of a key or a project in the same second as a reload of its key cache. The cache reloads when the row count or `MAX(updated_at)` changes, and `updated_at` has whole seconds. A new rate limit, or a disabled key, thus stayed out of the cache until the next change. Now, after each reload for a change, the next check (5 seconds later) reloads one more time. This race also made the `rate_limit` check of the php-sentry compat suite fail at random.

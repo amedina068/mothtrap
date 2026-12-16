@@ -261,6 +261,101 @@ async fn a_zstd_bomb_with_a_valid_key_stops_at_the_decoded_limit(laravel: Applic
     assert_eq!(app.state.spool().pending(), 0);
 }
 
+/// A zstd frame with one compressed block that makes about 1 GiB of output,
+/// the shape of RUSTSEC-2026-0344. The block has `count` sequences (128 to
+/// 32511). Each sequence copies 1 literal (an RLE literals section of
+/// `count` bytes of `x`) and then a match of 131,074 bytes at offset 1. The
+/// three code tables are in RLE mode (literal length code 1, offset code 2,
+/// match length code 52), so each sequence is 18 bits of the bitstream: 16
+/// bits of 1 for the match length and 2 bits of 0 for the offset. A block
+/// may make at most 128 KiB (RFC 8878, Block_Maximum_Size). ruzstd 0.8.3 did
+/// not check this, and made the whole output of the block in memory.
+fn zstd_one_block_bomb(count: usize) -> Vec<u8> {
+    assert!((128..0x7F00).contains(&count));
+    let mut block = Vec::new();
+    // The literals section: RLE literals with a 20-bit size, then the byte.
+    let header = 1 | (3 << 2) | (u32::try_from(count).unwrap() << 4);
+    block.extend_from_slice(&header.to_le_bytes()[..3]);
+    block.push(b'x');
+    // The sequences section header: the count in 2 bytes, then RLE mode for
+    // the three tables and the one code of each table.
+    block.extend_from_slice(&[0x80 + (count >> 8) as u8, (count & 0xFF) as u8, 0x54, 1, 2, 52]);
+    // The bitstream. The decoder reads it from the end, so in each
+    // sequence the bits of the offset come last. The states use no bits.
+    let mut bits: Vec<bool> = Vec::with_capacity(count * 18 + 8);
+    for _ in 0..count {
+        bits.extend([true; 16]);
+        bits.extend([false; 2]);
+    }
+    bits.push(true);
+    for chunk in bits.chunks(8) {
+        block.push(chunk.iter().enumerate().map(|(bit, set)| u8::from(*set) << bit).sum());
+    }
+    // The magic number, no flags, a window of 128 KiB, and one last
+    // compressed block.
+    let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x38];
+    let header = 1 | (2 << 1) | (u32::try_from(block.len()).unwrap() << 3);
+    frame.extend_from_slice(&header.to_le_bytes()[..3]);
+    frame.extend_from_slice(&block);
+    frame
+}
+
+/// The exact shape of RUSTSEC-2026-0344: one zstd block of 18 KB that makes
+/// 1 GiB. ruzstd 0.8.3 decoded all of it in one step, so the limit of the
+/// decoded size in `body::decode` came too late. ruzstd 0.9.1 refuses the
+/// block after 128 KiB. The ingest answers 400 at once, with bounded memory.
+#[laravel::test]
+async fn a_zstd_block_that_makes_a_gigabyte_is_refused(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let count = 8000;
+    let body = zstd_one_block_bomb(count);
+    assert!(body.len() < 20 * 1024, "the bomb is small: {}", body.len());
+
+    // The decoder reads the frame header and refuses the block for the size
+    // of its output, so the 400 is the fix of the advisory.
+    let error = std::io::Read::read_to_end(
+        &mut ruzstd::decoding::StreamingDecoder::new(body.as_slice()).unwrap(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("TooManyBytesGenerated"), "{error}");
+
+    let query_uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+    let cases = [
+        (
+            "envelope with the key in the query",
+            query_uri.as_str(),
+            "application/x-sentry-envelope",
+            &[][..],
+        ),
+        (
+            "Rollbar item with a valid token",
+            "/api/1/item/",
+            "application/json",
+            &[("x-rollbar-access-token", ROLLBAR_SERVER)][..],
+        ),
+    ];
+    for (name, uri, content_type, extra) in cases {
+        let before = app.state.metrics().decoded_bytes.total();
+        let started = Instant::now();
+        let answer = app.send(zstd_post(uri, content_type, extra, body.clone())).await;
+        let elapsed = started.elapsed();
+        let decoded = app.state.metrics().decoded_bytes.total() - before;
+        assert!(
+            [StatusCode::BAD_REQUEST, StatusCode::PAYLOAD_TOO_LARGE].contains(&answer.status),
+            "{name}: {} {}",
+            answer.status,
+            answer.text
+        );
+        assert!(
+            decoded <= ZSTD_BLOCK as u64,
+            "{name}: the ingest decoded {decoded} bytes"
+        );
+        assert!(elapsed < Duration::from_secs(2), "{name}: {elapsed:?}");
+    }
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
 #[laravel::test]
 async fn an_envelope_with_more_than_100_items_is_413(laravel: Application) {
     let app = TestApp::new(&laravel).await;
