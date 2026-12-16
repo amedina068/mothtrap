@@ -7,7 +7,8 @@
 //! that is not active or that belongs to another project, the answer is 403.
 //!
 //! The order of the checks keeps the cost of a request with no valid key
-//! small:
+//! small. Before the key check, each refusal counts in the failure limit of
+//! the client address (`refusal::Refusal::Unchecked`). The checks:
 //!
 //! 1. The key of the header or the query. When it is not valid, the handler
 //!    discards the body with no decode and answers 403.
@@ -17,10 +18,13 @@
 //!    check. These first bytes come from the budget of the requests with no
 //!    checked key (`body::read_prefix`).
 //! 3. After the key check, the handler checks that the spool has room for
-//!    the project. A full spool gets 429 before the handler reads or decodes
-//!    the body. With the key only in the DSN, a full spool gets 429 before
-//!    the first bytes, and a project with its full share after them.
-//! 4. The handler decodes and parses the full body on the blocking threads
+//!    the project, and that the key and the project have a token left in
+//!    their rate limits. Else the answer is 429 before the handler reads or
+//!    decodes the body. With the key only in the DSN, a full spool gets 429
+//!    before the first bytes, and the other limits after them.
+//! 4. The handler checks the `Content-Encoding` header before it reads the
+//!    body. An unknown coding or too many codings get 400.
+//! 5. The handler decodes and parses the full body on the blocking threads
 //!    (`AppState::decode`).
 
 use std::collections::HashMap;
@@ -43,7 +47,7 @@ use crate::ingest::http::body::{self, BodyError};
 use crate::ingest::http::ratelimit::Limited;
 use crate::ingest::http::refusal::{
     Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, full_unread, rate_limited,
-    refuse_unread, refused,
+    refuse_unread, refused_sized,
 };
 use crate::ingest::pipeline::spool::SpoolError;
 use crate::ingest::pipeline::worker::{Meta, Source};
@@ -74,6 +78,23 @@ fn body_error(problem: &BodyError) -> Response {
 
 fn too_large() -> Response {
     error(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.")
+}
+
+/// Checks the `Content-Encoding` from the headers, before the handler reads the body. The answer
+/// is the same as for a coding error of the decode. `checked` tells if the key check passed.
+fn check_encoding(headers: &HeaderMap, checked: bool) -> Result<(), Refusal> {
+    body::check_encoding(headers).map_err(|problem| Refusal::invalid(checked, body_error(&problem)))
+}
+
+/// The answer when the handler cannot read a body before the key check. It counts in the failure
+/// limit of the address, except `Busy`: then the server is full, not the request wrong.
+fn unchecked_read_error(state: &AppState, address: &str, problem: &BodyError) -> Response {
+    let response = read_error(state, problem);
+    if *problem == BodyError::Busy {
+        return response;
+    }
+    let too_large = *problem == BodyError::TooLarge;
+    refused_sized(state, &ANSWERS, address, Refusal::Unchecked(response), too_large)
 }
 
 /// The answer when the handler cannot read the body. `Busy` counts as a 429.
@@ -330,12 +351,13 @@ async fn dsn_key(
             .map_err(|problem| Refusal::Other(decode_error(state, &problem)))?
     };
     state.metrics().decoded_bytes.add(decoded, &state.now());
-    let line = line.map_err(|problem| Refusal::Other(body_error(&problem)))?;
+    // No key is checked yet, so each refusal counts in the failure limit of the address.
+    let line = line.map_err(|problem| Refusal::Unchecked(body_error(&problem)))?;
     let header = match serde_json::from_slice::<Value>(&line) {
         Ok(Value::Object(header)) => header,
         _ if is_form(headers) => return Err(no_key()),
-        _ if raw.is_empty() => return Err(Refusal::Other(not_valid(&EnvelopeError::Empty))),
-        _ => return Err(Refusal::Other(not_valid(&EnvelopeError::Header))),
+        _ if raw.is_empty() => return Err(Refusal::Unchecked(not_valid(&EnvelopeError::Empty))),
+        _ => return Err(Refusal::Unchecked(not_valid(&EnvelopeError::Header))),
     };
     let dsn = header.get("dsn").and_then(Value::as_str);
     request_key(query, headers, dsn, project_id).and_then(|key| check_key(state, &key, project_id))
@@ -435,8 +457,11 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
     //    bytes of the body until the key check passes.
     let (accepted, raw) = match early {
         Some(accepted) => {
-            if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
+            if let Some(answer) = early_limit(state, &accepted, project_id) {
                 return full_unread(state, &ANSWERS, body, limit, answer).await;
+            }
+            if let Err(refusal) = check_encoding(&parts.headers, true) {
+                return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
             }
             match body::read(body, limit, timeout).await {
                 Ok(raw) => (accepted, raw),
@@ -449,14 +474,17 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
             {
                 return full_unread(state, &ANSWERS, body, limit, answer).await;
             }
+            if let Err(refusal) = check_encoding(&parts.headers, false) {
+                return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
+            }
             let prefix =
                 match body::read_prefix(body, DSN_PREFIX_BYTES, limit, timeout, state.unverified_budget()).await {
                     Ok(prefix) => prefix,
-                    Err(problem) => return read_error(state, &problem),
+                    Err(problem) => return unchecked_read_error(state, address, &problem),
                 };
             match dsn_key(state, &query, &parts.headers, prefix.head(), project_id).await {
                 Ok(accepted) => {
-                    if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
+                    if let Some(answer) = early_limit(state, &accepted, project_id) {
                         if prefix.discard(timeout).await > limit {
                             return too_large();
                         }
@@ -469,10 +497,8 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
                 }
                 Err(refusal) => {
                     // A body over the limit of the route gets 413, as before the key check.
-                    if prefix.discard(timeout).await > limit {
-                        return too_large();
-                    }
-                    return refused(state, &ANSWERS, address, refusal);
+                    let too_large = prefix.discard(timeout).await > limit;
+                    return refused_sized(state, &ANSWERS, address, refusal, too_large);
                 }
             }
         }
@@ -576,8 +602,11 @@ pub async fn store(state: &AppState, request: Request, client_ip: Option<String>
             return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
         }
     };
-    if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
+    if let Some(answer) = early_limit(state, &accepted, project_id) {
         return full_unread(state, &ANSWERS, body, limit, answer).await;
+    }
+    if let Err(refusal) = check_encoding(&parts.headers, true) {
+        return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
     }
     let raw = match body::read(body, limit, state.body_timeout()).await {
         Ok(raw) => raw,
@@ -618,6 +647,34 @@ pub async fn store(state: &AppState, request: Request, client_ip: Option<String>
     axum::Json(json!({ "id": id.replace('-', "") })).into_response()
 }
 
+/// The 429 of a key or a project over its rate limit.
+fn over_rate_limit(limited: &Limited) -> Response {
+    too_many(
+        limited.retry_after,
+        limited.scope.sentry_name(),
+        "The key or the project is over its rate limit.",
+    )
+}
+
+/// The 429 before the read of the body: a full spool, a project with its full share of the
+/// spool, or a key or a project with no token left in its rate limit. The check of the rate
+/// limit takes no token. The handler takes the tokens after the decode, for each event.
+fn early_limit(state: &AppState, accepted: &Accepted, project_id: i64) -> Option<Response> {
+    if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
+        return Some(answer);
+    }
+    state
+        .limiter()
+        .peek(
+            (accepted.key_id, accepted.key_limit),
+            (project_id, accepted.project_limit),
+            1,
+            state.now(),
+        )
+        .err()
+        .map(|limited| over_rate_limit(&limited))
+}
+
 /// The 503 answer when the ingest cannot write the records to the spool.
 fn cannot_store(problem: &dyn Display) -> Response {
     tracing::error!(error = %problem, "The ingest cannot store the event.");
@@ -636,20 +693,13 @@ fn cannot_store(problem: &dyn Display) -> Response {
 async fn spool(state: &AppState, accepted: &Accepted, project_id: i64, records: Vec<Vec<u8>>) -> Result<(), Response> {
     let now = state.now();
     let count = u32::try_from(records.len()).unwrap_or(u32::MAX);
-    if let Err(Limited { scope, retry_after, .. }) = state.limiter().check(
+    if let Err(limited) = state.limiter().check(
         (accepted.key_id, accepted.key_limit),
         (project_id, accepted.project_limit),
         count,
         now,
     ) {
-        return Err(rate_limited(
-            state,
-            too_many(
-                retry_after,
-                scope.sentry_name(),
-                "The key or the project is over its rate limit.",
-            ),
-        ));
+        return Err(rate_limited(state, over_rate_limit(&limited)));
     }
     match state.spool().append(project_id, records).await {
         Ok(()) => {

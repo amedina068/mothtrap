@@ -6,6 +6,7 @@ This document lists each table that the ingest (`src/ingest/`) reads or writes. 
 
 - The app owns the schema. Each change to a table is a migration in `database/migrations/`. The ingest never runs DDL.
 - The ingest worker writes only when the `migrations` table has a row for `EXPECTED_MIGRATION` (`src/ingest/store/schema.rs`). If a migration changes a table in this document, set `EXPECTED_MIGRATION` to its name.
+- A migration that only adds an index that the ingest does not use does not change `EXPECTED_MIGRATION`. The ingest does not wait for it. An example is `2026_12_16_000100_index_set_null_foreign_keys`.
 - The ingest uses the default database connection of the app (`src/config/database.rs`): `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
 - SQLite: the connection uses WAL mode and foreign keys on.
 - SQLite: the framework starts each transaction with `BEGIN` (deferred). The first statement of each batch of the ingest is a write, so the batch takes the write lock at once and waits with the busy timeout. In WAL mode, a deferred transaction that reads and then writes gets `database is locked` at once when another connection wrote after the read. The busy timeout does not apply to this case. Other writers that read before they write have the same risk.
@@ -124,7 +125,7 @@ On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_re
 | `resolved_in_release` | `varchar` | `character varying(200)` | yes | Laravel | Rust reads it for the regression rule. "Resolve in release X" sets it to X. "Resolve in the next release" sets it to the latest release of the issue. |
 | `resolved_in_next_release` | `tinyint(1)` | `boolean` | no | Laravel | Default `false`. True when the user chose "Resolve in the next release". Rust reads it for the regression rule. The migration `2026_12_15_000100` set it to true on the issues that were resolved in a release before it ran, because the old rule was the "next release" rule. |
 | `muted_until` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
-| `assigned_user_id` | `integer` | `bigint` | yes | Laravel | |
+| `assigned_user_id` | `integer` | `bigint` | yes | Laravel | The foreign key to `users` sets null on a delete of the user. The index `issues_assigned_user_id_index` serves that delete. |
 | `first_seen` | `datetime` | `timestamp(0) without time zone` | no | Rust | Set at insert. |
 | `last_seen` | `datetime` | `timestamp(0) without time zone` | no | Rust | |
 | `times_seen` | `integer` | `bigint` | no | Rust | The count of events. Default `0`. |
@@ -237,7 +238,7 @@ The Activity feed of an issue. Laravel inserts a row when a user changes the iss
 |---|---|---|---|---|---|
 | `id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `issue_id` | `integer` | `bigint` | no | Laravel, Rust | |
-| `user_id` | `integer` | `bigint` | yes | Laravel | The user who acted. Null for a row of Rust and for the end of a mute. |
+| `user_id` | `integer` | `bigint` | yes | Laravel | The user who acted. Null for a row of Rust and for the end of a mute. The foreign key to `users` sets null on a delete of the user. The index `issue_activity_user_id_index` serves that delete. |
 | `type` | `varchar` | `character varying(32)` | no | Laravel, Rust | Rust writes only `regressed`. Laravel writes `resolved`, `resolved_in_release`, `unresolved`, `muted`, `unmuted`, `assigned`, `unassigned` and `commented`. |
 | `data` | `text` | `json` | yes | Laravel, Rust | For `regressed`: `{"event_id": "…", "release": "cc-1.0.2"}`. The release is null when the event has no release. For `resolved_in_release`: `{"release": "cc-1.0.0"}`, with `"next_release": true` for "Resolve in the next release". |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
@@ -261,7 +262,7 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 | `issue_id` | `integer` | `bigint` | no | Rust | |
 | `kind` | `varchar` | `character varying(32)` | no | Rust | `new_issue`, `regression`, or `threshold`. |
 | `event_id` | `varchar` | `uuid` | yes | Rust | The event that made the signal. |
-| `alert_rule_id` | `integer` | `bigint` | yes | Rust | Set only for `threshold`. |
+| `alert_rule_id` | `integer` | `bigint` | yes | Rust | Set only for `threshold`. The foreign key to `alert_rules` sets null on a delete of the rule. The index `issue_signals_alert_rule_id_index` serves that delete. |
 | `data` | `text` | `json` | yes | Rust | For `threshold`: `{"count": 120, "window_minutes": 60}`. Rust stops the count at `threshold_count`, so `count` is the threshold that the issue reached. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | |
 | `processed_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
@@ -316,3 +317,5 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 ## Tables that only Laravel uses
 
 Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them.
+
+Two of these tables have a foreign key that sets null on a delete of a user, with an index for that delete: `issue_comments.user_id` (`issue_comments_user_id_index`) and `organization_invitations.invited_by_user_id` (`organization_invitations_invited_by_user_id_index`).
