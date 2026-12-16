@@ -428,13 +428,13 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
 
     // The worker never stores the access token, so the spool does not keep
     // it either.
-    let bytes = if item.remove("access_token").is_some() {
+    let bytes: Cow<'_, [u8]> = if item.remove("access_token").is_some() {
         match serde_json::to_vec(&item) {
-            Ok(bytes) => bytes,
+            Ok(bytes) => Cow::Owned(bytes),
             Err(problem) => return cannot_store(&problem),
         }
     } else {
-        data.to_vec()
+        Cow::Borrowed(&data)
     };
     let source = Source {
         protocol: Protocol::Rollbar,

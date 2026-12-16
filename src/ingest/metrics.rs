@@ -54,11 +54,15 @@ impl Counter {
         if count == 0 {
             return;
         }
-        self.total.fetch_add(count, Ordering::Relaxed);
+        // A client report can give any quantity, so the counts saturate and never wrap.
+        let _ = self.total.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
+            Some(total.saturating_add(count))
+        });
         let second = now.timestamp();
         let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
         window.advance(second);
-        window.buckets[bucket(second)] += count;
+        let slot = &mut window.buckets[bucket(second)];
+        *slot = slot.saturating_add(count);
     }
 
     pub fn total(&self) -> u64 {
@@ -69,7 +73,7 @@ impl Counter {
     pub fn last_minute(&self, now: &DateTime<Utc>) -> u64 {
         let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
         window.advance(now.timestamp());
-        window.buckets.iter().sum()
+        window.buckets.iter().fold(0, |sum, count| sum.saturating_add(*count))
     }
 }
 
@@ -239,6 +243,17 @@ mod tests {
         assert_eq!(counter.last_minute(&(t0 + chrono::Duration::seconds(60))), 2);
         assert_eq!(counter.last_minute(&(t0 + chrono::Duration::seconds(200))), 0);
         assert_eq!(counter.total(), 5);
+    }
+
+    #[test]
+    fn a_counter_saturates() {
+        let counter = Counter::default();
+        let t0 = Utc.timestamp_opt(1_796_983_200, 0).unwrap();
+        counter.add(u64::MAX, &t0);
+        counter.add(u64::MAX, &t0);
+        counter.add(1, &(t0 + chrono::Duration::seconds(1)));
+        assert_eq!(counter.total(), u64::MAX);
+        assert_eq!(counter.last_minute(&(t0 + chrono::Duration::seconds(1))), u64::MAX);
     }
 
     #[test]
