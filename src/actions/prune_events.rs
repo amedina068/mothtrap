@@ -1,8 +1,11 @@
 //! Deletes the events that are older than the retention of their project, in batches of 5,000.
 //! The issues and the hourly counts stay, so the charts and the counters do not change. It also
 //! deletes the processed issue signals that are older than 30 days.
+//!
+//! On SQLite, the prune ends with a checkpoint that empties the WAL file. The deletes of a large
+//! prune fill the WAL file, and without the checkpoint the file kept that size.
 
-use laravel::db;
+use laravel::db::{self, Driver};
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -56,7 +59,24 @@ pub async fn prune_events() -> laravel::Result<PruneResult> {
             .delete()
             .await?;
 
+    checkpoint_sqlite_wal().await;
+
     Ok(result)
+}
+
+/// Copies the WAL into the SQLite database and sets the WAL file to zero bytes
+/// (`wal_checkpoint(TRUNCATE)`). A reader that holds an old snapshot can stop it. The prune still
+/// succeeds, and the size limit of the WAL (`config::database::SQLITE_JOURNAL_SIZE_LIMIT`) applies
+/// at the next checkpoint.
+async fn checkpoint_sqlite_wal() {
+    let is_sqlite = db::default_connection().is_ok_and(|connection| connection.driver() == Driver::Sqlite);
+    if !is_sqlite {
+        return;
+    }
+
+    if let Err(error) = db::query!("PRAGMA wal_checkpoint(TRUNCATE)").statement().await {
+        tracing::warn!(%error, "The prune cannot empty the SQLite WAL file.");
+    }
 }
 
 /// Deletes the old events of one project, with their tags, and returns the count.

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- The SQLite WAL file kept its largest size, for example 94 MiB after the prune of 100,000 events. Now each SQLite connection sets `journal_size_limit` to 64 MiB, and `events:prune` ends with `PRAGMA wal_checkpoint(TRUNCATE)`, which empties the WAL file.
+
 ### Changed
 
 - The issue page and the REST API show the event that the ingest received last as the latest event, as the MCP `get-issue` tool does. Before, they showed the event with the highest id. The two are the same event except when the worker writes events out of order.
