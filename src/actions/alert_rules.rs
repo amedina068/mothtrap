@@ -119,3 +119,8 @@ async fn sync_channels(rule_id: i64, channel_ids: &[i64]) -> laravel::Result<()>
 
     Ok(())
 }
+
+/// Turns the rule on or off. The channel links do not change.
+pub async fn set_active(rule: &mut AlertRule, is_active: bool) -> laravel::Result<()> {
+    update!(rule { is_active }).await
+}

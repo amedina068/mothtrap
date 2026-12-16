@@ -3,6 +3,7 @@
 
 mod support;
 
+use app::actions::update_project::{self, SettingsPatch};
 use app::models::{Environment, Project, Role};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -243,6 +244,56 @@ async fn an_environment_can_be_hidden(app: Application) -> laravel::Result<()> {
         .json(json!({}))
         .await
         .assert_invalid(&["is_hidden"]);
+
+    Ok(())
+}
+
+/// The REST API and the admin MCP tool change only the fields that they send.
+#[laravel::test]
+async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()> {
+    let (_, _, mut project) = project_workspace(Role::Owner).await?;
+    update_project::update_settings(
+        &mut project,
+        update_project::Settings {
+            name: "Checkout".to_owned(),
+            platform: Some("laravel".to_owned()),
+            event_retention_days: 90,
+            rate_limit_per_minute: Some(1000),
+            scrub_defaults: true,
+            scrub_rules: vec!["iban".to_owned()],
+        },
+    )
+    .await?;
+
+    let patch = SettingsPatch {
+        event_retention_days: Some(30),
+        ..SettingsPatch::default()
+    };
+    update_project::patch_settings(&mut project, patch).await?;
+
+    let stored = fresh(&project).await?;
+    assert_eq!(stored.event_retention_days, 30);
+    assert_eq!(stored.name, "Checkout");
+    assert_eq!(stored.platform.as_deref(), Some("laravel"));
+    assert_eq!(stored.rate_limit_per_minute, Some(1000));
+    assert!(stored.scrub_defaults);
+    assert_eq!(project.event_retention_days, 30);
+
+    let patch = SettingsPatch {
+        name: Some("  Billing  ".to_owned()),
+        platform: Some(None),
+        rate_limit_per_minute: Some(None),
+        scrub_defaults: Some(false),
+        ..SettingsPatch::default()
+    };
+    update_project::patch_settings(&mut project, patch).await?;
+
+    let stored = fresh(&project).await?;
+    assert_eq!(stored.name, "Billing");
+    assert_eq!(stored.platform, None);
+    assert_eq!(stored.rate_limit_per_minute, None);
+    assert!(!stored.scrub_defaults);
+    assert_eq!(stored.event_retention_days, 30);
 
     Ok(())
 }

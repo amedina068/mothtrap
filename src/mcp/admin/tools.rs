@@ -2,7 +2,6 @@
 
 use laravel::db::{self, FromRow, col};
 use laravel::mail::{self, Mailable, Message};
-use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::{Map, Value, json};
@@ -10,6 +9,7 @@ use serde_json::{Map, Value, json};
 use super::redact::redact;
 use super::{AUDIT_LOG, error, error_with, ok, preview, user_not_found, user_or_owner};
 use crate::actions::invitations;
+use crate::actions::update_project::{self, SettingsPatch};
 use crate::config::rustybar::Rustybar;
 use crate::console::envelope::mask_in;
 use crate::console::tokens::describe_tokens;
@@ -427,26 +427,21 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
         return Ok(output);
     }
 
-    match key {
-        "event_retention_days" => {
-            let days = value.as_i64().unwrap_or(90) as i16;
-            update!(project {
-                event_retention_days: days
-            })
-            .await?;
-        }
-        "rate_limit_per_minute" => {
-            let limit = value.as_i64().map(|limit| limit as i32);
-            update!(project {
-                rate_limit_per_minute: limit
-            })
-            .await?;
-        }
-        _ => {
-            let scrub = value.as_bool().unwrap_or(true);
-            update!(project { scrub_defaults: scrub }).await?;
-        }
-    }
+    let patch = match key {
+        "event_retention_days" => SettingsPatch {
+            event_retention_days: Some(value.as_i64().unwrap_or(90) as i16),
+            ..SettingsPatch::default()
+        },
+        "rate_limit_per_minute" => SettingsPatch {
+            rate_limit_per_minute: Some(value.as_i64().map(|limit| limit as i32)),
+            ..SettingsPatch::default()
+        },
+        _ => SettingsPatch {
+            scrub_defaults: Some(value.as_bool().unwrap_or(true)),
+            ..SettingsPatch::default()
+        },
+    };
+    update_project::patch_settings(&mut project, patch).await?;
 
     let mut result = change;
     result["status"] = json!(if previous == value { "unchanged" } else { "changed" });
