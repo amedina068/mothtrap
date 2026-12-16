@@ -8,7 +8,7 @@
 use laravel::model::{create, update};
 use laravel::validation::Sometimes;
 
-use crate::models::{KeyKind, KeyScope, ProjectKey};
+use crate::models::{KeyKind, KeyScope, KeyValue, ProjectKey};
 use crate::services::random;
 
 /// The input of a new key. A Sentry key has no scope.
@@ -43,7 +43,7 @@ pub async fn create_key(project_id: i64, key: NewKey) -> laravel::Result<Project
         project_id,
         name: key.name.trim(),
         kind: key.kind,
-        public_key: new_public_key()?,
+        public_key: KeyValue::from(new_public_key()?),
         scope,
         rate_limit_per_minute: key.rate_limit_per_minute,
     })
@@ -72,7 +72,7 @@ pub async fn update_key(key: &mut ProjectKey, changes: KeyChanges) -> laravel::R
 /// Gives the key a new value. The old value stops working within 5 seconds, so each SDK must get
 /// the new DSN or token.
 pub async fn rotate_key(key: &mut ProjectKey) -> laravel::Result<()> {
-    let public_key = new_public_key()?;
+    let public_key = KeyValue::from(new_public_key()?);
 
     update!(key { public_key }).await
 }

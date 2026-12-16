@@ -3,8 +3,10 @@
 //! A new invitation replaces the pending invitation of the same email. The table keeps only the
 //! SHA-256 of the token, so the caller gets the link one time. The caller checks who can invite.
 
+use std::fmt;
+
 use laravel::db::{self, col};
-use laravel::hash::Password;
+use laravel::hash::{self, Password, PasswordHash};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -17,13 +19,25 @@ pub const ALREADY_MEMBER: &str = "This person is already a member.";
 
 pub const NOT_VALID: &str = "This invitation is not valid. Ask an admin for a new link.";
 
-/// A new invitation and its link. The link shows one time.
-#[derive(Debug, Clone)]
+/// A new invitation and its link. The link shows one time. The link holds the token, so the
+/// debug output hides it.
+#[derive(Clone)]
 pub struct NewInvitation {
     pub invitation: OrganizationInvitation,
     pub url: String,
     /// True when the invitation replaced a pending invitation of the same email.
     pub renewed: bool,
+}
+
+impl fmt::Debug for NewInvitation {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("NewInvitation")
+            .field("invitation", &self.invitation)
+            .field("url", &"[redacted]")
+            .field("renewed", &self.renewed)
+            .finish()
+    }
 }
 
 /// The person who accepts an invitation.
@@ -85,8 +99,17 @@ pub async fn invite(
 }
 
 /// Accepts an invitation. The row lock makes a second request with the same link wait, and then
-/// it sees the link as used and fails on `token`.
+/// it sees the link as used and fails on `token`. The password of a new user is hashed before the
+/// transaction, so the transaction does not hold its locks during bcrypt.
 pub async fn accept(invitation_id: i64, joiner: Joiner) -> laravel::Result<User> {
+    let joiner = match joiner {
+        Joiner::Existing(user) => HashedJoiner::Existing(user),
+        Joiner::New { name, password } => HashedJoiner::New {
+            name,
+            password: hash::make(&password).await?,
+        },
+    };
+
     transaction::write(async move |_| {
         let locked = OrganizationInvitation::query()
             .filter(OrganizationInvitation::id.eq(invitation_id))
@@ -98,8 +121,8 @@ pub async fn accept(invitation_id: i64, joiner: Joiner) -> laravel::Result<User>
         };
 
         let user = match joiner {
-            Joiner::Existing(user) => *user,
-            Joiner::New { name, password } => {
+            HashedJoiner::Existing(user) => *user,
+            HashedJoiner::New { name, password } => {
                 create!(User {
                     name: name.trim(),
                     email: &invitation.email,
@@ -121,6 +144,13 @@ pub async fn accept(invitation_id: i64, joiner: Joiner) -> laravel::Result<User>
         Ok(user)
     })
     .await
+}
+
+/// A `Joiner` with the password already hashed.
+#[derive(Debug, Clone)]
+enum HashedJoiner {
+    Existing(Box<User>),
+    New { name: String, password: PasswordHash },
 }
 
 /// Whether a user with this email (in any case) is a member of the organization.

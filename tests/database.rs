@@ -85,3 +85,14 @@ async fn the_index_names_match_the_php_schema(_app: Application) -> laravel::Res
 
     Ok(())
 }
+
+/// `db:seed` creates no user, as in v0.2.0. Before, it created `test@example.com` with the
+/// password `password`.
+#[laravel::test]
+async fn the_default_seeder_creates_no_user(app: Application) -> laravel::Result<()> {
+    app.seed(app::seeders::database).await;
+
+    assert_eq!(db::table("users").count().await?, 0);
+
+    Ok(())
+}

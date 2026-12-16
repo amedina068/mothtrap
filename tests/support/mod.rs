@@ -7,7 +7,7 @@
 use app::actions::create_project::create_project;
 use app::actions::project_keys::new_public_key;
 use app::models::{
-    Event, Issue, KeyKind, KeyScope, Level, Organization, OrganizationUser, Project, ProjectKey, Role, User,
+    Event, Issue, KeyKind, KeyScope, KeyValue, Level, Organization, OrganizationUser, Project, ProjectKey, Role, User,
 };
 use app::support::{event_payload, utc as app_utc};
 use laravel::db::{self, col, values};
@@ -317,7 +317,7 @@ pub async fn key(project: &Project, name: &str, kind: KeyKind, scope: Option<Key
         project_id: project.id,
         name,
         kind,
-        public_key: new_public_key()?,
+        public_key: KeyValue::from(new_public_key()?),
         scope,
     })
     .await

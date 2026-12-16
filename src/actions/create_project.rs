@@ -11,7 +11,7 @@
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::models::{AlertRule, KeyKind, KeyScope, Organization, Project, ProjectKey, SignalKind};
+use crate::models::{AlertRule, KeyKind, KeyScope, KeyValue, Organization, Project, ProjectKey, SignalKind};
 use crate::services::random;
 use crate::support::transaction;
 
@@ -46,7 +46,7 @@ pub async fn create_project(
             project_id: project.id,
             name: "Default",
             kind: KeyKind::Sentry,
-            public_key: random::hex(16)?,
+            public_key: KeyValue::from(random::hex(16)?),
         })
         .await?;
 
@@ -54,7 +54,7 @@ pub async fn create_project(
             project_id: project.id,
             name: "Default server token",
             kind: KeyKind::Rollbar,
-            public_key: random::hex(16)?,
+            public_key: KeyValue::from(random::hex(16)?),
             scope: KeyScope::PostServerItem,
         })
         .await?;
@@ -63,7 +63,7 @@ pub async fn create_project(
             project_id: project.id,
             name: "Default browser token",
             kind: KeyKind::Rollbar,
-            public_key: random::hex(16)?,
+            public_key: KeyValue::from(random::hex(16)?),
             scope: KeyScope::PostClientItem,
         })
         .await?;
