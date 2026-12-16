@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The login locks an email for the rest of the hour after 20 wrong passwords from all addresses. Before, the only limit was 5 wrong passwords each minute for one email and one address.
 - After many wrong two-factor codes in one hour (20, with one more try each 3 minutes), the challenge accepts only a recovery code until the hour ends. Before, the only limit was 5 tries each minute.
 - A password reset revokes each API token of the user. A password change on the Security page does not. The README says how to revoke the tokens with `token:revoke`.
+- `doctor` has a new check, `trusted_proxies`. It warns when `TRUSTED_PROXIES` is `*`, and when requests came in the last day from a private address that is not a trusted proxy, for example the gateway of the Docker network of a Compose stack. Without `TRUSTED_PROXIES`, the app sees that gateway for each client, so the login limit and the ingest limits are one limit for all clients.
+- The two Compose files explain how to set `TRUSTED_PROXIES` to the gateway of the Docker network. The README warns about `TRUSTED_PROXIES=*` and about the port scan that `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` makes possible. INSTALL.md says to keep `/mcp/admin` off and to keep the admin and the product MCP servers in different agent sessions.
 - The zstd decoder of the ingest is ruzstd 0.9.1. ruzstd 0.8.3 had a decompression bomb: a small zstd body could use all the memory (RUSTSEC-2026-0344).
 
 ## [0.3.4] - 2026-12-15
