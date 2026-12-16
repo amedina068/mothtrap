@@ -1,6 +1,7 @@
 use app::actions::create_project::create_project;
 use app::actions::invitations::{self, Joiner, NOT_VALID};
 use app::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User};
+use app::services::app_url;
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -340,4 +341,33 @@ async fn the_invitation_routes_allow_20_requests_a_minute(app: Application) -> l
         .assert_status(429);
 
     Ok(())
+}
+
+#[laravel::test]
+async fn the_invitation_link_is_the_route_of_the_page_on_app_url(app: Application) -> laravel::Result<()> {
+    let token = OrganizationInvitation::new_token();
+    let route = laravel::url::route!(app::http::handlers::invitations::show, token.as_str())?;
+
+    assert_eq!(app_url::invitation(&token), app_url::to(&route));
+    assert!(app_url::invitation(&token).starts_with("http://localhost/invitations/"));
+    let _ = app;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn is_member_ignores_the_case_of_the_email(app: Application) -> laravel::Result<()> {
+    let (owner, organization) = workspace().await?;
+    let other = organization_with_no_members().await?;
+
+    assert!(invitations::is_member(organization.id, &owner.email.to_lowercase()).await?);
+    assert!(!invitations::is_member(organization.id, "nobody@example.com").await?);
+    assert!(!invitations::is_member(other.id, &owner.email.to_lowercase()).await?);
+    let _ = app;
+
+    Ok(())
+}
+
+async fn organization_with_no_members() -> laravel::Result<Organization> {
+    organization("Other").await
 }

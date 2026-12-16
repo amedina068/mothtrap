@@ -73,13 +73,7 @@ pub fn error(code: &str, message: &str, fix: &str) -> ToolOutput {
     })))
 }
 
-pub fn invalid_arguments(message: &str) -> ToolOutput {
-    error(
-        "invalid_arguments",
-        message,
-        "Correct the arguments and call the tool again.",
-    )
-}
+pub use crate::mcp::args::invalid_arguments;
 
 pub fn forbidden() -> ToolOutput {
     error(

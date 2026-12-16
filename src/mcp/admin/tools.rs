@@ -10,7 +10,7 @@ use laravel::time::Timestamp;
 use serde_json::{Map, Value, json};
 
 use super::redact::redact;
-use super::{AUDIT_LOG, error, error_with, invalid_arguments, ok, preview, user_not_found, user_or_owner};
+use super::{AUDIT_LOG, error, error_with, ok, preview, user_not_found, user_or_owner};
 use crate::actions::invitations;
 use crate::config::rustybar::Rustybar;
 use crate::console::envelope::mask_in;
@@ -37,7 +37,7 @@ const ALLOWED: [(&str, &str); 3] = [
 ];
 
 /// The roles that `invite-user` can give.
-const ROLES: [&str; 2] = ["member", "admin"];
+const INVITABLE_ROLES: [&str; 2] = ["member", "admin"];
 
 /// The bytes at the end of a log file that `read-recent-errors` reads.
 const TAIL_BYTES: u64 = 2_000_000;
@@ -64,11 +64,6 @@ pub(super) async fn run(caller: &Caller, name: &str, arguments: &Map<String, Val
         "send-test-email" => send_test_email(&args).await?,
         _ => error("unknown_tool", &format!("The tool {name} does not exist."), ""),
     })
-}
-
-/// Checks the arguments. The error is the tool error of the messages.
-fn check(args: &Args<'_>, rules: &[(&str, &[Rule])]) -> Result<(), ToolOutput> {
-    args.validate(rules).map_err(|message| invalid_arguments(&message))
 }
 
 async fn run_doctor() -> laravel::Result<ToolOutput> {
@@ -115,14 +110,11 @@ async fn list_projects() -> laravel::Result<ToolOutput> {
 }
 
 async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            ("name", &[Rule::Required, Rule::Str, Rule::Max(255)]),
-            ("platform", &[Rule::Str, Rule::Max(32)]),
-            ("organization", &[Rule::Str, Rule::Max(255)]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        ("name", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+        ("platform", &[Rule::Str, Rule::Max(32)]),
+        ("organization", &[Rule::Str, Rule::Max(255)]),
+    ]) {
         return Ok(output);
     }
 
@@ -152,13 +144,10 @@ async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
 }
 
 async fn list_users(args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            ("search", &[Rule::Str, Rule::Max(255)]),
-            ("limit", &[Rule::Integer, Rule::Min(1), Rule::Max(500)]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        ("search", &[Rule::Str, Rule::Max(255)]),
+        ("limit", &[Rule::Integer, Rule::Min(1), Rule::Max(500)]),
+    ]) {
         return Ok(output);
     }
 
@@ -169,16 +158,13 @@ async fn list_users(args: &Args<'_>) -> laravel::Result<ToolOutput> {
 }
 
 async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            ("email", &[Rule::Required, Rule::Email, Rule::Max(255)]),
-            ("organization", &[Rule::Str, Rule::Max(255)]),
-            ("role", &[Rule::Str, Rule::In(&ROLES)]),
-            ("send_email", &[Rule::Boolean]),
-            ("confirm", &[Rule::Boolean]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        ("email", &[Rule::Required, Rule::Email, Rule::Max(255)]),
+        ("organization", &[Rule::Str, Rule::Max(255)]),
+        ("role", &[Rule::Str, Rule::In(&INVITABLE_ROLES)]),
+        ("send_email", &[Rule::Boolean]),
+        ("confirm", &[Rule::Boolean]),
+    ]) {
         return Ok(output);
     }
 
@@ -189,12 +175,9 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
             "Call `list-projects` to read the organization slugs.",
         ));
     };
+    // The rules allow only the names of INVITABLE_ROLES.
     let role_name = args.str("role").unwrap_or("member");
-    let role = if role_name == "admin" {
-        Role::Admin
-    } else {
-        Role::Member
-    };
+    let role = role_name.parse::<Role>().unwrap_or(Role::Member);
     let email = args.str("email").unwrap_or_default().trim().to_lowercase();
     let send_email = args.bool("send_email").unwrap_or(true);
     let organization_json = json!({ "id": organization.id, "name": organization.name, "slug": organization.slug });
@@ -206,7 +189,7 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
         )
     };
 
-    if is_member(organization.id, &email).await? {
+    if invitations::is_member(organization.id, &email).await? {
         return Ok(already_member());
     }
 
@@ -275,17 +258,8 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
     })))
 }
 
-async fn is_member(organization_id: i64, email: &str) -> laravel::Result<bool> {
-    db::table("organization_user")
-        .join("users", col("users.id").eq(col("organization_user.user_id")))
-        .filter(col("organization_user.organization_id").eq(organization_id))
-        .filter(db::raw!("lower(users.email) = {email}"))
-        .exists()
-        .await
-}
-
 async fn list_api_tokens(args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(args, &[("user_email", &[Rule::Str, Rule::Max(255)])]) {
+    if let Err(output) = args.check(&[("user_email", &[Rule::Str, Rule::Max(255)])]) {
         return Ok(output);
     }
 
@@ -301,19 +275,16 @@ async fn list_api_tokens(args: &Args<'_>) -> laravel::Result<ToolOutput> {
 }
 
 async fn create_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            ("name", &[Rule::Required, Rule::Str, Rule::Max(255)]),
-            ("user_email", &[Rule::Str, Rule::Max(255)]),
-            (
-                "abilities",
-                &[Rule::Array, Rule::Each(&[Rule::Str, Rule::In(&PRODUCT)])],
-            ),
-            ("expires_in_days", &[Rule::Integer, Rule::Min(1), Rule::Max(3650)]),
-            ("confirm", &[Rule::Boolean]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        ("name", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+        ("user_email", &[Rule::Str, Rule::Max(255)]),
+        (
+            "abilities",
+            &[Rule::Array, Rule::Each(&[Rule::Str, Rule::In(&PRODUCT)])],
+        ),
+        ("expires_in_days", &[Rule::Integer, Rule::Min(1), Rule::Max(3650)]),
+        ("confirm", &[Rule::Boolean]),
+    ]) {
         return Ok(output);
     }
 
@@ -361,13 +332,10 @@ async fn create_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> la
 }
 
 async fn revoke_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            ("token_id", &[Rule::Required, Rule::Integer]),
-            ("confirm", &[Rule::Boolean]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        ("token_id", &[Rule::Required, Rule::Integer]),
+        ("confirm", &[Rule::Boolean]),
+    ]) {
         return Ok(output);
     }
 
@@ -465,15 +433,12 @@ fn parse_setting(key: &str, raw: &Value) -> Option<Value> {
 }
 
 async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
-            ("key", &[Rule::Required, Rule::Str]),
-            ("value", &[Rule::Required]),
-            ("confirm", &[Rule::Boolean]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+        ("key", &[Rule::Required, Rule::Str]),
+        ("value", &[Rule::Required]),
+        ("confirm", &[Rule::Boolean]),
+    ]) {
         return Ok(output);
     }
 
@@ -609,17 +574,14 @@ async fn queue_health() -> laravel::Result<ToolOutput> {
 }
 
 async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            (
-                "uuids",
-                &[Rule::Array, Rule::Max(100), Rule::Each(&[Rule::Str, Rule::Max(64)])],
-            ),
-            ("all", &[Rule::Boolean]),
-            ("confirm", &[Rule::Boolean]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        (
+            "uuids",
+            &[Rule::Array, Rule::Max(100), Rule::Each(&[Rule::Str, Rule::Max(64)])],
+        ),
+        ("all", &[Rule::Boolean]),
+        ("confirm", &[Rule::Boolean]),
+    ]) {
         return Ok(output);
     }
 
@@ -679,13 +641,10 @@ async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> l
 }
 
 fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(
-        args,
-        &[
-            ("limit", &[Rule::Integer, Rule::Min(1), Rule::Max(100)]),
-            ("include_warnings", &[Rule::Boolean]),
-        ],
-    ) {
+    if let Err(output) = args.check(&[
+        ("limit", &[Rule::Integer, Rule::Min(1), Rule::Max(100)]),
+        ("include_warnings", &[Rule::Boolean]),
+    ]) {
         return Ok(output);
     }
 
@@ -839,7 +798,7 @@ fn json_entry(line: &str) -> Option<LogEntry> {
 }
 
 async fn send_test_email(args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(args, &[("to", &[Rule::Email, Rule::Max(255)])]) {
+    if let Err(output) = args.check(&[("to", &[Rule::Email, Rule::Max(255)])]) {
         return Ok(output);
     }
 

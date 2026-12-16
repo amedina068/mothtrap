@@ -68,11 +68,6 @@ fn refusal(error: laravel::Error) -> laravel::Result<ToolOutput> {
     Err(error)
 }
 
-/// Checks the arguments. The error is the tool error of the messages.
-fn check(args: &Args<'_>, rules: &[(&str, &[Rule])]) -> Result<(), ToolOutput> {
-    args.validate(rules).map_err(|message| invalid_arguments(&message))
-}
-
 fn per_page(args: &Args<'_>) -> u64 {
     page::per_page(args.i64("per_page").map(|size| size.to_string()).as_deref())
 }
@@ -119,7 +114,7 @@ fn with_first(key: &str, value: Value, page: Value) -> Value {
 }
 
 async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(args, &PAGE_RULES) {
+    if let Err(output) = args.check(&PAGE_RULES) {
         return Ok(output);
     }
 
@@ -161,7 +156,7 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         ("cursor", &[Rule::Str]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -232,7 +227,7 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         ("event_id", &[Rule::Str, Rule::Max(64)]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -339,7 +334,7 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         ("cursor", &[Rule::Str]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -442,7 +437,7 @@ fn message(payload: &[u8]) -> Option<String> {
 async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 1] = [("event_id", &[Rule::Required, Rule::Str, Rule::Max(64)])];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -510,7 +505,7 @@ async fn resolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         ("in_next_release", &[Rule::Boolean, Rule::Prohibits("in_release")]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -528,7 +523,7 @@ async fn resolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
 async fn unresolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 1] = [("issue_id", &[Rule::Required, Rule::Integer])];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -583,7 +578,7 @@ async fn assign_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Tool
         ("assignee_id", &[Rule::Integer]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -622,7 +617,7 @@ async fn comment_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         ("body", &[Rule::Required, Rule::Str, Rule::Max(10_000)]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -651,7 +646,7 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         ("cursor", &[Rule::Str]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
