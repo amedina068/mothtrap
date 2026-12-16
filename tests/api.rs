@@ -746,3 +746,78 @@ async fn repeated_bad_tokens_from_one_address_get_429(app: Application) -> larav
 
     Ok(())
 }
+
+fn database_cache_app() -> Application {
+    app::testing::configure().with_env("CACHE_STORE", "database").create()
+}
+
+/// The INSERT, UPDATE and DELETE statements of the app after `listen_for_writes`.
+type Writes = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+fn listen_for_writes() -> Writes {
+    let writes = Writes::default();
+    let sink = writes.clone();
+    db::listen(move |query| {
+        let sql = query.sql.trim_start().to_lowercase();
+        if ["insert", "update", "delete", "replace"]
+            .iter()
+            .any(|verb| sql.starts_with(verb))
+        {
+            sink.lock().unwrap().push(sql);
+        }
+    });
+
+    writes
+}
+
+fn take(writes: &Writes) -> Vec<String> {
+    std::mem::take(&mut *writes.lock().unwrap())
+}
+
+/// One request with a token writes to the database at most one time, also with the database cache
+/// of the image: the rate limits of the token routes are in the memory of the process, and the
+/// guard writes `last_used_at` at most one time each minute for each token. Before, each request
+/// wrote the rate limit to the cache tables and `last_used_at`, so 3 or 4 commits waited behind the
+/// commits of the ingest on Postgres.
+#[laravel::test(app = database_cache_app)]
+async fn a_token_request_writes_to_the_database_at_most_one_time(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &api_tokens::PRODUCT).await;
+    let issues = format!("/api/v1/projects/{}/issues", project.id);
+    let writes = listen_for_writes();
+
+    // The first request writes `last_used_at`, and nothing else.
+    app.get(&issues).token(&token).await.assert_ok();
+    let first = take(&writes);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("personal_access_tokens"), "{first:?}");
+
+    // In the same minute, nothing changes, so the API and MCP requests write nothing.
+    app.travel(30.seconds());
+    app.get(&issues).token(&token).await.assert_ok();
+    app.post("/mcp")
+        .token(&token)
+        .header("accept", "application/json, text/event-stream")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_ok();
+    assert_eq!(take(&writes), Vec::<String>::new());
+
+    // A token that is not valid writes nothing either.
+    app.get(&issues).token("1|not-a-token").await.assert_status(401);
+    assert_eq!(take(&writes), Vec::<String>::new());
+
+    // One minute after the last write, the guard writes `last_used_at` again.
+    app.travel(31.seconds());
+    app.get(&issues).token(&token).await.assert_ok();
+    assert_eq!(take(&writes).len(), 1);
+    let used = PersonalAccessToken::find(token_id(&token))
+        .await?
+        .expect("the token row");
+    assert_eq!(
+        used.last_used_at.map(|time| time.as_second()),
+        Some(laravel::now().timestamp().as_second())
+    );
+
+    Ok(())
+}

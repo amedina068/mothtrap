@@ -142,7 +142,8 @@ pub fn hash(secret: &str) -> String {
 }
 
 /// The token of a bearer value, with its user, when the token exists, matches, has not expired,
-/// belongs to a user that exists, and has an ability list that parses. Writes `last_used_at`.
+/// belongs to a user that exists, and has an ability list that parses. Writes `last_used_at` at
+/// most one time each minute.
 pub async fn authenticate(bearer: &str) -> laravel::Result<Option<ApiToken>> {
     let Some((id, secret)) = split_token(bearer) else {
         return Ok(None);
@@ -168,12 +169,26 @@ pub async fn authenticate(bearer: &str) -> laravel::Result<Option<ApiToken>> {
         return Ok(None);
     };
 
-    laravel::model::update!(token {
-        last_used_at: Some(now)
-    })
-    .await?;
+    if needs_last_used_write(token.last_used_at, now) {
+        laravel::model::update!(token {
+            last_used_at: Some(now)
+        })
+        .await?;
+    }
 
     Ok(Some(ApiToken { token, abilities, user }))
+}
+
+/// The minimum time between two writes of `last_used_at` for one token. The ingest keys use the
+/// same time. A write on each request made one more commit for each API and MCP request.
+pub const LAST_USED_WRITE_SECONDS: i64 = 60;
+
+/// True when the stored `last_used_at` is missing, is in the future, or is 60 seconds old or more.
+fn needs_last_used_write(stored: Option<Timestamp>, now: Timestamp) -> bool {
+    stored.is_none_or(|stored| {
+        let age = now.as_second() - stored.as_second();
+        !(0..LAST_USED_WRITE_SECONDS).contains(&age)
+    })
 }
 
 /// A rule of the token rules that a request breaks. The message is for the caller.
