@@ -273,6 +273,28 @@ This run checks the memory over a longer time. The host was busy during the run 
 
 The scheduler, the queue worker and the alerts process stayed at 14 to 18 MiB each.
 
+### v0.3.6 update
+
+v0.3.6 corrects findings 2 to 5 (PRs #133 to #136). These runs repeat some cases with an image of `main` after the fixes (commit `29ca4f5`), on the same host and with the same commands. They ran on 2026-12-16 from 08:43 to 09:07, with a host load of 2 to 6 at the start of each case.
+
+| Measure | Size | v0.3.4 | v0.3.6 |
+|---|---|---|---|
+| Restart: failed requests, s after restart | 2 vCPU, 2 GB, SQLite | 0.2 to 12.7 | 0.2 to 3.6 |
+| Restart: up after s | 2 vCPU, 2 GB, SQLite | 12.9 | 4.2 |
+| Restart: connection errors | 2 vCPU, 2 GB, SQLite | 4,944 | 1,376 |
+| Restart: up after s | 2 vCPU, 2 GB, Postgres (+2 vCPU, 2 GB) | 2.9 | 3.0 |
+| REST issue list, p50 / p95 ms | 2 vCPU, 2 GB, Postgres (+2 vCPU, 2 GB) | 165 / 217 | 16 / 67 |
+| MCP `list-issues`, p50 / p95 ms | 2 vCPU, 2 GB, Postgres (+2 vCPU, 2 GB) | 165 / 232 | 14 / 25 |
+| REST issue list, p50 / p95 ms | 2 vCPU, 2 GB, SQLite | 7 / 72 | 8 / 15 |
+| MCP `list-issues`, p50 / p95 ms | 2 vCPU, 2 GB, SQLite | 7 / 68 | 7 / 10 |
+| WAL after prune | 1 vCPU, 1 GB, SQLite | 94 MiB | 0 MiB |
+
+- The restart case runs on a user network, so the start script still does the DNS lookup of `postgres`, with its new time limit of 1 second. On the default bridge, `scripts/test-image.sh` measured 2.6 s from `docker restart` to `/up` on this host.
+- No `2xx` answer was lost in the restart runs.
+- The dashboard runs had the same ingest load as before: 345 events each second on Postgres and 395 on SQLite, with no `5xx`.
+- The disk run on 1 vCPU had a busy host (load up to 14), so it stored fewer events than the first run. The prune removed 46,010 events. The WAL file had 160 MiB after the `UPDATE` that ages the events, and 0 bytes after `events:prune`.
+- The maximum write rate did not drop, but this host could not measure it again with a good accuracy. Other work used the host during the runs (load 6 to 74). v0.3.6 wrote 610 events each second (median of 3, load up to 8). Later runs of v0.3.4 on the busy host wrote 278 and 343 (load up to 25 and 13). In two runs one after the other at a load of about 70, v0.3.4 wrote 91 and v0.3.6 wrote 131. No run showed v0.3.6 slower than v0.3.4. The median of 790 events each second in "Maximum" came from a quiet host. Run the `max` case again on a quiet host to get the new number.
+
 ## Findings
 
 1. **The ingest limit is the writer.** One worker writes the events in batches, one transaction for each batch. The limit was 749 to 807 events each second on SQLite at 1, 2 and 4 vCPUs, and 691 to 700 on Postgres at 2 and 4 vCPUs. On SQLite at the limit, the app used one CPU (101 % with 2 and 4 vCPUs). On Postgres, the app used 71 to 74 % and Postgres 28 %, so the worker waited for the round trips to Postgres.
