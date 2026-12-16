@@ -20,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
 - On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
 
+### Changed
+
+- A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
+
 ## [0.3.6] - 2026-12-16
 
 This release corrects the four performance problems that the sizing benchmarks of v0.3.4 found, and a race in the key cache of the ingest. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: the rate limits of the REST API and the MCP servers now count in the memory of the process, so a restart sets them back to zero.
