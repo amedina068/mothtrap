@@ -17,7 +17,7 @@ impl ValidationRule for WebhookUrlRule {
         };
 
         match webhook_url::error(self.0, url).await? {
-            Some(message) => Err(field.reject(message)),
+            Some(refused) => Err(field.reject(refused.into_message())),
             None => Ok(()),
         }
     }

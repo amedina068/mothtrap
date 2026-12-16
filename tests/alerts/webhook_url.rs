@@ -44,7 +44,10 @@ fn app_with_private_webhooks() -> Application {
 }
 
 async fn error(kind: ChannelType, url: &str) -> Option<String> {
-    webhook_url::error(kind, url).await.expect("the check runs")
+    webhook_url::error(kind, url)
+        .await
+        .expect("the check runs")
+        .map(webhook_url::Refused::into_message)
 }
 
 #[laravel::test]

@@ -16,6 +16,7 @@
 //! The URL is parsed with the same WHATWG parser that the HTTP client uses, so the check and the
 //! connection always see the same host.
 
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use reqwest::Url;
@@ -100,14 +101,40 @@ pub struct CheckedUrl {
     pub pin: Option<Pin>,
 }
 
-/// The error text for the URL, or `None` when the URL passes.
-pub async fn error(channel_type: ChannelType, url: &str) -> laravel::Result<Option<String>> {
+/// Why the check refused a URL. The text is safe to show: it never holds an address that the host
+/// resolved to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused(String);
+
+impl Refused {
+    fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+
+    pub fn message(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_message(self) -> String {
+        self.0
+    }
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Why the check refuses the URL, or `None` when the URL passes.
+pub async fn error(channel_type: ChannelType, url: &str) -> laravel::Result<Option<Refused>> {
     Ok(inspect(channel_type, url).await?.err())
 }
 
-/// Checks the URL and resolves its host. The `Err` text is safe to show: it never holds an
-/// address that the host resolved to.
-pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Result<CheckedUrl, String>> {
+/// Checks the URL and resolves its host.
+pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Result<CheckedUrl, Refused>> {
     let prefixes = match channel_type {
         ChannelType::Slack => SLACK_PREFIXES,
         ChannelType::Discord => DISCORD_PREFIXES,
@@ -115,10 +142,10 @@ pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Re
     };
 
     if !prefixes.is_empty() && !prefixes.iter().any(|prefix| url.starts_with(prefix)) {
-        return Ok(Err(format!("The URL must start with {}.", prefixes[0])));
+        return Ok(Err(Refused::new(format!("The URL must start with {}.", prefixes[0]))));
     }
 
-    let scheme_error = || Err("The URL must start with http:// or https://.".to_owned());
+    let scheme_error = || Err(Refused::new("The URL must start with http:// or https://."));
 
     let Ok(parsed) = Url::parse(url) else {
         return Ok(scheme_error());
@@ -129,7 +156,7 @@ pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Re
     }
 
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Ok(Err("The URL must not hold a user name or a password.".to_owned()));
+        return Ok(Err(Refused::new("The URL must not hold a user name or a password.")));
     }
 
     let Some(host) = parsed.host() else {
@@ -151,7 +178,7 @@ pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Re
     };
 
     if addresses.is_empty() {
-        return Ok(Err(format!("The host {host} has no A or AAAA record.")));
+        return Ok(Err(Refused::new(format!("The host {host} has no A or AAAA record."))));
     }
 
     if blocked(&addresses) {
@@ -167,7 +194,7 @@ pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Re
     }))
 }
 
-fn literal(url: Url, address: IpAddr, allow_private: bool) -> Result<CheckedUrl, String> {
+fn literal(url: Url, address: IpAddr, allow_private: bool) -> Result<CheckedUrl, Refused> {
     if is_blocked(address, allow_private) {
         return Err(blocked_message(allow_private));
     }
@@ -180,13 +207,14 @@ pub fn allow_private() -> bool {
     laravel::config().section::<Rustybar>().allow_private_webhooks
 }
 
-fn blocked_message(allow_private: bool) -> String {
+fn blocked_message(allow_private: bool) -> Refused {
     if allow_private {
-        "The URL must not point to a loopback, link-local, multicast or metadata address.".to_owned()
+        Refused::new("The URL must not point to a loopback, link-local, multicast or metadata address.")
     } else {
-        "The URL must not point to a private, loopback, link-local, multicast or metadata address. To send to a \
-         private network, set RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true."
-            .to_owned()
+        Refused::new(
+            "The URL must not point to a private, loopback, link-local, multicast or metadata address. To send to a \
+             private network, set RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true.",
+        )
     }
 }
 

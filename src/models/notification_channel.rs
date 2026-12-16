@@ -15,7 +15,7 @@ use laravel::time::Timestamp;
 /// - The column holds the base64 of the JSON envelope `{"iv","value","mac","tag"}`.
 /// - A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 ///
-/// The framework `Encrypted<T>` writes and reads this format. `tests/alerts_channels.rs` reads a
+/// The framework `Encrypted<T>` writes and reads this format. `tests/alerts/channels.rs` reads a
 /// value that the PHP app wrote. Never send `config` in a prop: send the masked target instead.
 #[model]
 pub struct NotificationChannel {

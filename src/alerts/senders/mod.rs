@@ -3,7 +3,7 @@
 //!
 //! The Slack, Discord and generic webhook types post JSON to a URL. They send only through
 //! [`url::send_json`], which checks the URL again and pins the connection (see
-//! `alerts::webhook_url`). A test in `tests/alerts_architecture.rs` keeps it that way.
+//! `alerts::webhook_url`). A test in `tests/alerts/architecture.rs` keeps it that way.
 
 pub mod discord;
 pub mod email;
@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::alerts::message::AlertMessage;
 use crate::alerts::webhook_http::HttpFailure;
+use crate::alerts::webhook_url::Refused;
 use crate::mail::smtp::MailFailure;
 use crate::models::NotificationChannel;
 
@@ -128,8 +129,8 @@ pub struct ConfigInput {
 /// Why a send failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendError {
-    /// The URL failed the SSRF check at send time. The text is safe to show.
-    Refused(String),
+    /// The URL failed the SSRF check at send time.
+    Refused(Refused),
     /// The destination answered with an error, or did not answer.
     Http(HttpFailure),
     /// The mail server refused the email.

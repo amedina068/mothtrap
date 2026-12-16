@@ -4,10 +4,11 @@
 use laravel::console::{Console, command};
 use serde_json::json;
 
-use crate::console::envelope::{EXIT_FAILED, EXIT_OK, ErrorItem, Output, mask_tokens_in};
+use crate::console::envelope::{EXIT_FAILED, EXIT_OK, ErrorItem, Output};
 use crate::console::projects::text;
 use crate::services::instance_doctor::{self, FAIL};
 use crate::services::mcp_connect;
+use crate::services::token_mask::mask_tokens_in;
 
 /// Check this instance and the ingest, and show how to correct each problem.
 #[command("doctor")]
