@@ -9,23 +9,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - A REST API or MCP request writes to the database at most one time. The rate limits of `/api/v1`, `/mcp` and `/mcp/admin`, and the limit of 60 tokens that are not valid for each address, now count in the memory of the process, not in the cache tables. The token writes `last_used_at` at most one time each minute. Before, each request made 3 or 4 commits, and on Postgres under ingest load the p50 was about 165 ms. The limits and the `429` answers are the same. A restart sets the counts back to zero.
-- The issue page and the REST API show the event that the ingest received last as the latest event, as the MCP `get-issue` tool does. Before, they showed the event with the highest id. The two are the same event except when the worker writes events out of order.
+
+## [0.3.5] - 2026-12-16
+
+This release corrects a high severity advisory in a dependency (RUSTSEC-2026-0344) and the findings of the security review of 2026-12-16. Update now. It has no breaking change for the URLs, the DSNs or the data. Read "Changed" before you upgrade: four changes can affect your MCP clients, your users and your API tokens.
 
 ### Security
 
-- The ingest limits the request bodies that have no checked key. With the key only in the DSN of an envelope, the ingest holds only the first 128 KiB of the body until the key check passes. Before, an anonymous client could make the server hold up to 20 MiB for each connection.
+- RUSTSEC-2026-0344 (high): the zstd decoder of the ingest is now ruzstd 0.9.1. ruzstd 0.8.3 had a decompression bomb: a small zstd body could use all the memory of the server. Each earlier version of rustybar accepts `Content-Encoding: zstd` bodies from any client with a valid DSN or token. The DSN of a browser app is public, so any visitor of that app can send such a body. If your instance accepts events, update now.
+- The ingest also cuts each decoded body at the size limit of its route: 20 MiB for an envelope, 1 MiB for an event or a Rollbar item. A larger body gets `413`. A new test sends a zstd body of 32 KiB that decodes to 1 GiB, and the ingest stops at the limit.
+- The ingest limits the memory of the requests that have no checked key. With the key only in the DSN of an envelope, the ingest holds only the first 128 KiB of the body until the key check passes. Before, an anonymous client could make the server hold up to 20 MiB for each connection.
 - All the requests with no checked key hold at most 32 MiB together: the first bytes of an envelope with the key only in the DSN, and a Rollbar item with the token only in the body. Over this limit, the answer is `429` with `Retry-After: 1`.
 - Each read of an ingest request body must end in 30 seconds. A slower client gets `408`, and the ingest drops its bytes. Before, a slow client could hold its connection and its bytes with no time limit.
-- `/mcp` and `/mcp/admin` check the token before they read the body. A caller with no valid token gets `401`, and the server reads no body. A header that does not match the body now gets `401` before the header error when the token is not valid.
+- `/mcp` and `/mcp/admin` check the token before they read the body. A caller with no valid token gets `401`, and the server reads no body.
 - The MCP routes accept a body of at most 1 MiB. A larger body gets `413`. Before, the limit was the 2 MB limit of the app.
 - A client address that sends 60 API tokens that are not valid in one minute gets `429` on `/api/v1`, `/mcp` and `/mcp/admin` until the minute ends. The check comes before the token lookup, so a blocked address cannot try more tokens.
-- A change of the email address on the Profile page needs the current password. The old address gets an email about the change. Before, a stolen session could change the email and then reset the password.
 - The login locks an email for the rest of the hour after 20 wrong passwords from all addresses. Before, the only limit was 5 wrong passwords each minute for one email and one address.
 - After many wrong two-factor codes in one hour (20, with one more try each 3 minutes), the challenge accepts only a recovery code until the hour ends. Before, the only limit was 5 tries each minute.
-- A password reset revokes each API token of the user. A password change on the Security page does not. The README says how to revoke the tokens with `token:revoke`.
-- `doctor` has a new check, `trusted_proxies`. It warns when `TRUSTED_PROXIES` is `*`, and when requests came in the last day from a private address that is not a trusted proxy, for example the gateway of the Docker network of a Compose stack. Without `TRUSTED_PROXIES`, the app sees that gateway for each client, so the login limit and the ingest limits are one limit for all clients.
+- A change of the email address needs the current password, and a password reset revokes the API tokens of the user. Before, a stolen session could change the email, reset the password and keep the tokens. "Changed" gives the effect on your users.
+- `doctor` has a new check, `trusted_proxies`. It warns when `TRUSTED_PROXIES` is `*`, and when requests came in the last day from a private address that is not a trusted proxy, for example the gateway of the Docker network of a Compose stack. Without `TRUSTED_PROXIES`, the app sees that gateway for each client, so the login limit and the ingest limits are one limit for all clients. After the upgrade, run `doctor`. If `trusted_proxies` is `warn`, set `TRUSTED_PROXIES` to the address in its fix.
 - The two Compose files explain how to set `TRUSTED_PROXIES` to the gateway of the Docker network. The README warns about `TRUSTED_PROXIES=*` and about the port scan that `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` makes possible. INSTALL.md says to keep `/mcp/admin` off and to keep the admin and the product MCP servers in different agent sessions.
-- The zstd decoder of the ingest is ruzstd 0.9.1. ruzstd 0.8.3 had a decompression bomb: a small zstd body could use all the memory (RUSTSEC-2026-0344).
+
+### Changed
+
+- `/mcp` and `/mcp/admin`: a request with no valid token gets `401`, also when its `Mcp-Method` or `Mcp-Name` header does not match the body. Before, that request got `400` for the header. A request with a valid token still gets `400` for a header that does not match.
+- The issue page and the REST API show the event that the ingest received last as the latest event, as the MCP `get-issue` tool does. Before, they showed the event with the highest id. The two are the same event except when the worker writes events out of order.
+- A change of the email address on the Profile page needs the current password. The form has a new password field. The old address gets an email about the change. A change of the name alone needs no password.
+- A password reset revokes each API token of the user. A password change on the Security page does not. After a reset, the user must create new tokens for the scripts and the MCP clients. The README says how to revoke the tokens with `token:revoke`.
+
+### Added
+
+- CI audits the dependencies with `cargo audit --deny warnings` and `npm audit --omit=dev --audit-level=high`. The audit runs on each push, on each pull request and each Monday. The image release runs it before the build, so a tag with a known advisory publishes no image. `.cargo/audit.toml` ignores only RUSTSEC-2026-0543 (chrono is unmaintained, and no fixed version exists).
+
+### Internal
+
+- A code quality pass moved shared logic into `src/actions/`, `src/queries/` and `src/services/`, and split the ingest store and the MCP admin tools into smaller modules. The answers of the dashboard, the API, the MCP servers and the CLI do not change.
 
 ## [0.3.4] - 2026-12-15
 
@@ -405,7 +423,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/amedina068/rustybar/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/amedina068/rustybar/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/amedina068/rustybar/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/amedina068/rustybar/compare/v0.3.1...v0.3.2
