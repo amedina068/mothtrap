@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The unmute job (`issues:unmute`) could undo a user change. It read the issues with an ended mute, and then set each one to unresolved with no check of the status. A resolve or a new mute between the read and the write was lost, and the activity showed a false "unmuted" row. Now the write checks the status and the mute end again, and writes the activity row only for an issue that it changed. Each chunk of 500 issues is one transaction.
 - An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
 - On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
+- The ingest worker could drop accepted events after a restart. If the database was not ready when the ingest started, the key cache stayed empty. When the schema check passed before the next key reload, the worker dropped each spooled event as an event of a deleted project, and the SDK had already got `200`. Now the worker writes nothing until the key cache loads from the database.
 
 ### Changed
 
