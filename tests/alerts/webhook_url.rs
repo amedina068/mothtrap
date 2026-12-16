@@ -34,6 +34,9 @@ const BLOCKED: &[&str] = &[
     "::ffff:127.0.0.1",
     "::ffff:7f00:1",
     "64:ff9b::a9fe:a9fe",
+    "64:ff9b:1::a9fe:a9fe",
+    "64:ff9b:1:a9fe:a9:fe00::",
+    "64:ff9b:1::7f00:1",
     "2002:a00:1::1",
 ];
 

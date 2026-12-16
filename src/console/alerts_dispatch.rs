@@ -7,6 +7,10 @@ use crate::console::envelope;
 
 const NAME: &str = "alerts:dispatch";
 
+/// The shortest and the longest wait of `--sleep`.
+const MIN_SLEEP: Duration = Duration::from_millis(100);
+const MAX_SLEEP: Duration = Duration::from_secs(3600);
+
 /// Match the new issue signals to the alert rules and queue the notifications.
 ///
 /// The Docker image runs it as the s6 service `rustybar-alerts` with `--loop`.
@@ -46,8 +50,8 @@ pub async fn alerts_dispatch(
         return Ok(());
     }
 
-    let sleep = Duration::from_secs_f64(sleep.max(0.1));
-    let stop_at = tokio::time::Instant::now() + Duration::from_secs(max_time.max(1));
+    let sleep = sleep_duration(sleep);
+    let stop_at = deadline(tokio::time::Instant::now(), max_time);
     let shutdown = console.trap_shutdown()?;
     let mut totals = DispatchResult::default();
 
@@ -72,4 +76,53 @@ pub async fn alerts_dispatch(
     }
 
     Ok(())
+}
+
+/// The wait of `--sleep`, from 0.1 seconds to 1 hour. A value that is not a number gets the
+/// shortest wait.
+fn sleep_duration(seconds: f64) -> Duration {
+    Duration::try_from_secs_f64(seconds)
+        .unwrap_or(if seconds > 0.0 { MAX_SLEEP } else { MIN_SLEEP })
+        .clamp(MIN_SLEEP, MAX_SLEEP)
+}
+
+/// The end of the loop, `max_time` seconds (at least 1) after `now`. A time that the clock cannot
+/// hold gives the latest time that it can hold, so the loop runs until a stop signal.
+fn deadline(now: tokio::time::Instant, max_time: u64) -> tokio::time::Instant {
+    let mut length = Duration::from_secs(max_time.max(1));
+
+    loop {
+        if let Some(stop_at) = now.checked_add(length) {
+            return stop_at;
+        }
+
+        length /= 2;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{MAX_SLEEP, MIN_SLEEP, deadline, sleep_duration};
+
+    #[test]
+    fn the_sleep_value_is_clamped_and_never_panics() {
+        assert_eq!(sleep_duration(2.0), Duration::from_secs(2));
+        assert_eq!(sleep_duration(0.0), MIN_SLEEP);
+        assert_eq!(sleep_duration(-5.0), MIN_SLEEP);
+        assert_eq!(sleep_duration(f64::NAN), MIN_SLEEP);
+        assert_eq!(sleep_duration(f64::INFINITY), MAX_SLEEP);
+        assert_eq!(sleep_duration(f64::NEG_INFINITY), MIN_SLEEP);
+        assert_eq!(sleep_duration(1e300), MAX_SLEEP);
+    }
+
+    #[test]
+    fn a_huge_max_time_does_not_panic() {
+        let now = tokio::time::Instant::now();
+
+        assert_eq!(deadline(now, 0), now + Duration::from_secs(1));
+        assert_eq!(deadline(now, 60), now + Duration::from_secs(60));
+        assert!(deadline(now, u64::MAX) > now + Duration::from_secs(3600 * 24 * 365));
+    }
 }
