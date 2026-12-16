@@ -15,13 +15,62 @@ pub const KEEP_OLDEST_FRAMES: usize = 50;
 pub const MAX_BREADCRUMBS: usize = 100;
 /// The maximum lines of `pre_context`, and of `post_context`.
 pub const MAX_CONTEXT_LINES: usize = 5;
+/// One source line: `context_line` and each line of the context.
 pub const MAX_CONTEXT_LINE_CHARS: usize = 1024;
 /// `message.formatted`, `message.message` and `exception.values[].value`.
 pub const MAX_MESSAGE_CHARS: usize = 8192;
+/// A tag key. The worker drops a tag with a longer key.
 pub const MAX_TAG_KEY_CHARS: usize = 64;
+/// A tag value.
 pub const MAX_TAG_VALUE_CHARS: usize = 200;
+/// `release`.
 pub const MAX_RELEASE_CHARS: usize = 200;
+/// `environment`.
 pub const MAX_ENVIRONMENT_CHARS: usize = 64;
+/// `logger`.
+pub const MAX_LOGGER_CHARS: usize = 64;
+/// `transaction`.
+pub const MAX_TRANSACTION_CHARS: usize = 200;
+/// `server_name`.
+pub const MAX_SERVER_NAME_CHARS: usize = 256;
+/// `dist`.
+pub const MAX_DIST_CHARS: usize = 64;
+/// `platform`.
+pub const MAX_PLATFORM_CHARS: usize = 32;
+/// Each part of `fingerprint`.
+pub const MAX_FINGERPRINT_PART_CHARS: usize = 1024;
+/// `exception.values[].type` and `exception.values[].module`.
+pub const MAX_EXCEPTION_TYPE_CHARS: usize = 256;
+/// `mechanism.type` and `mechanism.source`.
+pub const MAX_MECHANISM_TYPE_CHARS: usize = 128;
+/// `filename` and `abs_path` of a frame.
+pub const MAX_PATH_CHARS: usize = 1024;
+/// `module` and `function` of a frame.
+pub const MAX_SYMBOL_CHARS: usize = 256;
+/// `breadcrumbs[].type`.
+pub const MAX_BREADCRUMB_TYPE_CHARS: usize = 32;
+/// `breadcrumbs[].category`.
+pub const MAX_BREADCRUMB_CATEGORY_CHARS: usize = 64;
+/// `breadcrumbs[].message`.
+pub const MAX_BREADCRUMB_MESSAGE_CHARS: usize = 1024;
+/// `user.id` and `user.username`.
+pub const MAX_USER_ID_CHARS: usize = 128;
+/// `user.email` and `user.name`.
+pub const MAX_USER_EMAIL_CHARS: usize = 256;
+/// `user.ip_address`. An IPv6 address with an IPv4 part has at most 45
+/// characters.
+pub const MAX_IP_ADDRESS_CHARS: usize = 45;
+/// `request.url` and `request.query_string`.
+pub const MAX_URL_CHARS: usize = 2048;
+/// The typed text fields of the contexts, for example `os.name` and
+/// `trace.op`.
+pub const MAX_CONTEXT_VALUE_CHARS: usize = 256;
+/// `sdk.name`.
+pub const MAX_SDK_NAME_CHARS: usize = 128;
+/// `sdk.version` and `sdk.packages[].version`.
+pub const MAX_SDK_VERSION_CHARS: usize = 64;
+/// `sdk.packages[].name`.
+pub const MAX_SDK_PACKAGE_NAME_CHARS: usize = 256;
 /// The maximum depth of a free-form value (`vars`, `extra`, `data`). A
 /// deeper value becomes the string `[Truncated]`.
 pub const MAX_DEPTH: usize = 5;

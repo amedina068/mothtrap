@@ -279,7 +279,7 @@ fn event_id(event: &[u8], fallback: Option<&str>) -> Result<String, Response> {
         .and_then(Value::as_str)
         .or(fallback)
         .and_then(normalize::uuid)
-        .unwrap_or_else(normalize::random_uuid))
+        .unwrap_or_else(super::random_event_id))
 }
 
 fn project_id(raw: &str) -> Result<i64, Response> {

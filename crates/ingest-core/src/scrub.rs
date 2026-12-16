@@ -436,6 +436,11 @@ impl Scrubber {
     }
 
     /// Applies rule 3 to the keys and rule 4 to the strings, at all depths.
+    ///
+    /// The walk is recursive. The normalization cuts each free-form value at
+    /// `MAX_DEPTH` levels, and a body string that the scrubber parses comes
+    /// from `serde_json`, which refuses more than 128 levels. So the depth
+    /// has a limit, and the stack cannot overflow.
     fn deep(&self, value: &mut Value) {
         match value {
             Value::Object(map) => {
@@ -646,8 +651,8 @@ pub fn filter_cards(text: &str) -> Cow<'_, str> {
     let mut output: Option<String> = None;
     let mut copied = 0;
     let mut i = 0;
-    while i < bytes.len() {
-        if !bytes[i].is_ascii_digit() {
+    while let Some(&first) = bytes.get(i) {
+        if !first.is_ascii_digit() {
             i += 1;
             continue;
         }
@@ -657,15 +662,14 @@ pub fn filter_cards(text: &str) -> Cow<'_, str> {
         let mut digits = [0_u8; 20];
         let mut count = 0_usize;
         let mut end = i;
-        while end < bytes.len() {
-            let byte = bytes[end];
+        while let Some(&byte) = bytes.get(end) {
             if byte.is_ascii_digit() {
                 if let Some(slot) = digits.get_mut(count) {
                     *slot = byte - b'0';
                 }
                 count += 1;
                 end += 1;
-            } else if (byte == b' ' || byte == b'-') && end + 1 < bytes.len() && bytes[end + 1].is_ascii_digit() {
+            } else if (byte == b' ' || byte == b'-') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit) {
                 end += 1;
             } else {
                 break;

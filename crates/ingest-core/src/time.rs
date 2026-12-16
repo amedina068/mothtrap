@@ -10,6 +10,7 @@
 use chrono::{DateTime, Datelike, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc};
 use serde_json::Value;
 
+/// A time in UTC.
 pub type Time = DateTime<Utc>;
 
 /// Formats a time for the model: `2026-12-11T10:00:00.250000Z`.

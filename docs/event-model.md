@@ -9,9 +9,8 @@ These files belong to the contract:
 | `docs/event-model.md` | This document: the fields and the rules. |
 | `docs/event-model.schema.json` | The JSON Schema (draft 2020-12) of the model. |
 | `crates/ingest-core/src/model.rs` | The serde structs of the model. |
-| `crates/ingest-core/src/payload.rs` | The gzip codec in Rust. |
 | `crates/ingest-core/src/limits.rs` | The size limits in Rust. |
-| `src/support/event_payload.rs` | The gzip codec that the dashboard uses to read the column. |
+| `src/support/event_payload.rs` | The gzip codec of the column. The worker writes with it, and the dashboard reads with it. |
 | `tests/fixtures/events/*.json` | Normalized events. Each one matches the JSON Schema. |
 | `tests/fixtures/raw/` | Raw SDK input and the normalized event that it must produce. |
 
@@ -21,10 +20,9 @@ These files belong to the contract:
 
 The worker serializes the event as UTF-8 JSON and compresses it with gzip. It writes the bytes into `events.payload`. It writes the size of the JSON before compression into `events.payload_size`.
 
-- Rust uses `ingest_core::payload::encode` and `decode` (crate `flate2`).
-- Laravel uses `App\Support\EventPayload::decode`. The `Event` model casts `payload` to an array with this class.
+- Rust uses `app::support::event_payload::encode` and `decode` (crate `flate2`). This is the only codec. `crates/ingest-core` has no codec.
 - A payload always starts with the gzip bytes `1f 8b`. Any gzip level is valid.
-- On Postgres, `pdo_pgsql` returns the `bytea` column as a stream. `EventPayload::decode` accepts a string or a stream.
+- The PHP app of v0.2.0 used `App\Support\EventPayload::decode`. The Rust codec reads the payloads that it wrote.
 
 ## General rules
 
@@ -450,4 +448,4 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 5. If the change touches a golden pair, change the expected file.
 6. Run `cargo test --workspace`.
 
-If the codec changes, run `cargo test -- --ignored write_the_rust_golden_payload` at the repo root. This test writes `message-only.rust.json.gz` again.
+If the codec changes, run `cargo test --lib -- --ignored write_the_rust_golden_payload` at the repo root. This test writes `message-only.rust.json.gz` again.

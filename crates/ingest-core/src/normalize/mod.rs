@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::limits::{
     KEEP_OLDEST_FRAMES, MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_DEPTH, MAX_FRAMES, MAX_FREE_STRING_CHARS,
+    MAX_PLATFORM_CHARS, MAX_URL_CHARS,
 };
 use crate::model::{Endpoint, Event, Frame, Level, Message, Object, StringMap};
 use crate::time::Time;
@@ -22,16 +23,21 @@ pub struct Received {
     /// The id of the event: a lowercase UUID with hyphens. The HTTP handler
     /// sets it, so the response and the database have the same id.
     pub event_id: String,
+    /// The time when the server accepted the request.
     pub received_at: Time,
     /// The IP address of the HTTP client.
     pub client_ip: Option<String>,
+    /// The route that received the event.
     pub endpoint: Endpoint,
 }
 
+/// Why the normalization refused an input. The worker drops the event.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum NormalizeError {
+    /// The Sentry event is not a JSON object.
     #[error("the event is not a JSON object")]
     NotAnObject,
+    /// The Rollbar item has no `data` object.
     #[error("the Rollbar item has no data object")]
     NoData,
 }
@@ -83,6 +89,11 @@ fn cut_end(text: &str, max: usize) -> Option<usize> {
 /// key. A Postgres text column refuses NUL, and one refused event stopped
 /// the worker. The body carries NUL as the JSON escape `\u0000`, so the
 /// strip runs on the parsed value. An input with no NUL is not copied.
+///
+/// The walk is recursive. Its depth is the depth of the input. The input
+/// must come from `serde_json` parsing, which refuses more than 128 levels,
+/// so the depth has that limit. A `Value` built in code with no such limit
+/// can make the stack overflow.
 pub fn without_nul(raw: &Value) -> Cow<'_, Value> {
     if has_nul(raw) {
         let mut clean = raw.clone();
@@ -144,6 +155,8 @@ pub fn text(value: Option<&Value>, max: usize) -> Option<String> {
     clippy::cast_possible_truncation,
     reason = "a count can come as a float: `as` drops the fraction and saturates a value out of range"
 )]
+/// Reads a count or a line number: a number that is not negative, or a
+/// string of digits. A float loses its fraction.
 pub fn unsigned(value: Option<&Value>) -> Option<u64> {
     match value? {
         Value::Number(number) => number
@@ -154,6 +167,7 @@ pub fn unsigned(value: Option<&Value>) -> Option<u64> {
     }
 }
 
+/// Reads a boolean. Any other value is `None`.
 pub fn boolean(value: Option<&Value>) -> Option<bool> {
     match value? {
         Value::Bool(flag) => Some(*flag),
@@ -189,7 +203,11 @@ pub fn platform(value: Option<&Value>) -> String {
         && lower
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-'));
-    if valid { cut_owned(lower, 32) } else { "other".into() }
+    if valid {
+        cut_owned(lower, MAX_PLATFORM_CHARS)
+    } else {
+        "other".into()
+    }
 }
 
 /// Trims a free-form value: a value deeper than `MAX_DEPTH` becomes
@@ -219,6 +237,7 @@ pub fn free_object(value: Option<&Value>) -> Option<Object> {
     }
 }
 
+/// Trims each value of a free-form object, as `free_value` does at level 1.
 pub fn free_map(map: &Map<String, Value>) -> Object {
     map.iter()
         .map(|(key, value)| (key.clone(), free_value(value, 1)))
@@ -301,25 +320,35 @@ pub fn map_newest<T>(items: &[Value], max: usize, map: impl FnMut(&Value) -> Opt
     kept
 }
 
-/// Reads `pre_context` (`before = true`) or `post_context`. It keeps the 5
-/// lines nearest to `context_line` and cuts each line.
-pub fn context_lines(value: Option<&Value>, before: bool) -> Option<Vec<String>> {
+/// Reads `pre_context`. It keeps the last 5 lines, the lines nearest to
+/// `context_line`, and cuts each line.
+pub fn pre_context(value: Option<&Value>) -> Option<Vec<String>> {
     let Value::Array(items) = value? else {
         return None;
     };
-    let nearest = if before {
-        items.get(items.len().saturating_sub(MAX_CONTEXT_LINES)..)
-    } else {
-        items.get(..items.len().min(MAX_CONTEXT_LINES))
-    }
-    .unwrap_or_default();
-    let lines: Vec<String> = nearest
+    source_lines(items.get(items.len().saturating_sub(MAX_CONTEXT_LINES)..))
+}
+
+/// Reads `post_context`. It keeps the first 5 lines, the lines nearest to
+/// `context_line`, and cuts each line.
+pub fn post_context(value: Option<&Value>) -> Option<Vec<String>> {
+    let Value::Array(items) = value? else {
+        return None;
+    };
+    source_lines(items.get(..items.len().min(MAX_CONTEXT_LINES)))
+}
+
+/// The lines as strings, each one cut. No line is no value.
+fn source_lines(items: Option<&[Value]>) -> Option<Vec<String>> {
+    let lines: Vec<String> = items
+        .unwrap_or_default()
         .iter()
         .map(|line| cut_owned(scalar_string(line).unwrap_or_default(), MAX_CONTEXT_LINE_CHARS))
         .collect();
     (!lines.is_empty()).then_some(lines)
 }
 
+/// Reads `context_line` and cuts it.
 pub fn context_line(value: Option<&Value>) -> Option<String> {
     scalar_string(value?).map(|line| cut_owned(line, MAX_CONTEXT_LINE_CHARS))
 }
@@ -357,7 +386,7 @@ pub fn query_string(value: &Value) -> Option<String> {
         })),
         _ => return None,
     };
-    (!text.is_empty()).then(|| cut_owned(text, 2048))
+    (!text.is_empty()).then(|| cut_owned(text, MAX_URL_CHARS))
 }
 
 fn query_value(value: &Value) -> Option<String> {
@@ -386,11 +415,6 @@ pub fn uuid(text: &str) -> Option<String> {
         &hex[16..20],
         &hex[20..32]
     ))
-}
-
-/// A new random event id.
-pub fn random_uuid() -> String {
-    uuid::Uuid::new_v4().to_string()
 }
 
 /// The rule for an event with no message and no exception.
@@ -475,17 +499,12 @@ mod tests {
     }
 
     #[test]
-    fn context_lines_keep_the_nearest_lines() {
+    fn the_context_keeps_the_nearest_lines() {
         let lines = json!(["1", "2", "3", "4", "5", "6", 7]);
-        assert_eq!(
-            context_lines(Some(&lines), true).unwrap(),
-            vec!["3", "4", "5", "6", "7"]
-        );
-        assert_eq!(
-            context_lines(Some(&lines), false).unwrap(),
-            vec!["1", "2", "3", "4", "5"]
-        );
-        assert!(context_lines(Some(&json!([])), true).is_none());
+        assert_eq!(pre_context(Some(&lines)).unwrap(), vec!["3", "4", "5", "6", "7"]);
+        assert_eq!(post_context(Some(&lines)).unwrap(), vec!["1", "2", "3", "4", "5"]);
+        assert!(pre_context(Some(&json!([]))).is_none());
+        assert!(post_context(Some(&json!("not a list"))).is_none());
     }
 
     #[test]
