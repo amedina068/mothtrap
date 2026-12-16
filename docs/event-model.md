@@ -286,6 +286,29 @@ rollbar-php (and rollbar-laravel, which sends with rollbar-php) names each frame
 
 The grouping reads the names before the move, so a rollbar-php event gets the fingerprint of v0.3.1, and it joins the issue of v0.3.1. The culprit and the stored event use the moved names. The culprit of an issue of v0.3.1 does not change, because the worker writes the culprit only on a new issue.
 
+### PHP 8.4 closure names
+
+PHP 8.4 and later put the place of a closure into its name. The Rollbar input and the Sentry input both carry these names. Examples:
+
+- `Illuminate\Pipeline\Pipeline::{closure:Illuminate\Pipeline\Pipeline::carry():194}`, a closure in a method.
+- `{closure:{closure:/srv/app/routes/web.php:13}:21}`, a closure in a closure in a file.
+
+PHP 8.3 and older name each of these `{closure}`. A line number or a deploy folder in the name changes with a vendor upgrade or a new release folder.
+
+The fingerprint and the secondary hash read each `{closure:…}` as `{closure}`. A nested name is one `{closure}`. A name that the ingest cut, with no closing brace, is `{closure}` to its end. So PHP 8.3 and PHP 8.4 names give the same fingerprint. The stored event keeps the names that the SDK sent.
+
+The culprit keeps the closure name, but a file path in it becomes relative to the project folder, for example `{closure:{closure:routes/web.php:13}:21}`. The project folder is the part of `abs_path` before the relative `filename` of a frame. If no frame gives the folder, or the path is outside it, the culprit shows the basename of the path. `abs_path` keeps the full path.
+
+v0.3.3 and older hashed the names as they came. An issue of a PHP 8.4 app has the old fingerprint until its next event. For each event with a `{closure:` name, the worker also computes the hashes of v0.3.3. The worker finds the issue in this order:
+
+1. The issue with the new fingerprint.
+2. The issue with the fingerprint of v0.3.3. The worker writes the new fingerprint on this issue. If the issue has the secondary hash of v0.3.3, the worker also writes the new secondary hash.
+3. The issue with the new secondary hash.
+
+Step 2 runs in the write transaction of the batch, which holds the write lock. Step 2 runs only when step 1 found no issue, so the unique key on `(project_id, fingerprint)` holds. If two issues exist, one with each fingerprint, the event joins the issue with the new fingerprint, and the old issue does not change.
+
+The fallback finds only an event with the same frames as the issue of v0.3.3. If the first event after the upgrade has a new vendor line, v0.3.3 also made a new issue for it. The fallback needs no data migration. Remove step 2 and `Grouping::legacy` in v0.5. By then, each active issue of a PHP 8.4 app has its new fingerprint.
+
 ### Rollbar language
 
 `language` can have a version, for example `python 3.13.1`. rollbar-php 4.2.1 sends only `php`, with no version. The worker reads the first word as the name, in lowercase. If the value has a second word, the worker writes `contexts.runtime` = `{"name": <name>, "version": <second word>}`.

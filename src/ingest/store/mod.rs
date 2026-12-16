@@ -16,6 +16,7 @@ pub mod sql;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
+pub use ingest_core::grouping::Legacy;
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
@@ -86,6 +87,10 @@ pub struct NewEvent {
     pub tags: Vec<(String, String)>,
     pub fingerprint: String,
     pub secondary_hash: Option<String>,
+    /// The hashes of v0.3.3 when they differ: the event has a PHP 8.4 closure name. The worker
+    /// finds the issue that v0.3.3 made with them and gives it the new fingerprint. Remove this
+    /// fallback in v0.5 (`docs/event-model.md`, "PHP 8.4 closure names").
+    pub legacy: Option<Legacy>,
     pub grouping_version: i64,
     pub title: String,
     pub culprit: Option<String>,
@@ -581,17 +586,15 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
     })
 }
 
+/// The issue of the event: by the fingerprint, else by the fingerprint of v0.3.3, else by the
+/// secondary hash.
 async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
-    let row = q(
-        tx,
-        pg,
-        "SELECT id, status, resolved_in_release, resolved_in_next_release FROM issues \
-         WHERE project_id = ? AND fingerprint = ?",
-    )
-    .bind(event.project_id)
-    .bind(event.fingerprint.as_str())
-    .select_one()
-    .await?;
+    let mut row = issue_by_fingerprint(tx, pg, event.project_id, &event.fingerprint).await?;
+    if row.is_none()
+        && let Some(legacy) = &event.legacy
+    {
+        row = adopt_legacy_issue(tx, pg, event, legacy).await?;
+    }
     let row = match (row, &event.secondary_hash) {
         (Some(row), _) => Some(row),
         (None, Some(secondary)) => {
@@ -609,6 +612,55 @@ async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> lar
         (None, None) => None,
     };
     row.as_ref().map(issue_state).transpose()
+}
+
+async fn issue_by_fingerprint(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    project_id: i64,
+    fingerprint: &str,
+) -> laravel::Result<Option<Row>> {
+    q(
+        tx,
+        pg,
+        "SELECT id, status, resolved_in_release, resolved_in_next_release FROM issues \
+         WHERE project_id = ? AND fingerprint = ?",
+    )
+    .bind(project_id)
+    .bind(fingerprint)
+    .select_one()
+    .await
+}
+
+/// Finds the issue that v0.3.3 stored with the old fingerprint of a PHP 8.4 closure name, and
+/// gives it the new fingerprint. The caller found no issue with the new fingerprint, so the
+/// unique key of `(project_id, fingerprint)` holds. The secondary hash changes only when it is
+/// the old one of the same frames. The batch holds the write lock, so no other writer sees the
+/// issue between the read and the update.
+async fn adopt_legacy_issue(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    legacy: &Legacy,
+) -> laravel::Result<Option<Row>> {
+    let Some(row) = issue_by_fingerprint(tx, pg, event.project_id, &legacy.fingerprint).await? else {
+        return Ok(None);
+    };
+    let issue_id: i64 = row.try_get(0)?;
+    q(
+        tx,
+        pg,
+        "UPDATE issues SET fingerprint = ?, \
+         secondary_hash = CASE WHEN secondary_hash = ? THEN ? ELSE secondary_hash END \
+         WHERE id = ?",
+    )
+    .bind(event.fingerprint.as_str())
+    .bind(legacy.secondary_hash.as_deref())
+    .bind(event.secondary_hash.as_deref())
+    .bind(issue_id)
+    .update()
+    .await?;
+    Ok(Some(row))
 }
 
 async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now: &str) -> laravel::Result<i64> {
@@ -874,6 +926,7 @@ mod tests {
             tags: Vec::new(),
             fingerprint: String::new(),
             secondary_hash: None,
+            legacy: None,
             grouping_version: 1,
             title: String::new(),
             culprit: None,
