@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A REST API or MCP request writes to the database at most one time. The rate limits of `/api/v1`, `/mcp` and `/mcp/admin`, and the limit of 60 tokens that are not valid for each address, now count in the memory of the process, not in the cache tables. The token writes `last_used_at` at most one time each minute. Before, each request made 3 or 4 commits, and on Postgres under ingest load the p50 was about 165 ms. The limits and the `429` answers are the same. A restart sets the counts back to zero.
 
+### Docs
+
+- INSTALL.md has a "Server size" section, from load tests of the v0.3.4 image at 1, 2 and 4 vCPU on SQLite and Postgres: sizes by monthly volume and peak rate, a disk formula, the retention setting, when to use Postgres, and a comparison with Sentry self-hosted. The README has a short version, and `docs/benchmarks.md` has the method, the commands and the raw results.
+
 ## [0.3.5] - 2026-12-16
 
 This release corrects a high severity advisory in a dependency (RUSTSEC-2026-0344) and the findings of the security review of 2026-12-16. Update now. It has no breaking change for the URLs, the DSNs or the data. Read "Changed" before you upgrade: four changes can affect your MCP clients, your users and your API tokens.

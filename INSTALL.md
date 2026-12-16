@@ -40,6 +40,16 @@ docker info --format '{{.ServerVersion}}'
 - If `docker info` prints `permission denied`, run the next commands with `sudo`.
 - If `docker info` cannot connect to the daemon, run `sudo systemctl start docker`.
 
+Then read the size of the server:
+
+```bash
+nproc
+free -m
+df -h /var/lib/docker
+```
+
+Compare the values with the table in [Server size](#server-size). If the server is smaller than the row for the expected volume, tell the human. Do not stop the install.
+
 ## 3. Start the container
 
 For a domain:
@@ -234,6 +244,71 @@ Give the human these items:
 - The `connect.env` and `connect.claude` lines, if the human runs the agent on another computer.
 - The results of step 5 that are not `ok`.
 - This warning: "Back up the `rustybar` volume. It holds the database and `APP_KEY`."
+
+## Server size
+
+The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Each peak in the table is about half of the measured limit of that size. The peak for 1 vCPU is lower, because 1 vCPU has no reserve when other work uses the CPU. The disk column is for the default retention of 90 days.
+
+| Events each month | Peak events each second | CPU and memory | Database | Disk |
+|---|---|---|---|---|
+| Up to 1 million | 100 | 1 vCPU, 1 GB | SQLite | 15 GB |
+| Up to 10 million | 400 | 2 vCPU, 2 GB | SQLite | 150 GB |
+| Up to 30 million | 400 | 4 vCPU, 4 GB | SQLite, or Postgres on its own server | 450 GB |
+
+- One worker writes the events to the database, one batch at a time. This worker sets the limit of one instance: about 800 events each second on SQLite and about 700 on Postgres. More CPUs do not increase this limit.
+- More than 400 events each second for a long time is more than the tested sizes can hold with a safety margin. Lower the volume first: set a rate limit for each project, and set a sample rate in the SDKs.
+- The ingest keeps a burst in the spool on disk and writes it later. In the tests, a burst of 5,000 events in 10 s got no `429`. When the spool share of a project is full, the ingest answers `429` with `Retry-After`. Then the SDKs send no events until that time is over.
+- Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
+- A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit on the settings page of the project.
+- The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
+
+### Disk
+
+Use this formula for the disk of the database:
+
+```text
+disk = bytes for each event × events in the retention period × 1.5
+```
+
+- In the tests, one event used about 2.5 KB in SQLite and in Postgres. The test events were large (23 KB of JSON each, with stack traces of up to 70 frames), so use 3 KB if you do not know your own value.
+- The factor 1.5 is for the write-ahead log (WAL), the free space after the retention job, and the spool. The spool can use up to 512 MiB (`RUSTYBAR_SPOOL_MAX_MB`).
+- Postgres also keeps up to 1 GB of WAL with its default settings.
+- For example, 1 million events each month with 90 days of retention: 3 KB × 3 million × 1.5 = 13.5 GB.
+
+To find your own value on SQLite, divide the size of the database file by the count of events:
+
+```bash
+docker exec rustybar du -b /data/database.sqlite
+docker exec rustybar sqlite3 /data/database.sqlite "SELECT count(*) FROM events"
+```
+
+### Retention
+
+Each project keeps its events for 90 days by default (`event_retention_days`). The retention job runs each day at 03:15 UTC and removes the older events. The issues and their counters stay.
+
+To use less disk, lower the retention of a project:
+
+1. Open the settings page of the project.
+2. Set **Event retention (days)** to a value from 1 to 3650.
+3. Save the settings.
+
+The REST API does the same: `PATCH /api/v1/projects/<id>` with `{"event_retention_days": 30}`. With 30 days, the database holds about one third of the events of 90 days. Use 30 days in the disk formula.
+
+The SQLite file does not get smaller after the retention job. SQLite uses the free space again for new events. Thus the disk use stays at its highest value.
+
+### SQLite or Postgres
+
+SQLite is the default. Use it unless one of these conditions applies:
+
+- You already operate Postgres, with its backups and its monitoring.
+- You must back up the database while the app runs. The SQLite backup of the README stops the container. `pg_dump` does not stop the app.
+- The database must be on another server than the app, for example a managed Postgres.
+
+Postgres does not increase the ingest limit. In the tests, Postgres wrote about 700 events each second, and SQLite about 800. Postgres needs its own CPU and memory. In the tests, it had the same limits as the app. At the ingest limit, it used 28 % of one CPU on average and at most 210 MB of memory.
+
+### Compared with Sentry self-hosted
+
+[Sentry self-hosted](https://develop.sentry.dev/self-hosted/#required-minimum-system-resources) asks for at least 4 CPU cores, 16 GB of RAM plus 16 GB of swap, and 20 GB of free disk. rustybar runs as one container. The smallest tested size is 1 vCPU and 1 GB of RAM, with no swap. The image is 157 MB.
 
 ## Common failures
 

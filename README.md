@@ -28,7 +28,7 @@ The screenshots show the demo data of `rustybar demo`.
 - **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
-- **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option for high volume.
+- **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
 - **MIT license.**
 
 `docs/schema.md` is the contract of the tables that the ingest writes and the dashboard reads. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
@@ -446,6 +446,16 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/rustybar .`
 
+## Server size
+
+| Events each month | Peak events each second | CPU and memory | Disk (90 days) |
+|---|---|---|---|
+| Up to 1 million | 100 | 1 vCPU, 1 GB | 15 GB |
+| Up to 10 million | 400 | 2 vCPU, 2 GB | 150 GB |
+| Up to 30 million | 400 | 4 vCPU, 4 GB | 450 GB |
+
+Each peak is about half of the measured limit, or less for 1 vCPU. One instance writes about 800 events each second on SQLite, and more CPUs do not increase this limit. [INSTALL.md](INSTALL.md#server-size) gives the disk formula, the retention setting and when to use Postgres. [docs/benchmarks.md](docs/benchmarks.md) gives the method and the raw results.
+
 ## Add users
 
 rustybar has no public sign-up. The setup page creates the owner. After that, `/register` answers 404, and other people join by invitation:
@@ -494,7 +504,7 @@ claude mcp add rustybar-admin -- ssh my-server docker exec -i rustybar rustybar 
 
 ## Postgres
 
-The default database is SQLite in the `/data` volume, with WAL mode. The ingest writes in batches, so SQLite is enough for one server. For a high volume of events, use Postgres 17. rustybar does not support MySQL.
+The default database is SQLite in the `/data` volume, with WAL mode. The ingest writes in batches, so SQLite is enough for one server. Postgres 17 does not increase the ingest limit. Use it when you already operate Postgres, when you must back up the database while the app runs, or when the database must be on another server. [Server size](INSTALL.md#server-size) gives the measured numbers. rustybar does not support MySQL.
 
 The Compose file has a `postgres` profile:
 
