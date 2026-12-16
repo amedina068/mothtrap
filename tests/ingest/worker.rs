@@ -767,7 +767,12 @@ async fn a_regression_reopens_a_resolved_issue(laravel: Application) {
 #[laravel::test]
 async fn a_cancelled_step_does_not_skip_its_records(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
-    let answer = send_event(&app, &sentry_event(&new_id(), "E", "f", 1)).await;
+    // A large event keeps the prepare task busy for some milliseconds, so the step is still in
+    // the prepare when the time limit drops it. A drop during the database write would also
+    // drop the transaction of the test.
+    let mut large = sentry_event(&new_id(), "E", "f", 1);
+    large["message"] = json!("x".repeat(500_000));
+    let answer = send_event(&app, &large).await;
     assert_eq!(answer.status, StatusCode::OK);
 
     // The first poll reads the record and waits for the prepare task. The time limit then
