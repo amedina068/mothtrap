@@ -427,7 +427,7 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 | `rollbar-message.json` | rollbar-php: a `message` item. |
 | `pii-scrubbed.json` | A sentry-laravel event after the default PII rules. |
 
-`tests/fixtures/raw/` has the raw input of 4 SDKs. `tests/fixtures/raw/pairs.json` names the normalized event that each raw file must produce. It also gives the `received_at` value, the IP address of the HTTP client, and the content type. The default PII rules are on.
+`tests/fixtures/raw/` has the raw input of 4 SDKs, and a sentry-laravel event with PII (`sentry-laravel-pii.envelope`, which gives `pii-scrubbed.json`). `tests/fixtures/raw/pairs.json` names the normalized event that each raw file must produce. It also gives the `received_at` value, the IP address of the HTTP client, and the content type. The default PII rules are on.
 
 `tests/fixtures/payload/` has the same event, encoded by the PHP app of v0.2.0 (`message-only.v0.2.0.json.gz`) and by Rust (`message-only.rust.json.gz`). The Rust tests decode both files, so the payloads that v0.2.0 wrote stay readable.
 

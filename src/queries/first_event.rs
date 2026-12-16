@@ -69,7 +69,7 @@ pub async fn client_token(project_id: i64) -> laravel::Result<Option<String>> {
         .first()
         .await?;
 
-    Ok(token.map(|token| token.public_key))
+    Ok(token.map(|token| token.public_key.to_string()))
 }
 
 /// The snippets with the values of the project.

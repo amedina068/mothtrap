@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::actions::alert_rules::{RuleValues, create_alert_rule};
 use crate::actions::project_keys::new_public_key;
 use crate::models::{
-    Environment, IssueActivity, IssueComment, KeyKind, KeyScope, Level, NotificationChannel, Organization,
+    Environment, IssueActivity, IssueComment, KeyKind, KeyScope, KeyValue, Level, NotificationChannel, Organization,
     OrganizationInvitation, OrganizationUser, Project, ProjectKey, Release, Role, SignalKind, User,
 };
 use crate::services::two_factor::random_alphanumeric;
@@ -541,7 +541,7 @@ async fn project(organization: &Organization, name: &str, platform: &str, now: i
             project_id: project.id,
             name: key_name,
             kind,
-            public_key: new_public_key()?,
+            public_key: KeyValue::from(new_public_key()?),
             scope,
             rate_limit_per_minute: limit,
         })

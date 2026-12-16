@@ -2,7 +2,7 @@
 //! owner gets a verified email and the owner role in the organization.
 
 use laravel::cache;
-use laravel::hash::Password;
+use laravel::hash::{self, Password, PasswordHash};
 use laravel::model::create;
 use laravel::prelude::*;
 
@@ -33,6 +33,9 @@ pub struct NewOwner {
 /// `install`. A transaction that read before such a write cannot write, so the
 /// transaction runs again, up to 3 times.
 pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>> {
+    // bcrypt runs before the lock and the transaction, so they are not held during the hash.
+    let password = hash::make(&owner.password).await?;
+
     cache::lock("rustybar:instance-setup", 30.seconds())?
         .block(10.seconds())
         .get(async move || {
@@ -41,21 +44,21 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>
                     return Ok(None);
                 }
 
-                create_owner(&owner).await.map(Some)
+                create_owner(&owner, &password).await.map(Some)
             })
             .await
         })
         .await
 }
 
-async fn create_owner(owner: &NewOwner) -> laravel::Result<User> {
+async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Result<User> {
     let organization_name = filled(&owner.organization).unwrap_or(DEFAULT_ORGANIZATION).to_owned();
     let project_name = filled(&owner.project).unwrap_or(DEFAULT_PROJECT).to_owned();
 
     let user = create!(User {
         name: &owner.name,
         email: &owner.email,
-        password: &owner.password,
+        password,
         is_owner: true,
         email_verified_at: laravel::now(),
     })
