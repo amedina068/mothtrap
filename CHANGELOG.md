@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The alert dispatcher no longer sends an alert two times after a crash or a failed write. The jobs, `last_fired_at` and `processed_at` of a signal now commit in one transaction. Before, a crash between the commit and the write of `processed_at` sent the alert again to each channel. A threshold rule also keeps its cooldown inside one pass: two issues that hit the same rule in one pass send one alert, not two. A long pass refreshes its lock, so a second dispatcher cannot start while the first one runs.
 - The unmute job (`issues:unmute`) could undo a user change. It read the issues with an ended mute, and then set each one to unresolved with no check of the status. A resolve or a new mute between the read and the write was lost, and the activity showed a false "unmuted" row. Now the write checks the status and the mute end again, and writes the activity row only for an issue that it changed. Each chunk of 500 issues is one transaction.
 - An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
 - On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
