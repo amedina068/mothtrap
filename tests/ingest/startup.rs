@@ -147,3 +147,19 @@ async fn the_worker_waits_for_the_first_load_of_the_keys(laravel: Application) {
     assert_eq!(app.state.spool().pending(), 0);
     assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
 }
+
+/// Two processes on one spool folder write and delete the same segment files. The second start
+/// must fail with a clear message.
+#[laravel::test]
+async fn a_second_ingest_on_the_same_spool_folder_does_not_start(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let clock: std::sync::Arc<dyn app::ingest::Clock> = app.clock.clone();
+    match app::ingest::Ingest::start(&app.settings, clock).await {
+        Ok(_) => panic!("a second ingest opened the spool folder"),
+        Err(error) => {
+            let text = error.to_string();
+            assert!(matches!(error, app::ingest::StartError::SpoolLocked { .. }), "{text}");
+            assert!(text.contains("Another process uses the spool folder"), "{text}");
+        }
+    }
+}

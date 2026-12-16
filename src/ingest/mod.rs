@@ -115,6 +115,11 @@ pub struct AppState {
 pub enum StartError {
     #[error("The ingest cannot open the spool folder {path}: {source}. Give the folder to the user of the process.")]
     Spool { path: String, source: std::io::Error },
+    /// Another process has the lock of the spool folder.
+    #[error(
+        "Another process uses the spool folder {path}. Stop the other rustybar server, or give each server its own RUSTYBAR_SPOOL_DIR."
+    )]
+    SpoolLocked { path: String },
 }
 
 impl AppState {
@@ -209,9 +214,13 @@ impl Ingest {
             settings.spool_max_bytes,
             settings.spool_project_max_bytes(),
         )
-        .map_err(|source| StartError::Spool {
-            path: settings.spool_dir.display().to_string(),
-            source,
+        .map_err(|source| {
+            let path = settings.spool_dir.display().to_string();
+            if source.kind() == std::io::ErrorKind::WouldBlock {
+                StartError::SpoolLocked { path }
+            } else {
+                StartError::Spool { path, source }
+            }
         })?;
         let keys = KeyCache::new();
         if let Err(error) = keys.reload().await {
