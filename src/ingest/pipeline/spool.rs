@@ -341,6 +341,19 @@ impl Spool {
         self.inner.projects.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Checks that the spool and the share of the project have room, with no write. The handlers
+    /// call it before they read or decode a body, so a full spool costs no decode. `append` checks
+    /// again.
+    pub fn room(&self, project: i64) -> Result<(), SpoolError> {
+        if self.is_full() {
+            return Err(SpoolError::Full);
+        }
+        if self.project_bytes(project) >= self.inner.project_max_bytes {
+            return Err(SpoolError::ProjectFull);
+        }
+        Ok(())
+    }
+
     /// Writes the records of one project and waits for the `fsync`.
     pub async fn append(&self, project: i64, records: Vec<Vec<u8>>) -> Result<(), SpoolError> {
         if self.is_full() {
