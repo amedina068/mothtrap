@@ -341,3 +341,51 @@ async fn the_stdio_command_refuses_an_unknown_server(app: Application) {
 fn a_message_escapes_slashes_as_php_does() {
     assert_eq!(app::mcp::protocol::encode(&json!({ "a": "b/c" })), r#"{"a":"b\/c"}"#);
 }
+
+#[laravel::test]
+async fn the_server_reads_no_body_before_the_token_check(app: Application) -> laravel::Result<()> {
+    let tokens = setup().await?;
+    // A body over the 1 MiB limit of MCP: the token check answers before the body is read.
+    let large = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"ping","pad":"{}"}}"#,
+        "x".repeat(1536 * 1024)
+    );
+
+    app.post("/mcp")
+        .header("content-type", "application/json")
+        .body(large.clone())
+        .await
+        .assert_status(401)
+        .assert_header("www-authenticate", "Bearer realm=\"mcp\", error=\"invalid_token\"");
+    app.post("/mcp")
+        .token("1|not-a-token")
+        .header("content-type", "application/json")
+        .body(large.clone())
+        .await
+        .assert_status(401);
+
+    // A header that does not match the body: a caller with no token gets 401, not the header error.
+    app.post("/mcp")
+        .header("content-type", "application/json")
+        .header("mcp-method", "tools/list")
+        .body(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#)
+        .await
+        .assert_status(401);
+
+    // A valid token gets 413 over the limit, and keeps the header error of laravel/mcp.
+    app.post("/mcp")
+        .token(&tokens.full)
+        .header("content-type", "application/json")
+        .body(large)
+        .await
+        .assert_status(413);
+    app.post("/mcp")
+        .token(&tokens.full)
+        .header("content-type", "application/json")
+        .header("mcp-method", "tools/list")
+        .body(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#)
+        .await
+        .assert_status(400);
+
+    Ok(())
+}

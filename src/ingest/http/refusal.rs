@@ -80,7 +80,7 @@ pub(crate) async fn refuse_unread(
     limit: usize,
     refusal: Refusal,
 ) -> Response {
-    if body::drain(body).await > limit {
+    if body::drain(body, state.body_timeout()).await > limit {
         return (answers.too_large)();
     }
     refused(state, answers, address, refusal)
@@ -101,7 +101,7 @@ pub(crate) async fn blocked_unread(
     let Some(retry_after) = state.failures().blocked(address, state.now()) else {
         return Ok(body);
     };
-    if body::drain(body).await > limit {
+    if body::drain(body, state.body_timeout()).await > limit {
         return Err((answers.too_large)());
     }
     Err(blocked(state, answers, retry_after))
