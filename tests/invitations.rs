@@ -1,7 +1,10 @@
+use std::sync::{Arc, Mutex};
+
 use app::actions::create_project::create_project;
 use app::actions::invitations::{self, Joiner, NOT_VALID};
 use app::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User};
 use app::services::app_url;
+use laravel::db;
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -370,4 +373,36 @@ async fn is_member_ignores_the_case_of_the_email(app: Application) -> laravel::R
 
 async fn organization_with_no_members() -> laravel::Result<Organization> {
     organization("Other").await
+}
+
+/// Two invitations of one email at the same time must leave one pending invitation. The invite
+/// locks the organization row before it deletes the old invitation. SQLite has no row locks, so
+/// the test checks the order of the queries. On Postgres, it also checks FOR UPDATE.
+#[laravel::test]
+async fn the_invite_locks_the_organization_before_it_replaces_the_invitation(_app: Application) -> laravel::Result<()> {
+    let (owner, organization) = workspace().await?;
+
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = log.clone();
+    db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
+
+    invitations::invite(organization.id, "new@example.com", Role::Member, Some(owner.id)).await?;
+
+    let queries = log.lock().unwrap().clone();
+    let position = |pattern: &dyn Fn(&str) -> bool| queries.iter().position(|sql| pattern(sql));
+    let transaction = position(&|sql| sql.starts_with("savepoint") || sql.starts_with("begin"));
+    let lock = position(&|sql| sql.starts_with("select") && sql.contains("from \"organizations\""));
+    let delete = position(&|sql| sql.starts_with("delete from \"organization_invitations\""));
+
+    let (Some(transaction), Some(lock), Some(delete)) = (transaction, lock, delete) else {
+        panic!("Missing transaction, lock or delete in {queries:#?}");
+    };
+    assert!(transaction < lock, "{queries:#?}");
+    assert!(lock < delete, "{queries:#?}");
+
+    if std::env::var("TEST_DATABASE_URL").is_ok_and(|url| url.starts_with("postgres")) {
+        assert!(queries[lock].contains("for update"), "{}", queries[lock]);
+    }
+
+    Ok(())
 }
