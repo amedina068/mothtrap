@@ -12,12 +12,15 @@
 #   --non-interactive       Ask nothing. Read the domain from APP_DOMAIN.
 #   --env-file=<path>       Give the variables in this file to the container,
 #                           for example the MAIL_* or the Postgres settings.
+#   --network=<name>        Attach the container to this Docker network, for
+#                           example the network of the mail server.
 #   --dry-run               Print each docker command. Change nothing.
 #   --help                  Show this help.
 #
 # Environment variables:
 #   APP_DOMAIN              The domain, for example errors.example.com.
 #   RUSTYBAR_ENV_FILE       The same as --env-file.
+#   RUSTYBAR_NETWORK        The same as --network. Default: none
 #   RUSTYBAR_IMAGE          The image. Default: ghcr.io/amedina068/rustybar
 #   RUSTYBAR_VERSION        The image tag. Default: latest
 #   RUSTYBAR_CONTAINER      The container name. Default: rustybar
@@ -45,6 +48,7 @@ RUSTYBAR_HTTP_PORT="${RUSTYBAR_HTTP_PORT:-8080}"
 RUSTYBAR_LOG_FILE="${RUSTYBAR_LOG_FILE:-}"
 RUSTYBAR_WAIT_SECONDS="${RUSTYBAR_WAIT_SECONDS:-300}"
 RUSTYBAR_ENV_FILE="${RUSTYBAR_ENV_FILE:-}"
+RUSTYBAR_NETWORK="${RUSTYBAR_NETWORK:-}"
 
 DRY_RUN=false
 INTERACTIVE=true
@@ -196,19 +200,22 @@ usage() {
     cat <<'EOF'
 Installs rustybar on a server with Docker.
 
-Usage: install.sh [--domain=<host>] [--non-interactive] [--dry-run]
+Usage: install.sh [--domain=<host>] [--non-interactive] [--network=<name>] [--dry-run]
 
 Options:
   --domain=<host>         Use this domain. The script does not ask.
   --non-interactive       Ask nothing. Read the domain from APP_DOMAIN.
   --env-file=<path>       Give the variables in this file to the container,
                           for example the MAIL_* or the Postgres settings.
+  --network=<name>        Attach the container to this Docker network on each
+                          run, for example the network of the mail server.
   --dry-run               Print each docker command. Change nothing.
   --help                  Show this help.
 
 Environment variables:
   APP_DOMAIN              The domain. Empty means localhost.
   RUSTYBAR_ENV_FILE       The same as --env-file.
+  RUSTYBAR_NETWORK        The same as --network. Default: none
   RUSTYBAR_IMAGE          Default: ghcr.io/amedina068/rustybar
   RUSTYBAR_VERSION        Default: latest
   RUSTYBAR_CONTAINER      Default: rustybar
@@ -244,6 +251,12 @@ parse_args() {
                 RUSTYBAR_ENV_FILE="$2"
                 shift
                 ;;
+            --network=*) RUSTYBAR_NETWORK="${1#*=}" ;;
+            --network)
+                [ $# -ge 2 ] || die "The option --network needs a value." "Use --network=mail-net"
+                RUSTYBAR_NETWORK="$2"
+                shift
+                ;;
             -h | --help)
                 usage
                 exit 0
@@ -252,6 +265,11 @@ parse_args() {
         esac
         shift
     done
+
+    # A Docker network name: a letter or digit first, then letters, digits, _ . or -.
+    if [ -n "$RUSTYBAR_NETWORK" ] && ! printf '%s' "$RUSTYBAR_NETWORK" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]*$'; then
+        die "\"$RUSTYBAR_NETWORK\" is not a valid Docker network name." "Use the name that docker network ls shows, for example mail-net."
+    fi
 
     # With curl | bash, stdin is the script. The script reads the answer from
     # the terminal. If there is no terminal, it asks nothing.
@@ -347,6 +365,14 @@ check_system() {
             info "Variables: $RUSTYBAR_ENV_FILE"
         else
             check_failed "The file $RUSTYBAR_ENV_FILE does not exist or is not readable." "Give the path of a readable file to --env-file."
+        fi
+    fi
+
+    if [ -n "$RUSTYBAR_NETWORK" ]; then
+        if probe docker network inspect "$RUSTYBAR_NETWORK" >/dev/null 2>&1; then
+            info "Network: $RUSTYBAR_NETWORK"
+        else
+            check_failed "The Docker network $RUSTYBAR_NETWORK does not exist." "Create it: docker network create $RUSTYBAR_NETWORK"
         fi
     fi
 
@@ -455,6 +481,10 @@ start_container() {
     run docker volume create "$RUSTYBAR_VOLUME" || die "Docker cannot create the volume \"$RUSTYBAR_VOLUME\"."
 
     local args=(docker run -d --name "$RUSTYBAR_CONTAINER" --restart unless-stopped)
+    # Each run makes a new container, so the script attaches the network each time.
+    if [ -n "$RUSTYBAR_NETWORK" ]; then
+        args+=(--network "$RUSTYBAR_NETWORK")
+    fi
     local port
     for port in "${PORTS[@]}"; do
         args+=(-p "$port")

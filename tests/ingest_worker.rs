@@ -682,6 +682,7 @@ fn plain_event() -> app::ingest::store::NewEvent {
         tags: Vec::new(),
         fingerprint: String::new(),
         secondary_hash: None,
+        legacy: None,
         grouping_version: 1,
         title: String::new(),
         culprit: None,

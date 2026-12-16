@@ -11,7 +11,15 @@
 //! The hashes are SHA-256 as 64 lowercase hex characters. The input of each
 //! hash starts with the grouping version, so a later version makes new
 //! hashes and does not change the issues of version 1.
+//!
+//! PHP 8.4 and later put the place of a closure into its name, for example
+//! `{closure:App\Svc::call():9}` or `{closure:/srv/app/routes/web.php:13}`.
+//! The hashes read each `{closure:…}` as `{closure}`, the name of PHP 8.3, so
+//! a line, a folder or a PHP upgrade does not make a new issue. v0.3.3 and
+//! older hashed the names as they came. `Grouping::legacy` has those hashes,
+//! and the worker uses them to find the issues of v0.3.3.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -39,11 +47,72 @@ pub struct Grouping {
     pub title: String,
     pub culprit: Option<String>,
     pub level: Level,
+    /// The hashes of v0.3.3, which read the closure names of PHP 8.4 as they came. `None` when
+    /// they are the same as the hashes above, for example when no frame has a PHP 8.4 closure
+    /// name.
+    pub legacy: Option<Legacy>,
 }
 
+/// The fingerprint and the secondary hash that v0.3.3 computed for the same event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Legacy {
+    pub fingerprint: String,
+    pub secondary_hash: Option<String>,
+}
+
+/// How a hash reads the function name of a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// Each `{closure:…}` is `{closure}`.
+    Plain,
+    /// The names as they came, as v0.3.3 read them.
+    Raw,
+}
+
+/// The start of a PHP 8.4 closure name.
+const CLOSURE_PREFIX: &str = "{closure:";
+
+/// The name of a PHP closure before PHP 8.4.
+const CLOSURE: &str = "{closure}";
+
 pub fn group(event: &Event) -> Grouping {
-    let (default_hash, frames_hash) = default_hashes(event);
-    let (fingerprint, secondary_hash) = match &event.fingerprint {
+    let (fingerprint, secondary_hash) = hashes(event, Names::Plain);
+    let legacy = has_closure_names(event)
+        .then(|| hashes(event, Names::Raw))
+        .filter(|(old, _)| *old != fingerprint)
+        .map(|(fingerprint, secondary_hash)| Legacy {
+            fingerprint,
+            secondary_hash,
+        });
+    Grouping {
+        fingerprint,
+        secondary_hash,
+        title: title(event),
+        culprit: culprit(event),
+        level: event.level,
+        legacy,
+    }
+}
+
+/// True when a frame of an exception has a PHP 8.4 closure name.
+fn has_closure_names(event: &Event) -> bool {
+    event
+        .exception
+        .iter()
+        .flat_map(|list| &list.values)
+        .flat_map(frames_of)
+        .any(|frame| {
+            frame
+                .function
+                .as_deref()
+                .is_some_and(|name| name.contains(CLOSURE_PREFIX))
+        })
+}
+
+/// The fingerprint and the secondary hash.
+fn hashes(event: &Event, names: Names) -> (String, Option<String>) {
+    let (default_hash, frames_hash) = default_hashes(event, names);
+    match &event.fingerprint {
         Some(parts) if !parts.is_empty() => {
             let parts: Vec<&str> = parts
                 .iter()
@@ -58,18 +127,11 @@ pub fn group(event: &Event) -> Grouping {
             (hash("custom", &parts), None)
         }
         _ => (default_hash, frames_hash),
-    };
-    Grouping {
-        fingerprint,
-        secondary_hash,
-        title: title(event),
-        culprit: culprit(event),
-        level: event.level,
     }
 }
 
 /// The default hash and the hash of all the frames.
-fn default_hashes(event: &Event) -> (String, Option<String>) {
+fn default_hashes(event: &Event, names: Names) -> (String, Option<String>) {
     let values: &[Exception] = event
         .exception
         .as_ref()
@@ -84,7 +146,7 @@ fn default_hashes(event: &Event) -> (String, Option<String>) {
             in_app.push(ty.clone());
             all.push(ty);
             for frame in frames_of(value) {
-                let part = frame_part(frame);
+                let part = frame_part(frame, names);
                 if frame.in_app {
                     in_app.push(part.clone());
                 }
@@ -123,7 +185,7 @@ fn frames_of(value: &Exception) -> &[Frame] {
 }
 
 /// The module or the file basename, and the function. No line number.
-fn frame_part(frame: &Frame) -> String {
+fn frame_part(frame: &Frame, names: Names) -> String {
     let place = frame.module.clone().unwrap_or_else(|| {
         frame
             .filename
@@ -132,7 +194,45 @@ fn frame_part(frame: &Frame) -> String {
             .map(basename)
             .unwrap_or_default()
     });
-    format!("frame:{place}:{}", frame.function.as_deref().unwrap_or("?"))
+    let function = frame.function.as_deref().unwrap_or("?");
+    let function = match names {
+        Names::Plain => plain_closures(function),
+        Names::Raw => Cow::Borrowed(function),
+    };
+    format!("frame:{place}:{function}")
+}
+
+/// The name with each PHP 8.4 closure name `{closure:…}` as `{closure}`. A nested name, for
+/// example `{closure:{closure:Pipeline::carry():194}:195}`, is one `{closure}`. A name that the
+/// ingest cut has no closing brace: its closure name runs to the end.
+pub fn plain_closures(name: &str) -> Cow<'_, str> {
+    if !name.contains(CLOSURE_PREFIX) {
+        return Cow::Borrowed(name);
+    }
+    let mut plain = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(start) = rest.find(CLOSURE_PREFIX) {
+        plain.push_str(&rest[..start]);
+        plain.push_str(CLOSURE);
+        let mut depth = 0_usize;
+        let mut end = rest.len();
+        for (index, byte) in rest.bytes().enumerate().skip(start) {
+            match byte {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = index + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        rest = &rest[end..];
+    }
+    plain.push_str(rest);
+    Cow::Owned(plain)
 }
 
 /// The last part of a path or a URL, with no query string.
@@ -227,12 +327,51 @@ pub fn culprit(event: &Event) -> Option<String> {
         .and_then(|frame| {
             frame
                 .function
-                .clone()
+                .as_deref()
+                .map(|function| short_closure_paths(function, project_root(frames)))
                 .or_else(|| frame.module.clone())
                 .or_else(|| frame.filename.clone())
         })
         .or_else(|| event.transaction.clone())
         .map(|culprit| cut(&culprit, MAX_TITLE_CHARS))
+}
+
+/// The project folder, with its last slash: the part of `abs_path` before the relative
+/// `filename`. The Rollbar input makes `filename` relative to `server.root`, and sentry-php
+/// sends it relative to the project.
+fn project_root(frames: &[Frame]) -> Option<&str> {
+    frames.iter().find_map(|frame| {
+        let (Some(abs_path), Some(filename)) = (frame.abs_path.as_deref(), frame.filename.as_deref()) else {
+            return None;
+        };
+        let root = abs_path.strip_suffix(filename)?;
+        (filename != abs_path && (root.ends_with('/') || root.ends_with('\\'))).then_some(root)
+    })
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant, and the culprit tests compile it"
+)]
+static FILE_CLOSURE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{closure:((?:/|[A-Za-z]:[\\/])[^{}]*):(\d+)\}").expect("a valid pattern"));
+
+/// The name with the path of each PHP 8.4 file closure relative to `root`, for example
+/// `{closure:routes/web.php:13}`. A path outside `root`, or with no `root`, keeps its basename.
+fn short_closure_paths(name: &str, root: Option<&str>) -> String {
+    if !name.contains(CLOSURE_PREFIX) {
+        return name.to_string();
+    }
+    FILE_CLOSURE
+        .replace_all(name, |captures: &regex::Captures<'_>| {
+            let path = &captures[1];
+            let short = root
+                .and_then(|root| path.strip_prefix(root))
+                .filter(|rest| !rest.is_empty())
+                .map_or_else(|| basename(path), str::to_string);
+            format!("{CLOSURE_PREFIX}{short}:{}}}", &captures[2])
+        })
+        .into_owned()
 }
 
 #[cfg(test)]
@@ -398,5 +537,168 @@ mod tests {
         let grouping = group(&message);
         assert_eq!(grouping.title, "Disk full");
         assert_eq!(grouping.culprit.as_deref(), Some("/orders/{id}"));
+    }
+
+    fn php_frame(abs_path: &str, root: &str, function: &str) -> Frame {
+        let mut frame = frame("x", function, 9, true);
+        frame.filename = abs_path.strip_prefix(root).map(str::to_string);
+        frame.abs_path = Some(abs_path.into());
+        frame
+    }
+
+    fn php_event(frames: Vec<Frame>) -> Event {
+        let mut event = event("RuntimeException", "boom", frames);
+        event.platform = "php".into();
+        event
+    }
+
+    #[test]
+    fn plain_closures_reads_each_php_8_4_closure_name_as_closure() {
+        assert_eq!(plain_closures("App\\Svc::call"), "App\\Svc::call");
+        assert_eq!(plain_closures("App\\Svc::{closure}"), "App\\Svc::{closure}");
+        assert_eq!(
+            plain_closures("Illuminate\\Pipeline\\Pipeline::{closure:Illuminate\\Pipeline\\Pipeline::carry():194}"),
+            "Illuminate\\Pipeline\\Pipeline::{closure}"
+        );
+        assert_eq!(
+            plain_closures("P::{closure:{closure:P::carry():194}:195}"),
+            "P::{closure}"
+        );
+        assert_eq!(plain_closures("{closure:/srv/app/routes/web.php:13}"), "{closure}");
+        assert_eq!(
+            plain_closures("{closure:a.php:1} and {closure:b.php:2}"),
+            "{closure} and {closure}"
+        );
+        // A name that the ingest cut has no closing brace.
+        assert_eq!(plain_closures("P::{closure:{closure:/very/long/pa"), "P::{closure}");
+    }
+
+    #[test]
+    fn a_vendor_closure_line_does_not_change_the_fingerprint() {
+        let name = |line: u32| {
+            format!(
+                "Illuminate\\Pipeline\\Pipeline::{{closure:{{closure:Illuminate\\Pipeline\\Pipeline::carry():{line}}}:{}}}",
+                line + 1
+            )
+        };
+        let a = group(&php_event(vec![php_frame(
+            "/srv/app/app/Auth.php",
+            "/srv/app/",
+            &name(194),
+        )]));
+        let b = group(&php_event(vec![php_frame(
+            "/srv/app/app/Auth.php",
+            "/srv/app/",
+            &name(201),
+        )]));
+        assert_eq!(a.fingerprint, b.fingerprint);
+        assert_eq!(a.secondary_hash, b.secondary_hash);
+        // v0.3.3 split them.
+        let (a_old, b_old) = (a.legacy.expect("legacy"), b.legacy.expect("legacy"));
+        assert_ne!(a_old.fingerprint, b_old.fingerprint);
+        assert_ne!(a_old.fingerprint, a.fingerprint);
+    }
+
+    #[test]
+    fn a_deploy_folder_does_not_change_the_fingerprint() {
+        let release = |folder: &str| {
+            let root = format!("/srv/app/releases/{folder}/");
+            php_event(vec![php_frame(
+                &format!("{root}app/Svc.php"),
+                &root,
+                &format!("{{closure:{root}app/Svc.php:9}}"),
+            )])
+        };
+        assert_eq!(
+            group(&release("20261201")).fingerprint,
+            group(&release("20261215")).fingerprint
+        );
+    }
+
+    #[test]
+    fn php_8_3_and_php_8_4_closure_names_have_one_fingerprint() {
+        let php83 = group(&php_event(vec![php_frame(
+            "/srv/app/app/Auth.php",
+            "/srv/app/",
+            "P::{closure}",
+        )]));
+        let php84 = group(&php_event(vec![php_frame(
+            "/srv/app/app/Auth.php",
+            "/srv/app/",
+            "P::{closure:P::carry():194}",
+        )]));
+        assert_eq!(php83.fingerprint, php84.fingerprint);
+        // The PHP 8.3 name has no legacy hash: v0.3.3 computed the same fingerprint.
+        assert!(php83.legacy.is_none());
+        assert!(php84.legacy.is_some());
+    }
+
+    #[test]
+    fn the_names_with_no_php_8_4_closure_keep_their_fingerprint() {
+        // The hash of v0.3.3 for this event. A change here splits the issues that exist.
+        let grouping = group(&event("KeyError", "x", vec![frame("views", "refund", 10, true)]));
+        assert_eq!(
+            grouping.fingerprint,
+            hashes(
+                &event("KeyError", "x", vec![frame("views", "refund", 10, true)]),
+                Names::Raw
+            )
+            .0
+        );
+        assert!(grouping.legacy.is_none());
+    }
+
+    #[test]
+    fn the_legacy_hashes_expand_default_in_a_custom_fingerprint() {
+        let mut event = php_event(vec![php_frame(
+            "/srv/app/app/Auth.php",
+            "/srv/app/",
+            "P::{closure:P::carry():194}",
+        )]);
+        event.fingerprint = Some(vec!["checkout".into()]);
+        assert!(group(&event).legacy.is_none());
+        event.fingerprint = Some(vec!["{{ default }}".into(), "checkout".into()]);
+        let grouping = group(&event);
+        let legacy = grouping.legacy.expect("legacy");
+        assert_ne!(legacy.fingerprint, grouping.fingerprint);
+        assert!(legacy.secondary_hash.is_none());
+    }
+
+    #[test]
+    fn the_culprit_of_a_file_closure_is_relative_to_the_project() {
+        let culprit = |function: &str| {
+            group(&php_event(vec![php_frame(
+                "/srv/app/routes/web.php",
+                "/srv/app/",
+                function,
+            )]))
+            .culprit
+        };
+        assert_eq!(
+            culprit("Illuminate\\Routing\\RouteFileRegistrar::{closure:{closure:/srv/app/routes/web.php:13}:21}")
+                .as_deref(),
+            Some("Illuminate\\Routing\\RouteFileRegistrar::{closure:{closure:routes/web.php:13}:21}")
+        );
+        // A path outside the project keeps its basename.
+        assert_eq!(
+            culprit("{closure:/usr/share/php/boot.php:4}").as_deref(),
+            Some("{closure:boot.php:4}")
+        );
+        // A method closure has no path, and stays.
+        assert_eq!(
+            culprit("P::{closure:P::carry():194}").as_deref(),
+            Some("P::{closure:P::carry():194}")
+        );
+        // With no relative filename, there is no project folder: the basename shows.
+        let mut frame = php_frame(
+            "/srv/app/routes/web.php",
+            "/srv/app/",
+            "{closure:/srv/app/routes/web.php:13}",
+        );
+        frame.filename = frame.abs_path.clone();
+        assert_eq!(
+            group(&php_event(vec![frame])).culprit.as_deref(),
+            Some("{closure:web.php:13}")
+        );
     }
 }

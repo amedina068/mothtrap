@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-15
+
+This release corrects the four new problems of the v0.3.3 dogfood report. It has no breaking change for the URLs, the API, the DSNs or the data.
+
+### Fixed
+
+- PHP 8.4 and later apps no longer get split issues. PHP 8.4 puts the place of a closure into its name, for example `{closure:Illuminate\Pipeline\Pipeline::carry():194}` or `{closure:/srv/app/releases/20261201/routes/web.php:13}`. Before, a vendor upgrade, a deploy to a new release folder or a move from PHP 8.3 made new issues and sent new-issue alerts. Now the grouping reads each `{closure:…}` as `{closure}`, for Rollbar and Sentry events. The stored event keeps the names that the SDK sent.
+- Upgrade: the existing issues of a PHP 8.4 app keep their history. An issue keeps its old fingerprint until its next event with the same frames. That event joins the issue, with no new-issue alert, and the issue gets the new fingerprint. The upgrade needs no data migration. Apps on PHP 8.3 or older, and apps in other languages, keep the same fingerprints.
+- The culprit of a PHP 8.4 file closure shows the path relative to the project folder, for example `{closure:routes/web.php:13}`. Before, it showed the absolute path on the server. The frames keep the full path in `abs_path`. An existing issue keeps its culprit.
+- `install.sh` attaches the container to a Docker network with the new `RUSTYBAR_NETWORK` variable or the `--network=<name>` option. Each installer run makes a new container, so a manual `docker network connect` did not last after the next run. Use it for a mail container or a webhook receiver on a Docker network.
+- The README says that the `rollbar` channel must be in the channels list of the Laravel `stack` channel. `LOG_STACK=single,rollbar` works only when `config/logging.php` reads `LOG_STACK`, as in Laravel 11 and later.
+
 ## [0.3.3] - 2026-12-15
 
 This release corrects one alert fault of v0.3.2. It has no breaking change for the URLs, the API, the DSNs or the data.
@@ -372,7 +384,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/amedina068/rustybar/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/amedina068/rustybar/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/amedina068/rustybar/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/amedina068/rustybar/compare/v0.3.0...v0.3.1

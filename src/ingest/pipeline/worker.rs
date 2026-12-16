@@ -180,6 +180,7 @@ fn new_event(
             .collect(),
         fingerprint: grouping.fingerprint,
         secondary_hash: grouping.secondary_hash,
+        legacy: grouping.legacy,
         grouping_version,
         title: grouping.title,
         culprit: grouping.culprit,

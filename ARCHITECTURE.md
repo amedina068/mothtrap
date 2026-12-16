@@ -261,6 +261,8 @@ The ingest computes the fingerprint in this order:
 2. The exception type plus the in-app frames (module or file basename, and function). Line numbers do not count. A second hash of all frames goes in `secondary_hash`. A match on either hash joins the existing issue.
 3. The exception type plus the normalized message. Numbers, UUIDs, hex ids, IPs and timestamps become placeholders.
 
+The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. An issue that v0.3.3 stored with the old hash gets the new fingerprint at its next event. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule.
+
 Each project stores its `grouping_version`. A new version does not split the existing issues.
 
 ---

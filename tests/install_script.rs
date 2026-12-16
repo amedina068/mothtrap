@@ -16,6 +16,7 @@ const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
 /// The fake docker answers the read-only calls of the script. With FAKE_EXISTING=1 the container
 /// exists, as in an upgrade. With FAKE_OWNER=1 an owner exists, so `setup-url` prints no URL.
+/// With FAKE_NO_NETWORK=1 no Docker network exists.
 const FAKE_DOCKER: &str = r#"#!/usr/bin/env bash
 echo "$*" >> "$(dirname "$0")/../docker-calls"
 case "$*" in
@@ -23,6 +24,7 @@ case "$*" in
     "compose version --short") echo "2.29.7" ;;
     "container inspect "*) [ "${FAKE_EXISTING:-0}" = "1" ] || exit 1 ;;
     "image inspect "*) exit 1 ;;
+    "network inspect "*) [ "${FAKE_NO_NETWORK:-0}" != "1" ] ;;
     "inspect -f {{.State.Running}} "*) echo "${FAKE_RUNNING:-true}" ;;
     "exec "*"rustybar setup-url"*) [ "${FAKE_OWNER:-0}" = "1" ] || echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
     "logs "*) echo "→ Open http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
@@ -101,8 +103,10 @@ fn the_help_lists_the_options_and_runs_no_docker_command() {
         "--domain=<host>",
         "--non-interactive",
         "--env-file=<path>",
+        "--network=<name>",
         "--dry-run",
         "RUSTYBAR_IMAGE",
+        "RUSTYBAR_NETWORK",
     ] {
         assert!(stdout(&output).contains(option), "{option}");
     }
@@ -271,4 +275,63 @@ fn bad_input_stops_the_script_with_a_fix() {
     let domain = sandbox.install(&["--dry-run", "--domain=not a domain"], &[]);
     assert_eq!(domain.status.code(), Some(1));
     assert!(stderr(&domain).contains("is not a valid domain"));
+}
+
+/// Each run makes a new container. `RUSTYBAR_NETWORK` attaches each new container to the network,
+/// so a second run keeps the mail server and the webhooks on the network (dogfood N3).
+#[test]
+fn each_run_attaches_the_container_to_the_network() {
+    for existing in ["0", "1"] {
+        let sandbox = Sandbox::new();
+
+        let output = sandbox.install(
+            &["--non-interactive"],
+            &[
+                ("RUSTYBAR_NETWORK", "mail-net"),
+                ("FAKE_EXISTING", existing),
+                ("RUSTYBAR_WAIT_SECONDS", "5"),
+            ],
+        );
+        let calls = sandbox.docker_calls();
+
+        assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+        assert!(
+            calls.iter().any(|call| call == "network inspect mail-net"),
+            "{calls:#?}"
+        );
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.starts_with("run -d --name rustybar --restart unless-stopped --network mail-net -p")),
+            "{calls:#?}"
+        );
+    }
+}
+
+#[test]
+fn the_network_option_is_the_same_as_the_variable() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(&["--dry-run", "--network=mail-net"], &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stdout(&output).contains("$ docker run -d --name rustybar --restart unless-stopped --network mail-net -p"));
+}
+
+#[test]
+fn a_missing_or_bad_network_stops_the_script_with_a_fix() {
+    let sandbox = Sandbox::new();
+
+    let missing = sandbox.install(
+        &["--non-interactive"],
+        &[("RUSTYBAR_NETWORK", "mail-net"), ("FAKE_NO_NETWORK", "1")],
+    );
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("The Docker network mail-net does not exist."));
+    assert!(stderr(&missing).contains("docker network create mail-net"));
+    assert!(!sandbox.docker_calls().iter().any(|call| call.starts_with("run ")));
+
+    let bad = sandbox.install(&["--network=mail net"], &[]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(stderr(&bad).contains("is not a valid Docker network name"));
 }
