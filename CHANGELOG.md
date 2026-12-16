@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- The ingest limits the request bodies that have no checked key. With the key only in the DSN of an envelope, the ingest holds only the first 128 KiB of the body until the key check passes. Before, an anonymous client could make the server hold up to 20 MiB for each connection.
+- All the requests with no checked key hold at most 32 MiB together: the first bytes of an envelope with the key only in the DSN, and a Rollbar item with the token only in the body. Over this limit, the answer is `429` with `Retry-After: 1`.
+- Each read of an ingest request body must end in 30 seconds. A slower client gets `408`, and the ingest drops its bytes. Before, a slow client could hold its connection and its bytes with no time limit.
+- `/mcp` and `/mcp/admin` check the token before they read the body. A caller with no valid token gets `401`, and the server reads no body. A header that does not match the body now gets `401` before the header error when the token is not valid.
+- The MCP routes accept a body of at most 1 MiB. A larger body gets `413`. Before, the limit was the 2 MB limit of the app.
+
 ## [0.3.4] - 2026-12-15
 
 This release corrects the four new problems of the v0.3.3 dogfood report. It has no breaking change for the URLs, the API, the DSNs or the data.

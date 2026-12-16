@@ -25,7 +25,8 @@ fn server(route: &mut Router, path: &'static str, admin: bool) {
         route.get(path, mcp::method_not_allowed);
         route.delete(path, mcp::method_not_allowed);
 
-        let post = route.middleware((validate_mcp_headers, authenticate_mcp_token));
+        // The token check runs first, so the server reads no body of a caller with no valid token.
+        let post = route.middleware((authenticate_mcp_token, validate_mcp_headers));
 
         if admin {
             post.middleware((ensure_instance_admin, throttle_token(60, "mcp-admin")))

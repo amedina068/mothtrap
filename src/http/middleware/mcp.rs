@@ -3,7 +3,9 @@
 //!
 //! - `validate_origin`: a browser request from another site gets 403 (`ValidateOrigin`).
 //! - `validate_mcp_headers`: the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers must
-//!   agree with the body (`ValidateMcpHeaders`). It runs before the token check.
+//!   agree with the body (`ValidateMcpHeaders`). It runs after the token check, so the server
+//!   reads no body of a caller with no valid token. A `Content-Length` over `MAX_BODY` gets 413
+//!   before the body is read.
 //! - `ensure_product_token`: `/mcp` needs a token with a product ability (`EnsureProductToken`).
 //! - `ensure_instance_admin`: `/mcp/admin` needs an owner token with only `instance_admin` that
 //!   expires in 7 days or less (`EnsureInstanceAdminAccess`).
@@ -21,8 +23,9 @@ use crate::mcp::protocol::{
 };
 use crate::services::api_tokens::ApiToken;
 
-/// The largest MCP request body that the server reads.
-pub const MAX_BODY: usize = 8 * 1024 * 1024;
+/// The largest MCP request body that the server reads. A JSON-RPC request of an agent is a few
+/// KiB.
+pub const MAX_BODY: usize = 1024 * 1024;
 
 pub const PRODUCT_TOKEN_MESSAGE: &str =
     "This route needs an API token with a product ability. Create one with rustybar token:create --name=agent.";
@@ -81,6 +84,13 @@ fn normalize_origin(origin: &str) -> Option<String> {
 /// Checks the MCP headers against the body. The body is read here and given back to the request.
 #[middleware]
 pub async fn validate_mcp_headers(request: Request, next: Next) -> laravel::Result<Response> {
+    let declared = request
+        .header("content-length")
+        .and_then(|value| value.trim().parse::<u64>().ok());
+    if declared.is_some_and(|length| length > MAX_BODY as u64) {
+        return Err(laravel::abort(413));
+    }
+
     let (parts, body) = request.into_http().into_parts();
     let bytes = axum::body::to_bytes(body, MAX_BODY)
         .await

@@ -97,6 +97,9 @@ struct Inner {
     default_rate_limit: Option<i64>,
     decode_slots: Arc<Semaphore>,
     decode_wait: Duration,
+    body_timeout: Duration,
+    unverified: Arc<Semaphore>,
+    unverified_limit: usize,
     spool: Spool,
     metrics: Metrics,
     clock: Arc<dyn Clock>,
@@ -159,6 +162,23 @@ impl AppState {
         .map_err(|_| DecodeError::Failed)
     }
 
+    /// The time that a handler waits for one read of a request body.
+    pub fn body_timeout(&self) -> Duration {
+        self.inner.body_timeout
+    }
+
+    /// The budget of the bytes that the requests with no checked key hold (`body::Hold`).
+    pub fn unverified_budget(&self) -> &Arc<Semaphore> {
+        &self.inner.unverified
+    }
+
+    /// The bytes that the requests with no checked key hold now.
+    pub fn unverified_bytes(&self) -> usize {
+        self.inner
+            .unverified_limit
+            .saturating_sub(self.inner.unverified.available_permits())
+    }
+
     pub fn metrics(&self) -> &Metrics {
         &self.inner.metrics
     }
@@ -211,6 +231,9 @@ impl Ingest {
                 default_rate_limit: settings.default_rate_limit,
                 decode_slots: Arc::new(Semaphore::new(settings.decode_slots)),
                 decode_wait: settings.decode_wait,
+                body_timeout: settings.body_timeout,
+                unverified: Arc::new(Semaphore::new(settings.unverified_body_bytes)),
+                unverified_limit: settings.unverified_body_bytes,
                 spool,
                 metrics: Metrics::default(),
                 clock,
