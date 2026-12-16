@@ -28,7 +28,7 @@ The screenshots show the demo data of `rustybar demo`.
 - **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
-- **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option for high volume.
+- **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
 - **MIT license.**
 
 `docs/schema.md` is the contract of the tables that the ingest writes and the dashboard reads. `docs/event-model.md` is the contract for the event JSON in `events.payload`. [ARCHITECTURE.md](ARCHITECTURE.md) tells how the parts work together.
