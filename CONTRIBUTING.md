@@ -126,6 +126,18 @@ cargo test
 
 `rustfmt.toml` sets a line width of 120. Clippy must give no warning.
 
+### Dependency audit
+
+CI runs `cargo audit --deny warnings` and `npm audit --omit=dev --audit-level=high` on each push, on each pull request, each Monday, and before each image release (`.github/workflows/audit.yml`). A new advisory stops the build. To run the audit on your machine:
+
+```bash
+cargo install cargo-audit --version 0.23.0 --locked
+cargo audit --deny warnings
+npm audit --omit=dev --audit-level=high
+```
+
+If an advisory has a fixed version, update the crate or the package. Add an advisory to the `ignore` list of `.cargo/audit.toml` only when no fixed version exists. Write the reason next to it.
+
 ### Frontend checks
 
 Run the frontend checks before you push. `npm run check` runs the types (`npm run types`), the lint (`npm run lint:check`), the format (`npm run format:check`), the color contrast (`npm run check:contrast`) and the Vitest unit tests (`npm run test`). CI runs the same command.
