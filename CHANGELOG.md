@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The PII scrubber failed open. If a project word was a part of a typed context field that is not a string (`sim` in `contexts.device.simulator`, `data` in `contexts.trace.data`), the scrubbed event did not match the model, and the worker stored the event with no PII rule applied. For example, `extra.password` and the `Authorization` header kept their values. Now the scrubber removes such a field. If the scrubbed event still does not match the model, the worker drops the event and never stores it raw.
+- A JSON body that an SDK sent as a string (`@sentry/node` does this) was cut to 1,024 characters before the scrubber. A body that was longer did not parse after the cut, and its `password` value stayed. Now the scrubber reads the full body, and the cut comes after it. JSON text that does not parse, for example a body that the SDK cut, gets `"key": "[Filtered]"` for each sensitive key.
+- The scrubber now applies the PII rules to `message.params` and to `exception.values[].mechanism.description`.
 - A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
 
 ### Fixed
