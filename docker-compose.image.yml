@@ -53,6 +53,16 @@ x-app: &app
     # The container name. The app prints it in the commands that it shows,
     # for example "docker exec -i rustybar rustybar mcp:start" of mcp:connect.
     RUSTYBAR_CONTAINER: ${RUSTYBAR_CONTAINER:-rustybar}
+    # A reverse proxy on the host reaches the app from the gateway of the
+    # Docker network, not from 127.0.0.1. Put that gateway in TRUSTED_PROXIES
+    # in .env. Without it, the app sees one address for all clients, so the
+    # login limit and the ingest limits are one limit for all clients. Find
+    # the gateway (the network name is "<folder>_default"):
+    #   docker network inspect rustybar_default --format '{{(index .IPAM.Config 0).Gateway}}'
+    # Then add this line to .env, with the address of the gateway:
+    #   TRUSTED_PROXIES=172.18.0.1
+    # Do not use TRUSTED_PROXIES=* when clients can reach the app port with
+    # no proxy. "rustybar doctor" warns about both cases.
   volumes:
     # The SQLite database, the app key file, the storage folder, the spool
     # of the ingest and the Caddy certificates.
