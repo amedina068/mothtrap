@@ -15,6 +15,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A key, a token or a project over its rate limit got `429` only after the ingest read and decoded the body. Now the ingest checks the rate limit before the read, with no token taken. The `429` answer has the same body and the same `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers.
 - The limit of 60 failures for each address counted each IPv6 address on its own, so one host with a /64 network had no limit. Now an IPv6 address counts with its /64 network. When the limiter keeps 10,000 addresses, it removes the addresses with the fewest failures. Before, it removed all addresses, also the blocked ones.
 
+### Fixed
+
+- The unmute job (`issues:unmute`) could undo a user change. It read the issues with an ended mute, and then set each one to unresolved with no check of the status. A resolve or a new mute between the read and the write was lost, and the activity showed a false "unmuted" row. Now the write checks the status and the mute end again, and writes the activity row only for an issue that it changed. Each chunk of 500 issues is one transaction.
+- An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
+- On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
+
 ## [0.3.6] - 2026-12-16
 
 This release corrects the four performance problems that the sizing benchmarks of v0.3.4 found, and a race in the key cache of the ingest. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: the rate limits of the REST API and the MCP servers now count in the memory of the process, so a restart sets them back to zero.
