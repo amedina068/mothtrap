@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- One request with a public DSN key could stop the event storage of every project. A timestamp at the largest year of chrono (`+262142-12-31T23:59:59.9999999`) made the worker panic while it rounded the fraction. The worker then read the same batch again and again. Now the time arithmetic is checked, and the event gets the time when the server received it.
+- The ingest accepted SDK times outside the years 0001 to 9999, and wrote them as `occurred_at` values that are not RFC 3339. Now such a time is not read, and the event gets the time when the server received it.
 - A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
 
 ### Fixed
