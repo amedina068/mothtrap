@@ -11,7 +11,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
-use crate::models::{IssueStatus, Project, User};
+use crate::models::{IssueStatus, OrganizationUser, Project, User};
 use crate::queries::issue_list;
 use crate::services::project_access;
 use crate::support::{transaction, utc};
@@ -72,14 +72,19 @@ pub async fn change_one(
     change: &IssueStateChange,
 ) -> laravel::Result<IssueState> {
     authorize(project, actor).await?;
-    let assignee = resolve_assignee(project, change).await?;
 
     let state = transaction::write(async |_| {
+        let assignee = resolve_assignee(project, change).await?;
         let current = locked(project.id, &[issue_id]).await?.pop().or_abort(404)?;
-        let (state, activity) = apply(current, change, assignee.as_ref()).await?;
-        record(actor, activity).await?;
+        let applied = apply(current, change, assignee.as_ref()).await?;
 
-        Ok(state)
+        if applied.changed {
+            forget_totals_after_commit(project.id).await?;
+        }
+
+        record(actor, applied.activity).await?;
+
+        Ok(applied.state)
     })
     .await?;
 
@@ -97,19 +102,25 @@ pub async fn change_many(
     change: &IssueStateChange,
 ) -> laravel::Result<usize> {
     authorize(project, actor).await?;
-    let assignee = resolve_assignee(project, change).await?;
     let mut ids = ids.to_vec();
     ids.sort_unstable();
     ids.dedup();
 
     let count = transaction::write(async |_| {
+        let assignee = resolve_assignee(project, change).await?;
         let issues = locked(project.id, &ids).await?;
         let count = issues.len();
         let mut activity = Vec::new();
+        let mut changed = false;
 
         for current in issues {
-            let (_, rows) = apply(current, change, assignee.as_ref()).await?;
-            activity.extend(rows);
+            let applied = apply(current, change, assignee.as_ref()).await?;
+            changed |= applied.changed;
+            activity.extend(applied.activity);
+        }
+
+        if changed {
+            forget_totals_after_commit(project.id).await?;
         }
 
         record(actor, activity).await?;
@@ -132,15 +143,21 @@ pub(crate) async fn authorize(project: &Project, actor: &User) -> laravel::Resul
 /// The assignee among the members of the organization of the project. A user who does not exist
 /// and a user of another organization get the same error, so the error does not show which users
 /// exist.
+///
+/// Call it inside the transaction of the change. It locks the membership row, so a removal of the
+/// member waits for the commit and then removes the new assignment too.
 async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> laravel::Result<Option<Assignee>> {
     let Some(user_id) = change.assignee_id.filter(|_| change.changes_assignee) else {
         return Ok(None);
     };
 
-    let user = match project_access::role_in(user_id, project.organization_id).await? {
-        Some(_) => User::find(user_id).await?,
-        None => None,
-    };
+    let is_member = OrganizationUser::query()
+        .filter(OrganizationUser::organization_id.eq(project.organization_id) & OrganizationUser::user_id.eq(user_id))
+        .lock_for_update()
+        .first()
+        .await?
+        .is_some();
+    let user = if is_member { User::find(user_id).await? } else { None };
 
     match user {
         Some(user) => Ok(Some(Assignee {
@@ -162,12 +179,26 @@ async fn locked(project_id: i64, ids: &[i64]) -> laravel::Result<Vec<IssueState>
         .await
 }
 
+/// Resets the cached issue totals of the project after the commit. A change of many issues
+/// registers it one time.
+async fn forget_totals_after_commit(project_id: i64) -> laravel::Result<()> {
+    db::after_commit(async move || issue_list::forget_totals(project_id).await).await
+}
+
+/// The result of a change to one issue.
+struct Applied {
+    state: IssueState,
+    activity: Vec<ActivityRow>,
+    /// True when the change wrote a column.
+    changed: bool,
+}
+
 /// Writes the changed columns of one issue and returns its new state and its activity rows.
 async fn apply(
     current: IssueState,
     change: &IssueStateChange,
     assignee: Option<&Assignee>,
-) -> laravel::Result<(IssueState, Vec<ActivityRow>)> {
+) -> laravel::Result<Applied> {
     if change.in_next_release && current.last_release.is_none() {
         invalid!(in_next_release => NO_RELEASE);
     }
@@ -234,7 +265,11 @@ async fn apply(
     }
 
     if columns.names.is_empty() {
-        return Ok((current, Vec::new()));
+        return Ok(Applied {
+            state: current,
+            activity: Vec::new(),
+            changed: false,
+        });
     }
 
     let assignee_changed = columns.names.contains(&"assigned_user_id");
@@ -243,9 +278,6 @@ async fn apply(
         .filter(col("id").eq(current.id))
         .update(values)
         .await?;
-
-    let project_id = current.project_id;
-    db::after_commit(async move || issue_list::forget_totals(project_id).await).await?;
 
     let state: IssueState = db::table("issues")
         .select(STATE_COLUMNS)
@@ -274,7 +306,11 @@ async fn apply(
         });
     }
 
-    Ok((state, activity))
+    Ok(Applied {
+        state,
+        activity,
+        changed: true,
+    })
 }
 
 fn status_activity(state: &IssueState, status: IssueStatus) -> ActivityRow {
