@@ -161,6 +161,106 @@ async fn a_valid_key_decodes_at_most_20_mib(laravel: Application) {
     assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
+/// The largest zstd block: 128 KiB.
+const ZSTD_BLOCK: usize = 128 * 1024;
+
+/// A zstd frame that decodes to `head` and then `blocks` RLE blocks of
+/// 128 KiB of `fill`. Each RLE block is 4 bytes, so 1 GiB of output is
+/// 32 KiB of body: a ratio of about 32768 to 1. The frame header gives no
+/// content size and a window of 128 KiB.
+fn zstd_bomb(head: &[u8], fill: u8, blocks: usize) -> Vec<u8> {
+    fn block_header(last: bool, kind: u32, size: usize) -> [u8; 3] {
+        let value = u32::from(last) | (kind << 1) | (u32::try_from(size).unwrap() << 3);
+        let bytes = value.to_le_bytes();
+        [bytes[0], bytes[1], bytes[2]]
+    }
+    // The magic number, a frame header descriptor with no flags, and a
+    // window descriptor of 2^17 bytes.
+    let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x38];
+    if !head.is_empty() {
+        // A raw block.
+        frame.extend_from_slice(&block_header(false, 0, head.len()));
+        frame.extend_from_slice(head);
+    }
+    for index in 0..blocks {
+        // An RLE block: one byte, repeated `ZSTD_BLOCK` times.
+        frame.extend_from_slice(&block_header(index + 1 == blocks, 1, ZSTD_BLOCK));
+        frame.push(fill);
+    }
+    frame
+}
+
+fn zstd_post(uri: &str, content_type: &str, extra: &[(&str, &str)], body: Vec<u8>) -> Request<Body> {
+    let mut headers = vec![("content-type", content_type), ("content-encoding", "zstd")];
+    headers.extend_from_slice(extra);
+    post_with(uri, &headers, body)
+}
+
+/// ruzstd 0.8.3 had a zstd decompression bomb (RUSTSEC-2026-0344). With a
+/// valid key, the ingest decodes a zstd body only up to the decoded size
+/// limit (`take` in `body::decode`) and answers 413. The decoded bytes stay
+/// at the limit, not at the 1 GiB of the bomb, so the memory stays bounded.
+#[laravel::test]
+async fn a_zstd_bomb_with_a_valid_key_stops_at_the_decoded_limit(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let gib_blocks = 1024 * MIB / ZSTD_BLOCK;
+    let dsn_header = format!("{{\"dsn\":\"http://{SENTRY_KEY}@localhost/1\"}}\n");
+    let query_uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+
+    // The decoder accepts the frame, so a 413 is the size limit and not a
+    // decode error.
+    let sample = zstd_bomb(b"{}\n", b' ', 2);
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(sample.as_slice()).unwrap();
+    let mut plain = Vec::new();
+    std::io::Read::read_to_end(&mut decoder, &mut plain).unwrap();
+    assert_eq!(plain.len(), 3 + 2 * ZSTD_BLOCK);
+
+    let cases = [
+        (
+            "envelope with the key in the query",
+            query_uri.as_str(),
+            "application/x-sentry-envelope",
+            &[][..],
+            zstd_bomb(b"{}\n", b' ', gib_blocks),
+            http::MAX_ENVELOPE_BYTES,
+        ),
+        (
+            "envelope with the key only in the DSN",
+            "/api/1/envelope/",
+            "application/x-sentry-envelope",
+            &[][..],
+            zstd_bomb(dsn_header.as_bytes(), b'\n', gib_blocks),
+            http::MAX_ENVELOPE_BYTES,
+        ),
+        (
+            "Rollbar item with a valid token",
+            "/api/1/item/",
+            "application/json",
+            &[("x-rollbar-access-token", ROLLBAR_SERVER)][..],
+            zstd_bomb(b"{\"data\":{\"pad\":\"", b'x', gib_blocks),
+            http::MAX_EVENT_BODY_BYTES,
+        ),
+    ];
+    for (name, uri, content_type, extra, body, limit) in cases {
+        assert!(body.len() < 40 * 1024, "{name}: the bomb is small: {}", body.len());
+        let before = app.state.metrics().decoded_bytes.total();
+        let started = Instant::now();
+        let answer = app.send(zstd_post(uri, content_type, extra, body)).await;
+        let elapsed = started.elapsed();
+        let decoded = app.state.metrics().decoded_bytes.total() - before;
+        assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE, "{name}: {}", answer.json);
+        // The DSN case also decodes the first line before the key check.
+        let bound = (limit + 1 + http::MAX_ENVELOPE_HEADER_BYTES) as u64;
+        assert!(decoded <= bound, "{name}: the ingest decoded {decoded} bytes");
+        assert!(
+            decoded > limit as u64,
+            "{name}: the ingest decoded only {decoded} bytes"
+        );
+        assert!(elapsed < Duration::from_secs(5), "{name}: {elapsed:?}");
+    }
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
 #[laravel::test]
 async fn an_envelope_with_more_than_100_items_is_413(laravel: Application) {
     let app = TestApp::new(&laravel).await;
