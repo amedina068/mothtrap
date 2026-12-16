@@ -99,4 +99,9 @@ pub mod http {
     /// The maximum body of `/store/` and of the Rollbar route, before and
     /// after decompression. One event is at most `MAX_EVENT_BYTES`.
     pub const MAX_EVENT_BODY_BYTES: usize = super::MAX_EVENT_BYTES;
+    /// The maximum content codings in `Content-Encoding`, not counting
+    /// `identity`. The SDKs send one coding. Each coding adds one decoder
+    /// with its own buffers, so a request with more codings gets `400`
+    /// before the ingest reads the body.
+    pub const MAX_CODINGS: usize = 2;
 }

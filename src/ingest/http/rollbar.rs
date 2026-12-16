@@ -16,6 +16,9 @@
 //!
 //! A full spool gets 429 before the handler reads or decodes the body. With
 //! a token in the header, the check also covers the share of the project.
+//!
+//! An unknown `Content-Encoding` or too many codings get 400 before the
+//! handler reads the body.
 
 use std::fmt::Display;
 use std::sync::Arc;
@@ -220,6 +223,11 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
         if let Some(answer) = full_spool(&problem, token_limit, state.now().timestamp()) {
             return full_unread(state, &ANSWERS, body, limit, answer).await;
         }
+    }
+    // An unknown coding or too many codings get 400 before the read.
+    if let Err(problem) = body::check_encoding(&parts.headers) {
+        let refusal = Refusal::Other(body_error(problem));
+        return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
     }
     // With no token in the header, the token is in the body. Until the token check, the body
     // holds bytes of the budget of the requests with no checked key.

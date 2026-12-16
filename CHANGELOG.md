@@ -13,11 +13,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The scrubber now applies the PII rules to `message.params` and to `exception.values[].mechanism.description`.
 - One request with a public DSN key could stop the event storage of every project. A timestamp at the largest year of chrono (`+262142-12-31T23:59:59.9999999`) made the worker panic while it rounded the fraction. The worker then read the same batch again and again. Now the time arithmetic is checked, and the event gets the time when the server received it.
 - The ingest accepted SDK times outside the years 0001 to 9999, and wrote them as `occurred_at` values that are not RFC 3339. Now such a time is not read, and the event gets the time when the server received it.
-- A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
+- One request with no key could stop the ingest. The ingest made one decoder for each coding in `Content-Encoding`, with no limit. A header with 40,000 `gzip` codings overflowed the stack of a decode thread and stopped the process, and 10,000 codings used about 500 MB of memory. Now a request can have at most 2 codings (`identity` does not count). The ingest checks the header before it reads the body, and a request with more codings, or with an unknown coding, gets `400` with the same answer as an unknown coding before.
+- A form body (`application/x-www-form-urlencoded`) with millions of fields used a lot of memory. The ingest kept every field before it chose the payload field: 20 MiB of `a&` used about 800 MB. A browser DSN key is public, so any visitor of an app could send such a body. Now the ingest reads the fields one at a time and keeps only the field that it chooses. The chosen field is the same as before.
 
 ### Fixed
 
 - An issue of v0.3.3 kept its old secondary hash when a PHP 8.4 closure name was only in a frame that is not in-app. The fingerprint found the issue, but an event with other in-app flags then made a new issue. Now the worker gives the issue the new secondary hash, with the same rule as for an old fingerprint.
+- The unmute job (`issues:unmute`) could undo a user change. It read the issues with an ended mute, and then set each one to unresolved with no check of the status. A resolve or a new mute between the read and the write was lost, and the activity showed a false "unmuted" row. Now the write checks the status and the mute end again, and writes the activity row only for an issue that it changed. Each chunk of 500 issues is one transaction.
+- An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
+- On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
+
+### Changed
+
+- A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
+
+## [0.3.6] - 2026-12-16
+
+This release corrects the four performance problems that the sizing benchmarks of v0.3.4 found, and a race in the key cache of the ingest. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: the rate limits of the REST API and the MCP servers now count in the memory of the process, so a restart sets them back to zero.
+
+The same load tests on the same host, before (v0.3.4) and after (`main` with these fixes): a restart on SQLite stopped the ingest for 3.6 s, not 12.7 s. On Postgres under ingest load, the REST issue list answered in 16 ms (p50) and 67 ms (p95), not 165 ms and 217 ms. After a prune, the SQLite WAL file had 0 bytes, not 94 MiB. `docs/benchmarks.md` has all the numbers.
+
+### Fixed
+
 - The ingest missed a change of a key or a project in the same second as a reload of its key cache. The cache reloads when the row count or `MAX(updated_at)` changes, and `updated_at` has whole seconds. A new rate limit, or a disabled key, thus stayed out of the cache until the next change. Now, after each reload for a change, the next check (5 seconds later) reloads one more time. This race also made the `rate_limit` check of the php-sentry compat suite fail at random.
 - When the spool is full, the ingest answers `429` before it reads or decodes the body, on the Sentry envelope and store routes and on the Rollbar item route. Before, the `429` came after the full decode, so clients that did not wait for `Retry-After` used the CPU of the writer. The answer, the status and the `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers are the same. With the key in the header or the query, the check also covers the share of the project.
 - A restart on SQLite stopped the ingest for about 13 seconds. The start script looked up the name `postgres` to warn about an unused Postgres service, and on some hosts the DNS server did not answer for 10 seconds. Now the script does the lookup only on a Docker network with the Docker DNS server, with a time limit of 1 second. Each attempt of the database wait has a time limit of 5 seconds (before: 10 seconds).
@@ -27,8 +44,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - A REST API or MCP request writes to the database at most one time. The rate limits of `/api/v1`, `/mcp` and `/mcp/admin`, and the limit of 60 tokens that are not valid for each address, now count in the memory of the process, not in the cache tables. The token writes `last_used_at` at most one time each minute. Before, each request made 3 or 4 commits, and on Postgres under ingest load the p50 was about 165 ms. The limits and the `429` answers are the same. A restart sets the counts back to zero.
 
+### Security
+
+- A new regression test sends the exact shape of RUSTSEC-2026-0344 to the ingest: a zstd body of 18 KB with one block that makes 1 GiB. ruzstd 0.8.3 decoded the whole block into memory. ruzstd 0.9.1 refuses the block after 128 KiB, and the ingest answers `400` at once.
+
 ### Docs
 
+- `docs/benchmarks.md` has a "v0.3.6 update" section with the numbers of the load tests before and after the fixes of this release.
 - INSTALL.md has a "Server size" section, from load tests of the v0.3.4 image at 1, 2 and 4 vCPU on SQLite and Postgres: sizes by monthly volume and peak rate, a disk formula, the retention setting, when to use Postgres, and a comparison with Sentry self-hosted. The README has a short version, and `docs/benchmarks.md` has the method, the commands and the raw results.
 
 ## [0.3.5] - 2026-12-16
@@ -444,7 +466,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/amedina068/rustybar/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/amedina068/rustybar/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/amedina068/rustybar/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/amedina068/rustybar/compare/v0.3.2...v0.3.3

@@ -20,7 +20,9 @@
 //!    the project. A full spool gets 429 before the handler reads or decodes
 //!    the body. With the key only in the DSN, a full spool gets 429 before
 //!    the first bytes, and a project with its full share after them.
-//! 4. The handler decodes and parses the full body on the blocking threads
+//! 4. The handler checks the `Content-Encoding` header before it reads the
+//!    body. An unknown coding or too many codings get 400.
+//! 5. The handler decodes and parses the full body on the blocking threads
 //!    (`AppState::decode`).
 
 use std::collections::HashMap;
@@ -74,6 +76,12 @@ fn body_error(problem: &BodyError) -> Response {
 
 fn too_large() -> Response {
     error(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.")
+}
+
+/// Checks the `Content-Encoding` from the headers, before the handler reads the body. The answer
+/// is the same as for a coding error of the decode.
+fn check_encoding(headers: &HeaderMap) -> Result<(), Refusal> {
+    body::check_encoding(headers).map_err(|problem| Refusal::Other(body_error(&problem)))
 }
 
 /// The answer when the handler cannot read the body. `Busy` counts as a 429.
@@ -438,6 +446,9 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
             if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
                 return full_unread(state, &ANSWERS, body, limit, answer).await;
             }
+            if let Err(refusal) = check_encoding(&parts.headers) {
+                return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
+            }
             match body::read(body, limit, timeout).await {
                 Ok(raw) => (accepted, raw),
                 Err(problem) => return read_error(state, &problem),
@@ -448,6 +459,9 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
                 && let Some(answer) = full_spool(&SpoolError::Full)
             {
                 return full_unread(state, &ANSWERS, body, limit, answer).await;
+            }
+            if let Err(refusal) = check_encoding(&parts.headers) {
+                return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
             }
             let prefix =
                 match body::read_prefix(body, DSN_PREFIX_BYTES, limit, timeout, state.unverified_budget()).await {
@@ -578,6 +592,9 @@ pub async fn store(state: &AppState, request: Request, client_ip: Option<String>
     };
     if let Some(answer) = state.spool().room(project_id).err().as_ref().and_then(full_spool) {
         return full_unread(state, &ANSWERS, body, limit, answer).await;
+    }
+    if let Err(refusal) = check_encoding(&parts.headers) {
+        return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
     }
     let raw = match body::read(body, limit, state.body_timeout()).await {
         Ok(raw) => raw,
