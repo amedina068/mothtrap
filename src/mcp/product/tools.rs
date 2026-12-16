@@ -16,7 +16,7 @@ use crate::mcp::ToolOutput;
 use crate::mcp::args::{Args, Rule};
 use crate::models::{Event, Issue, IssueComment, IssueStatus, Project};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{issue_detail, keyset_pages};
+use crate::queries::{issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
 use crate::services::{project_access, projects};
@@ -79,22 +79,9 @@ fn bad_cursor() -> ToolOutput {
 /// The issue when the token user can see its project. An issue of another organization is the
 /// same as an id that does not exist.
 async fn find_issue(token: &ApiToken, id: i64) -> laravel::Result<Option<(Issue, Project)>> {
-    let Some(issue) = Issue::find(id).await? else {
-        return Ok(None);
-    };
-    let Some(project) = Project::find(issue.project_id).await? else {
-        return Ok(None);
-    };
-
-    if project.deleted_at.is_some()
-        || project_access::role_in(token.user.id, project.organization_id)
-            .await?
-            .is_none()
-    {
-        return Ok(None);
-    }
-
-    Ok(Some((issue, project)))
+    Ok(project_access::find_issue(&token.user, id)
+        .await?
+        .map(|(issue, project, _)| (issue, project)))
 }
 
 fn page_value<T>(page: CursorPage<T>, data: Vec<Value>) -> Value {
@@ -658,7 +645,7 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         return Ok(bad_cursor());
     };
     let versions: Vec<String> = page.items.iter().map(|release| release.version.clone()).collect();
-    let counts = new_issue_counts(project.id, versions).await?;
+    let counts = release_summary::new_issue_counts(project.id, versions).await?;
     let data: Vec<Value> = page
         .items
         .iter()
@@ -676,28 +663,4 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         json!({ "id": project.id, "slug": project.slug }),
         page_value(page, data),
     )))
-}
-
-#[derive(db::FromRow)]
-struct NewIssues {
-    first_release: String,
-    total: i64,
-}
-
-async fn new_issue_counts(
-    project_id: i64,
-    versions: Vec<String>,
-) -> laravel::Result<std::collections::HashMap<String, i64>> {
-    if versions.is_empty() {
-        return Ok(Default::default());
-    }
-
-    let rows = db::query!(
-        "SELECT first_release, COUNT(*) AS total FROM issues \
-         WHERE project_id = {project_id} AND first_release IN ({...versions}) GROUP BY first_release"
-    )
-    .select_as::<NewIssues>()
-    .await?;
-
-    Ok(rows.into_iter().map(|row| (row.first_release, row.total)).collect())
 }

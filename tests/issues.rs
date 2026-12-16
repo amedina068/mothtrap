@@ -664,3 +664,29 @@ async fn an_unverified_user_must_verify_the_email_first(app: Application) -> lar
 
     Ok(())
 }
+
+#[laravel::test]
+async fn find_issue_hides_the_issues_that_the_user_cannot_see(app: Application) -> laravel::Result<()> {
+    use app::services::project_access;
+
+    let (user, _, project) = workspace(Role::Member).await?;
+    let (_, _, other_project) = workspace(Role::Owner).await?;
+    let mine = create_issue(project.id, NewIssue::default()).await?;
+    let theirs = create_issue(other_project.id, NewIssue::default()).await?;
+
+    let found = project_access::find_issue(&user, mine)
+        .await?
+        .expect("the issue of the user");
+    assert_eq!((found.0.id, found.1.id, found.2), (mine, project.id, Role::Member));
+    assert!(project_access::find_issue(&user, theirs).await?.is_none());
+    assert!(project_access::find_issue(&user, i64::MAX).await?.is_none());
+
+    db::table("projects")
+        .filter(db::col("id").eq(project.id))
+        .update(db::values! { deleted_at: app::support::utc::civil(laravel::now().timestamp()) })
+        .await?;
+    assert!(project_access::find_issue(&user, mine).await?.is_none());
+    let _ = app;
+
+    Ok(())
+}

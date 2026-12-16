@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
 use crate::models::{PersonalAccessToken, User};
-use crate::services::api_tokens::{self, PRODUCT, USER_TYPE};
+use crate::services::api_tokens::{self, USER_TYPE};
 
 /// Create an API token for a user.
 #[command("token:create")]
@@ -59,7 +59,7 @@ pub async fn token_create(
     }
 
     let abilities: Vec<String> = match &abilities {
-        None => PRODUCT.iter().map(|ability| (*ability).to_owned()).collect(),
+        None => api_tokens::default_abilities(),
         Some(list) => list.split(',').map(str::to_owned).collect(),
     };
     let created = match api_tokens::parse_expiry(Some(&expires)) {
@@ -84,10 +84,7 @@ pub async fn token_create(
         output.warn("Keep this token now. The command does not show it again.");
     }
 
-    let mut token = serde_json::to_value(api_tokens::describe_with(&created.token, Some(&owner)))?;
-    token["value"] = json!(created.plain_text);
-
-    output.ok(&json!({ "token": token }))
+    output.ok(&json!({ "token": api_tokens::created_json(&created, &owner)? }))
 }
 
 /// List the API tokens. The values are never shown.

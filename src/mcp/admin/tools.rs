@@ -295,9 +295,7 @@ async fn create_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> la
     let days = args.i64("expires_in_days").unwrap_or(DEFAULT_EXPIRY_DAYS);
     let now = laravel::now().timestamp();
     let expires_at = now.checked_add((days * 24).hours()).unwrap_or(now);
-    let abilities: Vec<String> = args
-        .strings("abilities")
-        .unwrap_or_else(|| PRODUCT.iter().map(|ability| (*ability).to_owned()).collect());
+    let abilities: Vec<String> = args.strings("abilities").unwrap_or_else(api_tokens::default_abilities);
     let name = args.str("name").unwrap_or_default();
 
     if let Some(output) = preview(
@@ -316,12 +314,7 @@ async fn create_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> la
 
     Ok(
         match api_tokens::create_token(&owner, name, &abilities, Some(expires_at)).await? {
-            Ok(created) => {
-                let mut token = serde_json::to_value(api_tokens::describe_with(&created.token, Some(&owner)))?;
-                token["value"] = json!(created.plain_text);
-
-                ok(&json!({ "token": token }))
-            }
+            Ok(created) => ok(&json!({ "token": api_tokens::created_json(&created, &owner)? })),
             Err(failure) => error(
                 "invalid_token_request",
                 &failure.0,

@@ -111,3 +111,28 @@ async fn the_releases_of_another_organization_answer_404(app: Application) -> la
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_new_issue_counts_are_shared_by_the_api_and_mcp(app: Application) -> laravel::Result<()> {
+    let (_, project, _) = workspace(Role::Owner).await?;
+    let other = other_project().await?;
+    issue(&project, "First", Some("1.0.0")).await?;
+    issue(&project, "Second", Some("1.0.0")).await?;
+    issue(&project, "Third", Some("1.1.0")).await?;
+    issue(&other, "Elsewhere", Some("1.0.0")).await?;
+
+    let counts =
+        app::queries::release_summary::new_issue_counts(project.id, vec!["1.0.0".to_owned(), "2.0.0".to_owned()])
+            .await?;
+
+    assert_eq!(counts.get("1.0.0"), Some(&2));
+    assert_eq!(counts.get("2.0.0"), None);
+    assert!(
+        app::queries::release_summary::new_issue_counts(project.id, Vec::new())
+            .await?
+            .is_empty()
+    );
+    let _ = app;
+
+    Ok(())
+}

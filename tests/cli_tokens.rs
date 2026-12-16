@@ -255,3 +255,20 @@ async fn stored_token(owner: &User, index: usize, abilities: &[String]) -> larav
 
     Ok(format!("{}|{secret}", token.id))
 }
+
+#[laravel::test]
+async fn the_cli_and_mcp_share_the_created_token_json(app: Application) -> laravel::Result<()> {
+    let owner = owner().await?;
+    let created = api_tokens::create_token(&owner, "agent", &api_tokens::default_abilities(), None)
+        .await?
+        .expect("a valid token request");
+    let json = api_tokens::created_json(&created, &owner)?;
+
+    assert_eq!(api_tokens::default_abilities(), PRODUCT);
+    assert_eq!(json["value"], created.plain_text);
+    assert_eq!(json["name"], "agent");
+    assert_eq!(json["user"]["email"], owner.email);
+    let _ = app;
+
+    Ok(())
+}
