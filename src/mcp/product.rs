@@ -1,4 +1,4 @@
-//! The tools of the product MCP server at `/mcp`, as `App\Mcp\Tools\ProductTool` in the PHP app.
+//! The tools of the product MCP server at `/mcp`.
 //!
 //! - Each tool needs one token ability. A token without it does not see the tool in
 //!   `tools/list`, and a call gets `missing_ability`.
@@ -73,13 +73,7 @@ pub fn error(code: &str, message: &str, fix: &str) -> ToolOutput {
     })))
 }
 
-pub fn invalid_arguments(message: &str) -> ToolOutput {
-    error(
-        "invalid_arguments",
-        message,
-        "Correct the arguments and call the tool again.",
-    )
-}
+pub use crate::mcp::args::invalid_arguments;
 
 pub fn forbidden() -> ToolOutput {
     error(

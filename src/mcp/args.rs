@@ -6,9 +6,21 @@
 //! rules. An argument that is missing or null checks only `Required` and `Prohibited`.
 
 use laravel::time::Timestamp;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::actions::issues::state_change::parse_time;
+use crate::mcp::{ToolOutput, protocol};
+
+/// The error result of arguments that are not valid, for the product and the admin tools.
+pub fn invalid_arguments(message: &str) -> ToolOutput {
+    ToolOutput::Error(protocol::pretty(&json!({
+        "error": {
+            "code": "invalid_arguments",
+            "message": message,
+            "fix": "Correct the arguments and call the tool again.",
+        },
+    })))
+}
 
 /// One rule of an argument.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,6 +66,11 @@ impl<'a> Args<'a> {
 
     /// Checks each argument against its rules. The error is all failed messages, joined with a
     /// space.
+    /// Checks the rules. The error is the `invalid_arguments` result of the tool.
+    pub fn check(&self, rules: &[(&str, &[Rule])]) -> Result<(), ToolOutput> {
+        self.validate(rules).map_err(|message| invalid_arguments(&message))
+    }
+
     pub fn validate(&self, rules: &[(&str, &[Rule])]) -> Result<(), String> {
         self.validate_with(rules, &[])
     }

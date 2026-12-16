@@ -96,7 +96,7 @@ docker rm -f rustybar-test-pg
 
 `src/testing.rs` sets the test environment. Write HTTP feature tests in `tests/`, one file for each resource. The `testing-laravel-rust-apps` skill in `.agents/skills/` gives the rules.
 
-The ingest tests are `tests/ingest_*.rs`. They send the requests through the test app, and run the worker with `Ingest::process`. `cargo test --workspace` also runs the tests of `crates/ingest-core`, which read `tests/fixtures`.
+The ingest tests are in `tests/ingest/` (one test binary, `cargo test --test ingest`). They send the requests through the test app, and run the worker with `Ingest::process`. `cargo test --workspace` also runs the tests of `crates/ingest-core`, which read `tests/fixtures`.
 
 ## Compat tests
 
@@ -125,6 +125,18 @@ cargo test
 ```
 
 `rustfmt.toml` sets a line width of 120. Clippy must give no warning.
+
+### Dependency audit
+
+CI runs `cargo audit --deny warnings` and `npm audit --omit=dev --audit-level=high` on each push, on each pull request, each Monday, and before each image release (`.github/workflows/audit.yml`). A new advisory stops the build. To run the audit on your machine:
+
+```bash
+cargo install cargo-audit --version 0.23.0 --locked
+cargo audit --deny warnings
+npm audit --omit=dev --audit-level=high
+```
+
+If an advisory has a fixed version, update the crate or the package. Add an advisory to the `ignore` list of `.cargo/audit.toml` only when no fixed version exists. Write the reason next to it.
 
 ### Frontend checks
 

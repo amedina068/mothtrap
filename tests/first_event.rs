@@ -8,11 +8,11 @@ use app::actions::create_project::create_project;
 use app::models::{KeyKind, KeyScope, Organization, OrganizationUser, Project, ProjectKey, Role, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::{event, issue, member_of, other_project, utc, workspace};
+use support::{event, issue, member_of, other_project, project_workspace, utc};
 
 /// A project made by `CreateProject`, with its three keys, and its owner.
 async fn new_project() -> laravel::Result<(User, Project, Organization)> {
-    let (owner, _, organization) = workspace(Role::Owner).await?;
+    let (owner, organization, _) = project_workspace(Role::Owner).await?;
     let project = create_project(&organization, "Backend", Some("laravel")).await?;
 
     Ok((owner, project, organization))

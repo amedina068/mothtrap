@@ -12,8 +12,14 @@
 //! - The handlers read the body before they answer, also for an early
 //!   answer (`drain`). They decode the body only after the key check, and
 //!   on the blocking threads (`AppState::decode`).
+//! - Each read has a time limit (`Settings::body_timeout`). Before the key
+//!   check, the bytes that a handler holds come from one shared budget
+//!   (`Settings::unverified_body_bytes`). With no free bytes, the answer is
+//!   429.
 
 use std::io::{self, BufRead, BufReader, Read};
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::HeaderMap;
@@ -22,6 +28,7 @@ use bytes::Bytes;
 use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
 use futures_util::StreamExt;
 use ingest_core::limits::http::MAX_BODY_BYTES;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum BodyError {
@@ -35,38 +42,258 @@ pub enum BodyError {
     Read,
     #[error("the envelope header is longer than {0} bytes")]
     LongHeader(usize),
+    #[error("the request body did not arrive in time")]
+    Timeout,
+    #[error("the server holds too many request bodies with no checked key")]
+    Busy,
 }
 
 /// Reads the body with a limit on the bytes before decompression. When the
 /// body is larger than `limit`, it reads and discards the rest (`drain`),
-/// and then returns `TooLarge`.
-pub async fn read(body: Body, limit: usize) -> Result<Bytes, BodyError> {
+/// and then returns `TooLarge`. The whole read must end in `timeout`.
+pub async fn read(body: Body, limit: usize, timeout: Duration) -> Result<Bytes, BodyError> {
     let mut stream = body.into_data_stream();
-    let mut chunks: Vec<Bytes> = Vec::new();
-    let mut total = 0;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| BodyError::Read)?;
-        total += chunk.len();
-        if total > limit {
-            drop(chunks);
-            discard(&mut stream, total).await;
+    within(timeout, async move {
+        let mut chunks = Chunks::default();
+        chunks.collect(&mut stream, limit + 1, None).await?;
+        chunks.finish(&mut stream, limit).await
+    })
+    .await
+}
+
+/// Reads a body before the key check. Each chunk takes its bytes from
+/// `budget`, the bytes that all the requests with no checked key can hold
+/// together. The `Hold` keeps the bytes until the caller drops it, after
+/// the key check. With no free bytes in `budget`, the result is `Busy`.
+pub async fn read_unverified(
+    body: Body,
+    limit: usize,
+    timeout: Duration,
+    budget: &Arc<Semaphore>,
+) -> Result<(Bytes, Hold), BodyError> {
+    let mut stream = body.into_data_stream();
+    within(timeout, async move {
+        let mut chunks = Chunks::default();
+        let mut hold = Hold::default();
+        if let Err(problem) = chunks.collect(&mut stream, limit + 1, Some((budget, &mut hold))).await {
+            drop(hold);
+            return Err(chunks.fail(&mut stream, limit, problem).await);
+        }
+        Ok((chunks.finish(&mut stream, limit).await?, hold))
+    })
+    .await
+}
+
+/// Reads the first `size` bytes of a body before the key check, or the
+/// whole body when it is shorter. The bytes come from `budget`, as in
+/// `read_unverified`. After the key check, `Prefix::read_rest` reads the
+/// rest of the body, and `Prefix::discard` discards it.
+pub async fn read_prefix(
+    body: Body,
+    size: usize,
+    limit: usize,
+    timeout: Duration,
+    budget: &Arc<Semaphore>,
+) -> Result<Prefix, BodyError> {
+    let mut stream = body.into_data_stream();
+    within(timeout, async move {
+        let mut chunks = Chunks::default();
+        let mut hold = Hold::default();
+        let ended = match chunks
+            .collect(&mut stream, size.min(limit + 1), Some((budget, &mut hold)))
+            .await
+        {
+            Ok(ended) => ended,
+            Err(problem) => {
+                drop(hold);
+                return Err(chunks.fail(&mut stream, limit, problem).await);
+            }
+        };
+        if chunks.total > limit {
+            drop(hold);
+            return Err(chunks.fail(&mut stream, limit, BodyError::TooLarge).await);
+        }
+        let total = chunks.total;
+        Ok(Prefix {
+            head: chunks.concat(),
+            rest: (!ended).then_some(stream),
+            total,
+            hold,
+        })
+    })
+    .await
+}
+
+/// The first bytes of a body, read before the key check.
+pub struct Prefix {
+    head: Bytes,
+    rest: Option<axum::body::BodyDataStream>,
+    total: usize,
+    hold: Hold,
+}
+
+impl Prefix {
+    /// The bytes that `read_prefix` read.
+    pub fn head(&self) -> &Bytes {
+        &self.head
+    }
+
+    /// Reads the rest of the body after the key check passed. The bytes of
+    /// the prefix go back to the budget first.
+    pub async fn read_rest(self, limit: usize, timeout: Duration) -> Result<Bytes, BodyError> {
+        let Prefix {
+            head,
+            rest,
+            total,
+            hold,
+        } = self;
+        drop(hold);
+        let mut chunks = Chunks {
+            chunks: vec![head],
+            total,
+        };
+        let Some(mut stream) = rest else {
+            return chunks.finish_ended(limit);
+        };
+        within(timeout, async move {
+            chunks.collect(&mut stream, limit + 1, None).await?;
+            chunks.finish(&mut stream, limit).await
+        })
+        .await
+    }
+
+    /// Discards the prefix and the rest of the body. It returns the size of
+    /// the body, at most a bit more than `MAX_BODY_BYTES`.
+    pub async fn discard(self, timeout: Duration) -> usize {
+        let Prefix { rest, total, .. } = self;
+        match rest {
+            Some(mut stream) => discard_within(&mut stream, total, timeout).await,
+            None => total,
+        }
+    }
+}
+
+/// A hold on bytes of the budget of the requests with no checked key.
+/// Dropping it gives the bytes back.
+#[derive(Default)]
+pub struct Hold(Option<OwnedSemaphorePermit>);
+
+impl Hold {
+    fn take(&mut self, budget: &Arc<Semaphore>, bytes: usize) -> Result<(), BodyError> {
+        if bytes == 0 {
+            return Ok(());
+        }
+        let count = u32::try_from(bytes).map_err(|_| BodyError::Busy)?;
+        let permit = Arc::clone(budget)
+            .try_acquire_many_owned(count)
+            .map_err(|_| BodyError::Busy)?;
+        match &mut self.0 {
+            Some(held) => held.merge(permit),
+            None => self.0 = Some(permit),
+        }
+        Ok(())
+    }
+}
+
+/// The chunks of a body that the ingest read.
+#[derive(Default)]
+struct Chunks {
+    chunks: Vec<Bytes>,
+    total: usize,
+}
+
+impl Chunks {
+    /// Reads chunks until the body ends or until `stop` bytes are read.
+    /// Returns true when the body ended.
+    async fn collect(
+        &mut self,
+        stream: &mut axum::body::BodyDataStream,
+        stop: usize,
+        mut budget: Option<(&Arc<Semaphore>, &mut Hold)>,
+    ) -> Result<bool, BodyError> {
+        while self.total < stop {
+            let Some(chunk) = stream.next().await else {
+                return Ok(true);
+            };
+            let chunk = chunk.map_err(|_| BodyError::Read)?;
+            self.total += chunk.len();
+            if let Some((budget, hold)) = &mut budget {
+                hold.take(budget, chunk.len())?;
+            }
+            self.chunks.push(chunk);
+        }
+        Ok(false)
+    }
+
+    /// The body after `collect`: `TooLarge` after a discard of the rest
+    /// when it is over `limit`, else the bytes.
+    async fn finish(self, stream: &mut axum::body::BodyDataStream, limit: usize) -> Result<Bytes, BodyError> {
+        if self.total > limit {
+            return Err(self.fail(stream, limit, BodyError::TooLarge).await);
+        }
+        Ok(self.concat())
+    }
+
+    fn finish_ended(self, limit: usize) -> Result<Bytes, BodyError> {
+        if self.total > limit {
             return Err(BodyError::TooLarge);
         }
-        chunks.push(chunk);
+        Ok(self.concat())
     }
-    // One chunk needs no copy.
-    Ok(match <[Bytes; 1]>::try_from(chunks) {
-        Ok([chunk]) => chunk,
-        Err(chunks) => Bytes::from(chunks.concat()),
-    })
+
+    /// Drops the chunks and discards the rest of the body. A body over
+    /// `limit` gives `TooLarge`, else the error stays.
+    async fn fail(self, stream: &mut axum::body::BodyDataStream, limit: usize, problem: BodyError) -> BodyError {
+        let Chunks { chunks, total } = self;
+        drop(chunks);
+        if problem == BodyError::Read {
+            return problem;
+        }
+        if discard(stream, total).await > limit {
+            BodyError::TooLarge
+        } else {
+            problem
+        }
+    }
+
+    fn concat(self) -> Bytes {
+        // One chunk needs no copy.
+        match <[Bytes; 1]>::try_from(self.chunks) {
+            Ok([chunk]) => chunk,
+            Err(chunks) => Bytes::from(chunks.concat()),
+        }
+    }
+}
+
+/// Runs a body read with a time limit. A body that does not arrive in time
+/// gives `Timeout`, and the bytes that it held go back.
+async fn within<T>(timeout: Duration, read: impl Future<Output = Result<T, BodyError>>) -> Result<T, BodyError> {
+    tokio::time::timeout(timeout, read)
+        .await
+        .unwrap_or(Err(BodyError::Timeout))
 }
 
 /// Reads the body to the end and keeps nothing. It returns the number of
 /// bytes. NGINX streams the body to the ingest, and it answers 502 when the
 /// ingest answers before it reads the body. So each early answer drains the
-/// body first. It stops after `MAX_BODY_BYTES`, the limit of NGINX.
-pub async fn drain(body: Body) -> usize {
-    discard(&mut body.into_data_stream(), 0).await
+/// body first. It stops after `MAX_BODY_BYTES`, the limit of NGINX, or
+/// after `timeout`.
+pub async fn drain(body: Body, timeout: Duration) -> usize {
+    discard_within(&mut body.into_data_stream(), 0, timeout).await
+}
+
+async fn discard_within(stream: &mut axum::body::BodyDataStream, start: usize, timeout: Duration) -> usize {
+    let mut total = start;
+    let _ = tokio::time::timeout(timeout, async {
+        while total <= MAX_BODY_BYTES {
+            match stream.next().await {
+                Some(Ok(chunk)) => total += chunk.len(),
+                _ => break,
+            }
+        }
+    })
+    .await;
+    total
 }
 
 async fn discard(stream: &mut axum::body::BodyDataStream, mut total: usize) -> usize {
@@ -368,12 +595,98 @@ mod tests {
     async fn read_drains_a_body_over_the_limit() {
         let chunks = (0..4).map(|_| Ok::<_, io::Error>(Bytes::from(vec![b' '; 1000])));
         let body = Body::from_stream(futures_util::stream::iter(chunks));
-        assert_eq!(read(body, 1500).await, Err(BodyError::TooLarge));
+        assert_eq!(read(body, 1500, SECOND).await, Err(BodyError::TooLarge));
 
         let chunks = (0..4).map(|_| Ok::<_, io::Error>(Bytes::from(vec![b' '; 1000])));
         let body = Body::from_stream(futures_util::stream::iter(chunks));
-        assert_eq!(drain(body).await, 4000);
-        assert_eq!(read(Body::from("abc"), 3).await.unwrap(), "abc");
+        assert_eq!(drain(body, SECOND).await, 4000);
+        assert_eq!(read(Body::from("abc"), 3, SECOND).await.unwrap(), "abc");
+    }
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// A body that sends `chunks` and then never ends.
+    fn stalled(chunks: Vec<Vec<u8>>) -> Body {
+        let chunks = futures_util::stream::iter(chunks.into_iter().map(|chunk| Ok::<_, io::Error>(Bytes::from(chunk))));
+        Body::from_stream(chunks.chain(futures_util::stream::pending()))
+    }
+
+    #[tokio::test]
+    async fn a_slow_body_stops_at_the_timeout_and_gives_its_bytes_back() {
+        let budget = Arc::new(Semaphore::new(10_000));
+        let short = Duration::from_millis(50);
+
+        assert_eq!(
+            read(stalled(vec![vec![b'x'; 100]]), 1000, short).await,
+            Err(BodyError::Timeout)
+        );
+        assert_eq!(
+            read_unverified(stalled(vec![vec![b'x'; 100]]), 1000, short, &budget)
+                .await
+                .err(),
+            Some(BodyError::Timeout)
+        );
+        assert_eq!(budget.available_permits(), 10_000);
+        assert_eq!(
+            read_prefix(stalled(vec![vec![b'x'; 100]]), 500, 1000, short, &budget)
+                .await
+                .err(),
+            Some(BodyError::Timeout)
+        );
+        assert_eq!(budget.available_permits(), 10_000);
+        let started = std::time::Instant::now();
+        assert_eq!(drain(stalled(vec![vec![b'x'; 100]]), short).await, 100);
+        assert!(started.elapsed() < SECOND);
+    }
+
+    #[tokio::test]
+    async fn the_bytes_before_the_key_check_come_from_the_budget() {
+        let budget = Arc::new(Semaphore::new(1000));
+        let (bytes, hold) = read_unverified(Body::from(vec![b'a'; 600]), 1000, SECOND, &budget)
+            .await
+            .unwrap();
+        assert_eq!(bytes.len(), 600);
+        assert_eq!(budget.available_permits(), 400);
+
+        // A second body over the free bytes gets Busy and holds nothing.
+        assert_eq!(
+            read_unverified(Body::from(vec![b'b'; 500]), 1000, SECOND, &budget)
+                .await
+                .err(),
+            Some(BodyError::Busy)
+        );
+        assert_eq!(budget.available_permits(), 400);
+        drop(hold);
+        assert_eq!(budget.available_permits(), 1000);
+    }
+
+    #[tokio::test]
+    async fn a_prefix_holds_only_its_first_bytes() {
+        let budget = Arc::new(Semaphore::new(1000));
+        let chunks: Vec<Vec<u8>> = (0..10).map(|_| vec![b'c'; 300]).collect();
+        let body = Body::from_stream(futures_util::stream::iter(
+            chunks.into_iter().map(|chunk| Ok::<_, io::Error>(Bytes::from(chunk))),
+        ));
+        let prefix = read_prefix(body, 500, 5000, SECOND, &budget).await.unwrap();
+        assert_eq!(prefix.head().len(), 600);
+        assert_eq!(budget.available_permits(), 400);
+        let all = prefix.read_rest(5000, SECOND).await.unwrap();
+        assert_eq!(all.len(), 3000);
+        assert_eq!(budget.available_permits(), 1000);
+
+        // Over the limit: TooLarge, after the prefix or after the rest.
+        let body = Body::from(vec![b'd'; 3000]);
+        assert_eq!(
+            read_prefix(body, 500, 2000, SECOND, &budget).await.err(),
+            Some(BodyError::TooLarge)
+        );
+        let chunks: Vec<Vec<u8>> = (0..10).map(|_| vec![b'c'; 300]).collect();
+        let body = Body::from_stream(futures_util::stream::iter(
+            chunks.into_iter().map(|chunk| Ok::<_, io::Error>(Bytes::from(chunk))),
+        ));
+        let prefix = read_prefix(body, 500, 2000, SECOND, &budget).await.unwrap();
+        assert_eq!(prefix.discard(SECOND).await, 3000);
+        assert_eq!(budget.available_permits(), 1000);
     }
 
     #[test]

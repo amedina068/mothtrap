@@ -9,18 +9,16 @@
     reason = "the test helpers stop the test on the first failure"
 )]
 
-mod ingest_support;
-
 use std::io::Write;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::ingest_support::*;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use ingest_core::limits::http;
-use ingest_support::*;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -161,6 +159,106 @@ async fn a_valid_key_decodes_at_most_20_mib(laravel: Application) {
         .send(post(&uri, "application/x-sentry-envelope", vec![b' '; 21 * MIB]))
         .await;
     assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+/// The largest zstd block: 128 KiB.
+const ZSTD_BLOCK: usize = 128 * 1024;
+
+/// A zstd frame that decodes to `head` and then `blocks` RLE blocks of
+/// 128 KiB of `fill`. Each RLE block is 4 bytes, so 1 GiB of output is
+/// 32 KiB of body: a ratio of about 32768 to 1. The frame header gives no
+/// content size and a window of 128 KiB.
+fn zstd_bomb(head: &[u8], fill: u8, blocks: usize) -> Vec<u8> {
+    fn block_header(last: bool, kind: u32, size: usize) -> [u8; 3] {
+        let value = u32::from(last) | (kind << 1) | (u32::try_from(size).unwrap() << 3);
+        let bytes = value.to_le_bytes();
+        [bytes[0], bytes[1], bytes[2]]
+    }
+    // The magic number, a frame header descriptor with no flags, and a
+    // window descriptor of 2^17 bytes.
+    let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x38];
+    if !head.is_empty() {
+        // A raw block.
+        frame.extend_from_slice(&block_header(false, 0, head.len()));
+        frame.extend_from_slice(head);
+    }
+    for index in 0..blocks {
+        // An RLE block: one byte, repeated `ZSTD_BLOCK` times.
+        frame.extend_from_slice(&block_header(index + 1 == blocks, 1, ZSTD_BLOCK));
+        frame.push(fill);
+    }
+    frame
+}
+
+fn zstd_post(uri: &str, content_type: &str, extra: &[(&str, &str)], body: Vec<u8>) -> Request<Body> {
+    let mut headers = vec![("content-type", content_type), ("content-encoding", "zstd")];
+    headers.extend_from_slice(extra);
+    post_with(uri, &headers, body)
+}
+
+/// ruzstd 0.8.3 had a zstd decompression bomb (RUSTSEC-2026-0344). With a
+/// valid key, the ingest decodes a zstd body only up to the decoded size
+/// limit (`take` in `body::decode`) and answers 413. The decoded bytes stay
+/// at the limit, not at the 1 GiB of the bomb, so the memory stays bounded.
+#[laravel::test]
+async fn a_zstd_bomb_with_a_valid_key_stops_at_the_decoded_limit(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let gib_blocks = 1024 * MIB / ZSTD_BLOCK;
+    let dsn_header = format!("{{\"dsn\":\"http://{SENTRY_KEY}@localhost/1\"}}\n");
+    let query_uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+
+    // The decoder accepts the frame, so a 413 is the size limit and not a
+    // decode error.
+    let sample = zstd_bomb(b"{}\n", b' ', 2);
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(sample.as_slice()).unwrap();
+    let mut plain = Vec::new();
+    std::io::Read::read_to_end(&mut decoder, &mut plain).unwrap();
+    assert_eq!(plain.len(), 3 + 2 * ZSTD_BLOCK);
+
+    let cases = [
+        (
+            "envelope with the key in the query",
+            query_uri.as_str(),
+            "application/x-sentry-envelope",
+            &[][..],
+            zstd_bomb(b"{}\n", b' ', gib_blocks),
+            http::MAX_ENVELOPE_BYTES,
+        ),
+        (
+            "envelope with the key only in the DSN",
+            "/api/1/envelope/",
+            "application/x-sentry-envelope",
+            &[][..],
+            zstd_bomb(dsn_header.as_bytes(), b'\n', gib_blocks),
+            http::MAX_ENVELOPE_BYTES,
+        ),
+        (
+            "Rollbar item with a valid token",
+            "/api/1/item/",
+            "application/json",
+            &[("x-rollbar-access-token", ROLLBAR_SERVER)][..],
+            zstd_bomb(b"{\"data\":{\"pad\":\"", b'x', gib_blocks),
+            http::MAX_EVENT_BODY_BYTES,
+        ),
+    ];
+    for (name, uri, content_type, extra, body, limit) in cases {
+        assert!(body.len() < 40 * 1024, "{name}: the bomb is small: {}", body.len());
+        let before = app.state.metrics().decoded_bytes.total();
+        let started = Instant::now();
+        let answer = app.send(zstd_post(uri, content_type, extra, body)).await;
+        let elapsed = started.elapsed();
+        let decoded = app.state.metrics().decoded_bytes.total() - before;
+        assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE, "{name}: {}", answer.json);
+        // The DSN case also decodes the first line before the key check.
+        let bound = (limit + 1 + http::MAX_ENVELOPE_HEADER_BYTES) as u64;
+        assert!(decoded <= bound, "{name}: the ingest decoded {decoded} bytes");
+        assert!(
+            decoded > limit as u64,
+            "{name}: the ingest decoded only {decoded} bytes"
+        );
+        assert!(elapsed < Duration::from_secs(5), "{name}: {elapsed:?}");
+    }
+    assert_eq!(app.state.spool().pending(), 0);
 }
 
 #[laravel::test]
@@ -474,4 +572,167 @@ async fn healthz_gives_the_detail_only_to_the_loopback(laravel: Application) {
     let remote = app.send(health_from("198.51.100.2:40000", None)).await;
     assert_eq!(remote.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(remote.json, json!({"status": "fail"}));
+}
+
+// ---- The bodies before the key check: a time limit and a shared byte budget ----
+
+/// A body that sends `chunks` and then never ends, as a slow client.
+fn stalled(chunks: Vec<Vec<u8>>) -> Body {
+    let chunks = futures_util::stream::iter(
+        chunks
+            .into_iter()
+            .map(|chunk| Ok::<_, std::io::Error>(bytes::Bytes::from(chunk))),
+    );
+    Body::from_stream(futures_util::StreamExt::chain(chunks, futures_util::stream::pending()))
+}
+
+/// Calls the handler with a streamed body. The test app collects the body before it sends it, so
+/// it cannot send a slow body.
+async fn stream_to(app: &TestApp, route: &str, headers: &[(&str, &str)], body: Body) -> axum::response::Response {
+    let request = post_with(route, headers, body);
+    let ip = Some("198.51.100.4".to_string());
+    let call = async {
+        if route.starts_with("/api/1/item/") {
+            app::ingest::http::rollbar::item(&app.state, request, ip).await
+        } else if route.contains("/store/") {
+            app::ingest::http::sentry::store(&app.state, request, ip).await
+        } else {
+            app::ingest::http::sentry::envelope(&app.state, request, ip).await
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), call)
+        .await
+        .unwrap_or_else(|_| panic!("{route}: the handler waited for the body with no time limit"))
+}
+
+/// A name, a route and the headers of a request.
+type Case<'a> = (&'a str, &'a str, Vec<(&'a str, &'a str)>);
+
+#[laravel::test]
+async fn a_slow_body_gets_408_and_holds_no_bytes(laravel: Application) {
+    let app = TestApp::new(&laravel)
+        .await
+        .with_settings(|s| s.body_timeout = Duration::from_millis(200))
+        .await;
+    let store_route = format!("/api/1/store/?sentry_key={SENTRY_KEY}");
+    let cases: [Case<'_>; 4] = [
+        (
+            "an envelope with no key",
+            "/api/1/envelope/",
+            vec![("content-type", "text/plain")],
+        ),
+        (
+            "an envelope with a key",
+            "/api/1/envelope/",
+            vec![
+                ("content-type", "text/plain"),
+                ("x-sentry-auth", "Sentry sentry_key=5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c"),
+            ],
+        ),
+        (
+            "a store event with a key",
+            &store_route,
+            vec![("content-type", "application/json")],
+        ),
+        (
+            "a Rollbar item with no token",
+            "/api/1/item/",
+            vec![("content-type", "application/json")],
+        ),
+    ];
+    for (name, route, headers) in cases {
+        let response = stream_to(&app, route, &headers, stalled(vec![b"{".to_vec(); 3])).await;
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT, "{name}");
+        assert_eq!(app.state.unverified_bytes(), 0, "{name}");
+    }
+}
+
+#[laravel::test]
+async fn an_envelope_with_no_key_holds_only_its_first_bytes(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    // An envelope with a DSN of an unknown key and 10 MiB of items. The stream reads the bytes
+    // that the handler holds before the key check while it sends the body.
+    let header = format!("{{\"dsn\":\"http://{UNKNOWN_KEY}@localhost/1\"}}\n");
+    let state = app.state.clone();
+    let peak = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = Arc::clone(&peak);
+    let chunks = std::iter::once(header.into_bytes()).chain((0..160).map(|_| b"{}\n".repeat(64 * 1024 / 3)));
+    let body = Body::from_stream(futures_util::stream::iter(chunks.map(move |chunk| {
+        seen.fetch_max(state.unverified_bytes(), std::sync::atomic::Ordering::Relaxed);
+        Ok::<_, std::io::Error>(bytes::Bytes::from(chunk))
+    })));
+
+    let response = stream_to(&app, "/api/1/envelope/", &[("content-type", "text/plain")], body).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let peak = peak.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(peak <= 256 * 1024, "the handler held {peak} bytes before the key check");
+    assert_eq!(app.state.unverified_bytes(), 0);
+
+    // An envelope with a valid DSN key reads the whole body after the key check.
+    let id = new_id();
+    let header = json!({"event_id": id, "dsn": format!("http://{SENTRY_KEY}@localhost/1")});
+    let mut body = envelope(&header, &small_event());
+    body.extend(std::iter::repeat_n(b'\n', 300 * 1024));
+    let answer = app.send(post("/api/1/envelope/", "text/plain", body)).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json);
+    assert_eq!(answer.json["id"], id);
+}
+
+#[laravel::test]
+async fn bodies_with_no_key_share_a_byte_budget(laravel: Application) {
+    let app = TestApp::new(&laravel)
+        .await
+        .with_settings(|s| s.unverified_body_bytes = 256 * 1024)
+        .await;
+
+    // A slow Rollbar item with no token holds 200 KiB.
+    let state = app.state.clone();
+    let slow = tokio::spawn(async move {
+        let request = post_with(
+            "/api/1/item/",
+            &[("content-type", "application/json")],
+            stalled(vec![vec![b' '; 200 * 1024]]),
+        );
+        app::ingest::http::rollbar::item(&state, request, None).await
+    });
+    let started = Instant::now();
+    while app.state.unverified_bytes() < 200 * 1024 {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the slow item holds no bytes"
+        );
+        tokio::task::yield_now().await;
+    }
+
+    // Another request with no key gets 429 when the budget has no room for its body.
+    let answer = app
+        .send(post_with(
+            "/api/1/item/",
+            &[("content-type", "application/json")],
+            vec![b' '; 100 * 1024],
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.text);
+    assert_eq!(answer.json["err"], 1);
+    assert_eq!(answer.header("retry-after"), Some("1"));
+    let mut big = envelope(&json!({}), &small_event());
+    big.extend(std::iter::repeat_n(b'\n', 100 * 1024));
+    let answer = app.send(post("/api/1/envelope/", "text/plain", big.clone())).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{}", answer.text);
+    assert_eq!(answer.header("x-sentry-rate-limits"), Some("1::organization"));
+
+    // A request with a valid key in a header does not use the budget.
+    let answer = app
+        .send(post_with(
+            &format!("/api/1/envelope/?sentry_key={SENTRY_KEY}"),
+            &[("content-type", "text/plain")],
+            big,
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+
+    // The bytes go back when the slow request stops.
+    slow.abort();
+    let _ = slow.await;
+    assert_eq!(app.state.unverified_bytes(), 0);
 }

@@ -19,6 +19,11 @@ pub const DEFAULT_RATE_LIMIT: i64 = 1000;
 pub const DEFAULT_SPOOL_PROJECT_MAX_PERCENT: u64 = 50;
 /// The time that a request waits for a decode slot. Then it gets 429.
 pub const DEFAULT_DECODE_WAIT: Duration = Duration::from_secs(1);
+/// The time that the ingest waits for one read of a request body. Then the request gets 408.
+pub const DEFAULT_BODY_TIMEOUT: Duration = Duration::from_secs(30);
+/// The bytes that all the requests with no checked key can hold together. Then a request with no
+/// checked key gets 429.
+pub const DEFAULT_UNVERIFIED_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 /// The raw `RUSTYBAR_*` variables of the ingest. `settings` checks them. An empty value is the
 /// same as no value.
@@ -89,6 +94,10 @@ pub struct Settings {
     pub decode_slots: usize,
     /// The time that a request waits for a decode slot.
     pub decode_wait: Duration,
+    /// The time that the ingest waits for one read of a request body.
+    pub body_timeout: Duration,
+    /// The bytes that all the requests with no checked key can hold together.
+    pub unverified_body_bytes: usize,
 }
 
 impl Settings {
@@ -102,6 +111,8 @@ impl Settings {
             spool_project_max_percent: DEFAULT_SPOOL_PROJECT_MAX_PERCENT,
             decode_slots: cpus * 2,
             decode_wait: DEFAULT_DECODE_WAIT,
+            body_timeout: DEFAULT_BODY_TIMEOUT,
+            unverified_body_bytes: DEFAULT_UNVERIFIED_BODY_BYTES,
         }
     }
 

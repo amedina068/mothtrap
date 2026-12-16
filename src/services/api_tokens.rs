@@ -188,6 +188,20 @@ pub struct NewToken {
     pub plain_text: String,
 }
 
+/// The abilities of a new token when the caller gives none: each product ability.
+pub fn default_abilities() -> Vec<String> {
+    PRODUCT.iter().map(|ability| (*ability).to_owned()).collect()
+}
+
+/// The JSON of a new token for the CLI and the MCP admin tool: the fields of `describe_with`
+/// and `value`, the plain text that shows one time.
+pub fn created_json(created: &NewToken, owner: &User) -> laravel::Result<serde_json::Value> {
+    let mut token = serde_json::to_value(describe_with(&created.token, Some(owner)))?;
+    token["value"] = serde_json::Value::String(created.plain_text.clone());
+
+    Ok(token)
+}
+
 /// Creates a token after the checks of `ApiTokens::create` in the PHP app.
 pub async fn create_token(
     user: &User,
@@ -418,6 +432,17 @@ pub fn describe_with(token: &PersonalAccessToken, user: Option<&User>) -> TokenD
 /// `toIso8601String()` of Carbon in UTC: `2026-12-14T10:00:00+00:00`.
 pub fn iso8601(time: Timestamp) -> String {
     time.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+}
+
+/// Deletes each token of a user, for example after a password reset. Returns the number of
+/// tokens.
+pub async fn revoke_all_of_user(user_id: i64) -> laravel::Result<u64> {
+    let deleted = PersonalAccessToken::query()
+        .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id))
+        .delete()
+        .await?;
+
+    Ok(deleted)
 }
 
 /// Deletes one token. False when no token has this id.

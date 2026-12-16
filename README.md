@@ -48,7 +48,7 @@ The screenshots show the demo data of `rustybar demo`.
 
 ### Planned
 
-These features are not in v0.3.4:
+These features are not in v0.3.5:
 
 - **v0.4:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`). v0.4 also adds these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
@@ -437,9 +437,10 @@ docker run -d --name rustybar --restart unless-stopped \
 HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN` is the only required variable. The app derives the URL and the cookie settings from it. The DSN of each project uses the same host.
 
 - To put the app behind your own proxy, set `CADDY_ENABLED=false` and send the traffic to port 8080. The proxy must send the ingest routes (`/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`) to the same port.
-- If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client.
+- If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `rustybar doctor` warns when requests come from a private address that is not a trusted proxy.
+- Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `rustybar doctor` warns about `*`.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
-- The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked.
+- The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `RUSTYBAR_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
 - To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
 
@@ -468,6 +469,12 @@ rustybar has no public sign-up. The setup page creates the owner. After that, `/
 A new invitation for the same email replaces the open one. On the Members page, you can remove an open invitation, change a role or remove a member.
 
 The `invite-user` tool of the instance-admin MCP server makes the same invitation. It first returns a preview. After you approve it, the agent calls the tool again with `confirm: true`. Then the tool returns the link, and it can also send the link through the mailer of the app.
+
+### If an account is stolen
+
+- A password reset with the "Forgot password" link revokes each API token of the user.
+- A password change on the Security page does not revoke the API tokens. To revoke them, run `rustybar token:list --user=<email>`, then run `rustybar token:revoke <id>` for each token.
+- A change of the email address needs the current password. rustybar sends a notice to the old address.
 
 ## Install with an AI agent
 
@@ -533,6 +540,8 @@ To upgrade from v0.3.1, read the "Changed" list in the v0.3.2 section of [CHANGE
 To upgrade from v0.3.2, read the v0.3.3 section of [CHANGELOG.md](CHANGELOG.md). The upgrade changes each alert rule with the minimum level `fatal` to `critical`, so the rule fires for Rollbar `critical` events again.
 
 To upgrade from v0.3.3, read the v0.3.4 section of [CHANGELOG.md](CHANGELOG.md). A PHP 8.4 or later app no longer gets a new issue for a new vendor line or a new deploy folder. The existing issues keep their history, and the upgrade needs no data migration.
+
+To upgrade from v0.3.4, read the v0.3.5 section of [CHANGELOG.md](CHANGELOG.md). Upgrade now: v0.3.5 corrects a high severity advisory in the zstd decoder of the ingest (RUSTSEC-2026-0344). After the upgrade, run `doctor` and read the new `trusted_proxies` check. A password reset now revokes the API tokens of the user, and an email change needs the current password.
 
 Run the installer again. Or pull the image and start a new container with the same volume:
 

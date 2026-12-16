@@ -6,9 +6,7 @@
 //! Each test deletes the row of the migration from the `migrations` table and runs `migrate`
 //! again, as an upgrade from v0.3.2 does.
 
-mod alerts_support;
-
-use alerts_support::{channel, issue, rule, signal, workspace};
+use crate::alerts_support::{channel, issue, rule, signal, workspace};
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::models::{AlertRule, IssueStatus, Level, Project, Role, SignalKind};
 use laravel::model::update;

@@ -1,4 +1,4 @@
-//! The one view-or-404 check of the project pages, as `AuthorizesProjects` in the PHP app.
+//! The one view-or-404 check of the project pages.
 //!
 //! A project or an issue of another organization answers the same 404 as a record that does not
 //! exist, so the answer never shows that the record exists. A deleted project also answers 404. A
@@ -85,6 +85,25 @@ pub async fn authorize_request(request: &Request, minimum: Role) -> laravel::Res
     require(&user, &project, minimum).await?;
 
     Ok(true)
+}
+
+/// The issue, its project and the role of the user, when the user can see the project. `None` for
+/// an issue that does not exist, an issue of another organization and an issue of a deleted
+/// project, so the caller answers each case the same way.
+pub async fn find_issue(user: &User, issue_id: i64) -> laravel::Result<Option<(Issue, Project, Role)>> {
+    let Some(issue) = Issue::find(issue_id).await? else {
+        return Ok(None);
+    };
+    let Some(project) = Project::find(issue.project_id).await? else {
+        return Ok(None);
+    };
+    if project.deleted_at.is_some() {
+        return Ok(None);
+    }
+
+    Ok(role_in(user.id, project.organization_id)
+        .await?
+        .map(|role| (issue, project, role)))
 }
 
 /// Finds a project by the id of the URL and checks that the user can view it.

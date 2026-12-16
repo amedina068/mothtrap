@@ -2,9 +2,7 @@
 //! `tests/Feature/Alerts/ChannelsAndRulesTest.php`, `ChannelSecretsTest.php` and
 //! `ChannelTestResultTest.php`.
 
-mod alerts_support;
-
-use alerts_support::{channel, fake_http, flash, other_organization, workspace};
+use crate::alerts_support::{channel, fake_http, flash, other_organization, workspace};
 use app::alerts::webhook_http::FakeAnswer;
 use app::mail::alert_mail::AlertMail;
 use app::models::{NotificationChannel, Role};
@@ -126,7 +124,7 @@ async fn the_config_is_encrypted_at_rest_in_the_laravel_format(app: Application)
 
 #[laravel::test]
 async fn a_config_that_the_php_app_encrypted_reads_back(_app: Application) -> laravel::Result<()> {
-    let fixture: Value = serde_json::from_str(include_str!("fixtures/alerts/golden-channel-config.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("../fixtures/alerts/golden-channel-config.json")).unwrap();
     let (_, _, organization) = workspace(Role::Owner).await?;
     let saved = channel(&organization, "webhook", "Hook", json!({})).await?;
     let id = saved.id;

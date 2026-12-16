@@ -7,7 +7,7 @@ use app::models::{KeyKind, KeyScope, ProjectKey, Role};
 use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::{key, member_of, workspace};
+use support::{key, member_of, project_workspace};
 
 async fn fresh(key: &ProjectKey) -> laravel::Result<ProjectKey> {
     Ok(ProjectKey::find(key.id).await?.expect("the key exists"))
@@ -19,7 +19,7 @@ fn keys_url(project_id: i64) -> String {
 
 #[laravel::test]
 async fn the_keys_page_and_the_key_actions(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Admin).await?;
+    let (user, _, project) = project_workspace(Role::Admin).await?;
     let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
     let keys = keys_url(project.id);
 
@@ -108,7 +108,7 @@ async fn the_keys_page_and_the_key_actions(app: Application) -> laravel::Result<
 
 #[laravel::test]
 async fn an_edit_renames_a_key_and_clears_its_limit(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Owner).await?;
+    let (user, _, project) = project_workspace(Role::Owner).await?;
     let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
     let key_url = format!("{}/{}", keys_url(project.id), sentry.id);
 
@@ -137,7 +137,7 @@ async fn an_edit_renames_a_key_and_clears_its_limit(app: Application) -> laravel
 
 #[laravel::test]
 async fn a_revoke_and_an_enable_say_what_changed(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Admin).await?;
+    let (user, _, project) = project_workspace(Role::Admin).await?;
     let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
     let key_url = format!("{}/{}", keys_url(project.id), sentry.id);
 
@@ -161,7 +161,7 @@ async fn a_revoke_and_an_enable_say_what_changed(app: Application) -> laravel::R
 
 #[laravel::test]
 async fn the_key_forms_refuse_bad_values(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Owner).await?;
+    let (user, _, project) = project_workspace(Role::Owner).await?;
     let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
     let keys = keys_url(project.id);
 
@@ -202,7 +202,7 @@ async fn the_key_forms_refuse_bad_values(app: Application) -> laravel::Result<()
 
 #[laravel::test]
 async fn a_sentry_key_gets_no_scope(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Owner).await?;
+    let (user, _, project) = project_workspace(Role::Owner).await?;
 
     app.post(keys_url(project.id))
         .acting_as(&user)
@@ -225,7 +225,7 @@ async fn a_sentry_key_gets_no_scope(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn a_key_of_another_project_answers_404(app: Application) -> laravel::Result<()> {
-    let (user, project, organization) = workspace(Role::Owner).await?;
+    let (user, organization, project) = project_workspace(Role::Owner).await?;
     let sibling = create!(app::models::Project::factory() {
         organization_id: organization.id,
         name: "Sibling",
@@ -261,7 +261,7 @@ async fn a_key_of_another_project_answers_404(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn a_member_reads_the_keys_but_cannot_change_them(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Member).await?;
+    let (user, _, project) = project_workspace(Role::Member).await?;
     let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
     let keys = keys_url(project.id);
 
@@ -297,7 +297,7 @@ async fn a_member_reads_the_keys_but_cannot_change_them(app: Application) -> lar
 
 #[laravel::test]
 async fn the_keys_page_masks_only_the_server_token_for_each_role(app: Application) -> laravel::Result<()> {
-    let (_, project, organization) = workspace(Role::Owner).await?;
+    let (_, organization, project) = project_workspace(Role::Owner).await?;
     key(&project, "Default", KeyKind::Sentry, None).await?;
     let server = key(&project, "Server", KeyKind::Rollbar, Some(KeyScope::PostServerItem)).await?;
     let client = key(&project, "Browser", KeyKind::Rollbar, Some(KeyScope::PostClientItem)).await?;
@@ -325,7 +325,7 @@ async fn the_keys_page_masks_only_the_server_token_for_each_role(app: Applicatio
 
 #[laravel::test]
 async fn a_new_or_rotated_server_token_shows_one_time(app: Application) -> laravel::Result<()> {
-    let (admin, project, _) = workspace(Role::Admin).await?;
+    let (admin, _, project) = project_workspace(Role::Admin).await?;
     let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
     let server = key(&project, "Server", KeyKind::Rollbar, Some(KeyScope::PostServerItem)).await?;
     let keys = keys_url(project.id);
@@ -391,7 +391,7 @@ async fn a_new_or_rotated_server_token_shows_one_time(app: Application) -> larav
 
 #[laravel::test]
 async fn an_admin_reveals_the_server_token_after_a_password_confirmation(app: Application) -> laravel::Result<()> {
-    let (admin, project, organization) = workspace(Role::Admin).await?;
+    let (admin, organization, project) = project_workspace(Role::Admin).await?;
     let member = member_of(&organization, Role::Member).await?;
     let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
     let server = key(&project, "Server", KeyKind::Rollbar, Some(KeyScope::PostServerItem)).await?;

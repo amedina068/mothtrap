@@ -78,7 +78,7 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 
 | Variable | Default | Use |
 |---|---|---|
-| `RUSTYBAR_VERSION` | `latest` | The image tag. Set an exact version, for example `0.3.4`, so that a second run does not upgrade. |
+| `RUSTYBAR_VERSION` | `latest` | The image tag. Set an exact version, for example `0.3.5`, so that a second run does not upgrade. |
 | `RUSTYBAR_HTTP_PORT` | `8080` | The host port in localhost mode. |
 | `RUSTYBAR_CONTAINER` | `rustybar` | The container name. In the next steps, replace `rustybar` after `docker exec` with this name. |
 | `RUSTYBAR_VOLUME` | `rustybar` | The volume of `/data`. It holds the database, the event spool and the app key. |
@@ -88,7 +88,7 @@ For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
-  | RUSTYBAR_VERSION=0.3.4 RUSTYBAR_HTTP_PORT=8090 RUSTYBAR_CONTAINER=rustybar-test RUSTYBAR_VOLUME=rustybar-test \
+  | RUSTYBAR_VERSION=0.3.5 RUSTYBAR_HTTP_PORT=8090 RUSTYBAR_CONTAINER=rustybar-test RUSTYBAR_VOLUME=rustybar-test \
     bash -s -- --non-interactive
 ```
 
@@ -227,6 +227,11 @@ claude mcp add rustybar-admin -- ssh <host> docker exec -i rustybar rustybar mcp
 `rustybar` after `docker exec -i` is the container name. The installer and the Compose files set it in `RUSTYBAR_CONTAINER` (default `rustybar`). `rustybar mcp:connect` prints this command with the name of the container.
 
 A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
+
+Keep the two MCP servers apart:
+
+- By default, the HTTP route `/mcp/admin` is off. Do not set `MCP_ADMIN_ENABLED=true`. Use the SSH command above.
+- Do not connect `rustybar` and `rustybar-admin` to the same agent session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
 
 ## 8. Report to the human
 

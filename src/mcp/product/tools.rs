@@ -1,4 +1,4 @@
-//! The bodies of the product tools, as `app/Mcp/Tools/*Tool.php` of the PHP app. Each tool checks
+//! The bodies of the product tools. Each tool checks
 //! its arguments with the Laravel messages, finds the project or the issue among the projects of
 //! the token user, and calls the same queries and actions as the REST API and the dashboard.
 
@@ -16,7 +16,7 @@ use crate::mcp::ToolOutput;
 use crate::mcp::args::{Args, Rule};
 use crate::models::{Event, Issue, IssueComment, IssueStatus, Project};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{issue_detail, keyset_pages};
+use crate::queries::{issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
 use crate::services::{project_access, projects};
@@ -68,11 +68,6 @@ fn refusal(error: laravel::Error) -> laravel::Result<ToolOutput> {
     Err(error)
 }
 
-/// Checks the arguments. The error is the tool error of the messages.
-fn check(args: &Args<'_>, rules: &[(&str, &[Rule])]) -> Result<(), ToolOutput> {
-    args.validate(rules).map_err(|message| invalid_arguments(&message))
-}
-
 fn per_page(args: &Args<'_>) -> u64 {
     page::per_page(args.i64("per_page").map(|size| size.to_string()).as_deref())
 }
@@ -84,42 +79,30 @@ fn bad_cursor() -> ToolOutput {
 /// The issue when the token user can see its project. An issue of another organization is the
 /// same as an id that does not exist.
 async fn find_issue(token: &ApiToken, id: i64) -> laravel::Result<Option<(Issue, Project)>> {
-    let Some(issue) = Issue::find(id).await? else {
-        return Ok(None);
-    };
-    let Some(project) = Project::find(issue.project_id).await? else {
-        return Ok(None);
-    };
-
-    if project.deleted_at.is_some()
-        || project_access::role_in(token.user.id, project.organization_id)
-            .await?
-            .is_none()
-    {
-        return Ok(None);
-    }
-
-    Ok(Some((issue, project)))
+    Ok(project_access::find_issue(&token.user, id)
+        .await?
+        .map(|(issue, project, _)| (issue, project)))
 }
 
-fn page_value<T>(page: CursorPage<T>, data: Vec<Value>) -> Value {
-    serde_json::to_value(page.into_page(data)).unwrap_or(Value::Null)
+/// The JSON object of a page. A serialize error is an error of the tool, not a `null` page.
+fn page_value<T>(page: CursorPage<T>, data: Vec<Value>) -> laravel::Result<Map<String, Value>> {
+    match serde_json::to_value(page.into_page(data))? {
+        Value::Object(page) => Ok(page),
+        _ => Err(laravel::Error::msg("a page serializes to a JSON object")),
+    }
 }
 
 /// The page with `extra` keys first, as `['project' => ...] + Page::fromCursor(...)`.
-fn with_first(key: &str, value: Value, page: Value) -> Value {
+fn with_first(key: &str, value: Value, page: Map<String, Value>) -> Value {
     let mut map = Map::new();
     map.insert(key.to_owned(), value);
-
-    if let Value::Object(page) = page {
-        map.extend(page);
-    }
+    map.extend(page);
 
     Value::Object(map)
 }
 
 async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    if let Err(output) = check(args, &PAGE_RULES) {
+    if let Err(output) = args.check(&PAGE_RULES) {
         return Ok(output);
     }
 
@@ -144,7 +127,7 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         data.push(projects::describe(project, Some(masked)).await?);
     }
 
-    Ok(ok(page_value(page, data)))
+    Ok(ok(Value::Object(page_value(page, data)?)))
 }
 
 async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
@@ -161,7 +144,7 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         ("cursor", &[Rule::Str]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -185,7 +168,7 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     Ok(ok(with_first(
         "project",
         json!({ "id": project.id, "slug": project.slug }),
-        page_value(page, data),
+        page_value(page, data)?,
     )))
 }
 
@@ -232,7 +215,7 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         ("event_id", &[Rule::Str, Rule::Max(64)]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -339,7 +322,7 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         ("cursor", &[Rule::Str]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -386,7 +369,7 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     Ok(ok(with_first(
         "issue",
         json!({ "id": issue.id, "title": issue.title, "times_seen": issue.times_seen }),
-        page_value(page, data),
+        page_value(page, data)?,
     )))
 }
 
@@ -418,31 +401,13 @@ async fn messages(ids: Vec<i64>) -> laravel::Result<std::collections::HashMap<i6
 }
 
 fn message(payload: &[u8]) -> Option<String> {
-    let event = event_payload::decode(payload).ok()?;
-    let exceptions = event
-        .get("exception")
-        .and_then(|exception| exception.get("values"))
-        .and_then(Value::as_array);
-
-    if let Some(last) = exceptions.and_then(|values| values.last()) {
-        let text = |key: &str| last.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let joined = format!("{}: {}", text("type"), text("value"));
-        let trimmed = joined.trim_matches([':', ' ']);
-
-        return (!trimmed.is_empty()).then(|| trimmed.to_owned());
-    }
-
-    event
-        .get("message")
-        .and_then(|message| message.get("formatted"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    event_payload::summary(&event_payload::decode(payload).ok()?)
 }
 
 async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 1] = [("event_id", &[Rule::Required, Rule::Str, Rule::Max(64)])];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -510,7 +475,7 @@ async fn resolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         ("in_next_release", &[Rule::Boolean, Rule::Prohibits("in_release")]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -528,7 +493,7 @@ async fn resolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
 async fn unresolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 1] = [("issue_id", &[Rule::Required, Rule::Integer])];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -583,7 +548,7 @@ async fn assign_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Tool
         ("assignee_id", &[Rule::Integer]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -622,7 +587,7 @@ async fn comment_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         ("body", &[Rule::Required, Rule::Str, Rule::Max(10_000)]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -651,7 +616,7 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         ("cursor", &[Rule::Str]),
     ];
 
-    if let Err(output) = check(args, &rules) {
+    if let Err(output) = args.check(&rules) {
         return Ok(output);
     }
 
@@ -663,7 +628,7 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         return Ok(bad_cursor());
     };
     let versions: Vec<String> = page.items.iter().map(|release| release.version.clone()).collect();
-    let counts = new_issue_counts(project.id, versions).await?;
+    let counts = release_summary::new_issue_counts(project.id, versions).await?;
     let data: Vec<Value> = page
         .items
         .iter()
@@ -679,30 +644,6 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
     Ok(ok(with_first(
         "project",
         json!({ "id": project.id, "slug": project.slug }),
-        page_value(page, data),
+        page_value(page, data)?,
     )))
-}
-
-#[derive(db::FromRow)]
-struct NewIssues {
-    first_release: String,
-    total: i64,
-}
-
-async fn new_issue_counts(
-    project_id: i64,
-    versions: Vec<String>,
-) -> laravel::Result<std::collections::HashMap<String, i64>> {
-    if versions.is_empty() {
-        return Ok(Default::default());
-    }
-
-    let rows = db::query!(
-        "SELECT first_release, COUNT(*) AS total FROM issues \
-         WHERE project_id = {project_id} AND first_release IN ({...versions}) GROUP BY first_release"
-    )
-    .select_as::<NewIssues>()
-    .await?;
-
-    Ok(rows.into_iter().map(|row| (row.first_release, row.total)).collect())
 }

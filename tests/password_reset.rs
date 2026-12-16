@@ -1,16 +1,16 @@
 //! The port of `tests/Feature/Auth/PasswordResetTest.php`, with the throttle and the token rules
 //! of INVENTORY 5.4.
 
+mod support;
+
 use app::models::User;
+use app::services::api_tokens;
 use laravel::auth::ResetPasswordEmail;
 use laravel::hash;
 use laravel::mail;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-
-async fn user() -> laravel::Result<User> {
-    create!(User::factory() { email: "taylor@example.com" }).await
-}
+use support::taylor;
 
 /// Asks for a link and returns the token of the queued mail.
 async fn reset_token(app: &Application, mail: &mail::MailFake, email: &str) -> String {
@@ -26,7 +26,7 @@ async fn reset_token(app: &Application, mail: &mail::MailFake, email: &str) -> S
 
 #[laravel::test]
 async fn the_forgot_password_page_renders(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
 
     app.get("/forgot-password")
         .await
@@ -40,7 +40,7 @@ async fn the_forgot_password_page_renders(app: Application) -> laravel::Result<(
 
 #[laravel::test]
 async fn a_reset_link_can_be_requested(app: Application) -> laravel::Result<()> {
-    let user = user().await?;
+    let user = taylor().await?;
     let mail = mail::fake();
 
     app.post("/forgot-password")
@@ -57,7 +57,7 @@ async fn a_reset_link_can_be_requested(app: Application) -> laravel::Result<()> 
 
 #[laravel::test]
 async fn an_unknown_email_gets_the_same_answer_and_no_mail(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
     let mail = mail::fake();
 
     app.post("/forgot-password")
@@ -73,7 +73,7 @@ async fn an_unknown_email_gets_the_same_answer_and_no_mail(app: Application) -> 
 
 #[laravel::test]
 async fn a_second_request_within_a_minute_gets_the_wait_error(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
     let mail = mail::fake();
 
     for email in ["taylor@example.com", "nobody@example.com"] {
@@ -92,7 +92,7 @@ async fn a_second_request_within_a_minute_gets_the_wait_error(app: Application) 
 
 #[laravel::test]
 async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
     let mail = mail::fake();
     let token = reset_token(&app, &mail, "taylor@example.com").await;
 
@@ -110,7 +110,16 @@ async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> laravel::Result<()> {
-    let user = user().await?;
+    let user = taylor().await?;
+    let other = create!(User::factory() { email: "other@example.com" }).await?;
+    let token_of_user = api_tokens::create_token(&user, "agent", &["issues:read".to_owned()], None)
+        .await?
+        .expect("a valid token request")
+        .plain_text;
+    let token_of_other = api_tokens::create_token(&other, "agent", &["issues:read".to_owned()], None)
+        .await?
+        .expect("a valid token request")
+        .plain_text;
     let mail = mail::fake();
     let token = reset_token(&app, &mail, "taylor@example.com").await;
 
@@ -129,6 +138,10 @@ async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> larav
     let user = User::find_or_fail(user.id).await?;
     assert!(hash::check("new-password", &user.password).await);
 
+    // The reset revokes each API token of the user, and no token of another user.
+    assert!(api_tokens::authenticate(&token_of_user).await?.is_none());
+    assert!(api_tokens::authenticate(&token_of_other).await?.is_some());
+
     // The link works one time.
     app.post("/reset-password")
         .from("/reset-password/x")
@@ -146,7 +159,7 @@ async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> larav
 
 #[laravel::test]
 async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
 
     app.post("/reset-password")
         .from("/reset-password/invalid-token")
@@ -164,7 +177,7 @@ async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) ->
 
 #[laravel::test]
 async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
     let mail = mail::fake();
     let token = reset_token(&app, &mail, "taylor@example.com").await;
 
@@ -186,7 +199,7 @@ async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Re
 
 #[laravel::test]
 async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> laravel::Result<()> {
-    let user = user().await?;
+    let user = taylor().await?;
 
     app.get("/forgot-password")
         .acting_as(&user)
@@ -198,7 +211,7 @@ async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> larav
 
 #[laravel::test]
 async fn the_reset_link_uses_app_url_and_not_the_host_of_the_request(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
     let mail = mail::fake();
 
     // 127.0.0.1 is a trusted host, but the link still uses APP_URL.

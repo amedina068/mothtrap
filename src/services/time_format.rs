@@ -1,4 +1,4 @@
-//! The time format of each page prop, as `IssueDetail::time` in the PHP app: UTC with a `Z`, for
+//! The time format of each page prop: UTC with a `Z`, for
 //! example `2026-12-11T10:00:00Z`.
 
 use laravel::prelude::*;

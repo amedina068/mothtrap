@@ -2,13 +2,13 @@
 //! comments. Ported from `ChangeIssueStateTest`, `BulkIssueStateTest`, `IssueActionsTest` and the
 //! action tests of `IssuePagesTest` (php-final).
 
-mod issue_support;
+mod support;
 
 use app::models::{Organization, Project, Role, User};
-use issue_support::*;
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use support::*;
 
 const NOW: &str = "2026-12-11T10:00:00Z";
 

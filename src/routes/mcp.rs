@@ -6,7 +6,7 @@ use crate::http::middleware::mcp::{
 };
 use crate::http::middleware::{authenticate_mcp_token, throttle_token};
 
-/// The MCP routes, as `routes/ai.php` of the PHP app. They have no session, no CSRF check and no
+/// The MCP routes. They have no session, no CSRF check and no
 /// security headers group. `/mcp/admin` exists only when `MCP_ADMIN_ENABLED=true`.
 pub fn routes(route: &mut Router, admin_enabled: bool) {
     server(route, "/mcp", false);
@@ -25,7 +25,8 @@ fn server(route: &mut Router, path: &'static str, admin: bool) {
         route.get(path, mcp::method_not_allowed);
         route.delete(path, mcp::method_not_allowed);
 
-        let post = route.middleware((validate_mcp_headers, authenticate_mcp_token));
+        // The token check runs first, so the server reads no body of a caller with no valid token.
+        let post = route.middleware((authenticate_mcp_token, validate_mcp_headers));
 
         if admin {
             post.middleware((ensure_instance_admin, throttle_token(60, "mcp-admin")))

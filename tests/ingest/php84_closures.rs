@@ -7,9 +7,7 @@
 //!   fingerprint gets the next event of the same frames, and it takes the new fingerprint.
 //! - N2: the culprit shows the path of a file closure relative to `server.root`.
 
-mod ingest_support;
-
-use ingest_support::{ROLLBAR_SERVER, SENTRY_KEY, TestApp, envelope, new_id, post_with};
+use crate::ingest_support::{ROLLBAR_SERVER, SENTRY_KEY, TestApp, envelope, new_id, post_with};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 

@@ -4,6 +4,10 @@
 //! The token comes only from the `Authorization: Bearer` header. A session cookie alone gets 401.
 //! The middleware reads the token row and its user one time and puts both in the request, so the
 //! ability checks and the handlers read the same row.
+//!
+//! A client address that sends `TOKEN_FAILURES` tokens that are not valid gets 429 for each request
+//! with a token until the minute ends. The check comes before the token lookup, so a blocked
+//! address cannot try more tokens.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
@@ -11,12 +15,17 @@ use laravel::http::header::WWW_AUTHENTICATE;
 use laravel::http::middleware::Throttle;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
 use serde_json::json;
 
 use crate::services::api_tokens::{self, ApiToken};
 
 /// The body of each 401 of the API and of the MCP routes.
 pub const UNAUTHENTICATED: &str = "Unauthenticated.";
+
+/// The tokens that are not valid that one client address can send each minute. The ingest has the
+/// same limit for the keys that are not valid.
+pub const TOKEN_FAILURES: Limit = Limit::per_minute(60);
 
 /// The 401 answer: always JSON, as the PHP app renders `api/*` and the MCP clients ask for JSON.
 pub fn unauthenticated() -> Response {
@@ -49,11 +58,22 @@ pub async fn authenticate_mcp_token(mut request: Request, next: Next) -> laravel
     Ok(next.run(request).await)
 }
 
+/// The token of the `Authorization: Bearer` header. A token that is not valid counts in the
+/// failure limit of the client address. Over the limit, the answer is 429 with no token lookup.
 async fn bearer(request: &Request) -> laravel::Result<Option<ApiToken>> {
-    match request.bearer_token() {
-        Some(value) => api_tokens::authenticate(value).await,
-        None => Ok(None),
+    let Some(value) = request.bearer_token() else {
+        return Ok(None);
+    };
+    let key = format!("api-token-failures:{}", request.ip());
+
+    rate_limit::check(&key, TOKEN_FAILURES).await??;
+
+    let token = api_tokens::authenticate(value).await?;
+    if token.is_none() {
+        rate_limit::hit(&key, TOKEN_FAILURES).await?;
     }
+
+    Ok(token)
 }
 
 /// Answers 403 when the token does not have the ability of the route.

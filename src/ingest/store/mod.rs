@@ -10,62 +10,28 @@
 //! (normalize, scrub, group, gzip) runs before, on a blocking thread.
 
 pub mod error;
+mod load;
 pub mod schema;
 pub mod sql;
+mod thresholds;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 pub use ingest_core::grouping::Legacy;
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
+pub use crate::ingest::store::load::{
+    KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
+    touch_key,
+};
 use crate::support::transaction;
 
 /// The format of a time column (`docs/schema.md`, "Value formats").
 pub fn db_time(time: &DateTime<Utc>) -> String {
     time.format("%Y-%m-%d %H:%M:%S").to_string()
 }
-
-/// One row of `project_keys`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyRow {
-    pub id: i64,
-    pub project_id: i64,
-    /// `sentry` or `rollbar`.
-    pub kind: String,
-    pub public_key: String,
-    /// `post_server_item` or `post_client_item` for a Rollbar token.
-    pub scope: Option<String>,
-    pub is_active: bool,
-    pub rate_limit_per_minute: Option<i64>,
-}
-
-/// The columns of `projects` that the ingest reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectRow {
-    pub id: i64,
-    pub grouping_version: i64,
-    pub scrub_defaults: bool,
-    /// The JSON text of `projects.scrub_rules`.
-    pub scrub_rules: Option<String>,
-    pub rate_limit_per_minute: Option<i64>,
-}
-
-/// An active `alert_rules` row with `trigger = 'threshold'`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThresholdRule {
-    pub id: i64,
-    pub project_id: i64,
-    pub count: i64,
-    pub window_minutes: i64,
-    pub environment: Option<String>,
-}
-
-/// The row count and the last `updated_at` of the cached tables. When the stamp changes, the
-/// ingest loads the tables again.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Stamp(pub Vec<(i64, Option<String>)>);
 
 /// One event that the worker writes. The times are in the database format.
 #[derive(Debug, Clone, PartialEq)]
@@ -222,119 +188,6 @@ pub fn driver_name() -> &'static str {
     }
 }
 
-/// Runs `SELECT 1`.
-pub async fn ping() -> laravel::Result<()> {
-    db::query!("SELECT 1").select_one().await.map(|_| ())
-}
-
-pub async fn load_stamp() -> laravel::Result<Stamp> {
-    let (connection, pg) = connection()?;
-    let mut stamp = Vec::new();
-    for template in [
-        "SELECT COUNT(*), CAST(MAX(updated_at) AS TEXT) FROM project_keys",
-        "SELECT COUNT(*), CAST(MAX(updated_at) AS TEXT) FROM projects",
-        "SELECT COUNT(*), CAST(MAX(updated_at) AS TEXT) FROM alert_rules",
-    ] {
-        let row = connection
-            .query(sql::query(template, pg))
-            .select_one()
-            .await?
-            .ok_or_else(|| laravel::Error::msg("COUNT(*) returned no row"))?;
-        stamp.push((row.try_get(0)?, row.try_get(1)?));
-    }
-    Ok(Stamp(stamp))
-}
-
-pub async fn load_keys() -> laravel::Result<Vec<KeyRow>> {
-    let (connection, pg) = connection()?;
-    let rows = connection
-        .query(sql::query(
-            "SELECT id, project_id, kind, public_key, scope, \
-             CAST(is_active AS INTEGER), CAST(rate_limit_per_minute AS BIGINT) \
-             FROM project_keys",
-            pg,
-        ))
-        .select()
-        .await?;
-    rows.iter()
-        .map(|row| {
-            Ok(KeyRow {
-                id: row.try_get(0)?,
-                project_id: row.try_get(1)?,
-                kind: row.try_get(2)?,
-                public_key: row.try_get(3)?,
-                scope: row.try_get(4)?,
-                is_active: row.try_get::<i64>(5)? != 0,
-                rate_limit_per_minute: row.try_get(6)?,
-            })
-        })
-        .collect()
-}
-
-pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
-    let (connection, pg) = connection()?;
-    let rows = connection
-        .query(sql::query(
-            "SELECT id, CAST(grouping_version AS BIGINT), CAST(scrub_defaults AS INTEGER), \
-             CAST(scrub_rules AS TEXT), CAST(rate_limit_per_minute AS BIGINT) FROM projects",
-            pg,
-        ))
-        .select()
-        .await?;
-    rows.iter()
-        .map(|row| {
-            Ok(ProjectRow {
-                id: row.try_get(0)?,
-                grouping_version: row.try_get(1)?,
-                scrub_defaults: row.try_get::<i64>(2)? != 0,
-                scrub_rules: row.try_get(3)?,
-                rate_limit_per_minute: row.try_get(4)?,
-            })
-        })
-        .collect()
-}
-
-pub async fn load_threshold_rules() -> laravel::Result<Vec<ThresholdRule>> {
-    let (connection, pg) = connection()?;
-    let rows = connection
-        .query(sql::query(
-            "SELECT id, project_id, CAST(threshold_count AS BIGINT), \
-             CAST(threshold_window_minutes AS BIGINT), environment FROM alert_rules \
-             WHERE \"trigger\" = 'threshold' AND CAST(is_active AS INTEGER) = 1 \
-             AND threshold_count IS NOT NULL AND threshold_window_minutes IS NOT NULL",
-            pg,
-        ))
-        .select()
-        .await?;
-    rows.iter()
-        .map(|row| {
-            Ok(ThresholdRule {
-                id: row.try_get(0)?,
-                project_id: row.try_get(1)?,
-                count: row.try_get(2)?,
-                window_minutes: row.try_get(3)?,
-                environment: row.try_get(4)?,
-            })
-        })
-        .collect()
-}
-
-/// Sets `project_keys.last_used_at`. It does not change `updated_at`, so it does not start a
-/// reload of the key cache.
-pub async fn touch_key(id: i64, last_used: &DateTime<Utc>) -> laravel::Result<()> {
-    let (connection, pg) = connection()?;
-    connection
-        .query(sql::query(
-            "UPDATE project_keys SET last_used_at = ?ts WHERE id = ?",
-            pg,
-        ))
-        .bind(db_time(last_used))
-        .bind(id)
-        .update()
-        .await?;
-    Ok(())
-}
-
 /// Writes a batch of events in one transaction: the events and their tags, the issues and their
 /// counters, the hourly counts, the new releases and environments, the issue filter pairs, and
 /// the signals. The error has a class (`WriteError`), so the worker can drop an event that the
@@ -359,6 +212,14 @@ fn q<'t>(tx: &'t mut Transaction<'_>, pg: bool, template: &'static str) -> db::Q
     tx.query(sql::query(template, pg))
 }
 
+/// The counters of a batch while its events go in.
+struct BatchState<'a> {
+    result: BatchResult,
+    touched: Touched,
+    hourly: BTreeMap<(i64, i64, String), i64>,
+    pairs: Pairs<'a>,
+}
+
 async fn write_in_transaction(
     tx: &mut Transaction<'_>,
     pg: bool,
@@ -372,15 +233,40 @@ async fn write_in_transaction(
     transaction::take_write_lock(tx).await?;
 
     let now_text = db_time(now);
-    let mut result = BatchResult::default();
-    let mut touched = Touched::new();
-    let mut hourly: BTreeMap<(i64, i64, String), i64> = BTreeMap::new();
-    let mut pairs = Pairs::default();
+    let mut state = BatchState {
+        result: BatchResult::default(),
+        touched: Touched::new(),
+        hourly: BTreeMap::new(),
+        pairs: Pairs::default(),
+    };
 
     // The releases and the environments first, so the regression rule can compare the release
     // ids.
+    ensure_releases(tx, pg, events, &now_text).await?;
+    ensure_environments(tx, pg, events, &now_text).await?;
+
+    for event in events {
+        write_event(tx, pg, event, &now_text, &mut state).await?;
+    }
+
+    write_counts(tx, pg, &state).await?;
+
+    let mut result = state.result;
+    if !rules.is_empty() {
+        result.threshold_signals = thresholds::thresholds(tx, pg, &state.touched, rules, now, &now_text).await?;
+    }
+
+    Ok(result)
+}
+
+/// Adds each release of the batch that the project does not have yet.
+async fn ensure_releases(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    events: &[NewEvent],
+    now_text: &str,
+) -> laravel::Result<()> {
     let mut releases = HashSet::new();
-    let mut environments = HashSet::new();
     for event in events {
         if let Some(release) = &event.release
             && releases.insert((event.project_id, release.as_str()))
@@ -393,11 +279,24 @@ async fn write_in_transaction(
             )
             .bind(event.project_id)
             .bind(release.as_str())
-            .bind(now_text.as_str())
-            .bind(now_text.as_str())
+            .bind(now_text)
+            .bind(now_text)
             .statement()
             .await?;
         }
+    }
+    Ok(())
+}
+
+/// Adds each environment of the batch that the project does not have yet.
+async fn ensure_environments(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    events: &[NewEvent],
+    now_text: &str,
+) -> laravel::Result<()> {
+    let mut environments = HashSet::new();
+    for event in events {
         if let Some(environment) = &event.environment
             && environments.insert((event.project_id, environment.as_str()))
         {
@@ -410,115 +309,132 @@ async fn write_in_transaction(
             .bind(event.project_id)
             .bind(environment.as_str())
             .bind(false)
-            .bind(now_text.as_str())
-            .bind(now_text.as_str())
+            .bind(now_text)
+            .bind(now_text)
             .statement()
             .await?;
         }
     }
+    Ok(())
+}
 
-    for event in events {
-        let duplicate = q(tx, pg, "SELECT 1 FROM events WHERE project_id = ? AND event_id = ?uuid")
-            .bind(event.project_id)
-            .bind(event.event_id.as_str())
-            .select_one()
-            .await?
-            .is_some();
-        if duplicate {
-            result.duplicates += 1;
-            continue;
+/// Writes one event: the duplicate check, the issue (new, updated or regressed), the event row
+/// and its tags. The hourly counts and the filter pairs wait in `state` until the end of the
+/// batch.
+async fn write_event<'a>(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &'a NewEvent,
+    now_text: &str,
+    state: &mut BatchState<'a>,
+) -> laravel::Result<()> {
+    let duplicate = q(tx, pg, "SELECT 1 FROM events WHERE project_id = ? AND event_id = ?uuid")
+        .bind(event.project_id)
+        .bind(event.event_id.as_str())
+        .select_one()
+        .await?
+        .is_some();
+    if duplicate {
+        state.result.duplicates += 1;
+        return Ok(());
+    }
+
+    let issue_id = match find_issue(tx, pg, event).await? {
+        None => {
+            let id = insert_issue(tx, pg, event, now_text).await?;
+            let signal = Signal::new(event.project_id, id, "new_issue", &event.event_id);
+            insert_signal(tx, pg, signal, now_text).await?;
+            state.result.new_issues += 1;
+            id
         }
-
-        let issue_id = match find_issue(tx, pg, event).await? {
-            None => {
-                let id = insert_issue(tx, pg, event, &now_text).await?;
-                let signal = Signal::new(event.project_id, id, "new_issue", &event.event_id);
-                insert_signal(tx, pg, signal, &now_text).await?;
-                result.new_issues += 1;
-                id
+        Some(issue) => {
+            let new_user = match &event.user_id {
+                Some(user_id) => q(
+                    tx,
+                    pg,
+                    "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1",
+                )
+                .bind(event.project_id)
+                .bind(user_id.as_str())
+                .bind(issue.id)
+                .select_one()
+                .await?
+                .is_none(),
+                None => false,
+            };
+            let regression = issue.status == "resolved"
+                && is_regression(
+                    issue.resolved_in_release.as_deref(),
+                    issue.resolved_in_next_release,
+                    event.release.as_deref(),
+                    release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
+                );
+            let regressed = update_issue(tx, pg, event, issue.id, new_user, regression, now_text).await?;
+            if regressed {
+                let signal = Signal::new(event.project_id, issue.id, "regression", &event.event_id);
+                insert_signal(tx, pg, signal, now_text).await?;
+                insert_regression_activity(tx, pg, issue.id, event, now_text).await?;
+                state.result.regressions += 1;
             }
-            Some(issue) => {
-                let new_user = match &event.user_id {
-                    Some(user_id) => q(
-                        tx,
-                        pg,
-                        "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1",
-                    )
-                    .bind(event.project_id)
-                    .bind(user_id.as_str())
-                    .bind(issue.id)
-                    .select_one()
-                    .await?
-                    .is_none(),
-                    None => false,
-                };
-                let regression = issue.status == "resolved"
-                    && is_regression(
-                        issue.resolved_in_release.as_deref(),
-                        issue.resolved_in_next_release,
-                        event.release.as_deref(),
-                        release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
-                    );
-                let regressed = update_issue(tx, pg, event, issue.id, new_user, regression, &now_text).await?;
-                if regressed {
-                    let signal = Signal::new(event.project_id, issue.id, "regression", &event.event_id);
-                    insert_signal(tx, pg, signal, &now_text).await?;
-                    insert_regression_activity(tx, pg, issue.id, event, &now_text).await?;
-                    result.regressions += 1;
-                }
-                issue.id
-            }
-        };
+            issue.id
+        }
+    };
 
-        let event_row = q(
+    let event_row = q(
+        tx,
+        pg,
+        "INSERT INTO events (project_id, issue_id, event_id, received_at, occurred_at, \
+         environment, \"release\", level, platform, user_id, payload, payload_size) \
+         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(event.project_id)
+    .bind(issue_id)
+    .bind(event.event_id.as_str())
+    .bind(event.received_at.as_str())
+    .bind(event.occurred_at.as_deref())
+    .bind(event.environment.as_deref())
+    .bind(event.release.as_deref())
+    .bind(event.level.as_str())
+    .bind(event.platform.as_deref())
+    .bind(event.user_id.as_deref())
+    .bind(event.payload.as_slice())
+    .bind(event.payload_size)
+    .insert_returning()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("the event insert returned no id"))?;
+    let event_row_id: i64 = event_row.try_get(0)?;
+
+    for (key, value) in &event.tags {
+        q(
             tx,
             pg,
-            "INSERT INTO events (project_id, issue_id, event_id, received_at, occurred_at, \
-             environment, \"release\", level, platform, user_id, payload, payload_size) \
-             VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO event_tags (event_id, project_id, issue_id, \"key\", \"value\") \
+             VALUES (?, ?, ?, ?, ?)",
         )
+        .bind(event_row_id)
         .bind(event.project_id)
         .bind(issue_id)
-        .bind(event.event_id.as_str())
-        .bind(event.received_at.as_str())
-        .bind(event.occurred_at.as_deref())
-        .bind(event.environment.as_deref())
-        .bind(event.release.as_deref())
-        .bind(event.level.as_str())
-        .bind(event.platform.as_deref())
-        .bind(event.user_id.as_deref())
-        .bind(event.payload.as_slice())
-        .bind(event.payload_size)
-        .insert_returning()
-        .await?
-        .ok_or_else(|| laravel::Error::msg("the event insert returned no id"))?;
-        let event_row_id: i64 = event_row.try_get(0)?;
-
-        for (key, value) in &event.tags {
-            q(
-                tx,
-                pg,
-                "INSERT INTO event_tags (event_id, project_id, issue_id, \"key\", \"value\") \
-                 VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(event_row_id)
-            .bind(event.project_id)
-            .bind(issue_id)
-            .bind(key.as_str())
-            .bind(value.as_str())
-            .statement()
-            .await?;
-        }
-
-        *hourly
-            .entry((issue_id, event.project_id, event.received_hour.clone()))
-            .or_default() += 1;
-        touched.insert((event.project_id, issue_id), event.event_id.clone());
-        pairs.add(event.project_id, issue_id, event);
-        result.inserted += 1;
+        .bind(key.as_str())
+        .bind(value.as_str())
+        .statement()
+        .await?;
     }
 
-    for ((issue_id, project_id, hour), count) in hourly {
+    *state
+        .hourly
+        .entry((issue_id, event.project_id, event.received_hour.clone()))
+        .or_default() += 1;
+    state
+        .touched
+        .insert((event.project_id, issue_id), event.event_id.clone());
+    state.pairs.add(event.project_id, issue_id, event);
+    state.result.inserted += 1;
+    Ok(())
+}
+
+/// Writes the hourly counts and the issue filter pairs of the batch.
+async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>) -> laravel::Result<()> {
+    for ((issue_id, project_id, hour), count) in &state.hourly {
         q(
             tx,
             pg,
@@ -526,10 +442,10 @@ async fn write_in_transaction(
              VALUES (?, ?, ?ts, ?) ON CONFLICT (issue_id, hour) \
              DO UPDATE SET count = issue_hourly_counts.count + excluded.count",
         )
-        .bind(issue_id)
-        .bind(project_id)
-        .bind(hour)
-        .bind(count)
+        .bind(*issue_id)
+        .bind(*project_id)
+        .bind(hour.as_str())
+        .bind(*count)
         .statement()
         .await?;
     }
@@ -539,7 +455,7 @@ async fn write_in_transaction(
         pg,
         "INSERT INTO issue_environments (project_id, issue_id, environment) \
          VALUES (?, ?, ?) ON CONFLICT (issue_id, environment) DO NOTHING",
-        &pairs.environments,
+        &state.pairs.environments,
     )
     .await?;
     insert_pairs(
@@ -547,15 +463,10 @@ async fn write_in_transaction(
         pg,
         "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
          VALUES (?, ?, ?) ON CONFLICT (issue_id, \"release\") DO NOTHING",
-        &pairs.releases,
+        &state.pairs.releases,
     )
     .await?;
-
-    if !rules.is_empty() {
-        result.threshold_signals = thresholds(tx, pg, &touched, rules, now, &now_text).await?;
-    }
-
-    Ok(result)
+    Ok(())
 }
 
 /// Writes each pair one time. A pair that the table has already is a probe of the primary key,
@@ -823,86 +734,6 @@ async fn insert_signal(tx: &mut Transaction<'_>, pg: bool, signal: Signal<'_>, n
     .statement()
     .await?;
     Ok(())
-}
-
-/// Writes at most one threshold signal for each rule and each issue in each window.
-async fn thresholds(
-    tx: &mut Transaction<'_>,
-    pg: bool,
-    touched: &Touched,
-    rules: &[ThresholdRule],
-    now: &DateTime<Utc>,
-    now_text: &str,
-) -> laravel::Result<usize> {
-    let mut written = 0;
-    for ((project_id, issue_id), event_id) in touched {
-        for rule in rules {
-            if rule.project_id != *project_id || rule.count <= 0 || rule.window_minutes <= 0 {
-                continue;
-            }
-            let since = db_time(&(*now - Duration::minutes(rule.window_minutes)));
-            let fired = q(
-                tx,
-                pg,
-                "SELECT 1 FROM issue_signals WHERE alert_rule_id = ? AND issue_id = ? \
-                 AND kind = 'threshold' AND created_at >= ?ts LIMIT 1",
-            )
-            .bind(rule.id)
-            .bind(*issue_id)
-            .bind(since.as_str())
-            .select_one()
-            .await?
-            .is_some();
-            if fired {
-                continue;
-            }
-            let count = match &rule.environment {
-                Some(environment) => {
-                    q(
-                        tx,
-                        pg,
-                        "SELECT COUNT(*) FROM (SELECT 1 FROM events WHERE issue_id = ? \
-                         AND received_at >= ?ts AND environment = ? LIMIT ?) AS recent",
-                    )
-                    .bind(*issue_id)
-                    .bind(since.as_str())
-                    .bind(environment.as_str())
-                    .bind(rule.count)
-                    .scalar::<i64>()
-                    .await?
-                }
-                None => {
-                    q(
-                        tx,
-                        pg,
-                        "SELECT COUNT(*) FROM (SELECT 1 FROM events WHERE issue_id = ? \
-                         AND received_at >= ?ts LIMIT ?) AS recent",
-                    )
-                    .bind(*issue_id)
-                    .bind(since.as_str())
-                    .bind(rule.count)
-                    .scalar::<i64>()
-                    .await?
-                }
-            }
-            .unwrap_or(0);
-            if count >= rule.count {
-                let data = serde_json::json!({
-                    "count": count,
-                    "window_minutes": rule.window_minutes,
-                })
-                .to_string();
-                let signal = Signal {
-                    alert_rule_id: Some(rule.id),
-                    data: Some(data),
-                    ..Signal::new(*project_id, *issue_id, "threshold", event_id)
-                };
-                insert_signal(tx, pg, signal, now_text).await?;
-                written += 1;
-            }
-        }
-    }
-    Ok(written)
 }
 
 #[cfg(test)]

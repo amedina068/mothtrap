@@ -243,7 +243,7 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
 5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal of the mail server (a 5xx reply) fails the job with no other try.
 
-The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts_golden.rs` compares them with bodies that v0.2.0 recorded.
+The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded.
 
 The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. It stops after 10 s and reads at most 64 KiB of an answer. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
 
@@ -391,7 +391,8 @@ The health check passes with `waiting: rustybar runs the migrations` while the s
 - `tests/database.rs`: the migrations and the schema marker of the ingest.
 - `tests/docker_files.rs`: the defaults, the start script, the s6 services and the compose files of the image.
 - `tests/install_script.rs`: `install.sh` against a fake `docker` command.
-- `tests/ingest_*.rs`: the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app. `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
+- `tests/ingest/`, `tests/alerts/` and `tests/mcp/`: one test binary each, so the build links fewer binaries. `tests/ingest/` has the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app.
+- `tests/support/`: the shared setup of the feature tests. Each `workspace` function returns (User, Organization, Project). `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
 - `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary.
 - `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
 - `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN.
@@ -404,6 +405,7 @@ CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on P
 
 - The app owns the schema. The ingest reads the migration marker and writes nothing until the schema is the expected schema.
 - Times are UTC. The ingest writes the text format `YYYY-MM-DD HH:MM:SS`. Write and compare times through `support::utc`, so text comparison and `ORDER BY` work on SQLite.
+- The time library is an exception in the ingest. The app uses jiff and `support::utc`. The ingest (`src/ingest/` and `crates/ingest-core`) uses chrono, with `ingest::store::db_time` for the text format. Both write the same `YYYY-MM-DD HH:MM:SS` UTC text, so the two sides compare their times correctly. Keep chrono in the ingest. Do not add chrono to the app code. `cargo audit` shows chrono as unmaintained (RUSTSEC-2026-0543), with no fixed version. `.cargo/audit.toml` ignores only this advisory, so the audit in CI passes.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres.
 - A project of another organization answers 404, not 403.
 - Each rustybar command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.

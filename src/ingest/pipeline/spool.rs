@@ -426,7 +426,9 @@ impl Writer {
                     tracing::error!(%error, "The spool write failed. The ingest answers 503 for these events.");
                     // Remove the partial records, so the next write starts
                     // at a record boundary.
-                    let _ = self.file.set_len(self.offset);
+                    if let Err(error) = self.file.set_len(self.offset) {
+                        tracing::error!(%error, "The spool cannot remove the partial records. The next read skips them as damaged.");
+                    }
                     for request in group {
                         let _ = request.done.send(Err(io::Error::new(error.kind(), error.to_string())));
                     }

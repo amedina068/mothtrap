@@ -3,13 +3,12 @@
 //! A new invitation replaces the pending invitation of the same email. The table keeps only the
 //! SHA-256 of the token, so the caller gets the link one time. The caller checks who can invite.
 
-use laravel::db;
+use laravel::db::{self, col};
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::http::handlers::invitations as invitation_pages;
 use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
 use crate::services::app_url;
 use crate::support::transaction;
@@ -79,7 +78,7 @@ pub async fn invite(
 
     Ok(NewInvitation {
         // The link goes in a message, so it uses APP_URL and never the host of the request.
-        url: app_url::to(&route!(invitation_pages::show, token.as_str())?),
+        url: app_url::invitation(&token),
         invitation,
         renewed,
     })
@@ -125,19 +124,11 @@ pub async fn accept(invitation_id: i64, joiner: Joiner) -> laravel::Result<User>
 }
 
 /// Whether a user with this email (in any case) is a member of the organization.
-async fn is_member(organization_id: i64, email: &str) -> laravel::Result<bool> {
-    let member_ids = OrganizationUser::query()
-        .filter(OrganizationUser::organization_id.eq(organization_id))
-        .pluck(OrganizationUser::user_id)
-        .await?;
-
-    if member_ids.is_empty() {
-        return Ok(false);
-    }
-
-    User::query()
-        .filter(User::id.is_in(member_ids))
-        .filter(db::raw!("lower(email) = {email}"))
+pub async fn is_member(organization_id: i64, email: &str) -> laravel::Result<bool> {
+    db::table("organization_user")
+        .join("users", col("users.id").eq(col("organization_user.user_id")))
+        .filter(col("organization_user.organization_id").eq(organization_id))
+        .filter(db::raw!("lower(users.email) = {email}"))
         .exists()
         .await
 }

@@ -6,11 +6,11 @@ mod support;
 use app::models::{Release, Role};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::{event, issue, other_project, utc, workspace};
+use support::{event, issue, other_project, project_workspace, utc};
 
 #[laravel::test]
 async fn the_releases_page(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Member).await?;
+    let (user, _, project) = project_workspace(Role::Member).await?;
     create!(Release {
         project_id: project.id,
         version: "1.0.0"
@@ -53,7 +53,7 @@ async fn the_releases_page(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn the_releases_come_25_on_a_page(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Owner).await?;
+    let (user, _, project) = project_workspace(Role::Owner).await?;
 
     for number in 1..=27 {
         create!(Release {
@@ -101,13 +101,38 @@ async fn the_releases_come_25_on_a_page(app: Application) -> laravel::Result<()>
 
 #[laravel::test]
 async fn the_releases_of_another_organization_answer_404(app: Application) -> laravel::Result<()> {
-    let (user, _, _) = workspace(Role::Owner).await?;
+    let (user, _, _) = project_workspace(Role::Owner).await?;
     let other = other_project().await?;
 
     app.get(format!("/projects/{}/releases", other.id))
         .acting_as(&user)
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_new_issue_counts_are_shared_by_the_api_and_mcp(app: Application) -> laravel::Result<()> {
+    let (_, _, project) = project_workspace(Role::Owner).await?;
+    let other = other_project().await?;
+    issue(&project, "First", Some("1.0.0")).await?;
+    issue(&project, "Second", Some("1.0.0")).await?;
+    issue(&project, "Third", Some("1.1.0")).await?;
+    issue(&other, "Elsewhere", Some("1.0.0")).await?;
+
+    let counts =
+        app::queries::release_summary::new_issue_counts(project.id, vec!["1.0.0".to_owned(), "2.0.0".to_owned()])
+            .await?;
+
+    assert_eq!(counts.get("1.0.0"), Some(&2));
+    assert_eq!(counts.get("2.0.0"), None);
+    assert!(
+        app::queries::release_summary::new_issue_counts(project.id, Vec::new())
+            .await?
+            .is_empty()
+    );
+    let _ = app;
 
     Ok(())
 }

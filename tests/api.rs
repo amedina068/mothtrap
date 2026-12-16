@@ -1,16 +1,16 @@
 //! The REST API under `/api/v1`. Ported from `ApiTest`, `PageShapeTest` and `NotFoundBodyTest`
 //! (php-final), with the token rules of the Sanctum guard.
 
-mod issue_support;
+mod support;
 
 use app::models::{IssueComment, Organization, PersonalAccessToken, Project, Role, User};
 use app::services::api_tokens;
-use issue_support::*;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 use serde_json::Value;
+use support::*;
 
 async fn token(user: &User, abilities: &[&str]) -> String {
     let abilities: Vec<String> = abilities.iter().map(|ability| (*ability).to_owned()).collect();
@@ -692,6 +692,57 @@ async fn the_rate_limit(app: Application) -> laravel::Result<()> {
         .assert_header_present("retry-after")
         .assert_header("x-ratelimit-limit", "2")
         .assert_json_path("message", "Too Many Attempts.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn repeated_bad_tokens_from_one_address_get_429(app: Application) -> laravel::Result<()> {
+    let (user, _, _) = workspace(Role::Owner).await?;
+    let valid = token(&user, &["projects:read"]).await;
+    let scanner: std::net::IpAddr = "203.0.113.7".parse().expect("an address");
+
+    for attempt in 0..60 {
+        let response = app
+            .get("/api/v1/projects")
+            .with_ip(scanner)
+            .token(format!("1|guess-{attempt}"))
+            .await;
+        assert_eq!(response.status(), 401, "attempt {attempt}");
+    }
+
+    // The address is blocked, also for MCP and also with a valid token: the check comes before the
+    // token lookup.
+    app.get("/api/v1/projects")
+        .with_ip(scanner)
+        .token("1|guess-61")
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after");
+    app.get("/api/v1/projects")
+        .with_ip(scanner)
+        .token(&valid)
+        .await
+        .assert_status(429);
+    app.post("/mcp")
+        .with_ip(scanner)
+        .token("1|guess-62")
+        .header("content-type", "application/json")
+        .body(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#)
+        .await
+        .assert_status(429);
+
+    // Another address and a request with no token are not blocked.
+    app.get("/api/v1/projects").token(&valid).await.assert_ok();
+    app.get("/api/v1/projects").with_ip(scanner).await.assert_status(401);
+
+    // After one minute the address can try again.
+    app.travel(61.seconds());
+    app.get("/api/v1/projects")
+        .with_ip(scanner)
+        .token(&valid)
+        .await
+        .assert_ok();
 
     Ok(())
 }

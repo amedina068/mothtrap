@@ -1,4 +1,4 @@
-//! The health of the ingest and the size of its spool, as `IngestHealth` in the PHP app.
+//! The health of the ingest and the size of its spool.
 //!
 //! The ingest runs in the server process of this app and answers `GET /healthz`. A command runs in
 //! another process, so it calls the health URL over HTTP. `RUSTYBAR_INGEST_HEALTH_URL` changes the

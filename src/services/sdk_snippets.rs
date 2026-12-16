@@ -1,4 +1,4 @@
-//! The setup snippets of the official Sentry and Rollbar SDKs, as `SdkSnippets` in the PHP app.
+//! The setup snippets of the official Sentry and Rollbar SDKs.
 //!
 //! `resources/data/sdk-snippets.json` holds the text. The first-run page of a project shows it with
 //! the values of the project. README.md shows it with example values, between the sdk-snippets

@@ -1,7 +1,7 @@
 import { RefreshCw } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import type { LivePoll } from '@/hooks/useLivePoll';
+import type { LivePoll } from '@/hooks/use-live-poll';
 
 /** The server stops the count here, and the pill shows "100+". */
 export const FRESH_LIMIT = 101;

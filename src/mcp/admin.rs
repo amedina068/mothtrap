@@ -1,4 +1,4 @@
-//! The tools of the instance-admin MCP server, as `App\Mcp\Admin\AdminTool` in the PHP app.
+//! The tools of the instance-admin MCP server.
 //!
 //! - Each tool acts on the whole instance. Over stdio, the caller is anyone with shell access.
 //!   Over HTTP, the caller is an owner with an `instance_admin` token.
@@ -69,14 +69,7 @@ pub fn error_with(code: &str, message: &str, fix: &str, details: Option<Value>) 
     ToolOutput::Error(protocol::pretty(&json!({ "error": error })))
 }
 
-/// The validation error.
-pub fn invalid_arguments(message: &str) -> ToolOutput {
-    error(
-        "invalid_arguments",
-        message,
-        "Correct the arguments and call the tool again.",
-    )
-}
+pub use crate::mcp::args::invalid_arguments;
 
 /// The preview of a tool that needs `confirm: true`, or `None` when the call confirms.
 pub fn preview(tool: &str, arguments: &Map<String, Value>, preview: Value) -> Option<ToolOutput> {

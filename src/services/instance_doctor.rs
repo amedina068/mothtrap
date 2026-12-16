@@ -10,10 +10,11 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::config::trust::Trust;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::models::User;
 use crate::services::api_tokens::iso8601;
-use crate::services::{heartbeats, ingest_health, instance_status, mail_health};
+use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
 use crate::support::utc;
 
 pub const OK: &str = "ok";
@@ -27,7 +28,7 @@ pub const SAFE_FIXES: [&str; 1] = ["spool"];
 pub const SIGNAL_STALE_MINUTES: i64 = 5;
 
 /// The ids of the checks, in order.
-pub const IDS: [&str; 15] = [
+pub const IDS: [&str; 16] = [
     "app_key",
     "database",
     "migrations",
@@ -43,6 +44,7 @@ pub const IDS: [&str; 15] = [
     "owner",
     "app_env",
     "app_debug",
+    "trusted_proxies",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -141,6 +143,7 @@ async fn check(id: &'static str) -> Check {
         "mail" => mail(),
         "owner" => owner().await,
         "app_env" => app_env(),
+        "trusted_proxies" => trusted_proxies().await,
         _ => app_debug(),
     }
 }
@@ -491,4 +494,41 @@ fn app_debug() -> Check {
     } else {
         Check::ok("app_debug", "APP_DEBUG is false.")
     }
+}
+
+/// `TRUSTED_PROXIES=*`, or requests from a private address that is not a trusted proxy, as from
+/// a proxy on the host in front of the Compose stack.
+async fn trusted_proxies() -> Check {
+    let proxies = laravel::config().section::<Trust>().proxies();
+
+    if proxies.iter().any(|proxy| proxy == "*") {
+        return Check::warn(
+            "trusted_proxies",
+            "TRUSTED_PROXIES is *. Each client that reaches the app port can set X-Forwarded-For, for example to 127.0.0.1. Then the IP limits and the detail of /healthz trust a false address.",
+            "Set TRUSTED_PROXIES to the address of your proxy, for example 172.18.0.1. Use * only when no client can reach the app port with no proxy.",
+        );
+    }
+
+    if let Some(record) = proxy_trust::recent().await {
+        return Check::warn(
+            "trusted_proxies",
+            format!(
+                "Requests came from the private address {}, which is not a trusted proxy (last at {}). If a reverse proxy sends them, the app sees that address for each client, so the login limit and the ingest limits are one limit for all clients.",
+                record.address,
+                laravel::time::Timestamp::from_second(record.at).map_or_else(|_| record.at.to_string(), iso8601)
+            ),
+            format!(
+                "If {} is your reverse proxy (for a Compose stack, the gateway of its Docker network), set TRUSTED_PROXIES={} and start the container again. If it is a client on your private network, you can ignore this warning.",
+                record.address, record.address
+            ),
+        );
+    }
+
+    let mut trusted = vec!["127.0.0.1".to_owned(), "::1".to_owned()];
+    trusted.extend(proxies);
+
+    Check::ok(
+        "trusted_proxies",
+        format!("The app trusts X-Forwarded-For from {}.", trusted.join(", ")),
+    )
 }

@@ -17,8 +17,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # cargo audit and npm audit, the same as on each push. A known advisory
+  # stops the release before the build, so the workflow pushes no image
+  # with a known vulnerable crate.
+  audit:
+    name: Dependency audit
+    uses: ./.github/workflows/audit.yml
+    permissions:
+      contents: read
+
   publish:
     name: Build and push
+    needs: audit
     runs-on: ubuntu-latest
 
     steps:

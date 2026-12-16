@@ -85,7 +85,7 @@ The counters start at 0 when the process starts. `last_minute` counts the last 6
 | `processed` | integer | The events that the worker wrote to the database. |
 | `dropped` | integer | The events that the worker did not write, for all the reasons. It is the sum of `events_dropped_total`. Each dropped event counts one time. |
 | `duplicates` | integer | The events with an `event_id` that the project already has. It is the same counter as `events_dropped_total.duplicate`. `dropped` includes them. |
-| `rate_limited` | integer | The requests that got `429`: a key or a project over its limit, a full spool, a project over its share of the spool, an address with too many keys that are not valid, or no free decode slot. |
+| `rate_limited` | integer | The requests that got `429`: a key or a project over its limit, a full spool, a project over its share of the spool, an address with too many keys that are not valid, no free decode slot, or no free bytes for a request with no checked key. |
 | `items_dropped` | integer | The envelope items that the ingest accepts and drops: attachments, sessions, transactions, client reports, and the other types that v0.1 does not use. |
 | `client_discarded` | integer | The sum of `quantity` in the `discarded_events` of the `client_report` items. The SDKs dropped these events before they sent them. |
 | `events_dropped_total` | object | The dropped events since the start, for each reason. The table "The drop reasons" gives the reasons. |
@@ -172,7 +172,9 @@ A DSN is public, so the ingest limits the cost of each request before it trusts 
 
 | Limit | Default | Answer |
 |---|---|---|
-| The key check comes before the decode. The ingest checks a key in `X-Sentry-Auth`, in `sentry_key`, or in `X-Rollbar-Access-Token` before it decodes the body. With the key only in the DSN, the ingest decodes only the envelope header (at most 64 KiB). | | `403` or `401`, with no decode |
+| The key check comes before the decode. The ingest checks a key in `X-Sentry-Auth`, in `sentry_key`, or in `X-Rollbar-Access-Token` before it decodes the body. With the key only in the DSN, the ingest reads only the first 128 KiB of the body and decodes only the envelope header (at most 64 KiB). | | `403` or `401`, with no decode |
+| The time for one read of a request body. A client that sends the body too slowly gets an answer and the ingest drops its bytes. | 30 seconds | `408` |
+| The bytes that all the requests with no checked key hold together: the first bytes of an envelope with the key only in the DSN, and a Rollbar item with the token only in the body. | 32 MiB | `429`, `Retry-After: 1` |
 | The body of an envelope, before and after decompression. | 20 MiB | `413` |
 | The items of one envelope. | 100 | `413` |
 | The body of `/store/` and of a Rollbar item, before and after decompression. | 1 MiB | `413` |

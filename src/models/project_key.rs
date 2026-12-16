@@ -43,7 +43,7 @@ impl ProjectKey {
     const VISIBLE_CHARACTERS: usize = 4;
 
     /// A Rollbar `post_server_item` token. It can write any event to the project, so a page shows
-    /// it masked, as `ServerTokens::hides` in the PHP app. The DSN key and a `post_client_item`
+    /// it masked. The DSN key and a `post_client_item`
     /// token are public by design.
     pub fn is_server_token(&self) -> bool {
         self.kind == KeyKind::Rollbar && self.scope == Some(KeyScope::PostServerItem)

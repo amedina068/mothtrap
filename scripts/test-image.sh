@@ -17,6 +17,8 @@
 #   - `docker stop` takes less than 3 seconds (the median of 3 runs), and the
 #     events that the ingest accepted just before the stop are in the
 #     database after the start.
+#   - On SQLite, /up answers less than 5 seconds after `docker restart`
+#     starts (the median of 3 runs).
 #
 # Usage: test-image.sh <image> [host port]
 # The script needs docker, curl and python3. It removes its containers and
@@ -354,6 +356,27 @@ if [ "$events_after" -eq $((events_before + 20)) ]; then
     pass "the 20 events from before the stop are in the database"
 else
     fail "the database has $((events_after - events_before)) of the 20 events from before the stop"
+fi
+
+# A restart on SQLite: /up must answer less than 5 seconds after
+# `docker restart` starts (the median of 3 runs). The time includes the stop.
+# The start script must not wait for a DNS lookup that gets no answer.
+times=""
+for run in 1 2 3; do
+    started=$(date +%s%N)
+    docker restart "$name" > /dev/null
+    attempt=0
+    until curl -fsS -o /dev/null "$base/up" 2> /dev/null || [ "$attempt" -ge 600 ]; do
+        attempt=$((attempt + 1))
+        sleep 0.1
+    done
+    times="$times $(( ($(date +%s%N) - started) / 1000000 ))"
+done
+median=$(printf '%s\n' $times | sort -n | sed -n 2p)
+if [ "$median" -lt 5000 ]; then
+    pass "/up answers $median ms after the start of docker restart (the median of$times ms)"
+else
+    fail "/up answers $median ms after the start of docker restart (the median of$times ms). The limit is 5000 ms."
 fi
 
 if [ "$failed" -ne 0 ]; then

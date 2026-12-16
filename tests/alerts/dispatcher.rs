@@ -1,9 +1,7 @@
 //! The alert loop: the signals of the ingest, the rules, the jobs and the senders. A port of
 //! `tests/Feature/Alerts/AlertDispatcherTest.php`.
 
-mod alerts_support;
-
-use alerts_support::{channel, event, fake_http, issue, rule, signal, workspace};
+use crate::alerts_support::{channel, event, fake_http, issue, rule, signal, workspace};
 use app::alerts::dispatcher::{self, DispatchResult, LOCK};
 use app::alerts::webhook_http::FakeAnswer;
 use app::jobs::send_alert_notification::SendAlertNotification;

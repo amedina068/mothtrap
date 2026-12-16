@@ -45,8 +45,10 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
     let event = match event {
         Some(event) => Some(event),
         None => {
+            // The (issue_id, received_at) index of events serves this order.
             Event::query()
                 .filter(Event::issue_id.eq(issue.id))
+                .order_by(Event::received_at.desc())
                 .order_by(Event::id.desc())
                 .first()
                 .await?
@@ -199,7 +201,7 @@ fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
         "platform": event.platform,
         "user_id": event.user_id,
         "payload_size": event.payload_size,
-        "message": message.and_then(|message| message.get("formatted")).cloned(),
+        "message": event_payload::formatted_message(payload).cloned(),
         "message_template": message.and_then(|message| message.get("message")).cloned(),
         "transaction": field("transaction"),
         "server_name": field("server_name"),
@@ -229,7 +231,11 @@ async fn navigation(issue_id: i64, event_id: i64) -> laravel::Result<Value> {
         .value::<Uuid>("event_id")
         .await?;
     let oldest = events().order_by(col("id").asc()).value::<Uuid>("event_id").await?;
-    let latest = events().order_by(col("id").desc()).value::<Uuid>("event_id").await?;
+    let latest = events()
+        .order_by(col("received_at").desc())
+        .order_by(col("id").desc())
+        .value::<Uuid>("event_id")
+        .await?;
 
     Ok(json!({ "older": id(older), "newer": id(newer), "oldest": id(oldest), "latest": id(latest) }))
 }
@@ -251,11 +257,7 @@ fn exceptions(payload: &Map<String, Value>) -> Vec<Value> {
         .is_some_and(|frames| !frames.is_empty());
 
     if values.is_empty() && has_frames {
-        let message = payload
-            .get("message")
-            .and_then(Value::as_object)
-            .and_then(|message| message.get("formatted"))
-            .cloned();
+        let message = event_payload::formatted_message(payload).cloned();
         values.push(json!({ "value": message, "stacktrace": stacktrace }));
     }
 

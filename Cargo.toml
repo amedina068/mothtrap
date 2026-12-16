@@ -1,6 +1,6 @@
 [package]
 name = "rustybar"
-version = "0.3.4"
+version = "0.3.5"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -29,7 +29,7 @@ form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 multer = "3"
-ruzstd = "0.8"
+ruzstd = "0.9"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 hex = "0.4"

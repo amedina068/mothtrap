@@ -35,6 +35,23 @@ struct IssueTotal {
     total: i64,
 }
 
+/// The issues that each release started, by version. A version with no new issue is not in the
+/// map. The REST API and the MCP `list-releases` tool read the same numbers.
+pub async fn new_issue_counts(project_id: i64, versions: Vec<String>) -> laravel::Result<HashMap<String, i64>> {
+    if versions.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let rows = db::query!(
+        "SELECT first_release, COUNT(*) AS total FROM issues \
+         WHERE project_id = {project_id} AND first_release IN ({...versions}) GROUP BY first_release"
+    )
+    .select_as::<IssueTotal>()
+    .await?;
+
+    Ok(rows.into_iter().map(|row| (row.first_release, row.total)).collect())
+}
+
 pub async fn for_releases(project_id: i64, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
     if releases.is_empty() {
         return Ok(Vec::new());
@@ -53,15 +70,7 @@ pub async fn for_releases(project_id: i64, releases: Vec<Release>) -> laravel::R
     .map(|row| (row.release.clone(), row))
     .collect();
 
-    let new_issues: HashMap<String, i64> = db::query!(
-        "SELECT first_release, COUNT(*) AS total FROM issues \
-         WHERE project_id = {project_id} AND first_release IN ({...versions}) GROUP BY first_release"
-    )
-    .select_as::<IssueTotal>()
-    .await?
-    .into_iter()
-    .map(|row| (row.first_release, row.total))
-    .collect();
+    let new_issues = new_issue_counts(project_id, versions).await?;
 
     Ok(releases
         .into_iter()

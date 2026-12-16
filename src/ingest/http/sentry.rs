@@ -11,8 +11,11 @@
 //!
 //! 1. The key of the header or the query. When it is not valid, the handler
 //!    discards the body with no decode and answers 403.
-//! 2. With no such key, the handler decodes only the first line of the
-//!    envelope (at most 64 KiB) and reads the key of the DSN.
+//! 2. With no such key, the handler reads only the first 128 KiB of the
+//!    body, decodes only the first line of the envelope (at most 64 KiB) and
+//!    reads the key of the DSN. It reads the rest of the body after the key
+//!    check. These first bytes come from the budget of the requests with no
+//!    checked key (`body::read_prefix`).
 //! 3. After the key check, the handler decodes and parses the full body on
 //!    the blocking threads (`AppState::decode`).
 
@@ -68,6 +71,26 @@ fn body_error(problem: &BodyError) -> Response {
 fn too_large() -> Response {
     error(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.")
 }
+
+/// The answer when the handler cannot read the body. `Busy` counts as a 429.
+fn read_error(state: &AppState, problem: &BodyError) -> Response {
+    match problem {
+        BodyError::Timeout => error(StatusCode::REQUEST_TIMEOUT, "The request body did not arrive in time."),
+        BodyError::Busy => rate_limited(
+            state,
+            too_many(
+                BUSY_RETRY,
+                "organization",
+                "The server holds too many requests with no checked key. Send again later.",
+            ),
+        ),
+        other => body_error(other),
+    }
+}
+
+/// The bytes of an envelope that the handler reads before the key check when the key is only in
+/// the DSN of the envelope header. A compressed header can need more bytes than the header limit.
+const DSN_PREFIX_BYTES: usize = 2 * http::MAX_ENVELOPE_HEADER_BYTES;
 
 fn too_many(retry_after: u64, scope: &str, detail: &str) -> Response {
     let mut response = error(StatusCode::TOO_MANY_REQUESTS, detail);
@@ -364,6 +387,7 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
     let address = client_ip.as_deref().unwrap_or(UNKNOWN_ADDRESS);
     let (parts, mut body) = request.into_parts();
     let limit = http::MAX_ENVELOPE_BYTES;
+    let timeout = state.body_timeout();
 
     // 1. The key of the header or the query, before the body.
     let early = match early_key(&query, &parts.headers) {
@@ -384,18 +408,34 @@ pub async fn envelope(state: &AppState, request: Request, client_ip: Option<Stri
             return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
         }
     };
-    let raw = match body::read(body, limit).await {
-        Ok(raw) => raw,
-        Err(e) => return body_error(&e),
-    };
 
-    // 2. With no such key, the key of the DSN in the first line.
-    let accepted = match early {
-        Some(accepted) => accepted,
-        None => match dsn_key(state, &query, &parts.headers, &raw, project_id).await {
-            Ok(accepted) => accepted,
-            Err(refusal) => return refused(state, &ANSWERS, address, refusal),
+    // 2. With no such key, the key of the DSN in the first line. The handler holds only the first
+    //    bytes of the body until the key check passes.
+    let (accepted, raw) = match early {
+        Some(accepted) => match body::read(body, limit, timeout).await {
+            Ok(raw) => (accepted, raw),
+            Err(problem) => return read_error(state, &problem),
         },
+        None => {
+            let prefix =
+                match body::read_prefix(body, DSN_PREFIX_BYTES, limit, timeout, state.unverified_budget()).await {
+                    Ok(prefix) => prefix,
+                    Err(problem) => return read_error(state, &problem),
+                };
+            match dsn_key(state, &query, &parts.headers, prefix.head(), project_id).await {
+                Ok(accepted) => match prefix.read_rest(limit, timeout).await {
+                    Ok(raw) => (accepted, raw),
+                    Err(problem) => return read_error(state, &problem),
+                },
+                Err(refusal) => {
+                    // A body over the limit of the route gets 413, as before the key check.
+                    if prefix.discard(timeout).await > limit {
+                        return too_large();
+                    }
+                    return refused(state, &ANSWERS, address, refusal);
+                }
+            }
+        }
     };
 
     // 3. The full decode and the parse.
@@ -496,9 +536,9 @@ pub async fn store(state: &AppState, request: Request, client_ip: Option<String>
             return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
         }
     };
-    let raw = match body::read(body, limit).await {
+    let raw = match body::read(body, limit, state.body_timeout()).await {
         Ok(raw) => raw,
-        Err(e) => return body_error(&e),
+        Err(problem) => return read_error(state, &problem),
     };
     let headers = parts.headers.clone();
     let (prepared, decoded) = match state

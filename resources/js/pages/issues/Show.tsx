@@ -19,7 +19,7 @@ import { LaravelPanel } from '@/components/issues/detail/LaravelPanel';
 import { RequestPanel } from '@/components/issues/detail/RequestPanel';
 import { StackTrace } from '@/components/issues/detail/StackTrace';
 import { TagSummary } from '@/components/issues/TagSummary';
-import { useLivePoll } from '@/hooks/useLivePoll';
+import { useLivePoll } from '@/hooks/use-live-poll';
 import AppLayout from '@/layouts/AppLayout';
 import { show as projectShow } from '@/routes/projects';
 import {
