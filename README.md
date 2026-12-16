@@ -48,7 +48,7 @@ The screenshots show the demo data of `rustybar demo`.
 
 ### Planned
 
-These features are not in v0.3.3:
+These features are not in v0.3.4:
 
 - **v0.4:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`). v0.4 also adds these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
@@ -521,6 +521,8 @@ To upgrade from v0.3.0, read the v0.3.1 section of [CHANGELOG.md](CHANGELOG.md) 
 To upgrade from v0.3.1, read the "Changed" list in the v0.3.2 section of [CHANGELOG.md](CHANGELOG.md) first. The Compose container has a new name, MCP tools refuse unknown arguments, and alert rules see the new level `critical`.
 
 To upgrade from v0.3.2, read the v0.3.3 section of [CHANGELOG.md](CHANGELOG.md). The upgrade changes each alert rule with the minimum level `fatal` to `critical`, so the rule fires for Rollbar `critical` events again.
+
+To upgrade from v0.3.3, read the v0.3.4 section of [CHANGELOG.md](CHANGELOG.md). A PHP 8.4 or later app no longer gets a new issue for a new vendor line or a new deploy folder. The existing issues keep their history, and the upgrade needs no data migration.
 
 Run the installer again. Or pull the image and start a new container with the same volume:
 
