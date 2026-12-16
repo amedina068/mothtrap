@@ -6,7 +6,7 @@ mod support;
 use app::models::{Environment, Project, Role};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::workspace;
+use support::project_workspace;
 
 async fn fresh(project: &Project) -> laravel::Result<Project> {
     Ok(Project::find(project.id).await?.expect("the project exists"))
@@ -33,7 +33,7 @@ fn valid_settings() -> serde_json::Value {
 
 #[laravel::test]
 async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Admin).await?;
+    let (user, _, project) = project_workspace(Role::Admin).await?;
     environment(&project, "staging").await?;
     environment(&project, "production").await?;
     let settings = format!("/projects/{}/settings", project.id);
@@ -90,7 +90,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Owner).await?;
+    let (user, _, project) = project_workspace(Role::Owner).await?;
     let settings = format!("/projects/{}/settings", project.id);
 
     app.patch(&settings)
@@ -125,7 +125,7 @@ async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: 
 
 #[laravel::test]
 async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Admin).await?;
+    let (user, _, project) = project_workspace(Role::Admin).await?;
     let settings = format!("/projects/{}/settings", project.id);
 
     app.patch(&settings)
@@ -174,7 +174,7 @@ async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()>
 
 #[laravel::test]
 async fn a_member_reads_the_settings_but_cannot_change_them(app: Application) -> laravel::Result<()> {
-    let (user, project, _) = workspace(Role::Member).await?;
+    let (user, _, project) = project_workspace(Role::Member).await?;
     let staging = environment(&project, "staging").await?;
     let settings = format!("/projects/{}/settings", project.id);
 
@@ -203,7 +203,7 @@ async fn a_member_reads_the_settings_but_cannot_change_them(app: Application) ->
 
 #[laravel::test]
 async fn an_environment_can_be_hidden(app: Application) -> laravel::Result<()> {
-    let (user, project, organization) = workspace(Role::Owner).await?;
+    let (user, organization, project) = project_workspace(Role::Owner).await?;
     let staging = environment(&project, "staging").await?;
     let url = format!("/projects/{}/environments/{}", project.id, staging.id);
 

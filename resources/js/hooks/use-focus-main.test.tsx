@@ -5,13 +5,13 @@ vi.mock('@inertiajs/react', () => ({ usePage: vi.fn() }));
 
 // The hook keeps the last path in its module, so each test loads a fresh
 // copy of the module and seeds its own first mount.
-let useFocusMain: typeof import('@/hooks/useFocusMain').useFocusMain;
+let useFocusMain: typeof import('@/hooks/use-focus-main').useFocusMain;
 let usePage: typeof import('@inertiajs/react').usePage;
 let MAIN_ID: string;
 
 beforeEach(async () => {
     vi.resetModules();
-    ({ useFocusMain } = await import('@/hooks/useFocusMain'));
+    ({ useFocusMain } = await import('@/hooks/use-focus-main'));
     ({ usePage } = await import('@inertiajs/react'));
     ({ MAIN_ID } = await import('@/lib/nav'));
 });

@@ -1,4 +1,4 @@
-//! The bodies of the product tools, as `app/Mcp/Tools/*Tool.php` of the PHP app. Each tool checks
+//! The bodies of the product tools. Each tool checks
 //! its arguments with the Laravel messages, finds the project or the issue among the projects of
 //! the token user, and calls the same queries and actions as the REST API and the dashboard.
 
@@ -84,18 +84,19 @@ async fn find_issue(token: &ApiToken, id: i64) -> laravel::Result<Option<(Issue,
         .map(|(issue, project, _)| (issue, project)))
 }
 
-fn page_value<T>(page: CursorPage<T>, data: Vec<Value>) -> Value {
-    serde_json::to_value(page.into_page(data)).unwrap_or(Value::Null)
+/// The JSON object of a page. A serialize error is an error of the tool, not a `null` page.
+fn page_value<T>(page: CursorPage<T>, data: Vec<Value>) -> laravel::Result<Map<String, Value>> {
+    match serde_json::to_value(page.into_page(data))? {
+        Value::Object(page) => Ok(page),
+        _ => Err(laravel::Error::msg("a page serializes to a JSON object")),
+    }
 }
 
 /// The page with `extra` keys first, as `['project' => ...] + Page::fromCursor(...)`.
-fn with_first(key: &str, value: Value, page: Value) -> Value {
+fn with_first(key: &str, value: Value, page: Map<String, Value>) -> Value {
     let mut map = Map::new();
     map.insert(key.to_owned(), value);
-
-    if let Value::Object(page) = page {
-        map.extend(page);
-    }
+    map.extend(page);
 
     Value::Object(map)
 }
@@ -126,7 +127,7 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         data.push(projects::describe(project, Some(masked)).await?);
     }
 
-    Ok(ok(page_value(page, data)))
+    Ok(ok(Value::Object(page_value(page, data)?)))
 }
 
 async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
@@ -167,7 +168,7 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     Ok(ok(with_first(
         "project",
         json!({ "id": project.id, "slug": project.slug }),
-        page_value(page, data),
+        page_value(page, data)?,
     )))
 }
 
@@ -368,7 +369,7 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     Ok(ok(with_first(
         "issue",
         json!({ "id": issue.id, "title": issue.title, "times_seen": issue.times_seen }),
-        page_value(page, data),
+        page_value(page, data)?,
     )))
 }
 
@@ -400,25 +401,7 @@ async fn messages(ids: Vec<i64>) -> laravel::Result<std::collections::HashMap<i6
 }
 
 fn message(payload: &[u8]) -> Option<String> {
-    let event = event_payload::decode(payload).ok()?;
-    let exceptions = event
-        .get("exception")
-        .and_then(|exception| exception.get("values"))
-        .and_then(Value::as_array);
-
-    if let Some(last) = exceptions.and_then(|values| values.last()) {
-        let text = |key: &str| last.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let joined = format!("{}: {}", text("type"), text("value"));
-        let trimmed = joined.trim_matches([':', ' ']);
-
-        return (!trimmed.is_empty()).then(|| trimmed.to_owned());
-    }
-
-    event
-        .get("message")
-        .and_then(|message| message.get("formatted"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    event_payload::summary(&event_payload::decode(payload).ok()?)
 }
 
 async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
@@ -661,6 +644,6 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
     Ok(ok(with_first(
         "project",
         json!({ "id": project.id, "slug": project.slug }),
-        page_value(page, data),
+        page_value(page, data)?,
     )))
 }

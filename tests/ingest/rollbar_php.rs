@@ -9,10 +9,8 @@
 //!
 //! The fingerprint does not change: the events of an issue of v0.3.1 still join it.
 
-mod ingest_support;
-
+use crate::ingest_support::{ROLLBAR_SERVER, TestApp, fixture, post_with};
 use app::models::{OrganizationUser, Role, User};
-use ingest_support::{ROLLBAR_SERVER, TestApp, fixture, post_with};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};

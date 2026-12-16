@@ -1,4 +1,4 @@
-//! The bodies of the 16 instance-admin tools, as `app/Mcp/Admin/Tools/*Tool.php` of the PHP app.
+//! The bodies of the 16 instance-admin tools.
 
 use laravel::db::{self, FromRow, col};
 use laravel::mail::{self, Mailable, Message};
@@ -13,6 +13,7 @@ use crate::actions::invitations;
 use crate::config::rustybar::Rustybar;
 use crate::console::envelope::mask_in;
 use crate::console::tokens::describe_tokens;
+use crate::mail::invitation_mail::InvitationMail;
 use crate::mcp::args::{Args, Rule};
 use crate::mcp::{Caller, ToolOutput};
 use crate::models::{PersonalAccessToken, Project, Role};
@@ -206,15 +207,10 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
         Err(failure) => return Err(failure),
     };
     let (email_sent, email_error) = if send_email {
-        let body = format!(
-            "You are invited to the organization {} on rustybar.\n\nOpen this link to join. It works for 7 days:\n{}\n",
-            organization.name, created.url
-        );
-
         match mail::to(created.invitation.email.clone())
-            .send(TextMail {
-                subject: format!("Join {} on rustybar", organization.name),
-                body,
+            .send(InvitationMail {
+                organization: organization.name.clone(),
+                url: created.url.clone(),
             })
             .await
         {

@@ -8,7 +8,7 @@ import { SdkSnippetTabs } from '@/components/setup/SdkSnippetTabs';
 import { SecretField } from '@/components/setup/SecretField';
 import { Button } from '@/components/ui/button';
 import { useMutation } from '@/hooks/use-mutation';
-import { useLivePoll } from '@/hooks/useLivePoll';
+import { useLivePoll } from '@/hooks/use-live-poll';
 import AppLayout from '@/layouts/AppLayout';
 import { cn } from '@/lib/utils';
 import {

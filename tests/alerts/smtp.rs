@@ -1,11 +1,9 @@
 //! The SMTP transport against a small fake SMTP server: a sent email, a permanent refusal (5xx)
 //! that fails the job for good, and a temporary refusal (4xx) that the queue tries again.
 
-mod alerts_support;
-
 use std::sync::OnceLock;
 
-use alerts_support::{channel, flash, workspace};
+use crate::alerts_support::{channel, flash, workspace};
 use app::alerts::message::AlertMessage;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::mail::alert_mail::AlertMail;
@@ -294,7 +292,7 @@ async fn a_permanent_refusal_fails_the_job_with_no_retry(app: Application) -> la
 
 #[laravel::test]
 async fn a_failed_webhook_send_retries(app: Application) -> laravel::Result<()> {
-    alerts_support::fake_http(&app).answer(app::alerts::webhook_http::FakeAnswer::Status(503, String::new()));
+    crate::alerts_support::fake_http(&app).answer(app::alerts::webhook_http::FakeAnswer::Status(503, String::new()));
     let (_, _, organization) = workspace(Role::Admin).await?;
     let saved = channel(
         &organization,

@@ -143,7 +143,7 @@ test.describe('setup guide', () => {
         const name = `Setup guide e2e ${Date.now()}`;
 
         await page.addInitScript(() => {
-            // The test hook of hooks/useLivePoll.ts: poll every 300 ms.
+            // The test hook of hooks/use-live-poll.ts: poll every 300 ms.
             (
                 window as Window & { __RUSTYBAR_LIVE_POLL_MS__?: number }
             ).__RUSTYBAR_LIVE_POLL_MS__ = 300;

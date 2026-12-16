@@ -7,14 +7,12 @@
 //! body byte for byte. A few cases hold keys or times of the PHP database, so they compare the
 //! shape instead.
 
-mod issue_support;
-
 use std::sync::LazyLock;
 
+use crate::support::{NewIssue, create_issue};
 use app::actions::create_project::create_project;
 use app::models::{Organization, OrganizationUser, PersonalAccessToken, Role, User};
 use app::services::api_tokens;
-use issue_support::{NewIssue, create_issue};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;

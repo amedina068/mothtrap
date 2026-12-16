@@ -1,4 +1,4 @@
-//! The tools of the instance-admin MCP server, as `App\Mcp\Admin\AdminTool` in the PHP app.
+//! The tools of the instance-admin MCP server.
 //!
 //! - Each tool acts on the whole instance. Over stdio, the caller is anyone with shell access.
 //!   Over HTTP, the caller is an owner with an `instance_admin` token.

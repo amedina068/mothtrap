@@ -1,4 +1,4 @@
-//! The tools of the product MCP server at `/mcp`, as `App\Mcp\Tools\ProductTool` in the PHP app.
+//! The tools of the product MCP server at `/mcp`.
 //!
 //! - Each tool needs one token ability. A token without it does not see the tool in
 //!   `tools/list`, and a call gets `missing_ability`.

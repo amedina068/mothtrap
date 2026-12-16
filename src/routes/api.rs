@@ -4,7 +4,7 @@ use crate::http::handlers::api::{events, issues, projects, releases};
 use crate::http::middleware::{authenticate_token, ensure_token_ability, throttle_token};
 use crate::services::api_tokens::{ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ};
 
-/// The REST API under `/api/v1`, as `routes/api.php` of the PHP app. Each route needs an API token
+/// The REST API under `/api/v1`. Each route needs an API token
 /// in the `Authorization: Bearer` header and one token ability, and the user may send
 /// `RUSTYBAR_API_RATE_LIMIT` requests a minute (default 300).
 ///

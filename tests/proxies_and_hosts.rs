@@ -7,13 +7,16 @@
 //! has its own middleware. A test app cannot use `APP_ENV=local`, so a unit test in
 //! `src/http/middleware/security.rs` covers the local environment.
 
+mod support;
+
 use app::actions::invitations;
 use app::http::handlers::session;
-use app::models::{Organization, Role, User};
+use app::models::{Organization, Role};
 use app::services::app_url;
 use laravel::model::create;
 use laravel::prelude::Router;
 use laravel::testing::prelude::*;
+use support::taylor;
 
 /// The app with three probe routes in the `web` group.
 fn configure() -> laravel::foundation::ApplicationBuilder {
@@ -63,14 +66,6 @@ fn with_trusted_hosts() -> Application {
         .create()
 }
 
-async fn user() -> laravel::Result<User> {
-    create!(User::factory() {
-        email: "taylor@example.com",
-        password: "secret-password",
-    })
-    .await
-}
-
 /// Post a wrong password from `peer` with `X-Forwarded-For: forwarded_for`, and return the error
 /// on the email field.
 async fn fail_login(app: &Application, peer: [u8; 4], forwarded_for: &str) -> String {
@@ -100,7 +95,7 @@ fn assert_not_locked_out(error: &str) {
 async fn the_login_limit_of_one_client_behind_the_proxy_does_not_lock_out_another_client(
     app: Application,
 ) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
 
     for _ in 0..5 {
         fail_login(&app, [127, 0, 0, 1], "203.0.113.10").await;
@@ -114,7 +109,7 @@ async fn the_login_limit_of_one_client_behind_the_proxy_does_not_lock_out_anothe
 
 #[laravel::test]
 async fn x_forwarded_for_from_an_untrusted_address_is_ignored(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
 
     for i in 0..5 {
         fail_login(&app, [198, 51, 100, 7], &format!("203.0.113.{i}")).await;
@@ -164,7 +159,7 @@ async fn a_star_trusts_each_proxy(app: Application) {
 
 #[laravel::test]
 async fn a_forged_host_is_refused(app: Application) -> laravel::Result<()> {
-    user().await?;
+    taylor().await?;
 
     app.post("http://evil.example.com/login")
         .form([("email", "taylor@example.com"), ("password", "secret-password")])

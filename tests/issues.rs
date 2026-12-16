@@ -1,13 +1,13 @@
 //! The issue list: filters, rows, deferred props, the cached total, the fresh count and the
 //! throttle of the live poll.
 
-mod issue_support;
+mod support;
 
 use app::models::{Role, User};
-use issue_support::*;
 use laravel::db;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use support::*;
 
 const NOW: &str = "2026-12-13T10:00:00Z";
 const AS_OF: &str = "2026-12-13T09:59:59Z";

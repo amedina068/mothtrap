@@ -62,7 +62,7 @@ Load the skill under `.agents/skills/` for the area of the change:
 ## Before you finish a change
 
 - If you change the Rust code of the app, run `cargo fmt`, `cargo clippy --all-targets` and `cargo test`.
-- If you change the ingest or `crates/ingest-core`, run `cargo test --workspace`. The ingest tests are `tests/ingest_*.rs`.
+- If you change the ingest or `crates/ingest-core`, run `cargo test --workspace`. The ingest tests are in `tests/ingest/` (one test binary, `cargo test --test ingest`).
 - If you change the frontend, run `npm run check` and `npm run build`.
 - The app owns every migration. If a migration changes a table that the ingest reads or writes, change `EXPECTED_MIGRATION` in `src/ingest/store/schema.rs`.
 

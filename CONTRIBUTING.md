@@ -96,7 +96,7 @@ docker rm -f rustybar-test-pg
 
 `src/testing.rs` sets the test environment. Write HTTP feature tests in `tests/`, one file for each resource. The `testing-laravel-rust-apps` skill in `.agents/skills/` gives the rules.
 
-The ingest tests are `tests/ingest_*.rs`. They send the requests through the test app, and run the worker with `Ingest::process`. `cargo test --workspace` also runs the tests of `crates/ingest-core`, which read `tests/fixtures`.
+The ingest tests are in `tests/ingest/` (one test binary, `cargo test --test ingest`). They send the requests through the test app, and run the worker with `Ingest::process`. `cargo test --workspace` also runs the tests of `crates/ingest-core`, which read `tests/fixtures`.
 
 ## Compat tests
 

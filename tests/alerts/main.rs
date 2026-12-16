@@ -1,0 +1,17 @@
+//! The alerts tests in one test binary, so the build links one binary for them.
+
+#[path = "../alerts_support/mod.rs"]
+mod alerts_support;
+
+mod architecture;
+mod channels;
+mod critical_level;
+mod dispatcher;
+mod golden;
+mod http_client;
+mod http_proxy;
+mod injection;
+mod rules;
+mod scheduled;
+mod smtp;
+mod webhook_url;

@@ -34,7 +34,7 @@ pub fn issue(project_id: i64, issue_id: i64) -> String {
 }
 
 /// The Sentry DSN of a key: `scheme://<key>@<host>[:port][/path]/<project id>`. The host is the
-/// host of `APP_URL`, as `ProjectKey::dsn()` in the PHP app.
+/// host of `APP_URL`.
 pub fn dsn(public_key: &str, project_id: i64) -> String {
     let url = laravel::config().app.url.clone();
     let parts = UrlParts::parse(&url);

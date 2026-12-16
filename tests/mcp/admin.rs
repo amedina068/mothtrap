@@ -2,14 +2,13 @@
 //! tests call the tools as the stdio transport does. The HTTP tests use `/mcp/admin` with
 //! `MCP_ADMIN_ENABLED=true`.
 
-mod cli_support;
-
+use crate::cli_support::{first_project, owner};
+use app::mail::invitation_mail::InvitationMail;
 use app::mcp::admin::tools::TextMail;
 use app::mcp::{Caller, ToolOutput, admin};
 use app::models::{Organization, OrganizationInvitation, OrganizationUser, PersonalAccessToken, Role, User};
 use app::services::api_tokens::{self, INSTANCE_ADMIN, PRODUCT};
 use app::support::utc;
-use cli_support::{first_project, owner};
 use laravel::db::{self, values};
 use laravel::http::client::{self, HttpFake};
 use laravel::mail;
@@ -285,7 +284,9 @@ async fn invite_user_makes_an_organization_invitation_and_sends_the_link(_app: A
     );
     assert!(data["expires_at"].is_string());
     assert_eq!(data["email_sent"], true);
-    mail.assert_sent_where::<TextMail>(|sent| sent.to()[0].email() == "new@example.com");
+    mail.assert_sent_where::<InvitationMail>(|sent| {
+        sent.to()[0].email() == "new@example.com" && sent.mailable().text().contains("It works for 7 days")
+    });
 
     // The same invitation as the members page: no account until the person accepts.
     assert!(!User::query().filter(User::email.eq("new@example.com")).exists().await?);

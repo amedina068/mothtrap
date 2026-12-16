@@ -23,9 +23,9 @@ import { useIssueSelection } from '@/components/issues/list/useIssueSelection';
 import { Button } from '@/components/ui/button';
 import { useMutation } from '@/hooks/use-mutation';
 import { useListFailure } from '@/hooks/use-request-failure';
-import type { Hotkey } from '@/hooks/useHotkeys';
-import { useHotkeys } from '@/hooks/useHotkeys';
-import { useLivePoll } from '@/hooks/useLivePoll';
+import type { Hotkey } from '@/hooks/use-hotkeys';
+import { useHotkeys } from '@/hooks/use-hotkeys';
+import { useLivePoll } from '@/hooks/use-live-poll';
 import AppLayout from '@/layouts/AppLayout';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
 import {

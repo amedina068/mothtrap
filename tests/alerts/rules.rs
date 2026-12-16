@@ -1,9 +1,7 @@
 //! The alert rules page and forms. A port of the rule parts of
 //! `tests/Feature/Alerts/ChannelsAndRulesTest.php` and of `DefaultAlertRuleTest.php`.
 
-mod alerts_support;
-
-use alerts_support::{channel, flash, other_organization, workspace};
+use crate::alerts_support::{channel, flash, other_organization, workspace};
 use app::actions::create_project::create_project;
 use app::models::{AlertRule, AlertRuleChannel, Environment, Level, Role, SignalKind};
 use laravel::model::create;

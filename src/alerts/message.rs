@@ -190,7 +190,7 @@ impl AlertMessage {
     }
 }
 
-/// A time as `YYYY-MM-DDTHH:MM:SSZ` in UTC, as `IssueDetail::time` of the PHP app.
+/// A time as `YYYY-MM-DDTHH:MM:SSZ` in UTC.
 pub fn time(timestamp: Timestamp) -> String {
     timestamp.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }

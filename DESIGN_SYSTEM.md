@@ -214,7 +214,7 @@ The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `
 
 ## Keyboard shortcuts
 
-`hooks/useHotkeys.ts` ignores keys while an input, a dialog or a menu has focus. Each shortcut also has a visible button. Touch screens do not need the shortcuts.
+`hooks/use-hotkeys.ts` ignores keys while an input, a dialog or a menu has focus. Each shortcut also has a visible button. Touch screens do not need the shortcuts.
 
 | Key | Page | Action |
 |-----|------|--------|
