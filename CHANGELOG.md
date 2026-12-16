@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - When the spool is full, the ingest answers `429` before it reads or decodes the body, on the Sentry envelope and store routes and on the Rollbar item route. Before, the `429` came after the full decode, so clients that did not wait for `Retry-After` used the CPU of the writer. The answer, the status and the `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers are the same. With the key in the header or the query, the check also covers the share of the project.
+- A restart on SQLite stopped the ingest for about 13 seconds. The start script looked up the name `postgres` to warn about an unused Postgres service, and on some hosts the DNS server did not answer for 10 seconds. Now the script does the lookup only on a Docker network with the Docker DNS server, with a time limit of 1 second. Each attempt of the database wait has a time limit of 5 seconds (before: 10 seconds).
 
 ## [0.3.5] - 2026-12-16
 

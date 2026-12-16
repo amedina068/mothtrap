@@ -74,18 +74,26 @@ fi
 
 # The "postgres" profile of docker-compose.yml starts a service with the name
 # postgres. The app uses it only with the Postgres block of .env.example.
-if [ "${DB_CONNECTION:-sqlite}" = "sqlite" ] && getent hosts postgres > /dev/null 2>&1; then
+# Only a container on a Compose or user network (the Docker DNS server
+# 127.0.0.11) can see that service, so the script looks up the name only
+# there. The lookup has a time limit of 1 second. On some hosts, the DNS
+# server does not answer for this name, and the lookup took 10 seconds.
+if [ "${DB_CONNECTION:-sqlite}" = "sqlite" ] \
+    && grep -q '^nameserver 127\.0\.0\.11' /etc/resolv.conf 2> /dev/null \
+    && timeout 1 getent hosts postgres > /dev/null 2>&1; then
     echo "⚠️ The postgres service runs, but DB_CONNECTION is sqlite, so rustybar uses SQLite."
     echo "   To use Postgres, set the Postgres block of .env.example in .env. Then start the stack again."
 fi
 
 # 2. Wait for the database. migrate:status also tells if the database has
 # data: each migration that ran has the status "ran".
-# A host that drops the packets does not answer a connection. Each attempt
-# has a time limit, so the wait stops after the time limit of the setting.
+# The command connects only to the database of the DB_* settings (for
+# Postgres, DB_HOST or DATABASE_URL). A host that drops the packets does not
+# answer a connection. Each attempt has a time limit of 5 seconds, so the
+# wait stops after the time limit of the setting.
 wait_seconds="${RUSTYBAR_DB_WAIT_SECONDS:-${AUTORUN_LARAVEL_MIGRATION_TIMEOUT:-300}}"
 wait_start="$(date +%s)"
-until status="$(timeout 10 /app/rustybar migrate:status --no-interaction 2>&1)"; do
+until status="$(timeout 5 /app/rustybar migrate:status --no-interaction 2>&1)"; do
     waited=$(($(date +%s) - wait_start))
     if [ "$waited" -ge "$wait_seconds" ]; then
         printf '%s\n' "$status" | tail -n 5
@@ -96,7 +104,7 @@ until status="$(timeout 10 /app/rustybar migrate:status --no-interaction 2>&1)";
         echo "⏳ rustybar waits for the database."
         told_wait=true
     fi
-    sleep 2
+    sleep 1
 done
 
 populated=false
