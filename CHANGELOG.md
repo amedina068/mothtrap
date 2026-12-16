@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- One request with no key could stop the ingest. The ingest made one decoder for each coding in `Content-Encoding`, with no limit. A header with 40,000 `gzip` codings overflowed the stack of a decode thread and stopped the process, and 10,000 codings used about 500 MB of memory. Now a request can have at most 2 codings (`identity` does not count). The ingest checks the header before it reads the body, and a request with more codings, or with an unknown coding, gets `400` with the same answer as an unknown coding before.
+- A form body (`application/x-www-form-urlencoded`) with millions of fields used a lot of memory. The ingest kept every field before it chose the payload field: 20 MiB of `a&` used about 800 MB. A browser DSN key is public, so any visitor of an app could send such a body. Now the ingest reads the fields one at a time and keeps only the field that it chooses. The chosen field is the same as before.
+
 ## [0.3.6] - 2026-12-16
 
 This release corrects the four performance problems that the sizing benchmarks of v0.3.4 found, and a race in the key cache of the ingest. It has no breaking change for the URLs, the API, the DSNs or the data. Read "Changed" before you upgrade: the rate limits of the REST API and the MCP servers now count in the memory of the process, so a restart sets them back to zero.
