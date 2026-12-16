@@ -10,6 +10,7 @@ use super::trust_hosts::TrustHosts;
 use super::web_headers::{security_headers, track_signed_in_user};
 use crate::config::trust::Trust;
 use crate::ingest::http::except_ingest::ExceptIngest;
+use crate::services::proxy_trust::record_untrusted_forward;
 
 /// The bundled Caddy calls the app from these addresses.
 pub const LOOPBACK_PROXIES: [&str; 2] = ["127.0.0.1", "::1"];
@@ -30,6 +31,9 @@ pub fn configure(middleware: &mut MiddlewareConfig, config: &Config) {
 
     let check_hosts = checks_hosts(&config.app.env);
     middleware
+        // The kernel applies the proxy trust before each middleware, so this one sees the client
+        // address.
+        .append(record_untrusted_forward)
         .remove::<SecurityHeaders>()
         .remove::<FrameworkTrustHosts>()
         // The SDKs send events with the host of their DSN, so the ingest routes skip the check.

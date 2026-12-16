@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Each read of an ingest request body must end in 30 seconds. A slower client gets `408`, and the ingest drops its bytes. Before, a slow client could hold its connection and its bytes with no time limit.
 - `/mcp` and `/mcp/admin` check the token before they read the body. A caller with no valid token gets `401`, and the server reads no body. A header that does not match the body now gets `401` before the header error when the token is not valid.
 - The MCP routes accept a body of at most 1 MiB. A larger body gets `413`. Before, the limit was the 2 MB limit of the app.
+- `doctor` has a new check, `trusted_proxies`. It warns when `TRUSTED_PROXIES` is `*`, and when requests came in the last day from a private address that is not a trusted proxy, for example the gateway of the Docker network of a Compose stack. Without `TRUSTED_PROXIES`, the app sees that gateway for each client, so the login limit and the ingest limits are one limit for all clients.
+- The two Compose files explain how to set `TRUSTED_PROXIES` to the gateway of the Docker network. The README warns about `TRUSTED_PROXIES=*` and about the port scan that `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` makes possible. INSTALL.md says to keep `/mcp/admin` off and to keep the admin and the product MCP servers in different agent sessions.
 
 ## [0.3.4] - 2026-12-15
 
