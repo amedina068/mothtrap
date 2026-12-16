@@ -27,7 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- A failed alert send now writes a warning to the log with a safe cause: the kind of the network error with no URL, or the SMTP reply code and the error kind with no server reply. The `last_error` text of the channel is the same. The logs of a failed MCP tool, a failed invitation email and a failed alert signal now hold the full cause chain.
+- A failed alert send now writes a warning to the log with a safe cause: the kind of the network error with no URL, or the SMTP reply code and the error kind with no server reply. The `last_error` text of the channel is the same. The logs of a failed MCP tool and of a failed invitation email now hold the full cause chain.
 - A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 
 ## [0.3.6] - 2026-12-16
