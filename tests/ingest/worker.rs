@@ -78,8 +78,9 @@ async fn the_golden_pairs_store_the_expected_events(laravel: Application) {
                 serde_json::to_string(&expected).unwrap()
             );
         }
-        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 4);
-        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 4);
+        let pairs = i64::try_from(pairs["pairs"].as_array().unwrap().len()).unwrap();
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, pairs);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, pairs);
     }
 }
 
