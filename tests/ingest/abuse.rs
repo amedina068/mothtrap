@@ -110,6 +110,139 @@ async fn a_bomb_with_no_valid_key_is_refused_before_the_decode(laravel: Applicat
     assert_eq!(app.state.spool().pending(), 0);
 }
 
+/// One decoder for each content coding used one stack frame and one buffer
+/// for each coding. 40,000 codings overflowed the stack of a blocking
+/// thread and stopped the process, before the key check. Now the handler
+/// counts the codings from the header before it reads the body.
+#[laravel::test]
+async fn a_long_list_of_codings_gets_400_before_the_read(laravel: Application) {
+    assert_eq!(http::MAX_CODINGS, 2);
+    let app = TestApp::new(&laravel).await;
+    let long = vec!["gzip"; 50_000].join(",");
+    let sentry_auth = format!("Sentry sentry_key={SENTRY_KEY}");
+    let cases: Vec<(&str, Request<Body>)> = vec![
+        (
+            "envelope with no key",
+            post_with(
+                "/api/1/envelope/",
+                &[
+                    ("content-type", "application/x-sentry-envelope"),
+                    ("content-encoding", &long),
+                ],
+                b"{}\n".to_vec(),
+            ),
+        ),
+        (
+            "envelope with a valid key",
+            post_with(
+                "/api/1/envelope/",
+                &[("x-sentry-auth", &sentry_auth), ("content-encoding", &long)],
+                b"{}\n".to_vec(),
+            ),
+        ),
+        (
+            "store with a valid key",
+            post_with(
+                &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
+                &[("content-type", "application/json"), ("content-encoding", &long)],
+                b"{}".to_vec(),
+            ),
+        ),
+        (
+            "Rollbar item with no header token",
+            post_with(
+                "/api/1/item/",
+                &[("content-type", "application/json"), ("content-encoding", &long)],
+                b"{}".to_vec(),
+            ),
+        ),
+        (
+            "Rollbar item with a valid token",
+            post_with(
+                "/api/1/item/",
+                &[("x-rollbar-access-token", ROLLBAR_SERVER), ("content-encoding", &long)],
+                b"{}".to_vec(),
+            ),
+        ),
+    ];
+    for (name, request) in cases {
+        let started = Instant::now();
+        let answer = app.send(request).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{name}: {}", answer.json);
+        assert!(
+            answer.text.contains("more than 2 content encodings"),
+            "{name}: {}",
+            answer.text
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{name}: {:?}",
+            started.elapsed()
+        );
+    }
+    assert_eq!(app.state.metrics().decoded_bytes.total(), 0);
+
+    // The Sentry answer has the same shape as for an unknown coding.
+    let answer = app
+        .send(post_with(
+            "/api/1/envelope/",
+            &[("content-encoding", "gzip, gzip, gzip")],
+            b"{}\n".to_vec(),
+        ))
+        .await;
+    assert_eq!(answer.json["detail"], "the request has more than 2 content encodings");
+    assert_eq!(
+        answer.header("x-sentry-error"),
+        Some("the request has more than 2 content encodings")
+    );
+    let answer = app
+        .send(post_with(
+            "/api/1/envelope/",
+            &[("content-encoding", "lzma")],
+            b"{}\n".to_vec(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer.json["detail"], "the content encoding \"lzma\" is not supported");
+
+    // Two codings still decode.
+    let id = new_id();
+    let header = json!({"event_id": id, "dsn": format!("http://{SENTRY_KEY}@localhost/1")});
+    let mut inner = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    inner.write_all(&envelope(&header, &small_event())).unwrap();
+    let mut outer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    outer.write_all(&inner.finish().unwrap()).unwrap();
+    let answer = app
+        .send(post_with(
+            "/api/1/envelope/",
+            &[("content-encoding", "gzip, gzip")],
+            outer.finish().unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.json);
+    assert_eq!(answer.json["id"], id);
+}
+
+/// A form body of 20 MiB of `a&` is 10 million pairs. The ingest kept each
+/// pair in memory (about 800 MB). Now it reads the pairs one at a time.
+#[laravel::test]
+async fn a_form_with_millions_of_pairs_is_fast(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let form = "application/x-www-form-urlencoded";
+    let uri = format!("/api/1/envelope/?sentry_key={SENTRY_KEY}");
+    let started = Instant::now();
+    let answer = app.send(post(&uri, form, b"a&".repeat(10 * MIB))).await;
+    // The body itself is the payload, and it is not an envelope.
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.json);
+
+    // Rollbar with the token only in the body: 1 MiB before the token check.
+    let mut body = b"a&".repeat(MIB / 2 - 64);
+    body.extend_from_slice(b"payload=%7B%7D");
+    let answer = app.send(post("/api/1/item/", form, body)).await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{}", answer.json);
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+}
+
 #[laravel::test]
 async fn the_dsn_key_comes_from_the_first_line_only(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;

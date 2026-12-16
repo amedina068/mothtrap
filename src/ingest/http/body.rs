@@ -2,7 +2,9 @@
 //! content types.
 //!
 //! - `Content-Encoding`: none, `identity`, `gzip`, `deflate`, `br`, `zstd`.
-//!   A list such as `gzip, br` is decoded from the last to the first.
+//!   A list such as `gzip, br` is decoded from the last to the first. A list
+//!   has at most `MAX_CODINGS` codings. The handlers check the list from the
+//!   headers before they read the body (`check_encoding`).
 //! - Content types: the body itself for `application/x-sentry-envelope`,
 //!   `application/json`, `text/plain` and every other type. For
 //!   `multipart/form-data` and `application/x-www-form-urlencoded`, the
@@ -17,6 +19,7 @@
 //!   (`Settings::unverified_body_bytes`). With no free bytes, the answer is
 //!   429.
 
+use std::borrow::Cow;
 use std::io::{self, BufRead, BufReader, Read};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +30,7 @@ use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE};
 use bytes::Bytes;
 use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
 use futures_util::StreamExt;
-use ingest_core::limits::http::MAX_BODY_BYTES;
+use ingest_core::limits::http::{MAX_BODY_BYTES, MAX_CODINGS};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -36,6 +39,8 @@ pub enum BodyError {
     TooLarge,
     #[error("the content encoding \"{0}\" is not supported")]
     UnsupportedEncoding(String),
+    #[error("the request has more than {MAX_CODINGS} content encodings")]
+    TooManyCodings,
     #[error("the request body cannot be decoded: {0}")]
     Decode(String),
     #[error("the request body cannot be read")]
@@ -306,21 +311,63 @@ async fn discard(stream: &mut axum::body::BodyDataStream, mut total: usize) -> u
     total
 }
 
+/// A content coding that the ingest decodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Coding {
+    Gzip,
+    Deflate,
+    Brotli,
+    Zstd,
+}
+
+impl Coding {
+    /// The coding of one name of `Content-Encoding`. `None` for `identity`
+    /// and for an empty name.
+    fn parse(name: &str) -> Result<Option<Self>, BodyError> {
+        let name = name.trim();
+        let coding = if name.is_empty() || name.eq_ignore_ascii_case("identity") {
+            None
+        } else if name.eq_ignore_ascii_case("gzip") || name.eq_ignore_ascii_case("x-gzip") {
+            Some(Self::Gzip)
+        } else if name.eq_ignore_ascii_case("deflate") {
+            Some(Self::Deflate)
+        } else if name.eq_ignore_ascii_case("br") {
+            Some(Self::Brotli)
+        } else if name.eq_ignore_ascii_case("zstd") {
+            Some(Self::Zstd)
+        } else {
+            return Err(BodyError::UnsupportedEncoding(name.to_ascii_lowercase()));
+        };
+        Ok(coding)
+    }
+}
+
 /// The content codings of the request, from the last to the first. An
-/// empty list means no decompression.
-fn codings(headers: &HeaderMap) -> Vec<String> {
-    headers
-        .get(CONTENT_ENCODING)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| {
-            value
-                .split(',')
-                .rev()
-                .map(|coding| coding.trim().to_ascii_lowercase())
-                .filter(|coding| !coding.is_empty() && coding != "identity")
-                .collect()
-        })
-        .unwrap_or_default()
+/// empty list means no decompression. One pass over the header refuses an
+/// unknown coding and a list with more than `MAX_CODINGS` codings, so a
+/// long header costs no memory.
+fn codings(headers: &HeaderMap) -> Result<Vec<Coding>, BodyError> {
+    let Some(value) = headers.get(CONTENT_ENCODING).and_then(|value| value.to_str().ok()) else {
+        return Ok(Vec::new());
+    };
+    let mut codings = Vec::with_capacity(MAX_CODINGS);
+    for name in value.split(',') {
+        let Some(coding) = Coding::parse(name)? else {
+            continue;
+        };
+        if codings.len() == MAX_CODINGS {
+            return Err(BodyError::TooManyCodings);
+        }
+        codings.push(coding);
+    }
+    codings.reverse();
+    Ok(codings)
+}
+
+/// Checks the `Content-Encoding` of the request from the headers only. The
+/// handlers call it before they read the body.
+pub fn check_encoding(headers: &HeaderMap) -> Result<(), BodyError> {
+    codings(headers).map(drop)
 }
 
 /// True when the two bytes are a zlib header (RFC 1950).
@@ -338,12 +385,12 @@ fn decode_error(error: impl ToString) -> BodyError {
 
 /// A reader that decompresses the body as a stream. It decodes only the
 /// bytes that the caller reads.
-fn decoder<'a>(codings: &[String], body: &'a [u8]) -> Result<Box<dyn Read + 'a>, BodyError> {
+fn decoder<'a>(codings: &[Coding], body: &'a [u8]) -> Result<Box<dyn Read + 'a>, BodyError> {
     let mut reader: Box<dyn Read + 'a> = Box::new(body);
     for coding in codings {
-        reader = match coding.as_str() {
-            "gzip" | "x-gzip" => Box::new(MultiGzDecoder::new(reader)),
-            "deflate" => {
+        reader = match coding {
+            Coding::Gzip => Box::new(MultiGzDecoder::new(reader)),
+            Coding::Deflate => {
                 // Some clients send raw deflate with no zlib header.
                 let mut buffered = BufReader::new(reader);
                 if is_zlib(buffered.fill_buf().map_err(decode_error)?) {
@@ -352,9 +399,8 @@ fn decoder<'a>(codings: &[String], body: &'a [u8]) -> Result<Box<dyn Read + 'a>,
                     Box::new(DeflateDecoder::new(buffered))
                 }
             }
-            "br" => Box::new(brotli_decompressor::Decompressor::new(reader, 4096)),
-            "zstd" => Box::new(ruzstd::decoding::StreamingDecoder::new(reader).map_err(decode_error)?),
-            other => return Err(BodyError::UnsupportedEncoding(other.to_string())),
+            Coding::Brotli => Box::new(brotli_decompressor::Decompressor::new(reader, 4096)),
+            Coding::Zstd => Box::new(ruzstd::decoding::StreamingDecoder::new(reader).map_err(decode_error)?),
         };
     }
     Ok(reader)
@@ -363,7 +409,7 @@ fn decoder<'a>(codings: &[String], body: &'a [u8]) -> Result<Box<dyn Read + 'a>,
 /// Decodes the `Content-Encoding` of the request. The result is at most
 /// `limit` bytes. `decoded` gets the bytes that the decompression made.
 pub fn decode(headers: &HeaderMap, body: Bytes, limit: usize, decoded: &mut u64) -> Result<Bytes, BodyError> {
-    let codings = codings(headers);
+    let codings = codings(headers)?;
     if codings.is_empty() {
         return check_size(body, limit);
     }
@@ -380,7 +426,7 @@ pub fn decode(headers: &HeaderMap, body: Bytes, limit: usize, decoded: &mut u64)
 /// at most `limit` bytes. The line has no newline. `decoded` gets the bytes
 /// that the decompression made.
 pub fn first_line(headers: &HeaderMap, body: &[u8], limit: usize, decoded: &mut u64) -> Result<Vec<u8>, BodyError> {
-    let codings = codings(headers);
+    let codings = codings(headers)?;
     let mut reader = decoder(&codings, body)?;
     let mut line = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -439,31 +485,23 @@ fn starts_with_json(body: &[u8]) -> bool {
         .is_some_and(|byte| *byte == b'{')
 }
 
-/// Returns the payload of the request. `fields` are the form field names
-/// that can hold the payload, in order. When no field matches, the first
-/// field with a value is the payload. With no such field, the body is the
-/// payload.
+/// Returns the payload of the request. A body that starts with `{` is the
+/// payload. Else, for a form, `fields` are the field names that can hold
+/// the payload, in order of rank. The first field of the best rank is the
+/// payload. With no such field:
+///
+/// - `application/x-www-form-urlencoded`: the first field is the payload
+///   when its value is not empty. Else the body is the payload.
+/// - `multipart/form-data`: the first field with another name, or with no
+///   name, is the payload, also when it is empty. A form with no field is
+///   an error.
 pub async fn payload(headers: &HeaderMap, body: Bytes, fields: &[&str]) -> Result<Bytes, BodyError> {
     let media = media_type(headers);
     if starts_with_json(&body) {
         return Ok(body);
     }
     match media.as_str() {
-        "application/x-www-form-urlencoded" => {
-            let pairs: Vec<(String, String)> = form_urlencoded::parse(&body)
-                .map(|(key, value)| (key.into_owned(), value.into_owned()))
-                .collect();
-            // A body that is not a form parses as one field with no value.
-            // Then the body itself is the payload.
-            let found = fields
-                .iter()
-                .find_map(|field| pairs.iter().find(|(key, _)| key == field))
-                .or_else(|| pairs.first().filter(|(_, value)| !value.is_empty()));
-            match found {
-                Some((_, value)) => Ok(Bytes::from(value.clone())),
-                None => Ok(body),
-            }
-        }
+        "application/x-www-form-urlencoded" => Ok(form_field(&body, fields).map_or(body, Bytes::from)),
         "multipart/form-data" => {
             let content_type = headers
                 .get(CONTENT_TYPE)
@@ -474,7 +512,7 @@ pub async fn payload(headers: &HeaderMap, body: Bytes, fields: &[&str]) -> Resul
             let stream = futures_util::stream::once(async move { Ok::<_, io::Error>(body) });
             let mut multipart = multer::Multipart::new(stream, boundary);
             let mut first = None;
-            let mut named: Vec<(usize, Bytes)> = Vec::new();
+            let mut best: Option<(usize, Bytes)> = None;
             while let Some(field) = multipart
                 .next_field()
                 .await
@@ -485,22 +523,48 @@ pub async fn payload(headers: &HeaderMap, body: Bytes, fields: &[&str]) -> Resul
                     .bytes()
                     .await
                     .map_err(|error| BodyError::Decode(error.to_string()))?;
-                if let Some(rank) = rank {
-                    named.push((rank, bytes));
-                } else if first.is_none() {
-                    first = Some(bytes);
+                match rank {
+                    Some(rank) if best.as_ref().is_none_or(|(best, _)| rank < *best) => best = Some((rank, bytes)),
+                    Some(_) => {}
+                    None if first.is_none() => first = Some(bytes),
+                    None => {}
                 }
             }
-            named.sort_by_key(|(rank, _)| *rank);
-            named
-                .into_iter()
-                .next()
-                .map(|(_, bytes)| bytes)
+            best.map(|(_, bytes)| bytes)
                 .or(first)
                 .ok_or_else(|| BodyError::Decode("the form has no field".into()))
         }
         _ => Ok(body),
     }
+}
+
+/// The payload field of an `application/x-www-form-urlencoded` body, or
+/// `None` when the body itself is the payload. It reads the pairs one at a
+/// time and keeps at most two values, so a body with millions of pairs
+/// costs no memory. Only the value that it returns is copied.
+fn form_field(body: &[u8], fields: &[&str]) -> Option<String> {
+    let mut best: Option<(usize, Cow<'_, str>)> = None;
+    // The first pair. It counts only when no pair has a payload name, so
+    // the first pair with another name is the same.
+    let mut first: Option<Cow<'_, str>> = None;
+    for (key, value) in form_urlencoded::parse(body) {
+        match fields.iter().position(|field| *field == key) {
+            Some(rank) if best.as_ref().is_none_or(|(best, _)| rank < *best) => {
+                best = Some((rank, value));
+                if rank == 0 {
+                    break;
+                }
+            }
+            Some(_) => {}
+            None if first.is_none() => first = Some(value),
+            None => {}
+        }
+    }
+    // A body that is not a form parses as one field with no value. Then
+    // the body itself is the payload.
+    best.map(|(_, value)| value)
+        .or_else(|| first.filter(|value| !value.is_empty()))
+        .map(Cow::into_owned)
 }
 
 #[cfg(test)]
@@ -697,6 +761,104 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_codings_come_from_the_headers_with_a_limit() {
+        assert_eq!(codings(&HeaderMap::new()), Ok(vec![]));
+        assert_eq!(
+            codings(&headers("gzip, Deflate")),
+            Ok(vec![Coding::Deflate, Coding::Gzip])
+        );
+        assert_eq!(
+            codings(&headers("identity, x-gzip, , identity, br")),
+            Ok(vec![Coding::Brotli, Coding::Gzip])
+        );
+        assert_eq!(codings(&headers("gzip, gzip, gzip")), Err(BodyError::TooManyCodings));
+        assert_eq!(
+            codings(&headers("gzip, LZMA")),
+            Err(BodyError::UnsupportedEncoding("lzma".into()))
+        );
+        assert_eq!(check_encoding(&headers("zstd")), Ok(()));
+        assert_eq!(
+            decode(&headers("gzip, gzip, gzip"), Bytes::from_static(b"x"), 100),
+            Err(BodyError::TooManyCodings)
+        );
+        assert_eq!(
+            first_line(&headers("br, br, br"), b"x", 100, &mut 0),
+            Err(BodyError::TooManyCodings)
+        );
+
+        // The header of the review: 50,000 codings. The check stops at the
+        // third coding.
+        let long = vec!["gzip"; 50_000].join(",");
+        let started = std::time::Instant::now();
+        assert_eq!(check_encoding(&headers(&long)), Err(BodyError::TooManyCodings));
+        assert!(started.elapsed() < SECOND);
+    }
+
+    /// The form rule before the lazy parse: it kept every pair.
+    fn form_field_with_all_pairs(body: &[u8], fields: &[&str]) -> Option<String> {
+        let pairs: Vec<(String, String)> = form_urlencoded::parse(body)
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        fields
+            .iter()
+            .find_map(|field| pairs.iter().find(|(key, _)| key == field))
+            .or_else(|| pairs.first().filter(|(_, value)| !value.is_empty()))
+            .map(|(_, value)| value.clone())
+    }
+
+    #[test]
+    fn the_lazy_form_parse_gives_the_same_field() {
+        let fields = ["envelope", "sentry"];
+        let bodies: [&[u8]; 16] = [
+            b"",
+            b"&&",
+            b"a",
+            b"a=",
+            b"a=1",
+            b"a=&b=2",
+            b"a=1&sentry=2",
+            b"sentry=2&envelope=1",
+            b"sentry=2&envelope=1&envelope=3",
+            b"sentry=&envelope=",
+            b"a=1&sentry=2&sentry=3",
+            b"%65nvelope=%7B%7D&sentry=x",
+            b"x=%7B%22a%22%3A1%7D&y=2",
+            b"not json\nfoo",
+            b"=v&sentry",
+            b"a+b=c+d&sentry=%ZZ",
+        ];
+        for body in bodies {
+            assert_eq!(
+                form_field(body, &fields),
+                form_field_with_all_pairs(body, &fields),
+                "{}",
+                String::from_utf8_lossy(body)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_form_with_millions_of_pairs_is_fast() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        // 20 MiB of `a&`: 10 million pairs with no value. The parse keeps
+        // no pair, and the body is the payload.
+        let mut body = b"a&".repeat(10 * 1024 * 1024);
+        let started = std::time::Instant::now();
+        let answer = payload(&headers, Bytes::from(body.clone()), &["payload"])
+            .await
+            .unwrap();
+        assert_eq!(answer.len(), body.len());
+        body.extend_from_slice(b"payload=%7B%7D");
+        let answer = payload(&headers, Bytes::from(body), &["payload"]).await.unwrap();
+        assert_eq!(answer, "{}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
     #[tokio::test]
     async fn a_form_field_holds_the_payload() {
         let mut headers = HeaderMap::new();
@@ -727,5 +889,16 @@ mod tests {
             "--XyZ\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nno\r\n--XyZ\r\nContent-Disposition: form-data; name=\"payload\"\r\n\r\n{\"a\":1}\r\n--XyZ--\r\n",
         );
         assert_eq!(payload(&headers, body, &["payload"]).await.unwrap(), "{\"a\":1}");
+
+        // The first field of the best rank wins. With no payload name, the
+        // first other field wins, also when it is empty.
+        let body = Bytes::from(
+            "--XyZ\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n\r\n--XyZ\r\nContent-Disposition: form-data; name=\"sentry\"\r\n\r\nb\r\n--XyZ\r\nContent-Disposition: form-data; name=\"envelope\"\r\n\r\nc\r\n--XyZ\r\nContent-Disposition: form-data; name=\"envelope\"\r\n\r\nd\r\n--XyZ--\r\n",
+        );
+        assert_eq!(payload(&headers, body, &["envelope", "sentry"]).await.unwrap(), "c");
+        let body = Bytes::from(
+            "--XyZ\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n\r\n--XyZ\r\nContent-Disposition: form-data; name=\"y\"\r\n\r\nb\r\n--XyZ--\r\n",
+        );
+        assert_eq!(payload(&headers, body, &["envelope"]).await.unwrap(), "");
     }
 }
