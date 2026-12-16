@@ -38,7 +38,7 @@ pub use passkey::Passkey;
 pub use password_reset_token::PasswordResetToken;
 pub use personal_access_token::PersonalAccessToken;
 pub use project::{Project, ProjectFactory};
-pub use project_key::{KeyKind, KeyScope, ProjectKey};
+pub use project_key::{KeyKind, KeyScope, KeyValue, ProjectKey};
 pub use release::Release;
 pub use team::{Team, TeamUser};
 pub use user::{User, UserFactory};
