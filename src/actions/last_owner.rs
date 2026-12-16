@@ -124,8 +124,9 @@ async fn organization_message(user_id: i64) -> laravel::Result<Option<String>> {
 }
 
 /// Locks the organization rows in the order of their id, so two transactions cannot lock them in
-/// a different order.
-async fn lock_organizations(ids: &[i64]) -> laravel::Result<()> {
+/// a different order. Call it first in a transaction that checks and then changes the rows of an
+/// organization. On SQLite it only reads the rows.
+pub(crate) async fn lock_organizations(ids: &[i64]) -> laravel::Result<()> {
     if ids.is_empty() {
         return Ok(());
     }

@@ -2,12 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use laravel::db::{self, Values, col};
+use laravel::db::{self, Condition, Values, col};
+use laravel::time::civil;
 
 use crate::queries::issue_list;
 use crate::support::{transaction, utc};
 
-/// The issues of one read.
+/// The issues of one read and one transaction.
 const CHUNK: u64 = 500;
 
 #[derive(db::FromRow)]
@@ -17,27 +18,19 @@ struct MutedIssue {
 }
 
 /// Unmutes each issue with `status = muted` and `muted_until <= now`, and returns the count. A
-/// mute with no end never ends. Each issue is one transaction with its `unmuted` activity row,
-/// which has no user. The cached issue totals of each changed project are reset after the
-/// commit.
+/// mute with no end never ends. Each chunk of at most 500 issues is one transaction: see
+/// [`unmute_due`].
 ///
 /// `muted_until` is `YYYY-MM-DD HH:MM:SS` text in UTC on SQLite, so the times bind through
 /// `support::utc`.
 pub async fn unmute_issues() -> laravel::Result<u64> {
     let mut count = 0;
     let mut after = 0_i64;
-    let mut projects = BTreeSet::new();
 
     loop {
-        let now = utc::now();
         let issues: Vec<MutedIssue> = db::table("issues")
             .select(["id", "project_id"])
-            .filter(
-                col("status").eq("muted")
-                    & !col("muted_until").is_null()
-                    & col("muted_until").le(now)
-                    & col("id").gt(after),
-            )
+            .filter(due(utc::now()) & col("id").gt(after))
             .order_by(col("id").asc())
             .limit(CHUNK)
             .get()
@@ -48,50 +41,76 @@ pub async fn unmute_issues() -> laravel::Result<u64> {
         };
         after = last.id;
         let full = issues.len() as u64 == CHUNK;
+        let pairs: Vec<(i64, i64)> = issues.iter().map(|issue| (issue.id, issue.project_id)).collect();
 
-        for issue in issues {
-            let id = issue.id;
-
-            transaction::write(async |_| {
-                let now = utc::now();
-
-                db::table("issues")
-                    .filter(col("id").eq(id))
-                    .update(
-                        Values::new()
-                            .set("status", "unresolved")
-                            .set("muted_until", None::<String>)
-                            .set("updated_at", now),
-                    )
-                    .await?;
-
-                db::table("issue_activity")
-                    .insert(
-                        Values::new()
-                            .set("issue_id", id)
-                            .set("user_id", None::<i64>)
-                            .set("type", "unmuted")
-                            .set("data", None::<String>)
-                            .set("created_at", now),
-                    )
-                    .await?;
-
-                Ok(())
-            })
-            .await?;
-
-            projects.insert(issue.project_id);
-            count += 1;
-        }
+        count += unmute_due(&pairs).await?;
 
         if !full {
             break;
         }
     }
 
-    for project_id in projects {
-        issue_list::forget_totals(project_id).await?;
-    }
-
     Ok(count)
+}
+
+/// Unmutes, in one transaction, each issue of `issues` (an issue id and its project id) that is
+/// still muted with an ended mute, and returns how many it unmuted. Another request can resolve
+/// or mute an issue again after the read of `unmute_issues`, so each UPDATE checks the state
+/// again. Only an issue that the UPDATE changed gets an `unmuted` activity row, which has no
+/// user. The cached issue totals of each changed project are reset after the commit.
+pub async fn unmute_due(issues: &[(i64, i64)]) -> laravel::Result<u64> {
+    transaction::write(async |_| {
+        let now = utc::now();
+        let mut count = 0;
+        let mut projects = BTreeSet::new();
+
+        for &(id, project_id) in issues {
+            let changed = db::table("issues")
+                .filter(col("id").eq(id) & due(now))
+                .update(
+                    Values::new()
+                        .set("status", "unresolved")
+                        .set("muted_until", None::<String>)
+                        .set("updated_at", now),
+                )
+                .await?;
+
+            if changed == 0 {
+                continue;
+            }
+
+            db::table("issue_activity")
+                .insert(
+                    Values::new()
+                        .set("issue_id", id)
+                        .set("user_id", None::<i64>)
+                        .set("type", "unmuted")
+                        .set("data", None::<String>)
+                        .set("created_at", now),
+                )
+                .await?;
+
+            projects.insert(project_id);
+            count += 1;
+        }
+
+        if !projects.is_empty() {
+            db::after_commit(async move || {
+                for project_id in projects {
+                    issue_list::forget_totals(project_id).await?;
+                }
+
+                Ok(())
+            })
+            .await?;
+        }
+
+        Ok(count)
+    })
+    .await
+}
+
+/// A muted issue whose mute ended at `now` or before.
+fn due(now: civil::DateTime) -> Condition {
+    col("status").eq("muted") & !col("muted_until").is_null() & col("muted_until").le(now)
 }
