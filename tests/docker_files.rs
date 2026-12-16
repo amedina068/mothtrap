@@ -176,6 +176,28 @@ fn the_start_script_makes_a_key_only_for_an_empty_database() {
     assert!(init.contains("CACHE_STORE=file is not supported"));
 }
 
+/// The start script must not wait for a DNS server that does not answer. On SQLite, it looks up
+/// the Compose service `postgres` only on a Docker network with the Docker DNS server, and with a
+/// time limit of 1 second.
+#[test]
+fn the_start_script_does_not_wait_for_a_slow_dns_lookup() {
+    let init = file("deploy/docker/rustybar/init.sh");
+
+    let lookups: Vec<&str> = init.lines().filter(|line| line.contains("getent hosts")).collect();
+    assert_eq!(lookups.len(), 1, "the script has one DNS lookup");
+    assert!(
+        lookups[0].contains("timeout 1 getent hosts postgres"),
+        "the DNS lookup has a time limit of 1 second: {}",
+        lookups[0]
+    );
+    let resolver = init.find("^nameserver 127\\.0\\.0\\.11").unwrap();
+    let lookup = init.find("timeout 1 getent hosts postgres").unwrap();
+    assert!(
+        resolver < lookup,
+        "the script looks up the name only with the Docker DNS server"
+    );
+}
+
 #[test]
 fn the_health_check_reads_up_and_waits_for_the_start_script() {
     let dockerfile = file("Dockerfile");
@@ -305,12 +327,12 @@ fn the_image_has_no_php_command() {
 }
 
 /// A database host that drops the packets never answers. Each attempt of the start script has a
-/// time limit, so the wait ends after `RUSTYBAR_DB_WAIT_SECONDS`.
+/// time limit of 5 seconds, so the wait ends after `RUSTYBAR_DB_WAIT_SECONDS`.
 #[test]
 fn each_database_attempt_of_the_start_script_has_a_time_limit() {
     let init = file("deploy/docker/rustybar/init.sh");
 
-    assert!(init.contains("timeout 10 /app/rustybar migrate:status"));
+    assert!(init.contains("timeout 5 /app/rustybar migrate:status --no-interaction"));
     assert!(init.contains("waited=$(($(date +%s) - wait_start))"));
 }
 
