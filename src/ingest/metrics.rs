@@ -55,7 +55,7 @@ impl Counter {
             return;
         }
         // A client report can give any quantity, so the counts saturate and never wrap.
-        let _ = self.total.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
+        let _ = self.total.try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
             Some(total.saturating_add(count))
         });
         let second = now.timestamp();
