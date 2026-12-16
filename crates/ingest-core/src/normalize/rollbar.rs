@@ -5,11 +5,10 @@ use serde_json::{Map, Value};
 
 use super::sentry::{fingerprint, method, pairs_map};
 use super::{
-    NormalizeError, Received, context_line, context_lines, cut, default_in_app, finish, free_map, free_object, level,
-    limit_breadcrumbs, limit_exceptions, limit_frames, query_string, request_body, scalar_string, split_url, text,
-    unsigned,
+    NormalizeError, Received, context_line, context_lines, cut, cut_owned, default_in_app, finish, free_map,
+    free_object, level, map_frames, map_newest, query_string, request_body, scalar_string, split_url, text, unsigned,
 };
-use crate::limits::{MAX_ENVIRONMENT_CHARS, MAX_MESSAGE_CHARS, MAX_RELEASE_CHARS};
+use crate::limits::{MAX_BREADCRUMBS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTIONS, MAX_MESSAGE_CHARS, MAX_RELEASE_CHARS};
 use crate::model::{
     Breadcrumb, Contexts, Event, Exception, ExceptionList, Frame, Level, Mechanism, Message, NamedContext, Protocol,
     Request, Sdk, Source, Stacktrace, User,
@@ -69,7 +68,14 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
     if let Some(trace) = body_get("trace") {
         exceptions.extend(trace_value(trace, root));
     } else if let Some(Value::Array(chain)) = body_get("trace_chain") {
-        exceptions.extend(chain.iter().rev().filter_map(|trace| trace_value(trace, root)));
+        // The chain is newest first. The model keeps the newest values, oldest first.
+        exceptions.extend(
+            chain
+                .iter()
+                .filter_map(|trace| trace_value(trace, root))
+                .take(MAX_EXCEPTIONS),
+        );
+        exceptions.reverse();
     } else if let Some(Value::Object(body_message)) = message_body {
         message = text(body_message.get("body"), MAX_MESSAGE_CHARS).map(|formatted| Message {
             formatted,
@@ -154,9 +160,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
         dist: None,
         environment: text(get("environment"), MAX_ENVIRONMENT_CHARS),
         message,
-        exception: (!exceptions.is_empty()).then(|| ExceptionList {
-            values: limit_exceptions(exceptions),
-        }),
+        exception: (!exceptions.is_empty()).then_some(ExceptionList { values: exceptions }),
         stacktrace: None,
         breadcrumbs: match body_get("telemetry") {
             Some(Value::Array(items)) => telemetry(items, &timestamp),
@@ -226,7 +230,7 @@ fn trace_value(trace: &Value, root: Option<&str>) -> Option<Exception> {
         return None;
     }
     let frames: Vec<Frame> = match trace.get("frames") {
-        Some(Value::Array(frames)) => frames.iter().filter_map(|value| frame(value, root)).collect(),
+        Some(Value::Array(frames)) => map_frames(frames, |map| frame(map, root)),
         _ => Vec::new(),
     };
     Some(Exception {
@@ -243,20 +247,17 @@ fn trace_value(trace: &Value, root: Option<&str>) -> Option<Exception> {
             parent_id: None,
             data: None,
         }),
-        stacktrace: (!frames.is_empty()).then(|| Stacktrace {
-            frames: limit_frames(frames),
-        }),
+        stacktrace: (!frames.is_empty()).then_some(Stacktrace { frames }),
     })
 }
 
 /// One frame. `filename` is the path relative to `server.root`, and `abs_path` keeps the path
 /// that the SDK sent. A path outside the root stays as it is.
-fn frame(value: &Value, root: Option<&str>) -> Option<Frame> {
-    let map = value.as_object()?;
+fn frame(map: &Map<String, Value>, root: Option<&str>) -> Frame {
     let abs_path = text(map.get("filename"), 1024);
     let filename = abs_path.as_deref().map(|path| relative_to(path, root).to_owned());
     let context = map.get("context").and_then(Value::as_object);
-    Some(Frame {
+    Frame {
         in_app: default_in_app(abs_path.as_deref(), None),
         abs_path,
         module: text(map.get("class_name"), 256),
@@ -268,7 +269,7 @@ fn frame(value: &Value, root: Option<&str>) -> Option<Frame> {
         post_context: context_lines(context.and_then(|c| c.get("post")), false),
         vars: free_object(map.get("locals")),
         filename,
-    })
+    }
 }
 
 /// `path` with no `root/` prefix.
@@ -310,52 +311,48 @@ pub fn name_php_frames(event: &mut Event) -> bool {
 }
 
 fn telemetry(items: &[Value], event_time: &Time) -> Option<Vec<Breadcrumb>> {
-    let crumbs: Vec<Breadcrumb> = items
-        .iter()
-        .filter_map(|item| {
-            let item = item.as_object()?;
-            let rollbar_type = item.get("type").and_then(Value::as_str).unwrap_or("manual");
-            let mut body = match item.get("body") {
-                Some(Value::Object(body)) => body.clone(),
-                _ => Map::new(),
-            };
-            let take = |body: &mut Map<String, Value>, key: &str| {
-                body.shift_remove(key).and_then(|value| scalar_string(&value))
-            };
-            let (ty, category, message) = match rollbar_type {
-                "log" => ("default", Some("console".to_string()), take(&mut body, "message")),
-                "network" => ("http", take(&mut body, "subtype"), None),
-                "dom" => {
-                    let subtype = take(&mut body, "subtype");
-                    let element = take(&mut body, "element");
-                    (
-                        "default",
-                        Some(subtype.map_or_else(|| "ui".into(), |s| format!("ui.{s}"))),
-                        element,
-                    )
-                }
-                "navigation" => ("navigation", Some("navigation".to_string()), None),
-                "error" => ("error", Some("error".to_string()), take(&mut body, "message")),
-                // `Rollbar::log` and the telemetry of rollbar-php put the text in `body.message`.
-                "manual" => ("default", Some("manual".to_string()), take(&mut body, "message")),
-                other => ("default", Some(other.to_string()), None),
-            };
-            let time = item
-                .get("timestamp_ms")
-                .and_then(Value::as_f64)
-                .and_then(from_unix_millis)
-                .unwrap_or(*event_time);
-            Some(Breadcrumb {
-                timestamp: to_model(&time),
-                ty: ty.into(),
-                category: category.map(|c| cut(&c, 64)),
-                message: message.map(|m| cut(&m, 1024)),
-                level: level(item.get("level")).unwrap_or(Level::Info),
-                data: (!body.is_empty()).then(|| free_map(&body)),
-            })
+    let crumbs = map_newest(items, MAX_BREADCRUMBS, |item| {
+        let item = item.as_object()?;
+        let rollbar_type = item.get("type").and_then(Value::as_str).unwrap_or("manual");
+        let mut body = match item.get("body") {
+            Some(Value::Object(body)) => body.clone(),
+            _ => Map::new(),
+        };
+        let take =
+            |body: &mut Map<String, Value>, key: &str| body.shift_remove(key).and_then(|value| scalar_string(&value));
+        let (ty, category, message) = match rollbar_type {
+            "log" => ("default", Some("console".to_string()), take(&mut body, "message")),
+            "network" => ("http", take(&mut body, "subtype"), None),
+            "dom" => {
+                let subtype = take(&mut body, "subtype");
+                let element = take(&mut body, "element");
+                (
+                    "default",
+                    Some(subtype.map_or_else(|| "ui".into(), |s| format!("ui.{s}"))),
+                    element,
+                )
+            }
+            "navigation" => ("navigation", Some("navigation".to_string()), None),
+            "error" => ("error", Some("error".to_string()), take(&mut body, "message")),
+            // `Rollbar::log` and the telemetry of rollbar-php put the text in `body.message`.
+            "manual" => ("default", Some("manual".to_string()), take(&mut body, "message")),
+            other => ("default", Some(other.to_string()), None),
+        };
+        let time = item
+            .get("timestamp_ms")
+            .and_then(Value::as_f64)
+            .and_then(from_unix_millis)
+            .unwrap_or(*event_time);
+        Some(Breadcrumb {
+            timestamp: to_model(&time),
+            ty: ty.into(),
+            category: category.map(|c| cut_owned(c, 64)),
+            message: message.map(|m| cut_owned(m, 1024)),
+            level: level(item.get("level")).unwrap_or(Level::Info),
+            data: (!body.is_empty()).then(|| free_map(&body)),
         })
-        .collect();
-    (!crumbs.is_empty()).then(|| limit_breadcrumbs(crumbs))
+    });
+    (!crumbs.is_empty()).then_some(crumbs)
 }
 
 fn user(person: Option<&Value>, user_ip: Option<&Value>, client_ip: Option<&str>) -> Option<User> {
@@ -392,7 +389,7 @@ fn request(request: Option<&Map<String, Value>>, browser: Option<&str>) -> Optio
     let (url, url_query) = match map.get("url") {
         Some(Value::String(url)) if !url.is_empty() => {
             let (url, query) = split_url(url);
-            (Some(cut(&url, 2048)), query)
+            (Some(cut_owned(url, 2048)), query)
         }
         _ => (None, None),
     };
@@ -401,7 +398,7 @@ fn request(request: Option<&Map<String, Value>>, browser: Option<&str>) -> Optio
         .filter(|value| !value.is_null())
         .and_then(query_string);
     let query = given_query
-        .or_else(|| url_query.map(|q| cut(&q, 2048)))
+        .or_else(|| url_query.map(|q| cut_owned(q, 2048)))
         .or_else(|| map.get("GET").filter(|value| !is_empty(value)).and_then(query_string));
     let data = match map.get("POST") {
         Some(post) if !is_empty(post) => request_body(post),

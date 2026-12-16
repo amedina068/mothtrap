@@ -4,12 +4,13 @@
 use serde_json::{Map, Value};
 
 use super::{
-    NormalizeError, Received, boolean, context_line, context_lines, cut, default_in_app, finish, free_object,
-    free_value, level, limit_breadcrumbs, limit_exceptions, limit_frames, platform, query_string, request_body,
-    scalar_string, split_url, string_map, text, unsigned,
+    NormalizeError, Received, boolean, context_line, context_lines, cut, cut_owned, default_in_app, finish,
+    free_object, free_value, level, map_frames, map_newest, platform, query_string, request_body, scalar_string,
+    split_url, string_map, text, unsigned,
 };
 use crate::limits::{
-    MAX_ENVIRONMENT_CHARS, MAX_MESSAGE_CHARS, MAX_RELEASE_CHARS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS,
+    MAX_BREADCRUMBS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTIONS, MAX_MESSAGE_CHARS, MAX_RELEASE_CHARS, MAX_TAG_KEY_CHARS,
+    MAX_TAG_VALUE_CHARS,
 };
 use crate::model::{
     Breadcrumb, Contexts, DeviceContext, Event, Exception, ExceptionList, Frame, Level, Mechanism, Message,
@@ -99,10 +100,8 @@ fn exceptions(value: &Value) -> Option<ExceptionList> {
         Value::Object(map) => map.get("values")?.as_array()?,
         _ => return None,
     };
-    let values: Vec<Exception> = items.iter().filter_map(exception).collect();
-    (!values.is_empty()).then(|| ExceptionList {
-        values: limit_exceptions(values),
-    })
+    let values = map_newest(items, MAX_EXCEPTIONS, exception);
+    (!values.is_empty()).then_some(ExceptionList { values })
 }
 
 fn exception(value: &Value) -> Option<Exception> {
@@ -136,18 +135,15 @@ fn mechanism(value: &Value) -> Option<Mechanism> {
 }
 
 fn stacktrace(value: &Value) -> Option<Stacktrace> {
-    let frames: Vec<Frame> = value.get("frames")?.as_array()?.iter().filter_map(frame).collect();
-    (!frames.is_empty()).then(|| Stacktrace {
-        frames: limit_frames(frames),
-    })
+    let frames = map_frames(value.get("frames")?.as_array()?, frame);
+    (!frames.is_empty()).then_some(Stacktrace { frames })
 }
 
-fn frame(value: &Value) -> Option<Frame> {
-    let map = value.as_object()?;
+fn frame(map: &Map<String, Value>) -> Frame {
     let filename = text(map.get("filename"), 1024);
     let abs_path = text(map.get("abs_path"), 1024);
     let in_app = boolean(map.get("in_app")).unwrap_or_else(|| default_in_app(abs_path.as_deref(), filename.as_deref()));
-    Some(Frame {
+    Frame {
         module: text(map.get("module"), 256),
         function: text(map.get("function"), 256),
         lineno: unsigned(map.get("lineno")),
@@ -159,7 +155,7 @@ fn frame(value: &Value) -> Option<Frame> {
         vars: free_object(map.get("vars")),
         filename,
         abs_path,
-    })
+    }
 }
 
 fn breadcrumbs(value: &Value, event_time: &Time) -> Option<Vec<Breadcrumb>> {
@@ -168,22 +164,19 @@ fn breadcrumbs(value: &Value, event_time: &Time) -> Option<Vec<Breadcrumb>> {
         Value::Object(map) => map.get("values")?.as_array()?,
         _ => return None,
     };
-    let crumbs: Vec<Breadcrumb> = items
-        .iter()
-        .filter_map(|item| {
-            let map = item.as_object()?;
-            let time = map.get("timestamp").and_then(parse_value).unwrap_or(*event_time);
-            Some(Breadcrumb {
-                timestamp: to_model(&time),
-                ty: text(map.get("type"), 32).unwrap_or_else(|| "default".into()),
-                category: text(map.get("category"), 64),
-                message: text(map.get("message"), 1024),
-                level: level(map.get("level")).unwrap_or(Level::Info),
-                data: free_object(map.get("data")),
-            })
+    let crumbs = map_newest(items, MAX_BREADCRUMBS, |item| {
+        let map = item.as_object()?;
+        let time = map.get("timestamp").and_then(parse_value).unwrap_or(*event_time);
+        Some(Breadcrumb {
+            timestamp: to_model(&time),
+            ty: text(map.get("type"), 32).unwrap_or_else(|| "default".into()),
+            category: text(map.get("category"), 64),
+            message: text(map.get("message"), 1024),
+            level: level(map.get("level")).unwrap_or(Level::Info),
+            data: free_object(map.get("data")),
         })
-        .collect();
-    (!crumbs.is_empty()).then(|| limit_breadcrumbs(crumbs))
+    });
+    (!crumbs.is_empty()).then_some(crumbs)
 }
 
 const USER_FIELDS: [&str; 6] = ["id", "email", "username", "name", "ip_address", "data"];
@@ -229,14 +222,14 @@ fn request(value: &Value) -> Option<Request> {
     let (url, url_query) = match map.get("url") {
         Some(Value::String(url)) if !url.is_empty() => {
             let (url, query) = split_url(url);
-            (Some(cut(&url, 2048)), query)
+            (Some(cut_owned(url, 2048)), query)
         }
         _ => (None, None),
     };
     let request = Request {
         method: method(map.get("method")),
         url,
-        query_string: given_query.or_else(|| url_query.map(|q| cut(&q, 2048))),
+        query_string: given_query.or_else(|| url_query.map(|q| cut_owned(q, 2048))),
         headers: map.get("headers").and_then(pairs_map),
         cookies: map.get("cookies").and_then(cookies),
         env: string_map(map.get("env")),
@@ -409,7 +402,7 @@ fn tags(value: &Value) -> Option<StringMap> {
             return;
         }
         if let Some(value) = scalar_string(value) {
-            tags.insert(key.to_string(), cut(&value, MAX_TAG_VALUE_CHARS));
+            tags.insert(key.to_string(), cut_owned(value, MAX_TAG_VALUE_CHARS));
         }
     };
     match value {
@@ -437,7 +430,7 @@ pub(crate) fn fingerprint(value: &Value) -> Option<Vec<String>> {
         Value::Array(items) => items
             .iter()
             .filter_map(scalar_string)
-            .map(|part| cut(&part, 1024))
+            .map(|part| cut_owned(part, 1024))
             .collect(),
         Value::String(text) if !text.is_empty() => vec![cut(text, 1024)],
         _ => return None,
