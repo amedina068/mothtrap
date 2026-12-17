@@ -3,7 +3,7 @@
 
 mod support;
 
-use app::models::{IssueComment, Organization, PersonalAccessToken, Project, Role, User};
+use app::models::{IssueComment, Organization, PersonalAccessToken, Project, Role, User, UserId};
 use app::services::api_tokens;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
@@ -90,7 +90,7 @@ async fn a_token_from_the_php_app_keeps_working(app: Application) -> laravel::Re
         let secret = format!("{name}-secret-from-php");
         let row = create!(PersonalAccessToken {
             tokenable_type: "App\\Models\\User",
-            tokenable_id: user.id,
+            tokenable_id: user.id.get(),
             name: name,
             token: api_tokens::hash(&secret),
             abilities: abilities.map(str::to_owned),
@@ -591,7 +591,10 @@ async fn comments(app: Application) -> laravel::Result<()> {
 
     // A comment of a deleted user shows no user.
     let mut first = IssueComment::query().first().await?.expect("a comment");
-    update!(first { user_id: None::<i64> }).await?;
+    update!(first {
+        user_id: None::<UserId>
+    })
+    .await?;
     app.get(&url)
         .token(&token)
         .await

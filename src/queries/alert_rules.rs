@@ -1,6 +1,6 @@
 //! The reads of the alert rules of a project.
 
-use crate::models::{AlertRule, AlertRuleChannel};
+use crate::models::{AlertRule, AlertRuleChannel, ProjectId};
 
 /// A rule and the ids of its channels, in id order.
 #[derive(Debug, Clone)]
@@ -10,7 +10,7 @@ pub struct RuleWithChannels {
 }
 
 /// The rules of the project by name, each with its channels. Two queries for all the rules.
-pub async fn for_project(project_id: i64) -> laravel::Result<Vec<RuleWithChannels>> {
+pub async fn for_project(project_id: ProjectId) -> laravel::Result<Vec<RuleWithChannels>> {
     let rules = AlertRule::query()
         .filter(AlertRule::project_id.eq(project_id))
         .order_by(AlertRule::name.asc())
@@ -41,7 +41,7 @@ pub async fn for_project(project_id: i64) -> laravel::Result<Vec<RuleWithChannel
 }
 
 /// The rule of the project, or `None` for a rule of another project.
-pub async fn find(project_id: i64, rule_id: i64) -> laravel::Result<Option<AlertRule>> {
+pub async fn find(project_id: ProjectId, rule_id: i64) -> laravel::Result<Option<AlertRule>> {
     AlertRule::query()
         .filter(AlertRule::project_id.eq(project_id) & AlertRule::id.eq(rule_id))
         .first()

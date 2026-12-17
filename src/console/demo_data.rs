@@ -20,8 +20,9 @@ use sha2::{Digest, Sha256};
 use crate::actions::alert_rules::{RuleValues, create_alert_rule};
 use crate::actions::project_keys::new_public_key;
 use crate::models::{
-    Environment, IssueActivity, IssueComment, KeyKind, KeyScope, KeyValue, Level, NotificationChannel, Organization,
-    OrganizationInvitation, OrganizationUser, Project, ProjectKey, Release, Role, SignalKind, User,
+    Environment, IssueActivity, IssueComment, IssueId, KeyKind, KeyScope, KeyValue, Level, NotificationChannel,
+    Organization, OrganizationId, OrganizationInvitation, OrganizationUser, Project, ProjectId, ProjectKey, Release,
+    Role, SignalKind, User, UserId,
 };
 use crate::services::two_factor::random_alphanumeric;
 use crate::support::{event_payload, transaction, utc};
@@ -354,7 +355,7 @@ const CHECKOUT: [IssueSpec; 14] = [
 
 /// The result of a seed.
 pub struct Seeded {
-    pub organization_id: i64,
+    pub organization_id: OrganizationId,
     pub owner: User,
     pub owner_created: bool,
     pub projects: u64,
@@ -364,7 +365,7 @@ pub struct Seeded {
 
 /// The state of one issue that its rows share.
 struct IssueTimes<'a> {
-    id: i64,
+    id: IssueId,
     index: i64,
     status: &'a str,
     first_seen: i64,
@@ -491,7 +492,7 @@ async fn user(email: &str, name: &str, password: &str) -> laravel::Result<(User,
     Ok((user, true))
 }
 
-async fn member(organization_id: i64, user_id: i64, role: Role) -> laravel::Result<()> {
+async fn member(organization_id: OrganizationId, user_id: UserId, role: Role) -> laravel::Result<()> {
     create!(OrganizationUser {
         organization_id,
         user_id,
@@ -504,7 +505,7 @@ async fn member(organization_id: i64, user_id: i64, role: Role) -> laravel::Resu
 
 /// A channel with its config, encrypted as the dashboard saves it. The demo URLs never receive a
 /// message, because no rule fires for the seeded issues.
-async fn channel(organization_id: i64, kind: &str, name: &str, config: Value) -> laravel::Result<i64> {
+async fn channel(organization_id: OrganizationId, kind: &str, name: &str, config: Value) -> laravel::Result<i64> {
     let channel = create!(NotificationChannel {
         organization_id,
         channel_type: kind,
@@ -571,7 +572,7 @@ async fn project(organization: &Organization, name: &str, platform: &str, now: i
     Ok(project)
 }
 
-async fn rules(project_id: i64, (email, slack, webhook): (i64, i64, i64)) -> laravel::Result<()> {
+async fn rules(project_id: ProjectId, (email, slack, webhook): (i64, i64, i64)) -> laravel::Result<()> {
     let rule = |name: &str, trigger: SignalKind, channel_ids: Vec<i64>| RuleValues {
         name: name.to_owned(),
         trigger,
@@ -678,7 +679,7 @@ async fn issue(
         )
         .await?;
     let times = IssueTimes {
-        id,
+        id: IssueId::new(id),
         index,
         status,
         first_seen,
@@ -701,7 +702,7 @@ async fn issue(
 /// The hourly counts spread the events between the first and the last time, with more events
 /// near the end.
 async fn hourly_counts(
-    project_id: i64,
+    project_id: ProjectId,
     times: &IssueTimes<'_>,
     times_seen: i64,
     random: &mut Random,
@@ -895,7 +896,7 @@ fn payload(
 
 async fn activity(times: &IssueTimes<'_>, team: &[User], assignee: Option<&User>, now: i64) -> laravel::Result<()> {
     let back = |hours: i64| (times.last_seen - hours * HOUR).max(times.first_seen);
-    let mut rows: Vec<(Option<i64>, &str, Option<Value>, i64)> = Vec::new();
+    let mut rows: Vec<(Option<UserId>, &str, Option<Value>, i64)> = Vec::new();
 
     if let Some(assignee) = assignee {
         rows.push((

@@ -8,7 +8,7 @@
 use laravel::model::{create, update};
 use laravel::validation::Sometimes;
 
-use crate::models::{KeyKind, KeyScope, KeyValue, ProjectKey};
+use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
 use crate::services::random;
 
 /// The input of a new key. A Sentry key has no scope.
@@ -33,7 +33,7 @@ pub fn new_public_key() -> laravel::Result<String> {
     random::hex(16)
 }
 
-pub async fn create_key(project_id: i64, key: NewKey) -> laravel::Result<ProjectKey> {
+pub async fn create_key(project_id: ProjectId, key: NewKey) -> laravel::Result<ProjectKey> {
     let scope = match key.kind {
         KeyKind::Rollbar => key.scope,
         KeyKind::Sentry => None,

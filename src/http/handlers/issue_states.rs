@@ -7,7 +7,7 @@ use laravel::validation::{Sometimes, ValidatesRequest};
 use serde_json::json;
 
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
-use crate::models::{IssueStatus, User};
+use crate::models::{IssueId, IssueStatus, ProjectId, User};
 use crate::services::project_access;
 
 impl ValidatesRequest for StateChangeInput {
@@ -28,10 +28,10 @@ pub(crate) async fn authorize_route(request: &Request) -> laravel::Result<bool> 
             .transpose()
     };
     let project_id = id("project")?.ok_or_else(|| laravel::abort(404))?;
-    let member = project_access::project(&user, project_id).await?;
+    let member = project_access::project(&user, ProjectId::new(project_id)).await?;
 
     if let Some(issue_id) = id("issue")? {
-        project_access::issue(&member.project, issue_id).await?;
+        project_access::issue(&member.project, IssueId::new(issue_id)).await?;
     }
 
     Ok(true)
@@ -40,7 +40,7 @@ pub(crate) async fn authorize_route(request: &Request) -> laravel::Result<bool> 
 /// `POST /projects/{project}/issues/{issue}/status`.
 pub async fn status(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, issue_id)): Params<(i64, i64)>,
+    Params((project_id, issue_id)): Params<(ProjectId, IssueId)>,
     Valid(input): Valid<StateChangeInput>,
 ) -> laravel::Result<Redirect> {
     change(user, project_id, issue_id, input).await
@@ -49,7 +49,7 @@ pub async fn status(
 /// `POST /projects/{project}/issues/{issue}/assignee`. It takes the same fields as `status`.
 pub async fn assignee(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, issue_id)): Params<(i64, i64)>,
+    Params((project_id, issue_id)): Params<(ProjectId, IssueId)>,
     Valid(input): Valid<StateChangeInput>,
 ) -> laravel::Result<Redirect> {
     change(user, project_id, issue_id, input).await
@@ -78,7 +78,7 @@ impl ValidatesRequest for BulkStateChangeInput {
 /// `POST /projects/{project}/issues/bulk`: one change for the selected issues of the page.
 pub async fn bulk(
     Authenticated(user): Authenticated<User>,
-    Params(project_id): Params<i64>,
+    Params(project_id): Params<ProjectId>,
     Valid(input): Valid<BulkStateChangeInput>,
 ) -> laravel::Result<Redirect> {
     let member = project_access::project(&user, project_id).await?;
@@ -90,7 +90,8 @@ pub async fn bulk(
         assignee_id: input.assignee_id,
     })?;
 
-    let count = issues::change_many(&member.project, &input.ids, &user, &change).await?;
+    let ids: Vec<IssueId> = input.ids.iter().copied().map(IssueId::new).collect();
+    let count = issues::change_many(&member.project, &ids, &user, &change).await?;
     let noun = if count == 1 { "issue" } else { "issues" };
     let message = match change.status {
         Some(IssueStatus::Resolved) => format!("{count} {noun} resolved."),
@@ -105,7 +106,12 @@ pub async fn bulk(
     Ok(Redirect::back())
 }
 
-async fn change(user: User, project_id: i64, issue_id: i64, input: StateChangeInput) -> laravel::Result<Redirect> {
+async fn change(
+    user: User,
+    project_id: ProjectId,
+    issue_id: IssueId,
+    input: StateChangeInput,
+) -> laravel::Result<Redirect> {
     let member = project_access::project(&user, project_id).await?;
     let change = IssueStateChange::from_input(&input)?;
     let issue = issues::change_one(&member.project, issue_id, &user, &change).await?;

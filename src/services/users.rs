@@ -10,7 +10,7 @@ use laravel::db::{self, FromRow, col};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::models::{Role, User};
+use crate::models::{OrganizationId, Role, User, UserId};
 use crate::services::app_url;
 use crate::support::crypto;
 use crate::support::like;
@@ -50,8 +50,8 @@ pub async fn search(text: &str, limit: Option<u64>) -> laravel::Result<Vec<User>
 
 #[derive(FromRow)]
 struct Membership {
-    user_id: i64,
-    id: i64,
+    user_id: UserId,
+    id: OrganizationId,
     name: String,
     slug: String,
     role: Role,
@@ -60,8 +60,8 @@ struct Membership {
 /// The fields of each user: `{id, name, email, is_owner, email_verified, two_factor,
 /// organizations, created_at}`.
 pub async fn describe(users: &[User]) -> laravel::Result<Vec<Value>> {
-    let ids: Vec<i64> = users.iter().map(|user| user.id).collect();
-    let mut organizations: HashMap<i64, Vec<Value>> = HashMap::new();
+    let ids: Vec<UserId> = users.iter().map(|user| user.id).collect();
+    let mut organizations: HashMap<UserId, Vec<Value>> = HashMap::new();
 
     if !ids.is_empty() {
         let rows: Vec<Membership> = db::table("organization_user")

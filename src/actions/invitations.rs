@@ -12,7 +12,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions::last_owner;
-use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
+use crate::models::{OrganizationId, OrganizationInvitation, OrganizationUser, Role, User, UserId};
 use crate::services::app_url;
 use crate::support::transaction;
 
@@ -52,10 +52,10 @@ pub enum Joiner {
 
 /// Makes an invitation. Fails on `email` when the person is already a member.
 pub async fn invite(
-    organization_id: i64,
+    organization_id: OrganizationId,
     email: &str,
     role: Role,
-    inviter_id: Option<i64>,
+    inviter_id: Option<UserId>,
 ) -> laravel::Result<NewInvitation> {
     let email = email.trim().to_lowercase();
 
@@ -158,7 +158,7 @@ enum HashedJoiner {
 }
 
 /// Whether a user with this email (in any case) is a member of the organization.
-pub async fn is_member(organization_id: i64, email: &str) -> laravel::Result<bool> {
+pub async fn is_member(organization_id: OrganizationId, email: &str) -> laravel::Result<bool> {
     db::table("organization_user")
         .join("users", col("users.id").eq(col("organization_user.user_id")))
         .filter(col("organization_user.organization_id").eq(organization_id))
@@ -168,7 +168,7 @@ pub async fn is_member(organization_id: i64, email: &str) -> laravel::Result<boo
 }
 
 /// Adds the user with the role, or gives a member the role of the invitation.
-async fn join(organization_id: i64, user_id: i64, role: Role) -> laravel::Result<()> {
+async fn join(organization_id: OrganizationId, user_id: UserId, role: Role) -> laravel::Result<()> {
     let membership = OrganizationUser::query()
         .filter(OrganizationUser::organization_id.eq(organization_id) & OrganizationUser::user_id.eq(user_id));
 

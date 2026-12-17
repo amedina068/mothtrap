@@ -1,12 +1,13 @@
 use laravel::queue::{Queueable, job};
 
 use crate::actions::delete_project::{self, Progress};
+use crate::models::ProjectId;
 
 /// Deletes the rows of a deleted project in batches, then the project row. A run stops after
 /// `MAX_BATCHES` batches and queues the next run, so one job never holds the worker for long.
 #[derive(Queueable)]
 pub struct PurgeProject {
-    pub project_id: i64,
+    pub project_id: ProjectId,
 }
 
 impl PurgeProject {

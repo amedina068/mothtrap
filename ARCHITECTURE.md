@@ -408,5 +408,6 @@ CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on P
 - The time library is an exception in the ingest. The app uses jiff and `support::utc`. The ingest (`src/ingest/` and `crates/ingest-core`) uses chrono, with `ingest::store::db_time` for the text format. Both write the same `YYYY-MM-DD HH:MM:SS` UTC text, so the two sides compare their times correctly. Keep chrono in the ingest. Do not add chrono to the app code. `cargo audit` shows chrono as unmaintained (RUSTSEC-2026-0543), with no fixed version. `.cargo/audit.toml` ignores only this advisory, so the audit in CI passes.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres.
 - A project of another organization answers 404, not 403.
+- The ids of the users, the organizations, the projects and the issues have their own types (`models::ids`: `UserId`, `OrganizationId`, `ProjectId`, `IssueId`). Use them in a function that takes an id, so two ids in the wrong order do not compile. Each type is an `i64` in the database, in JSON and in a route parameter. The ingest keeps plain `i64` ids.
 - Each rustybar command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.
 - Docs, log lines and user-facing text use Simple English (ASD-STE100).

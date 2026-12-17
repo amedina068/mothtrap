@@ -64,7 +64,7 @@ async fn setup() -> laravel::Result<Tokens> {
     let secret = "golden-full-token-secret";
     let full = create!(PersonalAccessToken {
         tokenable_type: api_tokens::USER_TYPE,
-        tokenable_id: owner.id,
+        tokenable_id: owner.id.get(),
         name: "agent",
         token: api_tokens::hash(secret),
         abilities: Some("[\"*\"]".to_owned()),

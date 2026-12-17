@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::models::{Project, User};
+use crate::models::{Project, ProjectId, User, UserId};
 use crate::queries;
 use crate::services::{current_organization, mail_health};
 
@@ -15,7 +15,10 @@ impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user: Option<User> = request.user().await?;
         let sidebar_open = request.cookie("sidebar_state").is_none_or(|value| value == "true");
-        let current_project = request.route("project").and_then(|id| id.parse::<i64>().ok());
+        let current_project = request
+            .route("project")
+            .and_then(|id| id.parse::<i64>().ok())
+            .map(ProjectId::new);
         let workspace_user = user.clone();
         let logged_in = user.is_some();
 
@@ -39,7 +42,7 @@ impl inertia::Middleware for HandleInertiaRequests {
 /// a new column never reaches a page.
 #[derive(Serialize)]
 struct SharedUser {
-    id: i64,
+    id: UserId,
     name: String,
     email: String,
     two_factor_enabled: bool,
@@ -58,7 +61,7 @@ impl From<&User> for SharedUser {
 
 /// The organization, its projects and the current project, for the sidebar and the project
 /// switcher.
-async fn workspace(user: Option<User>, current_project: Option<i64>) -> laravel::Result<Value> {
+async fn workspace(user: Option<User>, current_project: Option<ProjectId>) -> laravel::Result<Value> {
     let Some(user) = user else {
         return Ok(Value::Null);
     };

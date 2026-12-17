@@ -12,7 +12,7 @@ use serde_json::json;
 
 use crate::actions::project_keys::{self, KeyChanges, NewKey};
 use crate::http::toast_success;
-use crate::models::{KeyKind, KeyScope, ProjectKey, User};
+use crate::models::{KeyKind, KeyScope, ProjectId, ProjectKey, User};
 use crate::queries;
 use crate::services::{project_access, project_urls};
 use crate::support::utc;
@@ -87,7 +87,10 @@ impl From<ProjectKey> for KeyRow {
 }
 
 /// `GET /projects/{project}/keys`.
-pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id): Params<i64>) -> laravel::Result<Page> {
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Params(project_id): Params<ProjectId>,
+) -> laravel::Result<Page> {
     let (project, role) = project_access::find(&user, project_id).await?;
 
     let keys: Vec<KeyRow> = queries::project_keys::for_project(project.id)
@@ -109,7 +112,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id):
 }
 
 /// `POST /projects/{project}/keys`.
-pub async fn store(Params(project_id): Params<i64>, Valid(form): Valid<StoreKey>) -> laravel::Result<Redirect> {
+pub async fn store(Params(project_id): Params<ProjectId>, Valid(form): Valid<StoreKey>) -> laravel::Result<Redirect> {
     let key = project_keys::create_key(
         project_id,
         NewKey {
@@ -130,7 +133,7 @@ pub async fn store(Params(project_id): Params<i64>, Valid(form): Valid<StoreKey>
 /// `PATCH /projects/{project}/keys/{key}`: changes the name or the rate limit, or turns the key on
 /// or off.
 pub async fn update(
-    Params((project_id, key_id)): Params<(i64, i64)>,
+    Params((project_id, key_id)): Params<(ProjectId, i64)>,
     Valid(form): Valid<UpdateKey>,
 ) -> laravel::Result<Redirect> {
     let mut key = find_key(project_id, key_id).await?;
@@ -158,7 +161,7 @@ pub async fn update(
 /// `POST /projects/{project}/keys/{key}/rotate`: gives the key a new value.
 pub async fn rotate(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, key_id)): Params<(i64, i64)>,
+    Params((project_id, key_id)): Params<(ProjectId, i64)>,
 ) -> laravel::Result<Redirect> {
     let mut key = managed_key(&user, project_id, key_id).await?;
 
@@ -173,7 +176,7 @@ pub async fn rotate(
 /// rotate. The route needs a recent password confirmation.
 pub async fn reveal(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, key_id)): Params<(i64, i64)>,
+    Params((project_id, key_id)): Params<(ProjectId, i64)>,
 ) -> laravel::Result<Redirect> {
     let key = managed_key(&user, project_id, key_id).await?;
 
@@ -187,7 +190,7 @@ pub async fn reveal(
 }
 
 /// A key of the project, after the check that the user can manage the keys.
-async fn managed_key(user: &User, project_id: i64, key_id: i64) -> laravel::Result<ProjectKey> {
+async fn managed_key(user: &User, project_id: ProjectId, key_id: i64) -> laravel::Result<ProjectKey> {
     let (project, _) = project_access::find(user, project_id).await?;
     project_access::require(user, &project, project_access::MANAGE).await?;
 
@@ -195,7 +198,7 @@ async fn managed_key(user: &User, project_id: i64, key_id: i64) -> laravel::Resu
 }
 
 /// A key of another project answers 404.
-async fn find_key(project_id: i64, key_id: i64) -> laravel::Result<ProjectKey> {
+async fn find_key(project_id: ProjectId, key_id: i64) -> laravel::Result<ProjectKey> {
     queries::project_keys::find(project_id, key_id)
         .await?
         .or_abort(StatusCode::NOT_FOUND)

@@ -3,7 +3,7 @@
 
 mod cli_support;
 
-use app::models::{Organization, Project, User};
+use app::models::{Organization, Project, ProjectId, User};
 use app::services::{api_tokens, two_factor};
 use cli_support::{first_project, owner, run_json};
 use laravel::hash;
@@ -242,7 +242,10 @@ async fn project_create_returns_the_dsn_and_the_rollbar_token(app: Application) 
     assert_eq!(project["rollbar"]["access_token"].as_str().unwrap().len(), 32);
     assert!(project.get("rollbar_endpoint").is_none());
     let id = project["id"].as_i64().unwrap();
-    assert_eq!(Project::find(id).await?.unwrap().platform.as_deref(), Some("php"));
+    assert_eq!(
+        Project::find(ProjectId::new(id)).await?.unwrap().platform.as_deref(),
+        Some("php")
+    );
 
     let (code, json, _) = run_json(&app, &["project:create", "--platform=php"]).await;
     assert_eq!(code, 2);
@@ -270,7 +273,7 @@ async fn project_create_picks_the_organization_by_slug(app: Application) -> lara
 
     let (_, json, _) = run_json(&app, &["project:create", "--name=Web", "--organization=beta"]).await;
 
-    assert_eq!(json["data"]["project"]["organization"]["id"], other.id);
+    assert_eq!(json["data"]["project"]["organization"]["id"], other.id.get());
 
     Ok(())
 }

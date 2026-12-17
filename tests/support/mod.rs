@@ -7,7 +7,8 @@
 use app::actions::create_project::create_project;
 use app::actions::project_keys::new_public_key;
 use app::models::{
-    Event, Issue, KeyKind, KeyScope, KeyValue, Level, Organization, OrganizationUser, Project, ProjectKey, Role, User,
+    Event, Issue, IssueId, KeyKind, KeyScope, KeyValue, Level, Organization, OrganizationUser, Project, ProjectId,
+    ProjectKey, Role, User, UserId,
 };
 use app::support::{event_payload, utc as app_utc};
 use laravel::db::{self, col, values};
@@ -74,7 +75,7 @@ pub struct NewIssue {
     pub last_release: Option<String>,
     pub resolved_in_release: Option<String>,
     pub muted_until: Option<civil::DateTime>,
-    pub assigned_user_id: Option<i64>,
+    pub assigned_user_id: Option<UserId>,
 }
 
 impl Default for NewIssue {
@@ -105,7 +106,7 @@ impl NewIssue {
     }
 }
 
-pub async fn create_issue(project_id: i64, issue: NewIssue) -> laravel::Result<i64> {
+pub async fn create_issue(project_id: ProjectId, issue: NewIssue) -> laravel::Result<IssueId> {
     let now = app_utc::now();
     let last_seen = issue.last_seen.unwrap_or(now);
     let first_seen = issue.first_seen.unwrap_or(last_seen);
@@ -139,6 +140,7 @@ pub async fn create_issue(project_id: i64, issue: NewIssue) -> laravel::Result<i
             "id",
         )
         .await
+        .map(IssueId::new)
 }
 
 pub fn fixture(name: &str) -> Value {
@@ -150,17 +152,17 @@ pub fn fixture(name: &str) -> Value {
 
 /// An event of the issue with the payload, and its pair rows, as the ingest writes them. It
 /// returns the row id and the event id.
-pub async fn create_event(issue_id: i64, payload: Value) -> laravel::Result<(i64, String)> {
+pub async fn create_event(issue_id: IssueId, payload: Value) -> laravel::Result<(i64, String)> {
     create_event_in(issue_id, payload, Some("production"), Some("2026.12.1")).await
 }
 
 pub async fn create_event_in(
-    issue_id: i64,
+    issue_id: IssueId,
     mut payload: Value,
     environment: Option<&str>,
     release: Option<&str>,
 ) -> laravel::Result<(i64, String)> {
-    let project_id: i64 = db::table("issues")
+    let project_id: ProjectId = db::table("issues")
         .filter(col("id").eq(issue_id))
         .value("project_id")
         .await?
@@ -205,7 +207,7 @@ pub async fn create_event_in(
 }
 
 pub async fn add_tag(event_id: i64, key: &str, value: &str) -> laravel::Result<()> {
-    let (project_id, issue_id): (i64, i64) = db::table("events")
+    let (project_id, issue_id): (ProjectId, IssueId) = db::table("events")
         .select(["project_id", "issue_id"])
         .filter(col("id").eq(event_id))
         .first()
@@ -219,7 +221,7 @@ pub async fn add_tag(event_id: i64, key: &str, value: &str) -> laravel::Result<(
     Ok(())
 }
 
-pub async fn add_environment(project_id: i64, name: &str, hidden: bool) -> laravel::Result<()> {
+pub async fn add_environment(project_id: ProjectId, name: &str, hidden: bool) -> laravel::Result<()> {
     let now = app_utc::now();
 
     db::table("environments")
@@ -229,7 +231,7 @@ pub async fn add_environment(project_id: i64, name: &str, hidden: bool) -> larav
     Ok(())
 }
 
-pub async fn add_release(project_id: i64, version: &str) -> laravel::Result<()> {
+pub async fn add_release(project_id: ProjectId, version: &str) -> laravel::Result<()> {
     let now = app_utc::now();
 
     db::table("releases")
@@ -239,8 +241,8 @@ pub async fn add_release(project_id: i64, version: &str) -> laravel::Result<()> 
     Ok(())
 }
 
-pub async fn add_hourly_count(issue_id: i64, hour: civil::DateTime, count: i32) -> laravel::Result<()> {
-    let project_id: i64 = db::table("issues")
+pub async fn add_hourly_count(issue_id: IssueId, hour: civil::DateTime, count: i32) -> laravel::Result<()> {
+    let project_id: ProjectId = db::table("issues")
         .filter(col("id").eq(issue_id))
         .value("project_id")
         .await?
@@ -254,7 +256,7 @@ pub async fn add_hourly_count(issue_id: i64, hour: civil::DateTime, count: i32) 
 }
 
 /// The activity types of the issue, oldest first.
-pub async fn activity_types(issue_id: i64) -> laravel::Result<Vec<String>> {
+pub async fn activity_types(issue_id: IssueId) -> laravel::Result<Vec<String>> {
     db::table("issue_activity")
         .filter(col("issue_id").eq(issue_id))
         .order_by("id")
@@ -262,7 +264,7 @@ pub async fn activity_types(issue_id: i64) -> laravel::Result<Vec<String>> {
         .await
 }
 
-pub async fn status_of(issue_id: i64) -> laravel::Result<String> {
+pub async fn status_of(issue_id: IssueId) -> laravel::Result<String> {
     Ok(db::table("issues")
         .filter(col("id").eq(issue_id))
         .value("status")
@@ -329,7 +331,7 @@ pub fn utc(year: i16, month: i8, day: i8, hour: i8) -> civil::DateTime {
 }
 
 /// An issue of the project. Returns the id.
-pub async fn issue(project: &Project, title: &str, first_release: Option<&str>) -> laravel::Result<i64> {
+pub async fn issue(project: &Project, title: &str, first_release: Option<&str>) -> laravel::Result<IssueId> {
     let issue = create!(Issue {
         project_id: project.id,
         fingerprint: laravel::str::uuid().simple().to_string().repeat(2),
@@ -347,7 +349,7 @@ pub async fn issue(project: &Project, title: &str, first_release: Option<&str>) 
 /// An event with one tag. `received_at` gets the text form of the ingest. Returns the id.
 pub async fn event(
     project: &Project,
-    issue_id: i64,
+    issue_id: IssueId,
     release: Option<&str>,
     received_at: civil::DateTime,
 ) -> laravel::Result<i64> {

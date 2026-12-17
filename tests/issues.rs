@@ -3,7 +3,7 @@
 
 mod support;
 
-use app::models::{Role, User};
+use app::models::{IssueId, ProjectId, Role, User};
 use laravel::db;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -12,7 +12,7 @@ use support::*;
 const NOW: &str = "2026-12-13T10:00:00Z";
 const AS_OF: &str = "2026-12-13T09:59:59Z";
 
-fn list(project_id: i64, query: &str) -> String {
+fn list(project_id: ProjectId, query: &str) -> String {
     if query.is_empty() {
         format!("/projects/{project_id}/issues")
     } else {
@@ -20,14 +20,14 @@ fn list(project_id: i64, query: &str) -> String {
     }
 }
 
-async fn ids(app: &Application, user: &User, url: &str) -> Vec<i64> {
+async fn ids(app: &Application, user: &User, url: &str) -> Vec<IssueId> {
     let page = app.get(url).acting_as(user).await.assert_inertia();
 
     page.prop("issues.data")
         .and_then(|rows| rows.as_array().cloned())
         .unwrap_or_default()
         .iter()
-        .map(|row| row["id"].as_i64().unwrap())
+        .map(|row| IssueId::new(row["id"].as_i64().unwrap()))
         .collect()
 }
 
@@ -349,7 +349,7 @@ async fn the_tags_of_another_project_do_not_match(app: Application) -> laravel::
 
     assert_eq!(
         ids(&app, &user, &list(project.id, "tag=browser:Chrome&status=all")).await,
-        [] as [i64; 0]
+        [] as [IssueId; 0]
     );
 
     Ok(())
@@ -721,7 +721,11 @@ async fn find_issue_hides_the_issues_that_the_user_cannot_see(app: Application) 
         .expect("the issue of the user");
     assert_eq!((found.0.id, found.1.id, found.2), (mine, project.id, Role::Member));
     assert!(project_access::find_issue(&user, theirs).await?.is_none());
-    assert!(project_access::find_issue(&user, i64::MAX).await?.is_none());
+    assert!(
+        project_access::find_issue(&user, IssueId::new(i64::MAX))
+            .await?
+            .is_none()
+    );
 
     db::table("projects")
         .filter(db::col("id").eq(project.id))

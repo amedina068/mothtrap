@@ -110,7 +110,7 @@ async fn a_new_issue_sends_to_each_channel_once_and_marks_the_signal(app: Applic
         &sent[0].body,
         "whsec_test"
     ));
-    assert_eq!(body["issue"]["id"], issue.id);
+    assert_eq!(body["issue"]["id"], issue.id.get());
     assert_eq!(body["event"]["event_id"], event.event_id.to_string());
     assert_eq!(body["event"]["environment"], "production");
     assert_eq!(body["event"]["release"], "1.2.0");

@@ -4,7 +4,7 @@
 
 mod support;
 
-use app::models::Role;
+use app::models::{IssueId, ProjectId, Role};
 use app::queries::issue_detail;
 use app::queries::issue_list::PER_PAGE;
 use app::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
@@ -16,7 +16,7 @@ use support::*;
 
 const ISSUES: i64 = 10_000;
 
-async fn seed() -> laravel::Result<i64> {
+async fn seed() -> laravel::Result<ProjectId> {
     let (_, _, project) = workspace(Role::Owner).await?;
     let first = create_issue(project.id, NewIssue::default()).await?;
     let (event, _) = create_event(first, fixture("message-only")).await?;
@@ -43,12 +43,12 @@ async fn seed() -> laravel::Result<i64> {
         db::table("issues").insert(rows).await?;
     }
 
-    let ids: Vec<i64> = db::table("issues")
+    let ids: Vec<IssueId> = db::table("issues")
         .filter(col("project_id").eq(project.id))
         .pluck("id")
         .await?;
 
-    for chunk in ids.chunks(200) {
+    for chunk in ids.iter().map(|id| id.get()).collect::<Vec<_>>().chunks(200) {
         let tags: Vec<Values> = chunk
             .iter()
             .flat_map(|id| {
@@ -72,7 +72,7 @@ async fn seed() -> laravel::Result<i64> {
 
         let pairs: Vec<Values> = chunk
             .iter()
-            .filter(|id| **id != first)
+            .filter(|id| **id != first.get())
             .map(|id| {
                 Values::new()
                     .set("project_id", project.id)
@@ -128,7 +128,7 @@ fn filters(query: &str) -> IssueFilters {
 }
 
 /// The first page of the list.
-fn first_page(project_id: i64, query: &str) -> db::Builder {
+fn first_page(project_id: ProjectId, query: &str) -> db::Builder {
     let filters = filters(query);
 
     issue_search::ordered(issue_search::search(project_id, &filters), filters.sort)
@@ -281,8 +281,8 @@ async fn the_fresh_count_reads_one_range_of_the_status_index_for_each_status(_ap
 
 /// 5,000 events of one issue over the last 50 days, then ANALYZE, so the planner sees a real
 /// spread of `received_at` and `user_id`.
-async fn seed_events(project_id: i64) -> laravel::Result<i64> {
-    let issue_id: i64 = db::table("events").value("issue_id").await?.expect("an event");
+async fn seed_events(project_id: ProjectId) -> laravel::Result<IssueId> {
+    let issue_id: IssueId = db::table("events").value("issue_id").await?.expect("an event");
     let now = laravel::now().timestamp();
 
     for chunk in (0..5_000_i64).collect::<Vec<_>>().chunks(500) {

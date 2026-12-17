@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use laravel::db::{self, Condition, Values, col};
 use laravel::time::civil;
 
-use crate::models::{ActivityKind, IssueStatus};
+use crate::models::{ActivityKind, IssueId, IssueStatus, ProjectId};
 use crate::queries::issue_list;
 use crate::support::{transaction, utc};
 
@@ -14,8 +14,8 @@ const CHUNK: u64 = 500;
 
 #[derive(db::FromRow)]
 struct MutedIssue {
-    id: i64,
-    project_id: i64,
+    id: IssueId,
+    project_id: ProjectId,
 }
 
 /// Unmutes each issue with `status = muted` and `muted_until <= now`, and returns the count. A
@@ -26,7 +26,7 @@ struct MutedIssue {
 /// `support::utc`.
 pub async fn unmute_issues() -> laravel::Result<u64> {
     let mut count = 0;
-    let mut after = 0_i64;
+    let mut after = IssueId::new(0);
 
     loop {
         let issues: Vec<MutedIssue> = db::table("issues")
@@ -42,7 +42,7 @@ pub async fn unmute_issues() -> laravel::Result<u64> {
         };
         after = last.id;
         let full = issues.len() as u64 == CHUNK;
-        let pairs: Vec<(i64, i64)> = issues.iter().map(|issue| (issue.id, issue.project_id)).collect();
+        let pairs: Vec<(IssueId, ProjectId)> = issues.iter().map(|issue| (issue.id, issue.project_id)).collect();
 
         count += unmute_due(&pairs).await?;
 
@@ -59,7 +59,7 @@ pub async fn unmute_issues() -> laravel::Result<u64> {
 /// or mute an issue again after the read of `unmute_issues`, so each UPDATE checks the state
 /// again. Only an issue that the UPDATE changed gets an `unmuted` activity row, which has no
 /// user. The cached issue totals of each changed project are reset after the commit.
-pub async fn unmute_due(issues: &[(i64, i64)]) -> laravel::Result<u64> {
+pub async fn unmute_due(issues: &[(IssueId, ProjectId)]) -> laravel::Result<u64> {
     transaction::write(async |_| {
         let now = utc::now();
         let mut count = 0;

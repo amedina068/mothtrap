@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use crate::models::{IssueId, ProjectId};
 use crate::services::app_url;
 
 /// The two forms of the Rollbar URL. rollbar-php, rollbar-laravel and pyrollbar take `endpoint`
@@ -24,18 +25,18 @@ pub fn rollbar() -> RollbarUrls {
 }
 
 /// The Sentry envelope URL of a project, for the test command of the first-run page.
-pub fn envelope(project_id: i64) -> String {
+pub fn envelope(project_id: ProjectId) -> String {
     format!("{}/api/{project_id}/envelope/", app_url::root())
 }
 
 /// The URL of an issue page, for the first-run page.
-pub fn issue(project_id: i64, issue_id: i64) -> String {
+pub fn issue(project_id: ProjectId, issue_id: IssueId) -> String {
     format!("{}/projects/{project_id}/issues/{issue_id}", app_url::root())
 }
 
 /// The Sentry DSN of a key: `scheme://<key>@<host>[:port][/path]/<project id>`. The host is the
 /// host of `APP_URL`.
-pub fn dsn(public_key: &str, project_id: i64) -> String {
+pub fn dsn(public_key: &str, project_id: ProjectId) -> String {
     let url = laravel::config().app.url.clone();
     let parts = UrlParts::parse(&url);
 

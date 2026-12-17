@@ -4,10 +4,12 @@ use laravel::mail::Address;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
+use crate::models::UserId;
+
 #[model]
 #[derive(Authenticatable, MustVerifyEmail)]
 pub struct User {
-    pub id: i64,
+    pub id: UserId,
     pub name: String,
     pub email: String,
     pub email_verified_at: Option<Timestamp>,

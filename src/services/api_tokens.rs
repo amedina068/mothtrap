@@ -16,7 +16,7 @@ use laravel::time::{Span, Timestamp, ToSpan};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::models::{PersonalAccessToken, User};
+use crate::models::{PersonalAccessToken, User, UserId};
 use crate::services::two_factor::random_alphanumeric;
 use crate::support::crypto::constant_time_eq;
 use crate::support::utc::iso8601;
@@ -169,7 +169,7 @@ pub async fn authenticate(bearer: &str) -> laravel::Result<Option<ApiToken>> {
     let Some(abilities) = parse_abilities(token.abilities.as_deref()) else {
         return Ok(None);
     };
-    let Some(user) = User::find(token.tokenable_id).await? else {
+    let Some(user) = User::find(UserId::new(token.tokenable_id)).await? else {
         return Ok(None);
     };
 
@@ -338,7 +338,7 @@ async fn insert(
     let abilities = serde_json::to_string(abilities)?;
     let token = create!(PersonalAccessToken {
         tokenable_type: USER_TYPE,
-        tokenable_id: user.id,
+        tokenable_id: user.id.get(),
         name: name,
         token: hash(&secret),
         abilities: Some(abilities),
@@ -432,14 +432,14 @@ pub struct TokenDescription {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TokenUser {
-    pub id: i64,
+    pub id: UserId,
     pub email: String,
 }
 
 /// The fields of `ApiTokens::describe()`.
 pub async fn describe(token: &PersonalAccessToken) -> laravel::Result<TokenDescription> {
     let user = if token.tokenable_type == USER_TYPE {
-        User::find(token.tokenable_id).await?
+        User::find(UserId::new(token.tokenable_id)).await?
     } else {
         None
     };
@@ -465,9 +465,9 @@ pub fn describe_with(token: &PersonalAccessToken, user: Option<&User>) -> TokenD
 
 /// Deletes each token of a user, for example after a password reset. Returns the number of
 /// tokens.
-pub async fn revoke_all_of_user(user_id: i64) -> laravel::Result<u64> {
+pub async fn revoke_all_of_user(user_id: UserId) -> laravel::Result<u64> {
     let deleted = PersonalAccessToken::query()
-        .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id))
+        .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id.get()))
         .delete()
         .await?;
 
@@ -486,23 +486,24 @@ pub async fn revoke(id: i64) -> laravel::Result<bool> {
 }
 
 /// The fields of each token, oldest first. `user_id` limits the list to the tokens of one user.
-pub async fn describe_tokens(user_id: Option<i64>) -> laravel::Result<Vec<serde_json::Value>> {
+pub async fn describe_tokens(user_id: Option<UserId>) -> laravel::Result<Vec<serde_json::Value>> {
     let mut query = PersonalAccessToken::query();
 
     if let Some(user_id) = user_id {
-        query = query
-            .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id));
+        query = query.filter(
+            PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id.get()),
+        );
     }
 
     let tokens = query.order_by(PersonalAccessToken::id.asc()).get().await?;
-    let mut user_ids: Vec<i64> = tokens
+    let mut user_ids: Vec<UserId> = tokens
         .iter()
         .filter(|token| token.tokenable_type == USER_TYPE)
-        .map(|token| token.tokenable_id)
+        .map(|token| UserId::new(token.tokenable_id))
         .collect();
     user_ids.sort_unstable();
     user_ids.dedup();
-    let users: HashMap<i64, User> = if user_ids.is_empty() {
+    let users: HashMap<UserId, User> = if user_ids.is_empty() {
         HashMap::new()
     } else {
         User::query()
@@ -518,7 +519,7 @@ pub async fn describe_tokens(user_id: Option<i64>) -> laravel::Result<Vec<serde_
         .iter()
         .map(|token| {
             let user = (token.tokenable_type == USER_TYPE)
-                .then(|| users.get(&token.tokenable_id))
+                .then(|| users.get(&UserId::new(token.tokenable_id)))
                 .flatten();
 
             Ok(serde_json::to_value(describe_with(token, user))?)

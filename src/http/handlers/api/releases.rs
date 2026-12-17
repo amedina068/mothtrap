@@ -4,6 +4,7 @@ use laravel::prelude::*;
 
 use super::bad_cursor;
 use super::projects::PageQuery;
+use crate::models::ProjectId;
 use crate::queries::{keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page;
@@ -12,7 +13,7 @@ use crate::services::page;
 /// of new issues.
 pub async fn index(
     token: ApiToken,
-    Params(project_id): Params<u64>,
+    Params(project_id): Params<ProjectId>,
     Query(query): Query<PageQuery>,
 ) -> laravel::Result<Response> {
     let (project, _) = super::project(&token, project_id).await?;

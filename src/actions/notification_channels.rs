@@ -5,7 +5,7 @@ use laravel::model::{create, update};
 use serde_json::Value;
 
 use crate::alerts::senders::{ChannelType, ConfigInput};
-use crate::models::NotificationChannel;
+use crate::models::{NotificationChannel, OrganizationId};
 
 /// The result of a save. `new_secret` holds a webhook signing secret that the save made, so the
 /// page can show it one time.
@@ -15,7 +15,7 @@ pub struct SavedChannel {
 }
 
 pub async fn create_channel(
-    organization_id: i64,
+    organization_id: OrganizationId,
     channel_type: ChannelType,
     name: &str,
     input: &ConfigInput,

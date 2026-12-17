@@ -14,7 +14,9 @@ use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::mcp::ToolOutput;
 use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
-use crate::models::{Event, Issue, IssueComment, IssueStatus, OrganizationUser, Project};
+use crate::models::{
+    Event, Issue, IssueComment, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId,
+};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
@@ -78,7 +80,7 @@ fn bad_cursor() -> ToolOutput {
 
 /// The issue when the token user can see its project. An issue of another organization is the
 /// same as an id that does not exist.
-async fn find_issue(token: &ApiToken, id: i64) -> laravel::Result<Option<(Issue, Project)>> {
+async fn find_issue(token: &ApiToken, id: IssueId) -> laravel::Result<Option<(Issue, Project)>> {
     Ok(project_access::find_issue(&token.user, id)
         .await?
         .map(|(issue, project, _)| (issue, project)))
@@ -107,14 +109,14 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
     }
 
     let roles = OrganizationUser::roles_of_user(token.user.id).await?;
-    let organizations: Vec<i64> = roles.keys().copied().collect();
+    let organizations: Vec<OrganizationId> = roles.keys().copied().collect();
     let builder = db::table("projects")
         .select(["projects.*"])
         .filter(col("projects.organization_id").is_in(organizations))
         .filter(col("projects.deleted_at").is_null());
     let Ok(page) = Keyset::new([Order::integer("projects.id", "id", false)])
         .paginate::<Project>(builder, per_page(args), args.str("cursor"), |project| {
-            vec![CursorValue::Integer(project.id)]
+            vec![CursorValue::Integer(project.id.get())]
         })
         .await?
     else {
@@ -214,7 +216,7 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         return Ok(output);
     }
 
-    let issue_id = args.i64("issue_id").unwrap_or_default();
+    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
     let Some((issue, _)) = find_issue(token, issue_id).await? else {
         return Ok(issue_not_found(issue_id));
     };
@@ -314,7 +316,7 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         return Ok(output);
     }
 
-    let issue_id = args.i64("issue_id").unwrap_or_default();
+    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
     let Some((issue, _)) = find_issue(token, issue_id).await? else {
         return Ok(issue_not_found(issue_id));
     };
@@ -361,7 +363,7 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     )))
 }
 
-async fn has_pair(table: &str, column: &str, issue_id: i64, value: Option<&str>) -> laravel::Result<bool> {
+async fn has_pair(table: &str, column: &str, issue_id: IssueId, value: Option<&str>) -> laravel::Result<bool> {
     let Some(value) = value else {
         return Ok(true);
     };
@@ -412,7 +414,7 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         return Ok(not_found());
     };
     let organizations = projects::organization_ids(token.user.id).await?;
-    let project_ids: Vec<i64> = Project::query()
+    let project_ids: Vec<ProjectId> = Project::query()
         .filter(Project::organization_id.is_in(organizations) & Project::is_live())
         .pluck(Project::id)
         .await?;
@@ -431,7 +433,7 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
 }
 
 /// Applies a state change to the issue and returns `{issue}`.
-async fn change(token: &ApiToken, issue_id: i64, input: StateChangeInput) -> laravel::Result<ToolOutput> {
+async fn change(token: &ApiToken, issue_id: IssueId, input: StateChangeInput) -> laravel::Result<ToolOutput> {
     let Some((issue, project)) = find_issue(token, issue_id).await? else {
         return Ok(issue_not_found(issue_id));
     };
@@ -467,7 +469,7 @@ async fn resolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         return Ok(output);
     }
 
-    let issue_id = args.i64("issue_id").unwrap_or_default();
+    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
     let mut input = state_input(Some(IssueStatus::Resolved));
     input.in_release = args.str("in_release").map(str::to_owned);
 
@@ -487,7 +489,7 @@ async fn unresolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<T
 
     change(
         token,
-        args.i64("issue_id").unwrap_or_default(),
+        IssueId::new(args.i64("issue_id").unwrap_or_default()),
         state_input(Some(IssueStatus::Unresolved)),
     )
     .await
@@ -513,7 +515,7 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
         return Ok(invalid_arguments(&message));
     }
 
-    let issue_id = args.i64("issue_id").unwrap_or_default();
+    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
     let mut input = state_input(Some(IssueStatus::Muted));
     input.muted_until = match args.i64("for_hours") {
         Some(hours) => {
@@ -540,7 +542,7 @@ async fn assign_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Tool
         return Ok(output);
     }
 
-    let issue_id = args.i64("issue_id").unwrap_or_default();
+    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
     let Some((_, project)) = find_issue(token, issue_id).await? else {
         return Ok(issue_not_found(issue_id));
     };
@@ -579,7 +581,7 @@ async fn comment_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         return Ok(output);
     }
 
-    let issue_id = args.i64("issue_id").unwrap_or_default();
+    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
     let Some((issue, project)) = find_issue(token, issue_id).await? else {
         return Ok(issue_not_found(issue_id));
     };

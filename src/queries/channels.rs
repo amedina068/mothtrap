@@ -4,10 +4,10 @@ use std::collections::HashMap;
 
 use laravel::db;
 
-use crate::models::NotificationChannel;
+use crate::models::{NotificationChannel, OrganizationId};
 
 /// The channels of the organization, by name.
-pub async fn for_organization(organization_id: i64) -> laravel::Result<Vec<NotificationChannel>> {
+pub async fn for_organization(organization_id: OrganizationId) -> laravel::Result<Vec<NotificationChannel>> {
     NotificationChannel::query()
         .filter(NotificationChannel::organization_id.eq(organization_id))
         .order_by(NotificationChannel::name.asc())
@@ -18,7 +18,7 @@ pub async fn for_organization(organization_id: i64) -> laravel::Result<Vec<Notif
 /// The channel of the organization, or `None` for a channel that does not exist and for a
 /// channel of another organization.
 pub async fn find_in_organization(
-    organization_id: i64,
+    organization_id: OrganizationId,
     channel_id: i64,
 ) -> laravel::Result<Option<NotificationChannel>> {
     NotificationChannel::query()
@@ -28,7 +28,7 @@ pub async fn find_in_organization(
 }
 
 /// The ids among `ids` of the channels of the organization.
-pub async fn ids_in_organization(organization_id: i64, ids: Vec<i64>) -> laravel::Result<Vec<i64>> {
+pub async fn ids_in_organization(organization_id: OrganizationId, ids: Vec<i64>) -> laravel::Result<Vec<i64>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }

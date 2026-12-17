@@ -7,7 +7,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use app::actions::issues::{self, IssueStateChange};
-use app::models::{Organization, Project, Role, User};
+use app::models::{IssueId, Organization, Project, Role, User, UserId};
 use laravel::db::{self, col, values};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -19,7 +19,7 @@ struct Setup {
     user: User,
     organization: Organization,
     project: Project,
-    issue: i64,
+    issue: IssueId,
 }
 
 async fn setup(app: &Application) -> laravel::Result<Setup> {
@@ -43,7 +43,7 @@ async fn setup(app: &Application) -> laravel::Result<Setup> {
 }
 
 impl Setup {
-    fn issue_url(&self, issue: i64, action: &str) -> String {
+    fn issue_url(&self, issue: IssueId, action: &str) -> String {
         format!("/projects/{}/issues/{issue}/{action}", self.project.id)
     }
 
@@ -64,7 +64,7 @@ impl Setup {
     }
 }
 
-async fn column<T: db::Decode + Send + Unpin + 'static>(issue: i64, name: &str) -> Option<T> {
+async fn column<T: db::Decode + Send + Unpin + 'static>(issue: IssueId, name: &str) -> Option<T> {
     db::table("issues")
         .filter(col("id").eq(issue))
         .value::<T>(name)
@@ -342,7 +342,7 @@ async fn status_and_assignee_in_one_change(app: Application) -> laravel::Result<
         .assert_redirect();
 
     assert_eq!(status_of(s.issue).await?, "resolved");
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, Some(colleague.id));
     assert_eq!(activity_types(s.issue).await?, ["resolved", "assigned"]);
 
     Ok(())
@@ -361,7 +361,7 @@ async fn the_assignee_endpoint_assigns_and_removes(app: Application) -> laravel:
         .await
         .assert_inertia()
         .flash("toast.message", "Issue assigned.");
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, Some(colleague.id));
 
     app.post(s.assignee_url())
         .acting_as(&s.user)
@@ -371,7 +371,7 @@ async fn the_assignee_endpoint_assigns_and_removes(app: Application) -> laravel:
         .await
         .assert_inertia()
         .flash("toast.message", "Assignee removed.");
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, None);
 
     assert_eq!(activity_types(s.issue).await?, ["assigned", "unassigned"]);
     let data: Option<serde_json::Value> = db::table("issue_activity")
@@ -393,7 +393,7 @@ async fn a_missing_user_and_a_non_member_get_the_same_error(app: Application) ->
     let stranger = User::factory().create().await?;
     let message = "The assignee must be a member of the organization of the project.";
 
-    for id in [999_999, stranger.id] {
+    for id in [UserId::new(999_999), stranger.id] {
         app.post(s.assignee_url())
             .acting_as(&s.user)
             .json(json!({ "assignee_id": id }))
@@ -401,7 +401,7 @@ async fn a_missing_user_and_a_non_member_get_the_same_error(app: Application) ->
             .assert_invalid_messages(&[("assignee_id", message)]);
     }
 
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, None);
     assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     Ok(())
@@ -428,7 +428,7 @@ async fn undo_of_an_assign_to_a_user_who_left_is_refused(app: Application) -> la
         .await
         .assert_invalid(&["assignee_id"]);
 
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, Some(colleague.id));
     assert_eq!(activity_types(s.issue).await?, ["assigned"]);
 
     Ok(())
@@ -558,8 +558,8 @@ async fn bulk_mutes_unresolves_assigns_and_removes_the_assignee(app: Application
             .flash("toast.message", message);
     }
 
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
-    assert_eq!(column::<i64>(second, "assigned_user_id").await, None);
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(column::<UserId>(second, "assigned_user_id").await, None);
     assert_eq!(
         activity_types(second).await?,
         ["muted", "unresolved", "assigned", "unassigned"]
@@ -596,7 +596,7 @@ async fn the_bulk_change_is_one_transaction(app: Application) -> laravel::Result
 async fn the_bulk_request_takes_1_to_100_integer_ids(app: Application) -> laravel::Result<()> {
     let s = setup(&app).await?;
     let mut hundred: Vec<i64> = (1_000_001..1_000_100).collect();
-    hundred.push(s.issue);
+    hundred.push(s.issue.get());
     let mut too_many = hundred.clone();
     too_many.push(1_000_200);
 
@@ -677,7 +677,7 @@ async fn a_non_member_assignee_in_bulk_changes_nothing(app: Application) -> lara
         .await
         .assert_invalid(&["assignee_id"]);
 
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, None);
     assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     Ok(())
@@ -694,7 +694,7 @@ async fn a_comment_is_trimmed_and_writes_one_activity_row(app: Application) -> l
         .await
         .assert_redirect_back();
 
-    let (id, body, user_id): (i64, String, i64) = db::table("issue_comments")
+    let (id, body, user_id): (i64, String, UserId) = db::table("issue_comments")
         .select(["id", "body", "user_id"])
         .filter(col("issue_id").eq(s.issue))
         .first()
@@ -819,7 +819,7 @@ async fn the_assignee_check_locks_the_membership_inside_the_transaction(app: App
         assert!(queries[membership].contains("for update"), "{}", queries[membership]);
     }
 
-    assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, Some(colleague.id));
+    assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, Some(colleague.id));
 
     Ok(())
 }

@@ -6,14 +6,14 @@ use std::collections::HashMap;
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
+use crate::models::{OrganizationId, OrganizationInvitation, OrganizationUser, Role, User, UserId};
 use crate::support::utc;
 
 /// A member of the organization. A list of fields, not the model, so a new column never reaches
 /// the page.
 #[derive(Debug, Serialize)]
 pub struct MemberRow {
-    pub id: i64,
+    pub id: UserId,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
@@ -33,8 +33,8 @@ pub struct InvitationRow {
 }
 
 /// The members in name order. `with_emails` adds the email of each member.
-pub async fn members(organization_id: i64, with_emails: bool) -> laravel::Result<Vec<MemberRow>> {
-    let memberships: HashMap<i64, OrganizationUser> = OrganizationUser::query()
+pub async fn members(organization_id: OrganizationId, with_emails: bool) -> laravel::Result<Vec<MemberRow>> {
+    let memberships: HashMap<UserId, OrganizationUser> = OrganizationUser::query()
         .filter(OrganizationUser::organization_id.eq(organization_id))
         .get()
         .await?
@@ -70,7 +70,7 @@ pub async fn members(organization_id: i64, with_emails: bool) -> laravel::Result
 }
 
 /// The open invitations, newest first.
-pub async fn open_invitations(organization_id: i64) -> laravel::Result<Vec<InvitationRow>> {
+pub async fn open_invitations(organization_id: OrganizationId) -> laravel::Result<Vec<InvitationRow>> {
     let invitations = OrganizationInvitation::query()
         .filter(
             OrganizationInvitation::organization_id.eq(organization_id) & OrganizationInvitation::accepted_at.is_null(),
@@ -79,11 +79,11 @@ pub async fn open_invitations(organization_id: i64) -> laravel::Result<Vec<Invit
         .get()
         .await?;
 
-    let inviter_ids: Vec<i64> = invitations
+    let inviter_ids: Vec<UserId> = invitations
         .iter()
         .filter_map(|invitation| invitation.invited_by_user_id)
         .collect();
-    let inviters: HashMap<i64, String> = if inviter_ids.is_empty() {
+    let inviters: HashMap<UserId, String> = if inviter_ids.is_empty() {
         HashMap::new()
     } else {
         User::query()

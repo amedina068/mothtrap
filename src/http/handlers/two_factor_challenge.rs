@@ -9,7 +9,7 @@ use laravel::validation::{ValidRequest, invalid};
 
 use crate::actions::two_factor;
 use crate::http::handlers::dashboard;
-use crate::models::User;
+use crate::models::{User, UserId};
 use crate::services::password_confirmation;
 
 const INVALID_RECOVERY_CODE: &str = "The provided two factor recovery code was invalid.";
@@ -82,7 +82,7 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<Challenge>) -> laravel::
 /// The user of the pending challenge. Only a user with confirmed two-factor authentication can
 /// have a challenge.
 async fn challenged_user(session: &Session) -> laravel::Result<Option<User>> {
-    let Some(id) = session.get::<i64>("login.id") else {
+    let Some(id) = session.get::<UserId>("login.id") else {
         return Ok(None);
     };
 

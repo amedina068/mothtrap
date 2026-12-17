@@ -5,7 +5,7 @@ use laravel::auth::Auth;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
 
-use crate::models::User;
+use crate::models::{User, UserId};
 use crate::services::login_link;
 
 const REFUSED: &str =
@@ -14,7 +14,7 @@ const REFUSED: &str =
 /// `GET /login/link/{user}/{nonce}`. The route has no guest middleware, as in the PHP app.
 pub async fn show(
     auth: Auth<User>,
-    Params((user_id, nonce)): Params<(i64, String)>,
+    Params((user_id, nonce)): Params<(UserId, String)>,
     request: Request,
 ) -> laravel::Result<Redirect> {
     if !login_link::has_valid_signature(request.path(), request.uri().query()) {

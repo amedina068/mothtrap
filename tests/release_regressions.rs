@@ -12,7 +12,7 @@
 mod ingest_support;
 
 use app::actions::issues::{self, IssueStateChange};
-use app::models::{IssueStatus, OrganizationUser, Project, Role, User};
+use app::models::{IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Role, User};
 use ingest_support::{TestApp, new_id, send_event, sentry_event};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -32,7 +32,7 @@ async fn send(app: &mut TestApp, release: &str) {
 async fn owner() -> laravel::Result<User> {
     let owner = User::factory().create().await?;
     create!(OrganizationUser {
-        organization_id: 1,
+        organization_id: OrganizationId::new(1),
         user_id: owner.id,
         role: Role::Owner,
     })
@@ -52,8 +52,8 @@ fn resolve_in(release: Option<&str>, next_release: bool) -> IssueStateChange {
 }
 
 async fn resolve(app: &TestApp, change: &IssueStateChange) -> laravel::Result<()> {
-    let project = Project::find(1).await?.expect("the seed project");
-    let issue_id = app.count("SELECT MIN(id) FROM issues").await;
+    let project = Project::find(ProjectId::new(1)).await?.expect("the seed project");
+    let issue_id = IssueId::new(app.count("SELECT MIN(id) FROM issues").await);
     issues::change_one(&project, issue_id, &owner().await?, change).await?;
     Ok(())
 }

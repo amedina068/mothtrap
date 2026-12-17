@@ -5,7 +5,7 @@ use laravel::db::{self, col, values};
 use laravel::validation::invalid;
 use serde_json::json;
 
-use crate::models::{ActivityKind, Project, User};
+use crate::models::{ActivityKind, IssueId, Project, User};
 use crate::support::{transaction, utc};
 
 use super::change_state::{self, ActivityRow};
@@ -14,7 +14,7 @@ pub const MAX_LENGTH: usize = 10_000;
 pub const LENGTH_ERROR: &str = "The comment must have 1 to 10,000 characters.";
 
 /// Stores the trimmed comment and returns its id. An issue of another project answers 404.
-pub async fn comment(project: &Project, issue_id: i64, actor: &User, body: &str) -> laravel::Result<i64> {
+pub async fn comment(project: &Project, issue_id: IssueId, actor: &User, body: &str) -> laravel::Result<i64> {
     change_state::authorize(project, actor).await?;
 
     let body = body.trim();

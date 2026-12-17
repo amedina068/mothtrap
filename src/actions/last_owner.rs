@@ -11,7 +11,7 @@
 
 use laravel::validation::invalid;
 
-use crate::models::{Organization, OrganizationUser, Role, User};
+use crate::models::{Organization, OrganizationId, OrganizationUser, Role, User, UserId};
 use crate::support::transaction;
 
 pub const LAST_OWNER: &str = "The organization must keep at least one owner.";
@@ -21,7 +21,7 @@ pub const ONLY_INSTANCE_OWNER: &str =
 
 /// Locks the organization row, then fails on `role` when `member_id` is the last owner of the
 /// organization. Call it inside the transaction that makes the change.
-pub async fn guard_member_change(organization_id: i64, member_id: i64) -> laravel::Result<()> {
+pub async fn guard_member_change(organization_id: OrganizationId, member_id: UserId) -> laravel::Result<()> {
     lock_organizations(&[organization_id]).await?;
 
     let role = OrganizationUser::role_of(organization_id, member_id).await?;
@@ -70,7 +70,7 @@ pub async fn delete_account(user: &User) -> laravel::Result<()> {
 }
 
 /// Whether the organization has an owner other than `user_id`.
-pub async fn has_another_owner(organization_id: i64, user_id: i64) -> laravel::Result<bool> {
+pub async fn has_another_owner(organization_id: OrganizationId, user_id: UserId) -> laravel::Result<bool> {
     OrganizationUser::query()
         .filter(
             OrganizationUser::organization_id.eq(organization_id)
@@ -83,7 +83,7 @@ pub async fn has_another_owner(organization_id: i64, user_id: i64) -> laravel::R
 
 /// The error for the first organization (by name) where the user is the only owner, or `None`
 /// when each organization keeps another owner.
-async fn organization_message(user_id: i64) -> laravel::Result<Option<String>> {
+async fn organization_message(user_id: UserId) -> laravel::Result<Option<String>> {
     let owned = OrganizationUser::query()
         .filter(OrganizationUser::user_id.eq(user_id) & OrganizationUser::role.eq(Role::Owner))
         .pluck(OrganizationUser::organization_id)
@@ -123,7 +123,7 @@ async fn organization_message(user_id: i64) -> laravel::Result<Option<String>> {
 /// Locks the organization rows in the order of their id, so two transactions cannot lock them in
 /// a different order. Call it first in a transaction that checks and then changes the rows of an
 /// organization. On SQLite it only reads the rows.
-pub(crate) async fn lock_organizations(ids: &[i64]) -> laravel::Result<()> {
+pub(crate) async fn lock_organizations(ids: &[OrganizationId]) -> laravel::Result<()> {
     if ids.is_empty() {
         return Ok(());
     }

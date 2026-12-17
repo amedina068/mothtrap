@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::config::rustybar::Rustybar;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::mcp::ADMIN_HANDLE;
-use crate::models::{Project, User};
+use crate::models::{Project, ProjectId, User};
 use crate::services::{heartbeats, ingest_health, instance_setup, mcp_connect};
 use crate::support::utc;
 use crate::support::utc::iso8601;
@@ -166,7 +166,7 @@ async fn projects_count() -> laravel::Result<u64> {
 pub async fn events_since(minutes: i64) -> laravel::Result<u64> {
     let now = laravel::now().timestamp();
     let since = now.checked_sub(minutes.minutes()).unwrap_or(now);
-    let project_ids: Vec<i64> = db::table("projects").pluck("id").await?;
+    let project_ids: Vec<ProjectId> = db::table("projects").pluck("id").await?;
 
     if project_ids.is_empty() {
         return Ok(0);
@@ -176,7 +176,7 @@ pub async fn events_since(minutes: i64) -> laravel::Result<u64> {
 }
 
 /// The query of `events_since`. `tests/issue_search_explain.rs` checks its plan.
-pub fn events_since_query(project_ids: &[i64], since: civil::DateTime) -> db::Builder {
+pub fn events_since_query(project_ids: &[ProjectId], since: civil::DateTime) -> db::Builder {
     db::table("events")
         .filter(col("project_id").is_in(project_ids))
         .filter(col("received_at").ge(since))

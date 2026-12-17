@@ -653,7 +653,7 @@ async fn the_http_admin_route_takes_only_an_owner_admin_token(app: Application) 
     .await?;
     let member_token = create!(PersonalAccessToken {
         tokenable_type: api_tokens::USER_TYPE,
-        tokenable_id: member.id,
+        tokenable_id: member.id.get(),
         name: "ops",
         token: api_tokens::hash("membersecret0123456789abcdefghij"),
         abilities: Some(json!([INSTANCE_ADMIN]).to_string()),

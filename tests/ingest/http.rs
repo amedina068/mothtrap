@@ -277,7 +277,10 @@ async fn a_key_of_a_deleted_project_gets_the_same_refusal_as_an_unknown_key(lara
         .send(post("/api/1/store/?sentry_key=deadbeef", "application/json", event))
         .await;
 
-    let project = app::models::Project::find(1).await.unwrap().expect("project 1");
+    let project = app::models::Project::find(app::models::ProjectId::new(1))
+        .await
+        .unwrap()
+        .expect("project 1");
     app::actions::delete_project::start_delete(&project).await.unwrap();
     assert_eq!(
         app.count("SELECT COUNT(*) FROM projects WHERE id = 1 AND deleted_at IS NOT NULL")

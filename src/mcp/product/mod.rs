@@ -9,6 +9,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{Caller, ToolOutput, protocol};
+use crate::models::IssueId;
 use crate::services::api_tokens::{ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, RELEASES_READ};
 
 mod tools;
@@ -89,7 +90,7 @@ pub fn project_not_found(reference: &str) -> ToolOutput {
     )
 }
 
-pub fn issue_not_found(id: i64) -> ToolOutput {
+pub fn issue_not_found(id: IssueId) -> ToolOutput {
     error(
         "issue_not_found",
         &format!("No issue of your projects has the id {id}."),

@@ -2,7 +2,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::models::User;
+use crate::models::{IssueId, ProjectId, User};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
@@ -18,7 +18,7 @@ const FRESH_PER_MINUTE: LocalLimit = LocalLimit::per_minute(60);
 pub async fn index(
     Authenticated(user): Authenticated<User>,
     limits: Inject<LocalRateLimits>,
-    Params(project_id): Params<i64>,
+    Params(project_id): Params<ProjectId>,
     request: Request,
 ) -> laravel::Result<Response> {
     let member = project_access::project(&user, project_id).await?;
@@ -82,7 +82,7 @@ pub async fn index(
 /// issue. The page polls `counts` with a partial reload, and that reload runs only the counts.
 pub async fn show(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, issue_id)): Params<(i64, i64)>,
+    Params((project_id, issue_id)): Params<(ProjectId, IssueId)>,
     request: Request,
 ) -> laravel::Result<Page> {
     let member = project_access::project(&user, project_id).await?;

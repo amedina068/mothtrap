@@ -3,19 +3,19 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
-use crate::models::Role;
+use crate::models::{OrganizationId, Role, UserId};
 
 #[model]
 pub struct OrganizationInvitation {
     pub id: i64,
-    pub organization_id: i64,
+    pub organization_id: OrganizationId,
     pub email: String,
     #[default]
     pub role: Role,
     /// The SHA-256 of the token in the invitation link.
     #[serde(skip)]
     pub token_hash: String,
-    pub invited_by_user_id: Option<i64>,
+    pub invited_by_user_id: Option<UserId>,
     pub expires_at: Timestamp,
     pub accepted_at: Option<Timestamp>,
     pub created_at: Option<Timestamp>,

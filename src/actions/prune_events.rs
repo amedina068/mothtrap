@@ -9,7 +9,7 @@ use laravel::db::{self, Driver};
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::Project;
+use crate::models::{Project, ProjectId};
 use crate::support::{transaction, utc};
 
 /// The most events of one delete.
@@ -30,7 +30,7 @@ pub struct PruneResult {
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct PrunedProject {
-    pub id: i64,
+    pub id: ProjectId,
     pub name: String,
     pub deleted: u64,
     pub retention_days: i16,
