@@ -316,6 +316,15 @@ Do these steps in the pull request of a release:
 2. For v0.4.0, set `DEPRECATED_AT` in `src/ingest/http/deprecation.rs` to the release time, in seconds since the Unix epoch. The `Deprecation` header of the Sentry and Rollbar routes gives this time. Until the release, the value is the start of 2026-12-17 UTC.
 3. Before v1.0.0, give the removal date in `RUSTYBAR_LEGACY_SUNSET` at least 60 days before the release. Then the `Sunset` header announces it.
 
+A pre-release, for example `v0.4.0-beta.1`, has other steps:
+
+1. Keep the entries in `## [Unreleased]`. Add one line at the top of the section with the pre-release and its date, and add a compare link for it.
+2. Do not change `DEPRECATED_AT`. Only the release that deprecates sets it.
+3. Tag the merge commit with an annotated tag, for example `git tag -a v0.4.0-beta.1 -m "rustybar v0.4.0-beta.1"`.
+4. Create the GitHub release with `gh release create <tag> --prerelease --latest=false`.
+
+The tag push of a pre-release publishes only two image tags: the version (`0.4.0-beta.1`) and `sha-<commit>`. For a pre-release, `docker/metadata-action` gives only the version for each `type=semver` pattern, and `latest=auto` gives no `latest`. Thus `latest`, `0.4` and `0` stay on the last stable release.
+
 ## Security
 
 Do not open a public issue for a security problem. Report it in private through a GitHub security advisory. [SECURITY.md](SECURITY.md) gives the steps.
