@@ -592,3 +592,17 @@ async fn doctor_warns_about_a_star_in_trusted_proxies(app: Application) {
     assert_eq!(proxies["status"], "warn");
     assert!(proxies["message"].as_str().unwrap().contains("TRUSTED_PROXIES is *"));
 }
+
+/// A database with no migrations table has run nothing, so each migration is pending.
+#[laravel::test]
+async fn a_database_with_no_migrations_table_has_each_migration_pending(_app: Application) -> laravel::Result<()> {
+    let ran = db::table("migrations").count().await?;
+    db::default_connection()?
+        .query("ALTER TABLE migrations RENAME TO migrations_before")
+        .statement()
+        .await?;
+
+    assert_eq!(app::services::instance_status::pending_migrations().await, Some(ran));
+
+    Ok(())
+}

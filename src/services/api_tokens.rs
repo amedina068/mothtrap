@@ -10,12 +10,13 @@
 //! only for an owner, alone, and for 7 days or less.
 
 use laravel::model::create;
-use laravel::time::{Timestamp, ToSpan};
+use laravel::time::{Span, Timestamp, ToSpan};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::models::{PersonalAccessToken, User};
-use crate::services::two_factor::{constant_time_eq, random_alphanumeric};
+use crate::services::two_factor::random_alphanumeric;
+use crate::support::crypto::constant_time_eq;
 
 pub const ISSUES_READ: &str = "issues:read";
 pub const ISSUES_WRITE: &str = "issues:write";
@@ -197,10 +198,22 @@ fn needs_last_used_write(stored: Option<Timestamp>, now: Timestamp) -> bool {
 pub struct InvalidTokenRequest(pub String);
 
 /// A new token and its plain text, which nobody can read again.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct NewToken {
     pub token: PersonalAccessToken,
     pub plain_text: String,
+}
+
+/// The debug text shows the token row and `[redacted]` in place of the plain text, so a log of the
+/// value never holds the secret.
+impl std::fmt::Debug for NewToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NewToken")
+            .field("token", &self.token)
+            .field("plain_text", &"[redacted]")
+            .finish()
+    }
 }
 
 /// The abilities of a new token when the caller gives none: each product ability.
@@ -349,11 +362,14 @@ pub fn parse_expiry(value: Option<&str>) -> Result<Option<Timestamp>, InvalidTok
 
         if matches!(unit, 'd' | 'h' | 'm') && !amount.is_empty() && amount.bytes().all(|byte| byte.is_ascii_digit()) {
             let amount: i64 = amount.parse().map_err(|_| bad_expiry(value))?;
+            // `ToSpan` panics on a value over the range of a span, so the input uses the `try_`
+            // forms.
             let span = match unit {
-                'd' => amount.saturating_mul(24).hours(),
-                'h' => amount.hours(),
-                _ => amount.minutes(),
-            };
+                'd' => Span::new().try_hours(amount.saturating_mul(24)),
+                'h' => Span::new().try_hours(amount),
+                _ => Span::new().try_minutes(amount),
+            }
+            .map_err(|_| bad_expiry(value))?;
 
             return laravel::now()
                 .timestamp()

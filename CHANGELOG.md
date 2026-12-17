@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A Rollbar item with the token only in the body: the ingest now reads only `access_token` before the token check, and it builds the full item after the check.
 - A key, a token or a project over its rate limit got `429` only after the ingest read and decoded the body. Now the ingest checks the rate limit before the read, with no token taken. The `429` answer has the same body and the same `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers.
 - The limit of 60 failures for each address counted each IPv6 address on its own, so one host with a /64 network had no limit. Now an IPv6 address counts with its /64 network. When the limiter keeps 10,000 addresses, it removes the addresses with the fewest failures. Before, it removed all addresses, also the blocked ones.
+- A new two-factor secret has 160 bits (32 base32 characters), as RFC 4226 recommends. Before, it had 80 bits, as in the PHP app. A secret that a user set up before keeps working.
+- The in-memory rate limit store of the token routes and of the issue list poll never keeps more than 10,000 keys. Before, a flood of new client addresses made the store grow with no limit, and each new key at the limit read every key again. Now a full store removes the full buckets at most one time each second, and keeps no new key while each bucket is in use.
+- The debug text of a new API token shows `[redacted]` in place of the plain token.
+- The token compares (API tokens, two-factor codes, the setup token, the page cursors) use the constant-time compare of the `subtle` crate. One module (`support::crypto`) holds the HMAC signatures with `APP_KEY`.
 
 ### Fixed
 
@@ -49,6 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - After a failed write of the spool, the share of the project stayed used when the HTTP handler stopped before the answer, so the project got `429` too early. Now the spool writer gives the share back. The records of one HTTP request also go to the disk in one `fsync` group.
 - When the dead-letter folder could not remove its oldest files after a good write, the worker wrote the same event to the folder again on each run. Now the worker logs the problem and goes on.
 - The log line "The worker dropped an event." now has the `project_id`, `event_id` and `key_id` fields. The spool size lines and the worker retry line have their values in fields (`percent`, `size`, `max`, `backoff_ms`), and the error messages of the spool, the worker and the schema check give their cause one time.
+- `token:create --expires` no longer panics on a very large duration, for example `99999999999d`. Now the expiry is not valid, and the command shows the usual rule error.
+- `doctor` and `status` no longer show each migration as pending when the read of the `migrations` table fails. Now `pending_migrations` is `null`, the doctor check says that the migration state cannot be read, and the log has the cause. A database with no `migrations` table still has each migration pending.
 
 ### Changed
 
@@ -56,6 +62,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 - When the two-factor secret or the recovery codes of a user do not decrypt (for example after a change of `APP_KEY`), the app logs a warning with the user id. The code check still fails, as before.
 - One query reads the role of a user in an organization (`OrganizationUser::role_of`). `project_access::role_in` now takes the project. New tests check that the key writes and the settings writes on a project of another organization answer `404` and change nothing.
+- Internal: `instance_projects::create` returns the typed error `InvalidProject`. The CLI and MCP messages are the same.
 
 ### Docs
 

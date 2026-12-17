@@ -124,9 +124,9 @@ async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
 
     Ok(match created {
         Ok(project) => ok(&json!({ "project": projects::describe(&project, None).await? })),
-        Err(message) => error(
+        Err(invalid) => error(
             "invalid_project",
-            &message,
+            &invalid.to_string(),
             "Correct the arguments and call the tool again.",
         ),
     })
