@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use laravel::config::Section;
@@ -15,9 +16,10 @@ pub struct Rustybar {
     /// link-local and metadata addresses stay blocked.
     #[env("RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS", default = false)]
     pub allow_private_webhooks: bool,
-    /// The requests a minute of each user on the REST API. The minimum is 1.
-    #[env("RUSTYBAR_API_RATE_LIMIT", default = 300)]
-    pub api_rate_limit: u32,
+    /// The requests a minute of each user on the REST API. 0 is an error of the env, so the app
+    /// does not start.
+    #[env("RUSTYBAR_API_RATE_LIMIT", default = NonZeroU32::new(300).expect("300 is not 0"))]
+    pub api_rate_limit: NonZeroU32,
     /// Serves the instance-admin MCP server over HTTP at `/mcp/admin`. The stdio server
     /// (`mcp:start rustybar-admin`) does not need it.
     #[env("MCP_ADMIN_ENABLED", default = false)]
@@ -67,5 +69,31 @@ fn from_base_path(path: &str) -> PathBuf {
         path.to_path_buf()
     } else {
         laravel::config().app.base_path.join(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use laravel::config::Env;
+
+    use super::Rustybar;
+
+    #[test]
+    fn the_api_rate_limit_must_not_be_zero() {
+        let env = Env::from_iter([("RUSTYBAR_API_RATE_LIMIT", "0")]);
+        let _ = Rustybar::from_env(&env);
+
+        let error = env.validate().unwrap_err().to_string();
+        assert!(error.contains("RUSTYBAR_API_RATE_LIMIT"), "{error}");
+    }
+
+    #[test]
+    fn the_api_rate_limit_reads_the_env() {
+        let env = Env::from_iter([("RUSTYBAR_API_RATE_LIMIT", "120")]);
+        assert_eq!(Rustybar::from_env(&env).api_rate_limit.get(), 120);
+        assert!(env.validate().is_ok());
+
+        let defaults = Env::from_iter::<[(&str, &str); 0]>([]);
+        assert_eq!(Rustybar::from_env(&defaults).api_rate_limit.get(), 300);
     }
 }

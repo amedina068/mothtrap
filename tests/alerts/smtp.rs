@@ -210,6 +210,29 @@ fn the_settings_read_the_laravel_variables() {
     assert!(!starttls.implicit_tls);
     assert_eq!(starttls.host, "smtp.example.com");
     assert_eq!(starttls.username.as_deref(), Some("user"));
+
+    let empty_port = env(&[("MAIL_PORT", " ")]);
+    assert_eq!(SmtpSettings::from_env(&empty_port).port, 2525);
+    assert!(empty_port.validate().is_ok());
+}
+
+#[test]
+fn the_app_does_not_start_with_a_bad_mail_port() {
+    match app::testing::configure().with_env("MAIL_PORT", "abc").try_create() {
+        Ok(_) => panic!("the app started with MAIL_PORT=abc"),
+        Err(error) => assert!(error.to_string().contains("MAIL_PORT"), "{error}"),
+    }
+}
+
+#[laravel::test]
+fn a_mail_port_that_is_not_a_port_stops_the_start() {
+    for value in ["abc", "70000", "-25"] {
+        let env = laravel::config::Env::from_iter([("MAIL_PORT", value)]);
+        let _ = SmtpSettings::from_env(&env);
+
+        let error = env.validate().unwrap_err().to_string();
+        assert!(error.contains("MAIL_PORT"), "{value}: {error}");
+    }
 }
 
 /// The port of a fake server that refuses each email with 535, for the app factory below.

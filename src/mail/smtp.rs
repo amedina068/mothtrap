@@ -26,6 +26,9 @@ use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 
+/// The port when `MAIL_PORT` is not set.
+const DEFAULT_PORT: u16 = 2525;
+
 /// The limit of one SMTP command.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -60,9 +63,11 @@ impl fmt::Debug for SmtpSettings {
 impl SmtpSettings {
     pub fn from_env(env: &Env) -> Self {
         let text = |name: &str| env.get::<String>(name).filter(|value| !value.trim().is_empty());
+        // A port that is not a number from 0 to 65535 is an error of the env, so the app does not
+        // start. An empty value is the default.
         let port = text("MAIL_PORT")
-            .and_then(|port| port.trim().parse().ok())
-            .unwrap_or(2525);
+            .and_then(|_| env.get::<u16>("MAIL_PORT"))
+            .unwrap_or(DEFAULT_PORT);
         let scheme = text("MAIL_SCHEME").map(|scheme| scheme.to_ascii_lowercase());
         let encryption = text("MAIL_ENCRYPTION").map(|value| value.to_ascii_lowercase());
         let implicit_tls = match scheme.as_deref() {

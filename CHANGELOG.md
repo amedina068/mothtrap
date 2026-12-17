@@ -31,6 +31,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A `MAIL_PORT` that is not a port, for example `abc`, was port 2525 with no error. Now the app does not start, and the error names `MAIL_PORT`. An empty value is still 2525.
+- `RUSTYBAR_API_RATE_LIMIT=0` was 1 request each minute with no error. Now the app does not start.
+- `AUTH_PASSWORD_TIMEOUT` is now a duration in whole seconds, as the timeouts of the framework. A negative value or text made a confirmation window that was always closed, with no error. Now the app does not start.
+- A very large `RUSTYBAR_SPOOL_MAX_MB` could wrap when the ingest made the size in bytes. Now it gets the usual error of `RUSTYBAR_SPOOL_MAX_MB`.
+- The `read-recent-errors` MCP tool reads `log_channel` from the log config of the app, not from the process environment. With no `LOG_CHANNEL`, the value is `stderr`, as before.
+- The build prints a Cargo warning when it cannot read `database/migrations`. Then `status` shows no pending migrations.
 - Tests: the webhook proxy test no longer sets environment variables in a test binary that runs other tests on other threads. In Rust 2024 this is undefined behavior. The test now starts the test binary again as a child process with the proxy variables set.
 - The `read-recent-errors` MCP tool no longer slows down on a log line with many `://`. The search for the key of a Sentry DSN read the whole text before each `://` again, so its time grew with the square of the line length.
 - `alerts:dispatch --loop` no longer panics on `--sleep inf`, `--sleep nan` or a very large `--max-time`. `--sleep` is now between 0.1 seconds and 1 hour.
@@ -79,6 +85,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Docs
 
+- `.env.example` lists 20 more variables that the app reads, each with its default and a short note. `AUTH_PASSWORD_TIMEOUT`, `RUSTYBAR_INGEST_BATCH`, `RUSTYBAR_SETUP_NONCE_FILE` and `APP_KEY_FILE` were in no document before.
 - `docs/schema.md` had three errors: `issue_activity.created_at` is NOT NULL, and two notes named the PHP class `CreateProject` and the PHP path `App\Support\EventPayload`. A new test (`tests/schema_document.rs`, a port of the PHP `SchemaDocumentTest`) compares each documented table with the migrated database on SQLite and on Postgres.
 
 ## [0.3.6] - 2026-12-16

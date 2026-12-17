@@ -137,7 +137,11 @@ impl Settings {
                     "RUSTYBAR_SPOOL_MAX_MB is \"{value}\". Use a number of MiB that is more than 0, for example 512."
                 )
             })?;
-            settings.spool_max_bytes = mb * 1024 * 1024;
+            settings.spool_max_bytes = mb.checked_mul(1024 * 1024).ok_or_else(|| {
+                format!(
+                    "RUSTYBAR_SPOOL_MAX_MB is \"{value}\". Use a number of MiB that is more than 0, for example 512."
+                )
+            })?;
         }
         if let Some(value) = var("RUSTYBAR_INGEST_BATCH") {
             settings.batch_size = value.parse().ok().filter(|n| *n > 0).ok_or_else(|| {
@@ -224,5 +228,9 @@ mod tests {
         assert_eq!(empty.spool_max_bytes, 512 * 1024 * 1024);
 
         assert!(Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_MAX_MB").then(|| "x".into())).is_err());
+        // The size in bytes does not fit in a u64: the same error, not a wrap or a panic.
+        let huge = (u64::MAX / 1024).to_string();
+        let error = Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_MAX_MB").then(|| huge.clone())).unwrap_err();
+        assert!(error.starts_with("RUSTYBAR_SPOOL_MAX_MB is"), "{error}");
     }
 }
