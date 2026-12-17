@@ -157,5 +157,5 @@ pub fn routes(route: &mut Router) {
         });
     });
 
-    route.fallback(async || laravel::abort(404));
+    route.fallback(async || laravel::abort(StatusCode::NOT_FOUND));
 }

@@ -101,6 +101,12 @@ async fn the_alert_rules_page_and_crud(app: Application) -> laravel::Result<()> 
         .json(json!({ "name": "X", "trigger": "pager", "cooldown_minutes": 99999, "channel_ids": [] }))
         .await
         .assert_invalid(&["trigger", "cooldown_minutes"]);
+    // A number over the range of the column is a field error, not a server error.
+    app.post(format!("/projects/{}/alerts", project.id))
+        .acting_as(&user)
+        .json(json!({ "name": "X", "trigger": "threshold", "threshold_count": 5_000_000_000_i64, "threshold_window_minutes": 10, "cooldown_minutes": 60, "channel_ids": [] }))
+        .await
+        .assert_invalid(&["threshold_count"]);
 
     let saved = app
         .patch(format!("/projects/{}/alerts/{}", project.id, rule.id))

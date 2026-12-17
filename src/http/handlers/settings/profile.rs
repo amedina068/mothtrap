@@ -90,7 +90,7 @@ async fn notify_old_address(old_email: String, new_email: String) {
     };
 
     if let Err(failure) = mail::to(old_email).queue(notice).await {
-        tracing::error!(error = %failure, "The email-change notice to the old address was not sent.");
+        tracing::error!(error = %format_args!("{failure:#}"), "The email-change notice to the old address was not sent.");
     }
 }
 

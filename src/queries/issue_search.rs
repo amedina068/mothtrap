@@ -316,7 +316,8 @@ fn levels(param: Option<&Param>) -> Result<Vec<Level>, InvalidFilter> {
         Some(Param::Text(text)) => vec![Some(text.clone())],
         Some(Param::List(items)) => items.clone(),
     };
-    let invalid = || InvalidFilter::one_of("level", &["fatal", "critical", "error", "warning", "info", "debug"]);
+    let names = Level::ALL.map(Level::as_str);
+    let invalid = || InvalidFilter::one_of("level", &names);
     let mut levels = Vec::new();
 
     for item in items {
@@ -326,7 +327,7 @@ fn levels(param: Option<&Param>) -> Result<Vec<Level>, InvalidFilter> {
             continue;
         }
 
-        let level = parse_level(item.trim()).ok_or_else(invalid)?;
+        let level = Level::parse(item.trim()).ok_or_else(invalid)?;
 
         if !levels.contains(&level) {
             levels.push(level);
@@ -334,18 +335,6 @@ fn levels(param: Option<&Param>) -> Result<Vec<Level>, InvalidFilter> {
     }
 
     Ok(levels)
-}
-
-fn parse_level(value: &str) -> Option<Level> {
-    match value {
-        "fatal" => Some(Level::Fatal),
-        "critical" => Some(Level::Critical),
-        "error" => Some(Level::Error),
-        "warning" => Some(Level::Warning),
-        "info" => Some(Level::Info),
-        "debug" => Some(Level::Debug),
-        _ => None,
-    }
 }
 
 fn text_filter(params: &QueryParams, filter: &'static str, max: usize) -> Result<Option<String>, InvalidFilter> {

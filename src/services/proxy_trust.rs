@@ -52,7 +52,7 @@ pub async fn record_untrusted_forward(request: Request, next: Next) -> laravel::
             )
             .await
         {
-            tracing::debug!(%error, "The app cannot record the request from an untrusted private address.");
+            tracing::debug!(error = %format_args!("{error:#}"), "The app cannot record the request from an untrusted private address.");
         }
     }
 

@@ -149,13 +149,7 @@ pub async fn project_list(
 
 /// The description of each project, unmasked.
 pub async fn describe_all(list: Vec<Project>) -> laravel::Result<Vec<Value>> {
-    let mut described = Vec::with_capacity(list.len());
-
-    for project in &list {
-        described.push(projects::describe(project, None).await?);
-    }
-
-    Ok(described)
+    projects::describe_many(&list, |_| None).await
 }
 
 /// List the Sentry keys and Rollbar tokens of a project.

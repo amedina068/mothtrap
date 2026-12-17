@@ -107,7 +107,7 @@ pub async fn show(session: Session, Query(query): Query<SetupQuery>) -> laravel:
 /// the token that the setup URL put in the session.
 pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::Result<Response> {
     if !instance_setup::is_needed().await? {
-        laravel::abort!(404);
+        laravel::abort!(StatusCode::NOT_FOUND);
     }
 
     let session = form.request().session()?.clone();
@@ -131,7 +131,7 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
 
     // Another request created the first account while this one waited.
     let Some(owner) = owner else {
-        laravel::abort!(404);
+        laravel::abort!(StatusCode::NOT_FOUND);
     };
 
     // Login gives the session a new id.
@@ -154,7 +154,7 @@ pub async fn register() -> laravel::Result<Redirect> {
         return Ok(Redirect::to("/setup"));
     }
 
-    laravel::abort!(404);
+    laravel::abort!(StatusCode::NOT_FOUND);
 }
 
 /// The first project of the organization of the new owner.

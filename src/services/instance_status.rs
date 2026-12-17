@@ -3,6 +3,7 @@
 
 use laravel::db::{self, col};
 use laravel::prelude::*;
+use laravel::time::civil;
 use serde_json::{Value, json};
 
 use crate::config::rustybar::Rustybar;
@@ -157,13 +158,26 @@ async fn projects_count() -> laravel::Result<u64> {
     Project::query().filter(Project::is_live()).count().await
 }
 
-/// The events received in the last `minutes` minutes.
+/// The events received in the last `minutes` minutes, in all the projects.
+///
+/// `events` has no index on `received_at` alone. The filter on the project ids lets the
+/// (project_id, received_at) index serve the count, so the count reads only the new events, not
+/// the whole table.
 pub async fn events_since(minutes: i64) -> laravel::Result<u64> {
     let now = laravel::now().timestamp();
     let since = now.checked_sub(minutes.minutes()).unwrap_or(now);
+    let project_ids: Vec<i64> = db::table("projects").pluck("id").await?;
 
+    if project_ids.is_empty() {
+        return Ok(0);
+    }
+
+    events_since_query(&project_ids, utc::civil(since)).count().await
+}
+
+/// The query of `events_since`. `tests/issue_search_explain.rs` checks its plan.
+pub fn events_since_query(project_ids: &[i64], since: civil::DateTime) -> db::Builder {
     db::table("events")
-        .filter(col("received_at").ge(utc::civil(since)))
-        .count()
-        .await
+        .filter(col("project_id").is_in(project_ids))
+        .filter(col("received_at").ge(since))
 }
