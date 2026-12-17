@@ -229,13 +229,6 @@ pub async fn find(reference: &str) -> laravel::Result<Option<Project>> {
     find_among(reference, None).await
 }
 
-/// Like `find`, among the projects of the organizations of the user.
-pub async fn find_for_user(user: &User, reference: &str) -> laravel::Result<Option<Project>> {
-    let organizations = organization_ids(user.id).await?;
-
-    find_among(reference, Some(organizations)).await
-}
-
 /// The ids of the organizations where the user is a member.
 pub async fn organization_ids(user_id: UserId) -> laravel::Result<Vec<OrganizationId>> {
     db::table("organization_user")
@@ -244,7 +237,10 @@ pub async fn organization_ids(user_id: UserId) -> laravel::Result<Vec<Organizati
         .await
 }
 
-async fn find_among(reference: &str, organizations: Option<Vec<OrganizationId>>) -> laravel::Result<Option<Project>> {
+pub(crate) async fn find_among(
+    reference: &str,
+    organizations: Option<Vec<OrganizationId>>,
+) -> laravel::Result<Option<Project>> {
     let reference = reference.trim();
     let mut condition = Project::is_live();
 

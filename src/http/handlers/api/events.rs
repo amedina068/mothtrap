@@ -2,19 +2,27 @@
 
 use laravel::prelude::*;
 
+use serde::Deserialize;
+
 use super::data;
-use crate::models::{Issue, ProjectId};
+use crate::http::access::ApiProject;
+use crate::models::Issue;
 use crate::queries::issue_detail;
-use crate::services::api_tokens::ApiToken;
 use crate::support::event_id;
+
+/// The `{event}` of the route: the SDK event id, with or without hyphens.
+#[derive(Deserialize)]
+pub struct EventParam {
+    event: String,
+}
 
 /// The event with its issue, in the shape of "Get an issue". The id has hyphens or not.
 pub async fn show(
-    token: ApiToken,
-    Params((project_id, event_id)): Params<(ProjectId, String)>,
+    ApiProject { member, .. }: ApiProject,
+    Params(EventParam { event }): Params<EventParam>,
 ) -> laravel::Result<Response> {
-    let (project, _) = super::project(&token, project_id).await?;
-    let event_id = event_id::parse(&event_id).or_abort(StatusCode::NOT_FOUND)?;
+    let project = member.project;
+    let event_id = event_id::parse(&event).or_abort(StatusCode::NOT_FOUND)?;
     let event = issue_detail::event_in_project(project.id, event_id)
         .await?
         .or_abort(StatusCode::NOT_FOUND)?;

@@ -2,7 +2,9 @@
 //! token in the `Authorization: Bearer` header, and each route needs one token ability.
 //!
 //! A project or an issue of another organization answers the same 404 as a missing record. A role
-//! that is too low for a write answers 403 `This action is unauthorized.`
+//! that is too low for a write answers 403 `This action is unauthorized.` The handlers get the
+//! project or the issue from the extractors of `http::access` (`ApiProject`, `ApiProjectManager`,
+//! `ApiIssue` and `ApiOrganizationManager`).
 
 pub mod events;
 pub mod issues;
@@ -13,10 +15,7 @@ use laravel::prelude::*;
 use laravel::validation::InvalidInput;
 use serde_json::json;
 
-use crate::models::{Issue, IssueId, Project, ProjectId, Role};
-use crate::services::api_tokens::ApiToken;
 use crate::services::page::BAD_CURSOR;
-use crate::services::project_access;
 
 /// The body of a 403 for a role that is too low, as Laravel answers an `AuthorizationException`.
 pub const UNAUTHORIZED: &str = "This action is unauthorized.";
@@ -29,28 +28,6 @@ pub fn forbidden() -> laravel::Error {
 /// The 422 of a cursor that this app did not sign.
 pub fn bad_cursor() -> laravel::Error {
     InvalidInput::new().with("cursor", BAD_CURSOR).into()
-}
-
-/// The project of the route when the token user can see it, and the role of the user. Else 404.
-pub async fn project(token: &ApiToken, project_id: ProjectId) -> laravel::Result<(Project, Role)> {
-    project_access::find(&token.user, project_id).await
-}
-
-/// The issue of the route when the token user can see its project. Else 404.
-pub async fn issue(token: &ApiToken, issue_id: IssueId) -> laravel::Result<(Issue, Project, Role)> {
-    project_access::find_issue(&token.user, issue_id)
-        .await?
-        .or_abort(StatusCode::NOT_FOUND)
-}
-
-/// The id of a route parameter. A value that is not a number answers 404, the same as a record
-/// that does not exist.
-pub fn route_id<Id: From<i64>>(request: &Request, name: &str) -> laravel::Result<Id> {
-    request
-        .route(name)
-        .and_then(|id| id.parse::<i64>().ok())
-        .map(Id::from)
-        .or_abort(StatusCode::NOT_FOUND)
 }
 
 /// A JSON answer with a status.

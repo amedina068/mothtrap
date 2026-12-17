@@ -1,10 +1,10 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::validation::ValidatesRequest;
 use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::create_project::create_project;
+use crate::http::access::{NotAuthorized, OrganizationManager};
 use crate::http::handlers::first_event;
 use crate::http::toast_success;
 use crate::models::{ProjectId, Role, User};
@@ -14,21 +14,15 @@ use crate::services::current_organization;
 use crate::services::platforms::{self, Platform};
 use crate::services::project_access::ProjectMember;
 
+/// The form of a new project. The `OrganizationManager` argument of `store` checks
+/// `OrganizationPolicy::createProject`: an admin or an owner of the current organization.
 #[laravel::input]
+#[validate(authenticated)]
 pub struct NewProject {
     #[validate(required, max_length(255))]
     pub name: String,
     #[validate(required)]
     pub platform: Platform,
-}
-
-impl ValidatesRequest for NewProject {
-    /// `OrganizationPolicy::createProject`: an admin or an owner of the current organization.
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let user: User = request.user().await?.or_abort(StatusCode::NOT_FOUND)?;
-
-        can_create(&user).await
-    }
 }
 
 /// The fields of a project card. A list of fields, not the model, so a new column never reaches
@@ -82,11 +76,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
 }
 
 /// `GET /projects/create`.
-pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    if !can_create(&user).await? {
-        laravel::abort!(StatusCode::FORBIDDEN);
-    }
-
+pub async fn create(_manager: OrganizationManager) -> laravel::Result<Page> {
     Ok(inertia::render(
         "projects/Create",
         props! {
@@ -95,12 +85,12 @@ pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result
     ))
 }
 
-/// `POST /projects`: creates the project with its keys, and opens its first-run page.
+/// `POST /projects`: creates the project with its keys, and opens its first-run page. A role below
+/// admin gets the 403 "This action is unauthorized.", as the form check of the PHP app answered.
 pub async fn store(
-    Authenticated(user): Authenticated<User>,
+    membership: OrganizationManager<NotAuthorized>,
     Valid(form): Valid<NewProject>,
 ) -> laravel::Result<Redirect> {
-    let membership = current_organization::for_user_or_fail(&user).await?;
     let project = create_project(&membership.organization, form.name.trim(), Some(form.platform.as_str())).await?;
 
     toast_success(format!("Project {} created.", project.name))?;
@@ -111,12 +101,4 @@ pub async fn store(
 /// `GET /projects/{project}`: the issues are the home page of a project.
 pub async fn show(member: ProjectMember) -> laravel::Result<Redirect> {
     Ok(Redirect::to(format!("/projects/{}/issues", member.project.id)))
-}
-
-/// Whether the user can create a project in the current organization. A user with no organization
-/// gets 404.
-async fn can_create(user: &User) -> laravel::Result<bool> {
-    let membership = current_organization::for_user_or_fail(user).await?;
-
-    Ok(membership.has_role(Role::Admin))
 }

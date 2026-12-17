@@ -14,6 +14,7 @@
 use laravel::prelude::*;
 
 use crate::models::{Issue, IssueId, OrganizationUser, Project, ProjectId, Role, User, UserId};
+use crate::services::projects;
 
 /// The role that `ProjectPolicy::update`, `delete`, `manageKeys` and `manageAlerts` need.
 pub const MANAGE: Role = Role::Admin;
@@ -72,6 +73,15 @@ pub async fn find_issue(user: &User, issue_id: IssueId) -> laravel::Result<Optio
     }
 
     Ok(role_in(user.id, &project).await?.map(|role| (issue, project, role)))
+}
+
+/// A project of the organizations of the user, by id, by slug, or by
+/// `organization-slug/project-slug`, as `projects::find`. A project of another organization and a
+/// deleted project are `None`. The MCP tools find a project with it.
+pub async fn find_by_reference(user: &User, reference: &str) -> laravel::Result<Option<Project>> {
+    let organizations = projects::organization_ids(user.id).await?;
+
+    projects::find_among(reference, Some(organizations)).await
 }
 
 /// Finds a project by the id of the URL and checks that the user can view it.
