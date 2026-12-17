@@ -265,6 +265,10 @@ pub struct Worker {
     /// The record with an `Unknown` error (the end of the record) and its
     /// failed attempts.
     unknown: Option<(Position, u32)>,
+    /// True from a read until the step acknowledged or rewound its records. A step that panics
+    /// or that is cancelled leaves it true, and the next step rewinds the reader first.
+    /// Otherwise the next ack would also acknowledge the records that no step wrote.
+    unfinished: bool,
 }
 
 impl Worker {
@@ -276,6 +280,7 @@ impl Worker {
             batch_size: batch_size.max(1),
             dead_letter,
             unknown: None,
+            unfinished: false,
         }
     }
 
@@ -300,10 +305,22 @@ impl Worker {
         if !self.state.keys().snapshot().is_loaded() {
             return Err(WorkerError::KeysNotLoaded);
         }
+        if self.unfinished {
+            self.reader.rewind();
+            self.unfinished = false;
+        }
         let records = self.reader.read(self.batch_size)?;
         if records.is_empty() {
             return Ok(0);
         }
+        self.unfinished = true;
+        let result = self.write_and_ack(records).await;
+        self.unfinished = false;
+        result
+    }
+
+    /// Writes the records of one read and acknowledges the records that the worker finished.
+    async fn write_and_ack(&mut self, records: Vec<Record>) -> Result<usize, WorkerError> {
         if let Some((meta, _)) = split_record(&records[0].bytes) {
             let oldest = time::parse_text(&meta.received_at);
             self.state.metrics().set_worker(|w| w.oldest_pending = oldest);

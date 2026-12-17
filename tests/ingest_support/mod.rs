@@ -122,6 +122,14 @@ impl TestApp {
             state,
             ..
         } = self;
+        // The old ingest holds the lock of the spool folder until the last handle drops. The
+        // container keeps one handle, so a placeholder ingest on another folder replaces it
+        // first.
+        let placeholder = Settings::new(dir.path().join("placeholder-spool"));
+        let placeholder = Ingest::start(&placeholder, clock.clone())
+            .await
+            .expect("start the placeholder ingest");
+        app.swap(placeholder);
         drop(state);
         drop(ingest);
         Self::open(app, backend, dir, clock, settings).await

@@ -30,6 +30,7 @@
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
@@ -46,6 +47,11 @@ const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 const HEADER_BYTES: usize = 8;
 /// The name of the file that keeps the read position.
 const CURSOR_FILE: &str = "cursor";
+/// The new cursor goes to this file first. A rename then replaces the cursor, so a cut write
+/// never leaves a cursor that points into a record.
+const CURSOR_TMP_FILE: &str = "cursor.tmp";
+/// The lock file of the spool folder. One process at a time can open the spool.
+const LOCK_FILE: &str = "spool.lock";
 /// The spool logs a warning when its size reaches this part of the limit.
 const HIGH_PERCENT: u64 = 80;
 /// After the warning, the spool logs a recovery line when its size goes
@@ -101,6 +107,8 @@ struct Inner {
     pending: AtomicU64,
     alarm: Mutex<SizeAlarm>,
     sender: mpsc::Sender<Request>,
+    /// The open lock file. The lock stays while the spool is open.
+    _lock: File,
 }
 
 impl Inner {
@@ -233,19 +241,14 @@ impl Spool {
     pub fn open(dir: impl Into<PathBuf>, max_bytes: u64, project_max_bytes: u64) -> io::Result<(Spool, Reader)> {
         let dir = dir.into();
         fs::create_dir_all(&dir)?;
-        let existing = segment_ids(&dir)?;
+        let lock = lock_dir(&dir)?;
+        let (existing, start) = start_position(&dir, segment_ids(&dir)?, read_cursor(&dir))?;
 
         let mut size = 0;
         for id in &existing {
             size += fs::metadata(segment_path(&dir, *id))?.len();
         }
-        let start = read_cursor(&dir)
-            .filter(|cursor| existing.contains(&cursor.segment))
-            .unwrap_or(Position {
-                segment: existing.first().copied().unwrap_or(1),
-                offset: 0,
-            });
-        let (pending, projects) = count_records(&dir, &existing, start)?;
+        let (pending, projects, start) = count_records(&dir, &existing, start)?;
 
         // The writer never appends to an old file, because its end can hold
         // a partial record.
@@ -270,21 +273,30 @@ impl Spool {
             pending: AtomicU64::new(pending),
             alarm: Mutex::new(SizeAlarm::default()),
             sender,
+            _lock: lock,
         });
         inner.size_changed();
 
         let writer_inner = Arc::downgrade(&inner);
         let writer_dir = dir.clone();
         std::thread::Builder::new().name("spool-writer".into()).spawn(move || {
-            Writer {
+            let writer = Writer {
                 dir: writer_dir,
                 file,
                 segment: first_segment,
                 offset: 0,
                 committed: committed_tx,
                 inner: writer_inner,
+                broken: false,
+            };
+            // Without the writer, each append gets `Stopped` and the ingest answers 503. Log the
+            // panic, so the operator sees why.
+            if let Err(panic) = std::panic::catch_unwind(AssertUnwindSafe(|| writer.run(&receiver))) {
+                tracing::error!(
+                    panic = panic_message(panic.as_ref()),
+                    "The spool writer stopped with a panic. The ingest answers 503 for each event until a restart."
+                );
             }
-            .run(&receiver);
         })?;
 
         let spool = Spool { inner };
@@ -394,6 +406,15 @@ impl Spool {
     }
 }
 
+/// The text of a panic payload.
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
+    panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("a panic with no message")
+}
+
 struct Writer {
     dir: PathBuf,
     file: File,
@@ -401,6 +422,10 @@ struct Writer {
     offset: u64,
     committed: watch::Sender<Position>,
     inner: Weak<Inner>,
+    /// True when the current file can have bytes of a failed write after `offset`, and no new
+    /// file could start. The writer then writes nothing, because the file is in append mode and
+    /// a new record would follow the bad bytes. Each new group tries to start a new file.
+    broken: bool,
 }
 
 impl Writer {
@@ -414,47 +439,66 @@ impl Writer {
                     Err(_) => break,
                 }
             }
-            buffer.clear();
-            for request in &group {
-                frame(&mut buffer, &request.bytes);
-            }
-
-            match self.file.write_all(&buffer).and_then(|()| self.file.sync_data()) {
-                Ok(()) => {
-                    self.offset += buffer.len() as u64;
-                    if let Some(inner) = self.inner.upgrade() {
-                        inner.size.fetch_add(buffer.len() as u64, Ordering::Relaxed);
-                        inner.pending.fetch_add(group.len() as u64, Ordering::Relaxed);
-                        inner.size_changed();
-                    }
-                    self.committed.send_replace(Position {
-                        segment: self.segment,
-                        offset: self.offset,
-                    });
-                    for request in group {
-                        let _ = request.done.send(Ok(()));
-                    }
-                }
-                Err(error) => {
-                    tracing::error!(%error, "The spool write failed. The ingest answers 503 for these events.");
-                    // Remove the partial records, so the next write starts
-                    // at a record boundary.
-                    if let Err(error) = self.file.set_len(self.offset) {
-                        tracing::error!(%error, "The spool cannot remove the partial records. The next read skips them as damaged.");
-                    }
-                    for request in group {
-                        let _ = request.done.send(Err(io::Error::new(error.kind(), error.to_string())));
-                    }
-                }
-            }
-
+            self.write_group(group, &mut buffer);
             if self.offset >= SEGMENT_BYTES {
                 self.roll();
             }
         }
     }
 
-    fn roll(&mut self) {
+    /// Writes the records of one group with one `fsync`, and answers each request.
+    fn write_group(&mut self, group: Vec<Request>, buffer: &mut Vec<u8>) {
+        if self.broken && !self.roll() {
+            for request in group {
+                let _ = request.done.send(Err(io::Error::other(
+                    "the spool cannot start a new segment file after a failed write",
+                )));
+            }
+            return;
+        }
+        buffer.clear();
+        for request in &group {
+            frame(buffer, &request.bytes);
+        }
+
+        match self.file.write_all(buffer).and_then(|()| self.file.sync_data()) {
+            Ok(()) => {
+                self.offset += buffer.len() as u64;
+                if let Some(inner) = self.inner.upgrade() {
+                    inner.size.fetch_add(buffer.len() as u64, Ordering::Relaxed);
+                    inner.pending.fetch_add(group.len() as u64, Ordering::Relaxed);
+                    inner.size_changed();
+                }
+                self.committed.send_replace(Position {
+                    segment: self.segment,
+                    offset: self.offset,
+                });
+                for request in group {
+                    let _ = request.done.send(Ok(()));
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "The spool write failed. The ingest answers 503 for these events.");
+                // Remove the partial records, so the next write starts
+                // at a record boundary.
+                if let Err(error) = self.file.set_len(self.offset) {
+                    // The bad bytes stay at the end of this file. The reader stops at them
+                    // in a sealed file, so the next records go to a new file.
+                    tracing::error!(
+                        %error,
+                        "The spool cannot remove the partial records. It starts a new segment file."
+                    );
+                    self.broken = !self.roll();
+                }
+                for request in group {
+                    let _ = request.done.send(Err(io::Error::new(error.kind(), error.to_string())));
+                }
+            }
+        }
+    }
+
+    /// Starts the next segment file. Returns false when the new file cannot start.
+    fn roll(&mut self) -> bool {
         let next = self.segment + 1;
         let opened = OpenOptions::new()
             .create_new(true)
@@ -470,12 +514,81 @@ impl Writer {
                     segment: next,
                     offset: 0,
                 });
+                self.broken = false;
+                true
             }
             Err(error) => {
-                tracing::error!(%error, "The spool cannot start a new segment file. It writes to the current file.");
+                if !self.broken {
+                    tracing::error!(%error, "The spool cannot start a new segment file.");
+                }
+                false
             }
         }
     }
+}
+
+/// Takes the lock of the spool folder. Two processes that write and delete the same segment
+/// files lose events, so the second process gets an error of the kind `WouldBlock`.
+fn lock_dir(dir: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK_FILE))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "another process uses the spool folder",
+        )),
+        Err(fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
+/// Writes the cursor to a new file, then renames it over the old cursor.
+fn write_cursor(dir: &Path, position: Position) -> io::Result<()> {
+    let tmp = dir.join(CURSOR_TMP_FILE);
+    fs::write(&tmp, format!("{} {}", position.segment, position.offset))?;
+    fs::rename(&tmp, dir.join(CURSOR_FILE))
+}
+
+/// The segments to read and the first position. The worker acknowledged each record before
+/// the cursor, so the segments below the segment of the cursor have no record to read. A stop
+/// can leave such a segment on the disk. This function deletes it, so it does not fill the
+/// spool. A cursor after the last segment does not match the files, so the reader then starts
+/// at the first segment and no file is deleted.
+fn start_position(dir: &Path, existing: Vec<u64>, cursor: Option<Position>) -> io::Result<(Vec<u64>, Position)> {
+    let first = Position {
+        segment: existing.first().copied().unwrap_or(1),
+        offset: 0,
+    };
+    let Some(cursor) = cursor.filter(|cursor| existing.last().is_some_and(|last| cursor.segment <= *last)) else {
+        return Ok((existing, first));
+    };
+    let (read, done): (Vec<u64>, Vec<u64>) = existing.into_iter().partition(|id| *id >= cursor.segment);
+    for id in &done {
+        match fs::remove_file(segment_path(dir, *id)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    if !done.is_empty() {
+        tracing::info!(
+            segments = done.len(),
+            "The spool deleted the segment files that the worker acknowledged before the last stop."
+        );
+        sync_dir(dir)?;
+    }
+    let start = match read.first() {
+        Some(first) if *first == cursor.segment => cursor,
+        Some(first) => Position {
+            segment: *first,
+            offset: 0,
+        },
+        None => first,
+    };
+    Ok((read, start))
 }
 
 fn read_cursor(dir: &Path) -> Option<Position> {
@@ -487,25 +600,33 @@ fn read_cursor(dir: &Path) -> Option<Position> {
     })
 }
 
-/// The records after `start`, and their bytes for each project.
-fn count_records(dir: &Path, ids: &[u64], start: Position) -> io::Result<(u64, HashMap<i64, u64>)> {
+/// The records after `start`, their bytes for each project, and the start position to read.
+/// A start that is not at the end of a record (a cursor of an older version, cut by a stop
+/// during its write) moves to the start of its segment. The worker reads some records again,
+/// and the database drops them as duplicates.
+fn count_records(dir: &Path, ids: &[u64], mut start: Position) -> io::Result<(u64, HashMap<i64, u64>, Position)> {
     let mut count = 0;
     let mut projects = HashMap::new();
     for id in ids.iter().filter(|id| **id >= start.segment) {
         let bytes = fs::read(segment_path(dir, *id))?;
-        let from = if *id == start.segment {
-            usize::try_from(start.offset).map_or(bytes.len(), |offset| offset.min(bytes.len()))
-        } else {
-            0
-        };
-        for (_, record) in parse_frames(&bytes[from..], 0) {
+        let frames = parse_frames(&bytes, 0);
+        if *id == start.segment && start.offset > 0 && !frames.iter().any(|(end, _)| *end == start.offset) {
+            tracing::warn!(
+                segment = start.segment,
+                offset = start.offset,
+                "The spool cursor is not at the end of a record. The worker reads the segment from its start."
+            );
+            start.offset = 0;
+        }
+        let from = if *id == start.segment { start.offset } else { 0 };
+        for (_, record) in frames.iter().filter(|(end, _)| *end > from) {
             count += 1;
-            if let Some(project) = record_project(&record) {
-                *projects.entry(project).or_insert(0) += frame_size(&record);
+            if let Some(project) = record_project(record) {
+                *projects.entry(project).or_insert(0) += frame_size(record);
             }
         }
     }
-    Ok((count, projects))
+    Ok((count, projects, start))
 }
 
 /// One record that the reader returns.
@@ -661,38 +782,48 @@ impl Reader {
                 Some(pending.saturating_sub(count))
             });
         self.delete_finished()?;
-        fs::write(
-            inner.dir.join(CURSOR_FILE),
-            format!("{} {}", self.acked.segment, self.acked.offset),
-        )
+        write_cursor(&inner.dir, self.acked)
     }
 
+    /// Deletes the sealed segments that the worker acknowledged. A segment that cannot be
+    /// deleted stays in the list, with the segments after it, so the next ack tries again.
     fn delete_finished(&mut self) -> io::Result<()> {
         let acked = self.acked;
-        let inner = &self.spool.inner;
         let mut keep = Vec::new();
-        for done in self.finished.drain(..) {
+        let mut finished = std::mem::take(&mut self.finished).into_iter();
+        while let Some(done) = finished.next() {
             // `done.offset` is the end of the last record of the segment, or
             // 0 for a segment with no record.
-            if done.offset == 0 || acked >= done {
-                let path = segment_path(&inner.dir, done.segment);
-                let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                match fs::remove_file(&path) {
-                    Ok(()) => {
-                        let _ = inner
-                            .size
-                            .try_update(Ordering::Relaxed, Ordering::Relaxed, |s| Some(s.saturating_sub(size)));
-                        inner.size_changed();
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(error),
-                }
-            } else {
+            if done.offset != 0 && acked < done {
                 keep.push(done);
+                continue;
+            }
+            if let Err(error) = self.delete_segment(done.segment) {
+                keep.push(done);
+                keep.extend(finished);
+                self.finished = keep;
+                return Err(error);
             }
         }
         self.finished = keep;
         Ok(())
+    }
+
+    fn delete_segment(&self, segment: u64) -> io::Result<()> {
+        let inner = &self.spool.inner;
+        let path = segment_path(&inner.dir, segment);
+        let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                let _ = inner
+                    .size
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |s| Some(s.saturating_sub(size)));
+                inner.size_changed();
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -852,6 +983,204 @@ mod tests {
         // 810 bytes: 81 percent.
         spool.append(1, vec![vec![0; 10]]).await.unwrap();
         assert!(spool.is_high());
+    }
+
+    #[tokio::test]
+    async fn a_second_open_of_the_same_folder_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (spool, reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        let Err(error) = Spool::open(dir.path(), 1 << 30, 1 << 30) else {
+            panic!("two spools opened the same folder");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error}");
+        drop((spool, reader));
+        assert!(Spool::open(dir.path(), 1 << 30, 1 << 30).is_ok());
+    }
+
+    /// Writes one record in a segment of its own, as each start opens a new segment.
+    async fn segment_with(dir: &Path, bytes: &[u8]) -> Position {
+        let (spool, mut reader) = Spool::open(dir, 1 << 30, 1 << 30).unwrap();
+        spool.append(1, vec![bytes.to_vec()]).await.unwrap();
+        let read = reader.read(1000).unwrap();
+        reader.rewind();
+        read.last().unwrap().end
+    }
+
+    #[tokio::test]
+    async fn the_open_deletes_the_segments_before_the_cursor() {
+        let dir = tempfile::tempdir().unwrap();
+        segment_with(dir.path(), b"one").await;
+        let second = segment_with(dir.path(), b"two").await;
+        assert_eq!(second.segment, 2);
+        // A stop after the cursor write and before the delete of segment 1.
+        write_cursor(dir.path(), second).unwrap();
+
+        let (spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        assert!(!segment_path(dir.path(), 1).exists(), "the acknowledged segment stays");
+        assert_eq!(spool.size(), fs::metadata(segment_path(dir.path(), 2)).unwrap().len());
+        assert_eq!(spool.pending(), 0);
+        assert!(records(&mut reader).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cursor_after_the_last_segment_deletes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        segment_with(dir.path(), b"one").await;
+        fs::write(dir.path().join(CURSOR_FILE), "9 100").unwrap();
+
+        let (spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        assert_eq!(spool.pending(), 1);
+        assert_eq!(records(&mut reader), vec![b"one".to_vec()]);
+    }
+
+    #[tokio::test]
+    async fn a_cursor_inside_a_record_reads_the_segment_from_its_start() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let (spool, _reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+            spool
+                .append(1, vec![b"first".to_vec(), b"second".to_vec()])
+                .await
+                .unwrap();
+        }
+        // The cursor format of v0.3.6, cut by a stop during the write: "1 13" became "1 1".
+        fs::write(dir.path().join(CURSOR_FILE), "1 1").unwrap();
+
+        let (spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        assert_eq!(spool.pending(), 2);
+        assert_eq!(records(&mut reader), vec![b"first".to_vec(), b"second".to_vec()]);
+    }
+
+    #[tokio::test]
+    async fn the_cursor_of_v0_3_6_still_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let (spool, _reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+            spool
+                .append(1, vec![b"first".to_vec(), b"second".to_vec()])
+                .await
+                .unwrap();
+        }
+        // "first" is 5 bytes and its header 8 bytes.
+        fs::write(dir.path().join(CURSOR_FILE), "1 13").unwrap();
+
+        let (spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        assert_eq!(spool.pending(), 1);
+        assert_eq!(records(&mut reader), vec![b"second".to_vec()]);
+        assert_eq!(fs::read_to_string(dir.path().join(CURSOR_FILE)).unwrap(), "1 27");
+        assert!(!dir.path().join(CURSOR_TMP_FILE).exists());
+    }
+
+    /// Takes the write permission of a folder. Returns false when the process can still write,
+    /// for example as root. The test then has nothing to show.
+    fn read_only(dir: &Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let probe = dir.join("probe");
+        if File::create(&probe).is_ok() {
+            fs::remove_file(probe).unwrap();
+            writable(dir);
+            return false;
+        }
+        true
+    }
+
+    fn writable(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_segment_that_cannot_be_deleted_is_deleted_by_the_next_ack() {
+        let dir = tempfile::tempdir().unwrap();
+        segment_with(dir.path(), b"one").await;
+        segment_with(dir.path(), b"two").await;
+        let (_spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        let read = reader.read(1000).unwrap();
+        assert_eq!(read.len(), 2);
+
+        if !read_only(dir.path()) {
+            return;
+        }
+        let failed = reader.ack(read[1].end, 2);
+        writable(dir.path());
+        assert!(failed.is_err());
+        assert_eq!(segment_ids(dir.path()).unwrap(), vec![1, 2, 3]);
+
+        reader.ack(read[1].end, 0).unwrap();
+        assert_eq!(segment_ids(dir.path()).unwrap(), vec![3]);
+    }
+
+    fn request(bytes: &[u8]) -> (Request, oneshot::Receiver<io::Result<()>>) {
+        let (done, wait) = oneshot::channel();
+        (
+            Request {
+                bytes: bytes.to_vec(),
+                done,
+            },
+            wait,
+        )
+    }
+
+    /// A writer on a file that refuses each write and each `set_len`.
+    fn writer_on_a_read_only_file(dir: &Path) -> (Writer, watch::Receiver<Position>) {
+        File::create(segment_path(dir, 1)).unwrap();
+        let file = File::open(segment_path(dir, 1)).unwrap();
+        let (committed, receiver) = watch::channel(Position { segment: 1, offset: 0 });
+        let writer = Writer {
+            dir: dir.to_path_buf(),
+            file,
+            segment: 1,
+            offset: 0,
+            committed,
+            inner: Weak::new(),
+            broken: false,
+        };
+        (writer, receiver)
+    }
+
+    #[test]
+    fn a_failed_write_that_cannot_be_cut_starts_a_new_segment() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut writer, committed) = writer_on_a_read_only_file(dir.path());
+        let mut buffer = Vec::new();
+
+        let (first, wait) = request(b"one");
+        writer.write_group(vec![first], &mut buffer);
+        assert!(wait.blocking_recv().unwrap().is_err());
+        assert_eq!(writer.segment, 2);
+
+        let (second, wait) = request(b"two");
+        writer.write_group(vec![second], &mut buffer);
+        wait.blocking_recv().unwrap().unwrap();
+        assert_eq!(*committed.borrow(), Position { segment: 2, offset: 11 });
+    }
+
+    #[test]
+    fn a_writer_with_no_new_segment_refuses_each_write_until_one_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut writer, committed) = writer_on_a_read_only_file(dir.path());
+        let mut buffer = Vec::new();
+        if !read_only(dir.path()) {
+            return;
+        }
+
+        let (first, wait) = request(b"one");
+        writer.write_group(vec![first], &mut buffer);
+        assert!(wait.blocking_recv().unwrap().is_err());
+        let (second, wait) = request(b"two");
+        writer.write_group(vec![second], &mut buffer);
+        let refused = wait.blocking_recv().unwrap();
+        writable(dir.path());
+        assert!(refused.is_err());
+        assert!(writer.broken);
+        assert_eq!(writer.segment, 1);
+
+        let (third, wait) = request(b"three");
+        writer.write_group(vec![third], &mut buffer);
+        wait.blocking_recv().unwrap().unwrap();
+        assert!(!writer.broken);
+        assert_eq!(*committed.borrow(), Position { segment: 2, offset: 13 });
     }
 
     #[tokio::test]
