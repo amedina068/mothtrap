@@ -3,11 +3,11 @@
 //! One batch is one transaction.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
-use crate::ingest::store::{self, NewEvent, WriteError};
+use crate::ingest::store::{self, BatchResult, NewEvent, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::{self, NormalizeError, Received};
@@ -37,6 +37,9 @@ const PING_TIMEOUT: Duration = Duration::from_secs(2);
 /// The attempts of one record with an unknown database error. Then the
 /// worker moves the record to the dead-letter folder.
 const MAX_UNKNOWN_ATTEMPTS: u32 = 5;
+/// The time limit of one database write. A connection that hangs must not stop the worker: after
+/// the limit, the write is `Unavailable`, and the worker tries again after the backoff.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The facts that the HTTP handler writes in front of each spooled event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,15 +214,47 @@ pub enum WorkerError {
     #[error(transparent)]
     Db(#[from] WriteError),
     /// The worker cannot read or acknowledge the records of the spool.
-    #[error("the worker cannot read or update the spool: {0}")]
+    #[error("the worker cannot read or update the spool")]
     Spool(#[from] io::Error),
-    /// The blocking task that prepares a batch panicked or was cancelled.
-    #[error("the prepare task of the worker failed: {0}")]
+    /// A blocking task of the worker panicked or was cancelled.
+    #[error("a blocking task of the worker failed")]
     Join(#[from] JoinError),
     /// The key cache never loaded from the database. With no projects, the worker would drop
     /// each event as an event of a deleted project, so it reads no record.
     #[error("the worker waits for the first load of the keys and the projects")]
     KeysNotLoaded,
+}
+
+/// Writes a batch with the time limit `WRITE_TIMEOUT`.
+async fn write_in_time(
+    events: &[NewEvent],
+    rules: &[ThresholdRule],
+    now: &DateTime<Utc>,
+) -> Result<BatchResult, WriteError> {
+    within(WRITE_TIMEOUT, store::write_batch(events, rules, now)).await
+}
+
+/// The result of `write`, or `Unavailable` when it does not end before `limit`. The time limit
+/// drops the write, and the database rolls its transaction back.
+async fn within<T>(limit: Duration, write: impl Future<Output = Result<T, WriteError>>) -> Result<T, WriteError> {
+    tokio::time::timeout(limit, write).await.unwrap_or_else(|_| {
+        Err(WriteError::Unavailable(laravel::Error::msg(format!(
+            "the database write did not end in {} seconds",
+            limit.as_secs()
+        ))))
+    })
+}
+
+/// The message of an error and of each error in its source chain, joined with ": ".
+fn chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
 }
 
 /// Returns true when `ping` succeeds before `limit`. A ping that fails or
@@ -259,7 +294,9 @@ impl Progress {
 
 pub struct Worker {
     state: AppState,
-    reader: Reader,
+    /// The reader reads and deletes files, so it runs on the blocking threads (`on_reader`). The
+    /// mutex keeps the reader in the worker when a step is cancelled during a blocking call.
+    reader: Arc<Mutex<Reader>>,
     batch_size: usize,
     dead_letter: DeadLetter,
     /// The record with an `Unknown` error (the end of the record) and its
@@ -276,7 +313,7 @@ impl Worker {
         let dead_letter = DeadLetter::new(state.spool().dir(), dead_letter::DEFAULT_MAX_BYTES);
         Self {
             state,
-            reader,
+            reader: Arc::new(Mutex::new(reader)),
             batch_size: batch_size.max(1),
             dead_letter,
             unknown: None,
@@ -306,14 +343,18 @@ impl Worker {
             return Err(WorkerError::KeysNotLoaded);
         }
         if self.unfinished {
-            self.reader.rewind();
+            self.on_reader(Reader::rewind).await?;
             self.unfinished = false;
         }
-        let records = self.reader.read(self.batch_size)?;
+        // The flag goes on before the read: a step that is cancelled while it waits for the
+        // read leaves the read to end on its blocking thread, and the reader moves on.
+        self.unfinished = true;
+        let batch_size = self.batch_size;
+        let records = self.on_reader(move |reader| reader.read(batch_size)).await??;
         if records.is_empty() {
+            self.unfinished = false;
             return Ok(0);
         }
-        self.unfinished = true;
         let result = self.write_and_ack(records).await;
         self.unfinished = false;
         result
@@ -330,7 +371,8 @@ impl Worker {
         let progress = self.write(records).await;
         match progress.error {
             None => {
-                self.reader.ack(ends[count - 1], count as u64)?;
+                let end = ends[count - 1];
+                self.on_reader(move |reader| reader.ack(end, count as u64)).await??;
                 let now = self.state.now();
                 self.state.metrics().set_worker(|w| {
                     w.batches += 1;
@@ -341,17 +383,33 @@ impl Worker {
                 Ok(count)
             }
             Some(error) if progress.done == 0 => {
-                self.reader.rewind();
+                self.on_reader(Reader::rewind).await?;
                 Err(error)
             }
             Some(error) => {
                 let end = ends[progress.done - 1];
-                let acked = self.reader.ack(end, progress.done as u64);
-                self.reader.rewind_to(end);
+                let done = progress.done as u64;
+                let acked = self
+                    .on_reader(move |reader| {
+                        let acked = reader.ack(end, done);
+                        reader.rewind_to(end);
+                        acked
+                    })
+                    .await?;
                 acked?;
                 Err(error)
             }
         }
+    }
+
+    /// Runs `work` on the reader on a blocking thread. A read can copy 8 MiB from the disk, and
+    /// an ack deletes files and writes the cursor.
+    async fn on_reader<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Reader) -> T + Send + 'static,
+    ) -> Result<T, JoinError> {
+        let reader = Arc::clone(&self.reader);
+        tokio::task::spawn_blocking(move || work(&mut reader.lock().unwrap_or_else(PoisonError::into_inner))).await
     }
 
     async fn write(&mut self, records: Vec<Record>) -> Progress {
@@ -391,8 +449,15 @@ impl Worker {
         // Count only the drops of the finished records. The other records
         // come back in the next read.
         let metrics = self.state.metrics();
-        for (_, reason) in drops.iter().filter(|(index, _)| *index < done.done) {
-            tracing::warn!(?reason, "The worker dropped an event.");
+        for (index, reason) in drops.iter().filter(|(index, _)| *index < done.done) {
+            let meta = split_record(&records[*index].bytes).map(|(meta, _)| meta);
+            tracing::warn!(
+                ?reason,
+                project_id = meta.as_ref().map(|meta| meta.project_id),
+                event_id = meta.as_ref().map(|meta| meta.event_id.as_str()),
+                key_id = meta.as_ref().map(|meta| meta.key_id),
+                "The worker dropped an event."
+            );
             metrics.drop_events(reason.metric(), 1, &now);
         }
         done
@@ -414,7 +479,7 @@ impl Worker {
         }
         let snapshot = self.state.keys().snapshot();
         let rules = &snapshot.rules;
-        let batch_error = match store::write_batch(events, rules, now).await {
+        let batch_error = match write_in_time(events, rules, now).await {
             Ok(result) => {
                 self.count_written(&result, now);
                 return all;
@@ -437,7 +502,7 @@ impl Worker {
         tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
         let mut total = store::BatchResult::default();
         for (event, &index) in events.iter().zip(indexes) {
-            match store::write_batch(std::slice::from_ref(event), rules, now).await {
+            match write_in_time(std::slice::from_ref(event), rules, now).await {
                 Ok(one) => {
                     total.inserted += one.inserted;
                     total.duplicates += one.duplicates;
@@ -490,7 +555,7 @@ impl Worker {
                 if !self.database_answers().await {
                     return Some(error);
                 }
-                self.retry_or_dead_letter(error, record, event, now)
+                self.retry_or_dead_letter(error, record, event, now).await
             }
         }
     }
@@ -498,7 +563,7 @@ impl Worker {
     /// An event with an unknown error stays in the spool for
     /// `MAX_UNKNOWN_ATTEMPTS` attempts. Then the worker moves it to the
     /// dead-letter folder. If the move fails, the event stays in the spool.
-    fn retry_or_dead_letter(
+    async fn retry_or_dead_letter(
         &mut self,
         error: WriteError,
         record: &Record,
@@ -520,7 +585,12 @@ impl Worker {
             });
             return Some(error);
         }
-        match self.dead_letter.write(now, &event.event_id, &record.bytes) {
+        let dead_letter = self.dead_letter.clone();
+        let (at, event_id, bytes) = (*now, event.event_id.clone(), record.bytes.clone());
+        let written = tokio::task::spawn_blocking(move || dead_letter.write(&at, &event_id, &bytes))
+            .await
+            .unwrap_or_else(|error| Err(io::Error::other(error)));
+        match written {
             Ok(_) => {
                 self.unknown = None;
                 log.in_scope(|| {
@@ -593,11 +663,15 @@ impl Runner {
                 }
                 Ok(_) => self.backoff = FIRST_BACKOFF,
                 Err(error) => {
-                    tracing::warn!(%error, "The worker stopped a batch. It tries again in {} ms.", self.backoff.as_millis());
+                    tracing::warn!(
+                        error = &error as &dyn std::error::Error,
+                        backoff_ms = u64::try_from(self.backoff.as_millis()).unwrap_or(u64::MAX),
+                        "The worker stopped a batch. It tries again after the backoff."
+                    );
                     self.worker
                         .state
                         .metrics()
-                        .set_worker(|w| w.last_error = Some(error.to_string()));
+                        .set_worker(|w| w.last_error = Some(chain(&error)));
                     self.retry_at = Some(Instant::now() + self.backoff);
                     self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
                     return;
@@ -700,11 +774,26 @@ mod tests {
         assert!(!answers_in_time(hung, limit).await);
     }
 
+    #[tokio::test]
+    async fn a_write_that_does_not_end_in_time_is_unavailable() {
+        let hung = std::future::pending::<Result<(), WriteError>>();
+        let result = within(Duration::from_millis(50), hung).await;
+        assert!(matches!(result, Err(WriteError::Unavailable(_))), "{result:?}");
+        assert!(within(Duration::from_millis(50), async { Ok(()) }).await.is_ok());
+    }
+
     #[test]
     fn a_spool_error_is_not_a_database_error() {
         let error = WorkerError::from(std::io::Error::other("disk gone"));
         assert!(matches!(error, WorkerError::Spool(_)), "{error:?}");
         assert!(error.to_string().contains("spool"), "{error}");
+    }
+
+    #[test]
+    fn an_error_prints_its_cause_one_time() {
+        let error = WorkerError::from(std::io::Error::other("disk gone"));
+        assert_eq!(error.to_string(), "the worker cannot read or update the spool");
+        assert_eq!(chain(&error), "the worker cannot read or update the spool: disk gone");
     }
 
     #[tokio::test]

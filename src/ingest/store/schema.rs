@@ -15,13 +15,14 @@ pub const EXPECTED_MIGRATION: &str = "2026_12_15_000200_change_fatal_min_level_t
 
 #[derive(Debug, thiserror::Error)]
 pub enum SchemaError {
-    #[error("The database has no migrations table. Run the migrate command.")]
+    #[error("the database has no migrations table (run the migrate command)")]
     NoMigrationsTable,
     #[error(
-        "The database schema is not ready. The migrations table has no row for {expected}. Run the migrate command."
+        "the database schema is not ready: the migrations table has no row for {expected} (run the migrate command)"
     )]
     MissingMigration { expected: String },
-    #[error("The schema check failed: {0}")]
+    /// `laravel::Error` is not a `std::error::Error`, so the message carries it.
+    #[error("the schema check failed: {0}")]
     Database(laravel::Error),
 }
 
