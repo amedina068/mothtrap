@@ -31,9 +31,9 @@ pub fn is_recent(session: &Session) -> bool {
         return false;
     };
     let age = laravel::now().timestamp().as_second() - confirmed_at;
-    let timeout = laravel::config().section::<Account>().password_timeout;
+    let timeout = laravel::config().section::<Account>().password_timeout.as_secs();
 
-    (0..timeout).contains(&age)
+    u64::try_from(age).is_ok_and(|age| age < timeout)
 }
 
 /// Keeps the intended URL: the path and the query of a `GET`, or the page that sent a form, as

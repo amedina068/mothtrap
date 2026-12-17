@@ -56,7 +56,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_routing(|routing, config| {
             let settings = config.section::<Rustybar>();
-            let (api_limit, mcp_admin) = (settings.api_rate_limit, settings.mcp_admin_enabled);
+            let (api_limit, mcp_admin) = (settings.api_rate_limit.get(), settings.mcp_admin_enabled);
 
             routing
                 .web(routes::web::routes)

@@ -598,7 +598,7 @@ async fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         return Ok(ok(&json!({
             "file": null,
             "entries": [],
-            "log_channel": std::env::var("LOG_CHANNEL").unwrap_or_else(|_| "stderr".to_owned()),
+            "log_channel": log_channel(),
         })));
     };
 
@@ -690,4 +690,15 @@ impl Mailable for TextMail {
     fn build(&self) -> laravel::Result<Message> {
         Ok(Message::new().subject(&self.subject).text(&self.body))
     }
+}
+
+/// The log channels of the app, as `LOG_CHANNEL` lists them, for example `daily,stderr`.
+fn log_channel() -> String {
+    laravel::config()
+        .logging
+        .channels
+        .iter()
+        .map(|channel| channel.destination.name())
+        .collect::<Vec<_>>()
+        .join(",")
 }
