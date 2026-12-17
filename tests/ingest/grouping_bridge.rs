@@ -304,7 +304,6 @@ async fn a_custom_fingerprint_never_bridges(laravel: Application) {
 /// normalizer makes the module of each frame from its URL with no hash, so a new deploy keeps the
 /// issue. The browser needs no bridge.
 #[laravel::test]
-#[ignore = "S4: the module rule of JavaScript frames in the v1 normalizer"]
 async fn a_new_bundle_hash_keeps_the_browser_issue(laravel: Application) {
     let mut app = with_key(&laravel).await;
     for hash in ["3f9c2a1b", "77aa01ff"] {
