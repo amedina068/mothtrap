@@ -58,7 +58,7 @@ pub async fn update(
     let (member, current) = member_of(&membership, member_id).await?;
 
     if (current == Role::Owner || change.role == Role::Owner) && !membership.has_role(Role::Owner) {
-        return Err(laravel::abort(403));
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
 
     members::change_role(membership.organization.id, member.id, change.role).await?;
@@ -76,7 +76,7 @@ pub async fn destroy(
     let (member, current) = member_of(&membership, member_id).await?;
 
     if current == Role::Owner && !membership.has_role(Role::Owner) {
-        return Err(laravel::abort(403));
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
 
     members::remove(membership.organization.id, member.id).await?;
@@ -94,7 +94,7 @@ pub(crate) async fn managing_membership(user: &User) -> laravel::Result<Membersh
     let membership = current_organization::for_user_or_fail(user).await?;
 
     if !membership.has_role(Role::Admin) {
-        return Err(laravel::abort(403));
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
 
     Ok(membership)
@@ -102,10 +102,10 @@ pub(crate) async fn managing_membership(user: &User) -> laravel::Result<Membersh
 
 /// The member and the role. 404 when the user is not a member of the organization.
 async fn member_of(membership: &Membership, member_id: i64) -> laravel::Result<(User, Role)> {
-    let member = User::find(member_id).await?.or_abort(404)?;
+    let member = User::find(member_id).await?.or_abort(StatusCode::NOT_FOUND)?;
     let role = OrganizationUser::role_of(membership.organization.id, member.id)
         .await?
-        .or_abort(404)?;
+        .or_abort(StatusCode::NOT_FOUND)?;
 
     Ok((member, role))
 }

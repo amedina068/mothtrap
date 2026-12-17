@@ -12,14 +12,14 @@ use crate::actions::update_project::{self, Settings};
 use crate::http::handlers::projects;
 use crate::http::toast_success;
 use crate::models::{Environment, Project, User};
-use crate::services::{platforms, project_access};
+use crate::services::platforms::{self, Platform};
+use crate::services::project_access;
 
 #[laravel::input]
 pub struct UpdateSettings {
     #[validate(required, max_length(255))]
     pub name: String,
-    #[validate(one_of("laravel", "php", "javascript", "vue", "react", "node", "python", "other"))]
-    pub platform: Option<String>,
+    pub platform: Option<Platform>,
     #[validate(required, min_value(1), max_value(3650))]
     pub event_retention_days: i16,
     #[validate(min_value(1), max_value(1_000_000))]
@@ -118,7 +118,7 @@ pub async fn update(mut project: Project, Valid(form): Valid<UpdateSettings>) ->
         &mut project,
         Settings {
             name: form.name,
-            platform: form.platform,
+            platform: form.platform.map(|platform| platform.as_str().to_owned()),
             event_retention_days: form.event_retention_days,
             rate_limit_per_minute: form.rate_limit_per_minute,
             scrub_defaults: form.scrub_defaults,
@@ -142,7 +142,7 @@ pub async fn environment(
         .filter(Environment::project_id.eq(project_id) & Environment::id.eq(environment_id))
         .first()
         .await?
-        .or_abort(404)?;
+        .or_abort(StatusCode::NOT_FOUND)?;
 
     update_project::set_environment_hidden(&mut environment, form.is_hidden).await?;
 

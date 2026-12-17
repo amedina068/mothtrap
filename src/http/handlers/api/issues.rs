@@ -76,7 +76,7 @@ pub struct ApiStateChange {
 impl ValidatesRequest for ApiStateChange {
     /// A user who cannot see the issue gets 404 before the input is validated.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(401)?;
+        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
         let issue_id = route_id(request, "issue")?;
         super::issue(token, issue_id).await?;
 
@@ -85,7 +85,10 @@ impl ValidatesRequest for ApiStateChange {
 }
 
 fn route_id(request: &Request, name: &str) -> laravel::Result<u64> {
-    request.route(name).and_then(|id| id.parse::<u64>().ok()).or_abort(404)
+    request
+        .route(name)
+        .and_then(|id| id.parse::<u64>().ok())
+        .or_abort(StatusCode::NOT_FOUND)
 }
 
 /// `PATCH /api/v1/issues/{issue}`: changes the status, the release of a resolve, the end of a
@@ -105,7 +108,7 @@ pub async fn update(
     })?;
 
     issues::change_one(&project, issue.id, &token.user, &change).await?;
-    let issue = Issue::find(issue.id).await?.or_abort(404)?;
+    let issue = Issue::find(issue.id).await?.or_abort(StatusCode::NOT_FOUND)?;
 
     data(issue_detail::issue_fields(&issue).await?)
 }
@@ -171,7 +174,7 @@ pub struct NewComment {
 impl ValidatesRequest for NewComment {
     /// A user who cannot see the issue gets 404 before the input is validated.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(401)?;
+        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
         let issue_id = route_id(request, "issue")?;
         super::issue(token, issue_id).await?;
 
@@ -188,10 +191,10 @@ pub async fn comment(
 ) -> laravel::Result<Response> {
     let (issue, project, _) = super::issue(&token, issue_id).await?;
     let id = issues::comment(&project, issue.id, &token.user, &input.body).await?;
-    let created = IssueComment::find(id).await?.or_abort(404)?;
+    let created = IssueComment::find(id).await?.or_abort(StatusCode::NOT_FOUND)?;
 
     Ok(json_with_status(
-        201,
+        StatusCode::CREATED,
         json!({ "data": comment_fields(&created).await? }),
     ))
 }
