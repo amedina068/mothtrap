@@ -5,6 +5,8 @@
 //! an admin sees it, and an API token also needs `projects:write`. Other callers get the masked
 //! value and `access_token_masked: true`. The CLI and the instance-admin server see it in full.
 
+use std::collections::HashMap;
+
 use laravel::db::{self, col};
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
@@ -31,10 +33,54 @@ pub fn token_sees_server_token(role: Role, token: &ApiToken) -> bool {
 /// The values that an SDK needs, as `Project::connectionDetails()`. With `masked = Some(...)` the
 /// server token is masked when the flag is true, and `access_token_masked` says which.
 pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Result<Value> {
-    let sentry = active_key(project.id, KeyKind::Sentry, None).await?;
-    let server = active_key(project.id, KeyKind::Rollbar, Some(KeyScope::PostServerItem)).await?;
+    let keys = ActiveKeys::of(&[project.id]).await?;
+
+    Ok(connection_with(project, &keys, masked))
+}
+
+/// The first active Sentry key and the first active `post_server_item` token of each project.
+struct ActiveKeys {
+    sentry: HashMap<i64, ProjectKey>,
+    server: HashMap<i64, ProjectKey>,
+}
+
+impl ActiveKeys {
+    /// Reads the active keys of the projects with one query.
+    async fn of(project_ids: &[i64]) -> laravel::Result<Self> {
+        let mut keys = Self {
+            sentry: HashMap::new(),
+            server: HashMap::new(),
+        };
+
+        if project_ids.is_empty() {
+            return Ok(keys);
+        }
+
+        let rows = ProjectKey::query()
+            .filter(ProjectKey::project_id.is_in(project_ids) & ProjectKey::is_active.eq(true))
+            .order_by(ProjectKey::id.asc())
+            .get()
+            .await?;
+
+        // The rows come oldest first, so the first key of each project wins.
+        for key in rows {
+            let map = match (key.kind, key.scope) {
+                (KeyKind::Sentry, _) => &mut keys.sentry,
+                (KeyKind::Rollbar, Some(KeyScope::PostServerItem)) => &mut keys.server,
+                _ => continue,
+            };
+            map.entry(key.project_id).or_insert(key);
+        }
+
+        Ok(keys)
+    }
+}
+
+fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -> Value {
+    let sentry = keys.sentry.get(&project.id);
+    let server = keys.server.get(&project.id);
     let urls = project_urls::rollbar();
-    let token = server.as_ref().map(|key| key.public_key.to_string());
+    let token = server.map(|key| key.public_key.to_string());
 
     let mut rollbar = json!({
         "endpoint": urls.endpoint,
@@ -46,66 +92,104 @@ pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Res
         let hide = masked && server.is_some();
 
         if hide {
-            rollbar["access_token"] = json!(server.as_ref().map(ProjectKey::visible_public_key));
+            rollbar["access_token"] = json!(server.map(ProjectKey::visible_public_key));
         }
 
         rollbar["access_token_masked"] = json!(hide);
     }
 
-    Ok(json!({
+    json!({
         "id": project.id,
         "name": project.name,
         "slug": project.slug,
         "dsn": sentry.map(|key| project_urls::dsn(&key.public_key, project.id)),
         "rollbar": rollbar,
-    }))
-}
-
-async fn active_key(project_id: i64, kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<Option<ProjectKey>> {
-    let mut condition =
-        ProjectKey::project_id.eq(project_id) & ProjectKey::kind.eq(kind) & ProjectKey::is_active.eq(true);
-
-    if let Some(scope) = scope {
-        condition &= ProjectKey::scope.eq(scope);
-    }
-
-    ProjectKey::query()
-        .filter(condition)
-        .order_by(ProjectKey::id.asc())
-        .first()
-        .await
+    })
 }
 
 /// The fields of a project that an agent needs, as `Projects::describe()`. `masked` is as in
 /// `connection`: `None` for the CLI and the instance-admin server.
 pub async fn describe(project: &Project, masked: Option<bool>) -> laravel::Result<Value> {
-    let mut description = connection(project, masked).await?;
-    let organization = Organization::find(project.organization_id).await?;
-    let unresolved = db::table("issues")
-        .filter(col("project_id").eq(project.id))
-        .filter(col("status").eq(IssueStatus::Unresolved))
-        .count()
-        .await?;
-    let last_seen = db::table("issues")
-        .filter(col("project_id").eq(project.id))
-        .max::<Timestamp>("last_seen")
-        .await?;
+    let mut described = describe_many(std::slice::from_ref(project), |_| masked).await?;
 
-    if let Value::Object(map) = &mut description {
-        map.insert("platform".into(), json!(project.platform));
-        map.insert(
-            "organization".into(),
-            organization.map_or(
-                Value::Null,
-                |organization| json!({ "id": organization.id, "name": organization.name, "slug": organization.slug }),
-            ),
-        );
-        map.insert("unresolved_issues".into(), json!(unresolved));
-        map.insert("last_seen".into(), json!(last_seen.map(iso8601)));
-        map.insert("created_at".into(), json!(project.created_at.map(iso8601)));
-    }
+    Ok(described.pop().unwrap_or(Value::Null))
+}
 
-    Ok(description)
+#[derive(db::FromRow)]
+struct IssueTotals {
+    project_id: i64,
+    unresolved: i64,
+    last_seen: Option<Timestamp>,
+}
+
+/// The fields of `describe` for each project, in the order of `projects`. It reads the keys, the
+/// organizations and the issue totals of all the projects with 3 queries, not 5 for each project.
+/// `masked` gives the `masked` value of each project.
+pub async fn describe_many(
+    projects: &[Project],
+    masked: impl Fn(&Project) -> Option<bool>,
+) -> laravel::Result<Vec<Value>> {
+    let ids: Vec<i64> = projects.iter().map(|project| project.id).collect();
+    let keys = ActiveKeys::of(&ids).await?;
+    let mut organization_ids: Vec<i64> = projects.iter().map(|project| project.organization_id).collect();
+    organization_ids.sort_unstable();
+    organization_ids.dedup();
+    let organizations: HashMap<i64, Organization> = if organization_ids.is_empty() {
+        HashMap::new()
+    } else {
+        Organization::query()
+            .filter(Organization::id.is_in(organization_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|organization| (organization.id, organization))
+            .collect()
+    };
+    let totals: HashMap<i64, IssueTotals> = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        let unresolved = IssueStatus::Unresolved.as_str();
+        db::query!(
+            "SELECT project_id, \
+             SUM(CASE WHEN status = {unresolved} THEN 1 ELSE 0 END) AS unresolved, \
+             MAX(last_seen) AS last_seen \
+             FROM issues WHERE project_id IN ({...ids}) GROUP BY project_id"
+        )
+        .select_as::<IssueTotals>()
+        .await?
+        .into_iter()
+        .map(|row| (row.project_id, row))
+        .collect()
+    };
+
+    Ok(projects
+        .iter()
+        .map(|project| {
+            let mut description = connection_with(project, &keys, masked(project));
+            let totals = totals.get(&project.id);
+
+            if let Value::Object(map) = &mut description {
+                map.insert("platform".into(), json!(project.platform));
+                map.insert(
+                    "organization".into(),
+                    organizations.get(&project.organization_id).map_or(Value::Null, |organization| {
+                        json!({ "id": organization.id, "name": organization.name, "slug": organization.slug })
+                    }),
+                );
+                map.insert(
+                    "unresolved_issues".into(),
+                    json!(totals.map_or(0, |totals| totals.unresolved)),
+                );
+                map.insert(
+                    "last_seen".into(),
+                    json!(totals.and_then(|totals| totals.last_seen).map(iso8601)),
+                );
+                map.insert("created_at".into(), json!(project.created_at.map(iso8601)));
+            }
+
+            description
+        })
+        .collect())
 }
 
 /// The keys of a project, oldest first. A Sentry key has its DSN.

@@ -170,13 +170,18 @@ pub async fn members(organization_id: i64) -> laravel::Result<Vec<Member>> {
         .await
 }
 
-/// The choices of the environment and release filters: the visible environments and the newest
-/// 50 releases. An active value is always a choice, also a hidden environment or an older release.
+/// The most environments in the filter. An SDK can send a new environment name with each event,
+/// so a project can have many.
+pub const ENVIRONMENT_CHOICES: u64 = 100;
+
+/// The choices of the environment and release filters: the first 100 visible environments by
+/// name and the newest 50 releases. An active value is always a choice, also a hidden environment or an older release.
 pub async fn filter_options(project_id: i64, filters: &IssueFilters) -> laravel::Result<Value> {
     let environments: Vec<String> = db::table("environments")
         .filter(col("project_id").eq(project_id))
         .filter(col("is_hidden").eq(false))
         .order_by("name")
+        .limit(ENVIRONMENT_CHOICES)
         .pluck("name")
         .await?;
     let releases: Vec<String> = db::table("releases")

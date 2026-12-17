@@ -89,11 +89,7 @@ async fn list_projects() -> laravel::Result<ToolOutput> {
         .order_by(Project::id.asc())
         .get()
         .await?;
-    let mut described = Vec::with_capacity(list.len());
-
-    for project in &list {
-        described.push(projects::describe(project, None).await?);
-    }
+    let described = projects::describe_many(&list, |_| None).await?;
 
     Ok(ok(&json!({ "projects": described })))
 }

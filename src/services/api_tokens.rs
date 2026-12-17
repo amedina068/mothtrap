@@ -9,6 +9,8 @@
 //! `instance_admin` is not a product ability. It opens only `/mcp/admin`. Only the CLI makes it,
 //! only for an owner, alone, and for 7 days or less.
 
+use std::collections::HashMap;
+
 use laravel::model::create;
 use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
@@ -481,13 +483,35 @@ pub async fn describe_tokens(user_id: Option<i64>) -> laravel::Result<Vec<serde_
     }
 
     let tokens = query.order_by(PersonalAccessToken::id.asc()).get().await?;
-    let mut list = Vec::with_capacity(tokens.len());
+    let mut user_ids: Vec<i64> = tokens
+        .iter()
+        .filter(|token| token.tokenable_type == USER_TYPE)
+        .map(|token| token.tokenable_id)
+        .collect();
+    user_ids.sort_unstable();
+    user_ids.dedup();
+    let users: HashMap<i64, User> = if user_ids.is_empty() {
+        HashMap::new()
+    } else {
+        User::query()
+            .filter(User::id.is_in(user_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|user| (user.id, user))
+            .collect()
+    };
 
-    for token in &tokens {
-        list.push(serde_json::to_value(describe(token).await?)?);
-    }
+    tokens
+        .iter()
+        .map(|token| {
+            let user = (token.tokenable_type == USER_TYPE)
+                .then(|| users.get(&token.tokenable_id))
+                .flatten();
 
-    Ok(list)
+            Ok(serde_json::to_value(describe_with(token, user))?)
+        })
+        .collect()
 }
 
 #[cfg(test)]
