@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/amedina068/rustybar/actions/workflows/ci.yml/badge.svg)](https://github.com/amedina068/rustybar/actions/workflows/ci.yml)
 
-A self-hosted error tracker that accepts the official Sentry and Rollbar SDKs (deprecated, removed in v1.0.0). You keep your errors on your own server. Your apps change only the DSN or the Rollbar endpoint.
+A self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work. You keep your errors on your own server.
 
 ```bash
 docker run -d --name rustybar -p 127.0.0.1:8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar
@@ -11,7 +11,7 @@ docker logs -f rustybar
 #   → Open http://localhost:8080/setup?token=...
 ```
 
-You need no `.env` file, no keys and no database server. The setup page creates the owner account, the organization and the first project. Then the app shows the DSN of the project, the SDK snippets and a test command.
+You need no `.env` file, no keys and no database server. The setup page creates the owner account, the organization and the first project. Then the app shows the rustybar URL and the keys of the project, the SDK snippets and a test command.
 
 The app answers only at its own URL. The default URL is `http://localhost:8080`. If you publish another host port, or you open the app at the IP address of the server, set `APP_URL` to that address, for example `-e APP_URL=http://192.168.1.50:8080`. Without it, the app answers `400` for the IP address, and the page and the links use port 8080. For a domain name, see [Run in production](#run-in-production).
 
@@ -25,7 +25,8 @@ The screenshots show the demo data of `rustybar demo`.
 
 ## What rustybar is
 
-- **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. These routes are deprecated, removed in v1.0.0. Their answers have a `Deprecation` header, and `doctor` lists the projects that still use them (`legacy_protocols`).
+- **Its own SDKs and protocol.** The rustybar SDKs for Laravel, PHP, Vue and the browser send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
+- **Sentry and Rollbar ingest until v1.0.0.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. These routes are deprecated, removed in v1.0.0. Their answers have a `Deprecation` header, and `doctor` lists the projects that still use them (`legacy_protocols`). [Migrate](#move-from-rollbar) before v1.0.0.
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
 - **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
@@ -35,39 +36,212 @@ The screenshots show the demo data of `rustybar demo`.
 
 ## Features
 
-- **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
+- **SDKs.** `rustybar/rustybar-laravel`, `rustybar/rustybar-php`, `@rustybar/browser` and `@rustybar/vue`. Each project has a server key (`rbs_`) for the back end and a browser key (`rbp_`) for the front end.
+- **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping. An app that moves from rollbar-laravel or rollbar-php to a rustybar SDK keeps its issues.
 - **Issue pages.** The stack trace with source context, the breadcrumbs (Rollbar telemetry), the tags, the user, the request, the release and the environment.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Alerts.** Email, Slack, Discord and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** rustybar records each release and each environment that the SDKs send.
 - **PII scrubbing.** Before rustybar stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the rustybar SDKs. Each project can add its own rules.
-- **Rate limits.** Each project and each key can have a limit of events each minute. Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
+- **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`RUSTYBAR_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** rustybar removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
 - **Agent-first.** Each rustybar command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue.
 
 ### Planned
 
-These features are not in v0.3.7:
+These features are not in v0.4.0:
 
-- **v0.4:** JavaScript source maps with `sentry-cli` upload and debug IDs, cron monitors (`check_in`), user feedback, spike protection, and a simple search (`is:unresolved release:1.2`). v0.4 also adds these integrations:
+- **v0.5:** JavaScript source maps with upload and debug IDs, deploys (the command `rustybar:deploy` of rustybar-laravel), and a list of allowed origins for each browser key.
+- **v0.6:** cron monitors (check-ins) and user feedback.
+- **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
   - Ticket creation in Linear, GitHub Issues and Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
   - Notification settings for each user, and a digest email.
-  - A deploy API.
-- **Later:** a query language, tracing, logs, uptime checks, and SSO.
+- **After that:** a query language, tracing, logs, uptime checks, and SSO.
 
-rustybar accepts the other Sentry item types (transactions, sessions, replays, profiles) with `200` and drops them. Session replay and profiling are not in the plan.
+## Supported SDKs
+
+| Package | Platform | Key | Source |
+|---|---|---|---|
+| `rustybar/rustybar-laravel` | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [rustybar-laravel](https://github.com/amedina068/rustybar-laravel) |
+| `rustybar/rustybar-php` | PHP 8.2 to 8.5, with no framework | Server key | [rustybar-php](https://github.com/amedina068/rustybar-php) |
+| `@rustybar/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [rustybar-js](https://github.com/amedina068/rustybar-js/tree/main/vue) |
+| `@rustybar/browser` | Browsers with `fetch` and `Promise` | Browser key | [rustybar-js](https://github.com/amedina068/rustybar-js/tree/main/browser) |
+
+The SDKs are pre-1.0 (0.1.x). Their options can change before 1.0. Each SDK needs rustybar v0.4.0 or later. The README of each SDK lists all the options.
+
+The server key (`rbs_`) is a secret. Keep it in the back end. The browser key (`rbp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`RUSTYBAR_BROWSER_RATE_LIMIT`, 100 each minute by default).
+
+Until v1.0.0, rustybar also accepts the official Sentry SDKs and Rollbar SDKs. The [SDK compat suite](compat/README.md) tests them. To move an app to a rustybar SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 
 ## Send your first error
 
-After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real DSN and browser token, and a **Copy** button for each one. The page does not show the server token. The server snippets show a placeholder, and the **Keys** page shows the token. When the first event arrives, the page shows "First event received" and a link to the issue.
+After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `rbs_...`, and a rotate on the **Keys** page gives a new server key. The legacy SDKs are in a section that is closed at first. When the first event arrives, the page shows "First event received" and a link to the issue.
 
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
 
-### Sentry SDK
+### rustybar SDKs
+
+Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends with the browser key (rbp_). The SDKs are pre-1.0 (0.1.x), so their options can change before 1.0.
+
+<details>
+<summary><b>Laravel</b> (<code>rustybar/rustybar-laravel</code>)</summary>
+
+1. Install the SDK. Laravel finds the service provider and the Rustybar facade.
+
+   ```bash
+   composer require rustybar/rustybar-laravel
+   ```
+
+2. Add the URL and the server key to .env and to the secrets of the deploy. The Keys page shows the server key one time, when it is new or after a rotate.
+
+   ```dotenv
+   RUSTYBAR_URL=https://rustybar.example.com
+   RUSTYBAR_KEY=rbs_...
+   ```
+
+3. Add the rustybar channel to config/logging.php, and add it to the stack channel.
+
+   ```php
+   'stack' => [
+       'driver' => 'stack',
+       'channels' => ['daily', 'rustybar'],
+   ],
+
+   'rustybar' => [
+       'driver' => 'rustybar',
+       'level' => 'warning',
+   ],
+   ```
+
+4. Send a test exception and a test message.
+
+   ```bash
+   php artisan rustybar:test
+   ```
+
+</details>
+
+<details>
+<summary><b>PHP</b> (<code>rustybar/rustybar-php</code>)</summary>
+
+1. Install the SDK.
+
+   ```bash
+   composer require rustybar/rustybar-php
+   ```
+
+2. Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.
+
+   ```dotenv
+   RUSTYBAR_URL=https://rustybar.example.com
+   RUSTYBAR_KEY=rbs_...
+   ```
+
+3. Start the SDK as early as possible, for example in public/index.php.
+
+   ```php
+   require __DIR__.'/../vendor/autoload.php';
+
+   Rustybar\Rustybar::init([
+       'environment' => 'production',
+   ]);
+   ```
+
+</details>
+
+<details>
+<summary><b>Vue with Inertia</b> (<code>@rustybar/vue</code>)</summary>
+
+The browser key is public. Each visitor of the page can read it. Never put the server key (rbs_) in the front end.
+
+1. Install the SDK.
+
+   ```bash
+   npm install @rustybar/browser @rustybar/vue
+   ```
+
+2. Add the URL and the browser key to .env.
+
+   ```dotenv
+   VITE_RUSTYBAR_URL=https://rustybar.example.com
+   VITE_RUSTYBAR_BROWSER_KEY=rbp_...
+   VITE_RUSTYBAR_RELEASE="${RUSTYBAR_RELEASE}"
+   ```
+
+3. In resources/js/app.js (or app.ts), install the plugin in setup of createInertiaApp. The SSR entry needs no change.
+
+   ```javascript
+   import { createRustybar } from '@rustybar/vue'
+   import { instrumentInertia } from '@rustybar/vue/inertia'
+   import { router } from '@inertiajs/vue3'
+
+   // in setup({ el, App, props, plugin }):
+   const app = createApp({ render: () => h(App, props) }).use(plugin)
+   app.use(createRustybar({
+     url: import.meta.env.VITE_RUSTYBAR_URL,
+     key: import.meta.env.VITE_RUSTYBAR_BROWSER_KEY,
+     environment: import.meta.env.MODE,
+     release: import.meta.env.VITE_RUSTYBAR_RELEASE,
+   }))
+   instrumentInertia(router, {
+     user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),
+   })
+   app.mount(el)
+   ```
+
+</details>
+
+<details>
+<summary><b>Browser</b> (<code>@rustybar/browser</code>)</summary>
+
+The browser key is public. Each visitor of the page can read it. Never put the server key (rbs_) in the front end.
+
+1. Install the SDK.
+
+   ```bash
+   npm install @rustybar/browser
+   ```
+
+2. Start the SDK one time, before the other code of the page.
+
+   ```javascript
+   import * as Rustybar from "@rustybar/browser";
+
+   Rustybar.init({
+     url: "https://rustybar.example.com",
+     key: "rbp_...",
+     environment: "production",
+     release: "shop@2.4.0",
+   });
+   ```
+
+3. With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.
+
+   ```html
+   <script
+     src="https://unpkg.com/@rustybar/browser@0.1.0/dist/rustybar.iife.js"
+     integrity="sha384-..."
+     crossorigin="anonymous"
+   ></script>
+   <script>
+     Rustybar.init({
+       url: "https://rustybar.example.com",
+       key: "rbp_...",
+     });
+   </script>
+   ```
+
+</details>
+
+### Legacy SDKs
+
+The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes their routes. Use them only for an app that did not move to a rustybar SDK yet. The page /docs/migrate links to the migration guides.
+
+#### Sentry SDK
 
 Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing else.
 
@@ -240,7 +414,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
 
 </details>
 
-### Rollbar SDK
+#### Rollbar SDK
 
 Use the official Rollbar SDK. Set the access token and the endpoint to the rustybar values. Change nothing else.
 
@@ -373,46 +547,23 @@ A browser shows the token to each visitor. Use a token with the post_client_item
 
 ### Send a test event
 
-This command sends a minimal Sentry envelope with one error event to the DSN of the project. It needs only curl.
+This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace rbs_... with the server key of the project.
 
 ```bash
-id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","platform":"other","message":"rustybar test event"}\n' "$id" "$id" \
-  | curl -sS 'https://rustybar.example.com/api/<project id>/envelope/' \
-      -H 'Content-Type: application/x-sentry-envelope' \
-      -H 'X-Sentry-Auth: Sentry sentry_version=7, sentry_key=<key>, sentry_client=curl/1.0' \
-      --data-binary @-
+curl -sS -X POST 'https://rustybar.example.com/api/ingest/v1/batch' \
+  -H 'Authorization: Bearer rbs_...' \
+  -H 'Content-Type: application/json' \
+  -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"rustybar test event"}}}]}'
 ```
 <!-- sdk-snippets:end -->
 
 ## Move from Rollbar
 
-rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Access-Token`). This support is deprecated, removed in v1.0.0. Keep your Rollbar SDK and your code. Do these steps:
-
-1. Create a project in rustybar. Copy its Rollbar server token from the **Keys** page. For a browser app, copy the browser token from the first-run page.
-2. In your app, set the access token to the rustybar token.
-3. Set the endpoint of the SDK to your rustybar server:
-   - `rollbar/rollbar` and `rollbar/rollbar-laravel`: `endpoint` is `https://<your rustybar host>/api/1/`. The SDK adds `item/`. In Laravel, keep the value in `.env` (`ROLLBAR_ENDPOINT`) and write `'endpoint' => env('ROLLBAR_ENDPOINT')` in the `rollbar` channel of `config/logging.php`.
-   - `pyrollbar`: `endpoint` is `https://<your rustybar host>/api/1/`.
-   - `rollbar.js` in the browser and in Node: `endpoint` is `https://<your rustybar host>/api/1/item/`.
-4. In Laravel, the `rollbar` channel must be in the `channels` list of the `stack` channel in `config/logging.php`. `LOG_STACK=single,rollbar` in `.env` does this only when the `stack` channel reads `LOG_STACK`. The `config/logging.php` of Laravel 11 and later reads it. If your `stack` channel has a fixed list, for example `'channels' => ['single']`, add `'rollbar'` to that list. Without it, Laravel sends no error to rustybar.
-5. To see the user of each error, set `person_fn`. For example, rollbar-laravel takes `'person_fn' => 'Auth::user'` in the `rollbar` channel. Without it, the issues show no user.
-6. To see releases, set `code_version`, for example `'code_version' => env('APP_VERSION')`. Set `APP_VERSION` on each deploy. Without a release, the Releases page stays empty, and "Resolve in the next release" is not possible.
-7. Deploy the app. Then send an error and open the project in rustybar.
-
-A new rustybar project has two Rollbar tokens: a server token with the `post_server_item` scope and a browser token with the `post_client_item` scope. In a browser, use the browser token, because each visitor can read it. The **Keys** page makes more tokens. A project from v0.1 has no browser token: the first-run page has a **Create browser token** button.
-
-rustybar drops a repeated item `uuid`, like Rollbar. rustybar does not import your old Rollbar items.
+Move each app from rollbar-laravel, rollbar-php or rollbar.js to a rustybar SDK before v1.0.0. [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) has the steps. The issues of a rollbar-laravel or rollbar-php app stay the same issues after the move, because of the grouping bridge (`docs/event-model.md`, "Migration bridge"). The same guide tells how to keep a Rollbar SDK until v1.0.0.
 
 ## Move from Sentry
 
-The Sentry routes are deprecated, removed in v1.0.0. Until then, keep your Sentry SDK and your code. Change only the DSN:
-
-1. Create a project in rustybar. Copy its DSN from the first-run page.
-2. Replace the Sentry DSN of your app with the rustybar DSN. Most SDKs read it from `SENTRY_DSN`. The Laravel SDK reads `SENTRY_LARAVEL_DSN`.
-3. Deploy the app. Then send an error, for example with `php artisan sentry:test`.
-
-rustybar drops the performance data. To save bandwidth, set `traces_sample_rate` (or `tracesSampleRate`) to `0`. The upload of source maps with `sentry-cli` is planned for v0.4. Until then, a minified JavaScript stack trace stays minified. rustybar does not import your old Sentry events.
+Move each app from sentry-laravel, sentry-php, @sentry/browser or @sentry/vue to a rustybar SDK before v1.0.0. [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md) has the steps and the option names side by side. The same guide tells how to keep a Sentry SDK until v1.0.0.
 
 ## Run in production
 

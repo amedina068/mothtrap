@@ -12,7 +12,7 @@ use laravel::testing::prelude::*;
 use support::{event, issue, member_of, other_project, project_workspace, utc};
 
 /// A project made by `create_project` with the legacy keys too, and its owner. The page shows the
-/// Sentry and Rollbar snippets until the rustybar snippets come.
+/// rustybar snippets first, and the Sentry and Rollbar snippets under the group `legacy`.
 async fn new_project() -> laravel::Result<(User, Project, Organization)> {
     let (owner, organization, _) = project_workspace(Role::Owner).await?;
     let project = create_project(&organization, "Backend", Some("laravel")).await?;
@@ -57,6 +57,9 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         .await?
         .remove(0);
     let dsn = format!("http://{}@localhost/{}", sentry.public_key.as_str(), project.id);
+    let browser = keys(&project, KeyKind::Rustybar, Some(KeyScope::Browser))
+        .await?
+        .remove(0);
 
     let page = app
         .get(url(&project))
@@ -67,6 +70,8 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
 
     page.component("projects/FirstEvent")
         .equals("project", json!({ "id": project.id, "name": "Backend" }))
+        .equals("connection.rustybar.url", "http://localhost")
+        .equals("connection.rustybar.browser_key", browser.public_key.as_str())
         .equals("connection.dsn", &dsn)
         .missing("connection.rollbar.access_token")
         .missing("connection.rollbar.access_token_masked")
@@ -75,15 +80,24 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         .equals("client_token", client.public_key.as_str())
         .equals("can.manageKeys", true)
         .has_count("snippets.groups", 2)
+        .equals("snippets.groups.0.id", "rustybar")
         .equals(
             "snippets.groups.0.snippets.0.steps.1.code",
+            "RUSTYBAR_URL=http://localhost\nRUSTYBAR_KEY=rbs_...",
+        )
+        .equals("snippets.groups.1.id", "legacy")
+        .has_count("snippets.groups.1.snippets", 0)
+        .equals("snippets.groups.1.groups.0.id", "sentry")
+        .equals(
+            "snippets.groups.1.groups.0.snippets.0.steps.1.code",
             format!("SENTRY_LARAVEL_DSN={dsn}"),
         )
+        .equals("snippets.groups.1.groups.1.id", "rollbar")
         .equals(
-            "snippets.groups.1.snippets.0.steps.1.code",
+            "snippets.groups.1.groups.1.snippets.0.steps.1.code",
             "ROLLBAR_TOKEN=<post_server_item token>\nROLLBAR_ENDPOINT=http://localhost/api/1/\nLOG_STACK=single,rollbar",
         )
-        .equals("snippets.groups.1.snippets.2.id", "rollbar-js")
+        .equals("snippets.groups.1.groups.1.snippets.2.id", "rollbar-js")
         .equals("firstEvent", json!(null));
 
     for line in [
@@ -92,31 +106,37 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         "'code_version' => env('APP_VERSION'),",
     ] {
         assert!(
-            contains(page.prop("snippets.groups.1.snippets.0.steps.2.code"), line),
+            contains(page.prop("snippets.groups.1.groups.1.snippets.0.steps.2.code"), line),
             "{line}"
         );
     }
     assert!(contains(
-        page.prop("snippets.groups.1.snippets.2.steps.1.code"),
+        page.prop("snippets.groups.1.groups.1.snippets.2.steps.1.code"),
         &format!("accessToken: '{}'", client.public_key.as_str())
     ));
     assert!(contains(
-        page.prop("snippets.groups.1.snippets.3.steps.1.code"),
+        page.prop("snippets.groups.1.groups.1.snippets.3.steps.1.code"),
         "endpoint: 'http://localhost/api/1/item/',"
     ));
     assert!(contains(
-        page.prop("snippets.groups.1.snippets.4.steps.1.code"),
+        page.prop("snippets.groups.1.groups.1.snippets.4.steps.1.code"),
         "endpoint='http://localhost/api/1/',"
     ));
+    for (index, needle) in [
+        (2, format!("VITE_RUSTYBAR_BROWSER_KEY={}", browser.public_key.as_str())),
+        (3, format!("key: \"{}\",", browser.public_key.as_str())),
+    ] {
+        assert!(
+            contains(
+                page.prop(&format!("snippets.groups.0.snippets.{index}.steps.1.code")),
+                &needle
+            ),
+            "{needle}"
+        );
+    }
     let test_event = page.prop("snippets.test_event.code");
-    assert!(contains(
-        test_event,
-        &format!("'http://localhost/api/{}/envelope/'", project.id)
-    ));
-    assert!(contains(
-        test_event,
-        &format!("sentry_key={},", sentry.public_key.as_str())
-    ));
+    assert!(contains(test_event, "'http://localhost/api/ingest/v1/batch'"));
+    assert!(contains(test_event, "-H 'Authorization: Bearer rbs_...'"));
 
     Ok(())
 }
@@ -131,9 +151,9 @@ async fn an_old_project_without_a_browser_token_gets_a_placeholder_and_no_fallba
     let page = app.get(url(&project)).acting_as(&owner).await.assert_inertia();
 
     page.equals("client_token", json!(null))
-        .equals("snippets.groups.1.snippets.2.id", "rollbar-js");
+        .equals("snippets.groups.1.groups.1.snippets.2.id", "rollbar-js");
     assert!(contains(
-        page.prop("snippets.groups.1.snippets.2.steps.1.code"),
+        page.prop("snippets.groups.1.groups.1.snippets.2.steps.1.code"),
         "accessToken: '<post_client_item token>'"
     ));
 
@@ -326,6 +346,50 @@ async fn the_first_run_page_never_holds_the_server_token(app: Application) -> la
             "{role:?} page"
         );
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_project_with_only_rustybar_keys_gets_the_rustybar_values(app: Application) -> laravel::Result<()> {
+    let (owner, organization, _) = project_workspace(Role::Owner).await?;
+    let project = create_project(&organization, "Frontend", Some("javascript")).await?;
+    let browser = keys(&project, KeyKind::Rustybar, Some(KeyScope::Browser))
+        .await?
+        .remove(0);
+
+    let page = app
+        .get(url(&project))
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia();
+
+    page.equals("connection.rustybar.url", "http://localhost")
+        .equals("connection.rustybar.browser_key", browser.public_key.as_str())
+        .equals("connection.dsn", json!(null))
+        .equals("client_token", json!(null))
+        .equals("snippets.groups.0.id", "rustybar");
+    assert!(contains(
+        page.prop("snippets.groups.0.snippets.3.steps.1.code"),
+        &format!("key: \"{}\",", browser.public_key.as_str())
+    ));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_project_with_no_active_browser_key_gets_a_placeholder(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    delete_keys(&project, KeyKind::Rustybar, Some(KeyScope::Browser)).await?;
+
+    let page = app.get(url(&project)).acting_as(&owner).await.assert_inertia();
+
+    page.equals("connection.rustybar.browser_key", json!(null));
+    assert!(contains(
+        page.prop("snippets.groups.0.snippets.3.steps.1.code"),
+        "key: \"rbp_...\","
+    ));
 
     Ok(())
 }

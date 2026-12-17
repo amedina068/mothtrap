@@ -8,12 +8,20 @@ use serde_json::Value;
 use crate::mcp::{ADMIN_HANDLE, ServerKind, product};
 use crate::services::api_tokens::{ADMIN_MAX_DAYS, INSTANCE_ADMIN, PRODUCT};
 
-pub const SUMMARY: &str = "A self-hosted error tracker. The official Sentry and Rollbar SDKs send their errors to it with no code change. It has a REST API, a JSON CLI and two MCP servers.";
+pub const SUMMARY: &str = "A self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the official Sentry and Rollbar SDKs also work. It has a REST API, a JSON CLI and two MCP servers.";
+
+/// The rustybar SDKs: the package and the place where it runs.
+pub const SDKS: [(&str, &str); 4] = [
+    ("rustybar/rustybar-laravel", "Laravel, with the server key"),
+    ("rustybar/rustybar-php", "PHP, with the server key"),
+    ("@rustybar/vue", "Vue 3 and Inertia, with the browser key"),
+    ("@rustybar/browser", "the browser, with the browser key"),
+];
 
 /// The env variable that holds the API token in the connect lines.
 pub const TOKEN_ENV: &str = "RUSTYBAR_TOKEN";
 
-const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted rustybar instance collects from the Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.";
+const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted rustybar instance collects from the rustybar, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.";
 
 /// The rustybar commands and their descriptions, in name order.
 pub const COMMANDS: [(&str, &str); 18] = [
@@ -114,6 +122,19 @@ pub fn llms_txt(site: &str) -> String {
         String::new(),
         "## Send errors".to_owned(),
         String::new(),
+    ];
+
+    for (package, place) in SDKS {
+        out.push(format!("- `{package}`: {place}."));
+    }
+
+    out.extend([
+        format!(
+            "- The rustybar SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (rbs_) is a secret for the back end. The browser key (rbp_) is public."
+        ),
+        format!(
+            "- Deprecated until v1.0.0: the Sentry and Rollbar SDKs. [Move to the rustybar SDKs]({site}/docs/migrate)."
+        ),
         format!(
             "- Sentry SDKs: set the DSN of the project: {}/<project_id>. project:keys prints it.",
             site.replacen("://", "://<public_key>@", 1)
@@ -155,7 +176,7 @@ pub fn llms_txt(site: &str) -> String {
         String::new(),
         "## Product MCP tools".to_owned(),
         String::new(),
-    ];
+    ]);
 
     for (name, description) in tools(ServerKind::Product) {
         let ability = product::ability(name).unwrap_or_default();
@@ -249,7 +270,17 @@ pub fn skill_md(site: &str) -> String {
         out.push(format!("- `{name}` ({ability})"));
     }
 
+    out.extend([String::new(), "## SDKs".to_owned(), String::new()]);
+
+    for (package, place) in SDKS {
+        out.push(format!("- `{package}`: {place}."));
+    }
+
     out.extend([
+        format!("- The rustybar SDKs send to {site}/api/ingest/v1/batch (the ingest protocol v1)."),
+        format!(
+            "- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the rustybar SDKs]({site}/docs/migrate)."
+        ),
         String::new(),
         "## API documents".to_owned(),
         String::new(),

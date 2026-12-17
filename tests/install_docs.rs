@@ -38,13 +38,15 @@ fn the_mail_notes_say_that_localhost_is_the_container() {
 
 #[test]
 fn move_from_rollbar_names_person_fn_and_code_version() {
-    let section = README
-        .split("## Move from Rollbar")
+    // The steps to keep a Rollbar SDK until v1.0.0 moved from the README to the migration guide.
+    let guide = include_str!("../docs/migrate/from-rollbar.md");
+    let section = guide
+        .split("## Keep a Rollbar SDK until v1.0.0")
         .nth(1)
-        .and_then(|rest| rest.split("\n## ").next())
         .expect("the section exists");
 
     assert!(section.contains("env('ROLLBAR_ENDPOINT')"));
     assert!(section.contains("`person_fn`"));
     assert!(section.contains("`code_version`"));
+    assert!(README.contains("[docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md)"));
 }

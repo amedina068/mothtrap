@@ -2,7 +2,9 @@
 
 ## Overview
 
-rustybar is a self-hosted error tracker. The official Sentry SDKs and the official Rollbar SDKs send errors to it. The user changes only the DSN or the Rollbar endpoint. rustybar has no SDKs of its own.
+rustybar is a self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
+
+The rustybar SDKs (`rustybar/rustybar-laravel`, `rustybar/rustybar-php`, `@rustybar/browser` and `@rustybar/vue`) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). The official Sentry and Rollbar SDKs send to their own routes. v0.4.0 deprecates these routes, and v1.0.0 removes them.
 
 One Laravel for Rust application serves the ingest routes of the SDKs, the dashboard, the API, the CLI and the MCP server. The ingest receives the events, groups them into issues and writes them to the database of the app. The app sends the alerts.
 
@@ -29,8 +31,8 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **User** | A person who logs in. The `is_owner` flag marks the person who runs the instance. A user belongs to one or more organizations. |
 | **Organization** | The tenant. It owns the projects, the teams and the notification channels. Each member has the role `owner`, `admin` or `member` (pivot `organization_user`). |
 | **Team** | A group of users in an organization. A project can belong to a team. |
-| **Project** | Receives the events of one app. Its id is the project id in the Sentry DSN. It has the grouping version, the PII rules, a rate limit and the event retention. |
-| **ProjectKey** | A Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). |
+| **Project** | Receives the events of one app. Its id is also the project id in the Sentry DSN. It has the grouping version, the PII rules, a rate limit and the event retention. |
+| **ProjectKey** | A rustybar key (`kind = rustybar`, scope `server` with the prefix `rbs_` or `browser` with the prefix `rbp_`), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. |
 | **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), counters and the first and last release. |
 | **Event** | One accepted error. The normalized payload is a compressed JSON blob. The searchable fields are columns. |
 | **EventTag** | One tag of an event, with copies of `project_id` and `issue_id` for a search with no join. |
@@ -164,7 +166,7 @@ Handlers in `src/http/handlers/` stay small. A handler validates the input, call
 The write operations.
 
 - `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
-- `create_project`: creates a project with a Sentry key and a Rollbar `post_server_item` token, so an SDK can send at once.
+- `create_project`: creates a project with a rustybar server key and a browser key, so an SDK can send at once. `--legacy-keys` also adds a Sentry key and two Rollbar tokens.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
 - `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions.
 - `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
@@ -220,9 +222,9 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
                  └──everything else──> dashboard, API <────── database ─────┘
 ```
 
-1. The HTTP handler reads the key from `X-Sentry-Auth`, the `sentry_key` query parameter, the `dsn` of the envelope header, or `X-Rollbar-Access-Token`. It finds the project in a memory cache and applies the rate limit of the project and of the key. The v1 route (`POST /api/ingest/v1/batch`) also applies a limit to each client address of a browser key. It accepts the first events of a batch that fit the limits, and refuses the other events one by one.
+1. The HTTP handler reads the key. The v1 route reads `Authorization: Bearer <key>`, or the `key` query parameter for a browser key. The Sentry routes read `X-Sentry-Auth`, the `sentry_key` query parameter or the `dsn` of the envelope header. The Rollbar route reads `X-Rollbar-Access-Token`. It finds the project in a memory cache and applies the rate limit of the project and of the key. The v1 route (`POST /api/ingest/v1/batch`) also applies a limit to each client address of a browser key. It accepts the first events of a batch that fit the limits, and refuses the other events one by one.
 2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
-3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the Sentry event or the Rollbar item into one event model on a blocking thread.
+3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event, the Sentry event or the Rollbar item into one event model on a blocking thread.
 4. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
 5. The worker computes the fingerprint (see "Grouping").
 6. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
@@ -293,8 +295,9 @@ The same file has the login, logout, password reset, email verification and two-
 
 The route file has no session, no CSRF and no Inertia. The handlers read the body as a stream with their own limits, so the framework body limits are off. `IngestCors` gives the CORS answers.
 
-- `POST /api/<project id>/envelope/` and `POST /api/<project id>/store/` (Sentry)
-- `POST /api/1/item/` (Rollbar)
+- `POST /api/ingest/v1/batch` (the rustybar SDKs, `src/ingest/http/batch.rs`)
+- `POST /api/<project id>/envelope/` and `POST /api/<project id>/store/` (Sentry, deprecated)
+- `POST /api/1/item/` (Rollbar, deprecated)
 - `GET /healthz` (the health of the database, the spool and the worker)
 
 v0.4.0 deprecates the Sentry and Rollbar routes. The middleware `legacy_deprecation` (`src/ingest/http/deprecation.rs`) runs first on these routes. It adds `Deprecation` and `Link` to each answer, and `Sunset` when `RUSTYBAR_LEGACY_SUNSET` has a value. The `ingest-keys` tick logs one warning for each Sentry key or Rollbar token each day that a request uses it.
@@ -326,7 +329,9 @@ API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write
 
 ## SDK Snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets of the official SDKs: Laravel, PHP, JavaScript, Vue, React, Node.js and Python for Sentry, and Laravel, PHP, JavaScript, Node.js and Python for Rollbar. It also holds the `curl` test command, which sends a minimal Sentry envelope.
+`resources/data/sdk-snippets.json` holds the setup snippets. The group `rustybar` comes first: Laravel, PHP, Vue with Inertia, and the browser. The group `legacy` holds the deprecated Sentry group (Laravel, PHP, JavaScript, Vue, React, Node.js and Python) and Rollbar group (Laravel, PHP, JavaScript, Node.js and Python). The file also holds the `curl` test command, which sends a v1 batch with the server key.
+
+- The first-run page shows the rustybar snippets, and the legacy group in a section that is closed at first.
 
 - The first-run page shows the snippets with the values of the project through `sdk_snippets::render()`.
 - `README.md` shows the same snippets with example values between the `sdk-snippets` markers.

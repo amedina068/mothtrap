@@ -186,3 +186,16 @@ async fn the_migrate_page_links_to_the_guides(app: Application) {
     assert!(html.contains("docs/migrate/from-rollbar.md"), "{html}");
     assert!(html.contains("docs/migrate/from-sentry.md"), "{html}");
 }
+
+#[test]
+fn each_migration_guide_link_names_a_file_of_the_repo() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let prefix = "https://github.com/amedina068/rustybar/blob/main/";
+
+    for (title, url) in app::http::handlers::agent_docs::MIGRATION_GUIDES {
+        let path = url
+            .strip_prefix(prefix)
+            .expect("the guide is on the main branch of the repo");
+        assert!(root.join(path).is_file(), "{title}: {path} is not a file");
+    }
+}

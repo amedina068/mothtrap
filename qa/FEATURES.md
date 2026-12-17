@@ -296,20 +296,21 @@ QA steps:
 
 ### F-14 Setup guide (first-event page)
 
-- Role: every user of the organization. Only an owner or an admin can create a browser token.
+- Role: every user of the organization. Only an owner or an admin can create a Rollbar browser token.
 - Location: `<url>/projects/<id>/first-event`. The app opens it after the first setup and after a new project.
-- Must do: show the DSN, the Rollbar tokens and endpoints, a test command, and the SDK snippets with the real values of the project. Check every 3 seconds until the first event arrives, then link to the issue.
+- Must do: show the rustybar URL, the browser key, a test command, and the snippets of the rustybar SDKs with the real values of the project. Keep the Sentry and Rollbar values and snippets in sections that are closed at first. Check every 3 seconds until the first event arrives, then link to the issue.
 
 QA steps:
 
-1. Open the first-event page of a new project. Expected: "Send the first event" and the box "Waiting for the first event".
-2. Read "Connection details". Expected: the "Sentry DSN", the "Rollbar browser token", the "Rollbar endpoint" and the "Rollbar item URL", each with a Copy button. The server token is not shown. The page says to copy it on the keys page.
+1. Open the first-event page of a new project. Expected: "Send the first event", the server key one time at the top, and the box "Waiting for the first event".
+2. Read "Connection details". Expected: the "rustybar URL" and the "rustybar browser key", each with a Copy button. The server key is not shown. The page says to rotate it on the keys page to get a new value.
 3. Click each Copy button. Expected: the button shows "Copied", and the clipboard holds the value.
-4. Open each tab of "Sentry SDK" (Laravel, PHP, JavaScript, Vue, React, Node.js, Python) and "Rollbar SDK" (Laravel, PHP, JavaScript, Node.js, Python). Expected: each snippet uses the real DSN or endpoint of this project. Server snippets show `<post_server_item token>`.
-5. Copy the command of "Send a test event" and run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "rustybar test event" and "Open the issue". You do not reload the page.
+4. Open each tab of "rustybar SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `rbs_...`.
+5. Copy the command of "Send a test event". Replace `rbs_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "rustybar test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event.
-7. As the owner, disable the browser token on the keys page (F-18). Open the first-event page. Expected: "This project has no browser token." and "Create browser token". Click it. Expected: "Key created." and a new browser token on the page.
+7. Click "Show the Sentry and Rollbar values". Expected: the deprecation text, "This project has no Sentry key." with a link to the keys page, and "This project has no browser token." with "Create browser token". Click "Create browser token". Expected: "Key created." and a new Rollbar browser token on the page.
 8. As the member, do step 7. Expected: "An owner or an admin can create one." and no button.
+9. Click "Show the legacy SDKs". Expected: the deprecation text and the tabs "Sentry SDK" and "Rollbar SDK".
 
 ### F-15 Members and roles
 
@@ -389,7 +390,7 @@ QA steps:
 
 QA steps:
 
-1. Send the test envelope of the first-event page. Expected: 200 with `{"id":"<32 hex>"}`. The issue shows in the issue list within 5 seconds.
+1. Send a minimal envelope to the DSN of the project with curl. Expected: 200 with `{"id":"<32 hex>"}`. The issue shows in the issue list within 5 seconds.
 2. Send an error with the official `@sentry/node` SDK and with `sentry-sdk` for Python, with `release`, `environment`, a user, tags and breadcrumbs. Expected: one issue for each error. The issue page shows the release, the environment, the user, the tags and the breadcrumbs.
 3. Send the same error 3 times. Expected: one issue with 3 events.
 4. Send two errors with the same `fingerprint`. Expected: one issue.
@@ -437,7 +438,7 @@ QA steps:
 
 - Role: owner, admin set the rules. Every user sees the result.
 - Location: project settings, panel "Personal data (PII)", and the issue page.
-- Must do: remove passwords, tokens, secrets, cookies, the `Authorization` header and card numbers before rustybar stores an event. Extra key words remove more values.
+- Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, email addresses, tokens in text and token-like URL path parts before rustybar stores an event. Extra key words remove more values.
 
 QA steps:
 

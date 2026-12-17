@@ -1,12 +1,18 @@
 # rustybar
 
-> A self-hosted error tracker. The official Sentry and Rollbar SDKs send their errors to it with no code change. It has a REST API, a JSON CLI and two MCP servers.
+> A self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the official Sentry and Rollbar SDKs also work. It has a REST API, a JSON CLI and two MCP servers.
 
 Each instance is self-hosted. Each project has a rustybar server key and browser key. A project can also have a legacy Sentry DSN and Rollbar access token.
 An AI agent can install the instance, read the errors, go to the code, and resolve the issues.
 
 ## Send errors
 
+- `rustybar/rustybar-laravel`: Laravel, with the server key.
+- `rustybar/rustybar-php`: PHP, with the server key.
+- `@rustybar/vue`: Vue 3 and Inertia, with the browser key.
+- `@rustybar/browser`: the browser, with the browser key.
+- The rustybar SDKs take the URL http://localhost and a key of the project. They send to the ingest protocol v1: POST http://localhost/api/ingest/v1/batch. The server key (rbs_) is a secret for the back end. The browser key (rbp_) is public.
+- Deprecated until v1.0.0: the Sentry and Rollbar SDKs. [Move to the rustybar SDKs](http://localhost/docs/migrate).
 - Sentry SDKs: set the DSN of the project: http://<public_key>@localhost/<project_id>. project:keys prints it.
 - Rollbar SDKs: set the access token of the project. rollbar-php, rollbar-laravel and pyrollbar take the endpoint http://localhost/api/1/ and add item/ themselves. rollbar.js takes the full item URL http://localhost/api/1/item/.
 

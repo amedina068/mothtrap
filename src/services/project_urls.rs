@@ -30,11 +30,6 @@ pub fn rollbar() -> RollbarUrls {
     }
 }
 
-/// The Sentry envelope URL of a project, for the test command of the first-run page.
-pub fn envelope(project_id: ProjectId) -> String {
-    format!("{}/api/{project_id}/envelope/", app_url::root())
-}
-
 /// The URL of an issue page, for the first-run page.
 pub fn issue(project_id: ProjectId, issue_id: IssueId) -> String {
     format!("{}/projects/{project_id}/issues/{issue_id}", app_url::root())

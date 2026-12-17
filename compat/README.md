@@ -1,6 +1,6 @@
 # The SDK compat suite
 
-rustybar has no SDKs of its own. Users send errors with the official Sentry and Rollbar SDKs, and they change only the DSN or the endpoint. This suite is the proof that these SDKs work with rustybar with no code change.
+Until v1.0.0, rustybar accepts the official Sentry and Rollbar SDKs. A user changes only the DSN or the endpoint. This suite is the proof that these SDKs work with rustybar with no code change. The rustybar SDKs have their own contract suite in `rustybar-protocol`.
 
 Each case is a small app with a real SDK. The app runs in its own Docker container, next to the rustybar image under test. The suite reads what rustybar stored and compares it with what the SDK sent.
 

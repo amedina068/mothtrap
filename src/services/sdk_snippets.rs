@@ -1,6 +1,7 @@
-//! The setup snippets of the official Sentry and Rollbar SDKs.
+//! The setup snippets of the rustybar SDKs, and of the deprecated Sentry and Rollbar SDKs.
 //!
-//! `resources/data/sdk-snippets.json` holds the text. The first-run page of a project shows it with
+//! `resources/data/sdk-snippets.json` holds the text. A group has snippets, or child groups: the
+//! group `legacy` holds the Sentry group and the Rollbar group. The first-run page of a project shows it with
 //! the values of the project. README.md shows it with example values, between the sdk-snippets
 //! markers. A test makes sure that the two copies are the same.
 
@@ -32,7 +33,11 @@ pub struct Group {
     pub id: String,
     pub label: String,
     pub summary: String,
+    #[serde(default)]
     pub snippets: Vec<Snippet>,
+    /// The child groups. The first-run page shows them in a section that is closed at first.
+    #[serde(default)]
+    pub groups: Vec<Group>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,24 +93,7 @@ pub fn render(values: &BTreeMap<&str, String>) -> laravel::Result<Rendered> {
     let groups = data
         .groups
         .into_iter()
-        .map(|group| Group {
-            snippets: group
-                .snippets
-                .into_iter()
-                .map(|snippet| Snippet {
-                    steps: snippet
-                        .steps
-                        .into_iter()
-                        .map(|step| Step {
-                            code: replace(&step.code),
-                            ..step
-                        })
-                        .collect(),
-                    ..snippet
-                })
-                .collect(),
-            ..group
-        })
+        .map(|group| render_group(group, &replace))
         .collect();
     let test_event = TestEvent {
         code: replace(&data.test_event.code),
@@ -113,6 +101,32 @@ pub fn render(values: &BTreeMap<&str, String>) -> laravel::Result<Rendered> {
     };
 
     Ok(Rendered { groups, test_event })
+}
+
+fn render_group(group: Group, replace: &impl Fn(&str) -> String) -> Group {
+    Group {
+        snippets: group
+            .snippets
+            .into_iter()
+            .map(|snippet| Snippet {
+                steps: snippet
+                    .steps
+                    .into_iter()
+                    .map(|step| Step {
+                        code: replace(&step.code),
+                        ..step
+                    })
+                    .collect(),
+                ..snippet
+            })
+            .collect(),
+        groups: group
+            .groups
+            .into_iter()
+            .map(|child| render_group(child, replace))
+            .collect(),
+        ..group
+    }
 }
 
 /// The README block, markers included, with the example values.
@@ -132,40 +146,7 @@ pub fn readme_block() -> laravel::Result<String> {
     ];
 
     for group in &rendered.groups {
-        lines.extend([
-            format!("### {}", group.label),
-            String::new(),
-            group.summary.clone(),
-            String::new(),
-        ]);
-
-        for snippet in &group.snippets {
-            lines.push("<details>".to_owned());
-            lines.push(format!(
-                "<summary><b>{}</b> (<code>{}</code>)</summary>",
-                snippet.label, snippet.package
-            ));
-            lines.push(String::new());
-
-            if let Some(note) = &snippet.note {
-                lines.extend([note.clone(), String::new()]);
-            }
-
-            for (number, step) in snippet.steps.iter().enumerate() {
-                lines.extend([format!("{}. {}", number + 1, step.title), String::new()]);
-                lines.push(format!("   ```{}", step.language));
-                lines.extend(step.code.split('\n').map(|line| {
-                    if line.is_empty() {
-                        String::new()
-                    } else {
-                        format!("   {line}")
-                    }
-                }));
-                lines.extend(["   ```".to_owned(), String::new()]);
-            }
-
-            lines.extend(["</details>".to_owned(), String::new()]);
-        }
+        readme_group(group, 3, &mut lines);
     }
 
     let test = &rendered.test_event;
@@ -181,4 +162,47 @@ pub fn readme_block() -> laravel::Result<String> {
     ]);
 
     Ok(lines.join("\n"))
+}
+
+/// The lines of one group: a heading of the given level, the summary, a `<details>` block for
+/// each snippet, then each child group one level lower.
+fn readme_group(group: &Group, level: usize, lines: &mut Vec<String>) {
+    lines.extend([
+        format!("{} {}", "#".repeat(level), group.label),
+        String::new(),
+        group.summary.clone(),
+        String::new(),
+    ]);
+
+    for snippet in &group.snippets {
+        lines.push("<details>".to_owned());
+        lines.push(format!(
+            "<summary><b>{}</b> (<code>{}</code>)</summary>",
+            snippet.label, snippet.package
+        ));
+        lines.push(String::new());
+
+        if let Some(note) = &snippet.note {
+            lines.extend([note.clone(), String::new()]);
+        }
+
+        for (number, step) in snippet.steps.iter().enumerate() {
+            lines.extend([format!("{}. {}", number + 1, step.title), String::new()]);
+            lines.push(format!("   ```{}", step.language));
+            lines.extend(step.code.split('\n').map(|line| {
+                if line.is_empty() {
+                    String::new()
+                } else {
+                    format!("   {line}")
+                }
+            }));
+            lines.extend(["   ```".to_owned(), String::new()]);
+        }
+
+        lines.extend(["</details>".to_owned(), String::new()]);
+    }
+
+    for child in &group.groups {
+        readme_group(child, level + 1, lines);
+    }
 }

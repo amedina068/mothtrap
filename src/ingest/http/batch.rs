@@ -120,6 +120,35 @@ pub enum Code {
 }
 
 impl Code {
+    /// Each code of the server, for the test of the `docs` anchors.
+    pub const ALL: [Code; 25] = [
+        Code::InvalidJson,
+        Code::InvalidBatch,
+        Code::TooManyItems,
+        Code::MissingKey,
+        Code::MalformedKey,
+        Code::InvalidKey,
+        Code::KeyDisabled,
+        Code::KeyInQuery,
+        Code::ServerKeyInBrowser,
+        Code::UnknownVersion,
+        Code::MethodNotAllowed,
+        Code::BodyTimeout,
+        Code::BodyTooLarge,
+        Code::UnsupportedMediaType,
+        Code::UnsupportedEncoding,
+        Code::NoItemAccepted,
+        Code::RateLimited,
+        Code::SpoolFull,
+        Code::TooManyFailures,
+        Code::Busy,
+        Code::InternalError,
+        Code::CannotStore,
+        Code::InvalidItem,
+        Code::UnsupportedItemType,
+        Code::ItemTooLarge,
+    ];
+
     /// The `code` text of the answer.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -899,6 +928,60 @@ mod tests {
         );
         assert_eq!(Code::SpoolFull.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(Code::KeyInQuery.status(), StatusCode::FORBIDDEN);
+    }
+
+    /// Each code of the server has an anchor in `docs/ingest-v1.md`, so the `docs` URL of each
+    /// error answer opens the row of its code.
+    #[test]
+    fn the_docs_url_of_each_code_points_to_an_anchor_of_the_protocol_page() {
+        // A new code that is not in `Code::ALL` stops the build here.
+        fn listed(code: Code) -> bool {
+            match code {
+                Code::InvalidJson
+                | Code::InvalidBatch
+                | Code::TooManyItems
+                | Code::MissingKey
+                | Code::MalformedKey
+                | Code::InvalidKey
+                | Code::KeyDisabled
+                | Code::KeyInQuery
+                | Code::ServerKeyInBrowser
+                | Code::UnknownVersion
+                | Code::MethodNotAllowed
+                | Code::BodyTimeout
+                | Code::BodyTooLarge
+                | Code::UnsupportedMediaType
+                | Code::UnsupportedEncoding
+                | Code::NoItemAccepted
+                | Code::RateLimited
+                | Code::SpoolFull
+                | Code::TooManyFailures
+                | Code::Busy
+                | Code::InternalError
+                | Code::CannotStore
+                | Code::InvalidItem
+                | Code::UnsupportedItemType
+                | Code::ItemTooLarge => Code::ALL.contains(&code),
+            }
+        }
+
+        // The test reads this file, so the URL must name it.
+        assert!(DOCS_URL.ends_with("/blob/main/docs/ingest-v1.md"));
+        let page = include_str!("../../../docs/ingest-v1.md");
+
+        for code in Code::ALL {
+            assert!(listed(code));
+            let anchor = code
+                .docs()
+                .strip_prefix(&format!("{DOCS_URL}#"))
+                .map(str::to_owned)
+                .expect("the docs URL is the protocol page with an anchor");
+            assert_eq!(anchor, code.as_str());
+            assert!(
+                page.contains(&format!("<a id=\"{anchor}\"></a>`{anchor}`")),
+                "docs/ingest-v1.md has no anchor for {anchor}"
+            );
+        }
     }
 
     fn checked(body: &str) -> Result<Prepared, StatusCode> {
