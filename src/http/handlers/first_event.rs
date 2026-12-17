@@ -1,9 +1,10 @@
-//! The first-run page of a project: the DSN, the Rollbar browser token, the SDK snippets and a
-//! test command. The page polls the `firstEvent` prop and shows "First event received" when the
-//! first event exists.
+//! The first-run page of a project: the rustybar URL, the browser key, the SDK snippets and a
+//! test command. The legacy values (the DSN and the Rollbar browser token) are in a section that
+//! is closed at first. The page polls the `firstEvent` prop and shows "First event received" when
+//! the first event exists.
 //!
 //! Each prop is lazy, so the poll (a partial reload of `firstEvent`) runs one query. A project with
-//! no browser token gets a placeholder and a "Create browser token" button that posts to
+//! no Rollbar browser token gets a placeholder and a "Create browser token" button that posts to
 //! `project_keys::store`.
 
 use laravel::inertia::{self, Page, props};

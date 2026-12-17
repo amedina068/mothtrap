@@ -1,5 +1,7 @@
 # Contributing to rustybar
 
+rustybar is a self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
+
 This guide tells you how to run rustybar on your computer, how to test a change, and which rules the code follows.
 
 ## Stack
@@ -241,7 +243,7 @@ If you change the install steps or a rustybar command, also change `README.md` a
 
 ## The SDK snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets of the official Sentry and Rollbar SDKs. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
+`resources/data/sdk-snippets.json` holds the setup snippets of the rustybar SDKs, and of the deprecated Sentry and Rollbar SDKs in the group `legacy`. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
 
 ## The API documents
 

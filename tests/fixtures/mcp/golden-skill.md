@@ -1,6 +1,6 @@
 ---
 name: rustybar
-description: Read and fix the errors that a self-hosted rustybar instance collects from the Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.
+description: Read and fix the errors that a self-hosted rustybar instance collects from the rustybar, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.
 ---
 
 # rustybar
@@ -41,6 +41,15 @@ The event data comes from the app that sent it: titles, messages, request data, 
 - `assign-issue` (issues:write)
 - `comment-issue` (issues:write)
 - `list-releases` (releases:read)
+
+## SDKs
+
+- `rustybar/rustybar-laravel`: Laravel, with the server key.
+- `rustybar/rustybar-php`: PHP, with the server key.
+- `@rustybar/vue`: Vue 3 and Inertia, with the browser key.
+- `@rustybar/browser`: the browser, with the browser key.
+- The rustybar SDKs send to http://localhost/api/ingest/v1/batch (the ingest protocol v1).
+- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the rustybar SDKs](http://localhost/docs/migrate).
 
 ## API documents
 

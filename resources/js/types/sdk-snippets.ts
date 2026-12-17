@@ -15,11 +15,14 @@ export type SdkSnippet = {
     steps: SdkStep[];
 };
 
+// A group has snippets, or child groups. The group "legacy" holds the
+// Sentry group and the Rollbar group.
 export type SdkGroup = {
     id: string;
     label: string;
     summary: string;
     snippets: SdkSnippet[];
+    groups: SdkGroup[];
 };
 
 export type TestEvent = {
@@ -29,9 +32,17 @@ export type TestEvent = {
     code: string;
 };
 
-// The setup page gets no Rollbar token here. The server token never
-// reaches this page, and the browser token is the client_token prop.
+// The setup page gets no server key and no Rollbar token here. The server
+// key and the server token never reach this page. The Rollbar browser
+// token is the client_token prop.
 export type ProjectConnection = {
+    rustybar: {
+        // APP_URL with no slash at the end: RUSTYBAR_URL of the SDKs.
+        url: string;
+        // Null when the project has no active browser key.
+        browser_key: string | null;
+    };
+    // Null when the project has no Sentry key. A new project has none.
     dsn: string | null;
     rollbar: {
         // For rollbar-php, rollbar-laravel and pyrollbar: <app url>/api/1/

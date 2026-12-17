@@ -61,6 +61,32 @@ test.describe('setup guide', () => {
             new RegExp(`/projects/${project?.id}/issues/\\d+$`),
         );
 
+        // The rustybar values come first. The server key never shows here.
+        await expect(
+            main.getByRole('button', { name: 'Copy the rustybar URL' }),
+        ).toBeVisible();
+        await expect(
+            main.getByRole('button', { name: 'Copy the rustybar browser key' }),
+        ).toBeVisible();
+        await expect(
+            main.getByRole('link', { name: 'keys page' }).first(),
+        ).toHaveAttribute('href', new RegExp(`/projects/${project?.id}/keys$`));
+
+        // The Sentry and Rollbar values are in a section that is closed at
+        // first.
+        await expect(
+            main.getByRole('button', { name: 'Copy the Sentry DSN' }),
+        ).toHaveCount(0);
+        const legacyValues = main.getByRole('button', {
+            name: 'Show the Sentry and Rollbar values',
+        });
+        await expect(legacyValues).toHaveAttribute('aria-expanded', 'false');
+        await legacyValues.click();
+        await expect(
+            main.getByRole('button', {
+                name: 'Hide the Sentry and Rollbar values',
+            }),
+        ).toHaveAttribute('aria-expanded', 'true');
         await expect(
             main.getByRole('button', { name: 'Copy the Sentry DSN' }),
         ).toBeVisible();
@@ -69,18 +95,34 @@ test.describe('setup guide', () => {
                 name: 'Copy the Rollbar browser token',
             }),
         ).toBeVisible();
-        await expect(
-            main.getByRole('link', { name: 'keys page' }),
-        ).toHaveAttribute('href', new RegExp(`/projects/${project?.id}/keys$`));
 
         // QA-a11y-5: the test command takes keyboard focus, so a keyboard
         // can scroll it.
         const command = main.getByRole('group', { name: 'Test command' });
         await command.focus();
         await expect(command).toBeFocused();
-        await expect(command).toContainText(`/api/${project?.id}/envelope/`);
+        await expect(command).toContainText('/api/ingest/v1/batch');
+        await expect(command).toContainText('Bearer rbs_...');
 
-        // The SDK tabs use the tablist pattern.
+        // The rustybar platforms use the tablist pattern.
+        const platforms = main.getByRole('tablist', {
+            name: 'rustybar SDKs platform',
+        });
+        const laravel = platforms.getByRole('tab', { name: 'Laravel' });
+        await expect(laravel).toHaveAttribute('aria-selected', 'true');
+        await laravel.focus();
+        await page.keyboard.press('ArrowRight');
+        await expect(
+            platforms.getByRole('tab', { name: 'PHP' }),
+        ).toHaveAttribute('aria-selected', 'true');
+
+        // The legacy SDKs are closed at first.
+        await expect(
+            main.getByRole('tablist', { name: 'SDK family' }),
+        ).toHaveCount(0);
+        await main
+            .getByRole('button', { name: 'Show the legacy SDKs' })
+            .click();
         const families = main.getByRole('tablist', { name: 'SDK family' });
         const sentry = families.getByRole('tab', { name: 'Sentry SDK' });
         await expect(sentry).toHaveAttribute('aria-selected', 'true');
@@ -95,7 +137,7 @@ test.describe('setup guide', () => {
             .getByRole('tab', { name: 'PHP' })
             .click();
         await expect(
-            main.getByRole('tabpanel').getByText(/<post_server_item token>/),
+            main.getByText(/<post_server_item token>/).first(),
         ).toBeVisible();
 
         await checkEveryViewport(page, 'setup-guide');
@@ -210,6 +252,17 @@ test.describe('setup guide', () => {
         await page.goto(`/projects/${id}/first-event`);
 
         const main = page.getByRole('main');
+        await expect(
+            main.getByRole('button', { name: 'Copy the rustybar browser key' }),
+        ).toBeVisible();
+        await main
+            .getByRole('button', { name: 'Show the Sentry and Rollbar values' })
+            .click();
+        // A new project has no Sentry key. The page says so in the closed
+        // section, not as a fault at the top.
+        await expect(
+            main.getByText('This project has no Sentry key.'),
+        ).toBeVisible();
         await expect(
             main.getByText('This project has no browser token.'),
         ).toBeVisible();
