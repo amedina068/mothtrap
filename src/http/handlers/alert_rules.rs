@@ -105,8 +105,8 @@ pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id):
             rules => rows,
             channels => channels,
             environments => environments,
-            levels => ["fatal", "critical", "error", "warning", "info", "debug"],
-            triggers => ["new_issue", "regression", "threshold"],
+            levels => Level::ALL,
+            triggers => SignalKind::ALL,
             can => json!({ "manage": role >= Role::Admin }),
         },
     ))
@@ -120,14 +120,14 @@ pub struct SaveAlertRule {
     #[validate(required)]
     trigger: SignalKind,
     #[validate(required_if(trigger, "threshold"), min_value(1), max_value(10_000_000))]
-    threshold_count: Option<i64>,
+    threshold_count: Option<i32>,
     #[validate(required_if(trigger, "threshold"), min_value(1), max_value(10_080))]
-    threshold_window_minutes: Option<i64>,
+    threshold_window_minutes: Option<i32>,
     #[validate(max_length(64))]
     environment: Option<String>,
     min_level: Option<Level>,
     #[validate(required, min_value(0), max_value(10_080))]
-    cooldown_minutes: i64,
+    cooldown_minutes: i32,
     is_active: Option<bool>,
     #[validate(present)]
     channel_ids: Vec<i64>,
@@ -135,8 +135,10 @@ pub struct SaveAlertRule {
 
 impl ValidatesRequest for SaveAlertRule {
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let user = request.user::<User>().await?.or_abort(401)?;
-        let project_id: i64 = request.route_as("project").map_err(|_| laravel::abort(404))?;
+        let user = request.user::<User>().await?.or_abort(StatusCode::UNAUTHORIZED)?;
+        let project_id: i64 = request
+            .route_as("project")
+            .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
         let (_, role) = visible_project(&user, project_id).await?;
 
         Ok(role >= Role::Admin)
@@ -161,7 +163,9 @@ pub async fn store(
 /// `PATCH /projects/{project}/alerts/{rule}`. A body with only `is_active` turns the rule on or
 /// off with no other check and no toast, as the switch of the list does.
 pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    let project_id: i64 = request.route_as("project").map_err(|_| laravel::abort(404))?;
+    let project_id: i64 = request
+        .route_as("project")
+        .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
     let (project, _) = manageable_project(&user, project_id).await?;
     let mut rule = project_rule(&request, &project).await?;
 
@@ -186,7 +190,9 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
 
 /// `DELETE /projects/{project}/alerts/{rule}`.
 pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    let project_id: i64 = request.route_as("project").map_err(|_| laravel::abort(404))?;
+    let project_id: i64 = request
+        .route_as("project")
+        .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
     let (project, _) = manageable_project(&user, project_id).await?;
     let rule = project_rule(&request, &project).await?;
 
@@ -220,16 +226,14 @@ async fn values(form: SaveAlertRule, organization_id: i64) -> laravel::Result<Ru
         return Err(errors.into());
     }
 
-    let small = |value: Option<i64>| value.and_then(|value| i32::try_from(value).ok());
-
     Ok(RuleValues {
         name: form.name,
         trigger: form.trigger,
-        threshold_count: small(form.threshold_count),
-        threshold_window_minutes: small(form.threshold_window_minutes),
+        threshold_count: form.threshold_count,
+        threshold_window_minutes: form.threshold_window_minutes,
         environment: form.environment,
         min_level: form.min_level,
-        cooldown_minutes: i32::try_from(form.cooldown_minutes).unwrap_or_default(),
+        cooldown_minutes: form.cooldown_minutes,
         is_active: form.is_active.unwrap_or(true),
         channel_ids: form.channel_ids,
     })
@@ -262,7 +266,7 @@ async fn manageable_project(user: &User, project_id: i64) -> laravel::Result<(Pr
     let (project, role) = visible_project(user, project_id).await?;
 
     if role < Role::Admin {
-        return Err(laravel::abort(403));
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
 
     Ok((project, role))
@@ -270,11 +274,13 @@ async fn manageable_project(user: &User, project_id: i64) -> laravel::Result<(Pr
 
 /// The rule of the route, scoped to the project: a rule of another project answers 404.
 async fn project_rule(request: &Request, project: &Project) -> laravel::Result<AlertRule> {
-    let id: i64 = request.route_as("rule").map_err(|_| laravel::abort(404))?;
-    let rule = AlertRule::find(id).await?.or_abort(404)?;
+    let id: i64 = request
+        .route_as("rule")
+        .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
+    let rule = AlertRule::find(id).await?.or_abort(StatusCode::NOT_FOUND)?;
 
     if rule.project_id != project.id {
-        return Err(laravel::abort(404));
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
     }
 
     Ok(rule)

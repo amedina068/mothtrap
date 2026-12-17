@@ -618,7 +618,10 @@ async fn the_fresh_reload_allows_60_requests_a_minute_for_each_user(app: Applica
         partial("fresh").await.assert_ok();
     }
 
-    partial("fresh").await.assert_too_many_requests();
+    partial("fresh")
+        .await
+        .assert_too_many_requests()
+        .assert_header("x-ratelimit-limit", "60");
 
     // The list itself and another user are not blocked.
     app.get(&url).acting_as(&user).await.assert_ok();

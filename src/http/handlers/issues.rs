@@ -1,21 +1,23 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
 use serde_json::json;
 
 use crate::models::User;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_charts, issue_detail, issue_list};
+use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 use crate::services::project_access;
 
-/// The partial reloads that run `fresh`, for each user and each minute.
-const FRESH_PER_MINUTE: u32 = 60;
+/// The partial reloads that run `fresh`, for each user and each minute. The count is in the
+/// memory of the process, so a poll writes no rate limit row to the database.
+const FRESH_PER_MINUTE: LocalLimit = LocalLimit::per_minute(60);
 
 /// `GET /projects/{project}/issues`: the issue list. Each prop with a query is lazy or deferred,
 /// so a partial reload runs only the queries of the props that it asks for. A deferred prop that
 /// fails is rescued, so the page shows a retry and the other props load.
 pub async fn index(
     Authenticated(user): Authenticated<User>,
+    limits: Inject<LocalRateLimits>,
     Params(project_id): Params<i64>,
     request: Request,
 ) -> laravel::Result<Response> {
@@ -37,11 +39,7 @@ pub async fn index(
     };
 
     if runs_fresh(&request) {
-        rate_limit::attempt(
-            &format!("issues-fresh:{}", user.id),
-            Limit::per_minute(FRESH_PER_MINUTE),
-        )
-        .await??;
+        limits.attempt(&format!("issues-fresh:{}", user.id), FRESH_PER_MINUTE)?;
     }
 
     let project = member.project.clone();

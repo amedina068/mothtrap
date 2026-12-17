@@ -14,6 +14,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use laravel::http::StatusCode;
 use serde_json::{Map, Value, json};
 
 use super::{Caller, ServerKind, admin, product};
@@ -605,19 +606,19 @@ pub fn pretty(value: &Value) -> String {
 
 /// The status of an HTTP answer, as `HttpTransport::statusCode`: 202 with no answer, 404 for an
 /// unknown method, 500 for an internal error, 400 for another error, else 200.
-pub fn http_status(reply: &Reply) -> u16 {
+pub fn http_status(reply: &Reply) -> StatusCode {
     let message = match reply {
-        Reply::None => return 202,
-        Reply::Stream(_) => return 200,
+        Reply::None => return StatusCode::ACCEPTED,
+        Reply::Stream(_) => return StatusCode::OK,
         Reply::One(message) => message,
     };
 
     match message.get("error") {
-        None => 200,
+        None => StatusCode::OK,
         Some(error) => match error.get("code").and_then(Value::as_i64) {
-            Some(METHOD_NOT_FOUND) => 404,
-            Some(INTERNAL_ERROR) => 500,
-            _ => 400,
+            Some(METHOD_NOT_FOUND) => StatusCode::NOT_FOUND,
+            Some(INTERNAL_ERROR) => StatusCode::INTERNAL_SERVER_ERROR,
+            _ => StatusCode::BAD_REQUEST,
         },
     }
 }

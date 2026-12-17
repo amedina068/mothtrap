@@ -112,8 +112,8 @@ async fn rule_counts(channels: &[NotificationChannel]) -> laravel::Result<HashMa
 #[laravel::input]
 pub struct StoreChannel {
     #[serde(rename = "type")]
-    #[validate(required, one_of("email", "slack", "discord", "webhook"))]
-    channel_type: String,
+    #[validate(required)]
+    channel_type: ChannelType,
     #[validate(required, max_length(255))]
     name: String,
     is_active: Option<bool>,
@@ -128,10 +128,7 @@ impl ValidatesRequest for StoreChannel {
     }
 
     async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
-        Ok(match ChannelType::parse(&self.channel_type) {
-            Some(channel_type) => rules::for_type(rules, channel_type, None),
-            None => rules,
-        })
+        Ok(rules::for_type(rules, self.channel_type, None))
     }
 }
 
@@ -170,7 +167,7 @@ pub async fn store(
     Valid(form): Valid<StoreChannel>,
 ) -> laravel::Result<Redirect> {
     let membership = manager(&user).await?;
-    let channel_type = ChannelType::parse(&form.channel_type).or_abort(422)?;
+    let channel_type = form.channel_type;
     let input = ConfigInput {
         address: form.address,
         url: form.url,
@@ -221,7 +218,7 @@ pub async fn test(request: Request) -> laravel::Result<Redirect> {
     let message = AlertMessage::test(&channel);
 
     if let Err(ChannelSendFailed { message, .. }) = deliver::deliver(&mut channel, &message).await? {
-        tracing::warn!(channel_id = channel.id, "The test notification of a channel failed.");
+        tracing::warn!(channel_id = channel.id, error = %message, "The test notification of a channel failed.");
         toast("error", &message)?;
 
         return Ok(Redirect::back());
@@ -265,7 +262,7 @@ async fn manager(user: &User) -> laravel::Result<Membership> {
     let membership = current_organization::for_user_or_fail(user).await?;
 
     if !membership.has_role(Role::Admin) {
-        return Err(laravel::abort(403));
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
 
     Ok(membership)
@@ -285,20 +282,22 @@ async fn authorize_manage(request: &Request) -> laravel::Result<()> {
     if can_manage(request).await? {
         Ok(())
     } else {
-        Err(laravel::abort(403))
+        Err(laravel::abort(StatusCode::FORBIDDEN))
     }
 }
 
 /// The channel of the route. A channel of another organization answers 404, the same as a channel
 /// that does not exist.
 async fn owned_channel(request: &Request) -> laravel::Result<NotificationChannel> {
-    let user = request.user::<User>().await?.or_abort(401)?;
+    let user = request.user::<User>().await?.or_abort(StatusCode::UNAUTHORIZED)?;
     let membership = current_organization::for_user_or_fail(&user).await?;
-    let id: i64 = request.route_as("channel").map_err(|_| laravel::abort(404))?;
-    let channel = NotificationChannel::find(id).await?.or_abort(404)?;
+    let id: i64 = request
+        .route_as("channel")
+        .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
+    let channel = NotificationChannel::find(id).await?.or_abort(StatusCode::NOT_FOUND)?;
 
     if channel.organization_id != membership.organization.id {
-        return Err(laravel::abort(404));
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
     }
 
     Ok(channel)

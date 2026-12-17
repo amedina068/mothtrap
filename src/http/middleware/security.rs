@@ -25,7 +25,7 @@ pub fn configure(middleware: &mut MiddlewareConfig, config: &Config) {
 
     let proxies = trusted_proxies(&trust.proxies());
     if let Err(error) = middleware.try_trust_proxies(&proxies) {
-        tracing::warn!(%error, "TRUSTED_PROXIES has an entry that is not valid. The app trusts only the loopback proxy.");
+        tracing::warn!(error = %format_args!("{error:#}"), "TRUSTED_PROXIES has an entry that is not valid. The app trusts only the loopback proxy.");
         middleware.trust_proxies(LOOPBACK_PROXIES);
     }
 

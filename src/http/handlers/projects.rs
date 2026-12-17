@@ -10,23 +10,21 @@ use crate::http::handlers::first_event;
 use crate::http::toast_success;
 use crate::models::{Project, Role, User};
 use crate::queries::project_stats::{self, ProjectStats};
-use crate::services::{current_organization, platforms, project_access};
+use crate::services::platforms::{self, Platform};
+use crate::services::{current_organization, project_access};
 
 #[laravel::input]
 pub struct NewProject {
     #[validate(required, max_length(255))]
     pub name: String,
-    #[validate(
-        required,
-        one_of("laravel", "php", "javascript", "vue", "react", "node", "python", "other")
-    )]
-    pub platform: String,
+    #[validate(required)]
+    pub platform: Platform,
 }
 
 impl ValidatesRequest for NewProject {
     /// `OrganizationPolicy::createProject`: an admin or an owner of the current organization.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let user: User = request.user().await?.or_abort(404)?;
+        let user: User = request.user().await?.or_abort(StatusCode::NOT_FOUND)?;
 
         can_create(&user).await
     }
@@ -89,7 +87,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
 /// `GET /projects/create`.
 pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     if !can_create(&user).await? {
-        laravel::abort!(403);
+        laravel::abort!(StatusCode::FORBIDDEN);
     }
 
     Ok(inertia::render(
@@ -106,7 +104,7 @@ pub async fn store(
     Valid(form): Valid<NewProject>,
 ) -> laravel::Result<Redirect> {
     let membership = current_organization::for_user_or_fail(&user).await?;
-    let project = create_project(&membership.organization, form.name.trim(), Some(&form.platform)).await?;
+    let project = create_project(&membership.organization, form.name.trim(), Some(form.platform.as_str())).await?;
 
     toast_success(format!("Project {} created.", project.name))?;
 

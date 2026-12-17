@@ -29,7 +29,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
     let input: NewInvitation = request.validate().await?;
 
     if input.role == Role::Owner && !membership.has_role(Role::Owner) {
-        return Err(laravel::abort(403));
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
 
     let created = invitations::invite(membership.organization.id, &input.email, input.role, Some(user.id)).await?;
@@ -55,7 +55,7 @@ pub async fn destroy(
     let invitation = OrganizationInvitation::find(invitation_id)
         .await?
         .filter(|invitation| invitation.organization_id == membership.organization.id)
-        .or_abort(404)?;
+        .or_abort(StatusCode::NOT_FOUND)?;
     managing_membership(&user).await?;
 
     invitation.delete().await?;
