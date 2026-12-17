@@ -89,8 +89,12 @@ pub struct Position {
     pub offset: u64,
 }
 
+/// The records of one HTTP request. The writer puts them in one `fsync` group.
 struct Request {
-    bytes: Vec<u8>,
+    records: Vec<Vec<u8>>,
+    /// The project of the records, and their bytes in its share of the spool.
+    project: i64,
+    bytes: u64,
     done: oneshot::Sender<io::Result<()>>,
 }
 
@@ -115,21 +119,22 @@ impl Inner {
     /// Logs one line when the size crosses the 80 percent or the 70 percent
     /// mark. Call it after each change of `size`.
     fn size_changed(&self) {
-        let mut alarm = self.alarm.lock().unwrap_or_else(PoisonError::into_inner);
-        let size = self.size.load(Ordering::Relaxed);
         let max = self.max_bytes;
-        let percent = size.saturating_mul(100) / max.max(1);
-        match alarm.update(percent) {
+        // The lock keeps the crossings in order. The log line comes after the lock.
+        let (crossing, size, percent) = {
+            let mut alarm = self.alarm.lock().unwrap_or_else(PoisonError::into_inner);
+            let size = self.size.load(Ordering::Relaxed);
+            let percent = size.saturating_mul(100) / max.max(1);
+            (alarm.update(percent), size, percent)
+        };
+        match crossing {
             Some(true) => tracing::warn!(
                 size,
                 max,
-                "The spool is at {percent} percent of its limit. At 100 percent the ingest answers 429. The worker writes the events slower than they arrive, or it waits for the database or the schema."
+                percent,
+                "The spool reached 80 percent of its limit. At 100 percent the ingest answers 429. The worker writes the events slower than they arrive, or it waits for the database or the schema."
             ),
-            Some(false) => tracing::info!(
-                size,
-                max,
-                "The spool is below {NORMAL_PERCENT} percent of its limit again ({percent} percent)."
-            ),
+            Some(false) => tracing::info!(size, max, percent, "The spool is below 70 percent of its limit again."),
             None => {}
         }
     }
@@ -147,7 +152,7 @@ pub enum SpoolError {
     Full,
     #[error("the project has its full share of the spool")]
     ProjectFull,
-    #[error("the spool write failed: {0}")]
+    #[error("the spool write failed")]
     Io(#[from] io::Error),
     #[error("the spool writer stopped")]
     Stopped,
@@ -385,26 +390,21 @@ impl Spool {
             }
             *used += bytes;
         }
-        let result = self.send(records).await;
-        if result.is_err() {
+        let (done, wait) = oneshot::channel();
+        let request = Request {
+            records,
+            project,
+            bytes,
+            done,
+        };
+        if self.inner.sender.send(request).is_err() {
             subtract(&mut self.projects(), project, bytes);
+            return Err(SpoolError::Stopped);
         }
-        result
-    }
-
-    async fn send(&self, records: Vec<Vec<u8>>) -> Result<(), SpoolError> {
-        let mut waits = Vec::with_capacity(records.len());
-        for bytes in records {
-            let (done, wait) = oneshot::channel();
-            self.inner
-                .sender
-                .send(Request { bytes, done })
-                .map_err(|_| SpoolError::Stopped)?;
-            waits.push(wait);
-        }
-        for wait in waits {
-            wait.await.map_err(|_| SpoolError::Stopped)??;
-        }
+        // From here the writer owns the share: a failed write gives it back, and the ack of the
+        // worker gives back the share of a written record. So a handler that stops waiting here
+        // leaves no share behind.
+        wait.await.map_err(|_| SpoolError::Stopped)??;
         Ok(())
     }
 }
@@ -452,16 +452,17 @@ impl Writer {
     /// Writes the records of one group with one `fsync`, and answers each request.
     fn write_group(&mut self, group: Vec<Request>, buffer: &mut Vec<u8>) {
         if self.broken && !self.roll() {
-            for request in group {
-                let _ = request.done.send(Err(io::Error::other(
-                    "the spool cannot start a new segment file after a failed write",
-                )));
-            }
+            let error = io::Error::other("the spool cannot start a new segment file after a failed write");
+            self.refuse(group, &error);
             return;
         }
         buffer.clear();
+        let mut records = 0;
         for request in &group {
-            frame(buffer, &request.bytes);
+            for record in &request.records {
+                frame(buffer, record);
+            }
+            records += request.records.len() as u64;
         }
 
         match self.file.write_all(buffer).and_then(|()| self.file.sync_data()) {
@@ -469,7 +470,7 @@ impl Writer {
                 self.offset += buffer.len() as u64;
                 if let Some(inner) = self.inner.upgrade() {
                     inner.size.fetch_add(buffer.len() as u64, Ordering::Relaxed);
-                    inner.pending.fetch_add(group.len() as u64, Ordering::Relaxed);
+                    inner.pending.fetch_add(records, Ordering::Relaxed);
                     inner.size_changed();
                 }
                 self.committed.send_replace(Position {
@@ -493,10 +494,22 @@ impl Writer {
                     );
                     self.broken = !self.roll();
                 }
-                for request in group {
-                    let _ = request.done.send(Err(io::Error::new(error.kind(), error.to_string())));
-                }
+                self.refuse(group, &error);
             }
+        }
+    }
+
+    /// Answers each request of a group that is not on the disk with an error, and gives back
+    /// the share of the spool of its project.
+    fn refuse(&self, group: Vec<Request>, error: &io::Error) {
+        if let Some(inner) = self.inner.upgrade() {
+            let mut projects = inner.projects.lock().unwrap_or_else(PoisonError::into_inner);
+            for request in &group {
+                subtract(&mut projects, request.project, request.bytes);
+            }
+        }
+        for request in group {
+            let _ = request.done.send(Err(io::Error::new(error.kind(), error.to_string())));
         }
     }
 
@@ -1115,11 +1128,49 @@ mod tests {
         let (done, wait) = oneshot::channel();
         (
             Request {
-                bytes: bytes.to_vec(),
+                records: vec![bytes.to_vec()],
+                project: 7,
+                bytes: frame_size(bytes),
                 done,
             },
             wait,
         )
+    }
+
+    #[tokio::test]
+    async fn a_failed_write_gives_the_share_back_with_no_handler() {
+        let dir = tempfile::tempdir().unwrap();
+        let (spool, _reader) = Spool::open(dir.path().join("spool"), 1 << 30, 1 << 30).unwrap();
+        let (mut writer, _committed) = writer_on_a_read_only_file(dir.path());
+        writer.inner = Arc::downgrade(&spool.inner);
+        let (record, wait) = request(b"one");
+        spool.projects().insert(7, record.bytes);
+        // The handler stopped waiting.
+        drop(wait);
+
+        writer.write_group(vec![record], &mut Vec::new());
+        assert_eq!(spool.project_bytes(7), 0);
+    }
+
+    #[tokio::test]
+    async fn the_records_of_one_request_are_in_one_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut writer, committed) = writer_on_a_read_only_file(dir.path());
+        let (first, wait) = request(b"one");
+        writer.write_group(vec![first], &mut Vec::new());
+        assert!(wait.await.unwrap().is_err());
+
+        let (mut both, wait) = request(b"two");
+        both.records.push(b"three".to_vec());
+        writer.write_group(vec![both], &mut Vec::new());
+        wait.await.unwrap().unwrap();
+        assert_eq!(
+            *committed.borrow(),
+            Position {
+                segment: 2,
+                offset: 11 + 13
+            }
+        );
     }
 
     /// A writer on a file that refuses each write and each `set_len`.
