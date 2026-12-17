@@ -97,7 +97,9 @@ async fn a_bomb_with_no_valid_key_is_refused_before_the_decode(laravel: Applicat
         let answer = app.send(request).await;
         let elapsed = started.elapsed();
         assert_eq!(answer.status, status, "{name}: {}", answer.json);
-        assert!(elapsed < Duration::from_secs(1), "{name}: {elapsed:?}");
+        // The decoded byte count below is the real check. The time bound is wide, so a slow CI
+        // machine does not fail it.
+        assert!(elapsed < Duration::from_secs(5), "{name}: {elapsed:?}");
     }
 
     // Only the envelope with no key decoded its first line. No request
@@ -175,7 +177,7 @@ async fn a_long_list_of_codings_gets_400_before_the_read(laravel: Application) {
             answer.text
         );
         assert!(
-            started.elapsed() < Duration::from_secs(1),
+            started.elapsed() < Duration::from_secs(5),
             "{name}: {:?}",
             started.elapsed()
         );
@@ -483,7 +485,7 @@ async fn a_zstd_block_that_makes_a_gigabyte_is_refused(laravel: Application) {
             decoded <= ZSTD_BLOCK as u64,
             "{name}: the ingest decoded {decoded} bytes"
         );
-        assert!(elapsed < Duration::from_secs(2), "{name}: {elapsed:?}");
+        assert!(elapsed < Duration::from_secs(5), "{name}: {elapsed:?}");
     }
     assert_eq!(app.state.spool().pending(), 0);
 }

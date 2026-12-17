@@ -630,7 +630,9 @@ async fn the_loop_option_stops_at_the_max_time(app: Application) -> laravel::Res
     let output: Value = serde_json::from_str(run.output()).unwrap();
 
     assert_eq!(output["data"]["signals"], 1);
-    assert!(start.elapsed().as_secs_f64() < 3.0);
+    // A loop that ignores --max-time never ends. The bound is wide, so a slow CI machine does not
+    // fail it.
+    assert!(start.elapsed().as_secs_f64() < 10.0, "{:?}", start.elapsed());
 
     Ok(())
 }

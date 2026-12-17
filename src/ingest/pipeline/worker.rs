@@ -24,8 +24,6 @@ use crate::support::event_payload;
 
 /// The version of the spool record format.
 const RECORD_VERSION: u8 = 1;
-/// The time between two schema checks while the worker waits for the schema.
-const SCHEMA_POLL: Duration = Duration::from_secs(2);
 /// The worker logs the schema wait one time in this time.
 const SCHEMA_REPORT_EVERY: Duration = Duration::from_secs(30);
 /// The first wait after a database error. It doubles up to `MAX_BACKOFF`.
@@ -627,17 +625,20 @@ pub struct Runner {
     /// The time of the next try after an error.
     retry_at: Option<Instant>,
     schema_ready: bool,
+    /// The time between two schema checks while the worker waits for the schema.
+    schema_poll: Duration,
     schema_checked_at: Option<Instant>,
     schema_reported_at: Option<Instant>,
 }
 
 impl Runner {
-    pub fn new(worker: Worker) -> Self {
+    pub fn new(worker: Worker, schema_poll: Duration) -> Self {
         Self {
             worker,
             backoff: FIRST_BACKOFF,
             retry_at: None,
             schema_ready: false,
+            schema_poll,
             schema_checked_at: None,
             schema_reported_at: None,
         }
@@ -686,7 +687,7 @@ impl Runner {
         }
         if self
             .schema_checked_at
-            .is_some_and(|at| now.duration_since(at) < SCHEMA_POLL)
+            .is_some_and(|at| now.duration_since(at) < self.schema_poll)
         {
             return false;
         }
@@ -707,7 +708,7 @@ impl Runner {
                     .schema_reported_at
                     .is_none_or(|at| now.duration_since(at) >= SCHEMA_REPORT_EVERY)
                 {
-                    log_schema_wait(&error);
+                    log_schema_wait(&error, self.schema_poll);
                     self.schema_reported_at = Some(now);
                 }
                 false
@@ -739,10 +740,10 @@ enum NotReady {
     Keys(laravel::Error),
 }
 
-fn log_schema_wait(reason: &NotReady) {
+fn log_schema_wait(reason: &NotReady, poll: Duration) {
     tracing::warn!(
         reason = reason as &dyn std::error::Error,
-        poll_seconds = SCHEMA_POLL.as_secs(),
+        poll_seconds = poll.as_secs(),
         "The ingest worker is waiting for the schema and the keys. It writes no event until they are ready."
     );
 }

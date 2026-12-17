@@ -5,6 +5,7 @@ mod cli_support;
 
 use std::path::PathBuf;
 
+use app::ingest::config::IngestConfig;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
 use app::services::{heartbeats, ingest_health};
 use app::support::utc;
@@ -25,15 +26,23 @@ fn healthy() -> HttpFake {
     )
 }
 
-fn spool_folder(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("target/testing/spool-{name}-{}", std::process::id()))
+/// The spool folder of an app of `spool_app`.
+fn spool_folder(app: &Application) -> PathBuf {
+    let dir = app.config().section::<IngestConfig>().spool_dir.clone();
+
+    PathBuf::from(dir.expect("the app has a spool folder"))
 }
 
-/// An app with its own spool folder of 1 MiB.
-fn spool_app(name: &str) -> Application {
-    let folder = spool_folder(name);
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("the spool folder");
+/// An app with a new spool folder of 1 MiB. Each app gets a folder of its own under
+/// `target/testing`, so a test cannot remove the spool of a test on another thread.
+fn spool_app() -> Application {
+    let testing = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/testing");
+    std::fs::create_dir_all(&testing).expect("the testing folder");
+    let folder = tempfile::Builder::new()
+        .prefix("spool-")
+        .tempdir_in(&testing)
+        .expect("the spool folder")
+        .keep();
 
     app::testing::configure()
         .with_env("RUSTYBAR_SPOOL_DIR", folder.to_string_lossy().as_ref())
@@ -41,17 +50,9 @@ fn spool_app(name: &str) -> Application {
         .create()
 }
 
-fn default_spool_app() -> Application {
-    spool_app("default")
-}
-
-fn full_spool_app() -> Application {
-    spool_app("full")
-}
-
 fn missing_spool_app() -> Application {
-    let app = spool_app("missing");
-    let _ = std::fs::remove_dir_all(spool_folder("missing"));
+    let app = spool_app();
+    std::fs::remove_dir_all(spool_folder(&app)).expect("the spool folder of this app");
 
     app
 }
@@ -278,7 +279,7 @@ async fn the_status_text_has_one_line_for_each_part(app: Application) {
     result.assert_output_missing("Storage link");
 }
 
-#[laravel::test(app = default_spool_app)]
+#[laravel::test(app = spool_app)]
 async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
     let _http = healthy();
     owner().await?;
@@ -340,7 +341,7 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = default_spool_app)]
+#[laravel::test(app = spool_app)]
 async fn an_ingest_that_does_not_answer_fails(app: Application) {
     let _http = client::fake().with("*/healthz*", client::failed_connection());
 
@@ -357,10 +358,10 @@ async fn an_ingest_that_does_not_answer_fails(app: Application) {
     );
 }
 
-#[laravel::test(app = full_spool_app)]
+#[laravel::test(app = spool_app)]
 async fn the_spool_check_reads_the_size_and_the_limit(app: Application) {
     let _http = healthy();
-    let folder = spool_folder("full");
+    let folder = spool_folder(&app);
     std::fs::write(folder.join("segment-00000000000000000001.log"), vec![b'x'; 870_000]).unwrap();
 
     let (_, json, _) = run_json(&app, &["doctor"]).await;
@@ -381,7 +382,7 @@ async fn the_spool_check_reads_the_size_and_the_limit(app: Application) {
 #[laravel::test(app = missing_spool_app)]
 async fn fix_creates_a_missing_spool_folder(app: Application) {
     let _http = healthy();
-    let folder = spool_folder("missing");
+    let folder = spool_folder(&app);
 
     let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "spool")["status"], "warn");
@@ -396,7 +397,7 @@ async fn fix_creates_a_missing_spool_folder(app: Application) {
     let _ = std::fs::remove_dir_all(folder);
 }
 
-#[laravel::test(app = default_spool_app)]
+#[laravel::test(app = spool_app)]
 async fn the_schema_marker_must_have_run(app: Application) -> laravel::Result<()> {
     let _http = healthy();
     db::table("migrations")
@@ -413,7 +414,7 @@ async fn the_schema_marker_must_have_run(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-#[laravel::test(app = default_spool_app)]
+#[laravel::test(app = spool_app)]
 async fn the_alert_dispatcher_warns_when_signals_wait(app: Application) -> laravel::Result<()> {
     let _http = healthy();
     owner().await?;

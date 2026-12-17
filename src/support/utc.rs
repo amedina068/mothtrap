@@ -42,3 +42,59 @@ pub fn parse_iso(text: &str) -> Option<Timestamp> {
 
     (iso(timestamp) == text).then_some(timestamp)
 }
+
+#[cfg(test)]
+mod tests {
+    use laravel::time::{Timestamp, civil::date};
+
+    use super::{civil, iso, parse_iso};
+
+    #[test]
+    fn parse_iso_reads_the_page_format() {
+        let time = parse_iso("2026-12-11T10:00:00Z").unwrap();
+
+        assert_eq!(iso(time), "2026-12-11T10:00:00Z");
+        assert_eq!(time.as_second(), 1_796_983_200);
+    }
+
+    #[test]
+    fn parse_iso_refuses_a_date_that_rolls_over() {
+        for text in [
+            "2026-13-45T10:00:00Z",
+            "2026-02-30T10:00:00Z",
+            "2026-12-11T24:00:00Z",
+            "2026-12-11T10:60:00Z",
+        ] {
+            assert_eq!(parse_iso(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn parse_iso_refuses_other_formats() {
+        for text in [
+            "",
+            "2026-12-11",
+            "2026-12-11 10:00:00",
+            "2026-12-11T10:00:00",
+            "2026-12-11T10:00:00+00:00",
+            "2026-12-11T10:00:00.5Z",
+            "2026-12-11T10:00:00Z ",
+        ] {
+            assert_eq!(parse_iso(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn civil_drops_the_fraction_of_a_second() {
+        let time = Timestamp::new(1_796_983_200, 999_999_999).unwrap();
+
+        assert_eq!(civil(time), date(2026, 12, 11).at(10, 0, 0, 0));
+    }
+
+    #[test]
+    fn civil_is_in_utc() {
+        let time = Timestamp::from_second(0).unwrap();
+
+        assert_eq!(civil(time), date(1970, 1, 1).at(0, 0, 0, 0));
+    }
+}
