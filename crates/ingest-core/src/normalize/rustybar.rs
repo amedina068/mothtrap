@@ -2,36 +2,60 @@
 //! batch (`POST /api/ingest/v1/batch`). `docs/ingest-v1.md`, section 13,
 //! gives the map to the model.
 //!
-//! This first normalizer maps the fields that the dashboard needs to show an
-//! event: the id, the times, the level, the platform, the message, the
-//! exceptions with their frames, the stack trace, the release fields, the
-//! tags, `extra`, `fingerprint`, `modules` and the SDK of the batch. The
-//! next step (slice S4) maps `user`, `request`, `breadcrumbs`, `contexts`
-//! and `trace`, the clock correction and the module rule of JavaScript
-//! frames. Until then, the normalizer drops these fields.
-//!
 //! The SDK sends `exceptions` and `frames` newest first. The model keeps
-//! them oldest first, so the normalizer reverses each list.
+//! them oldest first, so the normalizer reverses each list. `breadcrumbs`
+//! are oldest first on the wire and in the model.
+//!
+//! Three rules of the protocol have no equivalent in the Sentry input:
+//!
+//! - The clock correction (section 5). When `sent_at` of the batch and
+//!   `received_at` differ by more than 60 seconds, the event `timestamp` and
+//!   each breadcrumb `timestamp` move by the difference. The difference in
+//!   whole seconds goes into `contexts.rustybar.clock_skew_seconds`.
+//! - The module rule of JavaScript frames (section 13). A frame of a
+//!   `javascript` event with no `module` gets the path of its URL with no
+//!   content hash, so a new deploy does not make a new issue.
+//! - `contexts.rustybar` belongs to the server. The server drops the
+//!   `rustybar` context and the `trace` context of the SDK. The `trace`
+//!   context comes from the top-level `trace` object.
+//!
+//! The normalizer drops each field that the protocol does not define.
 
+use chrono::TimeDelta;
 use serde_json::{Map, Value};
 
-use super::sentry::{fingerprint, sdk, tags};
+use super::sentry::{context_map, cookies, fingerprint, hex_id, method, pairs_map, sdk, tags};
 use super::{
-    NormalizeError, Received, boolean, context_line, cut, finish, free_object, free_value, level, platform,
-    post_context, pre_context, string_map, text, unsigned,
+    NormalizeError, Received, boolean, context_line, cut, cut_owned, finish, form_encode, free_object, free_value,
+    level, map_newest, platform, post_context, pre_context, request_body, scalar_string, split_url, string_map, text,
+    unsigned,
 };
 use crate::limits::{
-    KEEP_OLDEST_FRAMES, MAX_DIST_CHARS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTION_TYPE_CHARS, MAX_EXCEPTIONS, MAX_FRAMES,
-    MAX_LOGGER_CHARS, MAX_MECHANISM_TYPE_CHARS, MAX_MESSAGE_CHARS, MAX_PATH_CHARS, MAX_RELEASE_CHARS,
-    MAX_SERVER_NAME_CHARS, MAX_SYMBOL_CHARS, MAX_TRANSACTION_CHARS,
+    KEEP_OLDEST_FRAMES, MAX_BREADCRUMB_CATEGORY_CHARS, MAX_BREADCRUMB_MESSAGE_CHARS, MAX_BREADCRUMB_TYPE_CHARS,
+    MAX_BREADCRUMBS, MAX_CONTEXT_VALUE_CHARS, MAX_DIST_CHARS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTION_TYPE_CHARS,
+    MAX_EXCEPTIONS, MAX_FRAMES, MAX_IP_ADDRESS_CHARS, MAX_LOGGER_CHARS, MAX_MECHANISM_TYPE_CHARS, MAX_MESSAGE_CHARS,
+    MAX_PATH_CHARS, MAX_RELEASE_CHARS, MAX_SERVER_NAME_CHARS, MAX_SYMBOL_CHARS, MAX_TRANSACTION_CHARS, MAX_URL_CHARS,
+    MAX_USER_EMAIL_CHARS, MAX_USER_ID_CHARS,
 };
 use crate::model::{
-    Event, Exception, ExceptionList, Frame, Level, Mechanism, Message, Protocol, Sdk, Source, Stacktrace,
+    Breadcrumb, Contexts, Event, Exception, ExceptionList, Frame, Level, Mechanism, Message, Object, Protocol, Request,
+    Sdk, Source, Stacktrace, TraceContext, User,
 };
-use crate::time::{parse_value, to_model};
+use crate::time::{self, Time, parse_value, to_model};
 
 /// The SDK name of a batch with no `sdk` object.
 pub const UNKNOWN_SDK: &str = "unknown";
+
+/// The largest difference between `sent_at` and `received_at` that changes
+/// nothing, in seconds (`docs/ingest-v1.md`, section 5).
+pub const CLOCK_TOLERANCE_SECONDS: i64 = 60;
+
+/// The context of the server facts about the event.
+pub const RUSTYBAR_CONTEXT: &str = "rustybar";
+
+/// The contexts of the SDK that the normalizer drops. The server writes
+/// `rustybar`, and `trace` comes from the top-level `trace` object.
+const SERVER_CONTEXTS: [&str; 2] = ["trace", RUSTYBAR_CONTEXT];
 
 /// The fields of the batch that each event of the batch gets. The HTTP
 /// handler writes them into the spool record of each event item.
@@ -40,7 +64,7 @@ pub struct Batch {
     /// The `sdk` object of the batch.
     pub sdk: Option<Value>,
     /// The `sent_at` time of the batch, as the SDK sent it. The clock
-    /// correction of slice S4 reads it.
+    /// correction reads it.
     pub sent_at: Option<String>,
 }
 
@@ -57,7 +81,23 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         return Err(NormalizeError::NotAnObject);
     };
     let get = |key: &str| input.get(key).filter(|value| !value.is_null());
-    let timestamp = get("timestamp").and_then(parse_value).unwrap_or(received.received_at);
+    let skew = clock_skew(batch.sent_at.as_deref(), &received.received_at);
+    let timestamp = get("timestamp")
+        .and_then(parse_value)
+        .and_then(|time| corrected(time, skew))
+        .unwrap_or(received.received_at);
+    let request_input = get("request");
+
+    let mut server_facts = Object::new();
+    if let Some(skew) = skew {
+        server_facts.insert("clock_skew_seconds".into(), Value::from(skew.num_seconds()));
+    }
+    if let Some(omitted) = text(
+        request_input.and_then(|r| r.get("body_omitted")),
+        MAX_CONTEXT_VALUE_CHARS,
+    ) {
+        server_facts.insert("request_body_omitted".into(), Value::String(omitted));
+    }
 
     let mut event = Event {
         event_id: received.event_id.clone(),
@@ -74,10 +114,10 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         message: get("message").and_then(message),
         exception: get("exceptions").and_then(exceptions),
         stacktrace: get("stacktrace").and_then(stacktrace),
-        breadcrumbs: None,
-        user: None,
-        request: None,
-        contexts: None,
+        breadcrumbs: get("breadcrumbs").and_then(|value| breadcrumbs(value, &timestamp, skew)),
+        user: get("user").and_then(|value| user(value, received.client_ip.as_deref())),
+        request: request_input.and_then(request),
+        contexts: contexts(get("contexts"), get("trace"), server_facts),
         tags: get("tags").and_then(tags),
         extra: free_object(get("extra")),
         fingerprint: get("fingerprint").and_then(fingerprint),
@@ -88,9 +128,30 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
             endpoint: received.endpoint,
         },
     };
+    if event.platform == "javascript" {
+        fill_javascript_modules(&mut event);
+    }
     finish(&mut event);
 
     Ok(event)
+}
+
+/// The clock correction of `docs/ingest-v1.md`, section 5: `received_at`
+/// minus `sent_at`, when the two times differ by more than 60 seconds. A
+/// missing or bad `sent_at` gives no correction.
+fn clock_skew(sent_at: Option<&str>, received_at: &Time) -> Option<TimeDelta> {
+    let sent_at = time::parse_text(sent_at?)?;
+    let skew = received_at.signed_duration_since(sent_at);
+    (skew.abs() > TimeDelta::seconds(CLOCK_TOLERANCE_SECONDS)).then_some(skew)
+}
+
+/// A time of the SDK after the clock correction. A time that the
+/// correction moves outside the years 0001 to 9999 is `None`.
+fn corrected(time: Time, skew: Option<TimeDelta>) -> Option<Time> {
+    match skew {
+        Some(skew) => time::shift(&time, skew),
+        None => Some(time),
+    }
 }
 
 /// The SDK of the batch. A batch with no `sdk` object, or with no
@@ -223,6 +284,234 @@ fn frame(map: &Map<String, Value>) -> Frame {
     }
 }
 
+/// `breadcrumbs`, oldest first. The model keeps the newest 100. A
+/// breadcrumb with no time gets the time of the event.
+fn breadcrumbs(value: &Value, event_time: &Time, skew: Option<TimeDelta>) -> Option<Vec<Breadcrumb>> {
+    let crumbs = map_newest(value.as_array()?, MAX_BREADCRUMBS, |item| {
+        let map = item.as_object()?;
+        let time = map
+            .get("timestamp")
+            .and_then(parse_value)
+            .and_then(|time| corrected(time, skew))
+            .unwrap_or(*event_time);
+        Some(Breadcrumb {
+            timestamp: to_model(&time),
+            ty: text(map.get("type"), MAX_BREADCRUMB_TYPE_CHARS).unwrap_or_else(|| "default".into()),
+            category: text(map.get("category"), MAX_BREADCRUMB_CATEGORY_CHARS),
+            message: text(map.get("message"), MAX_BREADCRUMB_MESSAGE_CHARS),
+            level: level(map.get("level")).unwrap_or(Level::Info),
+            data: free_object(map.get("data")),
+        })
+    });
+    (!crumbs.is_empty()).then_some(crumbs)
+}
+
+/// `user`. A number `id` becomes a string. When `infer_ip` is true and
+/// `ip_address` is missing, `ip_address` is the client address of the HTTP
+/// request. The model does not keep `infer_ip`.
+fn user(value: &Value, client_ip: Option<&str>) -> Option<User> {
+    let map = value.as_object()?;
+    let infer_ip = boolean(map.get("infer_ip")) == Some(true);
+    let ip_address = text(map.get("ip_address"), MAX_IP_ADDRESS_CHARS)
+        .or_else(|| client_ip.filter(|_| infer_ip).map(|ip| cut(ip, MAX_IP_ADDRESS_CHARS)));
+    let user = User {
+        id: text(map.get("id"), MAX_USER_ID_CHARS),
+        email: text(map.get("email"), MAX_USER_EMAIL_CHARS),
+        username: text(map.get("username"), MAX_USER_ID_CHARS),
+        name: text(map.get("name"), MAX_USER_EMAIL_CHARS),
+        ip_address,
+        data: free_object(map.get("data")),
+    };
+    let empty = user.id.is_none()
+        && user.email.is_none()
+        && user.username.is_none()
+        && user.name.is_none()
+        && user.ip_address.is_none()
+        && user.data.is_none();
+    (!empty).then_some(user)
+}
+
+/// `request`. `body` becomes `data`. A query string in `url` moves to
+/// `query_string`, and `query` wins over it. `body_omitted` goes to
+/// `contexts.rustybar`, not here.
+fn request(value: &Value) -> Option<Request> {
+    let map = value.as_object()?;
+    let (url, url_query) = match map.get("url") {
+        Some(Value::String(url)) if !url.is_empty() => {
+            let (url, query) = split_url(url);
+            (Some(cut_owned(url, MAX_URL_CHARS)), query)
+        }
+        _ => (None, None),
+    };
+    let request = Request {
+        method: method(map.get("method")),
+        url,
+        query_string: map
+            .get("query")
+            .and_then(query_string)
+            .or_else(|| url_query.map(|query| cut_owned(query, MAX_URL_CHARS))),
+        headers: map.get("headers").and_then(pairs_map),
+        cookies: map.get("cookies").and_then(cookies),
+        env: string_map(map.get("env")),
+        data: map.get("body").and_then(request_body),
+    };
+    let empty = request.method.is_none()
+        && request.url.is_none()
+        && request.query_string.is_none()
+        && request.headers.is_none()
+        && request.cookies.is_none()
+        && request.env.is_none()
+        && request.data.is_none();
+    (!empty).then_some(request)
+}
+
+/// `request.query`. An object gives `key=value` pairs, form-encoded and
+/// joined with `&`. A list value gives one pair for each value, for
+/// example `items=12&items=15`. A string loses one leading `?`.
+fn query_string(value: &Value) -> Option<String> {
+    let text = match value {
+        Value::String(text) => text.strip_prefix('?').unwrap_or(text).to_owned(),
+        Value::Object(map) => form_encode(map.iter().flat_map(|(key, value)| {
+            let values: Vec<String> = match value {
+                Value::Array(items) => items.iter().filter_map(scalar_string).collect(),
+                other => scalar_string(other).into_iter().collect(),
+            };
+            values.into_iter().map(move |value| (key.as_str(), value))
+        })),
+        _ => return None,
+    };
+    (!text.is_empty()).then(|| cut_owned(text, MAX_URL_CHARS))
+}
+
+/// The contexts of the SDK, the `trace` object and the server facts
+/// (`contexts.rustybar`).
+fn contexts(value: Option<&Value>, trace: Option<&Value>, server_facts: Object) -> Option<Contexts> {
+    let empty = Map::new();
+    let map = value.and_then(Value::as_object).unwrap_or(&empty);
+    let mut contexts = context_map(map, &SERVER_CONTEXTS);
+    contexts.trace = trace.and_then(trace_context);
+    if !server_facts.is_empty() {
+        contexts.other.insert(RUSTYBAR_CONTEXT.into(), server_facts);
+    }
+    (!super::sentry::is_empty(&contexts)).then_some(contexts)
+}
+
+/// `trace`: the W3C ids in lowercase. An id with a wrong length or a
+/// character that is not hex is dropped.
+fn trace_context(value: &Value) -> Option<TraceContext> {
+    let map = value.as_object()?;
+    let trace = TraceContext {
+        trace_id: hex_id(map.get("trace_id"), 32),
+        span_id: hex_id(map.get("span_id"), 16),
+        parent_span_id: hex_id(map.get("parent_span_id"), 16),
+        op: None,
+        status: None,
+        data: None,
+        other: Map::new(),
+    };
+    let empty = trace.trace_id.is_none() && trace.span_id.is_none() && trace.parent_span_id.is_none();
+    (!empty).then_some(trace)
+}
+
+/// Gives each frame of a `javascript` event with no `module` the module of
+/// its URL (`abs_path`, else `filename`).
+fn fill_javascript_modules(event: &mut Event) {
+    let chains = event
+        .exception
+        .iter_mut()
+        .flat_map(|list| list.values.iter_mut())
+        .filter_map(|exception| exception.stacktrace.as_mut());
+    let frames = chains
+        .chain(event.stacktrace.as_mut())
+        .flat_map(|stacktrace| stacktrace.frames.iter_mut());
+    for frame in frames.filter(|frame| frame.module.is_none()) {
+        frame.module = frame
+            .abs_path
+            .as_deref()
+            .or(frame.filename.as_deref())
+            .and_then(javascript_module);
+    }
+}
+
+/// The module of a JavaScript file: the path of the URL with no origin, no
+/// query and no fragment, and with no content hash in the file name.
+/// `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes
+/// `build/assets/app.js`.
+pub fn javascript_module(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let path = match path.split_once("://") {
+        Some((scheme, rest)) if is_scheme(scheme) => rest.find('/').map_or("", |slash| &rest[slash..]),
+        _ => path,
+    };
+    let path = path.trim_start_matches('/');
+    let (folder, file) = match path.rsplit_once('/') {
+        Some((folder, file)) => (Some(folder), file),
+        None => (None, path),
+    };
+    if file.is_empty() {
+        return None;
+    }
+    let (stem, extension) = match file.rfind('.') {
+        Some(dot) if dot > 0 => file.split_at(dot),
+        _ => (file, ""),
+    };
+    let stem = without_content_hash(stem);
+    let module = match folder {
+        Some(folder) => format!("{folder}/{stem}{extension}"),
+        None => format!("{stem}{extension}"),
+    };
+    Some(cut_owned(module, MAX_SYMBOL_CHARS))
+}
+
+/// True when the text is a URL scheme, for example `https` or `app`.
+fn is_scheme(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_alphabetic())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// The length of a content hash of Rollup (Vite) and esbuild.
+const SHORT_HASH_LENGTH: usize = 8;
+
+/// The file name with no content hash at its end. A content hash follows a
+/// `-` or a `.`, and it is one of these:
+///
+/// - 8 to 32 lowercase hex characters with at least one digit, as webpack
+///   and the older Vite versions make.
+/// - 8 characters of `A-Z`, `a-z`, `0-9`, `_` and `-` with at least one digit
+///   or one uppercase letter, as Rollup (Vite) and esbuild make.
+///
+/// The second rule reads the last 8 characters, because a Rollup hash can
+/// contain a `-`. A word such as `polyfill` is not a hash.
+fn without_content_hash(stem: &str) -> &str {
+    let is_separator = |index: usize| stem.as_bytes().get(index).is_some_and(|b| matches!(b, b'-' | b'.'));
+    let hash_after = |index: usize| stem.get(index + 1..).unwrap_or_default();
+    let name_before = |index: usize| stem.get(..index).unwrap_or(stem);
+
+    if let Some(separator) = stem.rfind(['-', '.']) {
+        let hash = hash_after(separator);
+        let hex = (SHORT_HASH_LENGTH..=32).contains(&hash.len())
+            && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && hash.bytes().any(|b| b.is_ascii_digit());
+        if separator > 0 && hex {
+            return name_before(separator);
+        }
+    }
+    let Some(separator) = stem.len().checked_sub(SHORT_HASH_LENGTH + 1) else {
+        return stem;
+    };
+    if separator == 0 || !is_separator(separator) {
+        return stem;
+    }
+    let hash = hash_after(separator);
+    let short = hash
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && hash.bytes().any(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
+    if short { name_before(separator) } else { stem }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,7 +521,7 @@ mod tests {
     fn received() -> Received {
         Received {
             event_id: "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e".into(),
-            received_at: crate::time::parse_text("2026-12-16T10:00:01Z").unwrap(),
+            received_at: time::parse_text("2026-12-16T10:00:01Z").unwrap(),
             client_ip: Some("203.0.113.9".into()),
             endpoint: Endpoint::Batch,
         }
@@ -385,5 +674,286 @@ mod tests {
 
         assert!(!text.contains("\\u0000"), "{text}");
         assert_eq!(event.sdk.unwrap().name, "rustybar.php");
+    }
+
+    fn received_from(client_ip: Option<&str>) -> Received {
+        Received {
+            client_ip: client_ip.map(str::to_owned),
+            ..received()
+        }
+    }
+
+    fn sent_at(text: &str) -> Batch {
+        Batch {
+            sent_at: Some(text.into()),
+            ..batch()
+        }
+    }
+
+    fn rustybar_context(event: &Event) -> Option<&Object> {
+        event.contexts.as_ref()?.other.get(RUSTYBAR_CONTEXT)
+    }
+
+    #[test]
+    fn a_skew_of_more_than_60_seconds_moves_each_time() {
+        let data = json!({
+            "timestamp": "2026-12-16T09:57:59.870Z",
+            "breadcrumbs": [{"timestamp": "2026-12-16T09:57:41.120Z"}, {"message": "no time"}],
+        });
+        // received_at is 10:00:01. The client clock is 120.6 seconds behind.
+        let event = normalize(&data, &sent_at("2026-12-16T09:58:00.400Z"), &received()).unwrap();
+
+        assert_eq!(event.timestamp, "2026-12-16T10:00:00.470000Z");
+        let crumbs = event.breadcrumbs.as_ref().unwrap();
+        assert_eq!(crumbs[0].timestamp, "2026-12-16T09:59:41.720000Z");
+        // A breadcrumb with no time gets the corrected time of the event.
+        assert_eq!(crumbs[1].timestamp, event.timestamp);
+        // The skew is an integer in whole seconds, with the fraction dropped.
+        assert_eq!(
+            rustybar_context(&event),
+            Some(&json!({"clock_skew_seconds": 120}).as_object().unwrap().clone())
+        );
+    }
+
+    #[test]
+    fn a_client_clock_that_is_ahead_gives_a_negative_skew() {
+        let data = json!({"timestamp": "2026-12-16T10:05:00.900Z"});
+        let event = normalize(&data, &sent_at("2026-12-16T10:05:01.900Z"), &received()).unwrap();
+
+        assert_eq!(event.timestamp, "2026-12-16T10:00:00.000000Z");
+        assert_eq!(rustybar_context(&event).unwrap()["clock_skew_seconds"], -300);
+    }
+
+    #[test]
+    fn a_skew_of_60_seconds_or_less_changes_nothing() {
+        let data =
+            json!({"timestamp": "2026-12-16T09:59:00.000Z", "breadcrumbs": [{"timestamp": "2026-12-16T09:58:00Z"}]});
+        for sent in ["2026-12-16T09:59:01Z", "2026-12-16T10:01:01Z", "not a time"] {
+            let event = normalize(&data, &sent_at(sent), &received()).unwrap();
+            assert_eq!(event.timestamp, "2026-12-16T09:59:00.000000Z", "{sent}");
+            assert_eq!(event.breadcrumbs.unwrap()[0].timestamp, "2026-12-16T09:58:00.000000Z");
+            assert!(event.contexts.is_none(), "{sent}");
+        }
+        let event = normalize(&data, &Batch::default(), &received()).unwrap();
+        assert_eq!(event.timestamp, "2026-12-16T09:59:00.000000Z");
+    }
+
+    #[test]
+    fn the_correction_does_not_move_the_received_time() {
+        // An event with no timestamp gets received_at, which needs no correction.
+        let event = normalize(&json!({}), &sent_at("2026-12-16T09:00:00Z"), &received()).unwrap();
+        assert_eq!(event.timestamp, "2026-12-16T10:00:01.000000Z");
+        assert_eq!(rustybar_context(&event).unwrap()["clock_skew_seconds"], 3601);
+    }
+
+    #[test]
+    fn a_corrected_time_out_of_range_becomes_the_received_time() {
+        let data = json!({"timestamp": "9999-12-31T23:59:00Z", "breadcrumbs": [{"timestamp": "9999-12-31T23:59:00Z"}]});
+        let event = normalize(&data, &sent_at("0001-01-01T00:00:00Z"), &received()).unwrap();
+        assert_eq!(event.timestamp, "2026-12-16T10:00:01.000000Z");
+        assert_eq!(event.breadcrumbs.unwrap()[0].timestamp, event.timestamp);
+    }
+
+    #[test]
+    fn the_sdk_cannot_write_the_server_contexts() {
+        let data = json!({
+            "contexts": {
+                "rustybar": {"clock_skew_seconds": 9999},
+                "trace": {"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"},
+                "os": {"name": "Linux", "kernel_version": "6.12"},
+                "device": {"family": "Desktop", "arch": "x86_64"},
+                "job": {"name": "App\\Jobs\\SendInvoice", "attempts": 3},
+                "not_an_object": 7,
+            },
+        });
+        let event = normalize(&data, &batch(), &received()).unwrap();
+        let contexts = event.contexts.unwrap();
+
+        assert!(contexts.trace.is_none());
+        assert!(!contexts.other.contains_key(RUSTYBAR_CONTEXT));
+        assert!(!contexts.other.contains_key("not_an_object"));
+        let os = contexts.os.unwrap();
+        assert_eq!(os.name.as_deref(), Some("Linux"));
+        assert_eq!(os.other["kernel_version"], "6.12");
+        assert_eq!(contexts.device.unwrap().arch.as_deref(), Some("x86_64"));
+        assert_eq!(contexts.other["job"]["attempts"], 3);
+    }
+
+    #[test]
+    fn the_trace_object_becomes_the_trace_context() {
+        let data = json!({"trace": {
+            "trace_id": "4BF92F3577B34DA6A3CE929D0E0E4736",
+            "span_id": "00f067aa0ba902b7",
+            "parent_span_id": "short",
+            "sampled": true,
+        }});
+        let event = normalize(&data, &batch(), &received()).unwrap();
+        let trace = event.contexts.unwrap().trace.unwrap();
+
+        assert_eq!(trace.trace_id.as_deref(), Some("4bf92f3577b34da6a3ce929d0e0e4736"));
+        assert_eq!(trace.span_id.as_deref(), Some("00f067aa0ba902b7"));
+        assert!(trace.parent_span_id.is_none());
+        assert!(trace.other.is_empty());
+        let bad = normalize(&json!({"trace": {"trace_id": "xyz"}}), &batch(), &received()).unwrap();
+        assert!(bad.contexts.is_none());
+    }
+
+    #[test]
+    fn infer_ip_fills_only_a_missing_ip_address() {
+        let infer = json!({"user": {"id": 42, "infer_ip": true}});
+        let user = normalize(&infer, &batch(), &received()).unwrap().user.unwrap();
+        assert_eq!(user.id.as_deref(), Some("42"));
+        assert_eq!(user.ip_address.as_deref(), Some("203.0.113.9"));
+
+        let given = json!({"user": {"ip_address": "192.0.2.1", "infer_ip": true}});
+        let user = normalize(&given, &batch(), &received()).unwrap().user.unwrap();
+        assert_eq!(user.ip_address.as_deref(), Some("192.0.2.1"));
+
+        for data in [
+            json!({"user": {"id": "7"}}),
+            json!({"user": {"id": "7", "infer_ip": false}}),
+        ] {
+            let user = normalize(&data, &batch(), &received()).unwrap().user.unwrap();
+            assert!(user.ip_address.is_none(), "{data}");
+        }
+        let no_client = normalize(&infer, &batch(), &received_from(None)).unwrap().user.unwrap();
+        assert!(no_client.ip_address.is_none());
+        // `infer_ip` alone is not a user.
+        let alone = json!({"user": {"infer_ip": true}});
+        assert!(
+            normalize(&alone, &batch(), &received_from(None))
+                .unwrap()
+                .user
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_user_keeps_only_the_fields_of_the_protocol() {
+        let data = json!({"user": {
+            "id": "7", "email": "ana@example.com", "username": "ana", "name": "Ana",
+            "data": {"plan": "pro"}, "segment": "dropped",
+        }});
+        let user = normalize(&data, &batch(), &received()).unwrap().user.unwrap();
+
+        assert_eq!(user.email.as_deref(), Some("ana@example.com"));
+        assert_eq!(user.username.as_deref(), Some("ana"));
+        assert_eq!(user.name.as_deref(), Some("Ana"));
+        assert_eq!(Value::Object(user.data.unwrap()), json!({"plan": "pro"}));
+    }
+
+    #[test]
+    fn a_query_list_gives_one_pair_for_each_value() {
+        let data = json!({"request": {
+            "method": "post",
+            "url": "https://shop.example.com/checkout?ignored=1#top",
+            "query": {"step": "pay", "items": ["12", 15], "q": "a b", "skip": {"a": 1}},
+            "body": {"order": 77},
+            "body_omitted": "too_large",
+            "env": {"REMOTE_ADDR": "10.0.0.1"},
+            "cookies": {"theme": "dark"},
+        }});
+        let event = normalize(&data, &batch(), &received()).unwrap();
+        let request = event.request.as_ref().unwrap();
+
+        assert_eq!(request.method.as_deref(), Some("POST"));
+        assert_eq!(request.url.as_deref(), Some("https://shop.example.com/checkout"));
+        assert_eq!(
+            request.query_string.as_deref(),
+            Some("step=pay&items=12&items=15&q=a+b")
+        );
+        assert_eq!(request.data, Some(json!({"order": 77})));
+        assert_eq!(request.env.as_ref().unwrap()["REMOTE_ADDR"], "10.0.0.1");
+        assert_eq!(request.cookies.as_ref().unwrap()["theme"], "dark");
+        assert_eq!(rustybar_context(&event).unwrap()["request_body_omitted"], "too_large");
+    }
+
+    #[test]
+    fn a_string_query_loses_its_leading_question_mark() {
+        for (query, expected) in [
+            ("?tab=payment", Some("tab=payment")),
+            ("a=1&a=2", Some("a=1&a=2")),
+            ("?", None),
+        ] {
+            let data = json!({"request": {"url": "https://shop.example.com/cart", "query": query}});
+            let request = normalize(&data, &batch(), &received()).unwrap().request.unwrap();
+            assert_eq!(request.query_string.as_deref(), expected, "{query}");
+        }
+        let in_url = json!({"request": {"url": "https://shop.example.com/cart?tab=payment"}});
+        let request = normalize(&in_url, &batch(), &received()).unwrap().request.unwrap();
+        assert_eq!(request.query_string.as_deref(), Some("tab=payment"));
+    }
+
+    #[test]
+    fn breadcrumbs_get_the_default_type_and_level() {
+        let crumbs: Vec<Value> = (0..105)
+            .map(|n| json!({"timestamp": "2026-12-16T09:59:00Z", "message": format!("m{n}")}))
+            .collect();
+        let event = normalize(&json!({"breadcrumbs": crumbs}), &batch(), &received()).unwrap();
+        let crumbs = event.breadcrumbs.unwrap();
+
+        assert_eq!(crumbs.len(), MAX_BREADCRUMBS);
+        assert_eq!(crumbs[0].message.as_deref(), Some("m5"));
+        assert_eq!(crumbs[0].ty, "default");
+        assert_eq!(crumbs[0].level, Level::Info);
+    }
+
+    #[test]
+    fn javascript_frames_get_a_module_with_no_hash() {
+        let cases = [
+            (
+                "https://shop.example.com/build/assets/app-3f9c2a1b.js",
+                Some("build/assets/app.js"),
+            ),
+            (
+                "https://shop.example.com/assets/index-BmK3xQ9_.js?v=2#x",
+                Some("assets/index.js"),
+            ),
+            (
+                "https://shop.example.com/assets/Show-B-c1Xy_9.mjs",
+                Some("assets/Show.mjs"),
+            ),
+            ("https://cdn.example.com/main.3f9c2a1b5e6d7f8a9b0c.js", Some("main.js")),
+            ("https://cdn.example.com/chunk-ABCD1234.js", Some("chunk.js")),
+            (
+                "https://shop.example.com/js/app-polyfill.js",
+                Some("js/app-polyfill.js"),
+            ),
+            (
+                "https://shop.example.com/js/jquery-3.7.1.min.js",
+                Some("js/jquery-3.7.1.min.js"),
+            ),
+            ("app:///src/main.js", Some("src/main.js")),
+            ("/build/assets/app-3f9c2a1b.js", Some("build/assets/app.js")),
+            ("https://shop.example.com/", None),
+        ];
+        for (url, expected) in cases {
+            assert_eq!(javascript_module(url).as_deref(), expected, "{url}");
+        }
+    }
+
+    #[test]
+    fn the_module_rule_applies_only_to_javascript_frames_with_no_module() {
+        let frames = json!([
+            {"function": "a", "abs_path": "https://shop.example.com/assets/app-3f9c2a1b.js"},
+            {"function": "b", "file": "https://shop.example.com/assets/app-3f9c2a1b.js", "module": "given"},
+            {"function": "c"},
+        ]);
+        let data = |platform: &str| json!({"platform": platform, "exceptions": [{"type": "E", "frames": frames}], "stacktrace": {"frames": frames}});
+
+        let event = normalize(&data("javascript"), &batch(), &received()).unwrap();
+        for stack in [
+            &event.exception.unwrap().values[0].stacktrace.clone().unwrap(),
+            &event.stacktrace.unwrap(),
+        ] {
+            let modules: Vec<Option<&str>> = stack.frames.iter().map(|frame| frame.module.as_deref()).collect();
+            assert_eq!(modules, [None, Some("given"), Some("assets/app.js")]);
+        }
+        let node = normalize(&data("node"), &batch(), &received())
+            .unwrap()
+            .stacktrace
+            .unwrap();
+        let modules: Vec<Option<&str>> = node.frames.iter().map(|frame| frame.module.as_deref()).collect();
+        assert_eq!(modules, [None, Some("given"), None]);
     }
 }

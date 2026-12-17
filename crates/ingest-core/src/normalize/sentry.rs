@@ -306,7 +306,7 @@ pub(crate) fn pairs_map(value: &Value) -> Option<StringMap> {
     (!result.is_empty()).then_some(result)
 }
 
-fn cookies(value: &Value) -> Option<StringMap> {
+pub(crate) fn cookies(value: &Value) -> Option<StringMap> {
     match value {
         Value::String(text) => {
             let map: StringMap = text
@@ -324,7 +324,14 @@ fn cookies(value: &Value) -> Option<StringMap> {
 }
 
 fn contexts(value: &Value) -> Option<Contexts> {
-    let map = value.as_object()?;
+    let contexts = context_map(value.as_object()?, &[]);
+    (!is_empty(&contexts)).then_some(contexts)
+}
+
+/// Maps an object of contexts. `os`, `runtime`, `browser`, `device` and
+/// `trace` get their typed fields. Each other object is a free context. The
+/// names in `skip` and a context that is not an object are dropped.
+pub(crate) fn context_map(map: &Map<String, Value>, skip: &[&str]) -> Contexts {
     let mut contexts = Contexts {
         os: None,
         runtime: None,
@@ -337,6 +344,9 @@ fn contexts(value: &Value) -> Option<Contexts> {
         let Value::Object(context) = value else {
             continue;
         };
+        if skip.contains(&name.as_str()) {
+            continue;
+        }
         match name.as_str() {
             "os" => contexts.os = Some(named_context(context)),
             "runtime" => contexts.runtime = Some(named_context(context)),
@@ -348,13 +358,17 @@ fn contexts(value: &Value) -> Option<Contexts> {
             }
         }
     }
-    let empty = contexts.os.is_none()
+    contexts
+}
+
+/// True when the contexts have no context.
+pub(crate) fn is_empty(contexts: &Contexts) -> bool {
+    contexts.os.is_none()
         && contexts.runtime.is_none()
         && contexts.browser.is_none()
         && contexts.device.is_none()
         && contexts.trace.is_none()
-        && contexts.other.is_empty();
-    (!empty).then_some(contexts)
+        && contexts.other.is_empty()
 }
 
 /// The keys of a context that are not typed fields, as a free-form object.
@@ -375,7 +389,7 @@ pub(crate) fn named_context(context: &Map<String, Value>) -> NamedContext {
     }
 }
 
-fn device_context(context: &Map<String, Value>) -> DeviceContext {
+pub(crate) fn device_context(context: &Map<String, Value>) -> DeviceContext {
     let typed = ["name", "family", "model", "brand", "arch", "simulator"];
     DeviceContext {
         name: text(context.get("name"), MAX_CONTEXT_VALUE_CHARS),
@@ -403,7 +417,7 @@ fn trace_context(context: &Map<String, Value>) -> TraceContext {
 
 /// A trace or span id: lowercase hex of the correct length. Any other value
 /// is dropped.
-fn hex_id(value: Option<&Value>, length: usize) -> Option<String> {
+pub(crate) fn hex_id(value: Option<&Value>, length: usize) -> Option<String> {
     let id = value?.as_str()?.to_ascii_lowercase();
     (id.len() == length && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
 }
