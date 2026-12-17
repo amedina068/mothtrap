@@ -124,3 +124,10 @@ async fn sync_channels(rule_id: i64, channel_ids: &[i64]) -> laravel::Result<()>
 pub async fn set_active(rule: &mut AlertRule, is_active: bool) -> laravel::Result<()> {
     update!(rule { is_active }).await
 }
+
+/// Deletes a rule. Its channel links go with it (the foreign key cascades).
+pub async fn delete_alert_rule(rule: AlertRule) -> laravel::Result<()> {
+    rule.delete().await?;
+
+    Ok(())
+}

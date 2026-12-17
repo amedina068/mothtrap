@@ -6,6 +6,7 @@ use laravel::view::minijinja::{Environment, Value};
 use serde_json::Value as Json;
 
 use crate::support::file_cache::FileCache;
+use crate::support::html::escape;
 
 pub fn register(environment: &mut Environment<'static>) {
     environment.add_function("fonts", fonts);
@@ -85,12 +86,4 @@ fn read_fonts(public: &Path, manifest_path: &Path) -> Option<Fonts> {
         tags,
         css: css.filter(|css| !css.is_empty()).map(|css| css.replace("</", "<\\/")),
     })
-}
-
-fn escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }

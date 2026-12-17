@@ -9,6 +9,7 @@ use crate::actions::create_project::create_project;
 use crate::http::handlers::first_event;
 use crate::http::toast_success;
 use crate::models::{Project, Role, User};
+use crate::queries;
 use crate::queries::project_stats::{self, ProjectStats};
 use crate::services::platforms::{self, Platform};
 use crate::services::{current_organization, project_access};
@@ -54,11 +55,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         ));
     };
 
-    let projects = Project::query()
-        .filter(Project::organization_id.eq(membership.organization.id) & Project::is_live())
-        .order_by(Project::name.asc())
-        .get()
-        .await?;
+    let projects = queries::projects::live_of_organization(membership.organization.id).await?;
     let ids: Vec<i64> = projects.iter().map(|project| project.id).collect();
     let cards: Vec<ProjectCard> = projects
         .into_iter()

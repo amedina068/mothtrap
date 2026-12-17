@@ -185,3 +185,10 @@ async fn join(organization_id: i64, user_id: i64, role: Role) -> laravel::Result
 
     Ok(())
 }
+
+/// Revokes an invitation: the link stops working at once.
+pub async fn revoke(invitation: OrganizationInvitation) -> laravel::Result<()> {
+    invitation.delete().await?;
+
+    Ok(())
+}

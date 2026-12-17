@@ -2,7 +2,6 @@
 //! and then joins with one click. The page posts to its own URL, so no page prop holds the token.
 
 use laravel::auth::Auth;
-use laravel::db;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -13,6 +12,7 @@ use crate::actions::invitations::{self, Joiner, NOT_VALID};
 use crate::http::handlers::{projects, session};
 use crate::http::toast_success as toast;
 use crate::models::{Organization, OrganizationInvitation, User};
+use crate::services::users;
 use crate::support::utc;
 
 pub const OTHER_EMAIL: &str = "This invitation is for another email address. Log out, then open the link again.";
@@ -44,7 +44,7 @@ pub async fn show(auth: Auth<User>, Params(token): Params<String>) -> laravel::R
     let mode = match auth.user().await? {
         Some(user) if user.email.eq_ignore_ascii_case(&invitation.email) => "join",
         Some(_) => "other",
-        None if has_account(&invitation.email).await? => "login",
+        None if users::has_account(&invitation.email).await? => "login",
         None => "new",
     };
 
@@ -72,7 +72,7 @@ pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Req
     let joiner = match auth.user().await? {
         Some(user) if user.email.eq_ignore_ascii_case(&invitation.email) => Joiner::Existing(Box::new(user)),
         Some(_) => invalid!(token => OTHER_EMAIL),
-        None if has_account(&invitation.email).await? => {
+        None if users::has_account(&invitation.email).await? => {
             request.session()?.put(INTENDED, request.full_url());
 
             return Ok(redirect!(session::create));
@@ -104,11 +104,4 @@ async fn pending(token: &str) -> laravel::Result<Option<OrganizationInvitation>>
     Ok(OrganizationInvitation::find_by_token(token)
         .await?
         .filter(OrganizationInvitation::is_pending))
-}
-
-/// Whether a user with this email (in any case) exists.
-async fn has_account(email: &str) -> laravel::Result<bool> {
-    let email = email.to_lowercase();
-
-    User::query().filter(db::raw!("lower(email) = {email}")).exists().await
 }

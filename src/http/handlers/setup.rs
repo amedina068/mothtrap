@@ -16,6 +16,7 @@ use serde_json::json;
 use crate::actions::create_instance_owner::{self, NewOwner};
 use crate::http::handlers::{dashboard, first_event};
 use crate::models::{Project, User};
+use crate::queries;
 use crate::services::{current_organization, instance_setup};
 
 const SESSION_TOKEN: &str = "setup_token";
@@ -163,11 +164,7 @@ async fn first_project(owner: &User) -> laravel::Result<Option<Project>> {
         return Ok(None);
     };
 
-    Project::query()
-        .filter(Project::organization_id.eq(membership.organization.id))
-        .order_by(Project::id.asc())
-        .first()
-        .await
+    queries::projects::first_of_organization(membership.organization.id).await
 }
 
 /// An operator can paste the full setup URL into the token field, so this also reads the token

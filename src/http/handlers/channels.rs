@@ -2,22 +2,20 @@
 //! Admins and owners change them. Every member reads the list, with a masked target and no
 //! stored secret.
 
-use std::collections::HashMap;
-
 use laravel::auth::Authenticated;
-use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::{Rules, ValidatesRequest};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::actions::notification_channels::{SavedChannel, create_channel, update_channel};
+use crate::actions::notification_channels::{SavedChannel, create_channel, delete_channel, update_channel};
 use crate::alerts::deliver::{self, ChannelSendFailed};
 use crate::alerts::message::AlertMessage;
 use crate::alerts::rules;
 use crate::alerts::senders::{self, ChannelType, ConfigInput, EMAIL_FIX};
 use crate::models::{NotificationChannel, Role, User};
+use crate::queries;
 use crate::services::current_organization::{self, Membership};
 use crate::services::mail_health;
 use crate::support::utc;
@@ -38,22 +36,12 @@ struct ChannelRow {
     rules_count: i64,
 }
 
-#[derive(db::FromRow)]
-struct RuleCount {
-    notification_channel_id: i64,
-    rules: i64,
-}
-
 /// `GET /channels`.
 pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     let membership = current_organization::for_user_or_fail(&user).await?;
     let can_manage = membership.has_role(Role::Admin);
-    let channels = NotificationChannel::query()
-        .filter(NotificationChannel::organization_id.eq(membership.organization.id))
-        .order_by(NotificationChannel::name.asc())
-        .get()
-        .await?;
-    let counts = rule_counts(&channels).await?;
+    let channels = queries::channels::for_organization(membership.organization.id).await?;
+    let counts = queries::channels::rule_counts(channels.iter().map(|channel| channel.id).collect()).await?;
 
     let rows: Vec<ChannelRow> = channels
         .into_iter()
@@ -87,26 +75,6 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             can => json!({ "manage": can_manage }),
         },
     ))
-}
-
-async fn rule_counts(channels: &[NotificationChannel]) -> laravel::Result<HashMap<i64, i64>> {
-    let ids: Vec<i64> = channels.iter().map(|channel| channel.id).collect();
-
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-
-    let counts = db::query!(
-        "SELECT notification_channel_id, COUNT(*) AS rules FROM alert_rule_channel \
-         WHERE notification_channel_id IN ({...ids}) GROUP BY notification_channel_id"
-    )
-    .select_as::<RuleCount>()
-    .await?;
-
-    Ok(counts
-        .into_iter()
-        .map(|count| (count.notification_channel_id, count.rules))
-        .collect())
 }
 
 /// The form of a new channel.
@@ -205,7 +173,7 @@ pub async fn destroy(request: Request) -> laravel::Result<Redirect> {
     authorize_manage(&request).await?;
     let channel = owned_channel(&request).await?;
 
-    channel.delete().await?;
+    delete_channel(channel).await?;
     toast("success", "Channel deleted.")?;
 
     Ok(Redirect::back())
@@ -295,11 +263,7 @@ async fn owned_channel(request: &Request) -> laravel::Result<NotificationChannel
     let id: i64 = request
         .route_as("channel")
         .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-    let channel = NotificationChannel::find(id).await?.or_abort(StatusCode::NOT_FOUND)?;
-
-    if channel.organization_id != membership.organization.id {
-        return Err(laravel::abort(StatusCode::NOT_FOUND));
-    }
-
-    Ok(channel)
+    queries::channels::find_in_organization(membership.organization.id, id)
+        .await?
+        .or_abort(StatusCode::NOT_FOUND)
 }

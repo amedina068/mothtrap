@@ -8,8 +8,9 @@ use super::{bad_cursor, data, forbidden, json_with_status};
 use crate::actions::create_project::create_project;
 use crate::actions::update_project::{self, SettingsPatch};
 use crate::models::Project;
+use crate::queries::keyset_pages;
 use crate::services::api_tokens::ApiToken;
-use crate::services::page::{self, CursorValue, Keyset, Order};
+use crate::services::page;
 use crate::services::platforms::Platform;
 use crate::services::{current_organization, project_access, projects};
 use crate::support::utc;
@@ -24,28 +25,13 @@ pub struct PageQuery {
 /// `GET /api/v1/projects`: the projects of each organization of the token user, by name, then id.
 pub async fn index(token: ApiToken, Query(query): Query<PageQuery>) -> laravel::Result<Response> {
     let organizations = projects::organization_ids(token.user.id).await?;
-    let builder = laravel::db::table("projects")
-        .select(["projects.*"])
-        .filter(laravel::db::col("projects.organization_id").is_in(organizations))
-        .filter(laravel::db::col("projects.deleted_at").is_null());
-    let keyset = Keyset::new([
-        Order::text("projects.name", "name", false),
-        Order::integer("projects.id", "id", false),
-    ]);
-    let page = keyset
-        .paginate::<Project>(
-            builder,
-            page::per_page(query.per_page.as_deref()),
-            query.cursor.as_deref(),
-            |project| {
-                vec![
-                    CursorValue::Text(project.name.clone()),
-                    CursorValue::Integer(project.id),
-                ]
-            },
-        )
-        .await?
-        .map_err(|_| bad_cursor())?;
+    let page = keyset_pages::projects(
+        organizations,
+        page::per_page(query.per_page.as_deref()),
+        query.cursor.as_deref(),
+    )
+    .await?
+    .map_err(|_| bad_cursor())?;
     let data: Vec<Value> = page.items.iter().map(fields).collect();
 
     Ok(Json(page.into_page(data)).into_response())

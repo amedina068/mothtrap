@@ -3,15 +3,14 @@
 //! The app reads `X-Forwarded-For` only from the loopback and from `TRUSTED_PROXIES`. When a
 //! proxy outside the container is not in `TRUSTED_PROXIES`, the app sees the address of the proxy
 //! for each client, so each IP limit is one limit for all clients. The middleware
-//! `record_untrusted_forward` keeps the last private address that the app does not trust, and
-//! `doctor` shows it.
+//! `http::middleware::record_untrusted_forward` keeps the last private address that the app does
+//! not trust, through [`ProxyTrust`], and `doctor` shows it.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, PoisonError};
 
 use axum::extract::ConnectInfo;
 use laravel::cache;
-use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -24,9 +23,6 @@ pub const RECENT_SECONDS: i64 = 24 * 60 * 60;
 /// One write each minute is enough for `doctor`.
 const WRITE_EVERY_SECONDS: i64 = 60;
 
-/// The last record of this process, so that most requests write nothing.
-static LAST_WRITE: Mutex<Option<(IpAddr, i64)>> = Mutex::new(None);
-
 /// A private address that the app does not trust, and the Unix time of its last request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UntrustedForward {
@@ -34,36 +30,54 @@ pub struct UntrustedForward {
     pub at: i64,
 }
 
-/// Records the address of a request from a private address that the app does not trust as a
-/// proxy. A cache error does not change the answer.
-#[middleware]
-pub async fn record_untrusted_forward(request: Request, next: Next) -> laravel::Result<Response> {
-    if let Some(peer) = untrusted_sender(&request) {
-        let now = laravel::now().timestamp().as_second();
+/// The record of the untrusted private addresses of this process. The app keeps one in its
+/// container. It writes the cache at most one time each minute for one address, so most requests
+/// write nothing.
+#[derive(Debug, Default)]
+pub struct ProxyTrust {
+    last_write: Mutex<Option<(IpAddr, i64)>>,
+}
 
-        if should_write(peer, now)
-            && let Err(error) = cache::put(
-                UNTRUSTED_FORWARD,
-                UntrustedForward {
-                    address: peer.to_string(),
-                    at: now,
-                },
-                1.day(),
-            )
-            .await
-        {
-            tracing::debug!(error = %format_args!("{error:#}"), "The app cannot record the request from an untrusted private address.");
+impl ProxyTrust {
+    /// Records a request of `peer` at the Unix time `now`, when the last record is for another
+    /// address or is a minute old. A cache error does not fail the request: the log keeps it.
+    pub async fn record(&self, peer: IpAddr, now: i64) {
+        if !self.should_write(peer, now) {
+            return;
+        }
+
+        let record = UntrustedForward {
+            address: peer.to_string(),
+            at: now,
+        };
+
+        if let Err(error) = cache::put(UNTRUSTED_FORWARD, record, 1.day()).await {
+            tracing::debug!(
+                error = %format_args!("{error:#}"),
+                "The app cannot record the request from an untrusted private address."
+            );
         }
     }
 
-    Ok(next.run(request).await)
+    fn should_write(&self, peer: IpAddr, now: i64) -> bool {
+        let mut last = self.last_write.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = match *last {
+            Some((address, at)) => address != peer || now - at >= WRITE_EVERY_SECONDS,
+            None => true,
+        };
+        if due {
+            *last = Some((peer, now));
+        }
+
+        due
+    }
 }
 
 /// The address of the connection when it is a private address and the app did not take a client
 /// address from it. The framework removes `X-Forwarded-For` of an untrusted address before any
 /// middleware runs, so the app cannot see the header itself. A proxy on the host reaches the
 /// container from the gateway of the Docker network, a private address.
-fn untrusted_sender(request: &Request) -> Option<IpAddr> {
+pub fn untrusted_sender(request: &Request) -> Option<IpAddr> {
     let peer = request.extension::<ConnectInfo<SocketAddr>>()?.0.ip().to_canonical();
 
     (request.ip() == peer && is_private(peer)).then_some(peer)
@@ -79,19 +93,6 @@ fn is_private(ip: IpAddr) -> bool {
     }
 }
 
-fn should_write(peer: IpAddr, now: i64) -> bool {
-    let mut last = LAST_WRITE.lock().unwrap_or_else(PoisonError::into_inner);
-    let due = match *last {
-        Some((address, at)) => address != peer || now - at >= WRITE_EVERY_SECONDS,
-        None => true,
-    };
-    if due {
-        *last = Some((peer, now));
-    }
-
-    due
-}
-
 /// The last record, when it is less than one day old.
 pub async fn recent() -> Option<UntrustedForward> {
     let record: UntrustedForward = cache::get(UNTRUSTED_FORWARD).await.ok().flatten()?;
@@ -102,7 +103,20 @@ pub async fn recent() -> Option<UntrustedForward> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_private;
+    use super::{ProxyTrust, is_private};
+
+    #[test]
+    fn one_address_writes_at_most_one_time_each_minute() {
+        let trust = ProxyTrust::default();
+        let first = "172.18.0.1".parse().unwrap();
+        let second = "172.18.0.2".parse().unwrap();
+
+        assert!(trust.should_write(first, 100));
+        assert!(!trust.should_write(first, 159));
+        assert!(trust.should_write(second, 159));
+        assert!(trust.should_write(first, 160));
+        assert!(trust.should_write(first, 220));
+    }
 
     #[test]
     fn the_private_networks_are_private() {

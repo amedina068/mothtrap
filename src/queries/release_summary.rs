@@ -5,12 +5,14 @@ use std::collections::HashMap;
 
 use laravel::cache;
 use laravel::db;
+use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::models::Release;
+use crate::services::page;
 use crate::support::utc;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -53,6 +55,16 @@ pub async fn new_issue_counts(project_id: i64, versions: Vec<String>) -> laravel
     .await?;
 
     Ok(rows.into_iter().map(|row| (row.first_release, row.total)).collect())
+}
+
+/// One page of the releases of the project, newest first, `page::PER_PAGE` on a page. The page
+/// number comes from the request.
+pub async fn releases_page(project_id: i64) -> laravel::Result<Paginator<Release>> {
+    Release::query()
+        .filter(Release::project_id.eq(project_id))
+        .order_by(Release::id.desc())
+        .paginate(page::PER_PAGE)
+        .await
 }
 
 /// The seconds that the numbers of a page of releases stay in the cache. The event totals read

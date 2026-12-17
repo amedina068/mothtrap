@@ -68,3 +68,10 @@ fn new_secret(config: &serde_json::Map<String, Value>, previous: Option<&Value>)
 
     (Some(secret) != old).then(|| secret.to_owned())
 }
+
+/// Deletes a channel. Its rule links go with it (the foreign key cascades).
+pub async fn delete_channel(channel: NotificationChannel) -> laravel::Result<()> {
+    channel.delete().await?;
+
+    Ok(())
+}

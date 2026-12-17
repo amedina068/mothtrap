@@ -10,9 +10,9 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::actions::alert_rules::{self, RuleValues, create_alert_rule, update_alert_rule};
-use crate::models::{
-    AlertRule, AlertRuleChannel, Environment, Level, NotificationChannel, Project, Role, SignalKind, User,
-};
+use crate::models::{AlertRule, Level, Project, Role, SignalKind, User};
+use crate::queries;
+use crate::queries::alert_rules::RuleWithChannels;
 use crate::services::project_access;
 use crate::support::utc;
 
@@ -45,26 +45,11 @@ struct ChannelChoice {
 pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id): Params<i64>) -> laravel::Result<Page> {
     let (project, role) = visible_project(&user, project_id).await?;
 
-    let rules = AlertRule::query()
-        .filter(AlertRule::project_id.eq(project.id))
-        .order_by(AlertRule::name.asc())
-        .get()
-        .await?;
-    let rule_ids: Vec<i64> = rules.iter().map(|rule| rule.id).collect();
-    let links = AlertRuleChannel::query()
-        .filter(AlertRuleChannel::alert_rule_id.is_in(rule_ids))
-        .order_by(AlertRuleChannel::notification_channel_id.asc())
-        .get()
-        .await?;
-
-    let rows: Vec<RuleRow> = rules
+    let rows: Vec<RuleRow> = queries::alert_rules::for_project(project.id)
+        .await?
         .into_iter()
-        .map(|rule| RuleRow {
-            channel_ids: links
-                .iter()
-                .filter(|link| link.alert_rule_id == rule.id)
-                .map(|link| link.notification_channel_id)
-                .collect(),
+        .map(|RuleWithChannels { rule, channel_ids }| RuleRow {
+            channel_ids,
             id: rule.id,
             name: rule.name,
             trigger: rule.trigger,
@@ -78,10 +63,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id):
         })
         .collect();
 
-    let channels: Vec<ChannelChoice> = NotificationChannel::query()
-        .filter(NotificationChannel::organization_id.eq(project.organization_id))
-        .order_by(NotificationChannel::name.asc())
-        .get()
+    let channels: Vec<ChannelChoice> = queries::channels::for_organization(project.organization_id)
         .await?
         .into_iter()
         .map(|channel| ChannelChoice {
@@ -92,11 +74,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id):
         })
         .collect();
 
-    let environments: Vec<String> = Environment::query()
-        .filter(Environment::project_id.eq(project.id) & Environment::is_hidden.eq(false))
-        .order_by(Environment::name.asc())
-        .pluck(Environment::name)
-        .await?;
+    let environments = queries::environments::visible_names(project.id).await?;
 
     Ok(inertia::render(
         "alerts/Index",
@@ -196,7 +174,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
     let (project, _) = manageable_project(&user, project_id).await?;
     let rule = project_rule(&request, &project).await?;
 
-    rule.delete().await?;
+    alert_rules::delete_alert_rule(rule).await?;
     toast("Alert rule deleted.")?;
 
     Ok(Redirect::back())
@@ -204,13 +182,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
 
 /// The rule values, after a check that each channel belongs to the organization of the project.
 async fn values(form: SaveAlertRule, organization_id: i64) -> laravel::Result<RuleValues> {
-    let known: Vec<i64> = NotificationChannel::query()
-        .filter(
-            NotificationChannel::organization_id.eq(organization_id)
-                & NotificationChannel::id.is_in(form.channel_ids.clone()),
-        )
-        .pluck(NotificationChannel::id)
-        .await?;
+    let known = queries::channels::ids_in_organization(organization_id, form.channel_ids.clone()).await?;
     let mut errors = InvalidInput::new();
 
     for (index, channel_id) in form.channel_ids.iter().enumerate() {
@@ -277,11 +249,7 @@ async fn project_rule(request: &Request, project: &Project) -> laravel::Result<A
     let id: i64 = request
         .route_as("rule")
         .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-    let rule = AlertRule::find(id).await?.or_abort(StatusCode::NOT_FOUND)?;
-
-    if rule.project_id != project.id {
-        return Err(laravel::abort(StatusCode::NOT_FOUND));
-    }
-
-    Ok(rule)
+    queries::alert_rules::find(project.id, id)
+        .await?
+        .or_abort(StatusCode::NOT_FOUND)
 }

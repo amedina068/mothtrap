@@ -19,6 +19,13 @@ use crate::support::utc::iso8601;
 /// How long a reset link works, as the reset links of the framework.
 pub const RESET_MINUTES: i64 = 60;
 
+/// Whether a user with this email (in any case) exists.
+pub async fn has_account(email: &str) -> laravel::Result<bool> {
+    let email = email.to_lowercase();
+
+    User::query().filter(db::raw!("lower(email) = {email}")).exists().await
+}
+
 /// The users whose name or email holds the text, oldest first. `%` and `_` are plain text.
 pub async fn search(text: &str, limit: Option<u64>) -> laravel::Result<Vec<User>> {
     let mut query = User::query();

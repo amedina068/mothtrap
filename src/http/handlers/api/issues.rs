@@ -139,11 +139,7 @@ fn event_fields(event: &EventRow) -> Value {
 /// `GET /api/v1/issues/{issue}/comments`: the comments, oldest first, with no pagination.
 pub async fn comments(token: ApiToken, Params(issue_id): Params<u64>) -> laravel::Result<Response> {
     let (issue, _, _) = super::issue(&token, issue_id).await?;
-    let comments = IssueComment::query()
-        .filter(IssueComment::issue_id.eq(issue.id))
-        .order_by(IssueComment::id.asc())
-        .get()
-        .await?;
+    let comments = issue_detail::comments(issue.id).await?;
     let users = issue_detail::users_by_id(comments.iter().filter_map(|comment| comment.user_id).collect()).await?;
     let list: Vec<Value> = comments
         .iter()
