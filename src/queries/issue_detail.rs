@@ -52,15 +52,7 @@ pub async fn event_in_project(project_id: i64, event_id: Uuid) -> laravel::Resul
 pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<Value> {
     let event = match event {
         Some(event) => Some(event),
-        None => {
-            // The (issue_id, received_at) index of events serves this order.
-            Event::query()
-                .filter(Event::issue_id.eq(issue.id))
-                .order_by(Event::received_at.desc())
-                .order_by(Event::id.desc())
-                .first()
-                .await?
-        }
+        None => latest_event(issue.id).await?,
     };
     let payload = event.as_ref().map(payload).unwrap_or_default();
     let navigation = match &event {
@@ -80,6 +72,22 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
         "contexts": object_or_empty(payload.get("contexts")),
         "laravel": laravel_context::from(&payload),
     }))
+}
+
+/// The query of the latest event of an issue: the event that the ingest received last, and the
+/// highest id for two events of one second. The (issue_id, received_at) index of events serves
+/// this order. `tests/issue_search_explain.rs` checks the plan.
+pub fn latest_event_query(issue_id: i64) -> db::Builder<Event> {
+    Event::query()
+        .filter(Event::issue_id.eq(issue_id))
+        .order_by(Event::received_at.desc())
+        .order_by(Event::id.desc())
+}
+
+/// The latest event of an issue, or `None` when the issue has no stored event. The issue page, the
+/// REST API and the MCP `get-issue` tool show this event.
+pub async fn latest_event(issue_id: i64) -> laravel::Result<Option<Event>> {
+    latest_event_query(issue_id).first().await
 }
 
 /// The values that change with each new event. The page shows them in `issue` and polls them
@@ -153,11 +161,25 @@ pub async fn activity(issue_id: i64) -> laravel::Result<Vec<Value>> {
 /// The fields of an issue in a list and after a change, as `IssueDetail::issue()`.
 pub async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
     let assignee = match issue.assigned_user_id {
-        Some(id) => User::find(id)
-            .await?
-            .map(|user| json!({ "id": user.id, "name": user.name })),
+        Some(id) => User::find(id).await?,
         None => None,
     };
+
+    Ok(fields_with_assignee(issue, assignee.as_ref()))
+}
+
+/// The fields of each issue, in the order of `issues`. One query reads the assignees of all the
+/// issues, so a page of 100 issues makes 1 query, not 100.
+pub async fn issue_fields_many(issues: &[Issue]) -> laravel::Result<Vec<Value>> {
+    let users = users_by_id(issues.iter().filter_map(|issue| issue.assigned_user_id).collect()).await?;
+
+    Ok(issues
+        .iter()
+        .map(|issue| fields_with_assignee(issue, issue.assigned_user_id.and_then(|id| users.get(&id))))
+        .collect())
+}
+
+fn fields_with_assignee(issue: &Issue, assignee: Option<&User>) -> Value {
     let mut fields = json!({
         "id": issue.id,
         "project_id": issue.project_id,
@@ -175,14 +197,14 @@ pub async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
         "first_seen": utc::iso(issue.first_seen),
         "first_release": issue.first_release,
         "last_release": issue.last_release,
-        "assignee": assignee,
+        "assignee": assignee.map(|user| json!({ "id": user.id, "name": user.name })),
     });
 
     if let (Value::Object(fields), Value::Object(counts)) = (&mut fields, counts(issue)) {
         fields.extend(counts);
     }
 
-    Ok(fields)
+    fields
 }
 
 /// The payload of the event. A broken payload gives an empty event, so the page still shows the
@@ -443,7 +465,16 @@ fn add_column_counts(counts: &mut BTreeMap<String, Vec<(String, i64)>>, key: &st
     }
 }
 
-async fn user_names(mut ids: Vec<i64>) -> laravel::Result<HashMap<i64, String>> {
+async fn user_names(ids: Vec<i64>) -> laravel::Result<HashMap<i64, String>> {
+    Ok(users_by_id(ids)
+        .await?
+        .into_iter()
+        .map(|(id, user)| (id, user.name))
+        .collect())
+}
+
+/// The users of the ids, by id, with one query. An id with no user is not in the map.
+pub async fn users_by_id(mut ids: Vec<i64>) -> laravel::Result<HashMap<i64, User>> {
     ids.sort_unstable();
     ids.dedup();
 
@@ -453,7 +484,7 @@ async fn user_names(mut ids: Vec<i64>) -> laravel::Result<HashMap<i64, String>> 
 
     let users = User::query().filter(User::id.is_in(&ids)).get().await?;
 
-    Ok(users.into_iter().map(|user| (user.id, user.name)).collect())
+    Ok(users.into_iter().map(|user| (user.id, user)).collect())
 }
 
 /// A JSON object, or null. A list or a scalar is not an object.

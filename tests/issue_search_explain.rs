@@ -5,8 +5,10 @@
 mod support;
 
 use app::models::Role;
+use app::queries::issue_detail;
 use app::queries::issue_list::PER_PAGE;
 use app::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
+use app::services::instance_status;
 use app::support::utc;
 use laravel::db::{self, Driver, Values, col};
 use laravel::testing::prelude::*;
@@ -96,7 +98,7 @@ fn is_postgres() -> laravel::Result<bool> {
 }
 
 /// The plan of a query, one line for each step.
-async fn plan(query: db::Builder) -> laravel::Result<String> {
+async fn plan<M>(query: db::Builder<M>) -> laravel::Result<String> {
     let sql = query.to_sql()?;
     let connection = db::default_connection()?;
     let postgres = connection.driver() == Driver::Postgres;
@@ -273,6 +275,67 @@ async fn the_fresh_count_reads_one_range_of_the_status_index_for_each_status(_ap
         !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
         "{plan}"
     );
+
+    Ok(())
+}
+
+/// 5,000 events of one issue over the last 50 days, then ANALYZE, so the planner sees a real
+/// spread of `received_at` and `user_id`.
+async fn seed_events(project_id: i64) -> laravel::Result<i64> {
+    let issue_id: i64 = db::table("events").value("issue_id").await?.expect("an event");
+    let now = laravel::now().timestamp();
+
+    for chunk in (0..5_000_i64).collect::<Vec<_>>().chunks(500) {
+        let rows: Vec<Values> = chunk
+            .iter()
+            .map(|n| {
+                let received = utc::civil(now - (n * 15).minutes());
+                Values::new()
+                    .set("project_id", project_id)
+                    .set("issue_id", issue_id)
+                    .set("event_id", uuid::Uuid::new_v4())
+                    .set("received_at", received)
+                    .set("level", "error")
+                    .set("user_id", format!("user-{}", n % 50))
+                    .set("payload", Vec::<u8>::new())
+                    .set("payload_size", 0)
+            })
+            .collect();
+        db::table("events").insert(rows).await?;
+    }
+
+    db::default_connection()?.query("ANALYZE").statement().await?;
+
+    Ok(issue_id)
+}
+
+/// The latest event of the issue page, the REST API and the MCP `get-issue` tool reads the
+/// (issue_id, received_at) index, and never reads the whole events table.
+#[laravel::test]
+async fn the_latest_event_reads_the_issue_received_at_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let issue_id = seed_events(project_id).await?;
+    let plan = plan(issue_detail::latest_event_query(issue_id).limit(1)).await?;
+
+    assert!(plan.contains("events_issue_id_received_at_index"), "{plan}");
+    assert!(
+        !plan.contains("Seq Scan on events") && !plan.contains("SCAN events\n") && !plan.ends_with("SCAN events"),
+        "{plan}"
+    );
+
+    Ok(())
+}
+
+/// The event count of the instance status reads the (project_id, received_at) index.
+#[laravel::test]
+async fn the_recent_event_count_reads_the_project_received_at_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    seed_events(project_id).await?;
+    let since = utc::civil(laravel::now().timestamp() - 1.hour());
+    let plan = plan(instance_status::events_since_query(&[project_id], since)).await?;
+
+    assert!(plan.contains("events_project_id_received_at_index"), "{plan}");
+    assert!(!plan.contains("Seq Scan on events"), "{plan}");
 
     Ok(())
 }
