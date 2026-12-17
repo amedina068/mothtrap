@@ -15,7 +15,6 @@ use std::time::Duration;
 use crate::ingest_support::*;
 use app::ingest::WORKER_TICK;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
-use axum::http::StatusCode;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -151,7 +150,7 @@ async fn the_worker_waits_for_the_first_load_of_the_keys(laravel: Application) {
 #[laravel::test]
 async fn a_second_ingest_on_the_same_spool_folder_does_not_start(laravel: Application) {
     let app = TestApp::new(&laravel).await;
-    let clock: std::sync::Arc<dyn app::ingest::Clock> = app.clock.clone();
+    let clock: std::sync::Arc<dyn app::ingest::Clock> = std::sync::Arc::<app::ingest::FixedClock>::clone(&app.clock);
     match app::ingest::Ingest::start(&app.settings, clock).await {
         Ok(_) => panic!("a second ingest opened the spool folder"),
         Err(error) => {

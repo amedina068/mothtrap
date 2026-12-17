@@ -5,7 +5,7 @@
 //! The test database is SQLite, or Postgres when `TEST_DATABASE_URL` is set. Each test runs in
 //! a transaction that never commits, so the fixed ids of the seed rows do not collide.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses only a part of these helpers")]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use app::ingest::config::Settings;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
 use app::ingest::{AppState, FixedClock, Ingest};
 use axum::body::Body;
-use axum::http::{HeaderMap, Request, StatusCode};
+use axum::http::{HeaderMap, Request};
 use chrono::{DateTime, Utc};
 use http_body_util::BodyExt;
 use laravel::db::{self, AssertSqlSafe, Driver};
@@ -91,7 +91,9 @@ impl TestApp {
         clock: Arc<FixedClock>,
         settings: Settings,
     ) -> TestApp {
-        let ingest = Ingest::start(&settings, clock.clone()).await.expect("start the ingest");
+        let ingest = Ingest::start(&settings, Arc::<FixedClock>::clone(&clock))
+            .await
+            .expect("start the ingest");
         let ingest = app.swap(ingest);
         TestApp {
             backend,
@@ -127,7 +129,7 @@ impl TestApp {
         // container keeps one handle, so a placeholder ingest on another folder replaces it
         // first.
         let placeholder = Settings::new(dir.path().join("placeholder-spool"));
-        let placeholder = Ingest::start(&placeholder, clock.clone())
+        let placeholder = Ingest::start(&placeholder, Arc::<FixedClock>::clone(&clock))
             .await
             .expect("start the placeholder ingest");
         app.swap(placeholder);

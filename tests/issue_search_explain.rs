@@ -310,7 +310,7 @@ async fn seed_events(project_id: i64) -> laravel::Result<i64> {
 }
 
 /// The latest event of the issue page, the REST API and the MCP `get-issue` tool reads the
-/// (issue_id, received_at) index, and never reads the whole events table.
+/// (`issue_id`, `received_at`) index, and never reads the whole events table.
 #[laravel::test]
 async fn the_latest_event_reads_the_issue_received_at_index(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;
@@ -326,7 +326,7 @@ async fn the_latest_event_reads_the_issue_received_at_index(_app: Application) -
     Ok(())
 }
 
-/// The event count of the instance status reads the (project_id, received_at) index.
+/// The event count of the instance status reads the (`project_id`, `received_at`) index.
 #[laravel::test]
 async fn the_recent_event_count_reads_the_project_received_at_index(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;

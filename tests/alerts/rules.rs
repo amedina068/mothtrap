@@ -120,7 +120,7 @@ async fn the_alert_rules_page_and_crud(app: Application) -> laravel::Result<()> 
     assert_eq!(rule.trigger, SignalKind::NewIssue);
     assert_eq!(rule.threshold_count, None);
     assert_eq!(rule.environment, None);
-    assert!(rule_channels(&rule).await?.is_empty());
+    assert_eq!(rule_channels(&rule).await?, [] as [i64; 0]);
 
     let toggled = app
         .patch(format!("/projects/{}/alerts/{}", project.id, rule.id))
@@ -272,7 +272,7 @@ async fn a_new_project_gets_one_new_issues_rule(_app: Application) -> laravel::R
     assert!(rules[0].is_active);
     assert_eq!(rules[0].environment, None);
     assert_eq!(rules[0].min_level, None);
-    assert!(rule_channels(&rules[0]).await?.is_empty());
+    assert_eq!(rule_channels(&rules[0]).await?, [] as [i64; 0]);
 
     Ok(())
 }

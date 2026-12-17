@@ -90,7 +90,7 @@ async fn an_event_of_an_older_release_keeps_an_issue_resolved_in_a_later_release
 
     assert_eq!(status(&app).await, "resolved");
     assert_eq!(regressions(&app).await, 0);
-    assert!(regressed_releases().await.is_empty());
+    assert_eq!(regressed_releases().await, [] as [String; 0]);
 
     // The first event of cc-1.0.2, the release with the fix: a regression.
     send(&mut app, "cc-1.0.2").await;

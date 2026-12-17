@@ -8,7 +8,6 @@ use app::services::api_tokens;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
 use serde_json::Value;
 
 struct Shop {
@@ -196,7 +195,7 @@ async fn a_read_token_sees_only_the_read_tools_and_cannot_change_the_state(app: 
     }
 
     assert_eq!(status_of(shop.issue).await?, "unresolved");
-    assert!(activity_types(shop.issue).await?.is_empty());
+    assert_eq!(activity_types(shop.issue).await?, Vec::<String>::new());
 
     Ok(())
 }
@@ -492,7 +491,7 @@ async fn get_issue_returns_the_in_app_code_locations_first(app: Application) -> 
     assert_eq!(detail["issue"]["id"], json!(shop.issue));
     assert_eq!(detail["event"]["event_id"], json!(event_id));
     assert!(detail.get("frames").is_none());
-    assert!(!detail["breadcrumbs"].as_array().expect("a list").is_empty());
+    assert_ne!(detail["breadcrumbs"].as_array().expect("a list").len(), 0);
 
     let missing = call(
         &app,
@@ -784,7 +783,7 @@ async fn mute_issue_refuses_the_old_until_argument(app: Application) -> laravel:
     assert_eq!(result.data()["error"]["code"], "invalid_arguments");
     assert_eq!(result.data()["error"]["message"], "Use muted_until.");
     assert_eq!(status_of(shop.issue).await?, "unresolved");
-    assert!(activity_types(shop.issue).await?.is_empty());
+    assert_eq!(activity_types(shop.issue).await?, Vec::<String>::new());
 
     Ok(())
 }

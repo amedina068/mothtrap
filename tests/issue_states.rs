@@ -64,7 +64,7 @@ impl Setup {
     }
 }
 
-async fn column<T: laravel::db::Decode + Send + Unpin + 'static>(issue: i64, name: &str) -> Option<T> {
+async fn column<T: db::Decode + Send + Unpin + 'static>(issue: i64, name: &str) -> Option<T> {
     db::table("issues")
         .filter(col("id").eq(issue))
         .value::<T>(name)
@@ -195,7 +195,7 @@ async fn bad_input_is_refused(app: Application) -> laravel::Result<()> {
         .assert_invalid_messages(&[("status", "Send status, assignee_id, or both.")]);
 
     assert_eq!(status_of(s.issue).await?, "unresolved");
-    assert!(activity_types(s.issue).await?.is_empty());
+    assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     Ok(())
 }
@@ -222,7 +222,7 @@ async fn the_next_release_of_an_issue_with_no_release_is_refused(app: Applicatio
         )]);
 
     assert_eq!(status_of(issue).await?, "unresolved");
-    assert!(activity_types(issue).await?.is_empty());
+    assert_eq!(activity_types(issue).await?, [] as [String; 0]);
 
     Ok(())
 }
@@ -402,7 +402,7 @@ async fn a_missing_user_and_a_non_member_get_the_same_error(app: Application) ->
     }
 
     assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
-    assert!(activity_types(s.issue).await?.is_empty());
+    assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     Ok(())
 }
@@ -523,7 +523,7 @@ async fn bulk_resolves_the_issues_of_the_project_and_ignores_other_ids(app: Appl
     }
 
     assert_eq!(status_of(foreign).await?, "unresolved");
-    assert!(activity_types(foreign).await?.is_empty());
+    assert_eq!(activity_types(foreign).await?, [] as [String; 0]);
 
     Ok(())
 }
@@ -587,7 +587,7 @@ async fn the_bulk_change_is_one_transaction(app: Application) -> laravel::Result
         .assert_invalid(&["in_next_release"]);
 
     assert_eq!(status_of(s.issue).await?, "unresolved");
-    assert!(activity_types(s.issue).await?.is_empty());
+    assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     Ok(())
 }
@@ -614,7 +614,7 @@ async fn the_bulk_request_takes_1_to_100_integer_ids(app: Application) -> larave
             .assert_invalid(&[field]);
     }
 
-    assert!(activity_types(s.issue).await?.is_empty());
+    assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     app.post(s.bulk_url())
         .acting_as(&s.user)
@@ -678,7 +678,7 @@ async fn a_non_member_assignee_in_bulk_changes_nothing(app: Application) -> lara
         .assert_invalid(&["assignee_id"]);
 
     assert_eq!(column::<i64>(s.issue, "assigned_user_id").await, None);
-    assert!(activity_types(s.issue).await?.is_empty());
+    assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     Ok(())
 }
@@ -747,11 +747,11 @@ async fn the_comment_action_refuses_a_user_of_another_organization(app: Applicat
     let s = setup(&app).await?;
     let stranger = User::factory().create().await?;
 
-    let result = app::actions::issues::comment(&s.project, s.issue, &stranger, "A note").await;
+    let result = issues::comment(&s.project, s.issue, &stranger, "A note").await;
 
     assert!(result.is_err());
     assert_eq!(db::table("issue_comments").count().await?, 0);
-    assert!(activity_types(s.issue).await?.is_empty());
+    assert_eq!(activity_types(s.issue).await?, [] as [String; 0]);
 
     Ok(())
 }
@@ -792,7 +792,7 @@ async fn the_assignee_check_locks_the_membership_inside_the_transaction(app: App
     };
 
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
-    let sink = log.clone();
+    let sink = Arc::clone(&log);
     db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
 
     issues::change_one(&s.project, s.issue, &s.user, &change).await?;
@@ -857,8 +857,8 @@ async fn the_unmute_keeps_a_change_made_after_its_read(app: Application) -> lara
     assert_eq!(status_of(resolved).await?, "resolved");
     assert_eq!(status_of(muted_again).await?, "muted");
     assert_eq!(status_of(due).await?, "unresolved");
-    assert!(activity_types(resolved).await?.is_empty());
-    assert!(activity_types(muted_again).await?.is_empty());
+    assert_eq!(activity_types(resolved).await?, [] as [String; 0]);
+    assert_eq!(activity_types(muted_again).await?, [] as [String; 0]);
     assert_eq!(activity_types(due).await?, ["unmuted"]);
 
     Ok(())
@@ -870,13 +870,13 @@ async fn the_comment_action_refuses_an_issue_of_another_project(app: Application
     let (_, _, other_project) = workspace(Role::Owner).await?;
     let foreign = create_issue(other_project.id, NewIssue::default()).await?;
 
-    let error = app::actions::issues::comment(&s.project, foreign, &s.user, "A note")
+    let error = issues::comment(&s.project, foreign, &s.user, "A note")
         .await
         .expect_err("the issue is not in the project");
 
     assert_eq!(error.status(), 404);
     assert_eq!(db::table("issue_comments").count().await?, 0);
-    assert!(activity_types(foreign).await?.is_empty());
+    assert_eq!(activity_types(foreign).await?, [] as [String; 0]);
 
     Ok(())
 }

@@ -370,7 +370,7 @@ async fn an_owner_can_make_a_member_an_owner(app: Application) -> laravel::Resul
 /// The SQL of each query that runs while `action` runs.
 async fn queries<F: Future>(action: F) -> (F::Output, Vec<String>) {
     let log = Arc::new(Mutex::new(Vec::new()));
-    let sink = log.clone();
+    let sink = Arc::clone(&log);
     db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
 
     let output = action.await;

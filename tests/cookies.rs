@@ -1,7 +1,6 @@
 //! The frontend writes the cookies `appearance` and `sidebar_state`, so they stay plain text. All
 //! other cookies are encrypted (E4).
 
-use laravel::prelude::Router;
 use laravel::testing::prelude::*;
 
 fn probe_app() -> Application {

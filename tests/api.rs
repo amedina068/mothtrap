@@ -8,7 +8,6 @@ use app::services::api_tokens;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
 use serde_json::Value;
 use support::*;
 
@@ -756,7 +755,7 @@ type Writes = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
 fn listen_for_writes() -> Writes {
     let writes = Writes::default();
-    let sink = writes.clone();
+    let sink = std::sync::Arc::clone(&writes);
     db::listen(move |query| {
         let sql = query.sql.trim_start().to_lowercase();
         if ["insert", "update", "delete", "replace"]
@@ -815,7 +814,7 @@ async fn a_token_request_writes_to_the_database_at_most_one_time(app: Applicatio
         .await?
         .expect("the token row");
     assert_eq!(
-        used.last_used_at.map(|time| time.as_second()),
+        used.last_used_at.map(laravel::time::Timestamp::as_second),
         Some(laravel::now().timestamp().as_second())
     );
 

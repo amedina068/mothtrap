@@ -347,13 +347,12 @@ async fn the_invitation_routes_allow_20_requests_a_minute(app: Application) -> l
 }
 
 #[laravel::test]
-async fn the_invitation_link_is_the_route_of_the_page_on_app_url(app: Application) -> laravel::Result<()> {
+fn the_invitation_link_is_the_route_of_the_page_on_app_url(_app: Application) -> laravel::Result<()> {
     let token = OrganizationInvitation::new_token();
     let route = laravel::url::route!(app::http::handlers::invitations::show, token.as_str())?;
 
     assert_eq!(app_url::invitation(&token), app_url::to(&route));
     assert!(app_url::invitation(&token).starts_with("http://localhost/invitations/"));
-    let _ = app;
 
     Ok(())
 }
@@ -383,7 +382,7 @@ async fn the_invite_locks_the_organization_before_it_replaces_the_invitation(_ap
     let (owner, organization) = workspace().await?;
 
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
-    let sink = log.clone();
+    let sink = Arc::clone(&log);
     db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
 
     invitations::invite(organization.id, "new@example.com", Role::Member, Some(owner.id)).await?;

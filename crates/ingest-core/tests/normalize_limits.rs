@@ -10,6 +10,8 @@
 
 #![expect(clippy::unwrap_used, reason = "the test helpers stop the test on the first failure")]
 
+use std::fmt::Write as _;
+
 use ingest_core::model::Endpoint;
 use ingest_core::normalize::{self, Received};
 use ingest_core::time;
@@ -134,8 +136,10 @@ fn outputs() -> Value {
 fn sha256(value: &Value) -> String {
     Sha256::digest(serde_json::to_string(value).unwrap())
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }
 
 #[test]

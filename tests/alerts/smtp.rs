@@ -100,7 +100,7 @@ impl Mailable for Addressed {
     }
 }
 
-fn email() -> laravel::Result<laravel::mail::Email> {
+fn email() -> laravel::Result<mail::Email> {
     mail::render(Addressed(AlertMail::new(test_message())))
 }
 

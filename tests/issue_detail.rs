@@ -6,7 +6,7 @@ mod support;
 use app::models::Role;
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
-use laravel::time::{Timestamp, ToSpan};
+use laravel::time::Timestamp;
 use serde_json::Value;
 use support::*;
 

@@ -157,7 +157,7 @@ fn the_app_starts_write_transactions_only_with_the_helper() {
             let name = path.to_string_lossy().replace('\\', "/");
             let allowed = name.ends_with("src/support/transaction.rs") || name.contains("src/ingest/store/");
 
-            if allowed || !name.ends_with(".rs") {
+            if allowed || path.extension().is_none_or(|extension| extension != "rs") {
                 continue;
             }
 

@@ -291,7 +291,7 @@ async fn the_debug_text_of_a_new_token_hides_the_plain_text(_app: Application) -
 
 /// A duration over the range of a time span is a rule error, not a panic.
 #[laravel::test]
-async fn a_huge_expiry_is_an_error_not_a_panic(_app: Application) -> laravel::Result<()> {
+fn a_huge_expiry_is_an_error_not_a_panic(_app: Application) {
     for value in [
         "99999999999d",
         "9223372036854775807h",
@@ -301,6 +301,4 @@ async fn a_huge_expiry_is_an_error_not_a_panic(_app: Application) -> laravel::Re
         assert!(api_tokens::parse_expiry(Some(value)).is_err(), "{value}");
     }
     assert!(api_tokens::parse_expiry(Some("30d")).is_ok_and(|expiry| expiry.is_some()));
-
-    Ok(())
 }

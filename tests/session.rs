@@ -3,7 +3,6 @@ mod support;
 use app::models::User;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
 use support::taylor;
 
 #[laravel::test]

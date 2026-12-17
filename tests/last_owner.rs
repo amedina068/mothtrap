@@ -216,7 +216,7 @@ async fn the_account_delete_locks_the_organization_and_the_instance_owners_befor
     member_of(&organization, Role::Owner).await?;
 
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
-    let sink = log.clone();
+    let sink = Arc::clone(&log);
     db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
 
     delete_account(&owner).await?;

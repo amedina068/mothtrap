@@ -121,7 +121,7 @@ async fn a_closed_port_is_a_connection_failure(_app: Application) {
 }
 
 #[laravel::test]
-async fn the_client_builds_with_and_without_a_pin(_app: Application) {
+fn the_client_builds_with_and_without_a_pin(_app: Application) {
     assert!(client(None).is_ok());
     assert!(client(Some(&pin("hooks.example.com", 443))).is_ok());
 }
@@ -144,7 +144,7 @@ async fn a_host_that_is_not_pinned_never_reaches_the_system_dns(_app: Applicatio
 }
 
 #[laravel::test]
-async fn the_debug_text_of_a_request_and_a_checked_url_hides_the_token(_app: Application) {
+fn the_debug_text_of_a_request_and_a_checked_url_hides_the_token(_app: Application) {
     let url = "https://hooks.slack.com/services/T000/B000/sEcReTtOkEn";
     let debug = format!("{:?}", request(url, None));
 
@@ -181,5 +181,5 @@ async fn the_logged_cause_of_a_failed_send_holds_no_url(_app: Application) {
     let cause = safe_cause(error);
 
     assert!(!cause.contains("sEcReTtOkEn"), "{cause}");
-    assert!(!cause.is_empty());
+    assert_ne!(cause, "");
 }

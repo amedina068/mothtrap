@@ -14,7 +14,6 @@ use app::http::handlers::session;
 use app::models::{Organization, Role};
 use app::services::app_url;
 use laravel::model::create;
-use laravel::prelude::Router;
 use laravel::testing::prelude::*;
 use support::taylor;
 

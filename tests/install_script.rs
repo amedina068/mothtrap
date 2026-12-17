@@ -14,9 +14,9 @@ use std::process::{Command, Output};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
-/// The fake docker answers the read-only calls of the script. With FAKE_EXISTING=1 the container
-/// exists, as in an upgrade. With FAKE_OWNER=1 an owner exists, so `setup-url` prints no URL.
-/// With FAKE_NO_NETWORK=1 no Docker network exists.
+/// The fake docker answers the read-only calls of the script. With `FAKE_EXISTING=1` the container
+/// exists, as in an upgrade. With `FAKE_OWNER=1` an owner exists, so `setup-url` prints no URL.
+/// With `FAKE_NO_NETWORK=1` no Docker network exists.
 const FAKE_DOCKER: &str = r#"#!/usr/bin/env bash
 echo "$*" >> "$(dirname "$0")/../docker-calls"
 case "$*" in
@@ -110,7 +110,7 @@ fn the_help_lists_the_options_and_runs_no_docker_command() {
     ] {
         assert!(stdout(&output).contains(option), "{option}");
     }
-    assert!(sandbox.docker_calls().is_empty());
+    assert_eq!(sandbox.docker_calls(), [] as [String; 0]);
 }
 
 #[test]

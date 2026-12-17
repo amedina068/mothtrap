@@ -1,6 +1,6 @@
 //! The first-run page of a project. Ports `FirstEventPageTest` and
 //! `ServerTokenVisibilityTest::test_the_first_run_page_never_holds_the_server_token` of the PHP
-//! app. The test APP_URL is `http://localhost`, not `http://localhost:8080`.
+//! app. The test `APP_URL` is `http://localhost`, not `http://localhost:8080`.
 
 mod support;
 

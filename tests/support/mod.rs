@@ -2,7 +2,7 @@
 //! and issue, event, tag and count rows in the shape that the ingest writes. Each `workspace`
 //! function returns (User, Organization, Project).
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses only a part of these helpers")]
 
 use app::actions::create_project::create_project;
 use app::actions::project_keys::new_public_key;

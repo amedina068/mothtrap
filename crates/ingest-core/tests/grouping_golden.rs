@@ -192,8 +192,9 @@ fn check(row: &Row, grouping: &Grouping) {
 fn the_table_has_a_row_for_each_fixture() {
     let mut names: Vec<String> = fs::read_dir(events_folder())
         .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".json"))
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     names.sort();
     let rows: Vec<&str> = FIXTURES.iter().map(|row| row.0).collect();

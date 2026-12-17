@@ -62,7 +62,7 @@ fn strings(items: &Value, key: &str) -> Vec<String> {
 }
 
 #[laravel::test]
-async fn the_tool_list_and_the_annotations_are_the_contract(_app: Application) {
+fn the_tool_list_and_the_annotations_are_the_contract(_app: Application) {
     let tools = app::mcp::ServerKind::Admin.definitions();
     let expected = [
         ("get-instance-status", true, false),

@@ -150,7 +150,7 @@ fn the_text_shows_markdown_characters_with_no_backslash() {
 }
 
 #[laravel::test]
-async fn the_mail_has_only_a_text_part(_app: laravel::Application) -> laravel::Result<()> {
+fn the_mail_has_only_a_text_part(_app: laravel::Application) -> laravel::Result<()> {
     let email = mail::render(AlertMail::new(mail_message(MAIL_TITLE)))?;
 
     assert_eq!(email.html(), None);

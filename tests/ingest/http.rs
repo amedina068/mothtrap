@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ingest_support::*;
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::Request;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -239,7 +239,7 @@ async fn a_key_that_is_not_valid_gets_one_text_that_names_the_fix(laravel: Appli
     let app = TestApp::new(&laravel).await;
     let event = serde_json::to_vec(&small_event()).unwrap();
     let cases = [
-        ("an unknown key", "/api/1/store/?sentry_key=deadbeef".to_string()),
+        ("an unknown key", "/api/1/store/?sentry_key=deadbeef".to_owned()),
         (
             "a key of another project",
             format!("/api/1/store/?sentry_key={OTHER_PROJECT_KEY}"),
@@ -764,7 +764,7 @@ async fn large_bodies_are_413(laravel: Application) {
 /// NGINX gives the SDK a 502.
 fn counted_body(first: &'static str, last: &'static str) -> (Body, Arc<AtomicUsize>) {
     let read = Arc::new(AtomicUsize::new(0));
-    let counter = read.clone();
+    let counter = Arc::clone(&read);
     let chunks = (0..8).map(move |index| {
         counter.fetch_add(1, Ordering::SeqCst);
         Ok::<_, std::io::Error>(match index {
@@ -786,19 +786,19 @@ async fn an_early_answer_comes_after_the_whole_body(laravel: Application) {
 
     let cases = [
         (
-            "/api/1/store/".to_string(),
+            "/api/1/store/".to_owned(),
             r#"{"message": "x", "pad": ""#,
             r#""}"#,
             StatusCode::FORBIDDEN,
         ),
         (
-            "/api/1/envelope/?sentry_key=00000000000000000000000000000000".to_string(),
+            "/api/1/envelope/?sentry_key=00000000000000000000000000000000".to_owned(),
             "{}\n{\"type\":\"attachment\"}\n",
             "\n",
             StatusCode::FORBIDDEN,
         ),
         (
-            "/api/1/item/".to_string(),
+            "/api/1/item/".to_owned(),
             r#"{"data": {"body": {}}, "pad": ""#,
             r#""}"#,
             StatusCode::UNAUTHORIZED,

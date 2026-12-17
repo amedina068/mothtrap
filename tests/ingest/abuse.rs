@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use crate::ingest_support::*;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
-use axum::http::{Request, StatusCode};
+use axum::http::Request;
 use ingest_core::limits::http;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -402,7 +402,7 @@ async fn a_zstd_bomb_with_a_valid_key_stops_at_the_decoded_limit(laravel: Applic
 /// three code tables are in RLE mode (literal length code 1, offset code 2,
 /// match length code 52), so each sequence is 18 bits of the bitstream: 16
 /// bits of 1 for the match length and 2 bits of 0 for the offset. A block
-/// may make at most 128 KiB (RFC 8878, Block_Maximum_Size). ruzstd 0.8.3 did
+/// may make at most 128 KiB (RFC 8878, `Block_Maximum_Size`). ruzstd 0.8.3 did
 /// not check this, and made the whole output of the block in memory.
 fn zstd_one_block_bomb(count: usize) -> Vec<u8> {
     assert!((128..0x7F00).contains(&count));
@@ -819,7 +819,7 @@ fn stalled(chunks: Vec<Vec<u8>>) -> Body {
 /// it cannot send a slow body.
 async fn stream_to(app: &TestApp, route: &str, headers: &[(&str, &str)], body: Body) -> axum::response::Response {
     let request = post_with(route, headers, body);
-    let ip = Some("198.51.100.4".to_string());
+    let ip = Some("198.51.100.4".to_owned());
     let call = async {
         if route.starts_with("/api/1/item/") {
             app::ingest::http::rollbar::item(&app.state, request, ip).await
