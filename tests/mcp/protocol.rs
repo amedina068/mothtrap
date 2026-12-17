@@ -15,7 +15,6 @@ use app::models::{Organization, OrganizationUser, PersonalAccessToken, Role, Use
 use app::services::api_tokens;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
 use serde_json::Value;
 
 static TRANSCRIPTS: LazyLock<Value> = LazyLock::new(|| {

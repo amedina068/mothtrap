@@ -335,7 +335,7 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
 
     // A warning does not change the exit code.
     let failed = list.iter().filter(|item| item["status"] == "fail").count();
-    assert_eq!(code, if failed == 0 { 0 } else { 1 });
+    assert_eq!(code, u8::from(failed != 0));
     assert_eq!(json["errors"].as_array().unwrap().len(), failed);
 
     Ok(())
@@ -476,13 +476,8 @@ async fn an_environment_that_is_not_production_and_debug_mode_warn(app: Applicat
     assert!(environment["fix"].as_str().unwrap().contains("APP_ENV=production"));
     assert_eq!(debug["status"], "warn");
     assert!(debug["message"].as_str().unwrap().contains("APP_DEBUG is true"));
-    let codes: Vec<&str> = json["errors"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|error| error["code"].as_str().unwrap())
-        .collect();
-    assert!(!codes.contains(&"app_env"));
+    let errors = json["errors"].as_array().unwrap();
+    assert!(!errors.iter().any(|error| error["code"].as_str().unwrap() == "app_env"));
 }
 
 #[laravel::test]

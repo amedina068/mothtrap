@@ -30,7 +30,7 @@ fn each_raw_file_normalizes_to_the_expected_event() {
         )
         .unwrap();
         let received_at = time::parse_text(pair["received_at"].as_str().unwrap()).unwrap();
-        let client_ip = pair["client_ip"].as_str().map(str::to_string);
+        let client_ip = pair["client_ip"].as_str().map(str::to_owned);
 
         let event = match pair["endpoint"].as_str().unwrap() {
             "envelope" => {
@@ -39,7 +39,7 @@ fn each_raw_file_normalizes_to_the_expected_event() {
                 let json: Value = serde_json::from_slice(item.payload).unwrap();
                 let id = json["event_id"]
                     .as_str()
-                    .or(parsed.header["event_id"].as_str())
+                    .or_else(|| parsed.header["event_id"].as_str())
                     .and_then(normalize::uuid)
                     .unwrap();
                 normalize::sentry::normalize(

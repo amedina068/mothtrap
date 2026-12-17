@@ -40,7 +40,7 @@ async fn total(app: &Application, user: &User, url: &str) -> i64 {
         .load_deferred_groups(&["total"])
         .await;
 
-    page.prop("issues_total").and_then(|total| total.as_i64()).unwrap()
+    page.prop("issues_total").and_then(serde_json::Value::as_i64).unwrap()
 }
 
 async fn status_counts(app: &Application, user: &User, url: &str) -> serde_json::Value {
@@ -64,7 +64,7 @@ async fn fresh(app: &Application, user: &User, url: &str) -> i64 {
         .reload_only(&["fresh"])
         .await;
 
-    page.prop("fresh").and_then(|fresh| fresh.as_i64()).unwrap()
+    page.prop("fresh").and_then(serde_json::Value::as_i64).unwrap()
 }
 
 #[laravel::test]
@@ -347,10 +347,9 @@ async fn the_tags_of_another_project_do_not_match(app: Application) -> laravel::
     let (event, _) = create_event(foreign, fixture("laravel-queue-job")).await?;
     add_tag(event, "browser", "Chrome").await?;
 
-    assert!(
-        ids(&app, &user, &list(project.id, "tag=browser:Chrome&status=all"))
-            .await
-            .is_empty()
+    assert_eq!(
+        ids(&app, &user, &list(project.id, "tag=browser:Chrome&status=all")).await,
+        [] as [i64; 0]
     );
 
     Ok(())

@@ -328,7 +328,7 @@ async fn the_create_locks_the_organization_before_it_picks_the_slug(_app: Applic
     let (_, organization) = member(Role::Owner).await?;
 
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
-    let sink = log.clone();
+    let sink = Arc::clone(&log);
     db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase().replace('`', "\"")));
 
     create_project(&organization, "Backend", None).await?;

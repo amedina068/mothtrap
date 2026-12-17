@@ -1,5 +1,5 @@
 //! The full path: an HTTP route, the spool, the worker and the database.
-//! Each test runs on SQLite, or on Postgres when TEST_DATABASE_URL is set.
+//! Each test runs on SQLite, or on Postgres when `TEST_DATABASE_URL` is set.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,7 +11,6 @@
 use std::path::Path;
 
 use crate::ingest_support::*;
-use axum::http::StatusCode;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -49,8 +48,8 @@ async fn the_golden_pairs_store_the_expected_events(laravel: Application) {
                 "envelope" if raw_name.contains("browser") => {
                     format!("/api/1/envelope/?sentry_key={SENTRY_KEY}")
                 }
-                "envelope" => "/api/1/envelope/".to_string(),
-                "item" => "/api/1/item/".to_string(),
+                "envelope" => "/api/1/envelope/".to_owned(),
+                "item" => "/api/1/item/".to_owned(),
                 other => panic!("unknown endpoint {other}"),
             };
             let auth = format!("Sentry sentry_version=7, sentry_key={SENTRY_KEY}");
@@ -397,7 +396,7 @@ async fn a_project_word_in_a_typed_context_field_does_not_skip_the_pii_rules(lar
 /// Marks the issue resolved, as Laravel does. `next_release` is "Resolve in the next release":
 /// then `release` is the latest release at the resolve.
 async fn resolve(app: &TestApp, release: Option<&str>, next_release: bool) {
-    let release = release.map_or("NULL".to_string(), |r| format!("'{r}'"));
+    let release = release.map_or_else(|| "NULL".to_owned(), |r| format!("'{r}'"));
     let next_release = if next_release { "'1'" } else { "'0'" };
     app.exec(&format!(
         "UPDATE issues SET status = 'resolved', resolved_at = '2026-12-11 10:30:00', is_regression = '0', \

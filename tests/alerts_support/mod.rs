@@ -1,5 +1,5 @@
 //! Shared setup of the alert tests: a workspace, issues, events, signals and channels.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses only a part of these helpers")]
 
 use app::actions::create_project::create_project;
 use app::alerts::webhook_http::WebhookHttp;

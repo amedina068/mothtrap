@@ -17,7 +17,7 @@ use std::io::Write;
 
 use crate::ingest_support::*;
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::Request;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -122,8 +122,8 @@ fn encode(variant: Variant, body: &[u8]) -> (Vec<u8>, Option<&'static str>) {
     }
 }
 
-fn request(sdk: &SdkRequest, body: Vec<u8>, variant: Variant) -> Request<Body> {
-    let (body, encoding) = encode(variant, &body);
+fn request(sdk: &SdkRequest, body: &[u8], variant: Variant) -> Request<Body> {
+    let (body, encoding) = encode(variant, body);
     let content_type = match variant {
         Variant::TextPlain => "text/plain;charset=UTF-8",
         _ => sdk.content_type,
@@ -152,7 +152,7 @@ async fn sdk_200_for_each_sdk_and_each_variant(laravel: Application) {
     for sdk in sdk_requests() {
         let raw = fixture(&format!("raw/{}", sdk.file));
         for variant in variants {
-            let answer = app.send(request(&sdk, fresh(&raw), variant)).await;
+            let answer = app.send(request(&sdk, &fresh(&raw), variant)).await;
             assert_eq!(
                 answer.status,
                 StatusCode::OK,
@@ -218,7 +218,7 @@ async fn issue_stacktrace_and_context_of_each_sdk(laravel: Application) {
         let client_ip = pair["client_ip"].as_str().unwrap().parse().unwrap();
         let answer = app
             .send_from(
-                request(&sdk, fixture(&format!("raw/{}", sdk.file)), Variant::Plain),
+                request(&sdk, &fixture(&format!("raw/{}", sdk.file)), Variant::Plain),
                 Some(client_ip),
             )
             .await;
@@ -293,7 +293,7 @@ async fn dedupe_ten_equal_errors_make_one_issue(laravel: Application) {
     for (index, sdk) in sdk_requests().iter().enumerate() {
         let raw = fixture(&format!("raw/{}", sdk.file));
         for _ in 0..10 {
-            let answer = app.send(request(sdk, fresh(&raw), Variant::Plain)).await;
+            let answer = app.send(request(sdk, &fresh(&raw), Variant::Plain)).await;
             assert_eq!(answer.status, StatusCode::OK, "{}", sdk.sdk);
         }
         assert_eq!(app.process().await, 10, "{}", sdk.sdk);
@@ -322,7 +322,7 @@ async fn rate_limit_a_key_of_2_events_each_minute_answers_429(laravel: Applicati
         let mut statuses = Vec::new();
         let mut limited = None;
         for _ in 0..3 {
-            let answer = app.send(request(&sdk, fresh(&raw), Variant::Plain)).await;
+            let answer = app.send(request(&sdk, &fresh(&raw), Variant::Plain)).await;
             statuses.push(answer.status);
             limited = Some(answer);
         }

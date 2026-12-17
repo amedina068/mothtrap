@@ -292,7 +292,10 @@ async fn the_connection_is_pinned_to_the_checked_address(app: Application) -> la
 
         let sent = &http.sent()[index];
         assert_eq!(sent.url.as_str(), url);
-        assert_eq!(sent.pin.as_ref().map(|pin| pin.curl_resolve()).as_deref(), Some(pin));
+        assert_eq!(
+            sent.pin.as_ref().map(webhook_url::Pin::curl_resolve).as_deref(),
+            Some(pin)
+        );
     }
 
     Ok(())
@@ -315,7 +318,11 @@ async fn an_ipv6_address_is_pinned_in_brackets_after_the_ipv4_address(app: Appli
     deliver(&mut channel, &message).await?.expect("the send works");
 
     assert_eq!(
-        http.sent()[0].pin.as_ref().map(|pin| pin.curl_resolve()).as_deref(),
+        http.sent()[0]
+            .pin
+            .as_ref()
+            .map(webhook_url::Pin::curl_resolve)
+            .as_deref(),
         Some("dual.example.com:8443:93.184.215.14,[2606:2800:220:1::1]")
     );
 

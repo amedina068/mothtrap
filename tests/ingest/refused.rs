@@ -1,5 +1,5 @@
 //! An event that the database refuses must not stop the worker. Each test
-//! runs on SQLite, and also on Postgres when TEST_DATABASE_URL is a Postgres URL.
+//! runs on SQLite, and also on Postgres when `TEST_DATABASE_URL` is a Postgres URL.
 
 #![allow(
     clippy::unwrap_used,
@@ -9,7 +9,6 @@
 )]
 
 use crate::ingest_support::*;
-use axum::http::StatusCode;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -29,7 +28,7 @@ fn dropped(app: &TestApp, reason: &str) -> u64 {
 /// Makes the database refuse each event with `environment = 'refuse-me'`.
 /// Postgres gets a CHECK constraint (SQLSTATE 23514). SQLite cannot add a
 /// constraint to a table, so it gets a trigger that raises ABORT
-/// (SQLITE_CONSTRAINT_TRIGGER).
+/// (`SQLITE_CONSTRAINT_TRIGGER`).
 async fn refuse_environment(app: &TestApp) {
     match app.backend {
         Backend::Postgres => {

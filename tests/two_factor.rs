@@ -8,7 +8,6 @@ use app::services::two_factor;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
 
 const SECRET: &str = "JBSWY3DPEHPK3PXP";
 

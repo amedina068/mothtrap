@@ -2,7 +2,6 @@
 //! 404 body that never names a model (N10). Port of `NotFoundBodyTest.php`.
 
 use app::models::User;
-use laravel::prelude::Router;
 use laravel::testing::prelude::*;
 
 const NOT_FOUND_BODY: &str = "We cannot find this page.";

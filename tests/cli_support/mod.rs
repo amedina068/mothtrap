@@ -2,7 +2,7 @@
 //! the PHP tests, and a run of a command with `--json` that checks the envelope, as
 //! `RunsJsonCommands`.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test binary uses only a part of these helpers")]
 
 use app::actions::create_project::create_project;
 use app::models::{Organization, OrganizationUser, Project, Role, User};

@@ -100,7 +100,7 @@ fn is_postgres() -> bool {
 }
 
 #[laravel::test]
-async fn the_document_has_each_table_that_the_ingest_uses(_app: Application) {
+fn the_document_has_each_table_that_the_ingest_uses(_app: Application) {
     let tables = documented_tables();
     let missing: Vec<&str> = INGEST_TABLES
         .into_iter()
