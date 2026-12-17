@@ -52,6 +52,14 @@ pub fn write_envelope(
     data: &impl Serialize,
     errors: &[ErrorItem],
 ) -> laravel::Result<()> {
+    console.line(envelope_text(command, exit_code, data, errors)?);
+
+    Ok(())
+}
+
+/// The text of the envelope. The keys keep the order of the code, because the workspace turns
+/// on the `preserve_order` feature of serde_json.
+fn envelope_text(command: &str, exit_code: u8, data: &impl Serialize, errors: &[ErrorItem]) -> laravel::Result<String> {
     let data = match serde_json::to_value(data)? {
         Value::Null => json!({}),
         Value::Array(items) if items.is_empty() => json!({}),
@@ -65,9 +73,7 @@ pub fn write_envelope(
         "errors": errors,
     });
 
-    console.line(pretty(&envelope)?);
-
-    Ok(())
+    pretty(&envelope)
 }
 
 /// The output of one rustybar command. In JSON
@@ -146,5 +152,23 @@ impl<'a> Output<'a> {
         if !self.json {
             self.console.line(text.as_ref());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{EXIT_OK, envelope_text};
+
+    #[test]
+    fn the_envelope_keeps_the_key_order_of_the_php_app() {
+        let text = envelope_text("status", EXIT_OK, &json!({ "zeta": 1, "alpha": 2 }), &[]).unwrap();
+
+        let position = |key: &str| text.find(&format!("\"{key}\"")).unwrap();
+        let keys = ["ok", "command", "schema", "data", "zeta", "alpha", "errors"];
+        let positions: Vec<usize> = keys.iter().map(|key| position(key)).collect();
+
+        assert!(positions.is_sorted(), "{text}");
     }
 }
