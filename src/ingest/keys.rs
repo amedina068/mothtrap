@@ -42,11 +42,19 @@ pub struct Snapshot {
     /// the stamp came before this load. False after a load with a new stamp: the next check
     /// loads again, because a change in the same second can follow the load.
     settled: bool,
+    /// True after a load from the database. The empty cache of the start is false.
+    loaded: bool,
 }
 
 impl Snapshot {
     pub fn project(&self, id: i64) -> Option<&Arc<Project>> {
         self.projects.get(&id)
+    }
+
+    /// True when the snapshot came from the database. An empty cache that never loaded does not
+    /// know the projects, so the worker must not drop an event of an unknown project with it.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
     }
 }
 
@@ -125,6 +133,7 @@ impl KeyCache {
             rules,
             stamp,
             settled,
+            loaded: true,
         };
         *self.snapshot.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(snapshot);
         Ok(())

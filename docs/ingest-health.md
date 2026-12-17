@@ -144,12 +144,12 @@ The worker writes to the database only when the `migrations` table has a row for
 - The HTTP side accepts the events and writes them to the spool.
 - `worker.status` is `waiting`, and `worker.lag_seconds` grows.
 - The ingest checks the schema every 2 seconds. It writes this line at the start of the wait, and then one time every 30 seconds:
-  `The ingest worker is waiting for the schema. The database schema is not ready. The migrations table has no row for <name>. ...`
+  `The ingest worker is waiting for the schema and the keys. It writes no event until they are ready.` The `reason` field tells why, for example `The database schema is not ready. The migrations table has no row for <name>. ...`
 - When the row appears, the worker writes the events of the spool to the database. The process does not restart.
 
 If the spool is full during the wait, the routes answer `429` with `Retry-After: 10`, and `rate_limited` counts each answer. The SDKs send the events again later. With events of 2 KiB, the default spool of 512 MiB holds about 260,000 events. At 1,000 events each second, that is about 4 minutes. If a migration runs longer and the SDKs send many events, set `RUSTYBAR_SPOOL_MAX_MB` higher before the upgrade.
 
-An empty database has no tables. Then the key cache is empty, each key gets `403`, and the `ingest-keys` tick loads the keys again every 5 seconds.
+An empty database has no tables. Then the key cache is empty, each key gets `403`, and the `ingest-keys` tick loads the keys again every 5 seconds. The worker also waits for the first load of the key cache. Without it, the worker does not know the projects, and it does not write or drop the events of the spool.
 
 In the Docker image, the start script runs the migrations before the services start, with no time limit. While the start script runs, the image health check passes with the output `waiting: rustybar runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' rustybar` shows the output.
 

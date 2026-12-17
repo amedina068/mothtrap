@@ -26,7 +26,7 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 
 use crate::model::{Event, Exception, Frame, Level};
-use crate::normalize::cut;
+use crate::normalize::cut_owned;
 
 /// The grouping version that this code computes.
 pub const GROUPING_VERSION: i64 = 1;
@@ -40,12 +40,16 @@ const MAX_TITLE_CHARS: usize = 1024;
 /// The facts that the worker writes into `issues`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grouping {
+    /// The hash that finds the issue: `issues.fingerprint`.
     pub fingerprint: String,
     /// The hash of all the frames. `None` for an event with a fingerprint
     /// from the SDK, or with no frames.
     pub secondary_hash: Option<String>,
+    /// `issues.title`: `Type: value` of the last exception, or the message.
     pub title: String,
+    /// `issues.culprit`: the newest in-app frame, or the transaction.
     pub culprit: Option<String>,
+    /// The level of the event.
     pub level: Level,
     /// The hashes of v0.3.3, which read the closure names of PHP 8.4 as they came. `None` when
     /// they are the same as the hashes above, for example when no frame has a PHP 8.4 closure
@@ -56,7 +60,9 @@ pub struct Grouping {
 /// The fingerprint and the secondary hash that v0.3.3 computed for the same event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Legacy {
+    /// The fingerprint of v0.3.3.
     pub fingerprint: String,
+    /// The secondary hash of v0.3.3.
     pub secondary_hash: Option<String>,
 }
 
@@ -75,11 +81,13 @@ const CLOSURE_PREFIX: &str = "{closure:";
 /// The name of a PHP closure before PHP 8.4.
 const CLOSURE: &str = "{closure}";
 
+/// Computes the hashes, the title and the culprit of an event. The rules
+/// are at the top of this module.
 pub fn group(event: &Event) -> Grouping {
     let (fingerprint, secondary_hash) = hashes(event, Names::Plain);
     let legacy = has_closure_names(event)
         .then(|| hashes(event, Names::Raw))
-        .filter(|(old, _)| *old != fingerprint)
+        .filter(|(old, old_secondary)| *old != fingerprint || *old_secondary != secondary_hash)
         .map(|(fingerprint, secondary_hash)| Legacy {
             fingerprint,
             secondary_hash,
@@ -114,17 +122,14 @@ fn hashes(event: &Event, names: Names) -> (String, Option<String>) {
     let (default_hash, frames_hash) = default_hashes(event, names);
     match &event.fingerprint {
         Some(parts) if !parts.is_empty() => {
-            let parts: Vec<&str> = parts
-                .iter()
-                .map(|part| {
-                    if DEFAULT_MARKERS.contains(&part.trim()) {
-                        default_hash.as_str()
-                    } else {
-                        part.as_str()
-                    }
-                })
-                .collect();
-            (hash("custom", &parts), None)
+            let parts = parts.iter().map(|part| {
+                if DEFAULT_MARKERS.contains(&part.trim()) {
+                    default_hash.as_str()
+                } else {
+                    part.as_str()
+                }
+            });
+            (hash("custom", parts), None)
         }
         _ => (default_hash, frames_hash),
     }
@@ -139,32 +144,34 @@ fn default_hashes(event: &Event, names: Names) -> (String, Option<String>) {
         .unwrap_or_default();
 
     if let Some(last) = values.last() {
-        let mut in_app = Vec::new();
-        let mut all = Vec::new();
+        // Each part of the hash of all the frames, and true when the part is also a part of the
+        // in-app hash. A type is a part of both.
+        let mut parts: Vec<(String, bool)> = Vec::new();
+        let mut has_in_app = false;
+        let mut has_frames = false;
         for value in values {
-            let ty = format!("type:{}", value.ty.as_deref().unwrap_or(""));
-            in_app.push(ty.clone());
-            all.push(ty);
+            parts.push((format!("type:{}", value.ty.as_deref().unwrap_or("")), true));
             for frame in frames_of(value) {
-                let part = frame_part(frame, names);
-                if frame.in_app {
-                    in_app.push(part.clone());
-                }
-                all.push(part);
+                has_frames = true;
+                has_in_app |= frame.in_app;
+                parts.push((frame_part(frame, names), frame.in_app));
             }
         }
-        let has_in_app = in_app.iter().any(|part| part.starts_with("frame:"));
-        let has_frames = all.iter().any(|part| part.starts_with("frame:"));
+        let all = parts.iter().map(|(part, _)| part.as_str());
+        let in_app = parts
+            .iter()
+            .filter(|(_, in_app)| *in_app)
+            .map(|(part, _)| part.as_str());
         let primary = if has_in_app {
-            hash("exception", &in_app)
+            hash("exception", in_app)
         } else {
             let message = last.value.as_deref().unwrap_or("");
             hash(
                 "message",
-                &[last.ty.as_deref().unwrap_or(""), &normalize_message(message)],
+                [last.ty.as_deref().unwrap_or(""), normalize_message(message).as_str()],
             )
         };
-        let secondary = has_frames.then(|| hash("frames", &all));
+        let secondary = has_frames.then(|| hash("frames", all));
         return (primary, secondary);
     }
 
@@ -173,7 +180,7 @@ fn default_hashes(event: &Event, names: Names) -> (String, Option<String>) {
         .as_ref()
         .map(|m| m.message.as_deref().unwrap_or(&m.formatted))
         .unwrap_or("");
-    (hash("message", &["", &normalize_message(message)]), None)
+    (hash("message", ["", normalize_message(message).as_str()]), None)
 }
 
 fn frames_of(value: &Exception) -> &[Frame] {
@@ -186,7 +193,7 @@ fn frames_of(value: &Exception) -> &[Frame] {
 
 /// The module or the file basename, and the function. No line number.
 fn frame_part(frame: &Frame, names: Names) -> String {
-    let place = frame.module.clone().unwrap_or_else(|| {
+    let place = frame.module.as_deref().unwrap_or_else(|| {
         frame
             .filename
             .as_deref()
@@ -236,19 +243,36 @@ pub fn plain_closures(name: &str) -> Cow<'_, str> {
 }
 
 /// The last part of a path or a URL, with no query string.
-fn basename(path: &str) -> String {
+fn basename(path: &str) -> &str {
     let path = path.split(['?', '#']).next().unwrap_or(path);
-    path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-fn hash<S: AsRef<str>>(kind: &str, parts: &[S]) -> String {
+/// The SHA-256 of the grouping version, the kind and each part, each one
+/// followed by a newline, as 64 lowercase hex characters.
+fn hash<'a>(kind: &str, parts: impl IntoIterator<Item = &'a str>) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(format!("v{GROUPING_VERSION}\n{kind}\n"));
+    hasher.update(b"v");
+    hasher.update(GROUPING_VERSION.to_string().as_bytes());
+    hasher.update(b"\n");
+    hasher.update(kind.as_bytes());
+    hasher.update(b"\n");
     for part in parts {
-        hasher.update(part.as_ref().as_bytes());
+        hasher.update(part.as_bytes());
         hasher.update(b"\n");
     }
-    hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+    lower_hex(&hasher.finalize())
+}
+
+/// The bytes as lowercase hex.
+fn lower_hex(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        for nibble in [byte >> 4, byte & 0x0f] {
+            hex.extend(char::from_digit(u32::from(nibble), 16));
+        }
+    }
+    hex
 }
 
 #[expect(
@@ -306,7 +330,7 @@ fn title(event: &Event) -> String {
     if title.is_empty() {
         crate::normalize::UNLABELED.into()
     } else {
-        cut(&title, MAX_TITLE_CHARS)
+        cut_owned(title, MAX_TITLE_CHARS)
     }
 }
 
@@ -333,7 +357,7 @@ pub fn culprit(event: &Event) -> Option<String> {
                 .or_else(|| frame.filename.clone())
         })
         .or_else(|| event.transaction.clone())
-        .map(|culprit| cut(&culprit, MAX_TITLE_CHARS))
+        .map(|culprit| cut_owned(culprit, MAX_TITLE_CHARS))
 }
 
 /// The project folder, with its last slash: the part of `abs_path` before the relative
@@ -368,7 +392,7 @@ fn short_closure_paths(name: &str, root: Option<&str>) -> String {
             let short = root
                 .and_then(|root| path.strip_prefix(root))
                 .filter(|rest| !rest.is_empty())
-                .map_or_else(|| basename(path), str::to_string);
+                .map_or_else(|| basename(path).to_owned(), str::to_owned);
             format!("{CLOSURE_PREFIX}{short}:{}}}", &captures[2])
         })
         .into_owned()
@@ -646,6 +670,26 @@ mod tests {
             .0
         );
         assert!(grouping.legacy.is_none());
+    }
+
+    #[test]
+    fn a_closure_in_a_vendor_frame_changes_only_the_legacy_secondary_hash() {
+        let mut vendor = php_frame(
+            "/srv/app/vendor/laravel/Pipeline.php",
+            "/srv/app/",
+            "Pipeline::{closure:Pipeline::carry():194}",
+        );
+        vendor.in_app = false;
+        let grouping = group(&php_event(vec![
+            vendor,
+            php_frame("/srv/app/app/Auth.php", "/srv/app/", "Auth::handle"),
+        ]));
+        // The in-app frames have no closure name, so the fingerprint of v0.3.3 is the same. The
+        // hash of all the frames is not, and the worker must update the issue of v0.3.3.
+        let legacy = grouping.legacy.expect("legacy");
+        assert_eq!(legacy.fingerprint, grouping.fingerprint);
+        assert_ne!(legacy.secondary_hash, grouping.secondary_hash);
+        assert!(legacy.secondary_hash.is_some());
     }
 
     #[test]

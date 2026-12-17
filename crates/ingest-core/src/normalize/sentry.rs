@@ -4,12 +4,17 @@
 use serde_json::{Map, Value};
 
 use super::{
-    NormalizeError, Received, boolean, context_line, context_lines, cut, default_in_app, finish, free_object,
-    free_value, level, limit_breadcrumbs, limit_exceptions, limit_frames, platform, query_string, request_body,
-    scalar_string, split_url, string_map, text, unsigned,
+    NormalizeError, Received, boolean, context_line, cut, cut_owned, default_in_app, finish, free_object, free_value,
+    level, map_frames, map_newest, platform, post_context, pre_context, query_string, request_body, scalar_string,
+    split_url, string_map, text, unsigned,
 };
 use crate::limits::{
-    MAX_ENVIRONMENT_CHARS, MAX_MESSAGE_CHARS, MAX_RELEASE_CHARS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS,
+    MAX_BREADCRUMB_CATEGORY_CHARS, MAX_BREADCRUMB_MESSAGE_CHARS, MAX_BREADCRUMB_TYPE_CHARS, MAX_BREADCRUMBS,
+    MAX_CONTEXT_VALUE_CHARS, MAX_DIST_CHARS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTION_TYPE_CHARS, MAX_EXCEPTIONS,
+    MAX_FINGERPRINT_PART_CHARS, MAX_IP_ADDRESS_CHARS, MAX_LOGGER_CHARS, MAX_MECHANISM_TYPE_CHARS, MAX_MESSAGE_CHARS,
+    MAX_PATH_CHARS, MAX_RELEASE_CHARS, MAX_SDK_NAME_CHARS, MAX_SDK_PACKAGE_NAME_CHARS, MAX_SDK_VERSION_CHARS,
+    MAX_SERVER_NAME_CHARS, MAX_SYMBOL_CHARS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, MAX_TRANSACTION_CHARS,
+    MAX_URL_CHARS, MAX_USER_EMAIL_CHARS, MAX_USER_ID_CHARS,
 };
 use crate::model::{
     Breadcrumb, Contexts, DeviceContext, Event, Exception, ExceptionList, Frame, Level, Mechanism, Message,
@@ -20,6 +25,13 @@ use crate::time::{Time, parse_value, to_model};
 /// The value of `user.ip_address` that asks for the IP of the HTTP client.
 const AUTO_IP: [&str; 2] = ["{{auto}}", "{{ auto }}"];
 
+/// Normalizes a Sentry event into the model. A missing or bad field gets
+/// its default, so the result is always a valid event.
+///
+/// # Errors
+///
+/// Returns `NormalizeError::NotAnObject` when the input is not a JSON
+/// object.
 pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeError> {
     let clean = super::without_nul(raw);
     let raw: &Value = &clean;
@@ -37,11 +49,11 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
         received_at: to_model(&received.received_at),
         platform: platform(get("platform")),
         level: level(get("level")).unwrap_or(Level::Error),
-        logger: text(get("logger"), 64),
-        transaction: text(get("transaction"), 200),
-        server_name: text(get("server_name"), 256),
+        logger: text(get("logger"), MAX_LOGGER_CHARS),
+        transaction: text(get("transaction"), MAX_TRANSACTION_CHARS),
+        server_name: text(get("server_name"), MAX_SERVER_NAME_CHARS),
         release: text(get("release"), MAX_RELEASE_CHARS),
-        dist: text(get("dist"), 64),
+        dist: text(get("dist"), MAX_DIST_CHARS),
         environment: text(get("environment"), MAX_ENVIRONMENT_CHARS),
         message: get("logentry")
             .or_else(|| legacy("message", "sentry.interfaces.Message"))
@@ -99,15 +111,13 @@ fn exceptions(value: &Value) -> Option<ExceptionList> {
         Value::Object(map) => map.get("values")?.as_array()?,
         _ => return None,
     };
-    let values: Vec<Exception> = items.iter().filter_map(exception).collect();
-    (!values.is_empty()).then(|| ExceptionList {
-        values: limit_exceptions(values),
-    })
+    let values = map_newest(items, MAX_EXCEPTIONS, exception);
+    (!values.is_empty()).then_some(ExceptionList { values })
 }
 
 fn exception(value: &Value) -> Option<Exception> {
     let map = value.as_object()?;
-    let ty = text(map.get("type"), 256);
+    let ty = text(map.get("type"), MAX_EXCEPTION_TYPE_CHARS);
     let value = text(map.get("value"), MAX_MESSAGE_CHARS);
     if ty.is_none() && value.is_none() {
         return None;
@@ -115,7 +125,7 @@ fn exception(value: &Value) -> Option<Exception> {
     Some(Exception {
         ty,
         value,
-        module: text(map.get("module"), 256),
+        module: text(map.get("module"), MAX_EXCEPTION_TYPE_CHARS),
         mechanism: map.get("mechanism").and_then(mechanism),
         stacktrace: map.get("stacktrace").and_then(stacktrace),
     })
@@ -124,11 +134,11 @@ fn exception(value: &Value) -> Option<Exception> {
 fn mechanism(value: &Value) -> Option<Mechanism> {
     let map = value.as_object()?;
     Some(Mechanism {
-        ty: text(map.get("type"), 128)?,
+        ty: text(map.get("type"), MAX_MECHANISM_TYPE_CHARS)?,
         handled: boolean(map.get("handled")),
         synthetic: boolean(map.get("synthetic")),
         description: text(map.get("description"), MAX_MESSAGE_CHARS),
-        source: text(map.get("source"), 128),
+        source: text(map.get("source"), MAX_MECHANISM_TYPE_CHARS),
         exception_id: unsigned(map.get("exception_id")),
         parent_id: unsigned(map.get("parent_id")),
         data: free_object(map.get("data")),
@@ -136,30 +146,27 @@ fn mechanism(value: &Value) -> Option<Mechanism> {
 }
 
 fn stacktrace(value: &Value) -> Option<Stacktrace> {
-    let frames: Vec<Frame> = value.get("frames")?.as_array()?.iter().filter_map(frame).collect();
-    (!frames.is_empty()).then(|| Stacktrace {
-        frames: limit_frames(frames),
-    })
+    let frames = map_frames(value.get("frames")?.as_array()?, frame);
+    (!frames.is_empty()).then_some(Stacktrace { frames })
 }
 
-fn frame(value: &Value) -> Option<Frame> {
-    let map = value.as_object()?;
-    let filename = text(map.get("filename"), 1024);
-    let abs_path = text(map.get("abs_path"), 1024);
+fn frame(map: &Map<String, Value>) -> Frame {
+    let filename = text(map.get("filename"), MAX_PATH_CHARS);
+    let abs_path = text(map.get("abs_path"), MAX_PATH_CHARS);
     let in_app = boolean(map.get("in_app")).unwrap_or_else(|| default_in_app(abs_path.as_deref(), filename.as_deref()));
-    Some(Frame {
-        module: text(map.get("module"), 256),
-        function: text(map.get("function"), 256),
+    Frame {
+        module: text(map.get("module"), MAX_SYMBOL_CHARS),
+        function: text(map.get("function"), MAX_SYMBOL_CHARS),
         lineno: unsigned(map.get("lineno")),
         colno: unsigned(map.get("colno")),
         in_app,
-        pre_context: context_lines(map.get("pre_context"), true),
+        pre_context: pre_context(map.get("pre_context")),
         context_line: context_line(map.get("context_line")),
-        post_context: context_lines(map.get("post_context"), false),
+        post_context: post_context(map.get("post_context")),
         vars: free_object(map.get("vars")),
         filename,
         abs_path,
-    })
+    }
 }
 
 fn breadcrumbs(value: &Value, event_time: &Time) -> Option<Vec<Breadcrumb>> {
@@ -168,22 +175,19 @@ fn breadcrumbs(value: &Value, event_time: &Time) -> Option<Vec<Breadcrumb>> {
         Value::Object(map) => map.get("values")?.as_array()?,
         _ => return None,
     };
-    let crumbs: Vec<Breadcrumb> = items
-        .iter()
-        .filter_map(|item| {
-            let map = item.as_object()?;
-            let time = map.get("timestamp").and_then(parse_value).unwrap_or(*event_time);
-            Some(Breadcrumb {
-                timestamp: to_model(&time),
-                ty: text(map.get("type"), 32).unwrap_or_else(|| "default".into()),
-                category: text(map.get("category"), 64),
-                message: text(map.get("message"), 1024),
-                level: level(map.get("level")).unwrap_or(Level::Info),
-                data: free_object(map.get("data")),
-            })
+    let crumbs = map_newest(items, MAX_BREADCRUMBS, |item| {
+        let map = item.as_object()?;
+        let time = map.get("timestamp").and_then(parse_value).unwrap_or(*event_time);
+        Some(Breadcrumb {
+            timestamp: to_model(&time),
+            ty: text(map.get("type"), MAX_BREADCRUMB_TYPE_CHARS).unwrap_or_else(|| "default".into()),
+            category: text(map.get("category"), MAX_BREADCRUMB_CATEGORY_CHARS),
+            message: text(map.get("message"), MAX_BREADCRUMB_MESSAGE_CHARS),
+            level: level(map.get("level")).unwrap_or(Level::Info),
+            data: free_object(map.get("data")),
         })
-        .collect();
-    (!crumbs.is_empty()).then(|| limit_breadcrumbs(crumbs))
+    });
+    (!crumbs.is_empty()).then_some(crumbs)
 }
 
 const USER_FIELDS: [&str; 6] = ["id", "email", "username", "name", "ip_address", "data"];
@@ -192,7 +196,7 @@ fn user(value: &Value, client_ip: Option<&str>) -> Option<User> {
     let map = value.as_object()?;
     let ip_address = match map.get("ip_address") {
         Some(Value::String(ip)) if AUTO_IP.contains(&ip.as_str()) => client_ip.map(str::to_string),
-        other => text(other, 45),
+        other => text(other, MAX_IP_ADDRESS_CHARS),
     };
     let mut data = match map.get("data") {
         Some(Value::Object(data)) => data.clone(),
@@ -204,10 +208,10 @@ fn user(value: &Value, client_ip: Option<&str>) -> Option<User> {
         }
     }
     let user = User {
-        id: text(map.get("id"), 128),
-        email: text(map.get("email"), 256),
-        username: text(map.get("username"), 128),
-        name: text(map.get("name"), 256),
+        id: text(map.get("id"), MAX_USER_ID_CHARS),
+        email: text(map.get("email"), MAX_USER_EMAIL_CHARS),
+        username: text(map.get("username"), MAX_USER_ID_CHARS),
+        name: text(map.get("name"), MAX_USER_EMAIL_CHARS),
         ip_address,
         data: free_object(Some(&Value::Object(data))),
     };
@@ -229,14 +233,14 @@ fn request(value: &Value) -> Option<Request> {
     let (url, url_query) = match map.get("url") {
         Some(Value::String(url)) if !url.is_empty() => {
             let (url, query) = split_url(url);
-            (Some(cut(&url, 2048)), query)
+            (Some(cut_owned(url, MAX_URL_CHARS)), query)
         }
         _ => (None, None),
     };
     let request = Request {
         method: method(map.get("method")),
         url,
-        query_string: given_query.or_else(|| url_query.map(|q| cut(&q, 2048))),
+        query_string: given_query.or_else(|| url_query.map(|q| cut_owned(q, MAX_URL_CHARS))),
         headers: map.get("headers").and_then(pairs_map),
         cookies: map.get("cookies").and_then(cookies),
         env: string_map(map.get("env")),
@@ -363,8 +367,8 @@ fn rest(context: &Map<String, Value>, typed: &[&str]) -> Map<String, Value> {
 
 pub(crate) fn named_context(context: &Map<String, Value>) -> NamedContext {
     NamedContext {
-        name: text(context.get("name"), 256),
-        version: text(context.get("version"), 256),
+        name: text(context.get("name"), MAX_CONTEXT_VALUE_CHARS),
+        version: text(context.get("version"), MAX_CONTEXT_VALUE_CHARS),
         other: rest(context, &["name", "version"]),
     }
 }
@@ -372,11 +376,11 @@ pub(crate) fn named_context(context: &Map<String, Value>) -> NamedContext {
 fn device_context(context: &Map<String, Value>) -> DeviceContext {
     let typed = ["name", "family", "model", "brand", "arch", "simulator"];
     DeviceContext {
-        name: text(context.get("name"), 256),
-        family: text(context.get("family"), 256),
-        model: text(context.get("model"), 256),
-        brand: text(context.get("brand"), 256),
-        arch: text(context.get("arch"), 256),
+        name: text(context.get("name"), MAX_CONTEXT_VALUE_CHARS),
+        family: text(context.get("family"), MAX_CONTEXT_VALUE_CHARS),
+        model: text(context.get("model"), MAX_CONTEXT_VALUE_CHARS),
+        brand: text(context.get("brand"), MAX_CONTEXT_VALUE_CHARS),
+        arch: text(context.get("arch"), MAX_CONTEXT_VALUE_CHARS),
         simulator: boolean(context.get("simulator")),
         other: rest(context, &typed),
     }
@@ -388,8 +392,8 @@ fn trace_context(context: &Map<String, Value>) -> TraceContext {
         trace_id: hex_id(context.get("trace_id"), 32),
         span_id: hex_id(context.get("span_id"), 16),
         parent_span_id: hex_id(context.get("parent_span_id"), 16),
-        op: text(context.get("op"), 256),
-        status: text(context.get("status"), 256),
+        op: text(context.get("op"), MAX_CONTEXT_VALUE_CHARS),
+        status: text(context.get("status"), MAX_CONTEXT_VALUE_CHARS),
         data: free_object(context.get("data")),
         other: rest(context, &typed),
     }
@@ -409,7 +413,7 @@ fn tags(value: &Value) -> Option<StringMap> {
             return;
         }
         if let Some(value) = scalar_string(value) {
-            tags.insert(key.to_string(), cut(&value, MAX_TAG_VALUE_CHARS));
+            tags.insert(key.to_string(), cut_owned(value, MAX_TAG_VALUE_CHARS));
         }
     };
     match value {
@@ -437,9 +441,9 @@ pub(crate) fn fingerprint(value: &Value) -> Option<Vec<String>> {
         Value::Array(items) => items
             .iter()
             .filter_map(scalar_string)
-            .map(|part| cut(&part, 1024))
+            .map(|part| cut_owned(part, MAX_FINGERPRINT_PART_CHARS))
             .collect(),
-        Value::String(text) if !text.is_empty() => vec![cut(text, 1024)],
+        Value::String(text) if !text.is_empty() => vec![cut(text, MAX_FINGERPRINT_PART_CHARS)],
         _ => return None,
     };
     (!parts.is_empty()).then_some(parts)
@@ -462,8 +466,8 @@ fn sdk(value: &Value) -> Option<Sdk> {
                 .iter()
                 .filter_map(|item| {
                     Some(SdkPackage {
-                        name: text(item.get("name"), 256)?,
-                        version: text(item.get("version"), 64),
+                        name: text(item.get("name"), MAX_SDK_PACKAGE_NAME_CHARS)?,
+                        version: text(item.get("version"), MAX_SDK_VERSION_CHARS),
                     })
                 })
                 .collect(),
@@ -471,8 +475,8 @@ fn sdk(value: &Value) -> Option<Sdk> {
         _ => None,
     };
     Some(Sdk {
-        name: text(map.get("name"), 128)?,
-        version: text(map.get("version"), 64),
+        name: text(map.get("name"), MAX_SDK_NAME_CHARS)?,
+        version: text(map.get("version"), MAX_SDK_VERSION_CHARS),
         integrations,
         packages,
     })
@@ -601,5 +605,22 @@ mod tests {
         let user = event.user.unwrap();
         assert_eq!(user.ip_address.as_deref(), Some("203.0.113.9"));
         assert_eq!(user.data.unwrap()["segment"], "pro");
+    }
+
+    #[test]
+    fn a_time_out_of_range_becomes_the_received_time() {
+        for timestamp in [
+            json!("+262142-12-31T23:59:59.9999999"),
+            json!("+10000-01-01T00:00:00Z"),
+            json!(1.0e15),
+        ] {
+            let event = normalize(
+                &json!({"timestamp": timestamp, "breadcrumbs": [{"timestamp": timestamp, "message": "m"}]}),
+                &received(),
+            )
+            .unwrap();
+            assert_eq!(event.timestamp, "2026-12-11T10:00:01.000000Z", "{timestamp}");
+            assert_eq!(event.breadcrumbs.unwrap()[0].timestamp, "2026-12-11T10:00:01.000000Z");
+        }
     }
 }
