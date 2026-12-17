@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
-pub use ingest_core::grouping::Legacy;
+pub use ingest_core::grouping::{Bridge, BridgeForm, Legacy};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
@@ -58,6 +58,10 @@ pub struct NewEvent {
     /// finds the issue that v0.3.3 made with them and gives it the new fingerprint. Remove this
     /// fallback in v0.5 (`docs/event-model.md`, "PHP 8.4 closure names").
     pub legacy: Option<Legacy>,
+    /// The hashes of the other naming form of PHP frames: rollbar-php or a rustybar SDK. The
+    /// worker finds the issue of the other SDK with them during the migration window
+    /// (`docs/event-model.md`, "Migration bridge").
+    pub bridge: Option<Bridge>,
     pub grouping_version: i64,
     pub title: String,
     pub culprit: Option<String>,
@@ -533,8 +537,26 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
     })
 }
 
-/// The issue of the event: by the fingerprint, else by the fingerprint of v0.3.3, else by the
-/// secondary hash.
+/// The query that finds an issue by its fingerprint. It reads the unique index of
+/// `(project_id, fingerprint)`.
+pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release \
+     FROM issues WHERE project_id = ? AND fingerprint = ?";
+
+/// The query that finds an issue by its secondary hash. It reads the index of
+/// `(project_id, secondary_hash)`.
+pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release \
+     FROM issues WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1";
+
+/// The issue of the event. The worker tries these lookups in this order, and stops at the first
+/// issue (`docs/ingest-v1.md`, section 14):
+///
+/// 1. The fingerprint.
+/// 2. The fingerprint of v0.3.3, for a PHP 8.4 closure name.
+/// 3. The bridge fingerprint, for the move from rollbar-php to a rustybar SDK.
+/// 4. The secondary hash, then the bridge secondary hash.
+///
+/// Steps 2 and 3 run only when step 1 found no issue, so the unique key of
+/// `(project_id, fingerprint)` holds when they write the fingerprint of the event on the issue.
 async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
     let mut row = issue_by_fingerprint(tx, pg, event.project_id, &event.fingerprint).await?;
     if let Some(legacy) = &event.legacy {
@@ -546,22 +568,24 @@ async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> lar
             Some(_) => {}
         }
     }
-    let row = match (row, &event.secondary_hash) {
-        (Some(row), _) => Some(row),
-        (None, Some(secondary)) => {
-            q(
-                tx,
-                pg,
-                "SELECT id, status, resolved_in_release, resolved_in_next_release FROM issues \
-                 WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1",
-            )
-            .bind(event.project_id)
-            .bind(secondary.as_str())
-            .select_one()
-            .await?
+    if row.is_none()
+        && let Some(bridge) = &event.bridge
+    {
+        row = bridge_issue(tx, pg, event, bridge).await?;
+    }
+    let secondaries = [
+        event.secondary_hash.as_deref(),
+        event
+            .bridge
+            .as_ref()
+            .and_then(|bridge| bridge.secondary_hash.as_deref()),
+    ];
+    for secondary in secondaries.into_iter().flatten() {
+        if row.is_some() {
+            break;
         }
-        (None, None) => None,
-    };
+        row = issue_by_secondary_hash(tx, pg, event.project_id, secondary).await?;
+    }
     row.as_ref().map(issue_state).transpose()
 }
 
@@ -571,16 +595,58 @@ async fn issue_by_fingerprint(
     project_id: i64,
     fingerprint: &str,
 ) -> laravel::Result<Option<Row>> {
-    q(
-        tx,
-        pg,
-        "SELECT id, status, resolved_in_release, resolved_in_next_release FROM issues \
-         WHERE project_id = ? AND fingerprint = ?",
-    )
-    .bind(project_id)
-    .bind(fingerprint)
-    .select_one()
-    .await
+    q(tx, pg, ISSUE_BY_FINGERPRINT)
+        .bind(project_id)
+        .bind(fingerprint)
+        .select_one()
+        .await
+}
+
+async fn issue_by_secondary_hash(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    project_id: i64,
+    secondary_hash: &str,
+) -> laravel::Result<Option<Row>> {
+    q(tx, pg, ISSUE_BY_SECONDARY_HASH)
+        .bind(project_id)
+        .bind(secondary_hash)
+        .select_one()
+        .await
+}
+
+/// Finds the issue of the other SDK by the bridge fingerprint. When the event came from a
+/// rustybar SDK, the issue of rollbar-php gets the fingerprint and the secondary hash of the
+/// event, so the next rustybar event finds it in step 1. An issue that a rollbar-php event finds
+/// keeps its fingerprint. The caller found no issue with the fingerprint of the event, so the
+/// unique key of `(project_id, fingerprint)` holds. The batch holds the write lock, so no other
+/// writer sees the issue between the read and the update.
+async fn bridge_issue(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    bridge: &Bridge,
+) -> laravel::Result<Option<Row>> {
+    if bridge.fingerprint == event.fingerprint {
+        return Ok(None);
+    }
+    let Some(row) = issue_by_fingerprint(tx, pg, event.project_id, &bridge.fingerprint).await? else {
+        return Ok(None);
+    };
+    if bridge.form == BridgeForm::RollbarPhp {
+        let issue_id: i64 = row.try_get(0)?;
+        q(
+            tx,
+            pg,
+            "UPDATE issues SET fingerprint = ?, secondary_hash = COALESCE(?, secondary_hash) WHERE id = ?",
+        )
+        .bind(event.fingerprint.as_str())
+        .bind(event.secondary_hash.as_deref())
+        .bind(issue_id)
+        .update()
+        .await?;
+    }
+    Ok(Some(row))
 }
 
 /// Finds the issue that v0.3.3 stored with the old fingerprint of a PHP 8.4 closure name, and
@@ -825,6 +891,7 @@ mod tests {
             fingerprint: String::new(),
             secondary_hash: None,
             legacy: None,
+            bridge: None,
             grouping_version: 1,
             title: String::new(),
             culprit: None,

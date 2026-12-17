@@ -7,6 +7,7 @@ mod abuse;
 mod batch;
 mod compat;
 mod deprecation;
+mod grouping_bridge;
 mod http;
 mod php84_closures;
 mod refused;

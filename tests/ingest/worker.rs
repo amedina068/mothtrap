@@ -716,6 +716,7 @@ fn plain_event() -> app::ingest::store::NewEvent {
         fingerprint: String::new(),
         secondary_hash: None,
         legacy: None,
+        bridge: None,
         grouping_version: 1,
         title: String::new(),
         culprit: None,

@@ -225,6 +225,7 @@ fn new_event(
         fingerprint: grouping.fingerprint,
         secondary_hash: grouping.secondary_hash,
         legacy: grouping.legacy,
+        bridge: grouping.bridge,
         grouping_version,
         title: grouping.title,
         culprit: grouping.culprit,
