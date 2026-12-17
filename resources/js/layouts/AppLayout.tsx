@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import AppHeader from '@/components/app/AppHeader';
 import AppSidebar from '@/components/app/AppSidebar';
 import SkipLink from '@/components/app/SkipLink';
+import { LegacySdkNotice } from '@/components/projects/LegacySdkNotice';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { useFocusMain } from '@/hooks/use-focus-main';
 import { MAIN_ID } from '@/lib/nav';
@@ -36,6 +37,7 @@ export default function AppLayout({
                     tabIndex={-1}
                     className="w-full flex-1 px-4 pt-2 pb-8 outline-none sm:px-6 lg:px-8 [&_h1]:outline-none"
                 >
+                    <LegacySdkNotice />
                     {children}
                 </main>
             </div>

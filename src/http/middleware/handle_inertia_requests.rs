@@ -5,13 +5,14 @@ use serde_json::{Value, json};
 
 use crate::models::{Project, ProjectId, User, UserId};
 use crate::queries;
-use crate::services::{current_organization, mail_health};
+use crate::services::{current_organization, legacy_notice, mail_health};
 
 pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     /// The props of each page, as in the PHP app: `name`, `auth.user`, `sidebarOpen`, and the lazy
-    /// `workspace` and `mail_health`. The framework adds `errors`.
+    /// `workspace` and `mail_health`. The framework adds `errors`. A project page also gets the lazy
+    /// `legacy_notice`: the notice of a project that still sends Sentry or Rollbar payloads, or null.
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user: Option<User> = request.user().await?;
         let sidebar_open = request.cookie("sidebar_state").is_none_or(|value| value == "true");
@@ -20,6 +21,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             .and_then(|id| id.parse::<i64>().ok())
             .map(ProjectId::new);
         let workspace_user = user.clone();
+        let notice_user = user.as_ref().map(|user| user.id);
         let logged_in = user.is_some();
 
         Ok(props! {
@@ -28,6 +30,10 @@ impl inertia::Middleware for HandleInertiaRequests {
             sidebarOpen => sidebar_open,
             workspace => inertia::lazy(async move || workspace(workspace_user, current_project).await),
             mail_health => inertia::lazy(async move || if logged_in { mail_health::message() } else { None }),
+            legacy_notice => inertia::lazy(async move || match (notice_user, current_project) {
+                (Some(user), Some(project)) => legacy_notice::for_user(user, project).await,
+                _ => Ok(None),
+            }),
         })
     }
 

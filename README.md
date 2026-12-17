@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/amedina068/rustybar/actions/workflows/ci.yml/badge.svg)](https://github.com/amedina068/rustybar/actions/workflows/ci.yml)
 
-A self-hosted error tracker that accepts the official Sentry and Rollbar SDKs. You keep your errors on your own server. Your apps change only the DSN or the Rollbar endpoint.
+A self-hosted error tracker that accepts the official Sentry and Rollbar SDKs (deprecated, removed in v1.0.0). You keep your errors on your own server. Your apps change only the DSN or the Rollbar endpoint.
 
 ```bash
 docker run -d --name rustybar -p 127.0.0.1:8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar
@@ -25,7 +25,7 @@ The screenshots show the demo data of `rustybar demo`.
 
 ## What rustybar is
 
-- **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. rustybar has no SDKs of its own.
+- **Sentry and Rollbar ingest in one server.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. These routes are deprecated, removed in v1.0.0. Their answers have a `Deprecation` header, and `doctor` lists the projects that still use them (`legacy_protocols`).
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
 - **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
@@ -387,7 +387,7 @@ printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","p
 
 ## Move from Rollbar
 
-rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Access-Token`). Keep your Rollbar SDK and your code. Do these steps:
+rustybar accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Access-Token`). This support is deprecated, removed in v1.0.0. Keep your Rollbar SDK and your code. Do these steps:
 
 1. Create a project in rustybar. Copy its Rollbar server token from the **Keys** page. For a browser app, copy the browser token from the first-run page.
 2. In your app, set the access token to the rustybar token.
@@ -406,7 +406,7 @@ rustybar drops a repeated item `uuid`, like Rollbar. rustybar does not import yo
 
 ## Move from Sentry
 
-Keep your Sentry SDK and your code. Change only the DSN:
+The Sentry routes are deprecated, removed in v1.0.0. Until then, keep your Sentry SDK and your code. Change only the DSN:
 
 1. Create a project in rustybar. Copy its DSN from the first-run page.
 2. Replace the Sentry DSN of your app with the rustybar DSN. Most SDKs read it from `SENTRY_DSN`. The Laravel SDK reads `SENTRY_LARAVEL_DSN`.

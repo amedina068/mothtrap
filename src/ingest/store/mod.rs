@@ -25,7 +25,7 @@ use laravel::db::{self, Connection, Driver, Row, Transaction};
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
-    touch_key,
+    project_name, touch_key,
 };
 use crate::support::transaction;
 
