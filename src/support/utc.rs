@@ -16,6 +16,12 @@ pub fn iso_opt(time: Option<Timestamp>) -> Option<String> {
     time.map(iso)
 }
 
+/// The time as `toIso8601String()` of Carbon in UTC, for example `2026-12-14T10:00:00+00:00`.
+/// The CLI and the MCP tools use this format, as the PHP app did.
+pub fn iso8601(time: Timestamp) -> String {
+    time.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+}
+
 /// The time as a wall-clock value in UTC with no fraction of a second, in the format of the ingest.
 pub fn civil(time: Timestamp) -> civil::DateTime {
     let start_of_second = Timestamp::from_second(time.as_second()).unwrap_or(time);

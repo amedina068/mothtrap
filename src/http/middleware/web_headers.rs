@@ -18,9 +18,14 @@ use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
 use crate::models::User;
+use crate::support::file_cache::FileCache;
 
 pub const HSTS: &str = "max-age=31536000";
 pub const NO_STORE: &str = "no-store, private";
+
+/// The dev server of the last `public/hot` that a page read. The file changes only when Vite
+/// starts or stops, so a page reads it again only when it changes.
+static DEV_SERVER: FileCache<Option<String>> = FileCache::new();
 
 /// Length of the CSP nonce, as the nonce of `Vite::useCspNonce()` in the PHP app.
 const NONCE_LENGTH: usize = 40;
@@ -42,7 +47,8 @@ pub async fn security_headers(mut request: Request, next: Next) -> Response {
     request.extensions_mut().insert(signed_in.clone());
 
     let config = laravel::config();
-    let dev_server = dev_server(&config.app.base_path.join("public"));
+    let public = config.app.base_path.join("public");
+    let dev_server = DEV_SERVER.get(&public.join("hot"), || dev_server(&public));
     let policy = policy(&nonce, app_origin(&config.app.url).as_deref(), dev_server.as_deref());
 
     let mut response = next.run(request).await.with_headers([

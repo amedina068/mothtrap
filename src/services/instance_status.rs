@@ -10,9 +10,9 @@ use crate::config::rustybar::Rustybar;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::mcp::ADMIN_HANDLE;
 use crate::models::{Project, User};
-use crate::services::api_tokens::iso8601;
 use crate::services::{heartbeats, ingest_health, instance_setup, mcp_connect};
 use crate::support::utc;
+use crate::support::utc::iso8601;
 
 /// The command that starts the instance-admin MCP server over stdio.
 pub fn admin_stdio_command() -> String {

@@ -43,6 +43,18 @@ async fn total(app: &Application, user: &User, url: &str) -> i64 {
     page.prop("issues_total").and_then(|total| total.as_i64()).unwrap()
 }
 
+async fn status_counts(app: &Application, user: &User, url: &str) -> serde_json::Value {
+    let page = app
+        .get(url)
+        .acting_as(user)
+        .await
+        .assert_inertia()
+        .load_deferred_groups(&["counts"])
+        .await;
+
+    page.prop("statusCounts").cloned().unwrap()
+}
+
 async fn fresh(app: &Application, user: &User, url: &str) -> i64 {
     let page = app
         .get(url)
@@ -436,6 +448,34 @@ async fn the_total_is_cached_for_30_seconds_for_each_filter_set(app: Application
 
     app.travel(31.seconds());
     assert_eq!(total(&app, &user, &url).await, 2);
+
+    Ok(())
+}
+
+/// The status counts read each issue of the project, so they stay in the cache for 30 seconds, as
+/// the total does. A state change from the dashboard counts them again at once.
+#[laravel::test]
+async fn the_status_counts_are_cached_until_a_state_change(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::titled("Checkout failed")).await?;
+    let url = list(project.id, "");
+
+    assert_eq!(status_counts(&app, &user, &url).await["unresolved"], 1);
+    create_issue(project.id, NewIssue::titled("Zebra import failed")).await?;
+    assert_eq!(status_counts(&app, &user, &url).await["unresolved"], 1);
+
+    app.travel(31.seconds());
+    assert_eq!(status_counts(&app, &user, &url).await["unresolved"], 2);
+
+    app.post(format!("/projects/{}/issues/bulk", project.id))
+        .acting_as(&user)
+        .json(json!({ "ids": [issue], "status": "resolved" }))
+        .await
+        .assert_redirect();
+
+    let counts = status_counts(&app, &user, &url).await;
+    assert_eq!(counts["unresolved"], 1);
+    assert_eq!(counts["resolved"], 1);
 
     Ok(())
 }

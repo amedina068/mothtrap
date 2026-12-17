@@ -3,14 +3,17 @@
 
 use std::collections::HashMap;
 
+use laravel::cache;
 use laravel::db;
+use laravel::prelude::*;
 use laravel::time::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::models::Release;
-use crate::services::time_format;
+use crate::support::utc;
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ReleaseRow {
     pub id: i64,
     pub version: String,
@@ -52,11 +55,32 @@ pub async fn new_issue_counts(project_id: i64, versions: Vec<String>) -> laravel
     Ok(rows.into_iter().map(|row| (row.first_release, row.total)).collect())
 }
 
+/// The seconds that the numbers of a page of releases stay in the cache. The event totals read
+/// each event of the releases, and the numbers of a release change only with new events.
+pub const SUMMARY_TTL: i64 = 30;
+
+/// The numbers of each release, in the order of `releases`. The rows of one page stay in the
+/// cache for `SUMMARY_TTL` seconds.
 pub async fn for_releases(project_id: i64, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
     if releases.is_empty() {
         return Ok(Vec::new());
     }
 
+    // A page has up to 100 releases, and a cache key has at most 255 characters, so the key
+    // holds the hash of the ids.
+    let ids: Vec<String> = releases.iter().map(|release| release.id.to_string()).collect();
+    let key = format!(
+        "project:{project_id}:release-summary:{}",
+        hex::encode(Sha256::digest(ids.join(",").as_bytes()))
+    );
+
+    cache::remember(&key, SUMMARY_TTL.seconds(), async move || {
+        summarize(project_id, releases).await
+    })
+    .await
+}
+
+async fn summarize(project_id: i64, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
     let versions: Vec<String> = releases.iter().map(|release| release.version.clone()).collect();
 
     // The (project_id, release) index of events serves this query.
@@ -79,9 +103,9 @@ pub async fn for_releases(project_id: i64, releases: Vec<Release>) -> laravel::R
 
             ReleaseRow {
                 id: release.id,
-                created_at: time_format::iso(release.created_at),
-                first_event: time_format::iso(totals.and_then(|totals| totals.first_event)),
-                last_event: time_format::iso(totals.and_then(|totals| totals.last_event)),
+                created_at: utc::iso_opt(release.created_at),
+                first_event: utc::iso_opt(totals.and_then(|totals| totals.first_event)),
+                last_event: utc::iso_opt(totals.and_then(|totals| totals.last_event)),
                 events: totals.map_or(0, |totals| totals.total),
                 new_issues: new_issues.get(&release.version).copied().unwrap_or(0),
                 version: release.version,

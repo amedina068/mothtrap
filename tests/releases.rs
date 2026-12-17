@@ -136,3 +136,40 @@ async fn the_new_issue_counts_are_shared_by_the_api_and_mcp(app: Application) ->
 
     Ok(())
 }
+
+/// The numbers of a page of releases read each event of the releases, so they stay in the cache
+/// for 30 seconds.
+#[laravel::test]
+async fn the_release_numbers_are_cached_for_30_seconds(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = project_workspace(Role::Member).await?;
+    create!(Release {
+        project_id: project.id,
+        version: "1.0.0"
+    })
+    .await?;
+    let issue_id = issue(&project, "TypeError", Some("1.0.0")).await?;
+    event(&project, issue_id, Some("1.0.0"), utc(2026, 12, 10, 10)).await?;
+    let url = format!("/projects/{}/releases", project.id);
+
+    app.get(&url)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("releases.data.0.events", 1);
+
+    event(&project, issue_id, Some("1.0.0"), utc(2026, 12, 11, 10)).await?;
+    app.get(&url)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("releases.data.0.events", 1);
+
+    app.travel(31.seconds());
+    app.get(&url)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("releases.data.0.events", 2);
+
+    Ok(())
+}

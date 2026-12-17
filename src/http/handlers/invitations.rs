@@ -13,7 +13,7 @@ use crate::actions::invitations::{self, Joiner, NOT_VALID};
 use crate::http::handlers::{projects, session};
 use crate::http::toast_success as toast;
 use crate::models::{Organization, OrganizationInvitation, User};
-use crate::queries::members::utc;
+use crate::support::utc;
 
 pub const OTHER_EMAIL: &str = "This invitation is for another email address. Log out, then open the link again.";
 
@@ -55,7 +55,7 @@ pub async fn show(auth: Auth<User>, Params(token): Params<String>) -> laravel::R
                 "email": invitation.email,
                 "role": invitation.role,
                 "organization": organization.name,
-                "expires_at": utc(invitation.expires_at),
+                "expires_at": utc::iso(invitation.expires_at),
             }),
             mode,
         },

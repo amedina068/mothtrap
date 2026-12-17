@@ -12,8 +12,9 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::models::{IssueStatus, KeyKind, KeyScope, Organization, Project, ProjectKey, Role, User};
-use crate::services::api_tokens::{ApiToken, PROJECTS_WRITE, iso8601};
+use crate::services::api_tokens::{ApiToken, PROJECTS_WRITE};
 use crate::services::{project_access, project_urls};
+use crate::support::utc::iso8601;
 
 /// A Sentry platform name, for example php, javascript or python.
 pub fn is_platform_name(platform: &str) -> bool {

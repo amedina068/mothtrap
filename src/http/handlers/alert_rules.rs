@@ -10,11 +10,11 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::actions::alert_rules::{self, RuleValues, create_alert_rule, update_alert_rule};
-use crate::alerts::message::time;
 use crate::models::{
     AlertRule, AlertRuleChannel, Environment, Level, NotificationChannel, Project, Role, SignalKind, User,
 };
 use crate::services::project_access;
+use crate::support::utc;
 
 /// One row of the rule list.
 #[derive(Debug, Serialize)]
@@ -74,7 +74,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id):
             min_level: rule.min_level,
             cooldown_minutes: rule.cooldown_minutes,
             is_active: rule.is_active,
-            last_fired_at: rule.last_fired_at.map(time),
+            last_fired_at: rule.last_fired_at.map(utc::iso),
         })
         .collect();
 

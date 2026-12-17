@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use laravel::prelude::*;
 use serde_json::Value;
 
 /// The bytes at the end of a log file that `read-recent-errors` reads.
@@ -30,12 +31,15 @@ pub fn newest_log(skip: &str) -> Option<PathBuf> {
 pub fn tail(file: &Path) -> laravel::Result<String> {
     use std::io::{Read as _, Seek as _, SeekFrom};
 
-    let mut handle = std::fs::File::open(file)?;
-    let size = handle.metadata()?.len();
-    handle.seek(SeekFrom::Start(size.saturating_sub(TAIL_BYTES)))?;
+    let context = || format!("the log file {} cannot be read", file.display());
+    let mut handle = std::fs::File::open(file).with_context(context)?;
+    let size = handle.metadata().with_context(context)?.len();
+    handle
+        .seek(SeekFrom::Start(size.saturating_sub(TAIL_BYTES)))
+        .with_context(context)?;
 
     let mut bytes = Vec::new();
-    handle.read_to_end(&mut bytes)?;
+    handle.read_to_end(&mut bytes).with_context(context)?;
 
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }

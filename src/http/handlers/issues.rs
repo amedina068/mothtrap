@@ -120,16 +120,12 @@ fn runs_fresh(request: &Request) -> bool {
         return false;
     }
 
-    let names = |header: &str| {
-        request
-            .header(header)
-            .map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>())
-    };
-    let names_fresh = |names: &[String]| names.iter().any(|name| name == "fresh" || name.starts_with("fresh."));
+    let names = |header: &str| request.header(header).map(|value| value.split(',').map(str::trim));
+    let is_fresh = |name: &str| name == "fresh" || name.starts_with("fresh.");
 
-    if let Some(only) = names("x-inertia-partial-data").filter(|only| !only.iter().all(String::is_empty)) {
-        return names_fresh(&only);
+    if let Some(mut only) = names("x-inertia-partial-data").filter(|only| only.clone().any(|name| !name.is_empty())) {
+        return only.any(is_fresh);
     }
 
-    !names("x-inertia-partial-except").is_some_and(|except| names_fresh(&except))
+    !names("x-inertia-partial-except").is_some_and(|mut except| except.any(is_fresh))
 }

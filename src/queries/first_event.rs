@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::models::{Issue, KeyKind, KeyScope, ProjectKey};
 use crate::services::project_urls::{self, RollbarUrls};
 use crate::services::sdk_snippets::{self, Rendered};
-use crate::services::time_format;
+use crate::support::utc;
 
 const SERVER_TOKEN_PLACEHOLDER: &str = "<post_server_item token>";
 
@@ -118,6 +118,6 @@ pub async fn first_event(project_id: i64) -> laravel::Result<Option<FirstEvent>>
         issue_id: event.issue_id,
         issue_url: project_urls::issue(project_id, event.issue_id),
         title,
-        received_at: time_format::iso(Some(event.received_at)),
+        received_at: utc::iso_opt(Some(event.received_at)),
     }))
 }
