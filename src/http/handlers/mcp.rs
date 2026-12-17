@@ -9,7 +9,7 @@ use axum::extract::Request as RawRequest;
 use laravel::http::Response;
 use laravel::prelude::*;
 
-use crate::http::middleware::mcp::{MAX_BODY, raw_json};
+use crate::http::middleware::mcp::{raw_json, read_body};
 use crate::mcp::protocol::{self, Reply};
 use crate::mcp::{Caller, ServerKind};
 use crate::services::api_tokens::ApiToken;
@@ -33,8 +33,9 @@ async fn serve(server: ServerKind, request: RawRequest) -> Response {
     let Some(token) = request.extensions().get::<ApiToken>().cloned() else {
         return crate::http::middleware::unauthenticated();
     };
-    let Ok(body) = axum::body::to_bytes(request.into_body(), MAX_BODY).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    let body = match read_body(request.into_body()).await {
+        Ok(body) => body,
+        Err(status) => return status.into_response(),
     };
     let reply = protocol::handle(server, &Caller::http(token), &body).await;
     let status = protocol::http_status(&reply);

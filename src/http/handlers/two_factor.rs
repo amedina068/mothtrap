@@ -96,8 +96,8 @@ fn answer(request: &Request, status: &'static str) -> Response {
 /// The secret of a pending setup. Answers 404 when the user has no setup or confirmed it.
 fn pending_secret(user: &User) -> laravel::Result<String> {
     if user.two_factor_confirmed_at.is_some() {
-        laravel::abort!(404);
+        laravel::abort!(StatusCode::NOT_FOUND);
     }
 
-    two_factor::secret(user)?.or_abort(404)
+    two_factor::secret(user)?.or_abort(StatusCode::NOT_FOUND)
 }

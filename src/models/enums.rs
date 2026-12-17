@@ -46,6 +46,35 @@ pub enum Level {
     Debug,
 }
 
+impl Level {
+    /// The levels from the most severe to the least, in the order of the filters and the forms.
+    pub const ALL: [Self; 6] = [
+        Self::Fatal,
+        Self::Critical,
+        Self::Error,
+        Self::Warning,
+        Self::Info,
+        Self::Debug,
+    ];
+
+    /// The text in the `level` columns, for example `warning`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fatal => "fatal",
+            Self::Critical => "critical",
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Info => "info",
+            Self::Debug => "debug",
+        }
+    }
+
+    /// Reads the text of `as_str`. Any other text is `None`.
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|level| level.as_str() == value)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueStatus {
@@ -103,9 +132,24 @@ pub enum SignalKind {
     Threshold,
 }
 
+impl SignalKind {
+    /// The triggers in the order of the rule form.
+    pub const ALL: [Self; 3] = [Self::NewIssue, Self::Regression, Self::Threshold];
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ActivityKind, IssueStatus, Role};
+    use super::{ActivityKind, IssueStatus, Level, Role};
+
+    /// The text of a level is its serde name, the value that the database stores.
+    #[test]
+    fn a_level_text_is_its_stored_name() {
+        for level in Level::ALL {
+            assert_eq!(serde_json::to_value(level).unwrap(), level.as_str());
+            assert_eq!(Level::parse(level.as_str()), Some(level));
+        }
+        assert_eq!(Level::parse("Error"), None);
+    }
 
     #[test]
     fn a_role_reads_its_name() {

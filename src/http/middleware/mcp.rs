@@ -44,7 +44,7 @@ pub async fn validate_origin(request: Request, next: Next) -> laravel::Result<Re
             "error": { "code": INVALID_REQUEST, "message": "Forbidden: The request origin is not allowed." },
         });
 
-        return Ok(json_response(403, &body));
+        return Ok(json_response(StatusCode::FORBIDDEN, &body));
     }
 
     Ok(next.run(request).await)
@@ -81,6 +81,32 @@ fn normalize_origin(origin: &str) -> Option<String> {
     })
 }
 
+/// Reads the body, at most `MAX_BODY` bytes. A body over the limit is 413. Any other read error,
+/// for example a connection that closes during the body, is 400.
+pub async fn read_body(body: Body) -> Result<bytes::Bytes, StatusCode> {
+    axum::body::to_bytes(body, MAX_BODY).await.map_err(|error| {
+        if is_length_limit(&error) {
+            StatusCode::PAYLOAD_TOO_LARGE
+        } else {
+            StatusCode::BAD_REQUEST
+        }
+    })
+}
+
+/// Whether the error, or an error in its source chain, is the length limit of the body.
+fn is_length_limit(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current = Some(error);
+
+    while let Some(error) = current {
+        if error.is::<http_body_util::LengthLimitError>() {
+            return true;
+        }
+        current = error.source();
+    }
+
+    false
+}
+
 /// Checks the MCP headers against the body. The body is read here and given back to the request.
 #[middleware]
 pub async fn validate_mcp_headers(request: Request, next: Next) -> laravel::Result<Response> {
@@ -88,13 +114,11 @@ pub async fn validate_mcp_headers(request: Request, next: Next) -> laravel::Resu
         .header("content-length")
         .and_then(|value| value.trim().parse::<u64>().ok());
     if declared.is_some_and(|length| length > MAX_BODY as u64) {
-        return Err(laravel::abort(413));
+        return Err(laravel::abort(StatusCode::PAYLOAD_TOO_LARGE));
     }
 
     let (parts, body) = request.into_http().into_parts();
-    let bytes = axum::body::to_bytes(body, MAX_BODY)
-        .await
-        .map_err(|_| laravel::abort(413))?;
+    let bytes = read_body(body).await.map_err(laravel::abort)?;
     let request = Request::from_http(axum::http::Request::from_parts(parts, Body::from(bytes.clone())));
 
     if let Some(response) = header_mismatch(&request, &bytes) {
@@ -133,7 +157,7 @@ fn header_mismatch(request: &Request, bytes: &[u8]) -> Option<Response> {
             error["data"] = data;
         }
         Some(json_response(
-            400,
+            StatusCode::BAD_REQUEST,
             &json!({ "jsonrpc": "2.0", "id": id, "error": error }),
         ))
     };
@@ -237,7 +261,7 @@ fn printable(value: &str) -> String {
 #[middleware]
 pub async fn ensure_product_token(request: Request, next: Next) -> laravel::Result<Response> {
     if !request.extension::<ApiToken>().is_some_and(ApiToken::is_product_token) {
-        return Ok(pretty_message(403, PRODUCT_TOKEN_MESSAGE));
+        return Ok(pretty_message(StatusCode::FORBIDDEN, PRODUCT_TOKEN_MESSAGE));
     }
 
     Ok(next.run(request).await)
@@ -247,33 +271,49 @@ pub async fn ensure_product_token(request: Request, next: Next) -> laravel::Resu
 #[middleware]
 pub async fn ensure_instance_admin(request: Request, next: Next) -> laravel::Result<Response> {
     if !request.extension::<ApiToken>().is_some_and(ApiToken::is_instance_admin) {
-        return Ok(pretty_message(403, ADMIN_TOKEN_MESSAGE));
+        return Ok(pretty_message(StatusCode::FORBIDDEN, ADMIN_TOKEN_MESSAGE));
     }
 
     Ok(next.run(request).await)
 }
 
 /// The JSON of an aborted PHP request, which Laravel writes with `JSON_PRETTY_PRINT`.
-fn pretty_message(status: u16, message: &str) -> Response {
+fn pretty_message(status: StatusCode, message: &str) -> Response {
     let body = crate::services::json_text::pretty(&json!({ "message": message })).unwrap_or_default();
 
     raw_json(status, body)
 }
 
 /// A compact JSON-RPC answer with `/` escaped, as `laravel/mcp` writes it.
-pub fn json_response(status: u16, body: &Value) -> Response {
+pub fn json_response(status: StatusCode, body: &Value) -> Response {
     raw_json(status, protocol::encode(body))
 }
 
-pub fn raw_json(status: u16, body: String) -> Response {
-    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
-
+pub fn raw_json(status: StatusCode, body: String) -> Response {
     (status, [("content-type", "application/json")], body).into_response()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{from_header, normalize_origin};
+    use axum::body::Body;
+    use laravel::http::StatusCode;
+
+    use super::{MAX_BODY, from_header, normalize_origin, read_body};
+
+    #[tokio::test]
+    async fn only_a_body_over_the_limit_is_413() {
+        assert_eq!(read_body(Body::from("{}")).await.as_deref(), Ok(&b"{}"[..]));
+        assert_eq!(
+            read_body(Body::from(vec![b' '; MAX_BODY + 1])).await,
+            Err(StatusCode::PAYLOAD_TOO_LARGE)
+        );
+
+        let broken = futures_util::stream::iter([
+            Ok(bytes::Bytes::from_static(b"{")),
+            Err(std::io::Error::other("the connection closed")),
+        ]);
+        assert_eq!(read_body(Body::from_stream(broken)).await, Err(StatusCode::BAD_REQUEST));
+    }
 
     #[test]
     fn an_origin_is_normalized() {

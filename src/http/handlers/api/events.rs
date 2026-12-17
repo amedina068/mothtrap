@@ -12,13 +12,13 @@ use crate::services::api_tokens::ApiToken;
 pub async fn show(token: ApiToken, Params((project_id, event_id)): Params<(u64, String)>) -> laravel::Result<Response> {
     let (project, _) = super::project(&token, project_id).await?;
     let event_id = with_hyphens(&event_id.to_lowercase());
-    let event_id: Uuid = event_id.parse().map_err(|_| laravel::abort(404))?;
+    let event_id: Uuid = event_id.parse().map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
     let event = Event::query()
         .filter(Event::project_id.eq(project.id) & Event::event_id.eq(event_id))
         .first()
         .await?
-        .or_abort(404)?;
-    let issue = Issue::find(event.issue_id).await?.or_abort(404)?;
+        .or_abort(StatusCode::NOT_FOUND)?;
+    let issue = Issue::find(event.issue_id).await?.or_abort(StatusCode::NOT_FOUND)?;
 
     data(issue_detail::for_issue(&issue, Some(event)).await?)
 }

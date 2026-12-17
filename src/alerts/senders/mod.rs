@@ -11,7 +11,8 @@ pub mod slack;
 pub mod url;
 pub mod webhook;
 
-use serde::Serialize;
+use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::alerts::message::AlertMessage;
@@ -24,7 +25,7 @@ use crate::models::NotificationChannel;
 pub const EMAIL_FIX: &str = crate::services::mail_health::FIX;
 
 /// The value of `notification_channels.type`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum ChannelType {
     Email,

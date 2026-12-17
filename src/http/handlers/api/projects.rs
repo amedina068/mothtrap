@@ -10,6 +10,7 @@ use crate::actions::update_project::{self, SettingsPatch};
 use crate::models::Project;
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorValue, Keyset, Order};
+use crate::services::platforms::Platform;
 use crate::services::{current_organization, project_access, projects};
 use crate::support::utc;
 
@@ -62,15 +63,14 @@ pub async fn show(token: ApiToken, Params(project_id): Params<u64>) -> laravel::
 pub struct NewProject {
     #[validate(required, max_length(255))]
     pub name: String,
-    #[validate(one_of("laravel", "php", "javascript", "vue", "react", "node", "python", "other"))]
-    pub platform: Option<String>,
+    pub platform: Option<Platform>,
 }
 
 impl ValidatesRequest for NewProject {
     /// `OrganizationPolicy::createProject` on the current organization: 404 with no organization,
     /// 403 for a member.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(401)?;
+        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
         let membership = current_organization::for_user_or_fail(&token.user).await?;
 
         if !membership.has_role(project_access::MANAGE) {
@@ -84,11 +84,11 @@ impl ValidatesRequest for NewProject {
 /// `POST /api/v1/projects`: a project in the current organization, with its keys.
 pub async fn store(token: ApiToken, Valid(input): Valid<NewProject>) -> laravel::Result<Response> {
     let membership = current_organization::for_user_or_fail(&token.user).await?;
-    let platform = input.platform.as_deref().filter(|platform| !platform.is_empty());
+    let platform = input.platform.map(Platform::as_str);
     let project = create_project(&membership.organization, input.name.trim(), platform).await?;
     let body = with_connection(&project, membership.role, &token).await?;
 
-    Ok(json_with_status(201, json!({ "data": body })))
+    Ok(json_with_status(StatusCode::CREATED, json!({ "data": body })))
 }
 
 /// The fields of an update. Each field is optional.
@@ -96,8 +96,7 @@ pub async fn store(token: ApiToken, Valid(input): Valid<NewProject>) -> laravel:
 pub struct ProjectChanges {
     #[validate(required, max_length(255))]
     pub name: Sometimes<String>,
-    #[validate(one_of("laravel", "php", "javascript", "vue", "react", "node", "python", "other"))]
-    pub platform: Sometimes<Option<String>>,
+    pub platform: Sometimes<Option<Platform>>,
     #[validate(required, min_value(1), max_value(3650))]
     pub event_retention_days: Sometimes<i16>,
     #[validate(min_value(1), max_value(1_000_000))]
@@ -107,11 +106,11 @@ pub struct ProjectChanges {
 impl ValidatesRequest for ProjectChanges {
     /// 404 for a project that the user cannot see, then `ProjectPolicy::update`: 403 for a member.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(401)?;
+        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
         let project_id = request
             .route("project")
             .and_then(|id| id.parse::<u64>().ok())
-            .or_abort(404)?;
+            .or_abort(StatusCode::NOT_FOUND)?;
         let (_, role) = super::project(token, project_id).await?;
 
         if role < project_access::MANAGE {
@@ -135,7 +134,7 @@ pub async fn update(
         platform: input
             .platform
             .present()
-            .map(|platform| platform.clone().filter(|platform| !platform.is_empty())),
+            .map(|platform| platform.map(|platform| platform.as_str().to_owned())),
         event_retention_days: input.event_retention_days.present().copied(),
         rate_limit_per_minute: input.rate_limit_per_minute.present().copied(),
         scrub_defaults: None,

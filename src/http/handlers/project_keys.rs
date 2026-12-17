@@ -181,7 +181,7 @@ pub async fn reveal(
     let key = managed_key(&user, project_id, key_id).await?;
 
     if !key.is_server_token() {
-        laravel::abort!(404);
+        laravel::abort!(StatusCode::NOT_FOUND);
     }
 
     flash_server_token(&key)?;
@@ -203,7 +203,7 @@ async fn find_key(project_id: i64, key_id: i64) -> laravel::Result<ProjectKey> {
         .filter(ProjectKey::project_id.eq(project_id) & ProjectKey::id.eq(key_id))
         .first()
         .await?
-        .or_abort(404)
+        .or_abort(StatusCode::NOT_FOUND)
 }
 
 /// Shows a server token one time. The DSN and a browser token show on the page, so they need no

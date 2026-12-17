@@ -23,7 +23,7 @@ pub const UNAUTHORIZED: &str = "This action is unauthorized.";
 
 /// The 403 of a policy denial.
 pub fn forbidden() -> laravel::Error {
-    laravel::abort_with(403, UNAUTHORIZED)
+    laravel::abort_with(StatusCode::FORBIDDEN, UNAUTHORIZED)
 }
 
 /// The 422 of a cursor that this app did not sign.
@@ -33,23 +33,23 @@ pub fn bad_cursor() -> laravel::Error {
 
 /// The project of the route when the token user can see it, and the role of the user. Else 404.
 pub async fn project(token: &ApiToken, project_id: u64) -> laravel::Result<(Project, Role)> {
-    let id = i64::try_from(project_id).map_err(|_| laravel::abort(404))?;
+    let id = i64::try_from(project_id).map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
 
     project_access::find(&token.user, id).await
 }
 
 /// The issue of the route when the token user can see its project. Else 404.
 pub async fn issue(token: &ApiToken, issue_id: u64) -> laravel::Result<(Issue, Project, Role)> {
-    let id = i64::try_from(issue_id).map_err(|_| laravel::abort(404))?;
+    let id = i64::try_from(issue_id).map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
 
-    project_access::find_issue(&token.user, id).await?.or_abort(404)
+    project_access::find_issue(&token.user, id)
+        .await?
+        .or_abort(StatusCode::NOT_FOUND)
 }
 
 /// A JSON answer with a status.
-pub fn json_with_status(status: u16, body: serde_json::Value) -> Response {
-    Json(body)
-        .into_response()
-        .with_status(StatusCode::from_u16(status).unwrap_or(StatusCode::OK))
+pub fn json_with_status(status: StatusCode, body: serde_json::Value) -> Response {
+    Json(body).into_response().with_status(status)
 }
 
 /// `{"data": ...}`.
