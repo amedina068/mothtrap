@@ -16,10 +16,10 @@ Read these upgrade notes before you upgrade:
 
 - Back up the database before the upgrade. A downgrade to v0.3.7 is not tested. To go back, restore the backup.
 - The migrations give each existing project one server key and one browser key. Nobody saw these server keys, so rotate the server key on the Keys page to get a key that an app can use.
-- The Sentry DSNs and the Rollbar tokens keep working. Their answers have the new `Deprecation` and `Link` headers. `Deprecation` gives the release time of v0.4.0: `@1797541200` (2026-12-17 21:00 UTC).
+- The Sentry DSNs and the Rollbar tokens keep working. Their answers have the new `Deprecation` and `Link` headers. `Deprecation` gives the release time of v0.4.0: `@1797543900` (2026-12-17 21:45 UTC).
 - Before a downgrade to v0.3.x, let the spool drain. A v1 event uses spool record version 2, and v0.3.x cannot read it.
 - PII rule 5 can change the message of an event. An event with no in-app frame can thus start a new issue.
-- An upgrade from v0.4.0-beta.1 runs no new migration. The entries with #199 and #201 came after the beta, and the `Deprecation` header now gives the release time.
+- An upgrade from v0.4.0-beta.1 runs no new migration. The entries with #199, #201 and #202 came after the beta, and the `Deprecation` header now gives the release time.
 
 ### Added
 
@@ -68,6 +68,7 @@ Read these upgrade notes before you upgrade:
 - `/llms.txt` and `/skill.md` list the rustybar SDKs, the endpoint `POST /api/ingest/v1/batch` and the page `/docs/migrate`. The Sentry and Rollbar SDKs are marked as deprecated (#199).
 - ARCHITECTURE.md, AGENTS.md and CONTRIBUTING.md start with "The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work." They name `src/ingest/http/batch.rs`, the v1 route and the rustybar keys (#199).
 - A test makes sure that the `docs` URL of each error code of the protocol v1 points to an anchor of `docs/ingest-v1.md` (#199).
+- `qa/FEATURES.md` F-18 describes the Keys page of v0.4: the rustybar server key as a hint only, with a one-time value after a rotate and no Reveal, the browser key with Copy, Rotate and Disable, the `server_key_in_browser` warning, and the section "Legacy keys" (#202).
 - The ingest OpenAPI document gives the headers of each answer: `Rustybar-Protocol`, `RateLimit-*`, `Retry-After`, `Rustybar-Rate-Limits` and the CORS headers. The `id` of a rejected item can be `null`. The `docs` link of an error is the GitHub page of `docs/ingest-v1.md`, as the server sends it. The request body and the answers have examples (#196).
 - The REST OpenAPI document has an example for each request body. In `docs/api/openapi.json`, 56 empty schemas were `[]` (not a valid schema). They are `{}` now, as in the YAML file. A test now compares each JSON copy with its YAML file as a whole document, not only the paths (#196).
 - The ingest protocol v1 for SDK authors: `docs/ingest-v1.md`, `docs/ingest-v1.schema.json` and `docs/api/ingest-v1.openapi.yaml`. `docs/ingest-v1.md` is a copy of `protocol/PROTOCOL.md` of `amedina068/rustybar-protocol` at the tag `protocol-v1.0.4`, with one anchor for each error code and the limits of this server (#187, #192).

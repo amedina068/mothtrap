@@ -14,7 +14,7 @@ use axum::http::Request;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-const DEPRECATION: &str = "@1797541200";
+const DEPRECATION: &str = "@1797543900";
 const LINK: &str = "<http://localhost/docs/migrate>; rel=\"deprecation\"";
 
 fn sunset_app() -> Application {
