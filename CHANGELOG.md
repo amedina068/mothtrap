@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The debug text of the SMTP settings shows `[redacted]` in place of `MAIL_PASSWORD`. The debug text of a webhook request and of a checked webhook URL shows the masked URL, with no token of a Slack or Discord URL.
 - The PII scrubber failed open. If a project word was a part of a typed context field that is not a string (`sim` in `contexts.device.simulator`, `data` in `contexts.trace.data`), the scrubbed event did not match the model, and the worker stored the event with no PII rule applied. For example, `extra.password` and the `Authorization` header kept their values. Now the scrubber removes such a field. If the scrubbed event still does not match the model, the worker drops the event and never stores it raw.
 - A JSON body that an SDK sent as a string (`@sentry/node` does this) was cut to 1,024 characters before the scrubber. A body that was longer did not parse after the cut, and its `password` value stayed. Now the scrubber reads the full body, and the cut comes after it. JSON text that does not parse, for example a body that the SDK cut, gets `"key": "[Filtered]"` for each sensitive key.
 - The scrubber now applies the PII rules to `message.params` and to `exception.values[].mechanism.description`.
@@ -33,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- A failed alert send now writes a warning to the log with a safe cause: the kind of the network error with no URL, or the SMTP reply code and the error kind with no server reply. The `last_error` text of the channel is the same. The logs of a failed MCP tool and of a failed invitation email now hold the full cause chain.
 - A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 - When the two-factor secret or the recovery codes of a user do not decrypt (for example after a change of `APP_KEY`), the app logs a warning with the user id. The code check still fails, as before.
 

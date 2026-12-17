@@ -314,3 +314,18 @@ async fn a_failed_webhook_send_retries(app: Application) -> laravel::Result<()> 
 
     Ok(())
 }
+
+#[test]
+fn the_debug_text_of_the_settings_hides_the_password() {
+    let with_password = SmtpSettings {
+        username: Some("mailer".to_owned()),
+        password: Some("pA55w0rd-secret".to_owned()),
+        ..settings(587)
+    };
+    let debug = format!("{with_password:?}");
+
+    assert!(!debug.contains("pA55w0rd-secret"), "{debug}");
+    assert!(debug.contains("[redacted]"), "{debug}");
+    assert!(debug.contains("mailer"), "{debug}");
+    assert!(format!("{:?}", settings(587)).contains("password: None"));
+}

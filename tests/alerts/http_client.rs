@@ -3,8 +3,8 @@
 
 use std::net::IpAddr;
 
-use app::alerts::webhook_http::{HttpFailure, WebhookHttp, WebhookRequest, client};
-use app::alerts::webhook_url::Pin;
+use app::alerts::webhook_http::{HttpFailure, WebhookHttp, WebhookRequest, client, safe_cause};
+use app::alerts::webhook_url::{CheckedUrl, Pin};
 use laravel::testing::prelude::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -141,4 +141,45 @@ async fn a_host_that_is_not_pinned_never_reaches_the_system_dns(_app: Applicatio
 
     let unpinned = WebhookHttp::live().post(request(&url, None)).await;
     assert_eq!(unpinned, Err(HttpFailure::Connection));
+}
+
+#[laravel::test]
+async fn the_debug_text_of_a_request_and_a_checked_url_hides_the_token(_app: Application) {
+    let url = "https://hooks.slack.com/services/T000/B000/sEcReTtOkEn";
+    let debug = format!("{:?}", request(url, None));
+
+    assert!(!debug.contains("sEcReTtOkEn"), "{debug}");
+    assert!(
+        debug.contains("https://hooks.slack.com/services/T000/B000/…"),
+        "{debug}"
+    );
+
+    let checked = CheckedUrl {
+        url: url.parse().unwrap(),
+        pin: Some(pin("hooks.slack.com", 443)),
+    };
+    let debug = format!("{checked:?}");
+
+    assert!(!debug.contains("sEcReTtOkEn"), "{debug}");
+    assert!(debug.contains("hooks.slack.com"), "{debug}");
+}
+
+#[laravel::test]
+async fn the_logged_cause_of_a_failed_send_holds_no_url(_app: Application) {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let error = client(None)
+        .unwrap()
+        .post(format!("http://127.0.0.1:{port}/api/webhooks/1/sEcReTtOkEn"))
+        .send()
+        .await
+        .expect_err("the port is closed");
+    assert!(error.to_string().contains("sEcReTtOkEn"), "reqwest shows the URL");
+
+    let cause = safe_cause(error);
+
+    assert!(!cause.contains("sEcReTtOkEn"), "{cause}");
+    assert!(!cause.is_empty());
 }
