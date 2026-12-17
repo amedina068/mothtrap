@@ -1,0 +1,6 @@
+{
+  "note": "The contract suite of the ingest protocol v1. scripts/contract-suite.sh clones protocol_repo at protocol_ref and runs its runner against a rustybar server. known_failures maps a scenario (or <driver>/<scenario>) to the URL of the issue of a server bug. The runner reports such a failure as known and does not fail. CONTRIBUTING.md, section Contract suite, has the steps.",
+  "protocol_repo": "amedina068/rustybar-protocol",
+  "protocol_ref": "protocol-v1.0.6",
+  "known_failures": {}
+}
