@@ -59,7 +59,7 @@
         "eslint-plugin-react": "^7.37.5",
         "eslint-plugin-react-hooks": "^7.1.1",
         "jsdom": "^31.2.0",
-        "nodemon": "^3.1.11",
+        "nodemon": "^3.1.14",
         "prettier": "^3.10.1",
         "prettier-plugin-organize-imports": "^4.1.0",
         "prettier-plugin-tailwindcss": "^0.8.1",
@@ -69,8 +69,8 @@
         "vitest": "^5.1.2"
     },
     "optionalDependencies": {
-        "@rollup/rollup-linux-x64-gnu": "4.68.8",
-        "@rollup/rollup-win32-x64-msvc": "4.68.8",
+        "@rollup/rollup-linux-x64-gnu": "4.70.2",
+        "@rollup/rollup-win32-x64-msvc": "4.70.2",
         "@tailwindcss/oxide-linux-x64-gnu": "^4.0.1",
         "@tailwindcss/oxide-win32-x64-msvc": "^4.0.1",
         "lightningcss-linux-x64-gnu": "^1.29.1",
