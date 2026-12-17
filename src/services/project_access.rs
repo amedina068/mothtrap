@@ -45,14 +45,10 @@ pub async fn issue(project: &Project, issue_id: i64) -> laravel::Result<Issue> {
         .or_abort(404)
 }
 
-/// The role of the user in the organization, or `None` for a user who is not a member.
-pub async fn role_in(user_id: i64, organization_id: i64) -> laravel::Result<Option<Role>> {
-    let membership = OrganizationUser::query()
-        .filter(OrganizationUser::user_id.eq(user_id) & OrganizationUser::organization_id.eq(organization_id))
-        .first()
-        .await?;
-
-    Ok(membership.map(|membership| membership.role))
+/// The role of the user in the organization of the project, or `None` for a user who is not a
+/// member. `OrganizationUser::role_of` is the one query of a role.
+pub async fn role_in(user_id: i64, project: &Project) -> laravel::Result<Option<Role>> {
+    OrganizationUser::role_of(project.organization_id, user_id).await
 }
 
 /// The role of the user in the organization of the project. Answers 404 when the user is not a
@@ -62,7 +58,7 @@ pub async fn view(user: &User, project: &Project) -> laravel::Result<Role> {
         laravel::abort!(404);
     }
 
-    role_in(user.id, project.organization_id).await?.or_abort(404)
+    role_in(user.id, project).await?.or_abort(404)
 }
 
 /// Like `view`, then answers 403 when the role is lower than `minimum`.
@@ -101,9 +97,7 @@ pub async fn find_issue(user: &User, issue_id: i64) -> laravel::Result<Option<(I
         return Ok(None);
     }
 
-    Ok(role_in(user.id, project.organization_id)
-        .await?
-        .map(|role| (issue, project, role)))
+    Ok(role_in(user.id, &project).await?.map(|role| (issue, project, role)))
 }
 
 /// Finds a project by the id of the URL and checks that the user can view it.
