@@ -3,60 +3,35 @@
 
 use laravel::inertia;
 use laravel::prelude::*;
-use laravel::validation::{Sometimes, ValidatesRequest};
+use laravel::validation::Sometimes;
 use serde_json::json;
 
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
-use crate::models::{IssueId, IssueStatus, ProjectId, User};
-use crate::services::project_access;
-
-impl ValidatesRequest for StateChangeInput {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        authorize_route(request).await
-    }
-}
-
-/// The view-or-404 check of the issue routes, before the input is decoded.
-pub(crate) async fn authorize_route(request: &Request) -> laravel::Result<bool> {
-    let Some(user) = request.user::<User>().await? else {
-        return Ok(false);
-    };
-    let id = |name: &str| {
-        request
-            .route(name)
-            .map(|value| value.parse::<i64>().map_err(|_| laravel::abort(404)))
-            .transpose()
-    };
-    let project_id = id("project")?.ok_or_else(|| laravel::abort(404))?;
-    let member = project_access::project(&user, ProjectId::new(project_id)).await?;
-
-    if let Some(issue_id) = id("issue")? {
-        project_access::issue(&member.project, IssueId::new(issue_id)).await?;
-    }
-
-    Ok(true)
-}
+use crate::http::access::ProjectIssue;
+use crate::models::{IssueId, IssueStatus, User};
+use crate::services::project_access::ProjectMember;
 
 /// `POST /projects/{project}/issues/{issue}/status`.
 pub async fn status(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, issue_id)): Params<(ProjectId, IssueId)>,
+    issue: ProjectIssue,
     Valid(input): Valid<StateChangeInput>,
 ) -> laravel::Result<Redirect> {
-    change(user, project_id, issue_id, input).await
+    change(user, issue, input).await
 }
 
 /// `POST /projects/{project}/issues/{issue}/assignee`. It takes the same fields as `status`.
 pub async fn assignee(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, issue_id)): Params<(ProjectId, IssueId)>,
+    issue: ProjectIssue,
     Valid(input): Valid<StateChangeInput>,
 ) -> laravel::Result<Redirect> {
-    change(user, project_id, issue_id, input).await
+    change(user, issue, input).await
 }
 
 /// The fields of a bulk change: the ids of at most 100 issues and the fields of `status`.
 #[laravel::input]
+#[validate(authenticated)]
 pub struct BulkStateChangeInput {
     #[validate(required, max_items(100))]
     pub ids: Vec<i64>,
@@ -69,19 +44,12 @@ pub struct BulkStateChangeInput {
     pub assignee_id: Sometimes<Option<i64>>,
 }
 
-impl ValidatesRequest for BulkStateChangeInput {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        authorize_route(request).await
-    }
-}
-
 /// `POST /projects/{project}/issues/bulk`: one change for the selected issues of the page.
 pub async fn bulk(
     Authenticated(user): Authenticated<User>,
-    Params(project_id): Params<ProjectId>,
+    member: ProjectMember,
     Valid(input): Valid<BulkStateChangeInput>,
 ) -> laravel::Result<Redirect> {
-    let member = project_access::project(&user, project_id).await?;
     let change = IssueStateChange::from_input(&StateChangeInput {
         status: input.status,
         in_release: input.in_release,
@@ -106,15 +74,9 @@ pub async fn bulk(
     Ok(Redirect::back())
 }
 
-async fn change(
-    user: User,
-    project_id: ProjectId,
-    issue_id: IssueId,
-    input: StateChangeInput,
-) -> laravel::Result<Redirect> {
-    let member = project_access::project(&user, project_id).await?;
+async fn change(user: User, target: ProjectIssue, input: StateChangeInput) -> laravel::Result<Redirect> {
     let change = IssueStateChange::from_input(&input)?;
-    let issue = issues::change_one(&member.project, issue_id, &user, &change).await?;
+    let issue = issues::change_one(&target.member.project, target.issue.id, &user, &change).await?;
 
     let message = match change.status {
         Some(IssueStatus::Resolved) => match &issue.resolved_in_release {

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Internal: the ids of the users, the organizations, the projects and the issues have their own types: `UserId`, `OrganizationId`, `ProjectId` and `IssueId` (checklist TYP-1). The models, `services::project_access`, the actions and the queries take these types, so a call with two ids in the wrong order does not compile. Each id is an `i64` in the database, in JSON and in a URL, so the answers are the same. This closes item 7 of the slice 5 review.
+- Internal: each handler of a `/projects/{project}` web route gets its project from an extractor of the new module `http::access`: `ProjectMember`, `ProjectManager` or `ProjectIssue`. The extractor finds the project of the route and checks the role before the handler runs and before the form is read. A handler that does not take one has no project, so a new route cannot skip the check. The extractors replace the form `authorize` hooks of the project forms, `project_access::authorize_request`, `project_access::require`, `project_access::project`, `issue_states::authorize_route`, the `visible_project` and `manageable_project` helpers of the alert rules and `managed_key` of the keys. A new test sends each project route as a user of another organization and expects 404. The status codes and the messages are the same.
 
 ## [0.3.7] - 2026-12-17
 

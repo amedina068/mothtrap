@@ -6,18 +6,21 @@
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::validation::{Sometimes, ValidatesRequest};
-use serde::Serialize;
+use laravel::validation::Sometimes;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::actions::project_keys::{self, KeyChanges, NewKey};
+use crate::http::access::ProjectManager;
 use crate::http::toast_success;
-use crate::models::{KeyKind, KeyScope, ProjectId, ProjectKey, User};
+use crate::models::{KeyKind, KeyScope, ProjectId, ProjectKey};
 use crate::queries;
-use crate::services::{project_access, project_urls};
+use crate::services::project_access::{self, ProjectMember};
+use crate::services::project_urls;
 use crate::support::utc;
 
 #[laravel::input]
+#[validate(authenticated)]
 pub struct StoreKey {
     #[validate(required, max_length(100))]
     pub name: String,
@@ -29,14 +32,9 @@ pub struct StoreKey {
     pub rate_limit_per_minute: Option<i32>,
 }
 
-impl ValidatesRequest for StoreKey {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        project_access::authorize_request(request, project_access::MANAGE).await
-    }
-}
-
 /// A change of the name, the rate limit, or the active flag. A missing field keeps its value.
 #[laravel::input]
+#[validate(authenticated)]
 pub struct UpdateKey {
     #[validate(required, max_length(100))]
     pub name: Sometimes<String>,
@@ -46,10 +44,11 @@ pub struct UpdateKey {
     pub rate_limit_per_minute: Sometimes<Option<i32>>,
 }
 
-impl ValidatesRequest for UpdateKey {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        project_access::authorize_request(request, project_access::MANAGE).await
-    }
+/// The `{key}` of the route. The route parses it before the access check, so a value that is not
+/// a number answers 404 for each role.
+#[derive(Deserialize)]
+pub struct KeyParam {
+    key: i64,
 }
 
 /// The fields of a key that the page shows. A server token is masked.
@@ -87,12 +86,7 @@ impl From<ProjectKey> for KeyRow {
 }
 
 /// `GET /projects/{project}/keys`.
-pub async fn index(
-    Authenticated(user): Authenticated<User>,
-    Params(project_id): Params<ProjectId>,
-) -> laravel::Result<Page> {
-    let (project, role) = project_access::find(&user, project_id).await?;
-
+pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::Result<Page> {
     let keys: Vec<KeyRow> = queries::project_keys::for_project(project.id)
         .await?
         .into_iter()
@@ -112,9 +106,9 @@ pub async fn index(
 }
 
 /// `POST /projects/{project}/keys`.
-pub async fn store(Params(project_id): Params<ProjectId>, Valid(form): Valid<StoreKey>) -> laravel::Result<Redirect> {
+pub async fn store(manager: ProjectManager, Valid(form): Valid<StoreKey>) -> laravel::Result<Redirect> {
     let key = project_keys::create_key(
-        project_id,
+        manager.project.id,
         NewKey {
             name: form.name,
             kind: form.kind,
@@ -133,10 +127,11 @@ pub async fn store(Params(project_id): Params<ProjectId>, Valid(form): Valid<Sto
 /// `PATCH /projects/{project}/keys/{key}`: changes the name or the rate limit, or turns the key on
 /// or off.
 pub async fn update(
-    Params((project_id, key_id)): Params<(ProjectId, i64)>,
+    Params(KeyParam { key }): Params<KeyParam>,
+    manager: ProjectManager,
     Valid(form): Valid<UpdateKey>,
 ) -> laravel::Result<Redirect> {
-    let mut key = find_key(project_id, key_id).await?;
+    let mut key = find_key(manager.project.id, key).await?;
     let message = match form.is_active {
         Sometimes::Present(false) => "Key disabled. The ingest refuses it within 5 seconds.",
         Sometimes::Present(true) => "Key enabled.",
@@ -159,11 +154,8 @@ pub async fn update(
 }
 
 /// `POST /projects/{project}/keys/{key}/rotate`: gives the key a new value.
-pub async fn rotate(
-    Authenticated(user): Authenticated<User>,
-    Params((project_id, key_id)): Params<(ProjectId, i64)>,
-) -> laravel::Result<Redirect> {
-    let mut key = managed_key(&user, project_id, key_id).await?;
+pub async fn rotate(Params(KeyParam { key }): Params<KeyParam>, manager: ProjectManager) -> laravel::Result<Redirect> {
+    let mut key = find_key(manager.project.id, key).await?;
 
     project_keys::rotate_key(&mut key).await?;
     flash_server_token(&key)?;
@@ -174,11 +166,8 @@ pub async fn rotate(
 
 /// `POST /projects/{project}/keys/{key}/reveal`: shows an existing server token one time, with no
 /// rotate. The route needs a recent password confirmation.
-pub async fn reveal(
-    Authenticated(user): Authenticated<User>,
-    Params((project_id, key_id)): Params<(ProjectId, i64)>,
-) -> laravel::Result<Redirect> {
-    let key = managed_key(&user, project_id, key_id).await?;
+pub async fn reveal(Params(KeyParam { key }): Params<KeyParam>, manager: ProjectManager) -> laravel::Result<Redirect> {
+    let key = find_key(manager.project.id, key).await?;
 
     if !key.is_server_token() {
         laravel::abort!(StatusCode::NOT_FOUND);
@@ -187,14 +176,6 @@ pub async fn reveal(
     flash_server_token(&key)?;
 
     Ok(Redirect::back())
-}
-
-/// A key of the project, after the check that the user can manage the keys.
-async fn managed_key(user: &User, project_id: ProjectId, key_id: i64) -> laravel::Result<ProjectKey> {
-    let (project, _) = project_access::find(user, project_id).await?;
-    project_access::require(user, &project, project_access::MANAGE).await?;
-
-    find_key(project.id, key_id).await
 }
 
 /// A key of another project answers 404.
