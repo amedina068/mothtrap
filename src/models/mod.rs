@@ -23,7 +23,7 @@ mod team;
 mod user;
 
 pub use alert_rule::{AlertRule, AlertRuleChannel};
-pub use enums::{IssueStatus, Level, Role, SignalKind};
+pub use enums::{ActivityKind, IssueStatus, Level, Role, SignalKind};
 pub use environment::Environment;
 pub use event::{Event, EventTag};
 pub use issue::{Issue, IssueHourlyCount};

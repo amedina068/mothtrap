@@ -11,7 +11,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
-use crate::models::{IssueStatus, OrganizationUser, Project, User};
+use crate::models::{ActivityKind, IssueStatus, OrganizationUser, Project, User};
 use crate::queries::issue_list;
 use crate::services::project_access;
 use crate::support::{transaction, utc};
@@ -29,7 +29,7 @@ pub const BULK_LIMIT: usize = 100;
 pub struct IssueState {
     pub id: i64,
     pub project_id: i64,
-    pub status: String,
+    pub status: IssueStatus,
     pub is_regression: bool,
     pub resolved_at: Option<Timestamp>,
     pub resolved_in_release: Option<String>,
@@ -60,7 +60,7 @@ struct Assignee {
 
 pub(crate) struct ActivityRow {
     pub(crate) issue_id: i64,
-    pub(crate) kind: &'static str,
+    pub(crate) kind: ActivityKind,
     pub(crate) data: Option<Value>,
 }
 
@@ -208,7 +208,11 @@ async fn apply(
 
     match change.status {
         Some(IssueStatus::Resolved) => {
-            columns.set("status", current.status != "resolved", "resolved");
+            columns.set(
+                "status",
+                current.status != IssueStatus::Resolved,
+                IssueStatus::Resolved.as_str(),
+            );
             columns.set("is_regression", current.is_regression, false);
             columns.set("resolved_at", current.resolved_at.map(utc::civil) != Some(now), now);
 
@@ -229,7 +233,11 @@ async fn apply(
             columns.set("muted_until", current.muted_until.is_some(), None::<String>);
         }
         Some(IssueStatus::Unresolved) => {
-            columns.set("status", current.status != "unresolved", "unresolved");
+            columns.set(
+                "status",
+                current.status != IssueStatus::Unresolved,
+                IssueStatus::Unresolved.as_str(),
+            );
             columns.set("resolved_at", current.resolved_at.is_some(), None::<String>);
             columns.set(
                 "resolved_in_release",
@@ -241,7 +249,11 @@ async fn apply(
         }
         Some(IssueStatus::Muted) => {
             let until = change.muted_until.map(utc::civil);
-            columns.set("status", current.status != "muted", "muted");
+            columns.set(
+                "status",
+                current.status != IssueStatus::Muted,
+                IssueStatus::Muted.as_str(),
+            );
             columns.set("muted_until", current.muted_until.map(utc::civil) != until, until);
         }
         None => {}
@@ -295,12 +307,12 @@ async fn apply(
         activity.push(match assignee {
             Some(assignee) => ActivityRow {
                 issue_id: state.id,
-                kind: "assigned",
+                kind: ActivityKind::Assigned,
                 data: Some(json!({ "assignee_id": assignee.id, "assignee_name": assignee.name })),
             },
             None => ActivityRow {
                 issue_id: state.id,
-                kind: "unassigned",
+                kind: ActivityKind::Unassigned,
                 data: None,
             },
         });
@@ -316,16 +328,16 @@ async fn apply(
 fn status_activity(state: &IssueState, status: IssueStatus) -> ActivityRow {
     let (kind, data) = match status {
         IssueStatus::Resolved => match &state.resolved_in_release {
-            None => ("resolved", None),
+            None => (ActivityKind::Resolved, None),
             Some(release) if state.resolved_in_next_release => (
-                "resolved_in_release",
+                ActivityKind::ResolvedInRelease,
                 Some(json!({ "release": release, "next_release": true })),
             ),
-            Some(release) => ("resolved_in_release", Some(json!({ "release": release }))),
+            Some(release) => (ActivityKind::ResolvedInRelease, Some(json!({ "release": release }))),
         },
-        IssueStatus::Unresolved => ("unresolved", None),
+        IssueStatus::Unresolved => (ActivityKind::Unresolved, None),
         IssueStatus::Muted => (
-            "muted",
+            ActivityKind::Muted,
             state.muted_until.map(|until| json!({ "until": utc::iso(until) })),
         ),
     };
@@ -350,7 +362,7 @@ pub(crate) async fn record(actor: &User, activity: Vec<ActivityRow>) -> laravel:
             Values::new()
                 .set("issue_id", row.issue_id)
                 .set("user_id", actor.id)
-                .set("type", row.kind)
+                .set("type", row.kind.as_str())
                 .set("data", row.data)
                 .set("created_at", now)
         })
