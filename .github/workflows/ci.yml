@@ -373,6 +373,11 @@ jobs:
       - name: Test the upgrade from v0.2.0
         run: scripts/test-upgrade.sh rustybar:ci ghcr.io/amedina068/rustybar:0.2.0
 
+      # The same checks from the last stable Rust image. The old image uses
+      # the Rust CLI (`install` and `demo`) to write the data.
+      - name: Test the upgrade from v0.3.7
+        run: scripts/test-upgrade.sh --from-rust v0.3.7 rustybar:ci
+
       - name: Build the binary stage (arm64, no QEMU)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
