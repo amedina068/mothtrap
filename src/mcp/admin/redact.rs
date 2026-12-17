@@ -206,8 +206,8 @@ fn dsn_keys(text: &str) -> String {
 
     while let Some(found) = text[search..].find("://") {
         let start = search + found + 3;
-        let scheme = text[..search + found].to_ascii_lowercase();
-        let is_http = scheme.ends_with("http") || scheme.ends_with("https");
+        let before = &bytes[..search + found];
+        let is_http = ends_with_ignore_case(before, b"http") || ends_with_ignore_case(before, b"https");
         let end = start + 32;
 
         if is_http && end < bytes.len() && bytes[start..end].iter().all(u8::is_ascii_hexdigit) && bytes[end] == b'@' {
@@ -222,6 +222,12 @@ fn dsn_keys(text: &str) -> String {
     output.push_str(&text[copied..]);
 
     output
+}
+
+/// Whether `bytes` ends with `suffix`, with no regard to the ASCII case. It reads only the last
+/// bytes, so a text with many `://` stays linear.
+fn ends_with_ignore_case(bytes: &[u8], suffix: &[u8]) -> bool {
+    bytes.len() >= suffix.len() && bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
 }
 
 /// `name=value`, `name: value` and `"name": "value"` for each secret name.
@@ -337,6 +343,33 @@ mod tests {
         assert_eq!(
             private_keys("-----BEGIN KEY-----\nabc\n-----END KEY-----"),
             "-----BEGIN KEY-----[redacted]-----END KEY-----"
+        );
+    }
+
+    #[test]
+    fn a_dsn_key_is_found_with_any_case_of_the_scheme() {
+        assert_eq!(
+            dsn_keys("a HTTPS://0123456789abcdef0123456789abcdef@host/1 and Http://0123456789abcdef0123456789abcdef@h"),
+            "a HTTPS://[redacted]@host/1 and Http://[redacted]@h"
+        );
+        assert_eq!(
+            dsn_keys("ftp://0123456789abcdef0123456789abcdef@host"),
+            "ftp://0123456789abcdef0123456789abcdef@host"
+        );
+        assert_eq!(dsn_keys("ttp://x and ://y"), "ttp://x and ://y");
+    }
+
+    #[test]
+    fn many_schemes_in_a_long_text_stay_fast() {
+        // Before, each `://` lowercased the whole text before it, so this text took many seconds.
+        let text = "x://".repeat(100_000);
+        let start = std::time::Instant::now();
+
+        assert_eq!(dsn_keys(&text), text);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
         );
     }
 }

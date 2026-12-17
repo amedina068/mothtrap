@@ -501,10 +501,14 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
 /// secondary hash.
 async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
     let mut row = issue_by_fingerprint(tx, pg, event.project_id, &event.fingerprint).await?;
-    if row.is_none()
-        && let Some(legacy) = &event.legacy
-    {
-        row = adopt_legacy_issue(tx, pg, event, legacy).await?;
+    if let Some(legacy) = &event.legacy {
+        match &row {
+            None => row = adopt_legacy_issue(tx, pg, event, legacy).await?,
+            Some(found) if legacy.secondary_hash != event.secondary_hash => {
+                update_legacy_secondary_hash(tx, pg, found.try_get(0)?, event, legacy).await?;
+            }
+            Some(_) => {}
+        }
     }
     let row = match (row, &event.secondary_hash) {
         (Some(row), _) => Some(row),
@@ -572,6 +576,31 @@ async fn adopt_legacy_issue(
     .update()
     .await?;
     Ok(Some(row))
+}
+
+/// The fingerprint found the issue, but only the secondary hash of v0.3.3 is the old one: a PHP
+/// 8.4 closure name is in a frame that is not in-app. The secondary hash changes only when it is
+/// the old one of the same frames, as in `adopt_legacy_issue`.
+async fn update_legacy_secondary_hash(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    issue_id: i64,
+    event: &NewEvent,
+    legacy: &Legacy,
+) -> laravel::Result<()> {
+    q(
+        tx,
+        pg,
+        "UPDATE issues SET \
+         secondary_hash = CASE WHEN secondary_hash = ? THEN ? ELSE secondary_hash END \
+         WHERE id = ?",
+    )
+    .bind(legacy.secondary_hash.as_deref())
+    .bind(event.secondary_hash.as_deref())
+    .bind(issue_id)
+    .update()
+    .await?;
+    Ok(())
 }
 
 async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now: &str) -> laravel::Result<i64> {

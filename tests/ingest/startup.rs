@@ -159,7 +159,7 @@ async fn a_second_ingest_on_the_same_spool_folder_does_not_start(laravel: Applic
         Err(error) => {
             let text = error.to_string();
             assert!(matches!(error, app::ingest::StartError::SpoolLocked { .. }), "{text}");
-            assert!(text.contains("Another process uses the spool folder"), "{text}");
+            assert!(text.contains("another process uses the spool folder"), "{text}");
         }
     }
 }

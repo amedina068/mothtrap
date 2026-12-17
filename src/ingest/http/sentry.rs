@@ -300,7 +300,7 @@ fn event_id(event: &[u8], fallback: Option<&str>) -> Result<String, Response> {
         .and_then(Value::as_str)
         .or(fallback)
         .and_then(normalize::uuid)
-        .unwrap_or_else(normalize::random_uuid))
+        .unwrap_or_else(super::random_event_id))
 }
 
 fn project_id(raw: &str) -> Result<i64, Response> {
@@ -308,8 +308,6 @@ fn project_id(raw: &str) -> Result<i64, Response> {
         .map_err(|_| error(StatusCode::NOT_FOUND, "The project id is not a number."))
 }
 
-/// True when the payload of the request is a form field. Then the first
-/// line of the body is not the envelope header.
 /// The `{project_id}` segment of `/api/{project_id}/envelope/` or `/api/{project_id}/store/`.
 fn path_project(path: &str) -> &str {
     path.trim_start_matches('/').split('/').nth(1).unwrap_or_default()
@@ -322,6 +320,8 @@ fn query_params(uri: &axum::http::Uri) -> HashMap<String, String> {
         .collect()
 }
 
+/// True when the payload of the request is a form field. Then the first
+/// line of the body is not the envelope header.
 fn is_form(headers: &HeaderMap) -> bool {
     matches!(
         body::media_type(headers).as_str(),
@@ -411,7 +411,7 @@ fn prepare_envelope(headers: &HeaderMap, raw: Bytes, decoded: &mut u64) -> Resul
                 prepared.events.push((id, data.slice_ref(item.payload)));
             }
             "client_report" => {
-                prepared.client_discarded += discarded_events(item.payload);
+                prepared.client_discarded = prepared.client_discarded.saturating_add(discarded_events(item.payload));
                 prepared.dropped_items += 1;
             }
             _ => prepared.dropped_items += 1,
@@ -714,7 +714,8 @@ async fn spool(state: &AppState, accepted: &Accepted, project_id: i64, records: 
     }
 }
 
-/// The sum of `quantity` in the `discarded_events` of a client report.
+/// The sum of `quantity` in the `discarded_events` of a client report. The client gives the
+/// numbers, so the sum saturates at `u64::MAX`.
 fn discarded_events(payload: &[u8]) -> u64 {
     let Ok(report) = serde_json::from_slice::<Value>(payload) else {
         return 0;
@@ -726,7 +727,7 @@ fn discarded_events(payload: &[u8]) -> u64 {
             items
                 .iter()
                 .filter_map(|item| item.get("quantity").and_then(Value::as_u64))
-                .sum()
+                .fold(0, u64::saturating_add)
         })
         .unwrap_or(0)
 }
@@ -783,6 +784,11 @@ mod tests {
         let report = br#"{"discarded_events":[{"reason":"queue_overflow","category":"error","quantity":3},{"reason":"x","category":"error","quantity":2}]}"#;
         assert_eq!(discarded_events(report), 5);
         assert_eq!(discarded_events(b"nope"), 0);
+        let huge = format!(
+            r#"{{"discarded_events":[{{"quantity":{max}}},{{"quantity":{max}}}]}}"#,
+            max = u64::MAX
+        );
+        assert_eq!(discarded_events(huge.as_bytes()), u64::MAX);
     }
 
     #[test]

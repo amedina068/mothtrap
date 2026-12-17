@@ -15,15 +15,21 @@ use serde_json::{Map, Value};
 
 use crate::limits::http::MAX_ENVELOPE_ITEMS;
 
+/// A parsed envelope. The item payloads borrow the bytes of the body.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Envelope<'a> {
+    /// The envelope header: the JSON object of the first line.
     pub header: Map<String, Value>,
+    /// The items, in the order of the body.
     pub items: Vec<Item<'a>>,
 }
 
+/// One item of an envelope: a JSON header line and a payload.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item<'a> {
+    /// The item header, for example `{"type": "event", "length": 41}`.
     pub header: Map<String, Value>,
+    /// The bytes of the payload, with no trailing newline.
     pub payload: &'a [u8],
 }
 
@@ -34,22 +40,37 @@ impl Item<'_> {
     }
 }
 
+/// Why `parse` refused a body. The ingest answers `400`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EnvelopeError {
+    /// The body has only white space.
     #[error("the envelope is empty")]
     Empty,
+    /// The first line is not a JSON object.
     #[error("the envelope header is not a JSON object")]
     Header,
+    /// The header line of an item is not a JSON object.
     #[error("an item header is not a JSON object")]
     ItemHeader,
+    /// The `length` of an item is more than the bytes that are left.
     #[error("an item is shorter than its length")]
     ItemLength,
+    /// The envelope has more than `MAX_ENVELOPE_ITEMS` items.
     #[error("the envelope has more than {MAX_ENVELOPE_ITEMS} items")]
     TooManyItems,
+    /// The envelope has a header and no item.
     #[error("the envelope has no items")]
     NoItems,
 }
 
+/// Parses an envelope body. An item with a `length` has exactly that many
+/// payload bytes. An item with no `length` ends at the next newline.
+///
+/// # Errors
+///
+/// Returns an `EnvelopeError` when the body is empty, when a header is not
+/// a JSON object, when an item is shorter than its `length`, or when the
+/// envelope has no items or too many items.
 pub fn parse(bytes: &[u8]) -> Result<Envelope<'_>, EnvelopeError> {
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Err(EnvelopeError::Empty);
@@ -99,7 +120,10 @@ pub fn parse(bytes: &[u8]) -> Result<Envelope<'_>, EnvelopeError> {
 /// Splits at the first newline. The line has no newline and no `\r`.
 fn next_line(bytes: &[u8]) -> (&[u8], &[u8]) {
     match bytes.iter().position(|&b| b == b'\n') {
-        Some(index) => (trim_cr(&bytes[..index]), &bytes[index + 1..]),
+        Some(index) => {
+            let (line, rest) = bytes.split_at(index);
+            (trim_cr(line), rest.get(1..).unwrap_or_default())
+        }
         None => (trim_cr(bytes), &[]),
     }
 }

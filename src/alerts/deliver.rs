@@ -98,7 +98,7 @@ pub fn safe_message(error: &SendError, channel_type: &str) -> String {
         SendError::Http(HttpFailure::Connection) => format!(
             "{destination} did not answer in 10 seconds, or rustybar could not connect to it. Check the URL, then try again."
         ),
-        SendError::Refused(message) => message.clone(),
+        SendError::Refused(refused) => refused.to_string(),
         SendError::Mail(failure) => {
             let code = failure.code.map(|code| format!(" (code {code})")).unwrap_or_default();
 
