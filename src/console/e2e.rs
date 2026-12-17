@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 
 use laravel::cache;
+use laravel::config::database::Source;
 use laravel::console::{Console, command};
 use laravel::db::{self, Driver, values};
 use laravel::model::{create, update};
@@ -117,10 +118,15 @@ async fn guard() -> laravel::Result<()> {
     Ok(())
 }
 
-/// The name of the database that the app really uses. A Postgres database that does not exist
-/// yet has no name to read, so the name comes from `DB_DATABASE`. `migrate:fresh` creates it.
+/// The name of the database that the app really uses.
+///
+/// A Postgres database that does not exist yet has no name to read. Then the name comes from the
+/// resolved connection config, that is `DATABASE_URL` or `DB_DATABASE`. `migrate:fresh` creates
+/// the database. Any other error stops the command, so a connection problem cannot hide the real
+/// database behind a name from the environment.
 async fn database_name() -> laravel::Result<String> {
-    let driver = db::default_connection()?.driver();
+    let connection = db::default_connection()?;
+    let driver = connection.driver();
     let sql = match driver {
         Driver::Postgres => db::query!("SELECT current_database()"),
         _ => db::query!("SELECT file FROM pragma_database_list WHERE name = 'main'"),
@@ -128,8 +134,42 @@ async fn database_name() -> laravel::Result<String> {
 
     match sql.select_as::<String>().await {
         Ok(names) => Ok(names.into_iter().next().unwrap_or_default()),
-        Err(_) if driver == Driver::Postgres => Ok(std::env::var("DB_DATABASE").unwrap_or_default()),
+        Err(error) if driver == Driver::Postgres => {
+            let sqlstate = error
+                .downcast_ref::<db::DatabaseError>()
+                .and_then(db::DatabaseError::as_server_error)
+                .and_then(|server| server.code.clone());
+
+            name_of_missing_database(sqlstate.as_deref(), &connection.configuration().source).ok_or(error)
+        }
         Err(error) => Err(error),
+    }
+}
+
+/// The Postgres SQLSTATE `invalid_catalog_name`: the database does not exist.
+const MISSING_DATABASE: &str = "3D000";
+
+/// The configured database name when the Postgres error says that the database does not exist.
+/// `None` for every other error, and when the config names no database.
+fn name_of_missing_database(sqlstate: Option<&str>, source: &Source) -> Option<String> {
+    if sqlstate != Some(MISSING_DATABASE) {
+        return None;
+    }
+
+    configured_database(source)
+}
+
+/// The database name of a Postgres connection config: the path of the URL, or the typed option.
+fn configured_database(source: &Source) -> Option<String> {
+    match source {
+        Source::Url(url) => url::Url::parse(url)
+            .ok()?
+            .path_segments()?
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned),
+        Source::Postgres(options) => options.database.clone(),
+        _ => None,
     }
 }
 
@@ -549,4 +589,67 @@ async fn first_event(project: &Project) -> laravel::Result<()> {
         .await?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use laravel::config::database::{PostgresOptions, Source};
+
+    use super::name_of_missing_database;
+
+    fn url(text: &str) -> Source {
+        Source::Url(text.to_owned())
+    }
+
+    #[test]
+    fn a_missing_database_takes_the_name_from_the_url() {
+        let source = url("postgres://app:secret@db:5432/rustybar_e2e?sslmode=disable");
+
+        assert_eq!(
+            name_of_missing_database(Some("3D000"), &source),
+            Some("rustybar_e2e".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_missing_database_takes_the_name_from_the_typed_options() {
+        let source = Source::Postgres(PostgresOptions::new().database("rustybar_e2e"));
+
+        assert_eq!(
+            name_of_missing_database(Some("3D000"), &source),
+            Some("rustybar_e2e".to_owned())
+        );
+    }
+
+    #[test]
+    fn other_errors_give_no_name() {
+        let source = url("postgres://app:secret@db/rustybar_e2e");
+
+        assert_eq!(name_of_missing_database(Some("28P01"), &source), None);
+        assert_eq!(name_of_missing_database(Some("57P03"), &source), None);
+        assert_eq!(name_of_missing_database(None, &source), None);
+    }
+
+    #[test]
+    fn a_url_without_a_database_gives_no_name() {
+        assert_eq!(
+            name_of_missing_database(Some("3D000"), &url("postgres://app:secret@db:5432")),
+            None
+        );
+        assert_eq!(
+            name_of_missing_database(Some("3D000"), &url("postgres://app:secret@db:5432/")),
+            None
+        );
+    }
+
+    #[test]
+    fn the_url_wins_over_a_different_db_database() {
+        // `apply_env` puts `DATABASE_URL` into the source, so `DB_DATABASE` never reaches it.
+        let source = url("postgres://app:secret@db/production");
+
+        assert_eq!(
+            name_of_missing_database(Some("3D000"), &source),
+            Some("production".to_owned())
+        );
+    }
 }
