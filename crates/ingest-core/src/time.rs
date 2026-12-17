@@ -2,10 +2,15 @@
 //!
 //! - The model uses RFC 3339 in UTC with 6 fraction digits and `Z`.
 //! - The database uses `YYYY-MM-DD HH:MM:SS` in UTC (`docs/schema.md`).
+//!
+//! A time from an SDK must be in the years 0001 to 9999. RFC 3339 has no
+//! other years. The readers return `None` for a time outside this range,
+//! and the caller uses the time when the server received the event.
 
-use chrono::{DateTime, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Datelike, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc};
 use serde_json::Value;
 
+/// A time in UTC.
 pub type Time = DateTime<Utc>;
 
 /// Formats a time for the model: `2026-12-11T10:00:00.250000Z`.
@@ -23,8 +28,16 @@ pub fn hour_to_db(time: &Time) -> String {
     time.format("%Y-%m-%d %H:00:00").to_string()
 }
 
+/// The first year and the last year that RFC 3339 can write.
+const YEARS: std::ops::RangeInclusive<i32> = 1..=9999;
+
+/// The time when its year is in `YEARS`.
+fn in_range(time: Time) -> Option<Time> {
+    YEARS.contains(&time.year()).then_some(time)
+}
+
 /// Converts a Unix time in seconds to a time. It rounds to the nearest
-/// microsecond.
+/// microsecond. A time outside the years 0001 to 9999 is `None`.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "`micros` is a whole number in the range of i64"
@@ -37,7 +50,7 @@ pub fn from_unix_seconds(seconds: f64) -> Option<Time> {
     if micros.abs() > 1.0e17 {
         return None;
     }
-    Utc.timestamp_micros(micros as i64).single()
+    Utc.timestamp_micros(micros as i64).single().and_then(in_range)
 }
 
 /// Converts a Unix time in milliseconds to a time.
@@ -46,7 +59,8 @@ pub fn from_unix_millis(millis: f64) -> Option<Time> {
 }
 
 /// Reads an RFC 3339 time. A time with no zone is UTC. The fraction is
-/// rounded to the nearest microsecond.
+/// rounded to the nearest microsecond. A time outside the years 0001 to
+/// 9999 is `None`.
 pub fn parse_text(text: &str) -> Option<Time> {
     let text = text.trim();
     let time = if let Ok(time) = DateTime::parse_from_rfc3339(text) {
@@ -57,7 +71,7 @@ pub fn parse_text(text: &str) -> Option<Time> {
             .ok()?;
         Utc.from_utc_datetime(&naive)
     };
-    Some(round_to_micros(time))
+    round_to_micros(time).and_then(in_range)
 }
 
 /// Reads a time value of an SDK: a Unix time in seconds (a number or a
@@ -73,14 +87,17 @@ pub fn parse_value(value: &Value) -> Option<Time> {
     }
 }
 
-fn round_to_micros(time: Time) -> Time {
+/// Rounds a time to the nearest microsecond. It is `None` when the result
+/// is after the last time that chrono can hold. The arithmetic is checked:
+/// a time from an SDK must never stop the worker with a panic.
+fn round_to_micros(time: Time) -> Option<Time> {
     let nanos = time.nanosecond() % 1_000_000_000;
     let rest = nanos % 1000;
-    let base = time - chrono::Duration::nanoseconds(i64::from(rest));
+    let base = time.checked_sub_signed(chrono::Duration::nanoseconds(i64::from(rest)))?;
     if rest >= 500 {
-        base + chrono::Duration::microseconds(1)
+        base.checked_add_signed(chrono::Duration::microseconds(1))
     } else {
-        base
+        Some(base)
     }
 }
 
@@ -124,5 +141,41 @@ mod tests {
         );
         assert!(parse_value(&serde_json::json!("yesterday")).is_none());
         assert!(parse_value(&serde_json::json!(null)).is_none());
+    }
+
+    #[test]
+    fn the_largest_chrono_year_does_not_panic() {
+        // The fraction rounds up, past the last time that chrono can hold.
+        assert!(parse_text("+262142-12-31T23:59:59.9999999").is_none());
+        assert!(parse_value(&serde_json::json!("+262142-12-31T23:59:59.9999999")).is_none());
+        assert!(parse_text("+262142-12-31T23:59:59.9999999Z").is_none());
+        assert!(round_to_micros(DateTime::<Utc>::MAX_UTC).is_none());
+    }
+
+    #[test]
+    fn only_the_years_0001_to_9999_are_read() {
+        assert!(parse_text("+10000-01-01T00:00:00Z").is_none());
+        assert!(parse_text("+10000-01-01T00:00:00").is_none());
+        assert!(parse_text("-0001-01-01T00:00:00").is_none());
+        assert!(parse_text("0000-12-31T23:59:59").is_none());
+        // 9999-12-31T23:59:59.9999995 rounds into the year 10000.
+        assert!(parse_text("9999-12-31T23:59:59.9999995").is_none());
+        assert_eq!(
+            parse_text("9999-12-31T23:59:59.999999Z")
+                .map(|t| to_model(&t))
+                .as_deref(),
+            Some("9999-12-31T23:59:59.999999Z")
+        );
+        assert_eq!(
+            parse_text("0001-01-01T00:00:00Z").map(|t| to_model(&t)).as_deref(),
+            Some("0001-01-01T00:00:00.000000Z")
+        );
+        // Unix times: the year 10000 starts at 253402300800. A Unix time
+        // above 1e11 seconds (the year 5138) is already refused.
+        assert!(from_unix_seconds(253_402_300_800.0).is_none());
+        assert!(from_unix_seconds(99_999_999_999.0).is_some());
+        assert!(from_unix_seconds(-62_135_596_801.0).is_none());
+        assert!(from_unix_seconds(-62_135_596_800.0).is_some());
+        assert!(parse_value(&serde_json::json!(1.0e16)).is_none());
     }
 }

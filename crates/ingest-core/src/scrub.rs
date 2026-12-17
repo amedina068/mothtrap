@@ -109,7 +109,7 @@ impl Scrubber {
                 continue;
             }
             match kind {
-                "key" => scrubber.words.push(normal_key(value)),
+                "key" => scrubber.words.push(normal_key(value).into_owned()),
                 "pattern" => {
                     if let Ok(regex) = RegexBuilder::new(value).size_limit(PATTERN_SIZE_LIMIT).build() {
                         scrubber.patterns.push(regex);
@@ -293,11 +293,15 @@ impl Scrubber {
         if let Some(value) = request.get_mut("env") {
             self.deep(value);
         }
-        if let Some(Value::String(query)) = request.get_mut("query_string") {
-            *query = self.query_string(query);
+        if let Some(Value::String(query)) = request.get_mut("query_string")
+            && let Cow::Owned(scrubbed) = self.query_string(query)
+        {
+            *query = scrubbed;
         }
-        if let Some(Value::String(url)) = request.get_mut("url") {
-            *url = self.url(url);
+        if let Some(Value::String(url)) = request.get_mut("url")
+            && let Cow::Owned(scrubbed) = self.url(url)
+        {
+            *url = scrubbed;
         }
     }
 
@@ -327,7 +331,10 @@ impl Scrubber {
             };
         }
         if form || is_pairs(body) {
-            return Some(self.query_string(body));
+            return match self.query_string(body) {
+                Cow::Owned(scrubbed) => Some(scrubbed),
+                Cow::Borrowed(_) => None,
+            };
         }
         match self.text(body) {
             Cow::Owned(scrubbed) => Some(scrubbed),
@@ -380,38 +387,60 @@ impl Scrubber {
     }
 
     /// Applies the `query_string` rules to the query of a URL. The path and
-    /// the fragment stay.
-    fn url(&self, url: &str) -> String {
+    /// the fragment stay. A URL that does not change is not copied.
+    fn url<'a>(&self, url: &'a str) -> Cow<'a, str> {
         let (rest, fragment) = match url.split_once('#') {
             Some((rest, fragment)) => (rest, Some(fragment)),
             None => (url, None),
         };
         let Some((path, query)) = rest.split_once('?') else {
-            return url.to_string();
+            return Cow::Borrowed(url);
         };
-        let mut scrubbed = format!("{path}?{}", self.query_string(query));
+        let Cow::Owned(query) = self.query_string(query) else {
+            return Cow::Borrowed(url);
+        };
+        let mut scrubbed = String::with_capacity(url.len() + FILTERED.len());
+        scrubbed.push_str(path);
+        scrubbed.push('?');
+        scrubbed.push_str(&query);
         if let Some(fragment) = fragment {
             scrubbed.push('#');
             scrubbed.push_str(fragment);
         }
-        scrubbed
+        Cow::Owned(scrubbed)
     }
 
     /// Applies the `request.url` rules to `data.url` of a fetch, xhr, or
     /// http breadcrumb, and the `query_string` rules to `data["http.query"]`.
     fn crumb_url(&self, data: &mut Value) {
-        if let Some(Value::String(url)) = data.get_mut("url") {
-            *url = self.url(url);
+        if let Some(Value::String(url)) = data.get_mut("url")
+            && let Cow::Owned(scrubbed) = self.url(url)
+        {
+            *url = scrubbed;
         }
         if let Some(Value::String(query)) = data.get_mut("http.query") {
-            *query = match query.strip_prefix('?') {
-                Some(rest) => format!("?{}", self.query_string(rest)),
-                None => self.query_string(query),
+            let scrubbed = match query.strip_prefix('?') {
+                Some(rest) => match self.query_string(rest) {
+                    Cow::Owned(rest) => Some(format!("?{rest}")),
+                    Cow::Borrowed(_) => None,
+                },
+                None => match self.query_string(query) {
+                    Cow::Owned(scrubbed) => Some(scrubbed),
+                    Cow::Borrowed(_) => None,
+                },
             };
+            if let Some(scrubbed) = scrubbed {
+                *query = scrubbed;
+            }
         }
     }
 
     /// Applies rule 3 to the keys and rule 4 to the strings, at all depths.
+    ///
+    /// The walk is recursive. The normalization cuts each free-form value at
+    /// `MAX_DEPTH` levels, and a body string that the scrubber parses comes
+    /// from `serde_json`, which refuses more than 128 levels. So the depth
+    /// has a limit, and the stack cannot overflow.
     fn deep(&self, value: &mut Value) {
         match value {
             Value::Object(map) => {
@@ -466,26 +495,39 @@ impl Scrubber {
         result
     }
 
-    fn query_string(&self, query: &str) -> String {
-        query
-            .split('&')
-            .map(|pair| {
-                let (key, value) = match pair.split_once('=') {
-                    Some((key, value)) => (key, Some(value)),
-                    None => (pair, None),
-                };
-                let decoded_key = form_urlencoded::parse(key.as_bytes())
-                    .next()
-                    .map(|(k, _)| k.into_owned())
-                    .unwrap_or_else(|| key.to_string());
-                match value {
-                    _ if self.sensitive_key(&decoded_key) => format!("{key}={FILTERED}"),
-                    Some(value) => format!("{key}={}", self.text(value)),
-                    None => key.to_string(),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("&")
+    /// Applies rule 3 to the keys and rule 4 to the values of `k=v` pairs
+    /// joined by `&`. A query that does not change is not copied.
+    fn query_string<'a>(&self, query: &'a str) -> Cow<'a, str> {
+        let mut scrubbed = String::with_capacity(query.len());
+        let mut changed = false;
+        for (index, pair) in query.split('&').enumerate() {
+            if index > 0 {
+                scrubbed.push('&');
+            }
+            let (key, value) = match pair.split_once('=') {
+                Some((key, value)) => (key, Some(value)),
+                None => (pair, None),
+            };
+            let decoded_key = form_urlencoded::parse(key.as_bytes())
+                .next()
+                .map_or(Cow::Borrowed(key), |(decoded, _)| decoded);
+            scrubbed.push_str(key);
+            if self.sensitive_key(&decoded_key) {
+                changed |= value != Some(FILTERED);
+                scrubbed.push('=');
+                scrubbed.push_str(FILTERED);
+            } else if let Some(value) = value {
+                let text = self.text(value);
+                changed |= matches!(text, Cow::Owned(_));
+                scrubbed.push('=');
+                scrubbed.push_str(&text);
+            }
+        }
+        if changed {
+            Cow::Owned(scrubbed)
+        } else {
+            Cow::Borrowed(query)
+        }
     }
 }
 
@@ -586,9 +628,19 @@ fn is_pairs(text: &str) -> bool {
 }
 
 /// The form of a key for rule 3: lowercase, with `_` in place of each `-`
-/// and each space. So `X-Api-Key` and `Client Secret` match.
-fn normal_key(key: &str) -> String {
-    key.to_lowercase().replace(['-', ' '], "_")
+/// and each space. So `X-Api-Key` and `Client Secret` match. A key that is
+/// already in this form, for example `password_hash`, is not copied.
+fn normal_key(key: &str) -> Cow<'_, str> {
+    let normal = |byte: u8| byte.is_ascii() && !byte.is_ascii_uppercase() && byte != b'-' && byte != b' ';
+    if key.bytes().all(normal) {
+        return Cow::Borrowed(key);
+    }
+    let lower = key.to_lowercase();
+    if lower.contains(['-', ' ']) {
+        Cow::Owned(lower.replace(['-', ' '], "_"))
+    } else {
+        Cow::Owned(lower)
+    }
 }
 
 /// Rule 4: a run of 13 to 19 digits that passes the Luhn check becomes
@@ -599,26 +651,31 @@ pub fn filter_cards(text: &str) -> Cow<'_, str> {
     let mut output: Option<String> = None;
     let mut copied = 0;
     let mut i = 0;
-    while i < bytes.len() {
-        if !bytes[i].is_ascii_digit() {
+    while let Some(&first) = bytes.get(i) {
+        if !first.is_ascii_digit() {
             i += 1;
             continue;
         }
         let start = i;
-        let mut digits = Vec::with_capacity(19);
+        // The digits of the run. A run of more than 19 digits is not a card
+        // number, so the scanner counts its digits but keeps only 20.
+        let mut digits = [0_u8; 20];
+        let mut count = 0_usize;
         let mut end = i;
-        while end < bytes.len() {
-            let byte = bytes[end];
+        while let Some(&byte) = bytes.get(end) {
             if byte.is_ascii_digit() {
-                digits.push(byte - b'0');
+                if let Some(slot) = digits.get_mut(count) {
+                    *slot = byte - b'0';
+                }
+                count += 1;
                 end += 1;
-            } else if (byte == b' ' || byte == b'-') && end + 1 < bytes.len() && bytes[end + 1].is_ascii_digit() {
+            } else if (byte == b' ' || byte == b'-') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit) {
                 end += 1;
             } else {
                 break;
             }
         }
-        if (13..=19).contains(&digits.len()) && luhn(&digits) {
+        if (13..=19).contains(&count) && luhn(digits.get(..count).unwrap_or_default()) {
             let out = output.get_or_insert_with(|| String::with_capacity(text.len()));
             out.push_str(&text[copied..start]);
             out.push_str(FILTERED);

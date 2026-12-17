@@ -3,12 +3,29 @@
 //! grouping. `docs/event-model.md` is the contract of the model with
 //! Laravel. This crate does no I/O.
 
+#![warn(
+    missing_docs,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic_in_result_fn,
+    clippy::unwrap_in_result,
+    clippy::iter_over_hash_type
+)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::indexing_slicing,
+        reason = "a unit test that indexes out of range fails, and that is the purpose of the test"
+    )
+)]
+
 pub mod envelope;
 pub mod grouping;
 pub mod limits;
 pub mod model;
 pub mod normalize;
-pub mod payload;
 pub mod scrub;
 pub mod time;
 pub mod trim;

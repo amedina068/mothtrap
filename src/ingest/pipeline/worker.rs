@@ -216,6 +216,10 @@ pub enum WorkerError {
     /// The blocking task that prepares a batch panicked or was cancelled.
     #[error("the prepare task of the worker failed: {0}")]
     Join(#[from] JoinError),
+    /// The key cache never loaded from the database. With no projects, the worker would drop
+    /// each event as an event of a deleted project, so it reads no record.
+    #[error("the worker waits for the first load of the keys and the projects")]
+    KeysNotLoaded,
 }
 
 /// Returns true when `ping` succeeds before `limit`. A ping that fails or
@@ -293,6 +297,9 @@ impl Worker {
     /// finished. The other records stay in the spool, and the next call
     /// reads them again.
     async fn step(&mut self) -> Result<usize, WorkerError> {
+        if !self.state.keys().snapshot().is_loaded() {
+            return Err(WorkerError::KeysNotLoaded);
+        }
         let records = self.reader.read(self.batch_size)?;
         if records.is_empty() {
             return Ok(0);
@@ -554,8 +561,8 @@ impl Runner {
     }
 
     /// Writes the records until the spool is empty. After an error, the next run waits the
-    /// backoff: 200 ms, doubling up to 10 s. While the schema is not ready, it checks the schema
-    /// every 2 seconds and writes nothing.
+    /// backoff: 200 ms, doubling up to 10 s. While the schema is not ready, or the key cache did
+    /// not load yet, it checks again every 2 seconds and writes nothing.
     pub async fn run(&mut self) {
         let now = Instant::now();
         if self.retry_at.is_some_and(|at| now < at) || !self.schema_ready(now).await {
@@ -594,7 +601,7 @@ impl Runner {
         }
         self.schema_checked_at = Some(now);
         let metrics = self.worker.state.metrics();
-        match schema::check(EXPECTED_MIGRATION).await {
+        match self.check_ready().await {
             Ok(()) => {
                 if self.schema_reported_at.is_some() {
                     tracing::info!("The schema is ready. The worker writes the events of the spool to the database.");
@@ -616,12 +623,36 @@ impl Runner {
             }
         }
     }
+
+    /// The schema has the expected migration, and the key cache has loaded from the database.
+    /// When the start could not load the keys, for example because the database came up late,
+    /// this check loads them. Before that load, the worker cannot tell a deleted project from an
+    /// unknown one, and it would drop the spooled events.
+    async fn check_ready(&self) -> Result<(), NotReady> {
+        schema::check(EXPECTED_MIGRATION).await?;
+        let keys = self.worker.state.keys();
+        if !keys.snapshot().is_loaded() {
+            keys.reload().await.map_err(NotReady::Keys)?;
+        }
+        Ok(())
+    }
 }
 
-fn log_schema_wait(reason: &SchemaError) {
+/// Why the worker does not write yet.
+#[derive(Debug, thiserror::Error)]
+enum NotReady {
+    #[error(transparent)]
+    Schema(#[from] SchemaError),
+    /// `laravel::Error` is not a `std::error::Error`, so the message carries it.
+    #[error("the ingest cannot load the keys and the projects: {0}")]
+    Keys(laravel::Error),
+}
+
+fn log_schema_wait(reason: &NotReady) {
     tracing::warn!(
-        "The ingest worker is waiting for the schema. {reason} The worker checks again every {} seconds.",
-        SCHEMA_POLL.as_secs()
+        reason = reason as &dyn std::error::Error,
+        poll_seconds = SCHEMA_POLL.as_secs(),
+        "The ingest worker is waiting for the schema and the keys. It writes no event until they are ready."
     );
 }
 

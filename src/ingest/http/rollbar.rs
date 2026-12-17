@@ -415,7 +415,7 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
     let event_id = given_uuid
         .as_deref()
         .and_then(normalize::uuid)
-        .unwrap_or_else(normalize::random_uuid);
+        .unwrap_or_else(super::random_event_id);
     let answer_uuid = given_uuid
         .filter(|uuid| normalize::uuid(uuid).is_some())
         .unwrap_or_else(|| event_id.clone());

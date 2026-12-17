@@ -253,3 +253,72 @@ async fn the_issue_of_the_new_fingerprint_wins_over_the_old_one(laravel: Applica
         Some(V0_3_3_FINGERPRINT)
     );
 }
+
+/// A sentry-php event with a PHP 8.4 closure name only in a vendor frame. The fingerprint of v0.3.3
+/// is the same, but its secondary hash is not.
+fn vendor_frame_event() -> Value {
+    json!({
+        "event_id": new_id(),
+        "platform": "php",
+        "level": "error",
+        "exception": {"values": [{
+            "type": "PipelineError",
+            "value": "closure test",
+            "stacktrace": {"frames": [
+                {"filename": "vendor/laravel/Pipeline.php", "abs_path": "/srv/app/vendor/laravel/Pipeline.php",
+                 "function": "Illuminate\\Pipeline\\Pipeline::{closure:Illuminate\\Pipeline\\Pipeline::carry():194}",
+                 "lineno": 194, "in_app": false},
+                {"filename": "app/Http/Middleware/Auth.php", "abs_path": "/srv/app/app/Http/Middleware/Auth.php",
+                 "function": "App\\Http\\Middleware\\Auth::handle", "lineno": 28, "in_app": true}
+            ]}
+        }]}
+    })
+}
+
+async fn send_envelope(app: &TestApp, event: &Value) {
+    let header = json!({"event_id": event["event_id"]});
+    let answer = app
+        .send(post_with(
+            &format!("/api/1/envelope/?sentry_key={SENTRY_KEY}"),
+            &[("content-type", "application/x-sentry-envelope")],
+            envelope(&header, event),
+        ))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.text);
+}
+
+/// The fingerprint finds the issue of v0.3.3, and the issue takes the new secondary hash.
+#[laravel::test]
+async fn an_issue_of_v0_3_3_takes_the_new_secondary_hash(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let event = vendor_frame_event();
+    let received = ingest_core::normalize::Received {
+        event_id: "7c9e6679-7425-44de-944b-e07fc1f90ae7".into(),
+        received_at: ingest_core::time::parse_text("2026-12-11T10:00:01Z").expect("a time"),
+        client_ip: None,
+        endpoint: ingest_core::model::Endpoint::Envelope,
+    };
+    let grouping = ingest_core::grouping::group(
+        &ingest_core::normalize::sentry::normalize(&event, &received).expect("a Sentry event"),
+    );
+    let legacy = grouping.legacy.expect("the secondary hash of v0.3.3 is different");
+    let (old, new) = (
+        legacy.secondary_hash.expect("an old secondary hash"),
+        grouping.secondary_hash.expect("a new secondary hash"),
+    );
+
+    send_envelope(&app, &event).await;
+    assert_eq!(app.process().await, 1);
+    // The issue as v0.3.3 stored it.
+    app.exec(&format!("UPDATE issues SET secondary_hash = '{old}'")).await;
+
+    send_envelope(&app, &vendor_frame_event()).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    assert_eq!(app.count("SELECT times_seen FROM issues").await, 2);
+    assert_eq!(
+        app.text("SELECT secondary_hash FROM issues").await.as_deref(),
+        Some(new.as_str())
+    );
+}
