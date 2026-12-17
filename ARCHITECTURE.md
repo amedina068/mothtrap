@@ -179,7 +179,7 @@ The write operations.
 | `services::api_tokens` | The API tokens of the REST API and the MCP servers, in the Sanctum 4 format of v0.2.0, so old tokens keep working. |
 | `services::two_factor` | TOTP codes and recovery codes. The secret and the codes are encrypted with `APP_KEY`, in the format of v0.2.0. |
 | `services::sdk_snippets` | Reads `resources/data/sdk-snippets.json` and replaces the placeholders with the values of a project. It also makes the README block. |
-| `services::project_access` | Finds a project for the current user. A project of another organization answers 404. The web routes use it through the extractors of `http::access`. |
+| `services::project_access` | Finds a project for the current user. A project of another organization answers 404. The web routes and the REST API use it through the extractors of `http::access`. The MCP tools call `find_by_reference` and `find_issue`. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)
@@ -408,7 +408,11 @@ CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on P
 - The time library is an exception in the ingest. The app uses jiff and `support::utc`. The ingest (`src/ingest/` and `crates/ingest-core`) uses chrono, with `ingest::store::db_time` for the text format. Both write the same `YYYY-MM-DD HH:MM:SS` UTC text, so the two sides compare their times correctly. Keep chrono in the ingest. Do not add chrono to the app code. `cargo audit` shows chrono as unmaintained (RUSTSEC-2026-0543), with no fixed version. `.cargo/audit.toml` ignores only this advisory, so the audit in CI passes.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres.
 - A project of another organization answers 404, not 403.
-- A handler of a `/projects/{project}` route gets its project only from an extractor of `http::access`: `ProjectMember` (each member, 404 for another organization), `ProjectManager` (also 403 for a role below admin) or `ProjectIssue` (also the issue of the route). Do not take `Project` or the project id from `Params` in a handler. `tests/project_routes.rs` sends each project route as a user of another organization and expects 404.
+- A handler gets the record of its route only from an extractor of `http::access`. Do not take `Project` or the project id from `Params` in a handler.
+  - Web project routes: `ProjectMember` (each member, 404 for another organization), `ProjectManager` (also 403 for a role below admin) or `ProjectIssue` (also the issue of the route).
+  - Organization routes: `Membership` (the current organization), `OrganizationManager` (admin or owner), `ManagedChannel` and `ManagedInvitation` (404 for another organization).
+  - REST API: `ApiProject`, `ApiProjectManager`, `ApiIssue` and `ApiOrganizationManager`, for the user of the token.
+  - `tests/project_routes.rs` sends each project route of the web and each project and issue route of the API as a user of another organization, and expects 404.
 - The ids of the users, the organizations, the projects and the issues have their own types (`models::ids`: `UserId`, `OrganizationId`, `ProjectId`, `IssueId`). Use them in a function that takes an id, so two ids in the wrong order do not compile. Each type is an `i64` in the database, in JSON and in a route parameter. The ingest keeps plain `i64` ids.
 - Each rustybar command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.
 - Docs, log lines and user-facing text use Simple English (ASD-STE100).

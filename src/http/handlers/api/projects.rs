@@ -1,18 +1,19 @@
 //! `/api/v1/projects`: list, show, create and update projects.
 
 use laravel::prelude::*;
-use laravel::validation::{Sometimes, ValidatesRequest};
+use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
-use super::{bad_cursor, data, forbidden, json_with_status};
+use super::{bad_cursor, data, json_with_status};
 use crate::actions::create_project::create_project;
 use crate::actions::update_project::{self, SettingsPatch};
-use crate::models::{Project, ProjectId};
+use crate::http::access::{ApiOrganizationManager, ApiProject, ApiProjectManager};
+use crate::models::Project;
 use crate::queries::keyset_pages;
 use crate::services::api_tokens::ApiToken;
 use crate::services::page;
 use crate::services::platforms::Platform;
-use crate::services::{current_organization, project_access, projects};
+use crate::services::projects;
 use crate::support::utc;
 
 /// The query of a list: the page size and the cursor.
@@ -38,38 +39,26 @@ pub async fn index(token: ApiToken, Query(query): Query<PageQuery>) -> laravel::
 }
 
 /// `GET /api/v1/projects/{project}`: the project and the values that an SDK needs.
-pub async fn show(token: ApiToken, Params(project_id): Params<ProjectId>) -> laravel::Result<Response> {
-    let (project, role) = super::project(&token, project_id).await?;
-
-    data(with_connection(&project, role, &token).await?)
+pub async fn show(ApiProject { token, member }: ApiProject) -> laravel::Result<Response> {
+    data(with_connection(&member.project, member.role, &token).await?)
 }
 
-/// The fields of a new project. The API does not require a platform.
+/// The fields of a new project. The API does not require a platform. The route needs an API token,
+/// and the `ApiOrganizationManager` argument of `store` checks `OrganizationPolicy::createProject`
+/// before validation.
 #[laravel::input]
+#[validate(anyone)]
 pub struct NewProject {
     #[validate(required, max_length(255))]
     pub name: String,
     pub platform: Option<Platform>,
 }
 
-impl ValidatesRequest for NewProject {
-    /// `OrganizationPolicy::createProject` on the current organization: 404 with no organization,
-    /// 403 for a member.
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
-        let membership = current_organization::for_user_or_fail(&token.user).await?;
-
-        if !membership.has_role(project_access::MANAGE) {
-            return Err(forbidden());
-        }
-
-        Ok(true)
-    }
-}
-
 /// `POST /api/v1/projects`: a project in the current organization, with its keys.
-pub async fn store(token: ApiToken, Valid(input): Valid<NewProject>) -> laravel::Result<Response> {
-    let membership = current_organization::for_user_or_fail(&token.user).await?;
+pub async fn store(
+    ApiOrganizationManager { token, membership }: ApiOrganizationManager,
+    Valid(input): Valid<NewProject>,
+) -> laravel::Result<Response> {
     let platform = input.platform.map(Platform::as_str);
     let project = create_project(&membership.organization, input.name.trim(), platform).await?;
     let body = with_connection(&project, membership.role, &token).await?;
@@ -77,8 +66,11 @@ pub async fn store(token: ApiToken, Valid(input): Valid<NewProject>) -> laravel:
     Ok(json_with_status(StatusCode::CREATED, json!({ "data": body })))
 }
 
-/// The fields of an update. Each field is optional.
+/// The fields of an update. Each field is optional. The route needs an API token, and the
+/// `ApiProjectManager` argument of `update` checks the access (404, then 403 for a member) before
+/// validation.
 #[laravel::input]
+#[validate(anyone)]
 pub struct ProjectChanges {
     #[validate(required, max_length(255))]
     pub name: Sometimes<String>,
@@ -89,28 +81,12 @@ pub struct ProjectChanges {
     pub rate_limit_per_minute: Sometimes<Option<i32>>,
 }
 
-impl ValidatesRequest for ProjectChanges {
-    /// 404 for a project that the user cannot see, then `ProjectPolicy::update`: 403 for a member.
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
-        let project_id = super::route_id(request, "project")?;
-        let (_, role) = super::project(token, project_id).await?;
-
-        if role < project_access::MANAGE {
-            return Err(forbidden());
-        }
-
-        Ok(true)
-    }
-}
-
 /// `PATCH /api/v1/projects/{project}`: changes only the fields of the request.
 pub async fn update(
-    token: ApiToken,
-    Params(project_id): Params<ProjectId>,
+    ApiProjectManager(managed): ApiProjectManager,
     Valid(input): Valid<ProjectChanges>,
 ) -> laravel::Result<Response> {
-    let (mut project, _) = super::project(&token, project_id).await?;
+    let mut project = managed.member.project;
     // The API stores no platform for an empty text. The settings page keeps the stored one.
     let patch = SettingsPatch {
         name: input.name.present().cloned(),

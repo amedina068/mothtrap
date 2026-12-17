@@ -2,28 +2,24 @@
 //! list their events, and read and write their comments.
 
 use laravel::prelude::*;
-use laravel::validation::{InvalidInput, Sometimes, ValidatesRequest};
+use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Value, json};
 
 use super::projects::PageQuery;
 use super::{bad_cursor, data, json_with_status};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
-use crate::models::{Issue, IssueComment, IssueId, IssueStatus, ProjectId, User};
+use crate::http::access::{ApiIssue, ApiProject};
+use crate::models::{Issue, IssueComment, IssueStatus, User};
 use crate::queries::issue_detail;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
-use crate::services::api_tokens::ApiToken;
 use crate::services::page;
 use crate::support::utc;
 
 /// `GET /api/v1/projects/{project}/issues`: the issues of a project with the filters of the
 /// dashboard. The default is the unresolved issues, the most recent first.
-pub async fn index(
-    token: ApiToken,
-    Params(project_id): Params<ProjectId>,
-    request: Request,
-) -> laravel::Result<Response> {
-    let (project, _) = super::project(&token, project_id).await?;
+pub async fn index(ApiProject { member, .. }: ApiProject, request: Request) -> laravel::Result<Response> {
+    let project = member.project;
     let params = QueryParams::parse(request.uri().query());
     let filters = IssueFilters::from_params(&params)
         .map_err(|invalid| laravel::Error::from(InvalidInput::new().with(invalid.filter, invalid.message)))?;
@@ -47,12 +43,7 @@ pub struct ShowQuery {
 }
 
 /// `GET /api/v1/issues/{issue}`: the issue with its latest event, or the event of `?event=`.
-pub async fn show(
-    token: ApiToken,
-    Params(issue_id): Params<IssueId>,
-    Query(query): Query<ShowQuery>,
-) -> laravel::Result<Response> {
-    let (issue, _, _) = super::issue(&token, issue_id).await?;
+pub async fn show(ApiIssue { issue, .. }: ApiIssue, Query(query): Query<ShowQuery>) -> laravel::Result<Response> {
     let event = match query.event.as_deref().filter(|event| !event.is_empty()) {
         Some(event_id) => Some(issue_detail::selected_event(&issue, event_id).await?),
         None => None,
@@ -61,8 +52,10 @@ pub async fn show(
     data(issue_detail::for_issue(&issue, event).await?)
 }
 
-/// The fields of a state change of the API, the same as the dashboard.
+/// The fields of a state change of the API, the same as the dashboard. The route needs an API token,
+/// and the `ApiIssue` argument of `update` checks the access to the issue before validation.
 #[laravel::input]
+#[validate(anyone)]
 pub struct ApiStateChange {
     #[validate(required)]
     pub status: Sometimes<IssueStatus>,
@@ -73,25 +66,13 @@ pub struct ApiStateChange {
     pub assignee_id: Sometimes<Option<i64>>,
 }
 
-impl ValidatesRequest for ApiStateChange {
-    /// A user who cannot see the issue gets 404 before the input is validated.
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
-        let issue_id = super::route_id(request, "issue")?;
-        super::issue(token, issue_id).await?;
-
-        Ok(true)
-    }
-}
-
 /// `PATCH /api/v1/issues/{issue}`: changes the status, the release of a resolve, the end of a
 /// mute or the assignee.
 pub async fn update(
-    token: ApiToken,
-    Params(issue_id): Params<IssueId>,
+    ApiIssue { token, issue, member }: ApiIssue,
     Valid(input): Valid<ApiStateChange>,
 ) -> laravel::Result<Response> {
-    let (issue, project, _) = super::issue(&token, issue_id).await?;
+    let project = member.project;
     let change = IssueStateChange::from_input(&StateChangeInput {
         status: input.status,
         in_release: input.in_release,
@@ -107,12 +88,7 @@ pub async fn update(
 }
 
 /// `GET /api/v1/issues/{issue}/events`: the stored events of the issue, newest first.
-pub async fn events(
-    token: ApiToken,
-    Params(issue_id): Params<IssueId>,
-    Query(query): Query<PageQuery>,
-) -> laravel::Result<Response> {
-    let (issue, _, _) = super::issue(&token, issue_id).await?;
+pub async fn events(ApiIssue { issue, .. }: ApiIssue, Query(query): Query<PageQuery>) -> laravel::Result<Response> {
     let page = keyset_pages::issue_events(
         issue.id,
         page::per_page(query.per_page.as_deref()),
@@ -141,8 +117,7 @@ fn event_fields(event: &EventRow) -> Value {
 }
 
 /// `GET /api/v1/issues/{issue}/comments`: the comments, oldest first, with no pagination.
-pub async fn comments(token: ApiToken, Params(issue_id): Params<IssueId>) -> laravel::Result<Response> {
-    let (issue, _, _) = super::issue(&token, issue_id).await?;
+pub async fn comments(ApiIssue { issue, .. }: ApiIssue) -> laravel::Result<Response> {
     let comments = issue_detail::comments(issue.id).await?;
     let users = issue_detail::users_by_id(comments.iter().filter_map(|comment| comment.user_id).collect()).await?;
     let list: Vec<Value> = comments
@@ -153,33 +128,22 @@ pub async fn comments(token: ApiToken, Params(issue_id): Params<IssueId>) -> lar
     data(list)
 }
 
-/// A plain-text comment of 1 to 10,000 characters.
+/// A plain-text comment of 1 to 10,000 characters. The route needs an API token, and the `ApiIssue`
+/// argument of `comment` checks the access to the issue before validation.
 #[laravel::input]
+#[validate(anyone)]
 pub struct NewComment {
     #[validate(required, max_length(10000))]
     pub body: String,
 }
 
-impl ValidatesRequest for NewComment {
-    /// A user who cannot see the issue gets 404 before the input is validated.
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
-        let issue_id = super::route_id(request, "issue")?;
-        super::issue(token, issue_id).await?;
-
-        Ok(true)
-    }
-}
-
 /// `POST /api/v1/issues/{issue}/comments`: adds a comment as the token user. Each request adds a
 /// new comment.
 pub async fn comment(
-    token: ApiToken,
-    Params(issue_id): Params<IssueId>,
+    ApiIssue { token, issue, member }: ApiIssue,
     Valid(input): Valid<NewComment>,
 ) -> laravel::Result<Response> {
-    let (issue, project, _) = super::issue(&token, issue_id).await?;
-    let id = issues::comment(&project, issue.id, &token.user, &input.body).await?;
+    let id = issues::comment(&member.project, issue.id, &token.user, &input.body).await?;
     let created = IssueComment::find(id).await?.or_abort(StatusCode::NOT_FOUND)?;
 
     Ok(json_with_status(

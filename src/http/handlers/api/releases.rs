@@ -4,19 +4,14 @@ use laravel::prelude::*;
 
 use super::bad_cursor;
 use super::projects::PageQuery;
-use crate::models::ProjectId;
+use crate::http::access::ApiProject;
 use crate::queries::{keyset_pages, release_summary};
-use crate::services::api_tokens::ApiToken;
 use crate::services::page;
 
 /// Each release with its first and last stored event, its count of stored events and its count
 /// of new issues.
-pub async fn index(
-    token: ApiToken,
-    Params(project_id): Params<ProjectId>,
-    Query(query): Query<PageQuery>,
-) -> laravel::Result<Response> {
-    let (project, _) = super::project(&token, project_id).await?;
+pub async fn index(ApiProject { member, .. }: ApiProject, Query(query): Query<PageQuery>) -> laravel::Result<Response> {
+    let project = member.project;
     let page = keyset_pages::releases(
         project.id,
         page::per_page(query.per_page.as_deref()),

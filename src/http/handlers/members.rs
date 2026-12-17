@@ -6,11 +6,12 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::actions::members;
+use crate::http::access::OrganizationManager;
 use crate::http::handlers::home;
 use crate::http::toast_success as toast;
 use crate::models::{OrganizationUser, Role, User, UserId};
 use crate::queries::members as rows;
-use crate::services::current_organization::{self, Membership};
+use crate::services::current_organization::Membership;
 
 /// The roles that the members page offers, highest first.
 pub const ROLES: [Role; 3] = [Role::Owner, Role::Admin, Role::Member];
@@ -23,8 +24,7 @@ pub struct RoleChange {
 }
 
 /// `GET /members`. Only an owner or an admin sees the emails and the open invitations.
-pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    let membership = current_organization::for_user_or_fail(&user).await?;
+pub async fn index(membership: Membership) -> laravel::Result<Page> {
     let organization_id = membership.organization.id;
     let manage = membership.has_role(Role::Admin);
 
@@ -48,11 +48,10 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
 
 /// `PATCH /members/{member}`. Only an owner gives or takes the owner role.
 pub async fn update(
-    Authenticated(user): Authenticated<User>,
     Params(member_id): Params<UserId>,
+    membership: OrganizationManager,
     request: Request,
 ) -> laravel::Result<Redirect> {
-    let membership = managing_membership(&user).await?;
     let change: RoleChange = request.validate().await?;
     let (member, current) = member_of(&membership, member_id).await?;
 
@@ -70,8 +69,8 @@ pub async fn update(
 pub async fn destroy(
     Authenticated(user): Authenticated<User>,
     Params(member_id): Params<UserId>,
+    membership: OrganizationManager,
 ) -> laravel::Result<Redirect> {
-    let membership = managing_membership(&user).await?;
     let (member, current) = member_of(&membership, member_id).await?;
 
     if current == Role::Owner && !membership.has_role(Role::Owner) {
@@ -86,17 +85,6 @@ pub async fn destroy(
     } else {
         Redirect::back()
     })
-}
-
-/// The organization of the user. 404 without an organization, 403 for a role below admin.
-pub(crate) async fn managing_membership(user: &User) -> laravel::Result<Membership> {
-    let membership = current_organization::for_user_or_fail(user).await?;
-
-    if !membership.has_role(Role::Admin) {
-        return Err(laravel::abort(StatusCode::FORBIDDEN));
-    }
-
-    Ok(membership)
 }
 
 /// The member and the role. 404 when the user is not a member of the organization.

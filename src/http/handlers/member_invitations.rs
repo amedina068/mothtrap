@@ -6,10 +6,9 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::actions::invitations;
-use crate::http::handlers::members::managing_membership;
+use crate::http::access::{ManagedInvitation, OrganizationManager};
 use crate::http::toast_success as toast;
-use crate::models::{OrganizationInvitation, Role, User};
-use crate::services::current_organization;
+use crate::models::{Role, User};
 use crate::support::utc;
 
 #[laravel::input]
@@ -23,8 +22,11 @@ pub struct NewInvitation {
 
 /// `POST /members/invitations`. An invitation with the owner role needs an owner. A new
 /// invitation for the same email replaces the open one.
-pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    let membership = managing_membership(&user).await?;
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    membership: OrganizationManager,
+    request: Request,
+) -> laravel::Result<Redirect> {
     let input: NewInvitation = request.validate().await?;
 
     if input.role == Role::Owner && !membership.has_role(Role::Owner) {
@@ -46,17 +48,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
 }
 
 /// `DELETE /members/invitations/{invitation}`. An invitation of another organization answers 404.
-pub async fn destroy(
-    Authenticated(user): Authenticated<User>,
-    Params(invitation_id): Params<i64>,
-) -> laravel::Result<Redirect> {
-    let membership = current_organization::for_user_or_fail(&user).await?;
-    let invitation = OrganizationInvitation::find(invitation_id)
-        .await?
-        .filter(|invitation| invitation.organization_id == membership.organization.id)
-        .or_abort(StatusCode::NOT_FOUND)?;
-    managing_membership(&user).await?;
-
+pub async fn destroy(ManagedInvitation { invitation, .. }: ManagedInvitation) -> laravel::Result<Redirect> {
     invitations::revoke(invitation).await?;
     toast("Invitation revoked. The link does not work now.".to_owned())?;
 

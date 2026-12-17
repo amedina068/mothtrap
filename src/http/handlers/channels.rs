@@ -13,9 +13,10 @@ use crate::alerts::deliver::{self, ChannelSendFailed};
 use crate::alerts::message::AlertMessage;
 use crate::alerts::rules;
 use crate::alerts::senders::{self, ChannelType, ConfigInput, EMAIL_FIX};
-use crate::models::{NotificationChannel, Role, User};
+use crate::http::access::{ManagedChannel, NotAuthorized, OrganizationManager};
+use crate::models::Role;
 use crate::queries;
-use crate::services::current_organization::{self, Membership};
+use crate::services::current_organization::Membership;
 use crate::services::mail_health;
 use crate::support::utc;
 
@@ -36,8 +37,7 @@ struct ChannelRow {
 }
 
 /// `GET /channels`.
-pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    let membership = current_organization::for_user_or_fail(&user).await?;
+pub async fn index(membership: Membership) -> laravel::Result<Page> {
     let can_manage = membership.has_role(Role::Admin);
     let channels = queries::channels::for_organization(membership.organization.id).await?;
     let counts = queries::channels::rule_counts(channels.iter().map(|channel| channel.id).collect()).await?;
@@ -76,7 +76,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     ))
 }
 
-/// The form of a new channel.
+/// The form of a new channel. The `OrganizationManager` argument of `store` checks the role.
 #[laravel::input]
 pub struct StoreChannel {
     #[serde(rename = "type")]
@@ -92,7 +92,7 @@ pub struct StoreChannel {
 
 impl ValidatesRequest for StoreChannel {
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        can_manage(request).await
+        request.authenticated().await
     }
 
     #[expect(
@@ -104,7 +104,8 @@ impl ValidatesRequest for StoreChannel {
     }
 }
 
-/// The form of a saved channel. The type cannot change.
+/// The form of a saved channel. The type cannot change. The `ManagedChannel` argument of `update`
+/// checks the role and finds the channel.
 #[laravel::input]
 pub struct UpdateChannel {
     #[serde(rename = "type")]
@@ -120,11 +121,18 @@ pub struct UpdateChannel {
 
 impl ValidatesRequest for UpdateChannel {
     async fn authorize(request: &Request) -> laravel::Result<bool> {
-        can_manage(request).await
+        request.authenticated().await
     }
 
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the trait declares the method as an async fn"
+    )]
     async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
-        let channel = owned_channel(request).await?;
+        let channel = &request
+            .extension::<ManagedChannel>()
+            .or_abort(StatusCode::NOT_FOUND)?
+            .channel;
 
         Ok(match ChannelType::parse(&channel.channel_type) {
             Some(channel_type) => rules::for_type(rules, channel_type, Some(&channel.config)),
@@ -133,12 +141,12 @@ impl ValidatesRequest for UpdateChannel {
     }
 }
 
-/// `POST /channels`.
+/// `POST /channels`. A role below admin gets the 403 "This action is unauthorized.", as the form
+/// check of the PHP app answered.
 pub async fn store(
-    Authenticated(user): Authenticated<User>,
+    membership: OrganizationManager<NotAuthorized>,
     Valid(form): Valid<StoreChannel>,
 ) -> laravel::Result<Redirect> {
-    let membership = manager(&user).await?;
     let channel_type = form.channel_type;
     let input = ConfigInput {
         address: form.address,
@@ -154,9 +162,7 @@ pub async fn store(
 }
 
 /// `PATCH /channels/{channel}`.
-pub async fn update(request: Request) -> laravel::Result<Redirect> {
-    authorize_manage(&request).await?;
-    let channel = owned_channel(&request).await?;
+pub async fn update(ManagedChannel { channel, .. }: ManagedChannel, request: Request) -> laravel::Result<Redirect> {
     let form: UpdateChannel = request.validate().await?;
     let input = ConfigInput {
         address: form.address,
@@ -172,10 +178,7 @@ pub async fn update(request: Request) -> laravel::Result<Redirect> {
 }
 
 /// `DELETE /channels/{channel}`.
-pub async fn destroy(request: Request) -> laravel::Result<Redirect> {
-    authorize_manage(&request).await?;
-    let channel = owned_channel(&request).await?;
-
+pub async fn destroy(ManagedChannel { channel, .. }: ManagedChannel) -> laravel::Result<Redirect> {
     delete_channel(channel).await?;
     toast("success", "Channel deleted.")?;
 
@@ -184,9 +187,7 @@ pub async fn destroy(request: Request) -> laravel::Result<Redirect> {
 
 /// `POST /channels/{channel}/test`: sends a test notification now, with no queue, and shows the
 /// result: delivered, queued or logged. A failure shows the safe text of the send.
-pub async fn test(request: Request) -> laravel::Result<Redirect> {
-    authorize_manage(&request).await?;
-    let mut channel = owned_channel(&request).await?;
+pub async fn test(ManagedChannel { mut channel, .. }: ManagedChannel) -> laravel::Result<Redirect> {
     let message = AlertMessage::test(&channel);
 
     if let Err(ChannelSendFailed { message, .. }) = deliver::deliver(&mut channel, &message).await? {
@@ -228,45 +229,4 @@ fn flash_new_secret(saved: &SavedChannel) -> laravel::Result<()> {
         Some(secret) => inertia::flash("channel_secret", secret),
         None => Ok(()),
     }
-}
-
-async fn manager(user: &User) -> laravel::Result<Membership> {
-    let membership = current_organization::for_user_or_fail(user).await?;
-
-    if !membership.has_role(Role::Admin) {
-        return Err(laravel::abort(StatusCode::FORBIDDEN));
-    }
-
-    Ok(membership)
-}
-
-async fn can_manage(request: &Request) -> laravel::Result<bool> {
-    let Some(user) = request.user::<User>().await? else {
-        return Ok(false);
-    };
-
-    Ok(current_organization::for_user_or_fail(&user)
-        .await?
-        .has_role(Role::Admin))
-}
-
-async fn authorize_manage(request: &Request) -> laravel::Result<()> {
-    if can_manage(request).await? {
-        Ok(())
-    } else {
-        Err(laravel::abort(StatusCode::FORBIDDEN))
-    }
-}
-
-/// The channel of the route. A channel of another organization answers 404, the same as a channel
-/// that does not exist.
-async fn owned_channel(request: &Request) -> laravel::Result<NotificationChannel> {
-    let user = request.user::<User>().await?.or_abort(StatusCode::UNAUTHORIZED)?;
-    let membership = current_organization::for_user_or_fail(&user).await?;
-    let id: i64 = request
-        .route_as("channel")
-        .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-    queries::channels::find_in_organization(membership.organization.id, id)
-        .await?
-        .or_abort(StatusCode::NOT_FOUND)
 }

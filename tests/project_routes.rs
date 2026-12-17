@@ -1,16 +1,21 @@
-//! A sweep of the route table: each `/projects/{project}` route answers 404 to a user of another
-//! organization. A new project route that forgets the access check fails this test.
+//! A sweep of the route table: each `/projects/{project}` route of the web and each project or
+//! issue route of the REST API answers 404 to a user of another organization. A new route that
+//! forgets the access check fails this test.
 
 mod support;
 
 use app::models::{AlertRule, Environment, ProjectKey, Role};
+use app::services::api_tokens::{self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ};
 use laravel::http::Method;
 use laravel::testing::prelude::*;
-use support::{NewIssue, add_environment, create_issue, workspace};
+use support::{NewIssue, add_environment, create_event, create_issue, fixture, workspace};
 
 /// The routes that the sweep must find, so a change of the route prefix cannot make the sweep
 /// test nothing.
 const MIN_PROJECT_ROUTES: usize = 22;
+
+/// The project and issue routes of the REST API that the sweep must find.
+const MIN_API_ROUTES: usize = 10;
 
 #[laravel::test]
 async fn each_project_route_answers_404_to_another_organization(app: Application) -> laravel::Result<()> {
@@ -84,6 +89,67 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
     assert!(
         checked.len() >= MIN_PROJECT_ROUTES,
         "the sweep found only {} project routes: {checked:?}",
+        checked.len()
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn each_api_project_and_issue_route_answers_404_to_another_organization(app: Application) -> laravel::Result<()> {
+    let (outsider, _, _) = workspace(Role::Owner).await?;
+    let abilities = [ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ].map(str::to_owned);
+    let token = api_tokens::create_token(&outsider, "sweep", &abilities, None)
+        .await?
+        .expect("a valid token request")
+        .plain_text;
+    let (_, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (_, event) = create_event(issue, fixture("message-only")).await?;
+
+    let mut checked = Vec::new();
+
+    for route in app.routes().iter() {
+        if !route.uri.starts_with("/api/v1/projects/{project}") && !route.uri.starts_with("/api/v1/issues/{issue}") {
+            continue;
+        }
+
+        let uri = route
+            .uri
+            .replace("{project}", &project.id.to_string())
+            .replace("{issue}", &issue.to_string())
+            .replace("{event}", &event);
+        assert!(
+            !uri.contains('{'),
+            "{uri}: the sweep has no value for a parameter of this route. Add one."
+        );
+
+        for method in route
+            .methods
+            .iter()
+            .filter(|method| !matches!(method.as_str(), "HEAD" | "OPTIONS"))
+        {
+            let method = Method::from_bytes(method.as_bytes()).expect("a route method");
+            let request = app.request(method.clone(), &uri).token(&token);
+            let request = if method == Method::GET {
+                request
+            } else {
+                request.json(json!({}))
+            };
+            let response = request.await;
+
+            assert_eq!(
+                response.status(),
+                StatusCode::NOT_FOUND,
+                "{method} {uri} must answer 404 to a token of another organization"
+            );
+            checked.push(format!("{method} {}", route.uri));
+        }
+    }
+
+    assert!(
+        checked.len() >= MIN_API_ROUTES,
+        "the sweep found only {} API routes: {checked:?}",
         checked.len()
     );
 

@@ -150,7 +150,7 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     }
 
     let reference = args.str("project").unwrap_or_default();
-    let Some(project) = projects::find_for_user(&token.user, reference).await? else {
+    let Some(project) = project_access::find_by_reference(&token.user, reference).await? else {
         return Ok(project_not_found(reference));
     };
     let filters = match IssueFilters::from_params(&filter_params(args)) {
@@ -611,7 +611,7 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
     }
 
     let reference = args.str("project").unwrap_or_default();
-    let Some(project) = projects::find_for_user(&token.user, reference).await? else {
+    let Some(project) = project_access::find_by_reference(&token.user, reference).await? else {
         return Ok(project_not_found(reference));
     };
     let Ok(page) = keyset_pages::releases(project.id, per_page(args), args.str("cursor")).await? else {
