@@ -1277,6 +1277,7 @@ Each limit of section 9 is a constant in `crates/ingest-core/src/limits.rs`:
 | A body that the server drains before an early answer | 50 MiB | `limits::http::MAX_BODY_BYTES` |
 | The events of a key or a project each minute | 1,000 | `rate_limit_per_minute` of the key or the project, else `RUSTYBAR_DEFAULT_RATE_LIMIT` |
 | The requests with a key that is not valid, for each client address | 60 each minute | `FAILURES_PER_MINUTE` in `src/ingest/http/ratelimit.rs` |
+| The events of one client address each minute with a browser key | 100 | `RUSTYBAR_BROWSER_RATE_LIMIT`. `0` turns the limit off. |
 
 The schema describes what an SDK must send. For most fields, the schema limit is the same as the limit of the event model. `limits::v1` has the schema limits that are not the same as a model limit:
 
@@ -1285,6 +1286,37 @@ The schema describes what an SDK must send. For most fields, the schema limit is
   - `frames[].function`: the schema allows 1,024 characters. The model keeps 256 characters.
   - `breadcrumbs[].message`: the schema allows 8,192 characters. The model keeps 1,024 characters.
   - `request.query` as a string: the schema allows 8,192 characters. The model keeps 2,048 characters in `request.query_string`.
+
+### The rate limits and their headers
+
+Section 7 gives the rules. This server applies them as follows:
+
+- Each event item takes one token from the bucket of the key and from the bucket of the project.
+- A browser key also takes one token from the bucket of the client address. A browser key is public, so each visitor of a page can copy it. The address bucket stops one client before it uses the whole limit of the key and the project.
+- An IPv6 address counts with its /64 network, as in the failure limit. A client with many networks can still get more tokens. The limits of the key and the project still apply to it.
+- The address bucket applies only to browser keys. A server key has no address limit.
+- When the server keeps 10,000 addresses and each of them has no token, a new address gets no address bucket. Thus many blocked addresses cannot block the other clients of a browser key.
+- If the server knows no client address, the request has no address bucket. Behind a reverse proxy, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy and share one bucket.
+
+The headers:
+
+- Each answer after the key check has `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`, also a `400`, `408`, `413`, `415`, `500` or `503`. The values are of the bucket with the fewest whole tokens. When two buckets have no token, the values are of the bucket with the longer wait.
+- When the key, the project and the server have no limit, the answer has none of the three headers.
+- A `429 too_many_failures` gives the failure bucket of the client address: `RateLimit-Limit: 60` and `RateLimit-Remaining: 0`.
+- An item that the rate limit refused has the code `rate_limited` and the path `/items/<index>`. The `202` answer has no `Retry-After`.
+
+The entries of `Rustybar-Rate-Limits`:
+
+| Answer | Entry |
+|---|---|
+| `429 rate_limited` | `<Retry-After>::key:rate_limited` for the bucket of the key or of the client address, `<Retry-After>::project:rate_limited` for the bucket of the project |
+| `429 spool_full` | `10::server:spool_full` for a full spool, `10::project:spool_full` for a full share of the project |
+| `429 too_many_failures` | `<Retry-After>::key` |
+| `429 busy` | `1::server` |
+| `503 cannot_store` | `10::server` |
+| An `unsupported_item_type` item in a `202`, `422` or `429` | `86400:<types>:server:unsupported` |
+
+The protocol has no reason for `too_many_failures`, `busy` and `cannot_store`, so these entries have no reason. The `unsupported` entry names at most 10 types. It names only a type that has the form `^[a-z][a-z0-9_]{0,31}$`, so that the header never holds other text of the request.
 
 ### Error codes
 

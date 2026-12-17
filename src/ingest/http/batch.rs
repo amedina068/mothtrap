@@ -22,15 +22,31 @@
 //! threads and checks the shape of the batch. It writes one spool record for each accepted event
 //! item. The worker normalizes the events later.
 //!
-//! The rate limit takes one token for each accepted event, or none (a plain take). Slice S5 adds
-//! the partial take, the `RateLimit-*` headers and `Rustybar-Rate-Limits`.
+//! The rate limits of section 7: one token for each event item. A browser key also takes the
+//! tokens of the client address (`RUSTYBAR_BROWSER_RATE_LIMIT`), because each person can copy a
+//! browser key. The take is partial: the handler accepts the first event items that fit, and
+//! refuses the others with the item code `rate_limited`. When no event fits, the answer is
+//! `429 rate_limited`.
+//!
+//! The headers of section 7:
+//!
+//! - Each answer after the key check has `RateLimit-Limit`, `RateLimit-Remaining` and
+//!   `RateLimit-Reset` of the tightest bucket. With no limit, it has none of them.
+//! - Each `429` and `503` has `Retry-After` and `Rustybar-Rate-Limits`.
+//! - An answer with an `unsupported_item_type` item has a `Rustybar-Rate-Limits` entry for one day
+//!   with the reason `unsupported`, so that the SDK stops sending that type.
+//!
+//! A `server_key_in_browser` refusal goes into the memory of the ingest (`server_key_use`), and
+//! the Keys page shows it.
 
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::Arc;
 
+use axum::body::Body;
 use axum::extract::Request;
 use axum::http::header::{AUTHORIZATION, ORIGIN};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
@@ -43,7 +59,7 @@ use serde_json::{Value, json};
 
 use crate::actions::project_keys::{BROWSER_KEY_PREFIX, SERVER_KEY_PREFIX, digest};
 use crate::ingest::http::body::{self, BodyError};
-use crate::ingest::http::ratelimit::Limited;
+use crate::ingest::http::ratelimit::{FAILURES_PER_MINUTE, Limits, Quota, Scope};
 use crate::ingest::http::refusal::{
     Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, full_unread, rate_limited,
     refuse_unread,
@@ -228,17 +244,85 @@ pub fn error(code: Code) -> Response {
     with_protocol((code.status(), axum::Json(json!({ "error": code.body() }))).into_response())
 }
 
-/// An error answer with `Retry-After` in whole seconds.
-fn retry_later(code: Code, retry_after: u64) -> Response {
+/// The seconds that an SDK stops sending an item type that this server does not accept.
+pub const UNSUPPORTED_RETRY: u64 = 86_400;
+
+/// The most item types in the `unsupported` entry of `Rustybar-Rate-Limits`.
+const MAX_UNSUPPORTED_TYPES: usize = 10;
+
+/// One entry of `Rustybar-Rate-Limits`: `<seconds>:<types>:<scope>[:<reason>]`. An empty
+/// `types` means all types.
+fn limit_entry(seconds: u64, types: &str, scope: &str, reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) => format!("{seconds}:{types}:{scope}:{reason}"),
+        None => format!("{seconds}:{types}:{scope}"),
+    }
+}
+
+/// Adds the entries to `Rustybar-Rate-Limits`, after the entries that the answer has.
+fn with_rate_limits(mut response: Response, entries: &[String]) -> Response {
+    if entries.is_empty() {
+        return response;
+    }
+    let mut value = response
+        .headers()
+        .get("rustybar-rate-limits")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .unwrap_or_default();
+    for entry in entries {
+        if !value.is_empty() {
+            value.push_str(", ");
+        }
+        value.push_str(entry);
+    }
+    if let Ok(value) = HeaderValue::from_str(&value) {
+        response.headers_mut().insert("rustybar-rate-limits", value);
+    }
+    response
+}
+
+/// Adds `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` of the bucket, when the
+/// answer does not have them yet.
+fn with_quota(mut response: Response, quota: Option<Quota>) -> Response {
+    let Some(quota) = quota else {
+        return response;
+    };
+    let headers = response.headers_mut();
+    if !headers.contains_key("ratelimit-limit") {
+        headers.insert("ratelimit-limit", HeaderValue::from(quota.limit));
+        headers.insert("ratelimit-remaining", HeaderValue::from(quota.remaining));
+        headers.insert("ratelimit-reset", HeaderValue::from(quota.reset));
+    }
+    response
+}
+
+/// An error answer with `Retry-After` in whole seconds, and the same wait in
+/// `Rustybar-Rate-Limits` for all item types.
+fn retry_later(code: Code, retry_after: u64, scope: &str, reason: Option<&str>) -> Response {
     let mut response = error(code);
     response
         .headers_mut()
         .insert("retry-after", HeaderValue::from(retry_after));
-    response
+    with_rate_limits(response, &[limit_entry(retry_after, "", scope, reason)])
 }
 
+/// The 429 of an address over its failure limit. The tightest bucket is the bucket of the
+/// address, and it has no token.
 fn blocked_answer(retry_after: u64) -> Response {
-    retry_later(Code::TooManyFailures, retry_after)
+    let response = retry_later(Code::TooManyFailures, retry_after, Scope::Address.name(), None);
+    let bucket = Quota {
+        scope: Scope::Address,
+        limit: FAILURES_PER_MINUTE,
+        remaining: 0,
+        reset: retry_after,
+    };
+    with_quota(response, Some(bucket))
+}
+
+/// A `429 busy` answer: no decode slot is free.
+fn busy() -> Response {
+    retry_later(Code::Busy, BUSY_RETRY, "server", None)
 }
 
 /// A refusal of a key that is not valid. It counts in the failure limit of the address.
@@ -294,8 +378,14 @@ fn query_key(uri: &axum::http::Uri) -> Option<String> {
 }
 
 /// The key checks of section 3, steps 3 to 5. A key that is not valid is a `BadKey` refusal. A
-/// valid key with the wrong scope is not, because the key itself is correct.
-fn check_key(snapshot: &Snapshot, headers: &HeaderMap, uri: &axum::http::Uri) -> Result<KeyRow, Refusal> {
+/// valid key with the wrong scope is not, because the key itself is correct. A server key from a
+/// browser page goes into the memory of the ingest, for the Keys page.
+fn check_key(
+    state: &AppState,
+    snapshot: &Snapshot,
+    headers: &HeaderMap,
+    uri: &axum::http::Uri,
+) -> Result<KeyRow, Refusal> {
     let header = header_key(headers)?;
     let query = query_key(uri);
     let presented = match (&header, &query) {
@@ -336,34 +426,57 @@ fn check_key(snapshot: &Snapshot, headers: &HeaderMap, uri: &axum::http::Uri) ->
         return Err(Refusal::Other(error(Code::KeyInQuery)));
     }
     if server && headers.contains_key(ORIGIN) {
+        state.server_key_use().record(key.id, &key.public_key, state.now());
         return Err(Refusal::Other(error(Code::ServerKeyInBrowser)));
     }
     Ok(key.clone())
 }
 
-/// The rate limits of a key: the limit of the key, and the limit of its project.
-fn limits(state: &AppState, snapshot: &Snapshot, key: &KeyRow) -> [(i64, Option<i64>); 2] {
+/// The rate limits of a key: the limit of the key, the limit of its project and, for a browser
+/// key, the limit of the client address.
+fn limits<'a>(state: &AppState, snapshot: &Snapshot, key: &KeyRow, client_ip: Option<&'a str>) -> Limits<'a> {
     let project_limit = state.project_limit(
         key.rate_limit_per_minute,
         snapshot.project(key.project_id).and_then(|p| p.rate_limit_per_minute),
     );
-    [(key.id, key.rate_limit_per_minute), (key.project_id, project_limit)]
+    let browser = key.scope.as_deref() == Some("browser");
+    Limits {
+        key: (key.id, key.rate_limit_per_minute),
+        project: (key.project_id, project_limit),
+        address: client_ip.filter(|_| browser).zip(state.browser_rate_limit()),
+    }
 }
 
 /// The 429 of a full spool, or of a project with its full share of the spool.
 fn full_spool(problem: &SpoolError) -> Option<Response> {
-    matches!(problem, SpoolError::Full | SpoolError::ProjectFull)
-        .then(|| retry_later(Code::SpoolFull, SPOOL_FULL_RETRY))
+    let scope = match problem {
+        SpoolError::Full => "server",
+        SpoolError::ProjectFull => "project",
+        SpoolError::Io(_) | SpoolError::Stopped => return None,
+    };
+    Some(retry_later(
+        Code::SpoolFull,
+        SPOOL_FULL_RETRY,
+        scope,
+        Some("spool_full"),
+    ))
 }
 
-fn over_rate_limit(limited: &Limited) -> Response {
-    retry_later(Code::RateLimited, limited.retry_after)
+/// The `429 rate_limited` of a bucket with no token.
+fn over_rate_limit(bucket: Quota) -> Response {
+    let response = retry_later(
+        Code::RateLimited,
+        bucket.reset,
+        bucket.scope.name(),
+        Some("rate_limited"),
+    );
+    with_quota(response, Some(bucket))
 }
 
 /// The 503 answer when the ingest cannot write the records to the spool.
 fn cannot_store(problem: &dyn Display) -> Response {
     tracing::error!(error = %problem, "The ingest cannot store the batch.");
-    retry_later(Code::CannotStore, SPOOL_FULL_RETRY)
+    retry_later(Code::CannotStore, SPOOL_FULL_RETRY, "server", None)
 }
 
 /// `Content-Type` must be JSON or text. A browser sends `text/plain` to skip the preflight. A
@@ -384,7 +497,7 @@ fn read_error(problem: &BodyError) -> Response {
             error(Code::UnsupportedEncoding)
         }
         BodyError::Read | BodyError::LongHeader(_) => error(Code::InvalidJson),
-        BodyError::Busy => retry_later(Code::Busy, BUSY_RETRY),
+        BodyError::Busy => busy(),
     }
 }
 
@@ -393,10 +506,12 @@ enum ItemResult {
     /// An event item: its id and the bytes of `data`.
     Accepted { id: String, data: Bytes },
     /// A rejected item: the id that the SDK sent, the code and the JSON pointer of the problem.
+    /// `unsupported` is the type of an `unsupported_item_type` item.
     Rejected {
         id: Option<String>,
         code: Code,
         path: String,
+        unsupported: Option<String>,
     },
 }
 
@@ -489,11 +604,19 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes) -> Result<ItemResult,
         id: shown_id.clone(),
         code,
         path: format!("/items/{index}/{field}"),
+        unsupported: None,
     };
 
     match serde_json::from_str::<String>(ty.get()) {
         Ok(ty) if ty == EVENT_TYPE => {}
-        Ok(_) => return Ok(reject(Code::UnsupportedItemType, "type")),
+        Ok(ty) => {
+            return Ok(ItemResult::Rejected {
+                id: shown_id.clone(),
+                code: Code::UnsupportedItemType,
+                path: format!("/items/{index}/type"),
+                unsupported: Some(ty),
+            });
+        }
         Err(_) => return Ok(reject(Code::InvalidItem, "type")),
     }
     let id = match given_id {
@@ -526,10 +649,10 @@ fn summary(project_id: i64, items: &[ItemResult]) -> (usize, Value) {
         .iter()
         .map(|item| match item {
             ItemResult::Accepted { id, .. } => json!({ "id": id, "status": "accepted" }),
-            ItemResult::Rejected { id, code, path } => json!({
+            ItemResult::Rejected { id, code, path, .. } => json!({
                 "id": id,
                 "status": "rejected",
-                "error": { "code": code.as_str(), "message": code.message(), "path": path },
+                "error": { "code": code.as_str(), "message": item_message(*code), "path": path },
             }),
         })
         .collect();
@@ -541,6 +664,71 @@ fn summary(project_id: i64, items: &[ItemResult]) -> (usize, Value) {
         "items": entries,
     });
     (accepted, body)
+}
+
+/// The text of an item error for people. An item over the rate limit is final: the answer has no
+/// `Retry-After` for it, so its text is not the text of the batch error.
+fn item_message(code: Code) -> &'static str {
+    if code == Code::RateLimited {
+        "The batch has more events than the rate limit allows now. The server accepted the first events and refused this one."
+    } else {
+        code.message()
+    }
+}
+
+/// True when the text has the form of an item type of the protocol: `^[a-z][a-z0-9_]{0,31}$`.
+fn type_form(ty: &str) -> bool {
+    ty.len() <= 32
+        && ty.bytes().next().is_some_and(|byte| byte.is_ascii_lowercase())
+        && ty
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+/// The `Rustybar-Rate-Limits` entry of the item types that this server does not accept: the
+/// SDK stops sending them for one day. Only a type with the form of a protocol type goes into the
+/// header, so the header never holds other text of the request.
+fn unsupported_entry(items: &[ItemResult]) -> Vec<String> {
+    let mut types: Vec<&str> = Vec::new();
+    for item in items {
+        if let ItemResult::Rejected {
+            unsupported: Some(ty), ..
+        } = item
+            && type_form(ty)
+            && !types.contains(&ty.as_str())
+            && types.len() < MAX_UNSUPPORTED_TYPES
+        {
+            types.push(ty);
+        }
+    }
+    if types.is_empty() {
+        return Vec::new();
+    }
+    vec![limit_entry(
+        UNSUPPORTED_RETRY,
+        &types.join(";"),
+        "server",
+        Some("unsupported"),
+    )]
+}
+
+/// Refuses the event items after the first `taken` with the item code `rate_limited`.
+fn refuse_over_limit(items: &mut [ItemResult], taken: usize) {
+    let mut events = 0;
+    for (index, item) in items.iter_mut().enumerate() {
+        if let ItemResult::Accepted { id, .. } = item {
+            events += 1;
+            if events > taken {
+                let id = std::mem::take(id);
+                *item = ItemResult::Rejected {
+                    id: Some(id),
+                    code: Code::RateLimited,
+                    path: format!("/items/{index}"),
+                    unsupported: None,
+                };
+            }
+        }
+    }
 }
 
 /// `POST /api/ingest/v1/batch`
@@ -560,17 +748,36 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
     };
     // Steps 3 to 5: the key.
     let snapshot: Arc<Snapshot> = state.keys().snapshot();
-    let key = match check_key(&snapshot, &parts.headers, &parts.uri) {
+    let key = match check_key(state, &snapshot, &parts.headers, &parts.uri) {
         Ok(key) => key,
         Err(refusal) => return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await,
     };
+    let limits = limits(state, &snapshot, &key, client_ip.as_deref());
+    let response = after_key_check(state, &parts, body, &key, &limits, client_ip.as_deref()).await;
+    // Each answer after the key check has the state of the tightest bucket.
+    with_quota(response, state.limiter().quota(&limits, state.now()))
+}
+
+/// The steps after the key check: the spool and the rate limits, the body, the items and the
+/// spool records.
+async fn after_key_check(
+    state: &AppState,
+    parts: &Parts,
+    body: Body,
+    key: &KeyRow,
+    limits: &Limits<'_>,
+    client_ip: Option<&str>,
+) -> Response {
+    let address = client_ip.unwrap_or(UNKNOWN_ADDRESS);
+    let limit = http::MAX_ENVELOPE_BYTES;
     // Step 6: the spool and the rate limits, before the read. The peek takes no token.
     if let Some(answer) = state.spool().room(key.project_id).err().as_ref().and_then(full_spool) {
         return full_unread(state, &ANSWERS, body, limit, answer).await;
     }
-    let [key_limit, project_limit] = limits(state, &snapshot, &key);
-    if let Err(limited) = state.limiter().peek(key_limit, project_limit, 1, state.now()) {
-        return full_unread(state, &ANSWERS, body, limit, over_rate_limit(&limited)).await;
+    if let Some(bucket) = state.limiter().quota(limits, state.now())
+        && bucket.remaining == 0
+    {
+        return full_unread(state, &ANSWERS, body, limit, over_rate_limit(bucket)).await;
     }
     // The headers of the body, before the read.
     if !media_type_ok(&parts.headers) {
@@ -596,28 +803,45 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
         .await
     {
         Ok(result) => result,
-        Err(DecodeError::Busy) => return rate_limited(state, retry_later(Code::Busy, BUSY_RETRY)),
+        Err(DecodeError::Busy) => return rate_limited(state, busy()),
         Err(DecodeError::Failed) => return error(Code::InternalError),
     };
     let now = state.now();
     state.metrics().decoded_bytes.add(decoded, &now);
-    let Prepared { batch, items } = match prepared {
+    let Prepared { batch, mut items } = match prepared {
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
+    let unsupported = unsupported_entry(&items);
+    let events = items
+        .iter()
+        .filter(|item| matches!(item, ItemResult::Accepted { .. }))
+        .count();
 
-    let (accepted, mut answer) = summary(key.project_id, &items);
-    state.metrics().items_dropped.add((items.len() - accepted) as u64, &now);
-    if accepted == 0 {
+    if events == 0 {
+        state.metrics().items_dropped.add(items.len() as u64, &now);
         state.keys().mark_used(key.id, now);
+        let (_, mut answer) = summary(key.project_id, &items);
         answer["error"] = Code::NoItemAccepted.body();
-        return with_protocol((StatusCode::UNPROCESSABLE_ENTITY, axum::Json(answer)).into_response());
+        let response = with_protocol((StatusCode::UNPROCESSABLE_ENTITY, axum::Json(answer)).into_response());
+        return with_rate_limits(response, &unsupported);
     }
 
-    let count = u32::try_from(accepted).unwrap_or(u32::MAX);
-    if let Err(limited) = state.limiter().check(key_limit, project_limit, count, now) {
-        return rate_limited(state, over_rate_limit(&limited));
-    }
+    // The partial take: the first events that fit are accepted, the others are refused.
+    let (taken, bucket) = match state
+        .limiter()
+        .take(limits, u32::try_from(events).unwrap_or(u32::MAX), now)
+    {
+        Ok(taken) => taken,
+        Err(bucket) => {
+            state.metrics().items_dropped.add((items.len() - events) as u64, &now);
+            return rate_limited(state, with_rate_limits(over_rate_limit(bucket), &unsupported));
+        }
+    };
+    refuse_over_limit(&mut items, usize::try_from(taken).unwrap_or(usize::MAX));
+    let (accepted, answer) = summary(key.project_id, &items);
+    state.metrics().items_dropped.add((items.len() - accepted) as u64, &now);
+
     let source = Source {
         protocol: Protocol::Rustybar,
         endpoint: Endpoint::Batch,
@@ -628,7 +852,7 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
         .into_iter()
         .filter_map(|item| match item {
             ItemResult::Accepted { id, data } => Some(
-                Meta::new(&source, id, &now, client_ip.clone())
+                Meta::new(&source, id, &now, client_ip.map(str::to_owned))
                     .with_batch(batch.clone())
                     .record(&data),
             ),
@@ -641,9 +865,10 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
     };
     match state.spool().append(key.project_id, records).await {
         Ok(()) => {
-            state.metrics().accepted.add(u64::from(count), &now);
+            state.metrics().accepted.add(accepted as u64, &now);
             state.keys().mark_used(key.id, now);
-            with_protocol((StatusCode::ACCEPTED, axum::Json(answer)).into_response())
+            let response = with_protocol((StatusCode::ACCEPTED, axum::Json(answer)).into_response());
+            with_rate_limits(with_quota(response, bucket), &unsupported)
         }
         Err(problem) => match full_spool(&problem) {
             Some(answer) => rate_limited(state, answer),

@@ -40,7 +40,7 @@ The screenshots show the demo data of `rustybar demo`.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Alerts.** Email, Slack, Discord and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** rustybar records each release and each environment that the SDKs send.
-- **PII scrubbing.** Before rustybar stores an event, it removes passwords, tokens, cookies, `Authorization` headers and card numbers. Each project can add its own rules.
+- **PII scrubbing.** Before rustybar stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the rustybar SDKs. Each project can add its own rules.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** rustybar removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").

@@ -6,6 +6,7 @@ mod support;
 use app::actions::project_keys::{create_rustybar_keys, digest};
 use app::models::{KeyKind, KeyScope, ProjectId, ProjectKey, Role};
 use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
+use app::services::server_key_in_browser::{self, BrowserUse};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::{key, member_of, other_project, project_workspace};
@@ -578,6 +579,51 @@ async fn the_keys_page_shows_the_hint_of_the_server_key_and_the_browser_key(app:
         assert!(!response.text().contains(&value), "{role:?} page");
         assert!(!response.text().contains(server.public_key.as_str()), "{role:?} page");
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_keys_page_shows_when_a_browser_page_sent_the_server_key(app: Application) -> laravel::Result<()> {
+    let (admin, _, project) = project_workspace(Role::Admin).await?;
+    let (server, _, browser) = rustybar_keys(project.id).await?;
+    let keys = keys_url(project.id);
+
+    app.get(&keys)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("keys.0.browser_used_at", json!(null))
+        .equals("keys.1.browser_used_at", json!(null));
+
+    // The ingest wrote the last `server_key_in_browser` refusal of the server key.
+    let refusal = |key: &ProjectKey| BrowserUse {
+        key: key.public_key.as_str().to_owned(),
+        at: 1_797_069_600,
+    };
+    server_key_in_browser::put(server.id, &refusal(&server)).await?;
+    // A record of a browser key never shows: only a server key is a secret.
+    server_key_in_browser::put(browser.id, &refusal(&browser)).await?;
+
+    let page = app.get(&keys).acting_as(&admin).await;
+    page.assert_inertia()
+        .equals("keys.0.scope", "server")
+        .equals("keys.0.browser_used_at", "2026-12-12T10:00:00Z")
+        .equals("keys.1.browser_used_at", json!(null));
+    // The page never gets the stored digest of the key.
+    assert!(!page.text().contains(server.public_key.as_str()));
+
+    // A rotate gives the key a new value, so the warning goes.
+    app.post(format!("{keys}/{}/rotate", server.id))
+        .acting_as(&admin)
+        .from(&keys)
+        .await
+        .assert_redirect_to(&keys);
+    app.get(&keys)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("keys.0.browser_used_at", json!(null));
 
     Ok(())
 }

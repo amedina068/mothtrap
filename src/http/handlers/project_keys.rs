@@ -6,6 +6,10 @@
 //! `post_server_item` token can also show one more time with Reveal. A rustybar server key cannot:
 //! the database holds only its digest.
 //!
+//! A server key that a browser page sent has `browser_used_at`: the time of the last
+//! `server_key_in_browser` refusal of its current value (`services::server_key_in_browser`). The
+//! page tells the user to rotate the key.
+//!
 //! The form adds only legacy keys. Each project has its rustybar keys from `create_project` or
 //! from the v0.4.0 migration.
 
@@ -22,6 +26,7 @@ use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
 use crate::queries;
 use crate::services::project_access::{self, ProjectMember};
 use crate::services::project_urls;
+use crate::services::server_key_in_browser;
 use crate::support::utc;
 
 #[laravel::input]
@@ -70,6 +75,9 @@ struct KeyRow {
     last_used_at: Option<String>,
     created_at: Option<String>,
     dsn: Option<String>,
+    /// The time of the last `server_key_in_browser` refusal of a server key. `None` for each
+    /// other key.
+    browser_used_at: Option<String>,
 }
 
 impl From<ProjectKey> for KeyRow {
@@ -86,17 +94,21 @@ impl From<ProjectKey> for KeyRow {
             rate_limit_per_minute: key.rate_limit_per_minute,
             last_used_at: utc::iso_opt(key.last_used_at),
             created_at: utc::iso_opt(key.created_at),
+            browser_used_at: None,
         }
     }
 }
 
 /// `GET /projects/{project}/keys`.
 pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::Result<Page> {
-    let keys: Vec<KeyRow> = queries::project_keys::for_project(project.id)
-        .await?
-        .into_iter()
-        .map(KeyRow::from)
-        .collect();
+    let mut keys = Vec::new();
+    for key in queries::project_keys::for_project(project.id).await? {
+        let browser_used_at = server_key_in_browser::last_use(&key).await;
+        keys.push(KeyRow {
+            browser_used_at,
+            ..KeyRow::from(key)
+        });
+    }
 
     Ok(inertia::render(
         "projects/Keys",

@@ -181,6 +181,7 @@ A DSN is public, so the ingest limits the cost of each request before it trusts 
 | The decodes that run at the same time, on the blocking threads. A request waits at most 1 second for a slot. | 2 for each CPU | `429`, `Retry-After: 1` |
 | The rate limit of a project when its key and the project have no limit (`RUSTYBAR_DEFAULT_RATE_LIMIT`). `0` turns it off. | 1,000 events each minute | `429` (`::project`) |
 | The requests with a key that is not valid, for each client IP address. | 60 each minute | `429` |
+| The events of one client address with a browser key on the v1 route (`RUSTYBAR_BROWSER_RATE_LIMIT`). An IPv6 address counts with its /64 network. `0` turns it off. | 100 events each minute | `429` (`::key`) |
 | The share of the spool of one project (`RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`). The other projects can still write. | 50 % | `429` (`10::project`) |
 
 Before an early answer, the ingest reads the body to the end and discards it, with no decode. Then a reverse proxy in front of the app gives the status code to the SDK, not `502`.

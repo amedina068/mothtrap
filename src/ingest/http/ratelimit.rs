@@ -6,11 +6,22 @@
 //! When the key and the project have no limit, the handlers use the default
 //! of the ingest (`RUSTYBAR_DEFAULT_RATE_LIMIT`) for the project.
 //!
+//! The v1 route also has a bucket for each client address that sends with a
+//! browser key (`RUSTYBAR_BROWSER_RATE_LIMIT`). A browser key is public, so
+//! each person can use it. The address bucket stops one client before it
+//! empties the buckets of the key and the project for all the other clients.
+//!
+//! The Sentry and the Rollbar routes take all the tokens of a request or
+//! none (`check`). The v1 route takes as many tokens as the buckets have, up
+//! to the events of the batch (`take`). Thus a batch of 100 events gets its
+//! first events in when a bucket has fewer than 100 tokens.
+//!
 //! `FailureLimiter` counts the requests with a key that is not valid, for
 //! each client IP address. Over its limit, an address gets 429 before the
-//! ingest reads or decodes more of its requests. An IPv6 address counts
-//! with its /64 network, because one host can use all the addresses of
-//! its /64.
+//! ingest reads or decodes more of its requests.
+//!
+//! An IPv6 address counts with its /64 network in the two address limits,
+//! because one host can use all the addresses of its /64.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -23,13 +34,17 @@ use chrono::{DateTime, Utc};
 pub enum Scope {
     Key,
     Project,
+    /// The client address of a browser key (v1 route only).
+    Address,
 }
 
 impl Scope {
-    /// The scope name of `X-Sentry-Rate-Limits`.
-    pub fn sentry_name(self) -> &'static str {
+    /// The scope name of `X-Sentry-Rate-Limits` and of `Rustybar-Rate-Limits`. The protocols
+    /// have no scope for a client address. The address bucket limits one client of a key, so
+    /// its name is `key`.
+    pub fn name(self) -> &'static str {
         match self {
-            Scope::Key => "key",
+            Scope::Key | Scope::Address => "key",
             Scope::Project => "project",
         }
     }
@@ -47,14 +62,72 @@ pub struct Limited {
     pub remaining: u64,
 }
 
+/// The state of one bucket, for the `RateLimit-*` headers of the v1 route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quota {
+    pub scope: Scope,
+    /// The limit for each minute.
+    pub limit: i64,
+    /// The whole tokens in the bucket.
+    pub remaining: u64,
+    /// The seconds until the bucket has one token. It is 0 when the bucket has one token now.
+    pub reset: u64,
+}
+
+impl Quota {
+    fn new(scope: Scope, limit: i64, tokens: f64) -> Self {
+        let rate = limit as f64 / 60.0;
+        Self {
+            scope,
+            limit,
+            remaining: saturating_u64(tokens.max(0.0).floor()),
+            reset: if tokens >= 1.0 {
+                0
+            } else {
+                whole_seconds((1.0 - tokens) / rate)
+            },
+        }
+    }
+
+    /// A limit of 0 or less: the bucket never has a token.
+    fn closed(scope: Scope, limit: i64) -> Self {
+        Self {
+            scope,
+            limit,
+            remaining: 0,
+            reset: 60,
+        }
+    }
+}
+
+/// The buckets of one v1 request.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits<'a> {
+    /// The id of the key and its limit.
+    pub key: (i64, Option<i64>),
+    /// The id of the project and its limit.
+    pub project: (i64, Option<i64>),
+    /// The client address and its limit for each minute. It is `None` for a server key, for a
+    /// request with no known address, and when the limit is off.
+    pub address: Option<(&'a str, i64)>,
+}
+
 struct Bucket {
     tokens: f64,
     updated: DateTime<Utc>,
 }
 
 #[derive(Default)]
+struct Buckets {
+    /// The buckets of the keys and the projects.
+    ids: HashMap<(Scope, i64), Bucket>,
+    /// The buckets of the client addresses of the browser keys, by `address_key`.
+    addresses: HashMap<String, Bucket>,
+}
+
+#[derive(Default)]
 pub struct RateLimiter {
-    buckets: Mutex<HashMap<(Scope, i64), Bucket>>,
+    buckets: Mutex<Buckets>,
 }
 
 impl RateLimiter {
@@ -71,11 +144,11 @@ impl RateLimiter {
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         let wanted = f64::from(count);
         let checks = [(Scope::Key, key), (Scope::Project, project)];
-        over_limit(&mut buckets, checks, wanted, now)?;
+        over_limit(&mut buckets.ids, checks, wanted, now)?;
 
         for (scope, (id, limit)) in checks {
             if limit.is_some()
-                && let Some(bucket) = buckets.get_mut(&(scope, id))
+                && let Some(bucket) = buckets.ids.get_mut(&(scope, id))
             {
                 bucket.tokens -= wanted;
             }
@@ -95,7 +168,109 @@ impl RateLimiter {
     ) -> Result<(), Limited> {
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         let checks = [(Scope::Key, key), (Scope::Project, project)];
-        over_limit(&mut buckets, checks, f64::from(count), now)
+        over_limit(&mut buckets.ids, checks, f64::from(count), now)
+    }
+
+    /// A partial take for the v1 route: it takes the same number of tokens from each bucket of
+    /// `limits`. The number is the whole tokens of the emptiest bucket, at most `max`. It returns
+    /// the number and the tightest bucket after the take. With no limit, the number is `max` and
+    /// there is no bucket.
+    ///
+    /// When a bucket has no whole token, it takes nothing and returns that bucket. When more
+    /// than one bucket is empty, it returns the bucket with the longest wait.
+    pub fn take(&self, limits: &Limits<'_>, max: u32, now: DateTime<Utc>) -> Result<(u32, Option<Quota>), Quota> {
+        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(before) = tightest(&buckets.states(limits, now, true)) else {
+            return Ok((max, None));
+        };
+        if before.remaining == 0 {
+            return Err(before);
+        }
+        let count = u32::try_from(before.remaining.min(u64::from(max))).unwrap_or(max);
+        buckets.subtract(limits, count);
+        Ok((count, tightest(&buckets.states(limits, now, false))))
+    }
+
+    /// The tightest bucket of `limits` now, with no take. `None` when no bucket has a limit. A
+    /// bucket with `remaining == 0` refuses the next event.
+    pub fn quota(&self, limits: &Limits<'_>, now: DateTime<Utc>) -> Option<Quota> {
+        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
+        tightest(&buckets.states(limits, now, false))
+    }
+}
+
+/// The bucket with the fewest whole tokens. Of two such buckets, the one with the longer wait.
+/// Of two equal buckets, the first one: the key, then the project, then the address.
+fn tightest(states: &[Quota]) -> Option<Quota> {
+    states
+        .iter()
+        .copied()
+        .min_by(|a, b| a.remaining.cmp(&b.remaining).then(b.reset.cmp(&a.reset)))
+}
+
+impl Buckets {
+    /// Refills the buckets of `limits` and returns their state. A take (`keep`) adds a new
+    /// address to the map. A peek does not: a new address has a full bucket.
+    fn states(&mut self, limits: &Limits<'_>, now: DateTime<Utc>, keep: bool) -> Vec<Quota> {
+        let mut states = Vec::with_capacity(3);
+        for (scope, (id, limit)) in [(Scope::Key, limits.key), (Scope::Project, limits.project)] {
+            let Some(limit) = limit else { continue };
+            if limit <= 0 {
+                states.push(Quota::closed(scope, limit));
+                continue;
+            }
+            let tokens = refill(&mut self.ids, scope, id, limit, now).tokens;
+            states.push(Quota::new(scope, limit, tokens));
+        }
+        if let Some((address, limit)) = limits.address
+            && limit > 0
+            && let Some(tokens) = self.address_tokens(address, limit, now, keep)
+        {
+            states.push(Quota::new(Scope::Address, limit, tokens));
+        }
+        states
+    }
+
+    /// The tokens of the bucket of a client address. When the map is full of blocked addresses,
+    /// a new address gets no bucket (`None`): the key and the project limits still apply. Thus
+    /// many blocked addresses cannot block the browser keys of all other clients.
+    fn address_tokens(&mut self, address: &str, limit: i64, now: DateTime<Utc>, keep: bool) -> Option<f64> {
+        let capacity = limit as f64;
+        let address = address_key(address);
+        if let Some(bucket) = self.addresses.get_mut(address.as_ref()) {
+            bucket.refill(capacity, now);
+            return Some(bucket.tokens);
+        }
+        if keep {
+            if !make_room(&mut self.addresses, capacity, now) {
+                return None;
+            }
+            self.addresses.insert(
+                address.into_owned(),
+                Bucket {
+                    tokens: capacity,
+                    updated: now,
+                },
+            );
+        }
+        Some(capacity)
+    }
+
+    /// Takes `count` tokens from each bucket of `limits` that has a limit.
+    fn subtract(&mut self, limits: &Limits<'_>, count: u32) {
+        let wanted = f64::from(count);
+        for (scope, (id, limit)) in [(Scope::Key, limits.key), (Scope::Project, limits.project)] {
+            if limit.is_some()
+                && let Some(bucket) = self.ids.get_mut(&(scope, id))
+            {
+                bucket.tokens -= wanted;
+            }
+        }
+        if let Some((address, _)) = limits.address
+            && let Some(bucket) = self.addresses.get_mut(address_key(address).as_ref())
+        {
+            bucket.tokens -= wanted;
+        }
     }
 }
 
@@ -243,14 +418,8 @@ impl FailureLimiter {
         let capacity = self.capacity();
         let address = address_key(address);
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
-        if buckets.len() >= MAX_ADDRESSES && !buckets.contains_key(address.as_ref()) {
-            buckets.retain(|_, bucket| {
-                bucket.refill(capacity, now);
-                bucket.tokens < capacity
-            });
-            if buckets.len() >= MAX_ADDRESSES && !evict_fullest(&mut buckets) {
-                return Err(self.retry_after(0.0));
-            }
+        if !buckets.contains_key(address.as_ref()) && !make_room(&mut buckets, capacity, now) {
+            return Err(self.retry_after(0.0));
         }
         let bucket = buckets.entry(address.into_owned()).or_insert(Bucket {
             tokens: capacity,
@@ -263,6 +432,20 @@ impl FailureLimiter {
         bucket.tokens -= 1.0;
         Ok(())
     }
+}
+
+/// Makes room for one more address when the map has `MAX_ADDRESSES` addresses. It removes the
+/// full buckets first, then the fullest buckets that are not blocked. Returns false when each
+/// bucket is blocked.
+fn make_room(buckets: &mut HashMap<String, Bucket>, capacity: f64, now: DateTime<Utc>) -> bool {
+    if buckets.len() < MAX_ADDRESSES {
+        return true;
+    }
+    buckets.retain(|_, bucket| {
+        bucket.refill(capacity, now);
+        bucket.tokens < capacity
+    });
+    buckets.len() < MAX_ADDRESSES || evict_fullest(buckets)
 }
 
 /// Removes the fullest buckets that are not blocked: at most one part in
@@ -444,6 +627,182 @@ mod tests {
         limiter.check((1, Some(10)), (9, Some(1)), 1, t0()).unwrap();
         assert!(limiter.check((1, Some(10)), (9, Some(1)), 1, t0()).is_err());
         let buckets = limiter.buckets.lock().unwrap();
-        assert_eq!(buckets[&(Scope::Key, 1)].tokens, 9.0);
+        assert_eq!(buckets.ids[&(Scope::Key, 1)].tokens, 9.0);
+    }
+
+    fn limits(key: Option<i64>, project: Option<i64>) -> Limits<'static> {
+        Limits {
+            key: (1, key),
+            project: (9, project),
+            address: None,
+        }
+    }
+
+    fn quota(scope: Scope, limit: i64, remaining: u64, reset: u64) -> Quota {
+        Quota {
+            scope,
+            limit,
+            remaining,
+            reset,
+        }
+    }
+
+    #[test]
+    fn a_partial_take_takes_the_tokens_that_the_bucket_has() {
+        let limiter = RateLimiter::default();
+        let limits = limits(Some(60), None);
+
+        // 100 events and 60 tokens: the first 60 fit.
+        let (count, after) = limiter.take(&limits, 100, t0()).unwrap();
+        assert_eq!(count, 60);
+        assert_eq!(after, Some(quota(Scope::Key, 60, 0, 1)));
+        // No token: nothing fits, and nothing is taken.
+        assert_eq!(limiter.take(&limits, 1, t0()), Err(quota(Scope::Key, 60, 0, 1)));
+
+        // 10 seconds later the bucket has 10 tokens.
+        let later = t0() + Duration::seconds(10);
+        assert_eq!(limiter.quota(&limits, later), Some(quota(Scope::Key, 60, 10, 0)));
+        assert_eq!(
+            limiter.take(&limits, 3, later),
+            Ok((3, Some(quota(Scope::Key, 60, 7, 0))))
+        );
+        // A batch that fits takes only its own events.
+        assert_eq!(
+            limiter.take(&limits, 7, later),
+            Ok((7, Some(quota(Scope::Key, 60, 0, 1))))
+        );
+    }
+
+    #[test]
+    fn a_partial_take_uses_the_tightest_bucket() {
+        let limiter = RateLimiter::default();
+        let limits = limits(Some(10), Some(5));
+
+        assert_eq!(
+            limiter.take(&limits, 3, t0()),
+            Ok((3, Some(quota(Scope::Project, 5, 2, 0))))
+        );
+        // The project has 2 tokens, the key has 7: 2 events fit.
+        assert_eq!(
+            limiter.take(&limits, 5, t0()),
+            Ok((2, Some(quota(Scope::Project, 5, 0, 12))))
+        );
+        // The same number of tokens left each bucket.
+        assert_eq!(limiter.buckets.lock().unwrap().ids[&(Scope::Key, 1)].tokens, 5.0);
+        assert_eq!(limiter.take(&limits, 1, t0()), Err(quota(Scope::Project, 5, 0, 12)));
+    }
+
+    #[test]
+    fn an_empty_take_names_the_bucket_with_the_longest_wait() {
+        let limiter = RateLimiter::default();
+        // The key gets a token each second, the project each 10 seconds.
+        let both = limits(Some(60), Some(6));
+        limiter.take(&both, 6, t0()).unwrap();
+        limiter.take(&limits(Some(60), None), 54, t0()).unwrap();
+
+        assert_eq!(limiter.take(&both, 1, t0()), Err(quota(Scope::Project, 6, 0, 10)));
+    }
+
+    #[test]
+    fn a_take_with_no_limit_takes_all_and_a_zero_limit_takes_none() {
+        let limiter = RateLimiter::default();
+        assert_eq!(limiter.take(&limits(None, None), 100, t0()), Ok((100, None)));
+        assert_eq!(limiter.quota(&limits(None, None), t0()), None);
+        assert_eq!(
+            limiter.take(&limits(Some(0), None), 1, t0()),
+            Err(quota(Scope::Key, 0, 0, 60))
+        );
+    }
+
+    fn browser(address: &str, limit: i64) -> Limits<'_> {
+        Limits {
+            key: (1, None),
+            project: (9, None),
+            address: Some((address, limit)),
+        }
+    }
+
+    #[test]
+    fn a_browser_address_has_its_own_bucket() {
+        let limiter = RateLimiter::default();
+
+        assert_eq!(
+            limiter.take(&browser("203.0.113.7", 5), 10, t0()),
+            Ok((5, Some(quota(Scope::Address, 5, 0, 12))))
+        );
+        assert_eq!(
+            limiter.take(&browser("203.0.113.7", 5), 1, t0()),
+            Err(quota(Scope::Address, 5, 0, 12))
+        );
+        // Another address of the same key and project has its own bucket.
+        assert_eq!(limiter.take(&browser("203.0.113.8", 5), 2, t0()).unwrap().0, 2);
+        // An IPv4 address in IPv6 form is the IPv4 address.
+        assert!(limiter.take(&browser("::ffff:203.0.113.7", 5), 1, t0()).is_err());
+        // A request with no address bucket (a server key) is not limited by it.
+        assert_eq!(limiter.take(&limits(None, None), 3, t0()), Ok((3, None)));
+    }
+
+    #[test]
+    fn an_ipv6_network_shares_one_browser_bucket() {
+        let limiter = RateLimiter::default();
+
+        assert_eq!(limiter.take(&browser("2001:db8:1:2::1", 4), 4, t0()).unwrap().0, 4);
+        // Another address of the same /64 has no token.
+        assert_eq!(
+            limiter.take(&browser("2001:db8:1:2:ffff::9", 4), 1, t0()),
+            Err(quota(Scope::Address, 4, 0, 15))
+        );
+        // Another /64 has its own bucket.
+        assert_eq!(limiter.take(&browser("2001:db8:1:3::1", 4), 4, t0()).unwrap().0, 4);
+    }
+
+    #[test]
+    fn the_address_bucket_and_the_key_bucket_both_apply() {
+        let limiter = RateLimiter::default();
+        let both = |address| Limits {
+            key: (1, Some(3)),
+            project: (9, None),
+            address: Some((address, 10)),
+        };
+
+        assert_eq!(
+            limiter.take(&both("203.0.113.7"), 10, t0()),
+            Ok((3, Some(quota(Scope::Key, 3, 0, 20))))
+        );
+        // The address bucket lost the same 3 tokens.
+        assert_eq!(
+            limiter.quota(&browser("203.0.113.7", 10), t0()),
+            Some(quota(Scope::Address, 10, 7, 0))
+        );
+        // The key bucket is empty for each address.
+        assert_eq!(
+            limiter.take(&both("203.0.113.8"), 1, t0()),
+            Err(quota(Scope::Key, 3, 0, 20))
+        );
+    }
+
+    #[test]
+    fn a_peek_keeps_no_new_address() {
+        let limiter = RateLimiter::default();
+        assert_eq!(
+            limiter.quota(&browser("203.0.113.7", 5), t0()),
+            Some(quota(Scope::Address, 5, 5, 0))
+        );
+        assert!(limiter.buckets.lock().unwrap().addresses.is_empty());
+    }
+
+    #[test]
+    fn a_full_map_of_blocked_addresses_does_not_block_a_new_address() {
+        let limiter = RateLimiter::default();
+        for index in 0..MAX_ADDRESSES {
+            let address = format!("10.0.{}.{}", index / 256, index % 256);
+            limiter.take(&browser(&address, 1), 1, t0()).unwrap();
+        }
+        assert_eq!(limiter.buckets.lock().unwrap().addresses.len(), MAX_ADDRESSES);
+
+        // The new address gets no bucket. The key and the project limits still apply.
+        assert_eq!(limiter.take(&browser("203.0.113.7", 1), 5, t0()), Ok((5, None)));
+        assert_eq!(limiter.buckets.lock().unwrap().addresses.len(), MAX_ADDRESSES);
+        assert!(limiter.take(&browser("10.0.0.0", 1), 1, t0()).is_err());
     }
 }

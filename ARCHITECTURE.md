@@ -220,7 +220,7 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
                  └──everything else──> dashboard, API <────── database ─────┘
 ```
 
-1. The HTTP handler reads the key from `X-Sentry-Auth`, the `sentry_key` query parameter, the `dsn` of the envelope header, or `X-Rollbar-Access-Token`. It finds the project in a memory cache and applies the rate limit of the project and of the key.
+1. The HTTP handler reads the key from `X-Sentry-Auth`, the `sentry_key` query parameter, the `dsn` of the envelope header, or `X-Rollbar-Access-Token`. It finds the project in a memory cache and applies the rate limit of the project and of the key. The v1 route (`POST /api/ingest/v1/batch`) also applies a limit to each client address of a browser key. It accepts the first events of a batch that fit the limits, and refuses the other events one by one.
 2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
 3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the Sentry event or the Rollbar item into one event model on a blocking thread.
 4. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
