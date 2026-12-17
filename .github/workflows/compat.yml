@@ -3,19 +3,23 @@ name: SDK compat
 # Runs the SDK compat suite (compat/) with the pinned SDK versions of
 # compat/versions.lock. Each job builds the rustybar image, starts it on a new
 # volume, and runs one group of cases. compat/README.md describes the suite.
+#
+# Since v0.4.0, the suite does not run on each push. The contract suite of
+# the protocol v1 (ci.yml, job contract) runs on each push. This suite runs
+# each week, on each release tag and release candidate tag (v0.4.0,
+# v0.4.0-beta.1), on a pull request that changes compat/, and by hand.
+# compat-weekly.yml runs the same cases with the latest SDK versions.
+# v1.0.0 removes compat/.
 
 on:
+  schedule:
+    - cron: "37 5 * * 4"
   push:
-    branches: [main]
-  # A change to only the dashboard frontend, the e2e specs or the docs does
-  # not change what the SDKs see. Such a pull request skips the suite. The
-  # push to main and the weekly run (compat-weekly.yml) run it always.
+    tags: ["v*"]
   pull_request:
-    paths-ignore:
-      - "resources/js/**"
-      - "resources/css/**"
-      - "tests/e2e/**"
-      - "**/*.md"
+    paths:
+      - "compat/**"
+      - ".github/workflows/compat.yml"
   workflow_dispatch:
 
 permissions:
