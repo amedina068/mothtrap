@@ -212,11 +212,14 @@ fn frame(buffer: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 /// The complete and valid records at the start of a buffer, with the offset
-/// after each one. `start` is the file offset of the buffer.
-fn parse_frames(buffer: &[u8], start: u64) -> Vec<(u64, Vec<u8>)> {
+/// after each one. `start` is the file offset of the buffer. It stops after `max` records, so a
+/// read of 8 MiB checks and copies only the records that the worker takes.
+fn parse_frames(buffer: &[u8], start: u64, max: usize) -> Vec<(u64, &[u8])> {
     let mut records = Vec::new();
     let mut at = 0;
-    while let Some((header, _)) = buffer[at..].split_first_chunk::<HEADER_BYTES>() {
+    while records.len() < max
+        && let Some((header, _)) = buffer[at..].split_first_chunk::<HEADER_BYTES>()
+    {
         let [l0, l1, l2, l3, c0, c1, c2, c3] = *header;
         let length = u32::from_le_bytes([l0, l1, l2, l3]) as usize;
         let crc = u32::from_le_bytes([c0, c1, c2, c3]);
@@ -228,7 +231,7 @@ fn parse_frames(buffer: &[u8], start: u64) -> Vec<(u64, Vec<u8>)> {
         if crc32fast::hash(bytes) != crc {
             break;
         }
-        records.push((start + end as u64, bytes.to_vec()));
+        records.push((start + end as u64, bytes));
         at = end;
     }
     records
@@ -609,7 +612,7 @@ fn count_records(dir: &Path, ids: &[u64], mut start: Position) -> io::Result<(u6
     let mut projects = HashMap::new();
     for id in ids.iter().filter(|id| **id >= start.segment) {
         let bytes = fs::read(segment_path(dir, *id))?;
-        let frames = parse_frames(&bytes, 0);
+        let frames = parse_frames(&bytes, 0, usize::MAX);
         if *id == start.segment && start.offset > 0 && !frames.iter().any(|(end, _)| *end == start.offset) {
             tracing::warn!(
                 segment = start.segment,
@@ -682,7 +685,7 @@ impl Reader {
                 let mut file = File::open(&path)?;
                 file.seek(SeekFrom::Start(self.position.offset))?;
                 file.read_exact(&mut buffer)?;
-                let frames = parse_frames(&buffer, self.position.offset);
+                let frames = parse_frames(&buffer, self.position.offset, max - records.len());
                 if frames.is_empty() {
                     // The next bytes are not a valid record.
                     if active {
@@ -699,16 +702,13 @@ impl Reader {
                     continue;
                 }
                 for (frame_end, bytes) in frames {
-                    if records.len() >= max {
-                        break;
-                    }
                     self.position.offset = frame_end;
-                    if let Some(project) = record_project(&bytes) {
-                        self.in_flight.push((self.position, project, frame_size(&bytes)));
+                    if let Some(project) = record_project(bytes) {
+                        self.in_flight.push((self.position, project, frame_size(bytes)));
                     }
                     records.push(Record {
                         end: self.position,
-                        bytes,
+                        bytes: bytes.to_vec(),
                     });
                 }
                 continue;
@@ -1181,6 +1181,34 @@ mod tests {
         wait.blocking_recv().unwrap().unwrap();
         assert!(!writer.broken);
         assert_eq!(*committed.borrow(), Position { segment: 2, offset: 13 });
+    }
+
+    #[test]
+    fn the_parse_stops_after_the_records_that_the_reader_takes() {
+        let mut buffer = Vec::new();
+        frame(&mut buffer, b"one");
+        frame(&mut buffer, b"two");
+        frame(&mut buffer, b"three");
+        let parsed = parse_frames(&buffer, 100, 2);
+        assert_eq!(parsed, vec![(111, &b"one"[..]), (122, &b"two"[..])]);
+        assert_eq!(parse_frames(&buffer, 0, usize::MAX).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_read_returns_at_most_max_records_and_the_next_read_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+        spool
+            .append(1, vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])
+            .await
+            .unwrap();
+        let first = reader.read(2).unwrap();
+        assert_eq!(first.len(), 2);
+        let rest = reader.read(2).unwrap();
+        assert_eq!(
+            rest.iter().map(|r| r.bytes.clone()).collect::<Vec<_>>(),
+            vec![b"c".to_vec()]
+        );
     }
 
     #[tokio::test]
