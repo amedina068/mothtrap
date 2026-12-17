@@ -1,5 +1,7 @@
-//! The writes of the settings page of a project: the name, the platform, the retention, the rate
-//! limit, the PII rules and the hidden environments. The grouping version is read-only.
+//! The writes of the settings of a project: the name, the platform, the retention, the rate
+//! limit, the PII rules and the hidden environments. The settings page writes all the general
+//! settings with `update_settings`. The REST API and the admin MCP tool `set-setting` change only
+//! the fields of the request with `patch_settings`. The grouping version is read-only.
 //!
 //! `projects.scrub_rules` is a JSON array of key words. The ingest adds each word to the
 //! sensitive key words of the default PII rules (docs/event-model.md, "PII rules").
@@ -35,6 +37,46 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
         scrub_rules,
     })
     .await
+}
+
+/// A change of some general settings. A field that is `None` keeps the stored value.
+#[derive(Debug, Clone, Default)]
+pub struct SettingsPatch {
+    pub name: Option<String>,
+    /// `Some(None)` stores no platform. The settings page instead keeps the stored platform when
+    /// the form sends none (see `Settings::platform`).
+    pub platform: Option<Option<String>>,
+    pub event_retention_days: Option<i16>,
+    /// `Some(None)` stores no project limit.
+    pub rate_limit_per_minute: Option<Option<i32>>,
+    pub scrub_defaults: Option<bool>,
+}
+
+/// Writes only the fields of `patch` that are set, and `updated_at`. The name is trimmed.
+pub async fn patch_settings(project: &mut Project, patch: SettingsPatch) -> laravel::Result<()> {
+    let mut builder = project.update();
+
+    if let Some(name) = patch.name {
+        builder = builder.name(name.trim().to_owned());
+    }
+
+    if let Some(platform) = patch.platform {
+        builder = builder.platform(platform);
+    }
+
+    if let Some(days) = patch.event_retention_days {
+        builder = builder.event_retention_days(days);
+    }
+
+    if let Some(limit) = patch.rate_limit_per_minute {
+        builder = builder.rate_limit_per_minute(limit);
+    }
+
+    if let Some(scrub) = patch.scrub_defaults {
+        builder = builder.scrub_defaults(scrub);
+    }
+
+    builder.await
 }
 
 /// Hides an environment from the filters, or shows it again. The events of a hidden environment

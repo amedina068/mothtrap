@@ -9,7 +9,7 @@ use laravel::validation::{InvalidInput, ValidatesRequest};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::actions::alert_rules::{RuleValues, create_alert_rule, update_alert_rule};
+use crate::actions::alert_rules::{self, RuleValues, create_alert_rule, update_alert_rule};
 use crate::alerts::message::time;
 use crate::models::{
     AlertRule, AlertRuleChannel, Environment, Level, NotificationChannel, Project, Role, SignalKind, User,
@@ -170,7 +170,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
 
     if keys.len() == 1 && keys[0] == "is_active" {
         let is_active = input.get("is_active").is_some_and(truthy);
-        laravel::model::update!(rule { is_active }).await?;
+        alert_rules::set_active(&mut rule, is_active).await?;
 
         return Ok(Redirect::back());
     }
