@@ -387,3 +387,30 @@ async fn the_server_reads_no_body_before_the_token_check(app: Application) -> la
 
     Ok(())
 }
+
+/// The MCP servers use shared code from `services`, never from the console commands.
+#[test]
+fn the_mcp_code_imports_nothing_from_the_console_commands() {
+    use std::fs;
+    use std::path::Path;
+
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mcp")];
+
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let text = fs::read_to_string(&path).unwrap();
+
+                assert!(
+                    !text.contains("crate::console"),
+                    "{} imports a console module",
+                    path.display()
+                );
+            }
+        }
+    }
+}

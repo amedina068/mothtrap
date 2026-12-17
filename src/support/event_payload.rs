@@ -103,4 +103,86 @@ mod tests {
         assert_eq!(summary(&log).as_deref(), Some("Disk is 91% full"));
         assert_eq!(summary(&Map::new()), None);
     }
+
+    /// The tests of the codec on the shared fixtures. They moved here from
+    /// `crates/ingest-core`, which had a second codec that nothing used.
+    mod fixtures {
+        use std::fs;
+        use std::path::{Path, PathBuf};
+
+        use ingest_core::model::Event;
+        use serde_json::Value;
+
+        use super::super::{PayloadError, decode, encode, json};
+
+        fn fixtures(folder: &str) -> PathBuf {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(folder)
+        }
+
+        fn events() -> Vec<(String, Value)> {
+            let mut events: Vec<(String, Value)> = fs::read_dir(fixtures("events"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+                .map(|path| {
+                    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                    (name, serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap())
+                })
+                .collect();
+            events.sort_by(|a, b| a.0.cmp(&b.0));
+            events
+        }
+
+        fn message_only() -> Event {
+            serde_json::from_str(&fs::read_to_string(fixtures("events").join("message-only.json")).unwrap()).unwrap()
+        }
+
+        fn decode_event(bytes: &[u8]) -> Event {
+            serde_json::from_value(Value::Object(decode(bytes).unwrap())).unwrap()
+        }
+
+        #[test]
+        fn each_fixture_survives_the_codec() {
+            let events = events();
+            assert!(events.len() >= 8);
+            for (name, event) in events {
+                let bytes = encode(&event);
+                assert_eq!(bytes.get(..2), Some(&[0x1f, 0x8b][..]), "{name} is not gzip");
+                assert_eq!(Value::Object(decode(&bytes).unwrap()), event, "{name}");
+                // `events.payload_size` is the size of the JSON before compression.
+                assert_eq!(json(&event).len(), serde_json::to_vec(&event).unwrap().len(), "{name}");
+            }
+        }
+
+        #[test]
+        fn decode_reads_the_payload_that_php_wrote() {
+            let bytes = fs::read(fixtures("payload").join("message-only.v0.2.0.json.gz")).unwrap();
+            assert_eq!(decode_event(&bytes), message_only());
+        }
+
+        #[test]
+        fn the_committed_rust_payload_is_current() {
+            let bytes = fs::read(fixtures("payload").join("message-only.rust.json.gz")).unwrap();
+            assert_eq!(decode_event(&bytes), message_only());
+        }
+
+        /// Writes `tests/fixtures/payload/message-only.rust.json.gz`. Run it with
+        /// `cargo test --lib -- --ignored write_the_rust_golden_payload` after a change to the codec.
+        #[test]
+        #[ignore = "it writes the golden payload"]
+        fn write_the_rust_golden_payload() {
+            let event = serde_json::to_value(message_only()).unwrap();
+            fs::write(fixtures("payload").join("message-only.rust.json.gz"), encode(&event)).unwrap();
+        }
+
+        #[test]
+        fn decode_refuses_bytes_that_are_not_gzip() {
+            assert!(matches!(
+                decode(br#"{"event_id": "not compressed"}"#),
+                Err(PayloadError::NotGzip)
+            ));
+        }
+    }
 }

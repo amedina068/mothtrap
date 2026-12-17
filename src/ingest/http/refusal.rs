@@ -1,7 +1,9 @@
 //! The refusals that the Sentry and the Rollbar routes share.
 //!
-//! - The failure limit of an address: `refused()` adds each `BadKey`
-//!   refusal to the failure limiter. Over the limit, the address gets 429.
+//! - The failure limit of an address: `refused()` adds each `BadKey` and
+//!   each `Unchecked` refusal to the failure limiter. Over the limit, the
+//!   address gets 429. Thus one client with no valid key cannot send
+//!   costly bodies that are not valid in a loop.
 //! - The `rate_limited` metric: it adds one for each 429 answer of the
 //!   ingest. Only `rate_limited()` adds to it.
 
@@ -31,16 +33,42 @@ pub(crate) enum Refusal {
     /// The request has no valid key. `refused()` adds it to the failure
     /// limit of the client address.
     BadKey(Response),
-    /// Any other refusal, for example a body that is not valid. It does not
-    /// change the failure limit.
+    /// A request that is not valid before the key check, for example a
+    /// body that does not decode. `refused()` adds it to the failure limit
+    /// of the client address, as a `BadKey`.
+    Unchecked(Response),
+    /// Any other refusal: a body that is not valid after the key check, or
+    /// a server that is busy. It does not change the failure limit.
     Other(Response),
+}
+
+impl Refusal {
+    /// A refusal of a request that is not valid. `checked` tells if the
+    /// key check passed before.
+    pub(crate) fn invalid(checked: bool, response: Response) -> Refusal {
+        if checked {
+            Refusal::Other(response)
+        } else {
+            Refusal::Unchecked(response)
+        }
+    }
+
+    /// Adds the refusal to the failure limit of the address when it
+    /// counts. Returns the seconds to wait when the address is over its
+    /// limit.
+    fn charge(&self, state: &AppState, address: &str) -> Option<u64> {
+        match self {
+            Refusal::BadKey(_) | Refusal::Unchecked(_) => state.failures().fail(address, state.now()).err(),
+            Refusal::Other(_) => None,
+        }
+    }
 }
 
 /// The answer of the refusal. It does not change the failure limit.
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
         match self {
-            Refusal::BadKey(response) | Refusal::Other(response) => response,
+            Refusal::BadKey(response) | Refusal::Unchecked(response) | Refusal::Other(response) => response,
         }
     }
 }
@@ -56,16 +84,30 @@ fn blocked(state: &AppState, answers: &Answers, retry_after: u64) -> Response {
     rate_limited(state, (answers.blocked)(retry_after))
 }
 
-/// Adds a `BadKey` refusal to the failure limit of the client address.
-/// Over the limit of the address, the answer is 429 in place of the
-/// refusal.
+/// Adds a `BadKey` or an `Unchecked` refusal to the failure limit of the
+/// client address. Over the limit of the address, the answer is 429 in
+/// place of the refusal.
 pub(crate) fn refused(state: &AppState, answers: &Answers, address: &str, refusal: Refusal) -> Response {
-    match refusal {
-        Refusal::BadKey(response) => match state.failures().fail(address, state.now()) {
-            Ok(()) => response,
-            Err(retry_after) => blocked(state, answers, retry_after),
-        },
-        Refusal::Other(response) => response,
+    refused_sized(state, answers, address, refusal, false)
+}
+
+/// `refused()` for a body that the handler discarded. A body over the
+/// limit of the route (`too_large`) gets 413, also when the address is
+/// over its failure limit. The refusal still counts in the failure limit.
+pub(crate) fn refused_sized(
+    state: &AppState,
+    answers: &Answers,
+    address: &str,
+    refusal: Refusal,
+    too_large: bool,
+) -> Response {
+    let wait = refusal.charge(state, address);
+    if too_large {
+        return (answers.too_large)();
+    }
+    match wait {
+        Some(retry_after) => blocked(state, answers, retry_after),
+        None => refusal.into_response(),
     }
 }
 
@@ -80,14 +122,13 @@ pub(crate) async fn refuse_unread(
     limit: usize,
     refusal: Refusal,
 ) -> Response {
-    if body::drain(body, state.body_timeout()).await > limit {
-        return (answers.too_large)();
-    }
-    refused(state, answers, address, refusal)
+    let too_large = body::drain(body, state.body_timeout()).await > limit;
+    refused_sized(state, answers, address, refusal, too_large)
 }
 
-/// The 429 of a full spool before the body is read. The handler discards the body with no decode.
-/// A body over the limit of the route gets 413, as for the other early answers.
+/// A 429 before the body is read: a full spool, or a key or a project over its rate limit. The
+/// handler discards the body with no decode. A body over the limit of the route gets 413, as for
+/// the other early answers.
 pub(crate) async fn full_unread(
     state: &AppState,
     answers: &Answers,

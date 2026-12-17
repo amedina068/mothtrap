@@ -1,11 +1,11 @@
 //! The shared fixtures of the event model (`tests/fixtures` at the root of
 //! the repository). Laravel reads the same files in
-//! `tests/Feature/Contract/EventFixturesTest.php`.
+//! `tests/Feature/Contract/EventFixturesTest.php` in v0.2.0. The codec
+//! tests of `events.payload` are in `src/support/event_payload.rs`.
 
-#![allow(
+#![expect(
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::panic,
     reason = "the test helpers stop the test on the first failure"
 )]
 
@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 
 use ingest_core::limits;
 use ingest_core::model::{Event, Level, Protocol};
-use ingest_core::payload::{self, PayloadError};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -62,22 +61,6 @@ fn each_fixture_deserializes_and_serializes_to_the_same_json() {
 }
 
 #[test]
-fn each_fixture_survives_the_payload_codec() {
-    for (name, json) in normalized_events() {
-        let event: Event = serde_json::from_value(json).unwrap();
-        let encoded = payload::encode(&event).expect("encode");
-
-        assert_eq!(&encoded.bytes[..2], &[0x1f, 0x8b], "{name} is not gzip");
-        assert_eq!(
-            encoded.json_size,
-            serde_json::to_vec(&event).unwrap().len(),
-            "{name}: json_size is the size of the JSON before compression"
-        );
-        assert_eq!(payload::decode(&encoded.bytes).expect("decode"), event, "{name}");
-    }
-}
-
-#[test]
 fn the_model_refuses_an_unknown_key() {
     let mut json = message_only();
     json["title"] = Value::from("Not a field of the model");
@@ -95,41 +78,6 @@ fn the_model_reads_the_typed_fields() {
         event.message.unwrap().formatted,
         "Retrying charge 3 of 5 for order 1042"
     );
-}
-
-#[test]
-fn decode_reads_the_payload_that_php_wrote() {
-    let bytes = fs::read(fixtures("payload").join("message-only.v0.2.0.json.gz")).unwrap();
-    let expected: Event = serde_json::from_value(message_only()).unwrap();
-
-    assert_eq!(payload::decode(&bytes).expect("decode the PHP payload"), expected);
-}
-
-#[test]
-fn the_committed_rust_payload_is_current() {
-    let bytes = fs::read(fixtures("payload").join("message-only.rust.json.gz")).unwrap();
-    let expected: Event = serde_json::from_value(message_only()).unwrap();
-
-    assert_eq!(payload::decode(&bytes).expect("decode the Rust payload"), expected);
-}
-
-/// Writes `tests/fixtures/payload/message-only.rust.json.gz`. Run it with
-/// `cargo test -- --ignored write_the_rust_golden_payload` after a change to
-/// the codec.
-#[test]
-#[ignore]
-fn write_the_rust_golden_payload() {
-    let event: Event = serde_json::from_value(message_only()).unwrap();
-    let encoded = payload::encode(&event).unwrap();
-    fs::write(fixtures("payload").join("message-only.rust.json.gz"), encoded.bytes).unwrap();
-}
-
-#[test]
-fn decode_refuses_bytes_that_are_not_gzip() {
-    assert!(matches!(
-        payload::decode(br#"{"event_id": "not compressed"}"#),
-        Err(PayloadError::NotGzip)
-    ));
 }
 
 #[test]
@@ -180,4 +128,88 @@ fn the_limits_match_the_json_schema() {
         max(&schema["properties"]["environment"]["maxLength"]),
         limits::MAX_ENVIRONMENT_CHARS
     );
+
+    // The text limits of the normalization.
+    let length = |path: &[&str]| {
+        let mut node = &schema;
+        for key in path {
+            node = &node[*key];
+        }
+        max(&node["maxLength"])
+    };
+    let checks: [(&[&str], usize); 27] = [
+        (&["properties", "logger"], limits::MAX_LOGGER_CHARS),
+        (&["properties", "transaction"], limits::MAX_TRANSACTION_CHARS),
+        (&["properties", "server_name"], limits::MAX_SERVER_NAME_CHARS),
+        (&["properties", "dist"], limits::MAX_DIST_CHARS),
+        (
+            &["properties", "fingerprint", "items"],
+            limits::MAX_FINGERPRINT_PART_CHARS,
+        ),
+        (
+            &["$defs", "message", "properties", "message"],
+            limits::MAX_MESSAGE_CHARS,
+        ),
+        (
+            &["$defs", "mechanism", "properties", "type"],
+            limits::MAX_MECHANISM_TYPE_CHARS,
+        ),
+        (
+            &["$defs", "mechanism", "properties", "source"],
+            limits::MAX_MECHANISM_TYPE_CHARS,
+        ),
+        (
+            &["$defs", "mechanism", "properties", "description"],
+            limits::MAX_MESSAGE_CHARS,
+        ),
+        (
+            &["$defs", "exceptionValue", "properties", "type"],
+            limits::MAX_EXCEPTION_TYPE_CHARS,
+        ),
+        (
+            &["$defs", "exceptionValue", "properties", "module"],
+            limits::MAX_EXCEPTION_TYPE_CHARS,
+        ),
+        (&["$defs", "frame", "properties", "filename"], limits::MAX_PATH_CHARS),
+        (&["$defs", "frame", "properties", "abs_path"], limits::MAX_PATH_CHARS),
+        (&["$defs", "frame", "properties", "module"], limits::MAX_SYMBOL_CHARS),
+        (&["$defs", "frame", "properties", "function"], limits::MAX_SYMBOL_CHARS),
+        (
+            &["$defs", "breadcrumb", "properties", "type"],
+            limits::MAX_BREADCRUMB_TYPE_CHARS,
+        ),
+        (
+            &["$defs", "breadcrumb", "properties", "category"],
+            limits::MAX_BREADCRUMB_CATEGORY_CHARS,
+        ),
+        (
+            &["$defs", "breadcrumb", "properties", "message"],
+            limits::MAX_BREADCRUMB_MESSAGE_CHARS,
+        ),
+        (&["$defs", "user", "properties", "id"], limits::MAX_USER_ID_CHARS),
+        (&["$defs", "user", "properties", "username"], limits::MAX_USER_ID_CHARS),
+        (&["$defs", "user", "properties", "email"], limits::MAX_USER_EMAIL_CHARS),
+        (&["$defs", "user", "properties", "name"], limits::MAX_USER_EMAIL_CHARS),
+        (
+            &["$defs", "user", "properties", "ip_address"],
+            limits::MAX_IP_ADDRESS_CHARS,
+        ),
+        (&["$defs", "request", "properties", "url"], limits::MAX_URL_CHARS),
+        (
+            &["$defs", "request", "properties", "query_string"],
+            limits::MAX_URL_CHARS,
+        ),
+        (&["$defs", "sdk", "properties", "name"], limits::MAX_SDK_NAME_CHARS),
+        (
+            &["$defs", "sdk", "properties", "version"],
+            limits::MAX_SDK_VERSION_CHARS,
+        ),
+    ];
+    assert_eq!(
+        max(&defs["frame"]["properties"]["post_context"]["maxItems"]),
+        limits::MAX_CONTEXT_LINES
+    );
+    for (path, limit) in checks {
+        assert_eq!(length(path), limit, "{}", path.join("."));
+    }
 }

@@ -12,6 +12,7 @@
 //! - A permanent refusal (a 5xx reply) fails the job with no other try. A 4xx reply and a network
 //!   error give an error, so the queue tries again.
 
+use std::fmt;
 use std::time::Duration;
 
 use laravel::config::Env;
@@ -31,8 +32,9 @@ pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 /// The limit of a whole send.
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The settings of the `smtp` mailer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The settings of the `smtp` mailer. They live in `laravel::config().mail`, so `Debug` hides the
+/// password.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SmtpSettings {
     pub host: String,
     pub port: u16,
@@ -40,6 +42,19 @@ pub struct SmtpSettings {
     pub password: Option<String>,
     pub implicit_tls: bool,
     pub ehlo_domain: Option<String>,
+}
+
+impl fmt::Debug for SmtpSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SmtpSettings")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[redacted]"))
+            .field("implicit_tls", &self.implicit_tls)
+            .field("ehlo_domain", &self.ehlo_domain)
+            .finish()
+    }
 }
 
 impl SmtpSettings {
@@ -116,9 +131,13 @@ impl SmtpTransport {
 
     fn transport(&self) -> Result<AsyncSmtpTransport<Tokio1Executor>, SmtpError> {
         let settings = &self.settings;
-        let failed = |_| SmtpError {
-            code: None,
-            permanent: true,
+        let failed = |error: lettre::transport::smtp::Error| {
+            log_failure("The SMTP transport could not be built.", &error);
+
+            SmtpError {
+                code: None,
+                permanent: true,
+            }
         };
         let parameters = TlsParameters::new(settings.host.clone()).map_err(failed)?;
         let tls = if settings.implicit_tls {
@@ -153,14 +172,38 @@ impl Transport for SmtpTransport {
 
         match tokio::time::timeout(SEND_TIMEOUT, transport.send(message)).await {
             Ok(Ok(_)) => Ok(SentMessage::new(email.id())),
-            Ok(Err(error)) => Err(classify(&error).into()),
-            Err(_) => Err(SmtpError {
-                code: None,
-                permanent: false,
+            Ok(Err(error)) => {
+                log_failure("The SMTP server did not take an email.", &error);
+
+                Err(classify(&error).into())
             }
-            .into()),
+            Err(_) => {
+                tracing::warn!(
+                    timeout_seconds = SEND_TIMEOUT.as_secs(),
+                    "The SMTP send did not end in time."
+                );
+
+                Err(SmtpError {
+                    code: None,
+                    permanent: false,
+                }
+                .into())
+            }
         }
     }
+}
+
+/// Logs the kind of a lettre error. The log never holds the text of the error, because the reply of
+/// the server can repeat an address or a password.
+fn log_failure(message: &'static str, error: &lettre::transport::smtp::Error) {
+    tracing::warn!(
+        code = classify(error).code,
+        timeout = error.is_timeout(),
+        tls = error.is_tls(),
+        permanent = error.is_permanent(),
+        transient = error.is_transient(),
+        "{message}"
+    );
 }
 
 /// A 5xx reply is permanent. A 4xx reply, a timeout and a network error retry.

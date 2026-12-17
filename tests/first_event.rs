@@ -53,7 +53,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
     let client = keys(&project, KeyKind::Rollbar, Some(KeyScope::PostClientItem))
         .await?
         .remove(0);
-    let dsn = format!("http://{}@localhost/{}", sentry.public_key, project.id);
+    let dsn = format!("http://{}@localhost/{}", sentry.public_key.as_str(), project.id);
 
     let page = app
         .get(url(&project))
@@ -69,7 +69,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         .missing("connection.rollbar.access_token_masked")
         .equals("connection.rollbar.endpoint", "http://localhost/api/1/")
         .equals("connection.rollbar.item_url", "http://localhost/api/1/item/")
-        .equals("client_token", &client.public_key)
+        .equals("client_token", client.public_key.as_str())
         .equals("can.manageKeys", true)
         .has_count("snippets.groups", 2)
         .equals(
@@ -95,7 +95,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
     }
     assert!(contains(
         page.prop("snippets.groups.1.snippets.2.steps.1.code"),
-        &format!("accessToken: '{}'", client.public_key)
+        &format!("accessToken: '{}'", client.public_key.as_str())
     ));
     assert!(contains(
         page.prop("snippets.groups.1.snippets.3.steps.1.code"),
@@ -110,7 +110,10 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         test_event,
         &format!("'http://localhost/api/{}/envelope/'", project.id)
     ));
-    assert!(contains(test_event, &format!("sentry_key={},", sentry.public_key)));
+    assert!(contains(
+        test_event,
+        &format!("sentry_key={},", sentry.public_key.as_str())
+    ));
 
     Ok(())
 }
@@ -157,7 +160,7 @@ async fn the_create_browser_token_button_adds_one_browser_token(app: Application
         .acting_as(&owner)
         .await
         .assert_inertia()
-        .equals("client_token", &client[0].public_key);
+        .equals("client_token", client[0].public_key.as_str());
 
     Ok(())
 }
@@ -311,7 +314,7 @@ async fn the_first_run_page_never_holds_the_server_token(app: Application) -> la
         let response = app.get(url(&project)).acting_as(&user).await;
 
         response.assert_ok();
-        assert!(!response.text().contains(&server.public_key), "{role:?} page");
+        assert!(!response.text().contains(server.public_key.as_str()), "{role:?} page");
     }
 
     Ok(())

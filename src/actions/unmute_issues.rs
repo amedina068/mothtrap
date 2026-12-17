@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use laravel::db::{self, Condition, Values, col};
 use laravel::time::civil;
 
+use crate::models::{ActivityKind, IssueStatus};
 use crate::queries::issue_list;
 use crate::support::{transaction, utc};
 
@@ -69,7 +70,7 @@ pub async fn unmute_due(issues: &[(i64, i64)]) -> laravel::Result<u64> {
                 .filter(col("id").eq(id) & due(now))
                 .update(
                     Values::new()
-                        .set("status", "unresolved")
+                        .set("status", IssueStatus::Unresolved.as_str())
                         .set("muted_until", None::<String>)
                         .set("updated_at", now),
                 )
@@ -84,7 +85,7 @@ pub async fn unmute_due(issues: &[(i64, i64)]) -> laravel::Result<u64> {
                     Values::new()
                         .set("issue_id", id)
                         .set("user_id", None::<i64>)
-                        .set("type", "unmuted")
+                        .set("type", ActivityKind::Unmuted.as_str())
                         .set("data", None::<String>)
                         .set("created_at", now),
                 )
@@ -112,5 +113,5 @@ pub async fn unmute_due(issues: &[(i64, i64)]) -> laravel::Result<u64> {
 
 /// A muted issue whose mute ended at `now` or before.
 fn due(now: civil::DateTime) -> Condition {
-    col("status").eq("muted") & !col("muted_until").is_null() & col("muted_until").le(now)
+    col("status").eq(IssueStatus::Muted.as_str()) & !col("muted_until").is_null() & col("muted_until").le(now)
 }

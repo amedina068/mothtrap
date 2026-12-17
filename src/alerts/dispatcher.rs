@@ -10,8 +10,13 @@
 //!
 //! A muted issue sends no alert. Each signal gets `processed_at`, also when no rule matches. A
 //! signal that fails 5 times also gets `processed_at`.
+//!
+//! The jobs, `last_fired_at` and `processed_at` of a signal commit in one transaction. The queue
+//! gets the jobs after the commit. When that push fails, the signal stays processed: a second
+//! pass would send again to the channels that got the alert.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use laravel::cache;
 use laravel::db::{self, Values, col};
@@ -34,6 +39,12 @@ pub const MAX_ATTEMPTS: i16 = 5;
 
 /// The cache lock that lets one dispatcher run at a time. It ends by itself if the process dies.
 pub const LOCK: &str = "rustybar:alert-dispatcher";
+
+/// The seconds that the lock lives after the last refresh.
+pub const LOCK_SECONDS: i64 = 120;
+
+/// A pass refreshes the lock before a signal when this time passed since the last refresh.
+const REFRESH_AFTER: Duration = Duration::from_secs(30);
 
 /// The counts of one pass.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -78,23 +89,36 @@ struct ActiveRule {
     channels: Vec<i64>,
 }
 
+/// The result of one signal.
+enum Outcome {
+    /// No rule matched, or the issue or the project is gone. Nothing committed.
+    Skipped,
+    /// The jobs and the signal committed, and the queue has the jobs.
+    Queued(u64),
+    /// The jobs and the signal committed, but the queue refused a job after the commit.
+    PushFailed(laravel::Error),
+}
+
 /// Runs one pass over at most `limit` signals.
 pub async fn run(limit: usize) -> laravel::Result<DispatchResult> {
-    let lock = cache::lock(LOCK, 120.seconds())?;
+    let lock = cache::lock(LOCK, LOCK_SECONDS.seconds())?;
 
     if !lock.acquire().await? {
         return Ok(DispatchResult::default());
     }
 
-    let result = run_locked(limit.max(1)).await;
+    let result = run_holding(&lock, limit).await;
     lock.release().await?;
 
     result
 }
 
-async fn run_locked(limit: usize) -> laravel::Result<DispatchResult> {
+/// Runs one pass with `lock`, which the caller holds. The pass refreshes the lock before the first
+/// signal and then each 30 seconds. When a refresh fails, the pass stops before the next signal,
+/// because another dispatcher can hold the lock now.
+pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<DispatchResult> {
     let mut result = DispatchResult::default();
-    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
 
     let signals: Vec<SignalRow> = db::query!(
         "SELECT id, project_id, issue_id, kind, event_id, alert_rule_id, data, attempts FROM issue_signals \
@@ -109,37 +133,67 @@ async fn run_locked(limit: usize) -> laravel::Result<DispatchResult> {
 
     let issues = issues(&signals).await?;
     let projects = projects(&issues).await?;
-    let rules = active_rules(&signals).await?;
+    let mut rules = active_rules(&signals).await?;
+    let mut refreshed_at: Option<Instant> = None;
 
     for signal in signals {
+        if refreshed_at.is_none_or(|at| at.elapsed() >= REFRESH_AFTER) {
+            if !lock.refresh().await? {
+                tracing::warn!(
+                    signal = signal.id,
+                    "The alert dispatcher lost its lock and stopped the pass."
+                );
+                break;
+            }
+
+            refreshed_at = Some(Instant::now());
+        }
+
         result.signals += 1;
 
         let issue = issues.get(&signal.issue_id);
         let project = issue.and_then(|issue| projects.get(&issue.project_id));
-        let project_rules = rules.get(&signal.project_id).map_or(&[][..], Vec::as_slice);
+        let project_rules = rules.get_mut(&signal.project_id).map_or(&mut [][..], Vec::as_mut_slice);
 
         match dispatch(&signal, issue, project, project_rules).await {
-            Ok(0) => {
+            Ok(Outcome::Skipped) => {
                 result.skipped += 1;
-                mark(&signal, true).await?;
+                mark(&signal, true).await;
             }
-            Ok(sent) => {
+            Ok(Outcome::Queued(sent)) => {
                 result.notifications += sent;
-                mark(&signal, true).await?;
+            }
+            Ok(Outcome::PushFailed(error)) => {
+                result.failed += 1;
+                tracing::error!(
+                    signal = signal.id,
+                    error = %format_args!("{error:#}"),
+                    "The queue refused an alert job after the commit. The signal does not run again."
+                );
             }
             Err(error) => {
                 result.failed += 1;
-                tracing::error!(signal = signal.id, error = %error, "The alert dispatcher failed a signal.");
 
                 let attempts = signal.attempts.saturating_add(1);
-                mark(&signal, attempts >= MAX_ATTEMPTS).await?;
+                let done = attempts >= MAX_ATTEMPTS;
 
-                if attempts >= MAX_ATTEMPTS {
+                if done {
+                    tracing::error!(
+                        signal = signal.id,
+                        attempts,
+                        error = %format_args!("{error:#}"),
+                        "The alert dispatcher stopped a signal."
+                    );
+                } else {
                     tracing::warn!(
-                        "The alert dispatcher stopped signal {} after {attempts} attempts.",
-                        signal.id
+                        signal = signal.id,
+                        attempts,
+                        error = %format_args!("{error:#}"),
+                        "The alert dispatcher failed a signal."
                     );
                 }
+
+                mark(&signal, done).await;
             }
         }
     }
@@ -147,8 +201,19 @@ async fn run_locked(limit: usize) -> laravel::Result<DispatchResult> {
     Ok(result)
 }
 
-/// Adds one attempt, and sets `processed_at` when `done`.
-async fn mark(signal: &SignalRow, done: bool) -> laravel::Result<()> {
+/// Adds one attempt, and sets `processed_at` when `done`. Only a signal that committed nothing comes
+/// here, so a failed write only logs: the next pass reads the signal again.
+async fn mark(signal: &SignalRow, done: bool) {
+    if let Err(error) = write_mark(signal, done).await {
+        tracing::warn!(
+            signal = signal.id,
+            error = %format_args!("{error:#}"),
+            "The alert dispatcher could not mark a signal."
+        );
+    }
+}
+
+async fn write_mark(signal: &SignalRow, done: bool) -> laravel::Result<()> {
     let attempts = signal.attempts.saturating_add(1);
     let processed_at = done.then(utc::now);
     let id = signal.id;
@@ -221,21 +286,22 @@ async fn active_rules(signals: &[SignalRow]) -> laravel::Result<HashMap<i64, Vec
     Ok(grouped)
 }
 
-/// Queues the notifications of one signal and returns their count.
+/// Queues the notifications of one signal. On success, `rules` gets the new `last_fired_at`, so
+/// the cooldown of a threshold rule also applies to the next signals of the same pass.
 async fn dispatch(
     signal: &SignalRow,
     issue: Option<&Issue>,
     project: Option<&Project>,
-    rules: &[ActiveRule],
-) -> laravel::Result<u64> {
+    rules: &mut [ActiveRule],
+) -> laravel::Result<Outcome> {
     let kind = parse_kind(&signal.kind)?;
 
     let (Some(issue), Some(project)) = (issue, project) else {
-        return Ok(0);
+        return Ok(Outcome::Skipped);
     };
 
     if issue.status == IssueStatus::Muted {
-        return Ok(0);
+        return Ok(Outcome::Skipped);
     }
 
     let event = event(signal).await?;
@@ -248,7 +314,7 @@ async fn dispatch(
         .collect();
 
     if matched.is_empty() {
-        return Ok(0);
+        return Ok(Outcome::Skipped);
     }
 
     let mut channels: Vec<i64> = Vec::new();
@@ -280,8 +346,11 @@ async fn dispatch(
         Some(rule_name),
     );
     let count = channels.len() as u64;
+    let (signal_id, attempts) = (signal.id, signal.attempts.saturating_add(1));
+    let fired_at = laravel::now().timestamp();
+    let now = utc::civil(fired_at);
 
-    transaction::write(async |_| {
+    let committed = transaction::write(async |_| {
         for channel_id in &channels {
             SendAlertNotification {
                 channel_id: *channel_id,
@@ -293,18 +362,28 @@ async fn dispatch(
 
         db::table("alert_rules")
             .filter(col("id").is_in(rule_ids.clone()))
-            .update(
-                Values::new()
-                    .set("last_fired_at", utc::now())
-                    .set("updated_at", utc::now()),
-            )
+            .update(Values::new().set("last_fired_at", now).set("updated_at", now))
+            .await?;
+
+        db::query!("UPDATE issue_signals SET processed_at = {now}, attempts = {attempts} WHERE id = {signal_id}")
+            .update()
             .await?;
 
         Ok(())
     })
-    .await?;
+    .await;
 
-    Ok(count)
+    let outcome = match committed {
+        Ok(()) => Outcome::Queued(count),
+        Err(error) if error.is::<db::AfterCommitError>() => Outcome::PushFailed(error),
+        Err(error) => return Err(error),
+    };
+
+    for rule in rules.iter_mut().filter(|rule| rule_ids.contains(&rule.rule.id)) {
+        rule.rule.last_fired_at = Some(fired_at);
+    }
+
+    Ok(outcome)
 }
 
 fn parse_kind(kind: &str) -> laravel::Result<SignalKind> {

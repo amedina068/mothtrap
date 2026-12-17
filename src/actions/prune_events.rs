@@ -18,6 +18,9 @@ pub const BATCH: i64 = 5000;
 /// Processed signals older than this many days are deleted.
 pub const SIGNAL_DAYS: i64 = 30;
 
+/// The seconds of one day. The retention counts days of 24 hours in UTC.
+const SECONDS_PER_DAY: i64 = 86_400;
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct PruneResult {
     pub deleted_events: u64,
@@ -52,7 +55,7 @@ pub async fn prune_events() -> laravel::Result<PruneResult> {
     }
 
     let signal_cutoff = utc::civil(Timestamp::from_second(
-        laravel::now().timestamp().as_second() - SIGNAL_DAYS * 86_400,
+        laravel::now().timestamp().as_second() - SIGNAL_DAYS * SECONDS_PER_DAY,
     )?);
     result.deleted_signals =
         db::query!("DELETE FROM issue_signals WHERE processed_at IS NOT NULL AND processed_at < {signal_cutoff}")
@@ -83,7 +86,8 @@ async fn checkpoint_sqlite_wal() {
 async fn prune_project(project: &Project) -> laravel::Result<u64> {
     // The times are `YYYY-MM-DD HH:MM:SS` text in UTC on SQLite, so the cutoff binds through
     // `support::utc`.
-    let cutoff_second = laravel::now().timestamp().as_second() - i64::from(project.event_retention_days) * 86_400;
+    let cutoff_second =
+        laravel::now().timestamp().as_second() - i64::from(project.event_retention_days) * SECONDS_PER_DAY;
     let cutoff = utc::civil(Timestamp::from_second(cutoff_second)?);
     let project_id = project.id;
     let mut deleted = 0;

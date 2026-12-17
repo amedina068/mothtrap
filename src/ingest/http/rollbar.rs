@@ -11,15 +11,19 @@
 //!
 //! The handler checks a token of the `X-Rollbar-Access-Token` header before
 //! it decodes the body. A token in the body (`access_token`) needs the
-//! decode first. The decode runs on the blocking threads
-//! (`AppState::decode`).
+//! decode first. Then the handler reads only the token from the JSON, and it
+//! builds the full item after the token check. The decode runs on the
+//! blocking threads (`AppState::decode`). Before the token check, each
+//! refusal counts in the failure limit of the client address.
 //!
 //! A full spool gets 429 before the handler reads or decodes the body. With
-//! a token in the header, the check also covers the share of the project.
+//! a token in the header, the check also covers the share of the project
+//! and the rate limits of the token and the project.
 //!
 //! An unknown `Content-Encoding` or too many codings get 400 before the
 //! handler reads the body.
 
+use std::borrow::Cow;
 use std::fmt::Display;
 use std::sync::Arc;
 
@@ -31,12 +35,14 @@ use bytes::Bytes;
 use ingest_core::limits::http;
 use ingest_core::model::{Endpoint, Protocol};
 use ingest_core::normalize;
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::ingest::http::body::{self, BodyError};
+use crate::ingest::http::ratelimit::Limited;
 use crate::ingest::http::refusal::{
     Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, full_unread, rate_limited,
-    refuse_unread, refused,
+    refuse_unread, refused, refused_sized,
 };
 use crate::ingest::keys::Snapshot;
 use crate::ingest::pipeline::spool::SpoolError;
@@ -169,17 +175,109 @@ fn check_token(snapshot: &Snapshot, token: Option<String>) -> Result<KeyRow, Ref
     Ok(key.clone())
 }
 
-/// Decodes the item and reads the JSON object. It runs on a blocking
-/// thread.
-fn prepare_item(headers: &HeaderMap, raw: Bytes, decoded: &mut u64) -> Result<(Bytes, Map<String, Value>), Response> {
-    let data = body::decode(headers, raw, http::MAX_EVENT_BODY_BYTES, decoded).map_err(body_error)?;
+fn not_an_object() -> Response {
+    error(StatusCode::BAD_REQUEST, "The request body is not a JSON object.")
+}
+
+/// The `access_token` of an item, read with no `Value` for the rest.
+#[derive(Deserialize)]
+struct TokenProbe<'a> {
+    #[serde(default, borrow)]
+    access_token: Option<Cow<'a, str>>,
+}
+
+/// The `access_token` of the item from a probe that builds no `Value`. `None` when the probe
+/// cannot tell: the body is not an object, a key is repeated, or the token is not a string. Then
+/// the full parse decides, with the same result as before the probe.
+fn probe_token(data: &[u8]) -> Option<Option<String>> {
+    let first = data.iter().find(|byte| !byte.is_ascii_whitespace());
+    if first != Some(&b'{') {
+        return None;
+    }
+    let probe: TokenProbe<'_> = serde_json::from_slice(data).ok()?;
+    Some(probe.access_token.map(Cow::into_owned))
+}
+
+fn parse_item(data: &[u8]) -> Option<Map<String, Value>> {
+    match serde_json::from_slice::<Value>(data) {
+        Ok(Value::Object(item)) => Some(item),
+        _ => None,
+    }
+}
+
+/// The token of a request.
+enum Token {
+    /// The token of the header, after the check.
+    Checked(KeyRow),
+    /// No token in the header: the token is in the body. The snapshot has the keys for the check.
+    InBody(Arc<Snapshot>),
+}
+
+/// The item after the decode and the token check.
+struct Prepared {
+    data: Bytes,
+    item: Map<String, Value>,
+    key: KeyRow,
+}
+
+/// Decodes the item and reads the JSON object. It runs on a blocking thread.
+///
+/// With the token in the body, the function checks the `access_token` of the body before it
+/// builds the item. Each refusal before that check counts in the failure limit
+/// (`Refusal::Unchecked`).
+fn prepare_item(headers: &HeaderMap, raw: Bytes, decoded: &mut u64, token: Token) -> Result<Prepared, Refusal> {
+    let checked = matches!(token, Token::Checked(_));
+    let data = body::decode(headers, raw, http::MAX_EVENT_BODY_BYTES, decoded)
+        .map_err(|problem| Refusal::invalid(checked, body_error(problem)))?;
     let data = tokio::runtime::Handle::current()
         .block_on(body::payload(headers, data, &["payload"]))
-        .map_err(body_error)?;
-    match serde_json::from_slice::<Value>(&data) {
-        Ok(Value::Object(item)) => Ok((data, item)),
-        _ => Err(error(StatusCode::BAD_REQUEST, "The request body is not a JSON object.")),
-    }
+        .map_err(|problem| Refusal::invalid(checked, body_error(problem)))?;
+    let snapshot = match token {
+        Token::Checked(key) => {
+            let item = parse_item(&data).ok_or_else(|| Refusal::Other(not_an_object()))?;
+            return Ok(Prepared { data, item, key });
+        }
+        Token::InBody(snapshot) => snapshot,
+    };
+    let (token, item) = match probe_token(&data) {
+        Some(token) => (token, None),
+        None => {
+            let item = parse_item(&data).ok_or_else(|| Refusal::Unchecked(not_an_object()))?;
+            let token = item.get("access_token").and_then(Value::as_str).map(str::to_string);
+            (token, Some(item))
+        }
+    };
+    let key = check_token(&snapshot, token)?;
+    let item = match item {
+        Some(item) => item,
+        None => parse_item(&data).ok_or_else(|| Refusal::Other(not_an_object()))?,
+    };
+    Ok(Prepared { data, item, key })
+}
+
+/// The 429 of a token or a project over its rate limit.
+fn over_rate_limit(limited: &Limited, now: i64) -> Response {
+    let mut response = error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "The access token is over its rate limit.",
+    );
+    rate_headers(
+        &mut response,
+        limited.limit,
+        limited.remaining,
+        limited.retry_after,
+        now,
+    );
+    response
+}
+
+/// The rate limits of a token: the limit of the token, and the limit of its project.
+fn limits(state: &AppState, snapshot: &Snapshot, key: &KeyRow) -> [(i64, Option<i64>); 2] {
+    let project_limit = state.project_limit(
+        key.rate_limit_per_minute,
+        snapshot.project(key.project_id).and_then(|p| p.rate_limit_per_minute),
+    );
+    [(key.id, key.rate_limit_per_minute), (key.project_id, project_limit)]
 }
 
 /// `POST /api/1/item/`
@@ -224,9 +322,18 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
             return full_unread(state, &ANSWERS, body, limit, answer).await;
         }
     }
+    // A token with no rate limit token left gets 429 before the read. This check takes no token.
+    if let Some(key) = &early {
+        let [key_limit, project_limit] = limits(state, &snapshot, key);
+        let now = state.now();
+        if let Err(limited) = state.limiter().peek(key_limit, project_limit, 1, now) {
+            let answer = over_rate_limit(&limited, now.timestamp());
+            return full_unread(state, &ANSWERS, body, limit, answer).await;
+        }
+    }
     // An unknown coding or too many codings get 400 before the read.
     if let Err(problem) = body::check_encoding(&parts.headers) {
-        let refusal = Refusal::Other(body_error(problem));
+        let refusal = Refusal::invalid(early.is_some(), body_error(problem));
         return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
     }
     // With no token in the header, the token is in the body. Until the token check, the body
@@ -240,14 +347,24 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
     } else {
         match body::read_unverified(body, limit, timeout, state.unverified_budget()).await {
             Ok((raw, hold)) => (raw, Some(hold)),
-            Err(problem) => return read_error(state, problem),
+            // `Busy` is a full server. Each other refusal counts in the failure limit.
+            Err(BodyError::Busy) => return read_error(state, BodyError::Busy),
+            Err(problem) => {
+                let too_large = problem == BodyError::TooLarge;
+                let refusal = Refusal::Unchecked(read_error(state, problem));
+                return refused_sized(state, &ANSWERS, address, refusal, too_large);
+            }
         }
     };
     let headers = parts.headers.clone();
+    let token = match early {
+        Some(key) => Token::Checked(key),
+        None => Token::InBody(Arc::clone(&snapshot)),
+    };
     let (prepared, decoded) = match state
         .decode(move || {
             let mut decoded = 0;
-            let prepared = prepare_item(&headers, raw, &mut decoded);
+            let prepared = prepare_item(&headers, raw, &mut decoded, token);
             (prepared, decoded)
         })
         .await
@@ -269,22 +386,10 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
         }
     };
     state.metrics().decoded_bytes.add(decoded, &state.now());
-    let (data, mut item) = match prepared {
+    drop(hold);
+    let Prepared { data, mut item, key } = match prepared {
         Ok(prepared) => prepared,
-        Err(response) => return response,
-    };
-
-    let key = match early {
-        Some(key) => key,
-        None => {
-            let body_token = item.get("access_token").and_then(Value::as_str).map(str::to_string);
-            let checked = check_token(&snapshot, body_token);
-            drop(hold);
-            match checked {
-                Ok(key) => key,
-                Err(refusal) => return refused(state, &ANSWERS, address, refusal),
-            }
-        }
+        Err(refusal) => return refused(state, &ANSWERS, address, refusal),
     };
 
     let Some(Value::Object(data_object)) = item.get("data") else {
@@ -310,45 +415,26 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
     let event_id = given_uuid
         .as_deref()
         .and_then(normalize::uuid)
-        .unwrap_or_else(normalize::random_uuid);
+        .unwrap_or_else(super::random_event_id);
     let answer_uuid = given_uuid
         .filter(|uuid| normalize::uuid(uuid).is_some())
         .unwrap_or_else(|| event_id.clone());
 
     let now = state.now();
-    let project_limit = state.project_limit(
-        key.rate_limit_per_minute,
-        snapshot.project(key.project_id).and_then(|p| p.rate_limit_per_minute),
-    );
-    if let Err(limited) = state.limiter().check(
-        (key.id, key.rate_limit_per_minute),
-        (key.project_id, project_limit),
-        1,
-        now,
-    ) {
-        let mut response = error(
-            StatusCode::TOO_MANY_REQUESTS,
-            "The access token is over its rate limit.",
-        );
-        rate_headers(
-            &mut response,
-            limited.limit,
-            limited.remaining,
-            limited.retry_after,
-            now.timestamp(),
-        );
-        return rate_limited(state, response);
+    let [key_limit, project_limit] = limits(state, &snapshot, &key);
+    if let Err(limited) = state.limiter().check(key_limit, project_limit, 1, now) {
+        return rate_limited(state, over_rate_limit(&limited, now.timestamp()));
     }
 
     // The worker never stores the access token, so the spool does not keep
     // it either.
-    let bytes = if item.remove("access_token").is_some() {
+    let bytes: Cow<'_, [u8]> = if item.remove("access_token").is_some() {
         match serde_json::to_vec(&item) {
-            Ok(bytes) => bytes,
+            Ok(bytes) => Cow::Owned(bytes),
             Err(problem) => return cannot_store(&problem),
         }
     } else {
-        data.to_vec()
+        Cow::Borrowed(&data)
     };
     let source = Source {
         protocol: Protocol::Rollbar,
@@ -370,5 +456,25 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
             Some(answer) => rate_limited(state, answer),
             None => cannot_store(&problem),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_probe_reads_only_the_token() {
+        let token = |body: &str| probe_token(body.as_bytes());
+        assert_eq!(token(r#"{"access_token":"abc","data":{}}"#), Some(Some("abc".into())));
+        assert_eq!(token(r#" {"access_token":"a\u0062c"}"#), Some(Some("abc".into())));
+        assert_eq!(token(r#"{"data":{"access_token":"x"}}"#), Some(None));
+        assert_eq!(token(r#"{"access_token":null}"#), Some(None));
+        // The full parse decides these.
+        assert_eq!(token(r#"{"access_token":1}"#), None);
+        assert_eq!(token(r#"{"access_token":"a","access_token":"b"}"#), None);
+        assert_eq!(token(r#"["abc"]"#), None);
+        assert_eq!(token("not json"), None);
+        assert_eq!(token(r#"{"access_token":"abc"} x"#), None);
     }
 }

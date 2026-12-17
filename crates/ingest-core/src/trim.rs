@@ -50,8 +50,28 @@ pub fn fit(event: &mut Event) -> bool {
     false
 }
 
-fn size(event: &Event) -> usize {
-    serde_json::to_vec(event).map_or(usize::MAX, |json| json.len())
+/// The size of the event JSON in bytes. It counts the bytes and keeps no
+/// copy of the JSON.
+pub fn size(event: &Event) -> usize {
+    let mut counter = ByteCounter(0);
+    match serde_json::to_writer(&mut counter, event) {
+        Ok(()) => counter.0,
+        Err(_) => usize::MAX,
+    }
+}
+
+/// A writer that only counts the bytes.
+struct ByteCounter(usize);
+
+impl std::io::Write for ByteCounter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn for_each_frame(event: &mut Event, mut change: impl FnMut(&mut Frame)) {
@@ -111,5 +131,11 @@ mod tests {
         let mut large = event(0, 0);
         large.exception.as_mut().unwrap().values[0].value = Some("v".repeat(2_000_000));
         assert!(!fit(&mut large));
+    }
+
+    #[test]
+    fn size_is_the_length_of_the_json() {
+        let event = event(1234, 56);
+        assert_eq!(size(&event), serde_json::to_vec(&event).unwrap().len());
     }
 }

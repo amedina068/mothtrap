@@ -3,9 +3,10 @@
 use laravel::console::{Console, command};
 use serde_json::{Value, json};
 
-use crate::console::envelope::{EXIT_BAD_INPUT, Output, pretty};
+use crate::console::envelope::{EXIT_BAD_INPUT, Output};
 use crate::console::tokens::user_or_owner;
 use crate::services::api_tokens::{self, PRODUCT};
+use crate::services::json_text::pretty;
 use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_ENV};
 
 /// Print the command or config that connects an MCP client to this instance.

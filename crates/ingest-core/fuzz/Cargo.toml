@@ -1,0 +1,65 @@
+[package]
+name = "ingest-core-fuzz"
+description = "The cargo-fuzz targets of ingest-core."
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = { version = "1", features = ["preserve_order"] }
+ingest-core = { path = ".." }
+
+# The fuzz crate is not a member of the root workspace. It builds only
+# with the nightly toolchain of cargo-fuzz.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "envelope_parse"
+path = "fuzz_targets/envelope_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "normalize_sentry"
+path = "fuzz_targets/normalize_sentry.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "normalize_rollbar"
+path = "fuzz_targets/normalize_rollbar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "time_parse_value"
+path = "fuzz_targets/time_parse_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scrub"
+path = "fuzz_targets/scrub.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plain_closures"
+path = "fuzz_targets/plain_closures.rs"
+test = false
+doc = false
+bench = false

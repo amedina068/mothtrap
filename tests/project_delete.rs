@@ -158,3 +158,30 @@ async fn a_member_cannot_delete_a_project(app: Application) -> laravel::Result<(
 
     Ok(())
 }
+
+/// The delete writes `deleted_at` and `updated_at` in the UTC format of the ingest
+/// (`YYYY-MM-DD HH:MM:SS`), as each other time of the app. On Postgres the columns are
+/// timestamps, so only SQLite stores the text.
+#[laravel::test]
+async fn the_delete_writes_the_times_in_the_utc_format(app: Application) -> laravel::Result<()> {
+    app.travel_to("2026-12-11T10:00:00.250Z".parse::<laravel::time::Timestamp>()?);
+    // The purge job would delete the row at once on the sync queue.
+    let _queue = queue::fake();
+    let (_, _, project) = project_workspace(Role::Owner).await?;
+
+    delete_project::start_delete(&project).await?;
+
+    if std::env::var("TEST_DATABASE_URL").is_ok_and(|url| url.starts_with("postgres")) {
+        return Ok(());
+    }
+
+    let id = project.id;
+    let times: Option<(String, String)> =
+        laravel::db::query!("SELECT deleted_at, updated_at FROM projects WHERE id = {id}")
+            .select_one_as()
+            .await?;
+    let expected = "2026-12-11 10:00:00".to_owned();
+    assert_eq!(times, Some((expected.clone(), expected)));
+
+    Ok(())
+}
