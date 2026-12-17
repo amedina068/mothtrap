@@ -14,6 +14,7 @@ use sha2::Sha256;
 
 use crate::models::User;
 use crate::services::two_factor::random_alphanumeric;
+use crate::support::crypto;
 
 /// How long a link works.
 pub const MINUTES: i64 = 15;
@@ -34,8 +35,7 @@ pub async fn create_for(user: &User, minutes: i64) -> laravel::Result<String> {
     cache::put(&format!("{CACHE_PREFIX}{nonce}"), user.id, minutes.minutes()).await?;
 
     let path = format!("/login/link/{}/{nonce}?expires={expires}", user.id);
-    let key = laravel::config().app.key.clone().unwrap_or_default();
-    let signature = sign(key.as_bytes(), &path);
+    let signature = crypto::hmac_sha256_hex(crypto::app_key().as_bytes(), path.as_bytes());
     let app_url = laravel::config().app.url.trim_end_matches('/').to_owned();
 
     Ok(format!("{app_url}{path}&signature={signature}"))
@@ -92,13 +92,6 @@ pub async fn consume(user_id: i64, nonce: &str) -> laravel::Result<Option<User>>
     }
 
     User::find(user_id).await
-}
-
-fn sign(key: &[u8], payload: &str) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes a key of any length");
-    mac.update(payload.as_bytes());
-
-    ::hex::encode(mac.finalize().into_bytes())
 }
 
 /// Checks a signature in constant time.

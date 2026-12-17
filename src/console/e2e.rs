@@ -12,7 +12,6 @@
 
 use std::path::PathBuf;
 
-use hmac::{Hmac, KeyInit, Mac};
 use laravel::cache;
 use laravel::console::{Console, command};
 use laravel::db::{self, Driver, values};
@@ -452,7 +451,7 @@ pub async fn reset_token(user: &User) -> laravel::Result<String> {
     let token = two_factor::random_alphanumeric(43)?;
     let encrypter = laravel::crypt::Encrypter::from_config(&laravel::config().app)?;
     let entry = ResetEntry {
-        hash: hmac_hex(encrypter.key(), format!("{token}\n{}", user.email).as_bytes()),
+        hash: crate::support::crypto::hmac_sha256_hex(encrypter.key(), format!("{token}\n{}", user.email).as_bytes()),
         created: laravel::now().timestamp().as_millisecond() as u128,
     };
 
@@ -467,13 +466,6 @@ pub async fn reset_token(user: &User) -> laravel::Result<String> {
 }
 
 /// The HMAC-SHA256 of `message` with `key`, in lowercase hex.
-fn hmac_hex(key: &[u8], message: &[u8]) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes a key of any length");
-    mac.update(message);
-
-    ::hex::encode(mac.finalize().into_bytes())
-}
-
 /// An issue with one event in the project, as the ingest writes them. It writes no filter pair,
 /// as `tests/e2e/seed.php` did.
 async fn issue_with_event(project: &Project, title: &str, extra: Value) -> laravel::Result<i64> {

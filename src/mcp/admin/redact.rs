@@ -39,7 +39,7 @@ pub fn redact(text: &str) -> String {
 
 /// The values of the secret settings with at least 6 characters.
 fn secret_values() -> Vec<String> {
-    let mut values = vec![laravel::config().app.key.clone().unwrap_or_default()];
+    let mut values = vec![crate::support::crypto::app_key()];
 
     for name in [
         "DB_PASSWORD",

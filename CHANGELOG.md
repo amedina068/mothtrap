@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A Rollbar item with the token only in the body: the ingest now reads only `access_token` before the token check, and it builds the full item after the check.
 - A key, a token or a project over its rate limit got `429` only after the ingest read and decoded the body. Now the ingest checks the rate limit before the read, with no token taken. The `429` answer has the same body and the same `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers.
 - The limit of 60 failures for each address counted each IPv6 address on its own, so one host with a /64 network had no limit. Now an IPv6 address counts with its /64 network. When the limiter keeps 10,000 addresses, it removes the addresses with the fewest failures. Before, it removed all addresses, also the blocked ones.
+- A new two-factor secret has 160 bits (32 base32 characters), as RFC 4226 recommends. Before, it had 80 bits, as in the PHP app. A secret that a user set up before keeps working.
+- The in-memory rate limit store of the token routes and of the issue list poll never keeps more than 10,000 keys. Before, a flood of new client addresses made the store grow with no limit, and each new key at the limit read every key again. Now a full store removes the full buckets at most one time each second, and keeps no new key while each bucket is in use.
+- The debug text of a new API token shows `[redacted]` in place of the plain token.
+- The token compares (API tokens, two-factor codes, the setup token, the page cursors) use the constant-time compare of the `subtle` crate. One module (`support::crypto`) holds the HMAC signatures with `APP_KEY`.
 
 ### Fixed
 
@@ -49,6 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - After a failed write of the spool, the share of the project stayed used when the HTTP handler stopped before the answer, so the project got `429` too early. Now the spool writer gives the share back. The records of one HTTP request also go to the disk in one `fsync` group.
 - When the dead-letter folder could not remove its oldest files after a good write, the worker wrote the same event to the folder again on each run. Now the worker logs the problem and goes on.
 - The log line "The worker dropped an event." now has the `project_id`, `event_id` and `key_id` fields. The spool size lines and the worker retry line have their values in fields (`percent`, `size`, `max`, `backoff_ms`), and the error messages of the spool, the worker and the schema check give their cause one time.
+- `token:create --expires` no longer panics on a very large duration, for example `99999999999d`. Now the expiry is not valid, and the command shows the usual rule error.
+- `doctor` and `status` no longer show each migration as pending when the read of the `migrations` table fails. Now `pending_migrations` is `null`, the doctor check says that the migration state cannot be read, and the log has the cause. A database with no `migrations` table still has each migration pending.
 
 ### Changed
 
@@ -61,6 +67,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Internal: the HTTP layer uses `StatusCode` constants, not numbers. The project forms read the platform as the `Platform` enum, the channel form reads the type as `ChannelType`, and the alert rule page and the issue filter read the levels from `Level::ALL`. The alert rule form reads its numbers as `i32`, so a number over the range of the column is a field error. The logs of a failed email-change notice, of a bad `TRUSTED_PROXIES` entry and of a failed channel test now hold the cause.
 - Fewer queries for a list. The issue list of the REST API and of the MCP `list-issues` tool reads the assignees of a page with one query, not one query for each issue. The comment list of the REST API reads the authors with one query. `list-projects` (MCP product and admin) and `project:list` read the keys, the organizations and the issue totals of all the projects with 3 queries, not 5 for each project. `token:list` and the MCP `list-api-tokens` tool read the token users with one query. The JSON is the same.
 - The ingest health count of the last minutes (`status`, the MCP `get-instance-status` and `get-ingest-health` tools) now reads the `(project_id, received_at)` index of `events`. Before, it read the whole `events` table. The environment filter of the issue list shows at most 100 environments. An active environment is always a choice. One function reads the latest event of an issue for the issue page, the REST API and the MCP `get-issue` tool, and an EXPLAIN test checks that it reads the `(issue_id, received_at)` index.
+- Internal: `instance_projects::create` returns the typed error `InvalidProject`. The CLI and MCP messages are the same.
 
 ### Docs
 
