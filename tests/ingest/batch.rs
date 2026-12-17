@@ -18,6 +18,7 @@ use app::ingest::pipeline::worker::{RECORD_VERSION, split_record};
 use app::models::ProjectId;
 use app::queries::issue_list;
 use app::queries::issue_search::{IssueFilters, QueryParams};
+use app::services::server_key_in_browser::{self, BrowserUse};
 use axum::body::Body;
 use axum::http::Request;
 use laravel::testing::prelude::*;
@@ -790,33 +791,302 @@ async fn the_preflight_has_the_v1_header_lists(laravel: Application) {
 
 // ---- The limits ----
 
-#[laravel::test]
-async fn a_key_over_its_rate_limit_gets_429(laravel: Application) {
-    let app = with_keys(&laravel).await;
-    app.exec(
-        "UPDATE project_keys SET rate_limit_per_minute = 2, updated_at = '2026-12-11 09:30:00' WHERE kind = 'rustybar' AND scope = 'server' AND is_active = true",
-    )
+/// Sets the rate limit of the active server key.
+async fn limit_server_key(app: &TestApp, limit: i64) {
+    app.exec(&format!(
+        "UPDATE project_keys SET rate_limit_per_minute = {limit}, updated_at = '2026-12-11 09:30:00' WHERE kind = 'rustybar' AND scope = 'server' AND is_active = true"
+    ))
     .await;
     app.reload().await;
-    let ids = [
-        "11111111-1111-4111-8111-111111111111",
-        "22222222-2222-4222-8222-222222222222",
-        "33333333-3333-4333-8333-333333333333",
-    ];
+}
 
-    // A plain take: 3 events do not fit a bucket of 2, so the server takes no token.
-    let three = batch_of(&ids.map(|id| event(id, "x")));
-    let answer = app.send(server_post(&three)).await;
-    assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
-    assert!(answer.header("retry-after").is_some());
-    assert_eq!(app.state.spool().pending(), 0);
+/// The `RateLimit-*` headers of an answer: the limit, the remaining tokens and the reset.
+fn quota(answer: &Answer) -> (Option<&str>, Option<&str>, Option<&str>) {
+    (
+        answer.header("ratelimit-limit"),
+        answer.header("ratelimit-remaining"),
+        answer.header("ratelimit-reset"),
+    )
+}
 
-    let two = batch_of(&[event(ids[0], "x"), event(ids[1], "x")]);
-    assert_eq!(app.send(server_post(&two)).await.status, StatusCode::ACCEPTED);
+const IDS: [&str; 4] = [
+    "11111111-1111-4111-8111-111111111111",
+    "22222222-2222-4222-8222-222222222222",
+    "33333333-3333-4333-8333-333333333333",
+    "44444444-4444-4444-8444-444444444444",
+];
 
-    // The bucket is empty: the answer comes before the read of the body.
+#[laravel::test]
+async fn a_batch_with_more_events_than_tokens_accepts_the_first_events(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    limit_server_key(&app, 2).await;
+    let body = batch_of(&[
+        event(IDS[0], "x"),
+        json!({"type": "check_in", "id": IDS[1], "data": {}}),
+        event(IDS[2], "x"),
+        event(IDS[3], "x"),
+    ]);
+
+    let answer = app.send(server_post(&body)).await;
+
+    // The bucket has 2 tokens: the first 2 events are accepted, the third event is refused.
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.json["accepted"], 2);
+    assert_eq!(answer.json["rejected"], 2);
+    let items = answer.json["items"].as_array().unwrap();
+    assert_eq!(items[0], json!({"id": IDS[0], "status": "accepted"}));
+    assert_eq!(items[1]["error"]["code"], "unsupported_item_type");
+    assert_eq!(items[2], json!({"id": IDS[2], "status": "accepted"}));
+    assert_eq!(items[3]["id"], IDS[3]);
+    assert_eq!(items[3]["status"], "rejected");
+    assert_eq!(items[3]["error"]["code"], "rate_limited");
+    assert_eq!(items[3]["error"]["path"], "/items/3");
+    // The bucket is empty. It gets one token each 30 seconds.
+    assert_eq!(quota(&answer), (Some("2"), Some("0"), Some("30")));
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.0"));
+    assert_eq!(
+        answer.header("rustybar-rate-limits"),
+        Some("86400:check_in:server:unsupported")
+    );
+    assert!(answer.header("retry-after").is_none());
+    assert_eq!(app.process().await, 2);
+    assert_eq!(
+        app.count(&format!(
+            "SELECT COUNT(*) FROM events WHERE CAST(event_id AS TEXT) = '{}'",
+            IDS[3]
+        ))
+        .await,
+        0
+    );
+
+    // No token: the answer comes before the read of the body.
     let answer = app.send(server_post(&one_event())).await;
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert_eq!(answer.header("retry-after"), Some("30"));
+    assert_eq!(answer.header("rustybar-rate-limits"), Some("30::key:rate_limited"));
+    assert_eq!(quota(&answer), (Some("2"), Some("0"), Some("30")));
+
+    // 30 seconds later, one event fits.
+    app.set_time("2026-12-11T10:00:30Z");
+    let answer = app.send(server_post(&batch_of(&[event(IDS[3], "x")]))).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.json["accepted"], 1);
+    assert!(answer.header("rustybar-rate-limits").is_none());
+}
+
+#[laravel::test]
+async fn the_project_limit_is_the_tightest_bucket(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    limit_server_key(&app, 10).await;
+    app.exec("UPDATE projects SET rate_limit_per_minute = 3, updated_at = '2026-12-11 09:30:00' WHERE id = 1")
+        .await;
+    app.reload().await;
+
+    let answer = app.send(server_post(&batch_of(&IDS.map(|id| event(id, "x"))))).await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.json["accepted"], 3);
+    assert_eq!(quota(&answer), (Some("3"), Some("0"), Some("20")));
+
+    let answer = app.send(server_post(&one_event())).await;
+    assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert_eq!(answer.header("rustybar-rate-limits"), Some("20::project:rate_limited"));
+}
+
+#[laravel::test]
+async fn each_answer_after_the_key_check_has_the_rate_limit_headers(laravel: Application) {
+    let app = with_keys(&laravel).await;
+
+    // 202: the default limit of the project, less one event.
+    let answer = app.send(server_post(&one_event())).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(quota(&answer), (Some("1000"), Some("999"), Some("0")));
+    assert!(answer.header("rustybar-rate-limits").is_none());
+
+    // 422: no token is taken. The unsupported types are in `Rustybar-Rate-Limits`.
+    let body = json!({"items": [
+        {"type": "check_in", "id": IDS[0], "data": {}},
+        {"type": "feedback", "id": IDS[1], "data": {}},
+        {"type": "check_in", "id": IDS[2], "data": {}},
+        {"type": "Not A Type!", "id": IDS[3], "data": {}},
+    ]});
+    let answer = app.send(server_post(&body)).await;
+    assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "no_item_accepted");
+    assert_eq!(quota(&answer), (Some("1000"), Some("999"), Some("0")));
+    assert_eq!(
+        answer.header("rustybar-rate-limits"),
+        Some("86400:check_in;feedback:server:unsupported")
+    );
+
+    // 400 and 415 after the key check also have the headers.
+    let answer = app
+        .send(post_with(
+            URI,
+            &[("content-type", "image/png"), ("authorization", &bearer(SERVER_KEY))],
+            "x",
+        ))
+        .await;
+    assert_error(&answer, StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type");
+    assert_eq!(quota(&answer), (Some("1000"), Some("999"), Some("0")));
+
+    // A refusal of the key has no bucket.
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &bearer(UNKNOWN_KEY)),
+            ],
+            "{}",
+        ))
+        .await;
+    assert_error(&answer, StatusCode::FORBIDDEN, "invalid_key");
+    assert_eq!(quota(&answer), (None, None, None));
+}
+
+#[laravel::test]
+async fn a_server_with_no_limit_sends_no_rate_limit_headers(laravel: Application) {
+    let app = with_keys(&laravel)
+        .await
+        .with_settings(|s| s.default_rate_limit = None)
+        .await;
+    app.reload().await;
+
+    let answer = app.send(server_post(&one_event())).await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(quota(&answer), (None, None, None));
+}
+
+#[laravel::test]
+async fn a_too_many_failures_answer_has_the_bucket_of_the_address(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let request = || {
+        post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("x-forwarded-for", "203.0.113.72"),
+                ("authorization", &bearer(UNKNOWN_KEY)),
+            ],
+            "{}",
+        )
+    };
+    for _ in 0..60 {
+        app.send(request()).await;
+    }
+
+    let answer = app.send(request()).await;
+
+    assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "too_many_failures");
+    assert_eq!(answer.header("retry-after"), Some("1"));
+    assert_eq!(answer.header("rustybar-rate-limits"), Some("1::key"));
+    assert_eq!(quota(&answer), (Some("60"), Some("0"), Some("1")));
+}
+
+/// A browser request from a client address.
+fn browser_post(address: &str, body: &Value) -> Request<Body> {
+    post_with(
+        &format!("{URI}?key={BROWSER_KEY}"),
+        &[
+            ("content-type", "text/plain"),
+            ("origin", "https://shop.example.com"),
+            ("x-forwarded-for", address),
+        ],
+        serde_json::to_vec(body).unwrap(),
+    )
+}
+
+#[laravel::test]
+async fn a_browser_key_has_a_limit_for_each_client_address(laravel: Application) {
+    let app = with_keys(&laravel)
+        .await
+        .with_settings(|s| s.browser_rate_limit = Some(3))
+        .await;
+    app.reload().await;
+    let four = batch_of(&IDS.map(|id| event(id, "x")));
+
+    for address in ["203.0.113.9", "2001:db8:5:6::1"] {
+        let answer = app.send(browser_post(address, &four)).await;
+        assert_eq!(answer.status, StatusCode::ACCEPTED, "{address}: {}", answer.text);
+        assert_eq!(answer.json["accepted"], 3, "{address}");
+        assert_eq!(answer.json["items"][3]["error"]["code"], "rate_limited");
+        assert_eq!(quota(&answer), (Some("3"), Some("0"), Some("20")), "{address}");
+    }
+
+    // The same address, and another address of the same IPv6 /64, have no token.
+    for address in ["203.0.113.9", "2001:db8:5:6:ffff::2"] {
+        let answer = app.send(browser_post(address, &one_event())).await;
+        assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+        assert_eq!(answer.header("rustybar-rate-limits"), Some("20::key:rate_limited"));
+        assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
+    }
+
+    // Another address and another /64 have their own buckets.
+    for address in ["203.0.113.10", "2001:db8:5:7::1"] {
+        let answer = app.send(browser_post(address, &one_event())).await;
+        assert_eq!(answer.status, StatusCode::ACCEPTED, "{address}: {}", answer.text);
+    }
+
+    // A server key from the same address has no address limit.
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &bearer(SERVER_KEY)),
+                ("x-forwarded-for", "203.0.113.9"),
+            ],
+            serde_json::to_vec(&four).unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.json["accepted"], 4);
+}
+
+#[laravel::test]
+async fn the_ingest_writes_a_server_key_from_a_browser_to_the_cache(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let key_id = app.count("SELECT id FROM project_keys WHERE name = 'Server key'").await;
+    let from_browser = || {
+        post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("origin", "https://shop.example.com"),
+                ("authorization", &bearer(SERVER_KEY)),
+            ],
+            serde_json::to_vec(&one_event()).unwrap(),
+        )
+    };
+    let cached = || async move {
+        laravel::cache::get::<BrowserUse>(&server_key_in_browser::cache_key(key_id))
+            .await
+            .unwrap()
+    };
+
+    let answer = app.send(from_browser()).await;
+    assert_error(&answer, StatusCode::FORBIDDEN, "server_key_in_browser");
+    // The memory has the refusal. The cache gets it on the next run of the keys tick.
+    assert_eq!(cached().await, None);
+    app.ingest.refresh_keys().await;
+    let first = time(T0).timestamp();
+    assert_eq!(
+        cached().await,
+        Some(BrowserUse {
+            key: digest(SERVER_KEY).unwrap().as_str().to_owned(),
+            at: first,
+        })
+    );
+
+    // A refusal 10 seconds later waits until the last write is one minute old.
+    app.set_time("2026-12-11T10:00:10Z");
+    app.send(from_browser()).await;
+    app.ingest.refresh_keys().await;
+    assert_eq!(cached().await.unwrap().at, first);
+    app.set_time("2026-12-11T10:01:00Z");
+    app.ingest.refresh_keys().await;
+    assert_eq!(cached().await.unwrap().at, first + 10);
 }
 
 #[laravel::test]
@@ -831,6 +1101,9 @@ async fn a_full_spool_answers_429_spool_full(laravel: Application) {
     let answer = app.send(server_post(&one_event())).await;
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "spool_full");
     assert_eq!(answer.header("retry-after"), Some("10"));
+    // The whole spool is full: the scope is the server.
+    assert_eq!(answer.header("rustybar-rate-limits"), Some("10::server:spool_full"));
+    assert_eq!(quota(&answer), (Some("1000"), Some("999"), Some("0")));
 }
 
 #[laravel::test]
@@ -847,6 +1120,7 @@ async fn a_busy_decoder_answers_429_busy(laravel: Application) {
     let answer = app.send(server_post(&one_event())).await;
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "busy");
     assert_eq!(answer.header("retry-after"), Some("1"));
+    assert_eq!(answer.header("rustybar-rate-limits"), Some("1::server"));
 }
 
 #[laravel::test]

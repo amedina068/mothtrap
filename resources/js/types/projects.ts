@@ -51,6 +51,11 @@ export type ProjectKey = {
     last_used_at: string | null;
     created_at: string | null;
     dsn: string | null;
+    /**
+     * The time of the last request with this server key from a browser page.
+     * Null for each other key, and after a rotate.
+     */
+    browser_used_at: string | null;
 };
 
 /**

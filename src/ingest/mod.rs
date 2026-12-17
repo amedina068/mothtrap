@@ -23,6 +23,7 @@ pub mod http;
 pub mod keys;
 pub mod metrics;
 pub mod pipeline;
+pub mod server_key_use;
 pub mod store;
 
 use std::net::IpAddr;
@@ -38,6 +39,7 @@ use crate::ingest::keys::KeyCache;
 use crate::ingest::metrics::Metrics;
 use crate::ingest::pipeline::spool::Spool;
 use crate::ingest::pipeline::worker::{Runner, Worker, WorkerError};
+use crate::ingest::server_key_use::ServerKeyUse;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -96,6 +98,8 @@ struct Inner {
     limiter: RateLimiter,
     failures: FailureLimiter,
     default_rate_limit: Option<i64>,
+    browser_rate_limit: Option<i64>,
+    server_key_use: ServerKeyUse,
     decode_slots: Arc<Semaphore>,
     decode_wait: Duration,
     body_timeout: Duration,
@@ -143,6 +147,17 @@ impl AppState {
     /// The limiter of the requests with a key that is not valid.
     pub fn failures(&self) -> &FailureLimiter {
         &self.inner.failures
+    }
+
+    /// The limit of each client address of a browser key, in events each minute
+    /// (`RUSTYBAR_BROWSER_RATE_LIMIT`). `None` means no limit.
+    pub fn browser_rate_limit(&self) -> Option<i64> {
+        self.inner.browser_rate_limit
+    }
+
+    /// The `server_key_in_browser` refusals of the v1 route, for the Keys page.
+    pub fn server_key_use(&self) -> &ServerKeyUse {
+        &self.inner.server_key_use
     }
 
     /// The project limit for the rate limiter. When the key and the project have no limit, it is
@@ -248,6 +263,8 @@ impl Ingest {
                 limiter: RateLimiter::default(),
                 failures: FailureLimiter::default(),
                 default_rate_limit: settings.default_rate_limit,
+                browser_rate_limit: settings.browser_rate_limit,
+                server_key_use: ServerKeyUse::default(),
                 decode_slots: Arc::new(Semaphore::new(settings.decode_slots)),
                 decode_wait: settings.decode_wait,
                 body_timeout: settings.body_timeout,
@@ -308,7 +325,8 @@ impl Ingest {
     }
 
     /// The body of the `ingest-keys` tick: loads the key cache again when a key, a project or a
-    /// threshold rule changed, and writes `last_used_at`.
+    /// threshold rule changed, writes `last_used_at`, and writes the last `server_key_in_browser`
+    /// refusal of each key to the app cache.
     pub async fn refresh_keys(&self) {
         let state = &self.state;
         match state.keys().refresh().await {
@@ -320,6 +338,9 @@ impl Ingest {
         }
         if let Err(error) = state.keys().flush_used(state.now()).await {
             tracing::warn!(%error, "The ingest cannot write last_used_at of the keys.");
+        }
+        if let Err(error) = state.server_key_use().flush(state.now()).await {
+            tracing::warn!(%error, "The ingest cannot write the server keys that a browser page used.");
         }
     }
 }
