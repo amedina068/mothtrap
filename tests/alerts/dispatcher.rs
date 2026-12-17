@@ -349,6 +349,98 @@ async fn a_threshold_signal_uses_its_rule_and_the_cooldown(app: Application) -> 
 }
 
 #[laravel::test]
+async fn two_signals_of_one_threshold_rule_in_one_pass_send_one_alert(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let mut spike = rule(&s.project, "Spike", SignalKind::Threshold, &[&s.email]).await?;
+    update!(spike {
+        threshold_count: Some(100),
+        threshold_window_minutes: Some(60),
+        cooldown_minutes: 30,
+    })
+    .await?;
+    let first = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let second = issue(&s.project, "Bang", Level::Error, IssueStatus::Unresolved).await?;
+    for issue in [&first, &second] {
+        signal(
+            issue,
+            SignalKind::Threshold,
+            None,
+            Some(spike.id),
+            Some(json!({ "count": 120, "window_minutes": 60 })),
+        )
+        .await?;
+    }
+
+    // Both signals are in one pass, so the cooldown must use the alert of the first signal.
+    assert_eq!(
+        dispatch_json(&app).await,
+        json!({ "signals": 2, "notifications": 1, "skipped": 1, "failed": 0 })
+    );
+    queue.assert_pushed_times::<SendAlertNotification>(1);
+    let first_id = first.id;
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message.issue.as_ref().is_some_and(|issue| issue.id == first_id)
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_push_failure_after_the_commit_sends_no_duplicate(app: Application) -> laravel::Result<()> {
+    // The sync queue runs each job when the queue gets it. The webhook job fails, so the queue
+    // refuses the second job after the commit, when the email job already sent.
+    fake_http(&app).answer(FakeAnswer::Status(500, String::new()));
+    let mail = mail::fake();
+    let s = setup().await?;
+    let all = rule(&s.project, "All", SignalKind::NewIssue, &[&s.email, &s.webhook]).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let signal = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+    assert!(s.email.id < s.webhook.id, "the email job runs first");
+
+    let result = dispatcher::run(500).await?;
+    assert_eq!(result.signals, 1);
+    assert_eq!(result.failed, 1);
+    mail.assert_sent_times::<AlertMail>(1);
+
+    let marked = fresh(&signal).await;
+    assert!(marked.processed_at.is_some());
+    assert_eq!(marked.attempts, 1);
+    assert!(all.fresh().await?.unwrap().last_fired_at.is_some());
+
+    // The next pass does not read the signal again, so the email does not go out two times.
+    assert_eq!(dispatcher::run(500).await?, DispatchResult::default());
+    mail.assert_sent_times::<AlertMail>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_pass_stops_when_it_loses_the_lock(_app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "All", SignalKind::NewIssue, &[&s.email]).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let signal = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+
+    let held = cache::lock(LOCK, 120.seconds())?;
+    assert!(held.acquire().await?);
+    // The lock expired, and another dispatcher took it.
+    held.force_release().await?;
+    let other = cache::lock(LOCK, 120.seconds())?;
+    assert!(other.acquire().await?);
+
+    assert_eq!(dispatcher::run_holding(&held, 500).await?, DispatchResult::default());
+    queue.assert_nothing_pushed();
+    assert!(fresh(&signal).await.processed_at.is_none());
+
+    assert_eq!(dispatcher::run_holding(&other, 500).await?.notifications, 1);
+    other.release().await?;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_slack_and_discord_messages(app: Application) -> laravel::Result<()> {
     let http = fake_http(&app);
     let s = setup().await?;

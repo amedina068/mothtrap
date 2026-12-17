@@ -78,8 +78,9 @@ async fn the_golden_pairs_store_the_expected_events(laravel: Application) {
                 serde_json::to_string(&expected).unwrap()
             );
         }
-        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 4);
-        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 4);
+        let pairs = i64::try_from(pairs["pairs"].as_array().unwrap().len()).unwrap();
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, pairs);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, pairs);
     }
 }
 
@@ -760,4 +761,28 @@ async fn a_regression_reopens_a_resolved_issue(laravel: Application) {
     assert!(regressed);
     assert_eq!(status.as_deref(), Some("unresolved"));
     assert_eq!((times_seen, is_regression), (2, 1));
+}
+
+/// One event with the largest year of chrono made the worker panic. The worker then read the
+/// same batch again and again, and no project could store an event. Now the event gets the time
+/// when the server received it, and the next event is stored.
+#[laravel::test]
+async fn a_time_at_the_largest_year_does_not_stop_the_worker(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let bad = new_id();
+        send_event(
+            &app,
+            &json!({"event_id": bad, "message": "far future", "timestamp": "+262142-12-31T23:59:59.9999999"}),
+        )
+        .await;
+        app.process().await;
+        let good = new_id();
+        send_event(&app, &json!({"event_id": good, "message": "next event"})).await;
+        app.process().await;
+
+        let stored = app.payload(&hyphens(&bad)).await;
+        assert_eq!(stored["timestamp"], stored["received_at"]);
+        assert_eq!(app.payload(&hyphens(&good)).await["message"]["formatted"], "next event");
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
+    }
 }

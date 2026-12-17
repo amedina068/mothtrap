@@ -1,0 +1,58 @@
+name: Fuzz ingest-core
+
+# Runs the cargo-fuzz targets of crates/ingest-core each week, 10 minutes
+# for each target. A crash fails the job, and the job keeps the crash input
+# as an artifact. The targets read the untrusted SDK input: the envelope,
+# the Sentry and Rollbar normalization, the time readers, the scrubber and
+# the PHP closure names of the grouping.
+
+on:
+  schedule:
+    - cron: "41 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # cargo-fuzz needs a nightly toolchain. A fixed date keeps the runs
+  # comparable. Move it forward when it gets old.
+  FUZZ_TOOLCHAIN: "nightly-2026-12-16"
+  CARGO_FUZZ_VERSION: "0.13.2"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - envelope_parse
+          - normalize_sentry
+          - normalize_rollbar
+          - time_parse_value
+          - scrub
+          - plain_closures
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the toolchain and cargo-fuzz
+        run: |
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+          cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --locked --version "$CARGO_FUZZ_VERSION"
+
+      - name: Run the target for 10 minutes
+        working-directory: crates/ingest-core
+        run: cargo +"$FUZZ_TOOLCHAIN" fuzz run ${{ matrix.target }} -- -max_total_time=600 -rss_limit_mb=2048
+
+      - name: Keep the crash input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: crates/ingest-core/fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 30

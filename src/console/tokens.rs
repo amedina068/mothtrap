@@ -5,8 +5,8 @@ use laravel::console::{Console, command};
 use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
-use crate::models::{PersonalAccessToken, User};
-use crate::services::api_tokens::{self, USER_TYPE};
+use crate::models::User;
+use crate::services::api_tokens::{self, describe_tokens};
 
 /// Create an API token for a user.
 #[command("token:create")]
@@ -148,25 +148,6 @@ pub async fn token_list(
         .table(["ID", "Name", "User", "Abilities", "Last used", "Expires"], rows);
 
     Ok(EXIT_OK)
-}
-
-/// The fields of each token, oldest first. `user_id` limits the list to the tokens of one user.
-pub async fn describe_tokens(user_id: Option<i64>) -> laravel::Result<Vec<Value>> {
-    let mut query = PersonalAccessToken::query();
-
-    if let Some(user_id) = user_id {
-        query = query
-            .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id));
-    }
-
-    let tokens = query.order_by(PersonalAccessToken::id.asc()).get().await?;
-    let mut list = Vec::with_capacity(tokens.len());
-
-    for token in &tokens {
-        list.push(serde_json::to_value(api_tokens::describe(token).await?)?);
-    }
-
-    Ok(list)
 }
 
 /// Revoke one API token.

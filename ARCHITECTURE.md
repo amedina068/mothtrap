@@ -237,15 +237,15 @@ A regression: an event for a resolved issue sets `status = unresolved` and `is_r
 
 The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
-1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alert-dispatcher`, 120 s) lets one dispatcher run at a time.
-2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. A muted issue sends nothing.
-3. In one transaction, the pass queues one `SendAlertNotification` job for each channel and sets `last_fired_at` on the matched rules. Each signal gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
+1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alert-dispatcher`, 120 s) lets one dispatcher run at a time. A pass refreshes the lock each 30 s. If a refresh fails, the pass stops before the next signal.
+2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. The cooldown also counts an alert of an earlier signal in the same pass. A muted issue sends nothing.
+3. In one transaction, the pass queues one `SendAlertNotification` job for each channel, sets `last_fired_at` on the matched rules and sets `processed_at` on the signal. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
 5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal of the mail server (a 5xx reply) fails the job with no other try.
 
 The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded.
 
-The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. It stops after 10 s and reads at most 64 KiB of an answer. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
+The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. The HTTP request stops after 10 s, and it reads at most 64 KiB of an answer. The DNS check before the request has its own limit of 10 s, so a send can take up to 20 s. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
 
 `notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the rows of v0.2.0 still decrypt. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 
