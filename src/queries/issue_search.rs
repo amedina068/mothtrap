@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::models::Level;
+use crate::support::like;
 
 pub const MAX_TAGS: usize = 3;
 pub const MAX_TAG_KEY: usize = 64;
@@ -285,13 +286,7 @@ pub fn search(project_id: i64, filters: &IssueFilters) -> Builder {
     }
 
     if let Some(text) = &filters.query {
-        let pattern = format!(
-            "%{}%",
-            text.to_lowercase()
-                .replace('!', "!!")
-                .replace('%', "!%")
-                .replace('_', "!_")
-        );
+        let pattern = like::contains(text);
 
         query = query.filter(
             db::raw!("lower(issues.title) like {pattern} escape '!'")

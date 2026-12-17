@@ -15,7 +15,8 @@ use crate::actions::project_keys::{self, KeyChanges, NewKey};
 use crate::http::toast_success;
 use crate::models::{KeyKind, KeyScope, ProjectKey, User};
 use crate::queries;
-use crate::services::{project_access, project_urls, time_format};
+use crate::services::{project_access, project_urls};
+use crate::support::utc;
 
 #[laravel::input]
 pub struct StoreKey {
@@ -80,8 +81,8 @@ impl From<ProjectKey> for KeyRow {
             scope: key.scope,
             is_active: key.is_active,
             rate_limit_per_minute: key.rate_limit_per_minute,
-            last_used_at: time_format::iso(key.last_used_at),
-            created_at: time_format::iso(key.created_at),
+            last_used_at: utc::iso_opt(key.last_used_at),
+            created_at: utc::iso_opt(key.created_at),
         }
     }
 }

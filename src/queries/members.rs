@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 
 use laravel::prelude::*;
-use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::models::{OrganizationInvitation, OrganizationUser, Role, User};
+use crate::support::utc;
 
 /// A member of the organization. A list of fields, not the model, so a new column never reaches
 /// the page.
@@ -63,7 +63,7 @@ pub async fn members(organization_id: i64, with_emails: bool) -> laravel::Result
                 name: user.name,
                 email: with_emails.then_some(user.email),
                 role: membership.role,
-                joined_at: membership.created_at.map(utc),
+                joined_at: membership.created_at.map(utc::iso),
             })
         })
         .collect())
@@ -102,13 +102,8 @@ pub async fn open_invitations(organization_id: i64) -> laravel::Result<Vec<Invit
             invited_by: invitation.invited_by_user_id.and_then(|id| inviters.get(&id).cloned()),
             email: invitation.email,
             role: invitation.role,
-            expires_at: utc(invitation.expires_at),
+            expires_at: utc::iso(invitation.expires_at),
             expired: invitation.expires_at.is_past(),
         })
         .collect())
-}
-
-/// A time in UTC as the pages read it: `2026-12-21T10:00:00Z`.
-pub fn utc(time: Timestamp) -> String {
-    time.format("%Y-%m-%dT%H:%M:%SZ")
 }

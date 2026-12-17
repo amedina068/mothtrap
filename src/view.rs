@@ -5,6 +5,7 @@ use std::path::Path;
 use laravel::view::minijinja::{Environment, Value};
 use serde_json::Value as Json;
 
+use crate::support::file_cache::FileCache;
 use crate::support::html::escape;
 
 pub fn register(environment: &mut Environment<'static>) {
@@ -20,6 +21,17 @@ fn fonts() -> Value {
     Value::from_safe_string(render_fonts(&laravel::config().app.base_path.join("public")).unwrap_or_default())
 }
 
+/// The preload tags and the `@font-face` CSS of the font manifest.
+#[derive(Clone, Debug, Default)]
+struct Fonts {
+    tags: Vec<String>,
+    css: Option<String>,
+}
+
+/// The fonts of the last manifest that a page read. The manifest and the CSS change only when Vite
+/// starts or builds, so a page reads them again only when the manifest file changes.
+static FONTS: FileCache<Option<Fonts>> = FileCache::new();
+
 fn render_fonts(public: &Path) -> Option<String> {
     let hot = public.join("hot").is_file();
     let manifest_path = if hot {
@@ -27,9 +39,24 @@ fn render_fonts(public: &Path) -> Option<String> {
     } else {
         public.join("build/fonts-manifest.json")
     };
+    let fonts = FONTS.get(&manifest_path, || read_fonts(public, &manifest_path))?;
+    let mut tags = fonts.tags;
+
+    if let Some(css) = fonts.css {
+        let nonce = laravel::view::csp_nonce()
+            .map(|nonce| format!(r#" nonce="{}""#, escape(&nonce)))
+            .unwrap_or_default();
+
+        tags.push(format!("<style{nonce}>{css}</style>"));
+    }
+
+    Some(tags.join("\n"))
+}
+
+fn read_fonts(public: &Path, manifest_path: &Path) -> Option<Fonts> {
     let manifest: Json = serde_json::from_str(&std::fs::read_to_string(manifest_path).ok()?).ok()?;
 
-    let mut tags: Vec<String> = manifest["preloads"]
+    let tags: Vec<String> = manifest["preloads"]
         .as_array()
         .into_iter()
         .flatten()
@@ -55,13 +82,8 @@ fn render_fonts(public: &Path) -> Option<String> {
         (None, None) => None,
     };
 
-    if let Some(css) = css.filter(|css| !css.is_empty()) {
-        let nonce = laravel::view::csp_nonce()
-            .map(|nonce| format!(r#" nonce="{}""#, escape(&nonce)))
-            .unwrap_or_default();
-
-        tags.push(format!("<style{nonce}>{}</style>", css.replace("</", "<\\/")));
-    }
-
-    Some(tags.join("\n"))
+    Some(Fonts {
+        tags,
+        css: css.filter(|css| !css.is_empty()).map(|css| css.replace("</", "<\\/")),
+    })
 }

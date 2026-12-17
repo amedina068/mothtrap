@@ -11,9 +11,10 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::models::{Role, User};
-use crate::services::api_tokens::iso8601;
 use crate::services::app_url;
 use crate::support::crypto;
+use crate::support::like;
+use crate::support::utc::iso8601;
 
 /// How long a reset link works, as the reset links of the framework.
 pub const RESET_MINUTES: i64 = 60;
@@ -31,13 +32,7 @@ pub async fn search(text: &str, limit: Option<u64>) -> laravel::Result<Vec<User>
     let text = text.trim();
 
     if !text.is_empty() {
-        let pattern = format!(
-            "%{}%",
-            text.to_lowercase()
-                .replace('!', "!!")
-                .replace('%', "!%")
-                .replace('_', "!_")
-        );
+        let pattern = like::contains(text);
 
         query = query.filter(
             db::raw!("lower(name) like {pattern} escape '!'") | db::raw!("lower(email) like {pattern} escape '!'"),
@@ -118,7 +113,7 @@ pub async fn describe(users: &[User]) -> laravel::Result<Vec<Value>> {
 /// time, for 60 minutes. A new link replaces the last one.
 pub async fn reset_link(user: &User) -> laravel::Result<String> {
     let mut bytes = [0_u8; 32];
-    getrandom::fill(&mut bytes).map_err(|error| laravel::Error::msg(error.to_string()))?;
+    getrandom::fill(&mut bytes).context("the system random source failed")?;
     let token = URL_SAFE_NO_PAD.encode(bytes);
     let created = laravel::now().timestamp().as_millisecond();
     let entry = json!({ "hash": sign(&format!("{token}\n{}", user.email)), "created": created });

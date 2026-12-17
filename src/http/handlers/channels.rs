@@ -11,13 +11,14 @@ use serde_json::{Value, json};
 
 use crate::actions::notification_channels::{SavedChannel, create_channel, delete_channel, update_channel};
 use crate::alerts::deliver::{self, ChannelSendFailed};
-use crate::alerts::message::{AlertMessage, time};
+use crate::alerts::message::AlertMessage;
 use crate::alerts::rules;
 use crate::alerts::senders::{self, ChannelType, ConfigInput, EMAIL_FIX};
 use crate::models::{NotificationChannel, Role, User};
 use crate::queries;
 use crate::services::current_organization::{self, Membership};
 use crate::services::mail_health;
+use crate::support::utc;
 
 /// One row of the channel list. A list of fields, not the model, so the config never reaches the
 /// page.
@@ -60,7 +61,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                 name: channel.name,
                 is_active: channel.is_active,
                 last_error: channel.last_error,
-                last_error_at: channel.last_error_at.map(time),
+                last_error_at: channel.last_error_at.map(utc::iso),
             }
         })
         .collect();

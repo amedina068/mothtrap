@@ -7,7 +7,10 @@
 //! secret and the recovery codes are stored encrypted with `APP_KEY`, in the PHP `encrypt()` form
 //! (a serialized PHP string), so a row that the PHP app wrote still works.
 
+use std::fmt::Write as _;
+
 use hmac::{Hmac, KeyInit, Mac};
+use laravel::prelude::*;
 use qrcode::{Color, QrCode};
 use sha1::Sha1;
 
@@ -29,7 +32,7 @@ pub const SECRET_BYTES: usize = 20;
 /// A new secret: 20 random bytes as 32 base32 characters.
 pub fn generate_secret() -> laravel::Result<String> {
     let mut bytes = [0_u8; SECRET_BYTES];
-    getrandom::fill(&mut bytes).map_err(|error| laravel::Error::msg(error.to_string()))?;
+    getrandom::fill(&mut bytes).context("the system random source failed")?;
 
     Ok(base32_encode(&bytes))
 }
@@ -50,7 +53,7 @@ pub fn random_alphanumeric(length: usize) -> laravel::Result<String> {
     let mut buffer = [0_u8; 64];
 
     while output.len() < length {
-        getrandom::fill(&mut buffer).map_err(|error| laravel::Error::msg(error.to_string()))?;
+        getrandom::fill(&mut buffer).context("the system random source failed")?;
 
         // 248 is the largest multiple of 62 below 256, so each character is equally likely.
         for byte in buffer.iter().filter(|byte| **byte < 248) {
@@ -125,7 +128,9 @@ pub fn otpauth_url(issuer: &str, email: &str, secret: &str) -> String {
 pub fn qr_svg(data: &str) -> laravel::Result<String> {
     const QUIET_ZONE: usize = 4;
 
-    let code = QrCode::new(data.as_bytes()).map_err(|error| laravel::Error::msg(error.to_string()))?;
+    // `QrError` is not a `std::error::Error`, so the text carries it.
+    let code = QrCode::new(data.as_bytes())
+        .map_err(|error| laravel::Error::msg(format!("the QR code of the setup cannot be made: {error}")))?;
     let width = code.width();
     let size = width + 2 * QUIET_ZONE;
     let mut dark = String::new();
@@ -134,7 +139,8 @@ pub fn qr_svg(data: &str) -> laravel::Result<String> {
         if *color == Color::Dark {
             let x = index % width + QUIET_ZONE;
             let y = index / width + QUIET_ZONE;
-            dark.push_str(&format!("M{x} {y}h1v1h-1z"));
+            // Writing to a String cannot fail.
+            let _ = write!(dark, "M{x} {y}h1v1h-1z");
         }
     }
 
@@ -180,13 +186,19 @@ fn unserialize_string(plain: &str) -> Option<&str> {
 }
 
 fn raw_url_encode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(byte).to_string(),
-            _ => format!("%{byte:02X}"),
-        })
-        .collect()
+    let mut encoded = String::with_capacity(value.len());
+
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => encoded.push(char::from(byte)),
+            // Writing to a String cannot fail.
+            _ => {
+                let _ = write!(encoded, "%{byte:02X}");
+            }
+        }
+    }
+
+    encoded
 }
 
 fn base32_encode(bytes: &[u8]) -> String {

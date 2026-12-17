@@ -93,10 +93,7 @@ impl ValidatesRequest for ProjectChanges {
     /// 404 for a project that the user cannot see, then `ProjectPolicy::update`: 403 for a member.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
         let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
-        let project_id = request
-            .route("project")
-            .and_then(|id| id.parse::<u64>().ok())
-            .or_abort(StatusCode::NOT_FOUND)?;
+        let project_id = super::route_id(request, "project")?;
         let (_, role) = super::project(token, project_id).await?;
 
         if role < project_access::MANAGE {

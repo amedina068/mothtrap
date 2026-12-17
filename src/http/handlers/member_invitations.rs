@@ -10,8 +10,8 @@ use crate::actions::invitations;
 use crate::http::handlers::members::managing_membership;
 use crate::http::toast_success as toast;
 use crate::models::{OrganizationInvitation, Role, User};
-use crate::queries::members::utc;
 use crate::services::current_organization;
+use crate::support::utc;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -39,7 +39,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         json!({
             "email": created.invitation.email,
             "url": created.url,
-            "expires_at": utc(created.invitation.expires_at),
+            "expires_at": utc::iso(created.invitation.expires_at),
         }),
     )?;
 

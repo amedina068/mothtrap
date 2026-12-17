@@ -13,9 +13,9 @@ use serde_json::Value;
 use crate::config::trust::Trust;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::models::User;
-use crate::services::api_tokens::iso8601;
 use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
 use crate::support::utc;
+use crate::support::utc::iso8601;
 
 pub const OK: &str = "ok";
 pub const WARN: &str = "warn";

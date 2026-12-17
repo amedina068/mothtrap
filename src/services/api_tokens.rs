@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::models::{PersonalAccessToken, User};
 use crate::services::two_factor::random_alphanumeric;
 use crate::support::crypto::constant_time_eq;
+use crate::support::utc::iso8601;
 
 pub const ISSUES_READ: &str = "issues:read";
 pub const ISSUES_WRITE: &str = "issues:write";
@@ -460,11 +461,6 @@ pub fn describe_with(token: &PersonalAccessToken, user: Option<&User>) -> TokenD
         expires_at: token.expires_at.map(iso8601),
         created_at: token.created_at.map(iso8601),
     }
-}
-
-/// `toIso8601String()` of Carbon in UTC: `2026-12-14T10:00:00+00:00`.
-pub fn iso8601(time: Timestamp) -> String {
-    time.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
 }
 
 /// Deletes each token of a user, for example after a password reset. Returns the number of

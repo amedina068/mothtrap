@@ -138,14 +138,19 @@ pub async fn rows(project_id: i64, filters: &IssueFilters, page: u64) -> laravel
     }))
 }
 
-/// The number of issues of the project in each status.
+/// The number of issues of the project in each status. The count reads each issue of the
+/// project, so it stays in the cache for `TOTAL_TTL` seconds, as the totals do. A state change
+/// from the dashboard makes it old at once (`forget_totals`).
 pub async fn status_counts(project_id: i64) -> laravel::Result<Value> {
-    let counts: HashMap<String, i64> =
+    let version: i64 = cache::get(&version_key(project_id)).await?.unwrap_or(0);
+    let key = format!("project:{project_id}:issues:status-counts:{version}");
+    let counts: HashMap<String, i64> = cache::remember(&key, TOTAL_TTL.seconds(), async move || {
         db::query!("SELECT status, COUNT(*) AS aggregate FROM issues WHERE project_id = {project_id} GROUP BY status")
             .select_as::<(String, i64)>()
-            .await?
-            .into_iter()
-            .collect();
+            .await
+            .map(|rows| rows.into_iter().collect::<HashMap<String, i64>>())
+    })
+    .await?;
     let count = |status: &str| counts.get(status).copied().unwrap_or(0);
 
     Ok(json!({

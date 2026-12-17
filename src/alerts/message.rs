@@ -4,12 +4,12 @@
 //! The field order is the key order of the PHP array, because the generic webhook posts this
 //! struct as its JSON body, and the body must stay byte-identical to the PHP app.
 
-use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alerts::text;
 use crate::models::{Issue, NotificationChannel, Project};
+use crate::support::utc;
 
 /// The `type` of the test button.
 pub const KIND_TEST: &str = "test";
@@ -76,7 +76,7 @@ impl AlertMessage {
         Self {
             kind: Self::type_of(signal.kind).to_owned(),
             delivery_id: laravel::str::uuid().to_string(),
-            created_at: time(laravel::now().timestamp()),
+            created_at: utc::iso(laravel::now().timestamp()),
             project: Some(ProjectPart {
                 id: project.id,
                 name: project.name.clone(),
@@ -88,8 +88,8 @@ impl AlertMessage {
                 level: enum_name(&issue.level),
                 status: enum_name(&issue.status),
                 times_seen: issue.times_seen,
-                first_seen: Some(time(issue.first_seen)),
-                last_seen: Some(time(issue.last_seen)),
+                first_seen: Some(utc::iso(issue.first_seen)),
+                last_seen: Some(utc::iso(issue.last_seen)),
                 url: issue_url(project.id, issue.id),
             }),
             event: Some(EventPart {
@@ -107,7 +107,7 @@ impl AlertMessage {
         Self {
             kind: KIND_TEST.to_owned(),
             delivery_id: laravel::str::uuid().to_string(),
-            created_at: time(laravel::now().timestamp()),
+            created_at: utc::iso(laravel::now().timestamp()),
             project: None,
             issue: None,
             event: None,
@@ -188,11 +188,6 @@ impl AlertMessage {
     pub fn level(&self) -> Option<&str> {
         self.issue.as_ref().map(|issue| issue.level.as_str())
     }
-}
-
-/// A time as `YYYY-MM-DDTHH:MM:SSZ` in UTC.
-pub fn time(timestamp: Timestamp) -> String {
-    timestamp.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
 /// The URL of the issue page.
