@@ -19,9 +19,6 @@ use axum::http::StatusCode;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-/// The worker checks the schema again after 2 seconds.
-const SCHEMA_POLL: Duration = Duration::from_millis(2100);
-
 fn report(app: &TestApp) -> Value {
     app.state.metrics().report(&app.state.now(), app.state.spool())
 }
@@ -33,6 +30,8 @@ async fn the_worker_waits_for_the_schema_and_keeps_the_events(laravel: Applicati
         .with_settings(|s| {
             s.spool_max_bytes = 1024 * 1024;
             s.spool_project_max_percent = 100;
+            // Each tick checks the schema again, so the test does not wait 2 seconds.
+            s.schema_poll = Duration::ZERO;
         })
         .await;
     app.exec(&format!(
@@ -74,7 +73,6 @@ async fn the_worker_waits_for_the_schema_and_keeps_the_events(laravel: Applicati
         "INSERT INTO migrations (migration, batch) VALUES ('{EXPECTED_MIGRATION}', 2)"
     ))
     .await;
-    tokio::time::sleep(SCHEMA_POLL).await;
     laravel.tick(WORKER_TICK).await.expect("the tick runs");
 
     let health = report(&app);
@@ -124,7 +122,8 @@ async fn the_worker_waits_for_the_first_load_of_the_keys(laravel: Application) {
 
     // The next start cannot read the keys.
     app.exec("ALTER TABLE project_keys RENAME TO project_keys_moved").await;
-    let app = app.restart().await;
+    // The restart also sets the schema check on each tick, so the test does not wait 2 seconds.
+    let app = app.with_settings(|s| s.schema_poll = Duration::ZERO).await;
     assert!(!app.state.keys().snapshot().is_loaded());
     assert_eq!(app.state.spool().pending(), 1);
 
@@ -140,7 +139,6 @@ async fn the_worker_waits_for_the_first_load_of_the_keys(laravel: Application) {
 
     // The database is ready. The next check of the worker loads the keys and writes the event.
     app.exec("ALTER TABLE project_keys_moved RENAME TO project_keys").await;
-    tokio::time::sleep(SCHEMA_POLL).await;
     laravel.tick(WORKER_TICK).await.expect("the tick runs");
 
     assert!(app.state.keys().snapshot().is_loaded());

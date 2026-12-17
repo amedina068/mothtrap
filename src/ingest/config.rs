@@ -17,6 +17,8 @@ pub const DEFAULT_RATE_LIMIT: i64 = 1000;
 /// The part of the spool, in percent, that one project can fill.
 /// RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT changes it.
 pub const DEFAULT_SPOOL_PROJECT_MAX_PERCENT: u64 = 50;
+/// The time between two schema checks while the worker waits for the schema.
+pub const DEFAULT_SCHEMA_POLL: Duration = Duration::from_secs(2);
 /// The time that a request waits for a decode slot. Then it gets 429.
 pub const DEFAULT_DECODE_WAIT: Duration = Duration::from_secs(1);
 /// The time that the ingest waits for one read of a request body. Then the request gets 408.
@@ -98,6 +100,9 @@ pub struct Settings {
     pub body_timeout: Duration,
     /// The bytes that all the requests with no checked key can hold together.
     pub unverified_body_bytes: usize,
+    /// The time between two schema checks while the worker waits for the schema. A test sets 0,
+    /// so it does not wait for the next check.
+    pub schema_poll: Duration,
 }
 
 impl Settings {
@@ -113,6 +118,7 @@ impl Settings {
             decode_wait: DEFAULT_DECODE_WAIT,
             body_timeout: DEFAULT_BODY_TIMEOUT,
             unverified_body_bytes: DEFAULT_UNVERIFIED_BODY_BYTES,
+            schema_poll: DEFAULT_SCHEMA_POLL,
         }
     }
 

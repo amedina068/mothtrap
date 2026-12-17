@@ -368,9 +368,15 @@ async fn harness_the_health_route_hides_the_detail_from_a_remote_client(laravel:
 
 /// The app with its real middleware in the `staging` environment, where `TrustHosts` checks
 /// the host. The tests of the database run only in `testing`, so this app has an empty
-/// in-memory database and a spool of its own.
+/// in-memory database and a new spool folder under `target/testing`. The test removes the folder.
 fn staging_app() -> Application {
-    let spool = std::env::temp_dir().join(format!("rustybar-staging-spool-{}", std::process::id()));
+    let testing = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/testing");
+    std::fs::create_dir_all(&testing).expect("the testing folder");
+    let spool = tempfile::Builder::new()
+        .prefix("staging-spool-")
+        .tempdir_in(&testing)
+        .expect("the spool folder")
+        .keep();
     app::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -406,4 +412,11 @@ async fn harness_an_sdk_with_another_host_reaches_the_ingest(laravel: Applicatio
 
     let page = laravel.get("/login").header("host", "rustybar:8080").await;
     assert_eq!(page.status(), StatusCode::BAD_REQUEST);
+
+    let spool = laravel
+        .config()
+        .section::<app::ingest::config::IngestConfig>()
+        .spool_dir
+        .clone();
+    let _ = std::fs::remove_dir_all(spool.expect("the staging app has a spool folder"));
 }
