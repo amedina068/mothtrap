@@ -56,7 +56,7 @@
       "theme": "[Filtered]"
     },
     "data": {
-      "email": "ana@example.com",
+      "email": "[Filtered]",
       "password": "[Filtered]",
       "password_confirmation": "[Filtered]",
       "card_number": "[Filtered]",

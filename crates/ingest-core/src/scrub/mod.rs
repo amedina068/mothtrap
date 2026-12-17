@@ -15,6 +15,10 @@
 //!
 //! The scrubber ignores an item that it cannot read.
 //!
+//! The default rules have the same key words and text rules as the
+//! scrubber of the rustybar SDKs (`rustybar-php/src/Scrubber.php`). The
+//! text rules are in the module `text`.
+//!
 //! The scrubber fails closed. If it cannot read the scrubbed event back
 //! into the model, `scrub` returns an error, and the worker drops the
 //! event. The worker never stores an event that the scrubber did not
@@ -28,6 +32,8 @@ use serde_json::{Map, Value};
 use crate::limits::MAX_FREE_STRING_CHARS;
 use crate::model::{Event, FILTERED};
 use crate::normalize::cut;
+
+mod text;
 
 /// The words of default rule 3. The scrubber compares them with the key
 /// after `normal_key`.
@@ -54,8 +60,27 @@ const SENSITIVE_WORDS: [&str; 20] = [
     "ssn",
 ];
 
+/// More words of default rule 3, the same as `SDK_WORDS` of the SDKs. A
+/// key that contains one of them is sensitive. `PHPSESSID` matches
+/// `sessid`, and `SENTRY_DSN` matches `dsn`.
+const SDK_WORDS: [&str; 5] = ["signature", "jwt", "bearer", "sessid", "dsn"];
+
+/// Short words of default rule 3. They match only a whole part of the key.
+/// The parts are split at `_`, `.`, `[` and `]`. So `otp_code` matches and
+/// `footprint` does not.
+const PART_WORDS: [&str; 4] = ["sig", "otp", "pin", "sid"];
+
+/// Very common words of default rule 3. They match only the whole key or
+/// its last part after `.`, `[` or `]`. So `user[code]` and `redis.key`
+/// match, and `status_code` and `exit_code` do not.
+const KEY_WORDS: [&str; 2] = ["code", "key"];
+
 /// The headers of default rule 1.
 const SENSITIVE_HEADERS: [&str; 4] = ["authorization", "proxy-authorization", "cookie", "set-cookie"];
+
+/// The headers that hold a URL. They get the rules of `request.url`, for
+/// example a reset token in the path of `Referer`.
+const URL_HEADERS: [&str; 2] = ["referer", "origin"];
 
 /// The maximum compiled size of one project pattern.
 const PATTERN_SIZE_LIMIT: usize = 1 << 20;
@@ -256,6 +281,12 @@ impl Scrubber {
                     *value = Value::String(FILTERED.into());
                 } else {
                     self.entry(name, value);
+                    if URL_HEADERS.contains(&lower.as_str())
+                        && let Value::String(url) = value
+                        && let Cow::Owned(scrubbed) = self.url(url)
+                    {
+                        *url = scrubbed;
+                    }
                 }
             }
         }
@@ -386,23 +417,38 @@ impl Scrubber {
         }
     }
 
-    /// Applies the `query_string` rules to the query of a URL. The path and
-    /// the fragment stay. A URL that does not change is not copied.
+    /// Applies the `query_string` rules to the query of a URL. With the
+    /// default rules, rule 6 applies to the part before the query: the
+    /// password of the user info and the token-like path parts become
+    /// `[Filtered]`, and rule 5 and rule 4 apply to each path part. The
+    /// fragment stays. A URL that does not change is not copied.
     fn url<'a>(&self, url: &'a str) -> Cow<'a, str> {
         let (rest, fragment) = match url.split_once('#') {
             Some((rest, fragment)) => (rest, Some(fragment)),
             None => (url, None),
         };
-        let Some((path, query)) = rest.split_once('?') else {
-            return Cow::Borrowed(url);
+        let (path, query) = match rest.split_once('?') {
+            Some((path, query)) => (path, Some(query)),
+            None => (rest, None),
         };
-        let Cow::Owned(query) = self.query_string(query) else {
-            return Cow::Borrowed(url);
+        let path = if self.defaults {
+            text::url_path(path, &|key| self.sensitive_key(key), &|part| {
+                self.text(part).into_owned()
+            })
+        } else {
+            Cow::Borrowed(path)
         };
+        let query = query.map(|query| self.query_string(query));
+        let query_changed = matches!(query, Some(Cow::Owned(_)));
+        if matches!(path, Cow::Borrowed(_)) && !query_changed {
+            return Cow::Borrowed(url);
+        }
         let mut scrubbed = String::with_capacity(url.len() + FILTERED.len());
-        scrubbed.push_str(path);
-        scrubbed.push('?');
-        scrubbed.push_str(&query);
+        scrubbed.push_str(&path);
+        if let Some(query) = query {
+            scrubbed.push('?');
+            scrubbed.push_str(&query);
+        }
         if let Some(fragment) = fragment {
             scrubbed.push('#');
             scrubbed.push_str(fragment);
@@ -468,8 +514,7 @@ impl Scrubber {
 
     fn sensitive_key(&self, key: &str) -> bool {
         let key = normal_key(key);
-        (self.defaults && SENSITIVE_WORDS.iter().any(|word| key.contains(word)))
-            || self.words.iter().any(|word| key.contains(word.as_str()))
+        (self.defaults && default_sensitive(&key)) || self.words.iter().any(|word| key.contains(word.as_str()))
     }
 
     fn text_value(&self, value: &mut Value) {
@@ -480,10 +525,19 @@ impl Scrubber {
         }
     }
 
-    /// Applies rule 4 and the project patterns to one string.
+    /// Applies rule 5, rule 4 and the project patterns to one string.
     fn text<'a>(&self, text: &'a str) -> Cow<'a, str> {
         let mut result = if self.defaults {
-            filter_cards(text)
+            match text::values(text, &|key| self.sensitive_key(key)) {
+                Cow::Borrowed(text) => filter_cards(text),
+                Cow::Owned(text) => {
+                    let cards = match filter_cards(&text) {
+                        Cow::Owned(cards) => Some(cards),
+                        Cow::Borrowed(_) => None,
+                    };
+                    Cow::Owned(cards.unwrap_or(text))
+                }
+            }
         } else {
             Cow::Borrowed(text)
         };
@@ -518,9 +572,18 @@ impl Scrubber {
                 scrubbed.push_str(FILTERED);
             } else if let Some(value) = value {
                 let text = self.text(value);
-                changed |= matches!(text, Cow::Owned(_));
                 scrubbed.push('=');
-                scrubbed.push_str(&text);
+                if matches!(text, Cow::Owned(_)) {
+                    changed = true;
+                    scrubbed.push_str(&text);
+                } else if self.defaults && self.encoded_secret(value) {
+                    // For example `ana%40example.com`: the decoded value
+                    // has an email.
+                    changed = true;
+                    scrubbed.push_str(FILTERED);
+                } else {
+                    scrubbed.push_str(value);
+                }
             }
         }
         if changed {
@@ -529,6 +592,29 @@ impl Scrubber {
             Cow::Borrowed(query)
         }
     }
+
+    /// True when a percent-encoded query value has a secret after the
+    /// decode, for example an email or a JWT. The rules of `text` find it.
+    fn encoded_secret(&self, value: &str) -> bool {
+        if !value.contains(['%', '+']) {
+            return false;
+        }
+        let decoded: String = form_urlencoded::parse(format!("={value}").as_bytes())
+            .next()
+            .map(|(_, decoded)| decoded.into_owned())
+            .unwrap_or_default();
+        decoded != value && matches!(self.text(&decoded), Cow::Owned(_))
+    }
+}
+
+/// Default rule 3 for a key in the form of `normal_key`.
+fn default_sensitive(key: &str) -> bool {
+    SENSITIVE_WORDS.iter().chain(&SDK_WORDS).any(|word| key.contains(word))
+        || key.split(['_', '.', '[', ']']).any(|part| PART_WORDS.contains(&part))
+        || key
+            .rsplit(['.', '[', ']'])
+            .find(|part| !part.is_empty())
+            .is_some_and(|last| KEY_WORDS.contains(&last))
 }
 
 /// Reads the event back into the model after the scrubber changed it.
@@ -770,11 +856,13 @@ mod tests {
         assert_eq!(scrubbed["request"]["headers"]["Accept"], "a");
         assert_eq!(scrubbed["request"]["cookies"]["theme"], FILTERED);
         assert_eq!(scrubbed["request"]["data"]["user"]["password"], FILTERED);
-        assert_eq!(scrubbed["request"]["data"]["user"]["email"], "ana@example.com");
+        // Rule 5: an email in a string of the request data.
+        assert_eq!(scrubbed["request"]["data"]["user"]["email"], FILTERED);
         // Rule 4 does not apply to numbers.
         assert_eq!(scrubbed["request"]["data"]["amount"], 4_111_111_111_111_111_u64);
         assert_eq!(scrubbed["extra"]["client_secret"], FILTERED);
         assert_eq!(scrubbed["extra"]["retry"], 1);
+        // The fields of `user` other than `user.data` stay.
         assert_eq!(scrubbed["user"]["email"], "ana@example.com");
         assert_eq!(scrubbed["user"]["data"]["session_id"], FILTERED);
         assert_eq!(scrubbed["contexts"]["billing"]["stripe_secret"], FILTERED);
@@ -873,7 +961,11 @@ mod tests {
             "https://api.example.com/v1/me?access_token=[Filtered]&page=2#top"
         );
         assert_eq!(crumbs[0]["data"]["status_code"], 200);
-        assert_eq!(crumbs[1]["data"]["url"], "/callback?code=1&client_secret=[Filtered]");
+        // `code` is the whole key, so it is sensitive (an OAuth code).
+        assert_eq!(
+            crumbs[1]["data"]["url"],
+            "/callback?code=[Filtered]&client_secret=[Filtered]"
+        );
         assert_eq!(crumbs[1]["data"]["http.query"], "?token=[Filtered]&page=2");
         assert_eq!(crumbs[2]["data"]["to"], "/b");
     }
@@ -883,17 +975,22 @@ mod tests {
         // Grouping and search need these values. docs/event-model.md
         // records this decision.
         let raw = event(json!({
-            "transaction": "/reset-password/{token}",
-            "tags": {"session": "abc", "api_key": "k"},
-            "user": {"id": "token-42"},
+            "transaction": "/reset-password/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8",
+            "tags": {"session": "abc", "api_key": "k", "customer": "ana@example.com"},
+            "user": {"id": "token-42", "email": "ana@example.com"},
         }));
 
         let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
-        assert_eq!(scrubbed["transaction"], "/reset-password/{token}");
+        assert_eq!(
+            scrubbed["transaction"],
+            "/reset-password/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8"
+        );
         assert_eq!(scrubbed["tags"]["session"], "abc");
         assert_eq!(scrubbed["tags"]["api_key"], "k");
+        assert_eq!(scrubbed["tags"]["customer"], "ana@example.com");
         assert_eq!(scrubbed["user"]["id"], "token-42");
+        assert_eq!(scrubbed["user"]["email"], "ana@example.com");
     }
 
     #[test]
@@ -924,10 +1021,8 @@ mod tests {
 
         let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
 
-        assert_eq!(
-            scrubbed["request"]["data"],
-            "email=ana%40example.com&password=[Filtered]"
-        );
+        // The decoded email matches rule 5, so the value is filtered.
+        assert_eq!(scrubbed["request"]["data"], "email=[Filtered]&password=[Filtered]");
     }
 
     #[test]
@@ -955,6 +1050,181 @@ mod tests {
         let raw = event(json!({"request": {"data": "total = 5 & password later"}}));
         let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
         assert_eq!(scrubbed["request"]["data"], "total = 5 & password later");
+    }
+
+    #[test]
+    fn the_sdk_key_words_match() {
+        let scrubber = Scrubber::defaults();
+        // Substring words.
+        for key in ["x_signature", "jwt", "Bearer-Token", "PHPSESSID", "SENTRY_DSN"] {
+            assert!(scrubber.sensitive_key(key), "{key}");
+        }
+        // Whole part words, split at `_`, `.`, `[` and `]`.
+        for key in ["sig", "otp_code", "user.pin", "user[sid]", "X-Sig"] {
+            assert!(scrubber.sensitive_key(key), "{key}");
+        }
+        for key in ["design", "footprint", "spinner", "inside", "signal", "opinion"] {
+            assert!(!scrubber.sensitive_key(key), "{key}");
+        }
+        // The whole key or its last part only.
+        for key in ["code", "Key", "user[code]", "redis.key", "params[key]"] {
+            assert!(scrubber.sensitive_key(key), "{key}");
+        }
+        for key in [
+            "status_code",
+            "exit_code",
+            "postcode",
+            "keyboard",
+            "monkey",
+            "code.function",
+            "key_count",
+        ] {
+            assert!(!scrubber.sensitive_key(key), "{key}");
+        }
+        // With the defaults off, the SDK words do not apply.
+        assert!(!Scrubber::new(false, None).sensitive_key("otp"));
+    }
+
+    #[test]
+    fn the_sdk_key_words_apply_in_each_place() {
+        let raw = event(json!({
+            "request": {
+                "query_string": "code=abc&page=2",
+                "headers": {"X-Signature": "s1", "Accept": "a"},
+                "env": {"SENTRY_LARAVEL_DSN": "https://k@o.example/1"},
+            },
+            "extra": {"otp": "123456", "pin": "1234", "status_code": 500, "user": {"key": "k"}},
+        }));
+
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
+
+        assert_eq!(scrubbed["request"]["query_string"], "code=[Filtered]&page=2");
+        assert_eq!(scrubbed["request"]["headers"]["X-Signature"], FILTERED);
+        assert_eq!(scrubbed["request"]["headers"]["Accept"], "a");
+        assert_eq!(scrubbed["request"]["env"]["SENTRY_LARAVEL_DSN"], FILTERED);
+        assert_eq!(scrubbed["extra"]["otp"], FILTERED);
+        assert_eq!(scrubbed["extra"]["pin"], FILTERED);
+        assert_eq!(scrubbed["extra"]["status_code"], 500);
+        assert_eq!(scrubbed["extra"]["user"]["key"], FILTERED);
+    }
+
+    #[test]
+    fn the_fields_that_the_dashboard_reads_stay() {
+        let raw = event(json!({
+            "exception": {"values": [{
+                "type": "E",
+                "value": "Request failed with status 500",
+                "mechanism": {"type": "generic", "handled": false, "data": {"function": "setTimeout"}},
+            }]},
+            "breadcrumbs": [
+                {"timestamp": "2026-12-11T10:39:59.000000Z", "level": "info", "type": "http", "data": {
+                    "method": "POST", "url": "https://api.example.com/v1/charges", "status_code": 402,
+                }},
+                {"timestamp": "2026-12-11T10:39:59.000000Z", "level": "info", "type": "navigation",
+                 "data": {"from": "/cart", "to": "/checkout/77"}},
+            ],
+            "contexts": {"trace": {"op": "http.server", "data": {
+                "code.function": "store", "http.response.status_code": 500,
+            }}},
+        }));
+
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw.clone()).unwrap()).unwrap();
+
+        assert_eq!(scrubbed, serde_json::to_value(raw).unwrap());
+    }
+
+    #[test]
+    fn the_text_rules_apply_to_free_text() {
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.c2lnbmF0dXJl";
+        let key = format!("rbs_{}", "0123456789abcdef".repeat(2));
+        let raw = event(json!({
+            "message": {"formatted": format!("Login failed: password=hunter2 key {key}")},
+            "exception": {"values": [{
+                "type": "QueryException",
+                "value": "SQLSTATE[23000]: Duplicate entry 'ana@example.com' for key 'users_email_unique'",
+            }]},
+            "breadcrumbs": [{"timestamp": "2026-12-11T10:39:59.000000Z", "level": "info", "type": "default",
+                "message": format!("GET /me with Authorization: Bearer {jwt}")}],
+            "extra": {"hash": "$2y$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ012", "plan": "pro"},
+            "request": {"url": format!("https://shop.example.com/me?t={jwt}&page=2")},
+        }));
+
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
+
+        assert_eq!(
+            scrubbed["message"]["formatted"],
+            "Login failed: password=[Filtered] key [Filtered]"
+        );
+        assert_eq!(
+            scrubbed["exception"]["values"][0]["value"],
+            "SQLSTATE[23000]: Duplicate entry '[Filtered]' for key 'users_email_unique'"
+        );
+        assert_eq!(
+            scrubbed["breadcrumbs"][0]["message"],
+            "GET /me with Authorization: Bearer [Filtered]"
+        );
+        assert_eq!(scrubbed["extra"]["hash"], FILTERED);
+        assert_eq!(scrubbed["extra"]["plan"], "pro");
+        // A JWT in the query of a URL, under a key that is not sensitive.
+        assert_eq!(
+            scrubbed["request"]["url"],
+            "https://shop.example.com/me?t=[Filtered]&page=2"
+        );
+    }
+
+    #[test]
+    fn token_like_path_parts_of_a_url_are_filtered() {
+        let token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8";
+        let uuid = "0f9c3b52-7a1e-4d3c-9b8a-1c2d3e4f5a6b";
+        let raw = event(json!({
+            "request": {
+                "url": format!("https://ana:hunter2@shop.example.com/reset/{token}?page=2#top"),
+                "headers": {"Referer": format!("https://shop.example.com/verify/{token}/{uuid}")},
+            },
+            "breadcrumbs": [
+                {"timestamp": "2026-12-11T10:39:59.000000Z", "level": "info", "type": "http",
+                 "data": {"url": format!("/invite/{token}")}},
+                {"timestamp": "2026-12-11T10:39:59.000000Z", "level": "info", "type": "http",
+                 "data": {"url": format!("/orders/{uuid}/items/42")}},
+            ],
+        }));
+
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
+
+        assert_eq!(
+            scrubbed["request"]["url"],
+            "https://ana:[Filtered]@shop.example.com/reset/[Filtered]?page=2#top"
+        );
+        assert_eq!(
+            scrubbed["request"]["headers"]["Referer"],
+            format!("https://shop.example.com/verify/[Filtered]/{uuid}")
+        );
+        assert_eq!(scrubbed["breadcrumbs"][0]["data"]["url"], "/invite/[Filtered]");
+        // A UUID and a short id stay.
+        assert_eq!(
+            scrubbed["breadcrumbs"][1]["data"]["url"],
+            format!("/orders/{uuid}/items/42")
+        );
+
+        // With the defaults off, the path stays.
+        let raw = event(json!({"request": {"url": format!("https://shop.example.com/reset/{token}")}}));
+        let scrubbed = serde_json::to_value(Scrubber::new(false, None).scrub(raw).unwrap()).unwrap();
+        assert_eq!(
+            scrubbed["request"]["url"],
+            format!("https://shop.example.com/reset/{token}")
+        );
+    }
+
+    #[test]
+    fn a_url_with_nothing_to_filter_is_not_copied() {
+        let scrubber = Scrubber::defaults();
+        for url in [
+            "https://shop.example.com/checkout/77?page=2#top",
+            "/orders/0f9c3b52-7a1e-4d3c-9b8a-1c2d3e4f5a6b",
+            "https://example.com",
+        ] {
+            assert!(matches!(scrubber.url(url), Cow::Borrowed(_)), "{url}");
+        }
     }
 
     #[test]
