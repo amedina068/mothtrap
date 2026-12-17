@@ -144,7 +144,7 @@ The worker writes to the database only when the `migrations` table has a row for
 - The HTTP side accepts the events and writes them to the spool.
 - `worker.status` is `waiting`, and `worker.lag_seconds` grows.
 - The ingest checks the schema every 2 seconds. It writes this line at the start of the wait, and then one time every 30 seconds:
-  `The ingest worker is waiting for the schema and the keys. It writes no event until they are ready.` The `reason` field tells why, for example `The database schema is not ready. The migrations table has no row for <name>. ...`
+  `The ingest worker is waiting for the schema and the keys. It writes no event until they are ready.` The `reason` field tells why, for example `the database schema is not ready: the migrations table has no row for <name> (run the migrate command)`.
 - When the row appears, the worker writes the events of the spool to the database. The process does not restart.
 
 If the spool is full during the wait, the routes answer `429` with `Retry-After: 10`, and `rate_limited` counts each answer. The SDKs send the events again later. With events of 2 KiB, the default spool of 512 MiB holds about 260,000 events. At 1,000 events each second, that is about 4 minutes. If a migration runs longer and the SDKs send many events, set `RUSTYBAR_SPOOL_MAX_MB` higher before the upgrade.
@@ -159,8 +159,8 @@ The ingest writes one log line when the spool crosses a mark. It does not write 
 
 | Level | Line | When |
 |---|---|---|
-| `WARN` | `The spool is at 81 percent of its limit. At 100 percent the ingest answers 429. ...` | The size of the spool reaches 80 percent of `spool.max_bytes`. |
-| `INFO` | `The spool is below 70 percent of its limit again (65 percent).` | After the warning, the size goes below 70 percent. |
+| `WARN` | `The spool reached 80 percent of its limit. At 100 percent the ingest answers 429. ...` | The size of the spool reaches 80 percent of `spool.max_bytes`. The `percent`, `size` and `max` fields give the values. |
+| `INFO` | `The spool is below 70 percent of its limit again.` | After the warning, the size goes below 70 percent. |
 
 The two marks are different, so a spool that stays near 80 percent writes one warning, not one line for each change. The ingest also checks the size when it starts, so a spool that is above 80 percent after a restart writes the warning again.
 

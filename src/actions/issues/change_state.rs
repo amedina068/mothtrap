@@ -134,7 +134,7 @@ pub async fn change_many(
 
 /// Each member of the organization of the project can change its issues. Else 403.
 pub(crate) async fn authorize(project: &Project, actor: &User) -> laravel::Result<()> {
-    project_access::role_in(actor.id, project.organization_id)
+    project_access::role_in(actor.id, project)
         .await?
         .or_abort(403)
         .map(|_| ())

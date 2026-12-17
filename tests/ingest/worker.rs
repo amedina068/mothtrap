@@ -811,3 +811,24 @@ async fn a_time_at_the_largest_year_does_not_stop_the_worker(laravel: Applicatio
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
     }
 }
+
+/// The tags of an event go in with one INSERT for each 100 tags. An event with 150 tags needs
+/// two statements, and each tag must be in `event_tags`.
+#[laravel::test]
+async fn an_event_with_150_tags_stores_each_tag(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let mut event = sentry_event(&new_id(), "E", "f", 1);
+    let tags: serde_json::Map<String, Value> = (0..150)
+        .map(|n| (format!("tag{n}"), json!(format!("value{n}"))))
+        .collect();
+    event["tags"] = Value::Object(tags);
+    assert_eq!(send_event(&app, &event).await.status, StatusCode::OK);
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM event_tags").await, 150);
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM event_tags WHERE \"key\" = 'tag149' AND \"value\" = 'value149'")
+            .await,
+        1
+    );
+}

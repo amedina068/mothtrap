@@ -7,7 +7,7 @@ use app::models::{KeyKind, KeyScope, ProjectKey, Role};
 use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::{key, member_of, project_workspace};
+use support::{key, member_of, other_project, project_workspace};
 
 async fn fresh(key: &ProjectKey) -> laravel::Result<ProjectKey> {
     Ok(ProjectKey::find(key.id).await?.expect("the key exists"))
@@ -219,6 +219,44 @@ async fn a_sentry_key_gets_no_scope(app: Application) -> laravel::Result<()> {
     assert_eq!(created.kind, KeyKind::Sentry);
     assert_eq!(created.scope, None);
     assert_eq!(created.rate_limit_per_minute, None);
+
+    Ok(())
+}
+
+/// An owner of one organization cannot write the keys of a project of another organization. Each
+/// write answers 404, the same as for a project that does not exist, and changes nothing.
+#[laravel::test]
+async fn a_key_write_on_a_project_of_another_organization_answers_404(app: Application) -> laravel::Result<()> {
+    let (user, _, _) = project_workspace(Role::Owner).await?;
+    let foreign = other_project().await?;
+    let foreign_key = key(&foreign, "Default", KeyKind::Sentry, None).await?;
+    let base = format!("{}/{}", keys_url(foreign.id), foreign_key.id);
+
+    app.post(keys_url(foreign.id))
+        .acting_as(&user)
+        .form([("name", "Mine"), ("kind", "sentry")])
+        .await
+        .assert_not_found();
+    app.patch(&base)
+        .acting_as(&user)
+        .json(json!({ "name": "Taken", "is_active": false }))
+        .await
+        .assert_not_found();
+    app.post(format!("{base}/rotate"))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+    app.post(format!("{base}/reveal"))
+        .acting_as(&user)
+        .with_session(json!({ PASSWORD_CONFIRMED_AT: laravel::now().timestamp().as_second() }))
+        .await
+        .assert_not_found();
+
+    let unchanged = fresh(&foreign_key).await?;
+    assert_eq!(unchanged.name, "Default");
+    assert!(unchanged.is_active);
+    assert_eq!(unchanged.public_key.as_str(), foreign_key.public_key.as_str());
+    assert_eq!(ProjectKey::query().count().await?, 1);
 
     Ok(())
 }
