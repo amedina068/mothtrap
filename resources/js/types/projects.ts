@@ -66,3 +66,21 @@ export type ServerToken = { id: number; name: string; value: string };
 
 /** A row action of a project key that sends a request. */
 export type KeyAction = 'toggle' | 'reveal';
+
+/** The last use of one legacy protocol (Sentry or Rollbar) in a project. */
+export type LegacyProtocolUse = {
+    protocol: 'sentry' | 'rollbar';
+    label: string;
+    /** ISO 8601 in UTC. */
+    last_used_at: string;
+};
+
+/**
+ * The notice of a project that sent Sentry or Rollbar payloads in the last
+ * 7 days. The shared prop `legacy_notice` holds it on a project page.
+ */
+export type LegacyNotice = {
+    project_id: number;
+    protocols: LegacyProtocolUse[];
+    migrate_url: string;
+};

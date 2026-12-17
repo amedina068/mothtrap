@@ -33,6 +33,9 @@ struct ProjectCard {
     name: String,
     slug: String,
     platform: Option<String>,
+    /// True when the project sent Sentry or Rollbar payloads in the last 7 days. The card shows a
+    /// "Legacy SDK" badge.
+    legacy_sdk: bool,
 }
 
 /// `GET /projects`: the project list of the organization. The counts come in a second request.
@@ -51,6 +54,11 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
 
     let projects = queries::projects::live_of_organization(membership.organization.id).await?;
     let ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
+    let legacy: Vec<ProjectId> = queries::legacy_keys::recent(Some(ids.clone()))
+        .await?
+        .into_iter()
+        .map(|row| row.project_id)
+        .collect();
     let cards: Vec<ProjectCard> = projects
         .into_iter()
         .map(|project| ProjectCard {
@@ -58,6 +66,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             name: project.name,
             slug: project.slug,
             platform: project.platform,
+            legacy_sdk: legacy.contains(&project.id),
         })
         .collect();
 

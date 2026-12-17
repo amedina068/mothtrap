@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use laravel::config::Section;
 
+use crate::ingest::http::deprecation::{SUNSET_VARIABLE, parse_sunset};
+
 /// The spool folder when `RUSTYBAR_SPOOL_DIR` is not set, relative to the base path.
 pub const DEFAULT_SPOOL_DIR: &str = "storage/app/spool";
 /// The spool limit in MiB when `RUSTYBAR_SPOOL_MAX_MB` is not set.
@@ -53,6 +55,10 @@ pub struct IngestConfig {
     /// The events of one client address each minute with a browser key.
     #[env("RUSTYBAR_BROWSER_RATE_LIMIT")]
     pub browser_rate_limit: Option<String>,
+    /// The removal date of the Sentry and Rollbar routes, for the `Sunset` header. No value means
+    /// no header.
+    #[env("RUSTYBAR_LEGACY_SUNSET")]
+    pub legacy_sunset: Option<String>,
 }
 
 impl IngestConfig {
@@ -72,6 +78,7 @@ impl IngestConfig {
                 "RUSTYBAR_DEFAULT_RATE_LIMIT" => &self.default_rate_limit,
                 "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT" => &self.spool_project_max_percent,
                 "RUSTYBAR_BROWSER_RATE_LIMIT" => &self.browser_rate_limit,
+                "RUSTYBAR_LEGACY_SUNSET" => &self.legacy_sunset,
                 _ => return None,
             };
             value.clone()
@@ -113,6 +120,9 @@ pub struct Settings {
     /// The time between two schema checks while the worker waits for the schema. A test sets 0,
     /// so it does not wait for the next check.
     pub schema_poll: Duration,
+    /// The removal date of the Sentry and Rollbar routes (`RUSTYBAR_LEGACY_SUNSET`). The legacy
+    /// routes send it in the `Sunset` header.
+    pub legacy_sunset: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl Settings {
@@ -130,6 +140,7 @@ impl Settings {
             body_timeout: DEFAULT_BODY_TIMEOUT,
             unverified_body_bytes: DEFAULT_UNVERIFIED_BODY_BYTES,
             schema_poll: DEFAULT_SCHEMA_POLL,
+            legacy_sunset: None,
         }
     }
 
@@ -139,8 +150,9 @@ impl Settings {
     }
 
     /// Reads `RUSTYBAR_SPOOL_DIR`, `RUSTYBAR_SPOOL_MAX_MB`, `RUSTYBAR_INGEST_BATCH`,
-    /// `RUSTYBAR_DEFAULT_RATE_LIMIT`, `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT` and
-    /// `RUSTYBAR_BROWSER_RATE_LIMIT`. An empty value is the same as no value.
+    /// `RUSTYBAR_DEFAULT_RATE_LIMIT`, `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`,
+    /// `RUSTYBAR_BROWSER_RATE_LIMIT` and `RUSTYBAR_LEGACY_SUNSET`. An empty value is the same as no
+    /// value.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let var = |name: &str| {
             get(name)
@@ -188,6 +200,9 @@ impl Settings {
                         "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT is \"{value}\". Use a number from 1 to 100, for example 50."
                     )
                 })?;
+        }
+        if let Some(value) = var(SUNSET_VARIABLE) {
+            settings.legacy_sunset = Some(parse_sunset(&value)?);
         }
         Ok(settings)
     }
@@ -270,5 +285,21 @@ mod tests {
         let huge = (u64::MAX / 1024).to_string();
         let error = Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_MAX_MB").then(|| huge.clone())).unwrap_err();
         assert!(error.starts_with("RUSTYBAR_SPOOL_MAX_MB is"), "{error}");
+    }
+
+    #[test]
+    fn the_legacy_sunset_has_no_default_and_must_be_a_date() {
+        assert_eq!(Settings::from_lookup(|_| None).unwrap().legacy_sunset, None);
+
+        let settings =
+            Settings::from_lookup(|name| (name == "RUSTYBAR_LEGACY_SUNSET").then(|| "2027-04-01".into())).unwrap();
+        assert_eq!(
+            settings.legacy_sunset.map(|time| time.to_rfc3339()).as_deref(),
+            Some("2027-04-01T00:00:00+00:00")
+        );
+
+        let error =
+            Settings::from_lookup(|name| (name == "RUSTYBAR_LEGACY_SUNSET").then(|| "soon".into())).unwrap_err();
+        assert!(error.starts_with("RUSTYBAR_LEGACY_SUNSET is"), "{error}");
     }
 }

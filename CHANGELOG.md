@@ -27,10 +27,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The clock correction of the protocol v1. When `sent_at` and `received_at` differ by more than 60 seconds, the worker moves the event `timestamp` and each breadcrumb `timestamp` by the difference. `contexts.rustybar.clock_skew_seconds` gets `received_at` minus `sent_at` in whole seconds. A positive value means that the clock of the client is behind.
 - The module rule of JavaScript frames. A frame of a v1 `javascript` event with no `module` gets the path of its URL with no content hash: `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`. A new deploy of a Vite bundle thus keeps the fingerprint. The Sentry and Rollbar routes do not change.
 - Spool record version 2. It adds the `sdk` and `sent_at` of the batch to the record of each v1 event. The worker still reads version 1 records. An older binary cannot read a v1 event record, so let the spool drain before a downgrade.
+- `doctor` has a new check, `legacy_protocols`. It lists the projects that sent Sentry or Rollbar payloads in the last 7 days. The check is `warn` when the list is not empty. With `--json`, the check has a `projects` list with `id`, `name`, `protocols` and `last_used_at`. The MCP tool `run-doctor` gives the same check.
+- The project pages show a notice when a Sentry key or a Rollbar token of the project was used in the last 7 days. The notice names the protocol, the last use and the migration guide. Each member can hide it for 7 days. The hide is for one user and one project, and it lives in the app cache. The shared prop `legacy_notice` holds the notice.
+- The Projects page shows a "Legacy SDK" badge on each project that sent Sentry or Rollbar payloads in the last 7 days. Each project card has the new field `legacy_sdk`.
+- The public page `/docs/migrate` links to the migration guides from Rollbar and from Sentry.
+- The ingest logs one warning for each Sentry key or Rollbar token each day (UTC) that a request uses it: "Project <name> still sends Sentry payloads with key <id>. Move to the rustybar SDK before v1.0.0." The line gives the id of the key, never its value.
+- `RUSTYBAR_LEGACY_SUNSET` sets the removal date of the Sentry and Rollbar routes. Use an HTTP date or an RFC 3339 date, for example `2027-04-01`. When it has a value, the answers of these routes have a `Sunset` header (RFC 8594). It has no default. A value that is not a date stops the start of the app.
 
 ### Deprecated
 
+- The Sentry routes (`/api/<id>/envelope/`, `/api/<id>/store/`) and the Rollbar route (`/api/1/item/`). Their answers now have a `Deprecation` header. A project that uses them shows a notice.
 - The Sentry keys and the Rollbar tokens. A new project does not get them. The Keys page can still add them until v1.0.0.
+- Each answer of the Sentry and Rollbar routes has the headers `Deprecation: @<unix time>` (RFC 9745) and `Link: <APP_URL/docs/migrate>; rel="deprecation"`. All status codes get them, also a refusal, a `429` and the CORS preflight. `Access-Control-Expose-Headers` names `Deprecation`, `Sunset` and `Link`, so a browser SDK can read them. The v1 route has no `Link` and no `Deprecation` header.
 
 ### Docs
 
