@@ -37,7 +37,10 @@ export type ProjectKey = {
     id: number;
     name: string;
     kind: 'rustybar' | 'sentry' | 'rollbar';
-    /** Masked for a server key and a post_server_item token. See `masked`. */
+    /**
+     * The hint of a server key (the database holds only its digest), or the
+     * masked value of a post_server_item token. See `masked`.
+     */
     public_key: string;
     /** True for a server key and a post_server_item token. The page always masks them. */
     masked: boolean;
@@ -51,8 +54,8 @@ export type ProjectKey = {
 };
 
 /**
- * The `server_token` flash of a create, rotate or reveal of a server key or a
- * server token. It shows one time.
+ * The `server_token` flash of a create or a rotate of a server key, or of a
+ * create, rotate or reveal of a server token. It shows one time.
  */
 export type ServerToken = { id: number; name: string; value: string };
 

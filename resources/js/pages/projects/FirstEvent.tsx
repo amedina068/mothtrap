@@ -1,7 +1,9 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { CircleCheck, CirclePause } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useRef, useState } from 'react';
 
+import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { Time } from '@/components/common/Time';
 import { CodeBlock } from '@/components/setup/CodeBlock';
 import { SdkSnippetTabs } from '@/components/setup/SdkSnippetTabs';
@@ -17,6 +19,7 @@ import {
 } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import { index as keysIndex, store as storeKey } from '@/routes/projects/keys';
+import type { ServerToken } from '@/types/projects';
 import type {
     FirstEvent as FirstEventData,
     ProjectConnection,
@@ -162,6 +165,15 @@ function Section({
     );
 }
 
+/** The `server_token` flash of a new project, or null. */
+function flashedServerKey(
+    flash: Record<string, unknown> | undefined,
+): ServerToken | null {
+    const value = flash?.server_token as ServerToken | undefined;
+
+    return typeof value?.value === 'string' ? value : null;
+}
+
 export default function FirstEvent({
     project,
     connection,
@@ -171,6 +183,13 @@ export default function FirstEvent({
     can,
 }: FirstEventProps) {
     const { run, processing } = useMutation();
+    const heading = useRef<HTMLHeadingElement>(null);
+    const { flash } = usePage();
+    // The create of the project flashes its new server key one time. The
+    // live poll reloads the page, so the page keeps the key in its state.
+    const [serverKey, setServerKey] = useState(() =>
+        flashedServerKey(flash as Record<string, unknown> | undefined),
+    );
     const title = `Send the first event to ${project.name}`;
 
     const createBrowserToken = () =>
@@ -194,7 +213,11 @@ export default function FirstEvent({
 
             <div className="flex max-w-2xl flex-col gap-8">
                 <div className="flex flex-col gap-1">
-                    <h1 className="text-xl font-semibold break-words">
+                    <h1
+                        ref={heading}
+                        tabIndex={-1}
+                        className="text-xl font-semibold break-words outline-none"
+                    >
                         {title}
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
@@ -204,6 +227,17 @@ export default function FirstEvent({
                         arrives.
                     </p>
                 </div>
+
+                {serverKey && (
+                    <OneTimeSecretBanner
+                        title={`Copy the server key ${serverKey.name} now.`}
+                        hint="A rustybar SDK sends with it from the back end (RUSTYBAR_KEY). To get a new value, rotate the key on the keys page."
+                        copyLabel="Copy the server key"
+                        value={serverKey.value}
+                        onDone={() => setServerKey(null)}
+                        focusAfterDone={heading}
+                    />
+                )}
 
                 <LiveStatus firstEvent={firstEvent} />
 

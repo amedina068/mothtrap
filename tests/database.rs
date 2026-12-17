@@ -1,3 +1,4 @@
+use app::actions::project_keys;
 use laravel::db::{self, AssertSqlSafe};
 use laravel::testing::prelude::*;
 
@@ -123,20 +124,9 @@ async fn the_default_seeder_creates_no_user(app: Application) -> laravel::Result
 /// The name of the migration that gives each project its rustybar keys.
 const RUSTYBAR_KEYS_MIGRATION: &str = "2026_12_17_000100_add_rustybar_keys_to_projects";
 
-/// Runs the rustybar keys migration one more time: it removes its row from `migrations`, then runs
-/// `migrate`.
+/// Runs the rustybar keys migration one more time.
 async fn run_rustybar_keys_migration(app: &Application) -> laravel::Result<()> {
-    db::query!("DELETE FROM migrations WHERE migration = {RUSTYBAR_KEYS_MIGRATION}")
-        .delete()
-        .await?;
-    app.command_args(["migrate", "--force"]).await.assert_successful();
-
-    let ran = db::query!("SELECT COUNT(*) FROM migrations WHERE migration = {RUSTYBAR_KEYS_MIGRATION}")
-        .scalar::<i64>()
-        .await?;
-    assert_eq!(ran, Some(1));
-
-    Ok(())
+    rerun_migration(app, RUSTYBAR_KEYS_MIGRATION).await
 }
 
 /// The kind, the scope and the first 4 characters of each key of the project, by id.
@@ -250,9 +240,105 @@ async fn the_migration_gives_each_project_a_server_key_and_a_browser_key(app: Ap
     Ok(())
 }
 
-/// The rustybar keys migration adds rows only, so the ingest does not wait for it.
+/// The rustybar keys migrations add rows and change values only, so the ingest does not wait for
+/// them.
 #[test]
 fn the_rustybar_keys_migration_is_not_the_expected_migration_of_the_ingest() {
     assert_eq!(app::ingest::store::schema::EXPECTED_MIGRATION, EXPECTED_MIGRATION);
     assert_ne!(EXPECTED_MIGRATION, RUSTYBAR_KEYS_MIGRATION);
+    assert_ne!(EXPECTED_MIGRATION, HASH_SERVER_KEYS_MIGRATION);
+}
+
+/// The name of the migration that hashes the rustybar server keys in clear text.
+const HASH_SERVER_KEYS_MIGRATION: &str = "2026_12_17_000200_hash_rustybar_server_keys";
+
+/// Each key of the project, by id: the kind, the scope and the stored value.
+async fn stored_keys(project_id: i64) -> laravel::Result<Vec<(String, Option<String>, String)>> {
+    #[derive(db::FromRow)]
+    struct Row {
+        kind: String,
+        scope: Option<String>,
+        #[db(rename = "public_key")]
+        value: String,
+    }
+
+    Ok(
+        db::query!("SELECT kind, scope, public_key FROM project_keys WHERE project_id = {project_id} ORDER BY id")
+            .select_as::<Row>()
+            .await?
+            .into_iter()
+            .map(|row| (row.kind, row.scope, row.value))
+            .collect(),
+    )
+}
+
+#[laravel::test]
+async fn the_migration_replaces_each_server_key_in_clear_text_with_its_digest(app: Application) -> laravel::Result<()> {
+    let at = "'2026-12-11 09:00:00'";
+    // Test keys, not keys of an instance.
+    let clear = "rbs_0123456789abcdef0123456789abcdef";
+    let other = "rbs_fedcba9876543210fedcba9876543210";
+    let hashed = project_keys::digest(other).expect("a server key").to_string();
+    let browser = "rbp_00112233445566778899aabbccddeeff";
+    let token = "1123456789abcdef0123456789abcdef";
+
+    for sql in [
+        format!(
+            "INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (1, 'Acme', 'acme', {at}, {at})"
+        ),
+        format!(
+            "INSERT INTO projects (id, organization_id, name, slug, created_at, updated_at) VALUES \
+             (1, 1, 'Shop', 'shop', {at}, {at})"
+        ),
+        format!(
+            "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES \
+             (1, 'Server key', 'rustybar', '{clear}', 'server', true, {at}, {at}), \
+             (1, 'New server key', 'rustybar', '{hashed}', 'server', true, {at}, {at}), \
+             (1, 'Browser key', 'rustybar', '{browser}', 'browser', true, {at}, {at}), \
+             (1, 'Server', 'rollbar', '{token}', 'post_server_item', true, {at}, {at})"
+        ),
+    ] {
+        db::default_connection()?.query(AssertSqlSafe(sql)).statement().await?;
+    }
+
+    rerun_migration(&app, HASH_SERVER_KEYS_MIGRATION).await?;
+
+    // The migration has its own copy of the digest. It gives the value of the app.
+    let expected = vec![
+        (
+            "rustybar".to_owned(),
+            Some("server".to_owned()),
+            project_keys::digest(clear).expect("a server key").to_string(),
+        ),
+        ("rustybar".to_owned(), Some("server".to_owned()), hashed.clone()),
+        ("rustybar".to_owned(), Some("browser".to_owned()), browser.to_owned()),
+        (
+            "rollbar".to_owned(),
+            Some("post_server_item".to_owned()),
+            token.to_owned(),
+        ),
+    ];
+    assert_eq!(stored_keys(1).await?, expected);
+    assert!(stored_keys(1).await?.iter().all(|(_, _, value)| value != clear));
+
+    // A second run changes nothing.
+    rerun_migration(&app, HASH_SERVER_KEYS_MIGRATION).await?;
+    assert_eq!(stored_keys(1).await?, expected);
+
+    Ok(())
+}
+
+/// Removes the row of the migration from `migrations`, then runs `migrate`.
+async fn rerun_migration(app: &Application, name: &str) -> laravel::Result<()> {
+    db::query!("DELETE FROM migrations WHERE migration = {name}")
+        .delete()
+        .await?;
+    app.command_args(["migrate", "--force"]).await.assert_successful();
+
+    let ran = db::query!("SELECT COUNT(*) FROM migrations WHERE migration = {name}")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(ran, Some(1));
+
+    Ok(())
 }

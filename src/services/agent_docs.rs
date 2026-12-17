@@ -173,7 +173,7 @@ pub fn llms_txt(site: &str) -> String {
         .map(str::to_owned),
     );
     out.push(format!(
-        "data.project.rustybar has the URL and the keys. With --legacy-keys, data.project also has the DSN and the Rollbar token. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
+        "data.project.rustybar has the URL and the keys. The server key shows only in the run that creates the owner. With --legacy-keys, data.project also has the DSN and the Rollbar token. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
     ));
     out.extend(
         [

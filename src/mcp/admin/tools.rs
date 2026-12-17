@@ -120,7 +120,13 @@ async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
     .await?;
 
     Ok(match created {
-        Ok(project) => ok(&json!({ "project": projects::describe(&project, None).await? })),
+        Ok(created) => {
+            // The full server key shows only here, one time.
+            let mut described = projects::describe(&created.project, None).await?;
+            projects::with_server_key(&mut described, &created.server_key.value);
+
+            ok(&json!({ "project": described }))
+        }
         Err(invalid) => error(
             "invalid_project",
             &invalid.to_string(),

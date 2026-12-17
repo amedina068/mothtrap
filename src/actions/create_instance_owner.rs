@@ -6,7 +6,8 @@ use laravel::hash::{self, Password, PasswordHash};
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::actions::create_project::create_project;
+use crate::actions::create_project::create_project_with_keys;
+use crate::actions::project_keys::CreatedKey;
 use crate::models::{Organization, OrganizationUser, Role, User};
 use crate::services::instance_setup;
 use crate::support::transaction;
@@ -25,6 +26,13 @@ pub struct NewOwner {
     pub project: Option<String>,
 }
 
+/// The new owner and the server key of the first project. The server key shows one time.
+#[derive(Debug, Clone)]
+pub struct FirstOwner {
+    pub user: User,
+    pub server_key: CreatedKey,
+}
+
 /// Creates the owner only when the instance has no user yet. Two requests can pass the first
 /// check at the same time. The lock and the second check inside the transaction make sure that
 /// only one owner gets created. Returns `None` when a user already exists.
@@ -32,7 +40,7 @@ pub struct NewOwner {
 /// On SQLite, the queue worker and the scheduler of a new container write at the same time as
 /// `install`. A transaction that read before such a write cannot write, so the
 /// transaction runs again, up to 3 times.
-pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>> {
+pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<FirstOwner>> {
     // bcrypt runs before the lock and the transaction, so they are not held during the hash.
     let password = hash::make(&owner.password).await?;
 
@@ -54,7 +62,7 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>
     .await
 }
 
-async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Result<User> {
+async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Result<FirstOwner> {
     let organization_name = filled(owner.organization.as_deref())
         .unwrap_or(DEFAULT_ORGANIZATION)
         .to_owned();
@@ -82,9 +90,12 @@ async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Res
     })
     .await?;
 
-    create_project(&organization, &project_name, None).await?;
+    let project = create_project_with_keys(&organization, &project_name, None).await?;
 
-    Ok(user)
+    Ok(FirstOwner {
+        user,
+        server_key: project.server_key,
+    })
 }
 
 fn filled(value: Option<&str>) -> Option<&str> {

@@ -52,10 +52,24 @@ function KeyValue({
         );
     }
 
-    // A server key or a server token: the props hold a masked value only.
-    const secret =
-        projectKey.kind === 'rustybar' ? 'server key' : 'server token';
+    // A rustybar server key: the database holds only its digest, so the
+    // props hold its hint, and nobody can see the key again.
+    if (projectKey.kind === 'rustybar') {
+        return (
+            <div className="flex min-w-0 flex-col gap-1">
+                <code className="truncate font-mono text-[0.8125rem] text-muted-foreground">
+                    {projectKey.public_key}
+                </code>
+                <p className="text-sm text-muted-foreground">
+                    {canManage
+                        ? 'rustybar shows a server key one time, when it is new. Rotate this key to see a new value.'
+                        : 'rustybar shows a server key one time, when it is new. Only an owner or an admin can rotate it.'}
+                </p>
+            </div>
+        );
+    }
 
+    // A Rollbar server token: the props hold a masked value only.
     return (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-col gap-1">
@@ -64,8 +78,8 @@ function KeyValue({
                 </code>
                 <p className="text-sm text-muted-foreground">
                     {canManage
-                        ? `Reveal shows the full ${secret} one time. rustybar asks for your password first.`
-                        : `Only an owner or an admin can see this ${secret}.`}
+                        ? 'Reveal shows the full server token one time. rustybar asks for your password first.'
+                        : 'Only an owner or an admin can see this server token.'}
                 </p>
             </div>
             {canManage && (

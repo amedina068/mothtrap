@@ -71,21 +71,29 @@ test.describe('project keys page', () => {
             server.getByRole('button', { name: 'Reveal Server token' }),
         ).toBeVisible();
 
-        // The rustybar keys come first. The server key is masked, and the
-        // browser key is public. The Sentry and Rollbar keys are legacy keys.
+        // The rustybar keys come first. The server key shows its hint, and
+        // the browser key is public. The Sentry and Rollbar keys are legacy
+        // keys.
         await expect(
             main.getByRole('heading', { level: 2, name: 'rustybar keys' }),
         ).toBeVisible();
         await expect(
             main.getByRole('button', { name: 'Copy the rustybar URL' }),
         ).toBeVisible();
+        // The database holds only the digest of the server key: the page
+        // shows its hint and has no Reveal button.
         const serverKey = keyItem(page, 'Server key');
         await expect(serverKey.locator('code')).toHaveText(
-            `rbs_${'•'.repeat(32)}`,
+            /^rbs_•{28}[0-9a-f]{4}$/,
         );
         await expect(
-            serverKey.getByRole('button', { name: 'Reveal Server key' }),
+            serverKey.getByText('Rotate this key to see a new value.', {
+                exact: false,
+            }),
         ).toBeVisible();
+        await expect(
+            serverKey.getByRole('button', { name: /^Reveal/ }),
+        ).toHaveCount(0);
         await expect(
             keyItem(page, 'Browser key').getByRole('button', {
                 name: 'Copy the key Browser key',

@@ -1,10 +1,14 @@
 //! Finds and describes projects for the REST API, the MCP servers and the CLI, as
 //! `App\Support\Instance\Projects` and `App\Support\ServerTokens` in the PHP app.
 //!
-//! The rustybar server key and the Rollbar `post_server_item` token can write any event to the
-//! project, so only an owner or an admin sees them, and an API token also needs `projects:write`.
-//! Other callers get the masked values, `rustybar.server_key_masked: true` and
-//! `rollbar.access_token_masked: true`. The CLI and the instance-admin server see them in full.
+//! The Rollbar `post_server_item` token can write any event to the project, so only an owner or
+//! an admin sees it, and an API token also needs `projects:write`. Other callers get the masked
+//! value and `rollbar.access_token_masked: true`. The CLI and the instance-admin server see it in
+//! full.
+//!
+//! The database holds only the digest of a rustybar server key. So `rustybar.server_key` is null
+//! in each list and show answer, and `rustybar.server_key_hint` names the key. A create answer
+//! gives the full key one time (`with_server_key`).
 
 use std::collections::HashMap;
 
@@ -13,7 +17,8 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::models::{
-    IssueStatus, KeyKind, KeyScope, Organization, OrganizationId, Project, ProjectId, ProjectKey, Role, User, UserId,
+    IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey, Role, User,
+    UserId,
 };
 use crate::services::api_tokens::{ApiToken, PROJECTS_WRITE};
 use crate::services::{project_access, project_urls};
@@ -28,15 +33,14 @@ pub fn is_platform_name(platform: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-/// True when the token user sees the server key and the server token of the project: an owner or
-/// an admin of its organization, with a token that allows `projects:write`.
+/// True when the token user sees the server token of the project: an owner or an admin of its
+/// organization, with a token that allows `projects:write`.
 pub fn token_sees_server_token(role: Role, token: &ApiToken) -> bool {
     role >= project_access::MANAGE && token.allows(PROJECTS_WRITE)
 }
 
 /// The values that an SDK needs, as `Project::connectionDetails()`. With `masked = Some(...)` the
-/// server key and the server token are masked when the flag is true, and `server_key_masked` and
-/// `access_token_masked` say which.
+/// server token is masked when the flag is true, and `access_token_masked` says which.
 pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Result<Value> {
     let keys = ActiveKeys::of(&[project.id]).await?;
 
@@ -95,21 +99,13 @@ fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -
     let urls = project_urls::rollbar();
     let token = server.map(|key| key.public_key.to_string());
 
-    let mut rustybar = json!({
+    // The database holds only the digest of the server key, so the answer has its hint only.
+    let rustybar = json!({
         "url": project_urls::rustybar(),
-        "server_key": server_key.map(|key| key.public_key.to_string()),
+        "server_key": Value::Null,
+        "server_key_hint": server_key.map(ProjectKey::visible_public_key),
         "browser_key": keys.browser_key.get(&project.id).map(|key| key.public_key.to_string()),
     });
-
-    if let Some(masked) = masked {
-        let hide = masked && server_key.is_some();
-
-        if hide {
-            rustybar["server_key"] = json!(server_key.map(ProjectKey::visible_public_key));
-        }
-
-        rustybar["server_key_masked"] = json!(hide);
-    }
 
     let mut rollbar = json!({
         "endpoint": urls.endpoint,
@@ -135,6 +131,14 @@ fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -
         "rollbar": rollbar,
         "rustybar": rustybar,
     })
+}
+
+/// Puts the full server key of a new project into the `rustybar` object of a `connection` or a
+/// `describe` value. Only a create answer calls it, because only a create has the full key.
+pub fn with_server_key(described: &mut Value, server_key: &KeyValue) {
+    if let Some(rustybar) = described.get_mut("rustybar") {
+        rustybar["server_key"] = json!(server_key.as_str());
+    }
 }
 
 /// The fields of a project that an agent needs, as `Projects::describe()`. `masked` is as in
@@ -222,7 +226,8 @@ pub async fn describe_many(
         .collect())
 }
 
-/// The keys of a project, oldest first. A Sentry key has its DSN. The CLI shows each key in full.
+/// The keys of a project, oldest first. A Sentry key has its DSN. The CLI shows each key in full,
+/// except a rustybar server key: the database holds only its digest, so the CLI shows its hint.
 pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
     let keys = ProjectKey::query()
         .filter(ProjectKey::project_id.eq(project.id))
@@ -239,7 +244,11 @@ pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
                 "id": key.id,
                 "name": key.name,
                 "kind": key.kind,
-                "public_key": key.public_key.as_str(),
+                "public_key": if key.kind == KeyKind::Rustybar {
+                    key.visible_public_key()
+                } else {
+                    key.public_key.to_string()
+                },
                 "scope": key.scope,
                 "is_active": key.is_active,
                 "dsn": dsn,

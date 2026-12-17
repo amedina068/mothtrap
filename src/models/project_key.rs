@@ -8,6 +8,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::project_keys;
 use crate::models::ProjectId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -46,8 +47,9 @@ pub struct ProjectKey {
     pub project_id: ProjectId,
     pub name: String,
     pub kind: KeyKind,
-    /// A server token or a server key is a secret. Never send it in a prop, except one time in a
-    /// flash.
+    /// A server token is a secret. Never send it in a prop, except one time in a flash. For a
+    /// rustybar server key, the column holds only a digest (`project_keys::digest`). The digest
+    /// never goes out either.
     #[serde(skip)]
     pub public_key: KeyValue,
     pub scope: Option<KeyScope>,
@@ -136,11 +138,25 @@ impl ProjectKey {
         )
     }
 
+    /// True for a Rollbar `post_server_item` token. Its full value is in the database, so an owner
+    /// or an admin can see it again after a password confirmation. A rustybar server key has only
+    /// its digest in the database, so nobody can see it again: a rotate gives a new key.
+    pub fn is_revealable(&self) -> bool {
+        self.kind == KeyKind::Rollbar && self.scope == Some(KeyScope::PostServerItem)
+    }
+
     /// The value that a page may show: the full key, or the first 4 characters of a server token
-    /// and a dot for each other character.
+    /// and a dot for each other character. A rustybar server key shows `rbs_`, 28 dots and the
+    /// last 4 characters of the key, which its digest keeps.
     pub fn visible_public_key(&self) -> String {
         if !self.is_server_token() {
             return self.public_key.to_string();
+        }
+
+        if self.kind == KeyKind::Rustybar {
+            let hint = project_keys::digest_hint(&self.public_key).unwrap_or("••••");
+
+            return format!("{}{}{hint}", project_keys::SERVER_KEY_PREFIX, "•".repeat(28));
         }
 
         self.public_key

@@ -2,8 +2,8 @@
 //! `Projects::create` in the PHP app. The platform is a Sentry platform name, so it is not one of
 //! the platforms of the dashboard form.
 
-use crate::actions::create_project::create_project;
-use crate::models::{Organization, Project};
+use crate::actions::create_project::{NewProject, create_project_with_keys};
+use crate::models::Organization;
 use crate::services::projects::is_platform_name;
 
 /// A rule of a new project that the input breaks. The text is the message for the caller.
@@ -17,12 +17,13 @@ pub enum InvalidProject {
     Platform(String),
 }
 
-/// Creates the project, or returns the rule that the input breaks.
+/// Creates the project, or returns the rule that the input breaks. The answer has the server key
+/// one time.
 pub async fn create(
     organization: &Organization,
     name: &str,
     platform: Option<&str>,
-) -> laravel::Result<Result<Project, InvalidProject>> {
+) -> laravel::Result<Result<NewProject, InvalidProject>> {
     let name = name.trim();
     let platform = platform
         .map(|platform| platform.trim().to_lowercase())
@@ -38,7 +39,9 @@ pub async fn create(
         return Ok(Err(InvalidProject::Platform(platform.clone())));
     }
 
-    Ok(Ok(create_project(organization, name, platform.as_deref()).await?))
+    Ok(Ok(
+        create_project_with_keys(organization, name, platform.as_deref()).await?
+    ))
 }
 
 #[cfg(test)]

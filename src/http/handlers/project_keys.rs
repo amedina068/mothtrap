@@ -2,8 +2,9 @@
 //! keys and Rollbar access tokens. The ingest reloads the keys within 5 seconds of a change.
 //!
 //! The page always masks a rustybar server key and a `post_server_item` token, also for an owner.
-//! The full value shows one time, in the `server_token` flash of the create, rotate or reveal
-//! action.
+//! The full value shows one time, in the `server_token` flash of the create or rotate action. A
+//! `post_server_item` token can also show one more time with Reveal. A rustybar server key cannot:
+//! the database holds only its digest.
 //!
 //! The form adds only legacy keys. Each project has its rustybar keys from `create_project` or
 //! from the v0.4.0 migration.
@@ -17,7 +18,7 @@ use serde_json::json;
 use crate::actions::project_keys::{self, KeyChanges, NewKey};
 use crate::http::access::ProjectManager;
 use crate::http::toast_success;
-use crate::models::{KeyKind, KeyScope, ProjectId, ProjectKey};
+use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
 use crate::queries;
 use crate::services::project_access::{self, ProjectMember};
 use crate::services::project_urls;
@@ -112,7 +113,7 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
 
 /// `POST /projects/{project}/keys`.
 pub async fn store(manager: ProjectManager, Valid(form): Valid<StoreKey>) -> laravel::Result<Redirect> {
-    let key = project_keys::create_key(
+    let created = project_keys::create_key(
         manager.project.id,
         NewKey {
             name: form.name,
@@ -123,7 +124,7 @@ pub async fn store(manager: ProjectManager, Valid(form): Valid<StoreKey>) -> lar
     )
     .await?;
 
-    flash_server_token(&key)?;
+    flash_server_token(&created.key, &created.value)?;
     toast_success("Key created.")?;
 
     Ok(Redirect::back())
@@ -162,23 +163,24 @@ pub async fn update(
 pub async fn rotate(Params(KeyParam { key }): Params<KeyParam>, manager: ProjectManager) -> laravel::Result<Redirect> {
     let mut key = find_key(manager.project.id, key).await?;
 
-    project_keys::rotate_key(&mut key).await?;
-    flash_server_token(&key)?;
+    let value = project_keys::rotate_key(&mut key).await?;
+    flash_server_token(&key, &value)?;
     toast_success("Key rotated. Update the SDKs that use the old value.")?;
 
     Ok(Redirect::back())
 }
 
-/// `POST /projects/{project}/keys/{key}/reveal`: shows an existing server key or server token one
-/// time, with no rotate. The route needs a recent password confirmation.
+/// `POST /projects/{project}/keys/{key}/reveal`: shows an existing `post_server_item` token one
+/// time, with no rotate. The route needs a recent password confirmation. A rustybar server key
+/// answers 404: the database holds only its digest.
 pub async fn reveal(Params(KeyParam { key }): Params<KeyParam>, manager: ProjectManager) -> laravel::Result<Redirect> {
     let key = find_key(manager.project.id, key).await?;
 
-    if !key.is_server_token() {
+    if !key.is_revealable() {
         laravel::abort!(StatusCode::NOT_FOUND);
     }
 
-    flash_server_token(&key)?;
+    flash_server_token(&key, &key.public_key)?;
 
     Ok(Redirect::back())
 }
@@ -190,13 +192,13 @@ async fn find_key(project_id: ProjectId, key_id: i64) -> laravel::Result<Project
         .or_abort(StatusCode::NOT_FOUND)
 }
 
-/// Shows a server key or a server token one time. The DSN, a browser key and a browser token show
-/// on the page, so they need no flash.
-fn flash_server_token(key: &ProjectKey) -> laravel::Result<()> {
+/// Shows a server key or a server token one time. `value` is its full value. The DSN, a browser
+/// key and a browser token show on the page, so they need no flash.
+pub fn flash_server_token(key: &ProjectKey, value: &KeyValue) -> laravel::Result<()> {
     if key.is_server_token() {
         inertia::flash(
             "server_token",
-            json!({ "id": key.id, "name": key.name, "value": key.public_key.as_str() }),
+            json!({ "id": key.id, "name": key.name, "value": value.as_str() }),
         )?;
     }
 

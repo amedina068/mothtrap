@@ -6,9 +6,16 @@
 //! lowercase hex characters (`bin2hex(random_bytes(16))` in the PHP app). A rustybar key is a
 //! prefix and 32 lowercase hex characters: `rbs_` for a server key and `rbp_` for a browser key
 //! (PROTOCOL.md, section 3).
+//!
+//! The database stores only a digest of a rustybar server key (see `digest`). The full key shows
+//! one time: in the answer of the create or the rotate. A browser key, a Sentry key and a Rollbar
+//! token stay in clear text.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use laravel::model::{create, update};
 use laravel::validation::Sometimes;
+use sha2::{Digest as _, Sha256};
 
 use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
 use crate::services::random;
@@ -24,6 +31,20 @@ pub const DEFAULT_SERVER_KEY: &str = "Server key";
 
 /// The name of the browser key that a new project gets.
 pub const DEFAULT_BROWSER_KEY: &str = "Browser key";
+
+/// The mark between the hint and the hash in the stored value of a server key.
+const DIGEST_MARK: &str = ":sha256:";
+
+/// The characters at the end of a server key that the stored value keeps as a hint.
+const HINT_CHARACTERS: usize = 4;
+
+/// A new key, and its full value. The full value shows one time. For a rustybar server key, the
+/// database holds only the digest, so this is the only copy of the key.
+#[derive(Debug, Clone)]
+pub struct CreatedKey {
+    pub key: ProjectKey,
+    pub value: KeyValue,
+}
 
 /// The input of a new key. A Sentry key has no scope.
 #[derive(Debug, Clone)]
@@ -57,54 +78,100 @@ pub fn new_browser_key() -> laravel::Result<String> {
     Ok(format!("{BROWSER_KEY_PREFIX}{}", random::hex(16)?))
 }
 
-/// A new value in the format of the kind and the scope. A rustybar key that is not a browser key
-/// gets the format of a server key, because that format is the secret one.
-fn new_value(kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<KeyValue> {
-    let value = match (kind, scope) {
+/// The value that the database stores for a presented rustybar server key, or `None` when the
+/// text does not have the form of a server key (`^rbs_[0-9a-f]{32}$`).
+///
+/// The value is `rbs_<last 4 characters>:sha256:<SHA-256 of the full key, base64url>`, 59
+/// characters. It fits `project_keys.public_key` (`varchar(64)`). The ingest finds a server key
+/// with `digest(presented)` and its key cache, which maps `public_key` to the key. A server key
+/// has 128 random bits, so it needs no slow hash and no salt. The first 8 characters are the hint
+/// that the pages show. They are not a secret.
+pub fn digest(presented: &str) -> Option<KeyValue> {
+    let hex = presented.strip_prefix(SERVER_KEY_PREFIX)?;
+
+    if hex.len() != 32 || !hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+
+    let hash = URL_SAFE_NO_PAD.encode(Sha256::digest(presented.as_bytes()));
+    let hint = &hex[hex.len() - HINT_CHARACTERS..];
+
+    Some(KeyValue::from(format!("{SERVER_KEY_PREFIX}{hint}{DIGEST_MARK}{hash}")))
+}
+
+/// The last characters of the server key that a stored digest names, or `None` for a stored value
+/// that is not a digest.
+pub fn digest_hint(stored: &str) -> Option<&str> {
+    let (head, _) = stored.split_once(DIGEST_MARK)?;
+
+    head.strip_prefix(SERVER_KEY_PREFIX)
+        .filter(|hint| hint.len() == HINT_CHARACTERS)
+}
+
+/// A new key in the format of the kind and the scope: the value to store and the value to show.
+/// A rustybar key that is not a browser key gets the format of a server key, because that format
+/// is the secret one. The database stores only its digest.
+fn new_value(kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<(KeyValue, KeyValue)> {
+    let shown = match (kind, scope) {
         (KeyKind::Rustybar, Some(KeyScope::Browser)) => new_browser_key()?,
-        (KeyKind::Rustybar, _) => new_server_key()?,
+        (KeyKind::Rustybar, _) => {
+            let key = new_server_key()?;
+            let stored = digest(&key).ok_or_else(|| laravel::Error::msg("a new server key has the wrong form"))?;
+
+            return Ok((stored, KeyValue::from(key)));
+        }
         (KeyKind::Sentry | KeyKind::Rollbar, _) => new_public_key()?,
     };
 
-    Ok(KeyValue::from(value))
+    Ok((KeyValue::from(shown.clone()), KeyValue::from(shown)))
 }
 
-pub async fn create_key(project_id: ProjectId, key: NewKey) -> laravel::Result<ProjectKey> {
+pub async fn create_key(project_id: ProjectId, key: NewKey) -> laravel::Result<CreatedKey> {
     let scope = match key.kind {
         KeyKind::Rollbar | KeyKind::Rustybar => key.scope,
         KeyKind::Sentry => None,
     };
+    let (stored, value) = new_value(key.kind, scope)?;
 
-    create!(ProjectKey {
+    let key = create!(ProjectKey {
         project_id,
         name: key.name.trim(),
         kind: key.kind,
-        public_key: new_value(key.kind, scope)?,
+        public_key: stored,
         scope,
         rate_limit_per_minute: key.rate_limit_per_minute,
     })
-    .await
+    .await?;
+
+    Ok(CreatedKey { key, value })
 }
 
 /// Gives a project one rustybar server key and one rustybar browser key, with no own rate limit.
-pub async fn create_rustybar_keys(project_id: ProjectId) -> laravel::Result<()> {
-    for (name, scope) in [
-        (DEFAULT_SERVER_KEY, KeyScope::Server),
-        (DEFAULT_BROWSER_KEY, KeyScope::Browser),
-    ] {
-        create_key(
-            project_id,
-            NewKey {
-                name: name.to_owned(),
-                kind: KeyKind::Rustybar,
-                scope: Some(scope),
-                rate_limit_per_minute: None,
-            },
-        )
-        .await?;
-    }
+/// Returns the server key. Its full value shows one time.
+pub async fn create_rustybar_keys(project_id: ProjectId) -> laravel::Result<CreatedKey> {
+    let server = create_key(
+        project_id,
+        NewKey {
+            name: DEFAULT_SERVER_KEY.to_owned(),
+            kind: KeyKind::Rustybar,
+            scope: Some(KeyScope::Server),
+            rate_limit_per_minute: None,
+        },
+    )
+    .await?;
 
-    Ok(())
+    create_key(
+        project_id,
+        NewKey {
+            name: DEFAULT_BROWSER_KEY.to_owned(),
+            kind: KeyKind::Rustybar,
+            scope: Some(KeyScope::Browser),
+            rate_limit_per_minute: None,
+        },
+    )
+    .await?;
+
+    Ok(server)
 }
 
 /// Gives a project the legacy keys that a new project got before v0.4.0: a Sentry key, a Rollbar
@@ -154,17 +221,22 @@ pub async fn update_key(key: &mut ProjectKey, changes: KeyChanges) -> laravel::R
     builder.await
 }
 
-/// Gives the key a new value in the same format. The old value stops working within 5 seconds,
-/// so each SDK must get the new key, DSN or token.
-pub async fn rotate_key(key: &mut ProjectKey) -> laravel::Result<()> {
-    let public_key = new_value(key.kind, key.scope)?;
+/// Gives the key a new value in the same format, and returns the full new value. It shows one
+/// time. The old value stops working within 5 seconds, so each SDK must get the new key, DSN or
+/// token.
+pub async fn rotate_key(key: &mut ProjectKey) -> laravel::Result<KeyValue> {
+    let (public_key, value) = new_value(key.kind, key.scope)?;
 
-    update!(key { public_key }).await
+    update!(key { public_key }).await?;
+
+    Ok(value)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BROWSER_KEY_PREFIX, SERVER_KEY_PREFIX, new_browser_key, new_public_key, new_server_key};
+    use super::{
+        BROWSER_KEY_PREFIX, SERVER_KEY_PREFIX, digest, digest_hint, new_browser_key, new_public_key, new_server_key,
+    };
 
     /// The form of PROTOCOL.md, section 3: `^rb[sp]_[0-9a-f]{32}$`.
     fn has_form(key: &str, prefix: &str) -> bool {
@@ -191,5 +263,53 @@ mod tests {
         let key = new_public_key().unwrap();
 
         assert!(has_form(&key, ""));
+    }
+
+    #[test]
+    fn a_digest_finds_the_same_key_and_holds_no_key() {
+        let key = new_server_key().unwrap();
+        let stored = digest(&key).unwrap();
+
+        assert_eq!(digest(&key).unwrap(), stored, "the same key gives the same digest");
+        assert_ne!(digest(&new_server_key().unwrap()).unwrap(), stored);
+        assert_eq!(stored.len(), 59);
+        assert!(stored.len() <= 64, "the digest fits project_keys.public_key");
+        assert!(stored.starts_with(&format!("rbs_{}:sha256:", &key[32..])));
+        assert!(
+            !stored.contains(&key[4..32]),
+            "the digest holds no part of the key but the hint"
+        );
+        assert_eq!(digest_hint(&stored), Some(&key[32..]));
+        assert_eq!(digest_hint(&key), None, "a full key is not a digest");
+    }
+
+    #[test]
+    fn a_digest_is_the_sha256_of_the_full_key() {
+        // printf %s rbs_0123456789abcdef0123456789abcdef | sha256sum | xxd -r -p | base64 | tr '+/' '-_' | tr -d =
+        let stored = digest("rbs_0123456789abcdef0123456789abcdef").unwrap();
+
+        assert_eq!(stored.as_str(), format!("rbs_cdef:sha256:{}", known_hash()));
+    }
+
+    #[test]
+    fn only_a_server_key_has_a_digest() {
+        for text in [
+            "",
+            "rbs_",
+            "rbp_0123456789abcdef0123456789abcdef",
+            "rbs_0123456789ABCDEF0123456789abcdef",
+            "rbs_0123456789abcdef0123456789abcde",
+            "rbs_0123456789abcdef0123456789abcdef0",
+            "0123456789abcdef0123456789abcdef",
+            "rbs_cdef:sha256:AAAA",
+        ] {
+            assert!(digest(text).is_none(), "{text:?}");
+        }
+    }
+
+    /// The base64url SHA-256 of `rbs_0123456789abcdef0123456789abcdef`, from the shell command
+    /// in the test above.
+    fn known_hash() -> &'static str {
+        "M7YnO8Eb3bFjMf0Nsl_SxICs_Igij7OaFB346wzKXp8"
     }
 }

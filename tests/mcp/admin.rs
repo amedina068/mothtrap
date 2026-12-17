@@ -2,7 +2,7 @@
 //! tests call the tools as the stdio transport does. The HTTP tests use `/mcp/admin` with
 //! `MCP_ADMIN_ENABLED=true`.
 
-use crate::cli_support::{first_project, is_rustybar_key, owner};
+use crate::cli_support::{first_project, is_rustybar_key, is_server_key_hint, owner};
 use app::actions::project_keys;
 use app::mail::invitation_mail::InvitationMail;
 use app::mcp::admin::tools::TextMail;
@@ -221,24 +221,23 @@ async fn list_projects_and_create_project_return_the_sdk_settings(_app: Applicat
     owner().await?;
     project_keys::create_legacy_keys(first_project().await?.id).await?;
 
-    // The instance-admin server sees the server key and the server token in full.
+    // The instance-admin server sees the server token in full. The database holds only the
+    // digest of the server key, so a list has its hint only.
     let projects = payload("list-projects", json!({})).await["projects"].clone();
     assert_eq!(strings(&projects, "name"), ["Shop"]);
     assert!(projects[0]["dsn"].is_string());
     assert_eq!(projects[0]["rollbar"]["item_url"], "http://localhost/api/1/item/");
     assert_eq!(projects[0]["rollbar"]["access_token"].as_str().unwrap().len(), 32);
     assert_eq!(projects[0]["rustybar"]["url"], "http://localhost");
-    assert!(is_rustybar_key(
-        projects[0]["rustybar"]["server_key"].as_str().unwrap(),
-        "rbs_"
-    ));
+    assert_eq!(projects[0]["rustybar"]["server_key"], Value::Null);
+    assert!(is_server_key_hint(&projects[0]["rustybar"]["server_key_hint"]));
     assert!(is_rustybar_key(
         projects[0]["rustybar"]["browser_key"].as_str().unwrap(),
         "rbp_"
     ));
-    assert!(projects[0]["rustybar"].get("server_key_masked").is_none());
 
-    // A new project gets only the rustybar keys. The legacy fields stay, with null.
+    // A new project gets only the rustybar keys. The create answer has the full server key one
+    // time. The legacy fields stay, with null.
     let created = payload("create-project", json!({ "name": "Billing API", "platform": "php" })).await;
     assert_eq!(created["project"]["slug"], "billing-api");
     assert_eq!(created["project"]["platform"], "php");

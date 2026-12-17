@@ -5,7 +5,7 @@ use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
 use super::{bad_cursor, data, json_with_status};
-use crate::actions::create_project::create_project;
+use crate::actions::create_project::create_project_with_keys;
 use crate::actions::update_project::{self, SettingsPatch};
 use crate::http::access::{ApiOrganizationManager, ApiProject, ApiProjectManager};
 use crate::models::Project;
@@ -60,8 +60,10 @@ pub async fn store(
     Valid(input): Valid<NewProject>,
 ) -> laravel::Result<Response> {
     let platform = input.platform.map(Platform::as_str);
-    let project = create_project(&membership.organization, input.name.trim(), platform).await?;
-    let body = with_connection(&project, membership.role, &token).await?;
+    let created = create_project_with_keys(&membership.organization, input.name.trim(), platform).await?;
+    let mut body = with_connection(&created.project, membership.role, &token).await?;
+    // The full server key shows only in this answer, one time.
+    projects::with_server_key(&mut body["connection"], &created.server_key.value);
 
     Ok(json_with_status(StatusCode::CREATED, json!({ "data": body })))
 }

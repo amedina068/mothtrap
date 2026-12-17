@@ -50,7 +50,7 @@
     {
         "name": "list-projects",
         "title": "List projects",
-        "description": "Lists the projects of every organization of this instance: id, name, slug, platform, organization, the count of unresolved issues, the rustybar URL, server key and browser key, and the legacy Sentry DSN and Rollbar endpoint and access token. Give the server key, the DSN or the token to the app that must send its errors here. The same data as rustybar project:list --json.",
+        "description": "Lists the projects of every organization of this instance: id, name, slug, platform, organization, the count of unresolved issues, the rustybar URL, the hint of the server key and the browser key, and the legacy Sentry DSN and Rollbar endpoint and access token. The server key shows only when it is new: rotate it on the Keys page to get a new one. Give the server key, the DSN or the token to the app that must send its errors here. The same data as rustybar project:list --json.",
         "inputSchema": {
             "type": "object",
             "properties": {}
@@ -66,7 +66,7 @@
     {
         "name": "create-project",
         "title": "Create a project",
-        "description": "Creates a project with a rustybar server key, a rustybar browser key and a \"New issues\" alert rule, and returns the rustybar URL and keys. The default organization is the organization of the first owner. Set RUSTYBAR_URL and RUSTYBAR_KEY in the app. The project has no Sentry key and no Rollbar token, so dsn and rollbar.access_token are null. Each call creates a new project.",
+        "description": "Creates a project with a rustybar server key, a rustybar browser key and a \"New issues\" alert rule, and returns the rustybar URL and keys. The answer has the full server key one time: the database holds only its digest. The default organization is the organization of the first owner. Set RUSTYBAR_URL and RUSTYBAR_KEY in the app. The project has no Sentry key and no Rollbar token, so dsn and rollbar.access_token are null. Each call creates a new project.",
         "inputSchema": {
             "properties": {
                 "name": {

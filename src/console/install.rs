@@ -16,7 +16,7 @@ use crate::actions::project_keys;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_CONFLICT, EXIT_OK, ErrorItem, Output};
 use crate::console::projects::text;
 use crate::mcp::args::{Args, Rule};
-use crate::models::{Organization, Project, User};
+use crate::models::{KeyValue, Organization, Project, User};
 use crate::services::api_tokens::{self, PRODUCT};
 use crate::services::two_factor::random_alphanumeric;
 use crate::services::{login_link, mcp_connect, projects};
@@ -82,7 +82,7 @@ pub async fn install(
             owner.email
         ));
 
-        return finish(&mut output, &owner, "exists", prepared, with_token.as_deref(), false).await;
+        return finish(&mut output, &owner, "exists", prepared, with_token.as_deref(), None).await;
     }
 
     if User::query().exists().await? {
@@ -141,7 +141,7 @@ pub async fn install(
 
     // Nobody sees the random password. The owner logs in with the one-time login URL, and can set
     // a password in the settings.
-    let owner = Box::pin(create_instance_owner::create_first_owner(NewOwner {
+    let first = Box::pin(create_instance_owner::create_first_owner(NewOwner {
         name,
         email,
         password: Password::from(random_alphanumeric(40)?),
@@ -150,6 +150,7 @@ pub async fn install(
     }))
     .await?
     .ok_or_else(|| laravel::Error::msg("another process created the first user"))?;
+    let owner = first.user;
 
     output.note(format!("Created the owner {}.", owner.email));
     output.warn("Back up the app key now (/data/.secrets/app_key in the Docker image). The key encrypts the notification settings.");
@@ -160,7 +161,10 @@ pub async fn install(
         "created",
         prepared,
         with_token.as_deref(),
-        legacy_keys,
+        Some(NewInstance {
+            server_key: &first.server_key.value,
+            legacy_keys,
+        }),
     )
     .await
 }
@@ -198,6 +202,13 @@ async fn check_owner(
     Ok(messages)
 }
 
+/// The values of a run that created the owner: the server key of the first project, which shows
+/// one time, and the `--legacy-keys` option.
+struct NewInstance<'a> {
+    server_key: &'a KeyValue,
+    legacy_keys: bool,
+}
+
 /// Writes the result of a run that has an owner. Each run with `--with-token` makes a new token.
 async fn finish(
     output: &mut Output<'_>,
@@ -205,7 +216,7 @@ async fn finish(
     status: &str,
     prepared: Value,
     with_token: Option<&str>,
-    legacy_keys: bool,
+    created: Option<NewInstance<'_>>,
 ) -> laravel::Result<u8> {
     let organization_ids = projects::organization_ids(owner.id).await?;
     let organization = Organization::query()
@@ -223,12 +234,23 @@ async fn finish(
         }
         None => None,
     };
-    if legacy_keys && let Some(project) = &project {
+    if let (Some(created), Some(project)) = (&created, &project)
+        && created.legacy_keys
+    {
         project_keys::create_legacy_keys(project.id).await?;
     }
 
     let project = match &project {
-        Some(project) => projects::connection(project, None).await?,
+        Some(project) => {
+            let mut connection = projects::connection(project, None).await?;
+
+            // A new install shows the full server key one time. A second run has only its hint.
+            if let Some(created) = &created {
+                projects::with_server_key(&mut connection, created.server_key);
+            }
+
+            connection
+        }
         None => Value::Null,
     };
 
@@ -245,7 +267,7 @@ async fn finish(
         "login_url": login_link::create(owner).await?,
         "login_url_expires_in_minutes": login_link::MINUTES,
         "next_steps": {
-            "rustybar": "Set RUSTYBAR_URL to project.rustybar.url and RUSTYBAR_KEY to project.rustybar.server_key in the back end. Use project.rustybar.browser_key in the front end.",
+            "rustybar": "Set RUSTYBAR_URL to project.rustybar.url and RUSTYBAR_KEY to project.rustybar.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.rustybar.browser_key in the front end.",
             "sentry": "Set the DSN of the Sentry SDK to project.dsn.",
             "rollbar": "Set the access token of the Rollbar SDK to project.rollbar.access_token. For rollbar-php, rollbar-laravel and pyrollbar, set the endpoint to project.rollbar.endpoint. For rollbar.js, set the endpoint to project.rollbar.item_url.",
         },
@@ -287,10 +309,17 @@ fn print_result(output: &mut Output<'_>, data: &Value) {
             text(&project["name"])
         ));
         output.line(format!("  RUSTYBAR_URL: {}", text(&project["rustybar"]["url"])));
-        output.line(format!(
-            "  Server key (RUSTYBAR_KEY, keep it secret): {}",
-            text(&project["rustybar"]["server_key"])
-        ));
+        if project["rustybar"]["server_key"].is_string() {
+            output.line(format!(
+                "  Server key (RUSTYBAR_KEY, keep it secret, it shows only now): {}",
+                text(&project["rustybar"]["server_key"])
+            ));
+        } else {
+            output.line(format!(
+                "  Server key: {}. Rotate it on the Keys page to see a new value.",
+                text(&project["rustybar"]["server_key_hint"])
+            ));
+        }
         output.line(format!(
             "  Browser key (for the front end): {}",
             text(&project["rustybar"]["browser_key"])

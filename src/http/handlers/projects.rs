@@ -3,9 +3,9 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::create_project::create_project;
+use crate::actions::create_project::create_project_with_keys;
 use crate::http::access::{NotAuthorized, OrganizationManager};
-use crate::http::handlers::first_event;
+use crate::http::handlers::{first_event, project_keys};
 use crate::http::toast_success;
 use crate::models::{ProjectId, Role, User};
 use crate::queries;
@@ -85,13 +85,17 @@ pub async fn create(_manager: OrganizationManager) -> laravel::Result<Page> {
     ))
 }
 
-/// `POST /projects`: creates the project with its keys, and opens its first-run page. A role below
-/// admin gets the 403 "This action is unauthorized.", as the form check of the PHP app answered.
+/// `POST /projects`: creates the project with its keys, and opens its first-run page. The flash
+/// shows the new server key there one time. A role below admin gets the 403 "This action is
+/// unauthorized.", as the form check of the PHP app answered.
 pub async fn store(
     membership: OrganizationManager<NotAuthorized>,
     Valid(form): Valid<NewProject>,
 ) -> laravel::Result<Redirect> {
-    let project = create_project(&membership.organization, form.name.trim(), Some(form.platform.as_str())).await?;
+    let created =
+        create_project_with_keys(&membership.organization, form.name.trim(), Some(form.platform.as_str())).await?;
+    let project = created.project;
+    project_keys::flash_server_token(&created.server_key.key, &created.server_key.value)?;
 
     toast_success(format!("Project {} created.", project.name))?;
 
