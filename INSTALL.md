@@ -78,7 +78,7 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 
 | Variable | Default | Use |
 |---|---|---|
-| `RUSTYBAR_VERSION` | `latest` | The image tag. Set an exact version, for example `0.3.6`, so that a second run does not upgrade. |
+| `RUSTYBAR_VERSION` | `latest` | The image tag. Set an exact version, for example `0.3.7`, so that a second run does not upgrade. |
 | `RUSTYBAR_HTTP_PORT` | `8080` | The host port in localhost mode. |
 | `RUSTYBAR_CONTAINER` | `rustybar` | The container name. In the next steps, replace `rustybar` after `docker exec` with this name. |
 | `RUSTYBAR_VOLUME` | `rustybar` | The volume of `/data`. It holds the database, the event spool and the app key. |
@@ -88,7 +88,7 @@ For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
-  | RUSTYBAR_VERSION=0.3.6 RUSTYBAR_HTTP_PORT=8090 RUSTYBAR_CONTAINER=rustybar-test RUSTYBAR_VOLUME=rustybar-test \
+  | RUSTYBAR_VERSION=0.3.7 RUSTYBAR_HTTP_PORT=8090 RUSTYBAR_CONTAINER=rustybar-test RUSTYBAR_VOLUME=rustybar-test \
     bash -s -- --non-interactive
 ```
 

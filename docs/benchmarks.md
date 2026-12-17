@@ -295,6 +295,21 @@ v0.3.6 corrects findings 2 to 5 (PRs #133 to #136). These runs repeat some cases
 - The disk run on 1 vCPU had a busy host (load up to 14), so it stored fewer events than the first run. The prune removed 46,010 events. The WAL file had 160 MiB after the `UPDATE` that ages the events, and 0 bytes after `events:prune`.
 - The maximum write rate did not drop, but this host could not measure it again with a good accuracy. Other work used the host during the runs (load 6 to 74). v0.3.6 wrote 610 events each second (median of 3, load up to 8). Later runs of v0.3.4 on the busy host wrote 278 and 343 (load up to 25 and 13). In two runs one after the other at a load of about 70, v0.3.4 wrote 91 and v0.3.6 wrote 131. No run showed v0.3.6 slower than v0.3.4. The median of 790 events each second in "Maximum" came from a quiet host. Run the `max` case again on a quiet host to get the new number.
 
+### v0.3.7 update
+
+v0.3.7 has a release profile in `Cargo.toml` (PR #173): thin LTO, one codegen unit, `strip = "debuginfo"` and `overflow-checks = true`. These runs compare the `max` case of two images. Each image came from `docker build` of its own commit on this host: the tag `v0.3.6`, and `main` before the release (commit `5c2fdbc`). The cases ran on 2026-12-17 from 02:34 to 03:06, two times for each image and size, in the order A B B A. The highest 1-minute load in a case was 2.0 to 4.5.
+
+| Size | Image | Written/s (6 runs) | Median |
+|---|---|---|---|
+| 2 vCPU, 2 GB, SQLite | v0.3.6 | 899 / 824 / 818 / 905 / 830 / 801 | 827 |
+| 2 vCPU, 2 GB, SQLite | v0.3.7 (`5c2fdbc`) | 919 / 832 / 832 / 946 / 864 / 832 | 848 (+2.5 %) |
+| 2 vCPU, 2 GB, Postgres (+2 vCPU, 2 GB) | v0.3.6 | 675 / 708 / 704 / 675 / 708 / 699 | 701 |
+| 2 vCPU, 2 GB, Postgres (+2 vCPU, 2 GB) | v0.3.7 (`5c2fdbc`) | 618 / 691 / 708 / 687 / 715 / 708 | 700 (-0.3 %) |
+
+- The release profile did not make the ingest slower. The difference is smaller than the spread between the runs of one image.
+- No run had a `5xx` answer or a dropped event. Each run had 478 to 512 answers `429`, as in the runs of v0.3.4.
+- On this quiet host, v0.3.6 wrote 827 events each second on SQLite and 701 on Postgres. "Maximum" has 790 and 691 for v0.3.4.
+
 ## Findings
 
 1. **The ingest limit is the writer.** One worker writes the events in batches, one transaction for each batch. The limit was 749 to 807 events each second on SQLite at 1, 2 and 4 vCPUs, and 691 to 700 on Postgres at 2 and 4 vCPUs. On SQLite at the limit, the app used one CPU (101 % with 2 and 4 vCPUs). On Postgres, the app used 71 to 74 % and Postgres 28 %, so the worker waited for the round trips to Postgres.
