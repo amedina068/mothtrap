@@ -306,7 +306,7 @@ def start(args):
        "-v", f"{APP_VOLUME}:/data", *env, args.image)
     wait_up()
     out = sh("docker", "exec", APP, "rustybar", "install", "--name=Load Test", "--email=load@example.com",
-             "--project=Load", "--with-token=bench", "--json", "--no-interaction")
+             "--project=Load", "--legacy-keys", "--with-token=bench", "--json", "--no-interaction")
     data = json.loads(out)["data"]
     dsn = data["project"]["dsn"]
     ctx = {

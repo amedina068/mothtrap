@@ -83,3 +83,9 @@ pub async fn run_json(app: &Application, arguments: &[&str]) -> (u8, Value, Stri
 
     (result.exit_code(), json, raw)
 }
+
+/// A rustybar key: the prefix (`rbs_` or `rbp_`) and 32 lowercase hex characters.
+pub fn is_rustybar_key(key: &str, prefix: &str) -> bool {
+    key.strip_prefix(prefix)
+        .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+}

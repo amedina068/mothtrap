@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::actions::alert_rules::{RuleValues, create_alert_rule};
-use crate::actions::project_keys::new_public_key;
+use crate::actions::project_keys::{create_rustybar_keys, new_public_key};
 use crate::models::{
     Environment, IssueActivity, IssueComment, IssueId, KeyKind, KeyScope, KeyValue, Level, NotificationChannel,
     Organization, OrganizationId, OrganizationInvitation, OrganizationUser, Project, ProjectId, ProjectKey, Release,
@@ -527,6 +527,9 @@ async fn project(organization: &Organization, name: &str, platform: &str, now: i
         platform: Some(platform.to_owned()),
     })
     .await?;
+
+    // The keys of a v0.4.0 project, and the legacy keys of an app that has not moved yet.
+    create_rustybar_keys(project.id).await?;
 
     for (key_name, kind, scope, limit) in [
         ("Default", KeyKind::Sentry, None, None),

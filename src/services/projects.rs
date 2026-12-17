@@ -1,9 +1,10 @@
 //! Finds and describes projects for the REST API, the MCP servers and the CLI, as
 //! `App\Support\Instance\Projects` and `App\Support\ServerTokens` in the PHP app.
 //!
-//! The Rollbar `post_server_item` token can write any event to the project, so only an owner or
-//! an admin sees it, and an API token also needs `projects:write`. Other callers get the masked
-//! value and `access_token_masked: true`. The CLI and the instance-admin server see it in full.
+//! The rustybar server key and the Rollbar `post_server_item` token can write any event to the
+//! project, so only an owner or an admin sees them, and an API token also needs `projects:write`.
+//! Other callers get the masked values, `rustybar.server_key_masked: true` and
+//! `rollbar.access_token_masked: true`. The CLI and the instance-admin server see them in full.
 
 use std::collections::HashMap;
 
@@ -27,22 +28,26 @@ pub fn is_platform_name(platform: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-/// True when the token user sees the server token of the project: an owner or an admin of its
-/// organization, with a token that allows `projects:write`.
+/// True when the token user sees the server key and the server token of the project: an owner or
+/// an admin of its organization, with a token that allows `projects:write`.
 pub fn token_sees_server_token(role: Role, token: &ApiToken) -> bool {
     role >= project_access::MANAGE && token.allows(PROJECTS_WRITE)
 }
 
 /// The values that an SDK needs, as `Project::connectionDetails()`. With `masked = Some(...)` the
-/// server token is masked when the flag is true, and `access_token_masked` says which.
+/// server key and the server token are masked when the flag is true, and `server_key_masked` and
+/// `access_token_masked` say which.
 pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Result<Value> {
     let keys = ActiveKeys::of(&[project.id]).await?;
 
     Ok(connection_with(project, &keys, masked))
 }
 
-/// The first active Sentry key and the first active `post_server_item` token of each project.
+/// The first active key of each project for each field of the connection: the rustybar server
+/// key, the rustybar browser key, the Sentry key and the `post_server_item` token.
 struct ActiveKeys {
+    server_key: HashMap<ProjectId, ProjectKey>,
+    browser_key: HashMap<ProjectId, ProjectKey>,
     sentry: HashMap<ProjectId, ProjectKey>,
     server: HashMap<ProjectId, ProjectKey>,
 }
@@ -51,6 +56,8 @@ impl ActiveKeys {
     /// Reads the active keys of the projects with one query.
     async fn of(project_ids: &[ProjectId]) -> laravel::Result<Self> {
         let mut keys = Self {
+            server_key: HashMap::new(),
+            browser_key: HashMap::new(),
             sentry: HashMap::new(),
             server: HashMap::new(),
         };
@@ -68,6 +75,8 @@ impl ActiveKeys {
         // The rows come oldest first, so the first key of each project wins.
         for key in rows {
             let map = match (key.kind, key.scope) {
+                (KeyKind::Rustybar, Some(KeyScope::Server)) => &mut keys.server_key,
+                (KeyKind::Rustybar, Some(KeyScope::Browser)) => &mut keys.browser_key,
                 (KeyKind::Sentry, _) => &mut keys.sentry,
                 (KeyKind::Rollbar, Some(KeyScope::PostServerItem)) => &mut keys.server,
                 _ => continue,
@@ -82,8 +91,25 @@ impl ActiveKeys {
 fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -> Value {
     let sentry = keys.sentry.get(&project.id);
     let server = keys.server.get(&project.id);
+    let server_key = keys.server_key.get(&project.id);
     let urls = project_urls::rollbar();
     let token = server.map(|key| key.public_key.to_string());
+
+    let mut rustybar = json!({
+        "url": project_urls::rustybar(),
+        "server_key": server_key.map(|key| key.public_key.to_string()),
+        "browser_key": keys.browser_key.get(&project.id).map(|key| key.public_key.to_string()),
+    });
+
+    if let Some(masked) = masked {
+        let hide = masked && server_key.is_some();
+
+        if hide {
+            rustybar["server_key"] = json!(server_key.map(ProjectKey::visible_public_key));
+        }
+
+        rustybar["server_key_masked"] = json!(hide);
+    }
 
     let mut rollbar = json!({
         "endpoint": urls.endpoint,
@@ -107,6 +133,7 @@ fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -
         "slug": project.slug,
         "dsn": sentry.map(|key| project_urls::dsn(&key.public_key, project.id)),
         "rollbar": rollbar,
+        "rustybar": rustybar,
     })
 }
 
@@ -195,7 +222,7 @@ pub async fn describe_many(
         .collect())
 }
 
-/// The keys of a project, oldest first. A Sentry key has its DSN.
+/// The keys of a project, oldest first. A Sentry key has its DSN. The CLI shows each key in full.
 pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
     let keys = ProjectKey::query()
         .filter(ProjectKey::project_id.eq(project.id))

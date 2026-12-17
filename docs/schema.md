@@ -66,16 +66,16 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 
 ### `project_keys`
 
-A Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. After a reload for a change, the next check reloads one more time, because a change in the same second as the reload does not change `MAX(updated_at)`. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
+A rustybar key (`kind = rustybar`), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. After a reload for a change, the next check reloads one more time, because a change in the same second as the reload does not change `MAX(updated_at)`. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
 | `id` | `integer` | `bigint` | no | Laravel | |
 | `project_id` | `integer` | `bigint` | no | Laravel | Rust reads it. |
 | `name` | `varchar` | `character varying(100)` | no | Laravel | |
-| `kind` | `varchar` | `character varying(20)` | no | Laravel | Rust reads it. `sentry` or `rollbar`. A Sentry key opens only the Sentry routes. A Rollbar token opens only `/api/1/item/`. |
-| `public_key` | `varchar` | `character varying(64)` | no | Laravel | Rust reads it. Unique. A Sentry key is 32 lowercase hex characters. A Rollbar token is 32 lowercase hex characters. |
-| `scope` | `varchar` | `character varying(32)` | yes | Laravel | Rust reads it. For a Rollbar token: `post_server_item` or `post_client_item`. Null for a Sentry key. |
+| `kind` | `varchar` | `character varying(20)` | no | Laravel | Rust reads it. `rustybar`, `sentry` or `rollbar`. A Sentry key opens only the Sentry routes. A Rollbar token opens only `/api/1/item/`. A rustybar key opens no route in v0.4.0 yet. It is for the ingest protocol v1. |
+| `public_key` | `varchar` | `character varying(64)` | no | Laravel | Rust reads it. Unique. A Sentry key is 32 lowercase hex characters. A Rollbar token is 32 lowercase hex characters. A rustybar key is a prefix and 32 lowercase hex characters: `rbs_` for a server key, `rbp_` for a browser key. |
+| `scope` | `varchar` | `character varying(32)` | yes | Laravel | Rust reads it. For a Rollbar token: `post_server_item` or `post_client_item`. For a rustybar key: `server` or `browser`. Null for a Sentry key. |
 | `is_active` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. Rust refuses a key that is not active, with `403`. |
 | `rate_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. Null means no key limit. |
 | `last_used_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | Rust writes it at most one time each minute for each key. Rust must not change `updated_at` when it writes this column. |

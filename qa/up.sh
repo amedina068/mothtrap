@@ -120,7 +120,7 @@ fi
 # 4. The instance owner and the second organization. install must
 #    run before demo, because the demo users are not instance owners.
 INSTALL_JSON=$(rustybar_cmd install --name="Omar Outsider" --email="$OUTSIDER_EMAIL" \
-    --organization="Other Corp" --project="Other API" --json 2>/dev/null) \
+    --organization="Other Corp" --project="Other API" --legacy-keys --json 2>/dev/null) \
     || fail "install failed: $INSTALL_JSON"
 OTHER_DSN=$(jq -r '.data.project.dsn // empty' <<<"$INSTALL_JSON")
 [[ -n "$OTHER_DSN" ]] || fail "install returned no DSN."

@@ -1,8 +1,12 @@
-//! The client keys of a project: the Sentry DSN keys and the Rollbar access tokens. The ingest
-//! reloads the keys within 5 seconds of a change.
+//! The client keys of a project: the rustybar server and browser keys, and the legacy Sentry DSN
+//! keys and Rollbar access tokens. The ingest reloads the keys within 5 seconds of a change.
 //!
-//! The page always masks a `post_server_item` token, also for an owner. The full value shows one
-//! time, in the `server_token` flash of the create, rotate or reveal action.
+//! The page always masks a rustybar server key and a `post_server_item` token, also for an owner.
+//! The full value shows one time, in the `server_token` flash of the create, rotate or reveal
+//! action.
+//!
+//! The form adds only legacy keys. Each project has its rustybar keys from `create_project` or
+//! from the v0.4.0 migration.
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -24,9 +28,9 @@ use crate::support::utc;
 pub struct StoreKey {
     #[validate(required, max_length(100))]
     pub name: String,
-    #[validate(required)]
+    #[validate(required, one_of("sentry", "rollbar"))]
     pub kind: KeyKind,
-    #[validate(required_if(kind, "rollbar"))]
+    #[validate(required_if(kind, "rollbar"), one_of("post_server_item", "post_client_item"))]
     pub scope: Option<KeyScope>,
     #[validate(min_value(1), max_value(1_000_000))]
     pub rate_limit_per_minute: Option<i32>,
@@ -99,6 +103,7 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
             project => json!({ "id": project.id, "name": project.name }),
             keys,
             rollbar => project_urls::rollbar(),
+            rustybar => json!({ "url": project_urls::rustybar() }),
             scopes => [KeyScope::PostServerItem, KeyScope::PostClientItem],
             can => json!({ "manage": role >= project_access::MANAGE }),
         },
@@ -164,8 +169,8 @@ pub async fn rotate(Params(KeyParam { key }): Params<KeyParam>, manager: Project
     Ok(Redirect::back())
 }
 
-/// `POST /projects/{project}/keys/{key}/reveal`: shows an existing server token one time, with no
-/// rotate. The route needs a recent password confirmation.
+/// `POST /projects/{project}/keys/{key}/reveal`: shows an existing server key or server token one
+/// time, with no rotate. The route needs a recent password confirmation.
 pub async fn reveal(Params(KeyParam { key }): Params<KeyParam>, manager: ProjectManager) -> laravel::Result<Redirect> {
     let key = find_key(manager.project.id, key).await?;
 
@@ -185,8 +190,8 @@ async fn find_key(project_id: ProjectId, key_id: i64) -> laravel::Result<Project
         .or_abort(StatusCode::NOT_FOUND)
 }
 
-/// Shows a server token one time. The DSN and a browser token show on the page, so they need no
-/// flash.
+/// Shows a server key or a server token one time. The DSN, a browser key and a browser token show
+/// on the page, so they need no flash.
 fn flash_server_token(key: &ProjectKey) -> laravel::Result<()> {
     if key.is_server_token() {
         inertia::flash(

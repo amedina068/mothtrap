@@ -588,7 +588,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `setup-url` | Shows the setup URL again. |
 | `user:list` | Lists the users. |
 | `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
-| `project:create` | Creates a project and prints its DSN and Rollbar token. `project:list` and `project:keys` show the projects and their keys. |
+| `project:create` | Creates a project and prints its rustybar URL, server key and browser key. `--legacy-keys` also gives it a Sentry DSN and Rollbar tokens. `project:list` and `project:keys` show the projects and their keys. |
 | `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
 | `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `mcp:connect` | Prints the line that connects an AI agent. |

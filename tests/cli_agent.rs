@@ -3,9 +3,10 @@
 
 mod cli_support;
 
+use app::actions::project_keys;
 use app::models::{Organization, Project, ProjectId, User};
 use app::services::{api_tokens, two_factor};
-use cli_support::{first_project, owner, run_json};
+use cli_support::{first_project, is_rustybar_key, owner, run_json};
 use laravel::hash;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -222,9 +223,39 @@ async fn user_password_has_no_password_option(app: Application) {
 }
 
 #[laravel::test]
-async fn project_create_returns_the_dsn_and_the_rollbar_token(app: Application) -> laravel::Result<()> {
+async fn project_create_returns_the_rustybar_keys_and_the_legacy_keys_on_request(
+    app: Application,
+) -> laravel::Result<()> {
     owner().await?;
-    let (code, json, _) = run_json(&app, &["project:create", "--name=Billing API", "--platform=php"]).await;
+    let (code, json, _) = run_json(&app, &["project:create", "--name=Checkout", "--platform=php"]).await;
+
+    // A new project gets a server key and a browser key. The legacy fields stay, with null.
+    assert_eq!(code, 0);
+    let project = &json["data"]["project"];
+    assert_eq!(project["rustybar"]["url"], "http://localhost");
+    assert!(is_rustybar_key(
+        project["rustybar"]["server_key"].as_str().unwrap(),
+        "rbs_"
+    ));
+    assert!(is_rustybar_key(
+        project["rustybar"]["browser_key"].as_str().unwrap(),
+        "rbp_"
+    ));
+    assert!(project["rustybar"].get("server_key_masked").is_none());
+    assert_eq!(project["dsn"], Value::Null);
+    assert_eq!(project["rollbar"]["access_token"], Value::Null);
+    assert_eq!(project["rollbar"]["endpoint"], "http://localhost/api/1/");
+
+    let (code, json, _) = run_json(
+        &app,
+        &[
+            "project:create",
+            "--name=Billing API",
+            "--platform=php",
+            "--legacy-keys",
+        ],
+    )
+    .await;
 
     assert_eq!(code, 0);
     let project = &json["data"]["project"];
@@ -232,6 +263,10 @@ async fn project_create_returns_the_dsn_and_the_rollbar_token(app: Application) 
     assert_eq!(project["slug"], "billing-api");
     assert_eq!(project["platform"], "php");
     assert_eq!(project["organization"]["slug"], "acme");
+    assert!(is_rustybar_key(
+        project["rustybar"]["server_key"].as_str().unwrap(),
+        "rbs_"
+    ));
     let dsn = project["dsn"].as_str().unwrap();
     assert!(
         dsn.starts_with("http://") && dsn.ends_with(&format!("@localhost/{}", project["id"])),
@@ -289,6 +324,7 @@ async fn a_new_instance_has_no_organization_for_a_project(app: Application) {
 #[laravel::test]
 async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> {
     owner().await?;
+    project_keys::create_legacy_keys(first_project().await?.id).await?;
 
     let (code, json, _) = run_json(&app, &["project:list"]).await;
     assert_eq!(code, 0);
@@ -316,11 +352,29 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
             .map(|key| key["kind"].as_str().unwrap())
             .collect();
         kinds.sort_unstable();
-        assert_eq!(kinds, ["rollbar", "rollbar", "sentry"]);
+        assert_eq!(kinds, ["rollbar", "rollbar", "rustybar", "rustybar", "sentry"]);
         assert_eq!(
             json["data"]["rollbar"],
             json!({ "endpoint": "http://localhost/api/1/", "item_url": "http://localhost/api/1/item/" })
         );
+        let rustybar_key = |scope: &str| {
+            json["data"]["keys"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|key| key["kind"] == "rustybar" && key["scope"] == scope)
+                .unwrap()["public_key"]
+                .clone()
+        };
+        assert_eq!(
+            json["data"]["rustybar"],
+            json!({
+                "url": "http://localhost",
+                "server_key": rustybar_key("server"),
+                "browser_key": rustybar_key("browser"),
+            })
+        );
+        assert!(is_rustybar_key(rustybar_key("server").as_str().unwrap(), "rbs_"));
         let sentry = json["data"]["keys"]
             .as_array()
             .unwrap()

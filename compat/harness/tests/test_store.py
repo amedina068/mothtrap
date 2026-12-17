@@ -255,7 +255,7 @@ class InstanceTest(unittest.TestCase):
             }
 
         project = store.Instance(artisan).create_project("compat x", platform="php")
-        self.assertEqual(calls[0], ["project:create", "--name=compat x", "--platform=php", "--json"])
+        self.assertEqual(calls[0], ["project:create", "--name=compat x", "--legacy-keys", "--platform=php", "--json"])
         self.assertEqual((project.id, project.dsn, project.rollbar_token), (9, "http://k@rustybar:8080/9", "t" * 32))
         self.assertEqual(project.rollbar_endpoint, "http://rustybar:8080/api/1/")
         self.assertEqual(project.rollbar_item_url, "http://rustybar:8080/api/1/item/")

@@ -3,6 +3,7 @@
 
 use crate::support::*;
 use app::actions::create_project::create_project;
+use app::actions::project_keys;
 use app::models::{IssueId, Organization, OrganizationUser, PersonalAccessToken, Project, Role, User};
 use app::services::api_tokens;
 use laravel::db::{self, col, values};
@@ -250,6 +251,7 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     app: Application,
 ) -> laravel::Result<()> {
     let shop = shop().await?;
+    project_keys::create_legacy_keys(shop.project.id).await?;
     let other = create!(Organization {
         name: "Other",
         slug: "other"
@@ -268,8 +270,18 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     assert_eq!(list["data"][0]["rollbar"]["item_url"], "http://localhost/api/1/item/");
     assert_eq!(list["data"][0]["organization"]["slug"], "acme");
     assert_eq!(list["data"][0]["unresolved_issues"], 1);
-    // A `*` token of an owner has projects:write, so it sees the server token.
+    // A `*` token of an owner has projects:write, so it sees the server token and the server key.
     assert_eq!(list["data"][0]["rollbar"]["access_token_masked"], false);
+    assert_eq!(list["data"][0]["rustybar"]["url"], "http://localhost");
+    assert_eq!(list["data"][0]["rustybar"]["server_key_masked"], false);
+    assert!(is_rustybar_key(
+        list["data"][0]["rustybar"]["server_key"].as_str().unwrap(),
+        "rbs_"
+    ));
+    assert!(is_rustybar_key(
+        list["data"][0]["rustybar"]["browser_key"].as_str().unwrap(),
+        "rbp_"
+    ));
     assert_eq!(list["meta"]["total"], Value::Null);
 
     // A member never sees the server token.
@@ -283,6 +295,15 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
             .unwrap_or_default()
             .contains('•')
     );
+    assert_eq!(list["data"][0]["rustybar"]["server_key_masked"], true);
+    assert_eq!(
+        list["data"][0]["rustybar"]["server_key"],
+        json!(format!("rbs_{}", "•".repeat(32)))
+    );
+    assert!(is_rustybar_key(
+        list["data"][0]["rustybar"]["browser_key"].as_str().unwrap(),
+        "rbp_"
+    ));
 
     Ok(())
 }

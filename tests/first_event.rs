@@ -5,15 +5,18 @@
 mod support;
 
 use app::actions::create_project::create_project;
+use app::actions::project_keys;
 use app::models::{KeyKind, KeyScope, Organization, OrganizationUser, Project, ProjectKey, Role, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::{event, issue, member_of, other_project, project_workspace, utc};
 
-/// A project made by `CreateProject`, with its three keys, and its owner.
+/// A project made by `create_project` with the legacy keys too, and its owner. The page shows the
+/// Sentry and Rollbar snippets until the rustybar snippets come.
 async fn new_project() -> laravel::Result<(User, Project, Organization)> {
     let (owner, organization, _) = project_workspace(Role::Owner).await?;
     let project = create_project(&organization, "Backend", Some("laravel")).await?;
+    project_keys::create_legacy_keys(project.id).await?;
 
     Ok((owner, project, organization))
 }
@@ -308,6 +311,9 @@ async fn the_first_run_page_never_holds_the_server_token(app: Application) -> la
     let server = keys(&project, KeyKind::Rollbar, Some(KeyScope::PostServerItem))
         .await?
         .remove(0);
+    let server_key = keys(&project, KeyKind::Rustybar, Some(KeyScope::Server))
+        .await?
+        .remove(0);
 
     for role in [Role::Owner, Role::Admin, Role::Member] {
         let user = member_of(&organization, role).await?;
@@ -315,6 +321,10 @@ async fn the_first_run_page_never_holds_the_server_token(app: Application) -> la
 
         response.assert_ok();
         assert!(!response.text().contains(server.public_key.as_str()), "{role:?} page");
+        assert!(
+            !response.text().contains(server_key.public_key.as_str()),
+            "{role:?} page"
+        );
     }
 
     Ok(())

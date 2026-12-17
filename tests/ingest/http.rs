@@ -1075,3 +1075,53 @@ async fn a_limit_of_0_refuses_each_event_with_a_wait_of_60_seconds(laravel: Appl
     assert_eq!(answer.header("retry-after"), Some("60"));
     assert_eq!(answer.header("x-sentry-rate-limits"), Some("60::key"));
 }
+
+/// v0.4.0 gives each project a rustybar server key and browser key. The v1 endpoint comes in a
+/// later change. Until then, and also after it, a rustybar key opens no Sentry or Rollbar route.
+#[laravel::test]
+async fn a_rustybar_key_opens_no_legacy_route(laravel: Application) {
+    const SERVER_KEY: &str = "rbs_0123456789abcdef0123456789abcdef";
+    const BROWSER_KEY: &str = "rbp_fedcba9876543210fedcba9876543210";
+    let app = TestApp::new(&laravel).await;
+    let at = "'2026-12-11 09:00:00'";
+    app.exec(&format!(
+        "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES
+        (1, 'Server key', 'rustybar', '{SERVER_KEY}', 'server', true, {at}, {at}),
+        (1, 'Browser key', 'rustybar', '{BROWSER_KEY}', 'browser', true, {at}, {at})"
+    ))
+    .await;
+    app.reload().await;
+    let event = serde_json::to_vec(&small_event()).unwrap();
+
+    for key in [SERVER_KEY, BROWSER_KEY] {
+        let answers = [
+            (
+                "Sentry store",
+                app.send(post(
+                    &format!("/api/1/store/?sentry_key={key}"),
+                    "application/json",
+                    event.clone(),
+                ))
+                .await,
+            ),
+            (
+                "Rollbar item, server platform",
+                app.send(item_request(Some(key), &rollbar_item("linux"))).await,
+            ),
+            (
+                "Rollbar item, browser platform",
+                app.send(item_request(Some(key), &rollbar_item("browser"))).await,
+            ),
+        ];
+
+        for (route, answer) in answers {
+            assert!(
+                matches!(answer.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
+                "{route} with a {} key: {}",
+                &key[..4],
+                answer.status
+            );
+        }
+    }
+    assert_eq!(app.state.spool().pending(), 0);
+}

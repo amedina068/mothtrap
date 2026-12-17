@@ -383,3 +383,9 @@ pub async fn event(
 pub async fn count(table: &str) -> laravel::Result<u64> {
     db::table(table).count().await
 }
+
+/// A rustybar key: the prefix (`rbs_` or `rbp_`) and 32 lowercase hex characters.
+pub fn is_rustybar_key(key: &str, prefix: &str) -> bool {
+    key.strip_prefix(prefix)
+        .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+}

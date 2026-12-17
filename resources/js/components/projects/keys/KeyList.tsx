@@ -11,6 +11,8 @@ const KEY_BUTTON_CLASS = 'pointer-coarse:h-11';
 
 type KeyListProps = {
     keys: ProjectKey[];
+    /** The heading level of each key name. The default is 3. */
+    headingLevel?: 3 | 4;
     canManage: boolean;
     onRotate: (key: ProjectKey) => void;
     onEdit: (key: ProjectKey) => void;
@@ -39,16 +41,21 @@ function KeyValue({
     }
 
     if (!projectKey.masked) {
+        const noun = projectKey.kind === 'rustybar' ? 'key' : 'token';
+
         return (
             <CopyField
                 value={projectKey.public_key}
-                label={`Copy the token ${projectKey.name}`}
+                label={`Copy the ${noun} ${projectKey.name}`}
                 muted={!projectKey.is_active}
             />
         );
     }
 
-    // A server token: the props hold a masked value only.
+    // A server key or a server token: the props hold a masked value only.
+    const secret =
+        projectKey.kind === 'rustybar' ? 'server key' : 'server token';
+
     return (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-col gap-1">
@@ -57,8 +64,8 @@ function KeyValue({
                 </code>
                 <p className="text-sm text-muted-foreground">
                     {canManage
-                        ? 'Reveal shows the full server token one time. rustybar asks for your password first.'
-                        : 'Only an owner or an admin can see this server token.'}
+                        ? `Reveal shows the full ${secret} one time. rustybar asks for your password first.`
+                        : `Only an owner or an admin can see this ${secret}.`}
                 </p>
             </div>
             {canManage && (
@@ -77,8 +84,19 @@ function KeyValue({
     );
 }
 
+function KeyName({ level, children }: { level: 3 | 4; children: string }) {
+    const Heading = level === 3 ? 'h3' : 'h4';
+
+    return (
+        <Heading className="text-base font-semibold break-all">
+            {children}
+        </Heading>
+    );
+}
+
 export function KeyList({
     keys,
+    headingLevel = 3,
     canManage,
     onRotate,
     onEdit,
@@ -96,9 +114,9 @@ export function KeyList({
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex min-w-0 flex-col gap-1">
                             <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="text-base font-semibold break-all">
+                                <KeyName level={headingLevel}>
                                     {key.name}
-                                </h3>
+                                </KeyName>
                                 {key.scope && (
                                     <Badge
                                         variant="outline"

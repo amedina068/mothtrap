@@ -53,3 +53,93 @@ describe('KeyList', () => {
         ).not.toBeInTheDocument();
     });
 });
+
+const serverKey: ProjectKey = {
+    ...key,
+    id: 7,
+    name: 'Server key',
+    kind: 'rustybar',
+    public_key: `rbs_${'•'.repeat(32)}`,
+    masked: true,
+    scope: 'server',
+};
+
+const browserKey: ProjectKey = {
+    ...key,
+    id: 8,
+    name: 'Browser key',
+    kind: 'rustybar',
+    public_key: `rbp_${'c'.repeat(32)}`,
+    scope: 'browser',
+};
+
+describe('KeyList with rustybar keys', () => {
+    function renderKeys(canManage: boolean, headingLevel?: 3 | 4) {
+        const onReveal = vi.fn();
+
+        render(
+            <KeyList
+                keys={[serverKey, browserKey]}
+                headingLevel={headingLevel}
+                canManage={canManage}
+                onRotate={vi.fn()}
+                onEdit={vi.fn()}
+                onToggle={vi.fn()}
+                onReveal={onReveal}
+                busy={() => false}
+            />,
+        );
+
+        return onReveal;
+    }
+
+    it('masks the server key and reveals it on request', () => {
+        const onReveal = renderKeys(true);
+
+        expect(screen.getByText(`rbs_${'•'.repeat(32)}`)).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Reveal shows the full server key one time. rustybar asks for your password first.',
+            ),
+        ).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Reveal Server key' }),
+        );
+        expect(onReveal).toHaveBeenCalledWith(serverKey);
+    });
+
+    it('shows the browser key with a copy button', () => {
+        renderKeys(true);
+
+        expect(
+            screen.getByRole('button', { name: 'Copy the key Browser key' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Reveal Browser key' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('gives a member a sentence and no actions', () => {
+        renderKeys(false);
+
+        expect(
+            screen.getByText(
+                'Only an owner or an admin can see this server key.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /Rotate|Disable|Reveal/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('uses the heading level of the section', () => {
+        renderKeys(true, 4);
+
+        expect(
+            screen.getByRole('heading', { level: 4, name: 'Server key' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('heading', { level: 3 }),
+        ).not.toBeInTheDocument();
+    });
+});

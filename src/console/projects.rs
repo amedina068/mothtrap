@@ -1,14 +1,16 @@
 //! `project:create`, `project:list` and `project:keys`: the projects and
-//! the values that an SDK needs. The CLI sees the Rollbar server token in full.
+//! the values that an SDK needs. The CLI sees the rustybar server key and the
+//! Rollbar server token in full.
 
 use laravel::console::{Console, command};
 use serde_json::{Value, json};
 
+use crate::actions::project_keys::create_legacy_keys;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
 use crate::models::Project;
 use crate::services::{instance_projects, project_urls, projects};
 
-/// Create a project and print its DSN and Rollbar token.
+/// Create a project and print its rustybar URL and keys.
 #[command("project:create")]
 pub async fn project_create(
     /// The name of the project.
@@ -20,6 +22,10 @@ pub async fn project_create(
     /// The id or slug of the organization. The default is the organization of the first owner.
     #[arg(long)]
     organization: Option<String>,
+    /// Also give the project a Sentry key and two Rollbar tokens. These keys are deprecated.
+    /// v1.0.0 removes them.
+    #[arg(long)]
+    legacy_keys: bool,
     /// Write one JSON object to stdout.
     #[arg(long)]
     json: bool,
@@ -65,29 +71,46 @@ pub async fn project_create(
             );
         }
     };
+
+    if legacy_keys {
+        create_legacy_keys(project.id).await?;
+    }
+
     let described = projects::describe(&project, None).await?;
 
     if !output.wants_json() {
         output.note(format!("Created the project \"{}\" in {}.", project.name, found.name));
-        output.line(format!("  Sentry DSN: {}", text(&described["dsn"])));
+        output.line(format!("  rustybar URL: {}", text(&described["rustybar"]["url"])));
         output.line(format!(
-            "  Rollbar access token: {}",
-            text(&described["rollbar"]["access_token"])
+            "  rustybar server key: {}",
+            text(&described["rustybar"]["server_key"])
         ));
         output.line(format!(
-            "  Rollbar endpoint (rollbar-php, rollbar-laravel, pyrollbar): {}",
-            text(&described["rollbar"]["endpoint"])
+            "  rustybar browser key: {}",
+            text(&described["rustybar"]["browser_key"])
         ));
-        output.line(format!(
-            "  Rollbar endpoint (rollbar.js): {}",
-            text(&described["rollbar"]["item_url"])
-        ));
+
+        if legacy_keys {
+            output.line(format!("  Sentry DSN: {}", text(&described["dsn"])));
+            output.line(format!(
+                "  Rollbar access token: {}",
+                text(&described["rollbar"]["access_token"])
+            ));
+            output.line(format!(
+                "  Rollbar endpoint (rollbar-php, rollbar-laravel, pyrollbar): {}",
+                text(&described["rollbar"]["endpoint"])
+            ));
+            output.line(format!(
+                "  Rollbar endpoint (rollbar.js): {}",
+                text(&described["rollbar"]["item_url"])
+            ));
+        }
     }
 
     output.ok(&json!({ "project": described }))
 }
 
-/// List the projects with their DSN and Rollbar token.
+/// List the projects with their rustybar keys, DSN and Rollbar token.
 #[command("project:list")]
 pub async fn project_list(
     /// Show only the projects of the organization with this id or slug.
@@ -152,7 +175,7 @@ pub async fn describe_all(list: Vec<Project>) -> laravel::Result<Vec<Value>> {
     projects::describe_many(&list, |_| None).await
 }
 
-/// List the Sentry keys and Rollbar tokens of a project.
+/// List the rustybar keys, the Sentry keys and the Rollbar tokens of a project.
 #[command("project:keys")]
 pub async fn project_keys(
     /// The id or slug of the project, or organization-slug/project-slug.
@@ -173,11 +196,14 @@ pub async fn project_keys(
     };
     let keys = projects::keys(&found).await?;
     let rollbar = project_urls::rollbar();
+    let connection = projects::connection(&found, None).await?;
+    let rustybar = &connection["rustybar"];
 
     if output.wants_json() {
         return output.ok(&json!({
             "project": { "id": found.id, "name": found.name, "slug": found.slug },
             "rollbar": rollbar,
+            "rustybar": rustybar,
             "keys": keys,
         }));
     }
@@ -209,6 +235,7 @@ pub async fn project_keys(
     output
         .console
         .table(["ID", "Name", "Kind", "Active", "Key", "DSN"], rows);
+    output.line(format!("  rustybar URL (RUSTYBAR_URL): {}", text(&rustybar["url"])));
     output.line(format!(
         "  Rollbar endpoint (rollbar-php, rollbar-laravel, pyrollbar): {}",
         rollbar.endpoint

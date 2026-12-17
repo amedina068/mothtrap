@@ -6,11 +6,17 @@
 //! Rust app and compares the status, the content type, the `WWW-Authenticate` header and the
 //! body byte for byte. A few cases hold keys or times of the PHP database, so they compare the
 //! shape instead.
+//!
+//! v0.4.0 added the `rustybar` object (`url`, `server_key`, `browser_key`, `server_key_masked`) to
+//! the two project cases of the transcripts. Its keys are zeros, because these cases compare only
+//! the shape. The project of the recording also gets the legacy keys, because a new project gets
+//! only the rustybar keys.
 
 use std::sync::LazyLock;
 
 use crate::support::{NewIssue, create_issue};
 use app::actions::create_project::create_project;
+use app::actions::project_keys;
 use app::models::{Organization, OrganizationUser, PersonalAccessToken, Role, User};
 use app::services::api_tokens;
 use laravel::model::{create, update};
@@ -59,6 +65,7 @@ async fn setup() -> laravel::Result<Tokens> {
     })
     .await?;
     let project = create_project(&organization, "Shop", None).await?;
+    project_keys::create_legacy_keys(project.id).await?;
     create_issue(project.id, NewIssue::default()).await?;
 
     let secret = "golden-full-token-secret";

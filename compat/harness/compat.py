@@ -129,7 +129,7 @@ def wait_ready(timeout: int = 300) -> float:
 def install() -> dict[str, Any]:
     result = sh(
         ["docker", "exec", CORE, "rustybar", "install", "--name=Compat Owner",
-         "--email=compat@example.com", "--organization=Compat", "--project=Compat harness", "--json"],
+         "--email=compat@example.com", "--organization=Compat", "--project=Compat harness", "--legacy-keys", "--json"],
         check=False,
         timeout=120,
     )

@@ -230,12 +230,15 @@ paths:
     get:
       operationId: v1.projects.show
       description: |-
-        Returns the project with the values that an SDK needs: the Sentry DSN,
-        and the Rollbar server token with two URLs. `rollbar.endpoint` is for
-        rollbar-php, rollbar-laravel and pyrollbar. `rollbar.item_url` is for
-        rollbar.js. Only an owner or an admin with a projects:write token gets
-        the server token. Other callers get a masked value, and
-        `rollbar.access_token_masked` is true.
+        Returns the project with the values that an SDK needs.
+        `connection.rustybar` has the URL, the server key and the browser key of
+        the rustybar SDKs. The legacy fields stay: the Sentry DSN, and the Rollbar
+        server token with two URLs. `rollbar.endpoint` is for rollbar-php,
+        rollbar-laravel and pyrollbar. `rollbar.item_url` is for rollbar.js. A
+        project with no Sentry key or Rollbar token has null in these fields. Only
+        an owner or an admin with a projects:write token gets the server key and
+        the server token. Other callers get masked values, and
+        `rustybar.server_key_masked` and `rollbar.access_token_masked` are true.
       summary: 'Get a project'
       tags:
         - Projects

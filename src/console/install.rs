@@ -12,6 +12,7 @@ use laravel::hash::Password;
 use serde_json::{Map, Value, json};
 
 use crate::actions::create_instance_owner::{self, NewOwner};
+use crate::actions::project_keys;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_CONFLICT, EXIT_OK, ErrorItem, Output};
 use crate::console::projects::text;
 use crate::mcp::args::{Args, Rule};
@@ -44,6 +45,10 @@ pub async fn install(
     /// commands.
     #[arg(long)]
     with_token: Option<String>,
+    /// Also give the first project a Sentry key and two Rollbar tokens. These keys are deprecated.
+    /// v1.0.0 removes them.
+    #[arg(long)]
+    legacy_keys: bool,
     /// Write one JSON object to stdout.
     #[arg(long)]
     json: bool,
@@ -77,7 +82,7 @@ pub async fn install(
             owner.email
         ));
 
-        return finish(&mut output, &owner, "exists", prepared, with_token.as_deref()).await;
+        return finish(&mut output, &owner, "exists", prepared, with_token.as_deref(), false).await;
     }
 
     if User::query().exists().await? {
@@ -149,7 +154,15 @@ pub async fn install(
     output.note(format!("Created the owner {}.", owner.email));
     output.warn("Back up the app key now (/data/.secrets/app_key in the Docker image). The key encrypts the notification settings.");
 
-    finish(&mut output, &owner, "created", prepared, with_token.as_deref()).await
+    finish(
+        &mut output,
+        &owner,
+        "created",
+        prepared,
+        with_token.as_deref(),
+        legacy_keys,
+    )
+    .await
 }
 
 /// The Laravel rules of a new owner: the name, a unique email, the organization and the project.
@@ -192,6 +205,7 @@ async fn finish(
     status: &str,
     prepared: Value,
     with_token: Option<&str>,
+    legacy_keys: bool,
 ) -> laravel::Result<u8> {
     let organization_ids = projects::organization_ids(owner.id).await?;
     let organization = Organization::query()
@@ -209,6 +223,10 @@ async fn finish(
         }
         None => None,
     };
+    if legacy_keys && let Some(project) = &project {
+        project_keys::create_legacy_keys(project.id).await?;
+    }
+
     let project = match &project {
         Some(project) => projects::connection(project, None).await?,
         None => Value::Null,
@@ -227,6 +245,7 @@ async fn finish(
         "login_url": login_link::create(owner).await?,
         "login_url_expires_in_minutes": login_link::MINUTES,
         "next_steps": {
+            "rustybar": "Set RUSTYBAR_URL to project.rustybar.url and RUSTYBAR_KEY to project.rustybar.server_key in the back end. Use project.rustybar.browser_key in the front end.",
             "sentry": "Set the DSN of the Sentry SDK to project.dsn.",
             "rollbar": "Set the access token of the Rollbar SDK to project.rollbar.access_token. For rollbar-php, rollbar-laravel and pyrollbar, set the endpoint to project.rollbar.endpoint. For rollbar.js, set the endpoint to project.rollbar.item_url.",
         },
@@ -264,12 +283,29 @@ fn print_result(output: &mut Output<'_>, data: &Value) {
     if project.is_object() {
         output.line("");
         output.line(format!(
-            "  Send the errors of \"{}\" with a Sentry SDK. Use this DSN:",
+            "  Send the errors of \"{}\" with a rustybar SDK. Use these values:",
             text(&project["name"])
         ));
-        output.line(format!("  {}", text(&project["dsn"])));
+        output.line(format!("  RUSTYBAR_URL: {}", text(&project["rustybar"]["url"])));
+        output.line(format!(
+            "  Server key (RUSTYBAR_KEY, keep it secret): {}",
+            text(&project["rustybar"]["server_key"])
+        ));
+        output.line(format!(
+            "  Browser key (for the front end): {}",
+            text(&project["rustybar"]["browser_key"])
+        ));
+    }
+
+    if project["dsn"].is_string() {
         output.line("");
-        output.line("  Or use a Rollbar SDK with this access token:");
+        output.line("  The Sentry and Rollbar SDKs are deprecated. Until v1.0.0, a Sentry SDK can use this DSN:");
+        output.line(format!("  {}", text(&project["dsn"])));
+    }
+
+    if project["rollbar"]["access_token"].is_string() {
+        output.line("");
+        output.line("  A Rollbar SDK can use this access token:");
         output.line(format!("  {}", text(&project["rollbar"]["access_token"])));
         output.line("  The endpoint for rollbar-php, rollbar-laravel and pyrollbar:");
         output.line(format!("  {}", text(&project["rollbar"]["endpoint"])));

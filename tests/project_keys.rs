@@ -3,6 +3,7 @@
 
 mod support;
 
+use app::actions::project_keys::create_rustybar_keys;
 use app::models::{KeyKind, KeyScope, ProjectId, ProjectKey, Role};
 use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
 use laravel::model::create;
@@ -507,6 +508,170 @@ async fn the_debug_output_of_a_key_hides_the_value(_app: Application) -> laravel
         assert!(!output.contains(server.public_key.as_str()), "{output}");
         assert!(output.contains("KeyValue([redacted])"), "{output}");
     }
+
+    Ok(())
+}
+
+/// The rustybar keys of the project: the server key, then the browser key.
+async fn rustybar_keys(project_id: ProjectId) -> laravel::Result<(ProjectKey, ProjectKey)> {
+    create_rustybar_keys(project_id).await?;
+    let mut keys = ProjectKey::query()
+        .filter(ProjectKey::project_id.eq(project_id) & ProjectKey::kind.eq(KeyKind::Rustybar))
+        .order_by(ProjectKey::id.asc())
+        .get()
+        .await?;
+    let browser = keys.pop().expect("the browser key");
+    let server = keys.pop().expect("the server key");
+    assert_eq!(server.scope, Some(KeyScope::Server));
+    assert_eq!(browser.scope, Some(KeyScope::Browser));
+
+    Ok((server, browser))
+}
+
+#[laravel::test]
+async fn the_keys_page_masks_the_server_key_and_shows_the_browser_key(app: Application) -> laravel::Result<()> {
+    let (_, organization, project) = project_workspace(Role::Owner).await?;
+    let (server, browser) = rustybar_keys(project.id).await?;
+    key(&project, "Default", KeyKind::Sentry, None).await?;
+
+    for role in [Role::Member, Role::Admin, Role::Owner] {
+        let user = member_of(&organization, role).await?;
+        let response = app.get(keys_url(project.id)).acting_as(&user).await;
+
+        // The rustybar keys sort after the Rollbar tokens and before the Sentry keys.
+        response
+            .assert_inertia()
+            .equals("rustybar", json!({ "url": "http://localhost" }))
+            .equals("keys.0.name", "Server key")
+            .equals("keys.0.kind", "rustybar")
+            .equals("keys.0.scope", "server")
+            .equals("keys.0.public_key", format!("rbs_{}", "•".repeat(32)))
+            .equals("keys.0.masked", true)
+            .equals("keys.0.dsn", json!(null))
+            .equals("keys.0.is_active", true)
+            .equals("keys.0.rate_limit_per_minute", json!(null))
+            .equals("keys.1.name", "Browser key")
+            .equals("keys.1.scope", "browser")
+            .equals("keys.1.public_key", browser.public_key.as_str())
+            .equals("keys.1.masked", false)
+            .equals("keys.2.kind", "sentry");
+        assert!(!response.text().contains(server.public_key.as_str()), "{role:?} page");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Application) -> laravel::Result<()> {
+    let (admin, _, project) = project_workspace(Role::Admin).await?;
+    let (server, browser) = rustybar_keys(project.id).await?;
+    let keys = keys_url(project.id);
+
+    let rotated = app
+        .post(format!("{keys}/{}/rotate", server.id))
+        .acting_as(&admin)
+        .from(&keys)
+        .await;
+    rotated.assert_redirect_to(&keys);
+    let new_value = fresh(&server).await?.public_key;
+    assert_ne!(new_value, server.public_key);
+    assert!(new_value.starts_with("rbs_") && new_value.len() == 36);
+
+    app.get(&keys)
+        .acting_as(&admin)
+        .with_cookies_from(&rotated)
+        .await
+        .assert_inertia()
+        .flash(
+            "server_token",
+            json!({ "id": server.id, "name": "Server key", "value": new_value.as_str() }),
+        );
+
+    // A browser key is public, so a rotate shows it on the page with no flash.
+    app.post(format!("{keys}/{}/rotate", browser.id))
+        .acting_as(&admin)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .missing_flash("server_token");
+    let new_browser = fresh(&browser).await?.public_key;
+    assert_ne!(new_browser, browser.public_key);
+    assert!(new_browser.starts_with("rbp_") && new_browser.len() == 36);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_admin_reveals_disables_and_limits_a_server_key(app: Application) -> laravel::Result<()> {
+    let (admin, _, project) = project_workspace(Role::Admin).await?;
+    let (server, browser) = rustybar_keys(project.id).await?;
+    let keys = keys_url(project.id);
+    let confirmed = json!({ PASSWORD_CONFIRMED_AT: laravel::now().timestamp().as_second() });
+
+    let revealed = app
+        .post(format!("{keys}/{}/reveal", server.id))
+        .acting_as(&admin)
+        .with_session(confirmed.clone())
+        .from(&keys)
+        .await;
+    revealed.assert_redirect_to(&keys);
+    app.get(&keys)
+        .acting_as(&admin)
+        .with_cookies_from(&revealed)
+        .await
+        .assert_inertia()
+        .flash("server_token.value", server.public_key.as_str());
+
+    // A browser key is public, so it has nothing to reveal.
+    app.post(format!("{keys}/{}/reveal", browser.id))
+        .acting_as(&admin)
+        .with_session(confirmed)
+        .await
+        .assert_not_found();
+
+    let key_url = format!("{keys}/{}", server.id);
+    app.patch(&key_url)
+        .acting_as(&admin)
+        .from(&keys)
+        .json(json!({ "is_active": false, "rate_limit_per_minute": 100 }))
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect_to(&keys);
+    let changed = fresh(&server).await?;
+    assert!(!changed.is_active);
+    assert_eq!(changed.rate_limit_per_minute, Some(100));
+    assert_eq!(changed.public_key, server.public_key);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_form_adds_only_a_sentry_key_or_a_rollbar_token(app: Application) -> laravel::Result<()> {
+    let (admin, _, project) = project_workspace(Role::Owner).await?;
+    let keys = keys_url(project.id);
+
+    app.post(&keys)
+        .acting_as(&admin)
+        .from(&keys)
+        .form([("name", "Second"), ("kind", "rustybar"), ("scope", "server")])
+        .await
+        .assert_redirect_to(&keys)
+        .assert_invalid(&["kind", "scope"]);
+    app.post(&keys)
+        .acting_as(&admin)
+        .from(&keys)
+        .form([("name", "Token"), ("kind", "rollbar"), ("scope", "browser")])
+        .await
+        .assert_redirect_to(&keys)
+        .assert_invalid(&["scope"])
+        .assert_valid(&["kind"]);
+    assert_eq!(
+        ProjectKey::query()
+            .filter(ProjectKey::project_id.eq(project.id))
+            .count()
+            .await?,
+        0
+    );
 
     Ok(())
 }
