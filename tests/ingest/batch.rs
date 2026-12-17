@@ -1,0 +1,874 @@
+//! The route of the ingest protocol v1: `POST /api/ingest/v1/batch` (`docs/ingest-v1.md`). The
+//! key checks, each error code, CORS, the spool record and the way from a batch to the issue list
+//! of the dashboard.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
+use std::io::Write;
+use std::time::Duration;
+
+use crate::ingest_support::*;
+use app::actions::project_keys::digest;
+use app::ingest::pipeline::worker::{RECORD_VERSION, split_record};
+use app::models::ProjectId;
+use app::queries::issue_list;
+use app::queries::issue_search::{IssueFilters, QueryParams};
+use axum::body::Body;
+use axum::http::Request;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+const URI: &str = "/api/ingest/v1/batch";
+/// The server key of project 1. The database keeps only its digest.
+const SERVER_KEY: &str = "rbs_4f1c0e9a7b2d4c6e8a0b1c2d3e4f5a6b";
+/// The browser key of project 1.
+const BROWSER_KEY: &str = "rbp_9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b";
+/// A server key of project 1 that is not active.
+const DISABLED_SERVER_KEY: &str = "rbs_00000000000000000000000000000000";
+/// A key with the correct form that no project has.
+const UNKNOWN_KEY: &str = "rbs_ffffffffffffffffffffffffffffffff";
+const EVENT_ID: &str = "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e";
+const DOCS: &str = "https://github.com/amedina068/rustybar/blob/main/docs/ingest-v1.md";
+
+/// Adds the rustybar keys of project 1 and loads the key cache.
+async fn with_keys(laravel: &Application) -> TestApp {
+    let app = TestApp::new(laravel).await;
+    let at = "'2026-12-11 09:00:00'";
+    let server = digest(SERVER_KEY).unwrap();
+    let disabled = digest(DISABLED_SERVER_KEY).unwrap();
+    app.exec(&format!(
+        "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES
+        (1, 'Server key', 'rustybar', '{}', 'server', true, {at}, {at}),
+        (1, 'Browser key', 'rustybar', '{BROWSER_KEY}', 'browser', true, {at}, {at}),
+        (1, 'Old server key', 'rustybar', '{}', 'server', false, {at}, {at})",
+        server.as_str(),
+        disabled.as_str(),
+    ))
+    .await;
+    app.reload().await;
+    app
+}
+
+fn event(id: &str, message: &str) -> Value {
+    json!({
+        "type": "event",
+        "id": id,
+        "data": {
+            "timestamp": "2026-12-11T09:59:59.500Z",
+            "level": "error",
+            "platform": "php",
+            "release": "shop@2.4.0",
+            "environment": "production",
+            "exceptions": [{
+                "type": "RuntimeException",
+                "message": message,
+                "mechanism": {"type": "laravel.exception_handler", "handled": false},
+                "frames": [
+                    {"function": "App\\Services\\Payments::charge", "file": "app/Services/Payments.php",
+                     "abs_path": "/var/www/shop/app/Services/Payments.php", "line": 44},
+                    {"function": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
+                     "abs_path": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+                     "line": 46}
+                ]
+            }],
+            "extra": {"order": 77, "password": "hunter2"}
+        }
+    })
+}
+
+fn batch_of(items: &[Value]) -> Value {
+    json!({
+        "sent_at": "2026-12-11T09:59:59.900Z",
+        "sdk": {"name": "rustybar.php.laravel", "version": "1.0.0"},
+        "items": items,
+    })
+}
+
+fn one_event() -> Value {
+    batch_of(&[event(EVENT_ID, "Card declined")])
+}
+
+fn bearer(key: &str) -> String {
+    format!("Bearer {key}")
+}
+
+/// A request with the server key in the `Authorization` header.
+fn server_post(body: &Value) -> Request<Body> {
+    post_with(
+        URI,
+        &[
+            ("content-type", "application/json"),
+            ("authorization", &bearer(SERVER_KEY)),
+        ],
+        serde_json::to_vec(body).unwrap(),
+    )
+}
+
+/// A key case: the name, the URI, the headers, the status and the code.
+type KeyCase<'a> = (&'a str, String, Vec<(&'a str, String)>, StatusCode, &'a str);
+/// A body case: the name, the headers, the body, the status and the code.
+type BodyCase<'a> = (&'a str, Vec<(&'a str, &'a str)>, Vec<u8>, StatusCode, &'a str);
+
+/// Checks the status and the error body of an answer.
+fn assert_error(answer: &Answer, status: StatusCode, code: &str) {
+    assert_eq!(answer.status, status, "{code}: {}", answer.text);
+    assert_eq!(answer.json["error"]["code"], code, "{}", answer.text);
+    assert_eq!(answer.json["error"]["docs"], format!("{DOCS}#{code}"));
+    assert!(
+        answer.json["error"]["message"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.0"), "{code}");
+}
+
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(data).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// The spool records of the test app. A segment file holds frames of
+/// `[length: u32 LE][CRC-32: u32 LE][record]`, and a record starts with its meta line `{"v":`.
+fn spool_records(app: &TestApp) -> Vec<Vec<u8>> {
+    let mut records = Vec::new();
+    for entry in std::fs::read_dir(app.spool_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.is_file() {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let mut at = 0;
+        while let Some(found) = bytes[at..].windows(5).position(|window| window == b"{\"v\":") {
+            let start = at + found;
+            let length = u32::from_le_bytes(bytes[start - 8..start - 4].try_into().unwrap()) as usize;
+            records.push(bytes[start..start + length].to_vec());
+            at = start + length;
+        }
+    }
+    records
+}
+
+// ---- The way to the dashboard ----
+
+#[laravel::test]
+async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+
+    let answer = app.send(server_post(&one_event())).await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.0"));
+    assert_eq!(
+        answer.json,
+        json!({
+            "protocol": "1.0",
+            "project_id": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "items": [{"id": EVENT_ID, "status": "accepted"}],
+        })
+    );
+    assert_eq!(app.process().await, 1);
+
+    let payload = app.payload(EVENT_ID).await;
+    assert_eq!(payload["source"], json!({"protocol": "rustybar", "endpoint": "batch"}));
+    assert_eq!(
+        payload["sdk"],
+        json!({"name": "rustybar.php.laravel", "version": "1.0.0"})
+    );
+    assert_eq!(payload["release"], "shop@2.4.0");
+    let exception = &payload["exception"]["values"][0];
+    assert_eq!(exception["type"], "RuntimeException");
+    assert_eq!(exception["value"], "Card declined");
+    // The SDK sends the frames newest first. The model keeps them oldest first.
+    let frames = exception["stacktrace"]["frames"].as_array().unwrap();
+    assert_eq!(frames[1]["function"], "App\\Services\\Payments::charge");
+    assert_eq!(frames[1]["in_app"], true);
+    assert_eq!(frames[0]["in_app"], false);
+    // The PII rules run on a v1 event as on the other events.
+    assert_eq!(payload["extra"], json!({"order": 77, "password": "[Filtered]"}));
+
+    let filters = IssueFilters::from_params(&QueryParams::parse(None)).unwrap();
+    let page = issue_list::rows(ProjectId::new(1), &filters, 1).await.unwrap();
+    let rows = page["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{page}");
+    assert_eq!(rows[0]["title"], "RuntimeException: Card declined");
+    assert_eq!(rows[0]["level"], "error");
+    assert_eq!(rows[0]["times_seen"], 1);
+}
+
+#[laravel::test]
+async fn a_batch_writes_one_event_for_each_event_item(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let ids = [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+    ];
+    let batch = || batch_of(&ids.map(|id| event(id, "Card declined")));
+
+    let answer = app.send(server_post(&batch())).await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.json["accepted"], 3);
+    assert_eq!(app.state.spool().pending(), 3);
+    assert_eq!(app.process().await, 3);
+    assert_eq!(app.count("SELECT COUNT(*) FROM events WHERE project_id = 1").await, 3);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues WHERE project_id = 1").await, 1);
+
+    // A retry of the same batch is accepted again, and the worker drops the duplicates.
+    let answer = app.send(server_post(&batch())).await;
+    assert_eq!(answer.json["accepted"], 3);
+    app.process().await;
+    assert_eq!(app.count("SELECT COUNT(*) FROM events WHERE project_id = 1").await, 3);
+}
+
+#[laravel::test]
+async fn the_smallest_batch_of_the_protocol_works(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let body = r#"{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Hello from curl"}}}]}"#;
+
+    // The path also works with an end slash.
+    let answer = app
+        .send(post_with(
+            "/api/ingest/v1/batch/",
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &bearer(SERVER_KEY)),
+            ],
+            body,
+        ))
+        .await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    let id = answer.json["items"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(ingest_core::normalize::uuid(&id).as_deref(), Some(id.as_str()));
+    app.process().await;
+    let payload = app.payload(&id).await;
+    assert_eq!(payload["message"]["formatted"], "Hello from curl");
+    assert_eq!(payload["platform"], "other");
+    assert_eq!(payload["timestamp"], "2026-12-11T10:00:00.000000Z");
+}
+
+#[laravel::test]
+async fn a_gzip_batch_is_decoded(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("content-encoding", "gzip"),
+                ("authorization", &bearer(SERVER_KEY)),
+            ],
+            gzip(&serde_json::to_vec(&one_event()).unwrap()),
+        ))
+        .await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+}
+
+#[laravel::test]
+async fn the_spool_record_has_version_2_with_the_batch_fields(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    app.send(server_post(&one_event())).await;
+
+    let records = spool_records(&app);
+    assert_eq!(records.len(), 1);
+    let (meta, data) = split_record(&records[0]).expect("a spool record");
+
+    assert_eq!(RECORD_VERSION, 2);
+    assert_eq!(meta.v, RECORD_VERSION);
+    assert_eq!(meta.event_id, EVENT_ID);
+    assert_eq!(meta.project_id, 1);
+    assert_eq!(
+        meta.sdk,
+        Some(json!({"name": "rustybar.php.laravel", "version": "1.0.0"}))
+    );
+    assert_eq!(meta.sent_at.as_deref(), Some("2026-12-11T09:59:59.900Z"));
+    let line = &records[0][..records[0].iter().position(|b| *b == b'\n').unwrap()];
+    let line: Value = serde_json::from_slice(line).unwrap();
+    assert_eq!(line["protocol"], "rustybar");
+    assert_eq!(line["endpoint"], "batch");
+    // The record keeps the `data` of the item as the SDK sent it.
+    let data: Value = serde_json::from_slice(data).unwrap();
+    assert_eq!(data, one_event()["items"][0]["data"]);
+    assert_eq!(app.process().await, 1);
+}
+
+// ---- The keys ----
+
+#[laravel::test]
+async fn a_browser_key_from_a_browser_page_needs_no_preflight(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let mut body = one_event();
+    body["items"][0]["data"]["platform"] = json!("javascript");
+
+    // The simple request of a browser: text/plain, the key and the version in the query.
+    let answer = app
+        .send(post_with(
+            &format!("{URI}?key={BROWSER_KEY}&protocol=1.0"),
+            &[
+                ("content-type", "text/plain;charset=UTF-8"),
+                ("origin", "https://shop.example.com"),
+            ],
+            serde_json::to_vec(&body).unwrap(),
+        ))
+        .await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
+    assert!(answer.header("access-control-allow-credentials").is_none());
+    assert_eq!(app.process().await, 1);
+    assert_eq!(app.payload(EVENT_ID).await["platform"], "javascript");
+
+    // The browser key also works in the header.
+    let other = batch_of(&[event("44444444-4444-4444-8444-444444444444", "x")]);
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("origin", "https://shop.example.com"),
+                ("authorization", &bearer(BROWSER_KEY)),
+            ],
+            serde_json::to_vec(&other).unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+}
+
+#[laravel::test]
+async fn each_key_error_has_its_code(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let body = serde_json::to_vec(&one_event()).unwrap();
+    let cases: Vec<KeyCase<'_>> = vec![
+        ("no key", URI.into(), vec![], StatusCode::UNAUTHORIZED, "missing_key"),
+        (
+            "an empty query key",
+            format!("{URI}?key="),
+            vec![],
+            StatusCode::UNAUTHORIZED,
+            "missing_key",
+        ),
+        (
+            "not the key form",
+            URI.into(),
+            vec![("authorization", bearer("rbs_123"))],
+            StatusCode::UNAUTHORIZED,
+            "malformed_key",
+        ),
+        (
+            "an uppercase key",
+            URI.into(),
+            vec![("authorization", bearer(&SERVER_KEY.to_uppercase()))],
+            StatusCode::UNAUTHORIZED,
+            "malformed_key",
+        ),
+        (
+            "another scheme",
+            URI.into(),
+            vec![("authorization", format!("Basic {SERVER_KEY}"))],
+            StatusCode::UNAUTHORIZED,
+            "malformed_key",
+        ),
+        (
+            "a Sentry key",
+            URI.into(),
+            vec![("authorization", bearer(SENTRY_KEY))],
+            StatusCode::UNAUTHORIZED,
+            "malformed_key",
+        ),
+        (
+            "an unknown key",
+            URI.into(),
+            vec![("authorization", bearer(UNKNOWN_KEY))],
+            StatusCode::FORBIDDEN,
+            "invalid_key",
+        ),
+        (
+            "two different keys",
+            format!("{URI}?key={BROWSER_KEY}"),
+            vec![("authorization", bearer(SERVER_KEY))],
+            StatusCode::FORBIDDEN,
+            "invalid_key",
+        ),
+        (
+            "a disabled key",
+            URI.into(),
+            vec![("authorization", bearer(DISABLED_SERVER_KEY))],
+            StatusCode::FORBIDDEN,
+            "key_disabled",
+        ),
+        (
+            "a server key in the query",
+            format!("{URI}?key={SERVER_KEY}"),
+            vec![],
+            StatusCode::FORBIDDEN,
+            "key_in_query",
+        ),
+        (
+            "a server key from a browser page",
+            URI.into(),
+            vec![
+                ("authorization", bearer(SERVER_KEY)),
+                ("origin", "https://shop.example.com".into()),
+            ],
+            StatusCode::FORBIDDEN,
+            "server_key_in_browser",
+        ),
+    ];
+    for (name, uri, headers, status, code) in cases {
+        let mut all = vec![("content-type", "application/json")];
+        all.extend(headers.iter().map(|(name, value)| (*name, value.as_str())));
+        let answer = app.send(post_with(&uri, &all, body.clone())).await;
+        assert_error(&answer, status, code);
+        assert_eq!(answer.header("access-control-allow-origin"), Some("*"), "{name}");
+    }
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
+/// A key of another kind or scope gets the same answer as an unknown key.
+#[laravel::test]
+async fn a_key_of_another_kind_or_scope_is_not_valid(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    // A server key in clear text (the database keeps only digests of server keys), and a Rollbar
+    // token with the form of a browser key: neither opens the v1 route.
+    let at = "'2026-12-11 09:00:00'";
+    let clear_server = "rbs_1234567890abcdef1234567890abcdef";
+    let rollbar_browser = "rbp_1234567890abcdef1234567890abcdef";
+    app.exec(&format!(
+        "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES
+        (1, 'Clear', 'rustybar', '{clear_server}', 'server', true, {at}, {at}),
+        (1, 'Rollbar', 'rollbar', '{rollbar_browser}', 'post_client_item', true, {at}, {at})"
+    ))
+    .await;
+    app.reload().await;
+
+    for key in [clear_server, rollbar_browser] {
+        let answer = app
+            .send(post_with(
+                URI,
+                &[("content-type", "application/json"), ("authorization", &bearer(key))],
+                serde_json::to_vec(&one_event()).unwrap(),
+            ))
+            .await;
+        assert_error(&answer, StatusCode::FORBIDDEN, "invalid_key");
+    }
+}
+
+#[laravel::test]
+async fn key_refusals_count_in_the_failure_limit_of_the_address(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let scanner = "203.0.113.70";
+    let request = |key: &str| {
+        post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("x-forwarded-for", scanner),
+                ("authorization", &bearer(key)),
+            ],
+            "{}",
+        )
+    };
+
+    for attempt in 0..60 {
+        let answer = app.send(request(UNKNOWN_KEY)).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "attempt {attempt}");
+    }
+    // The address is over its limit: a valid key also gets 429, before the key check.
+    for key in [UNKNOWN_KEY, SERVER_KEY] {
+        let answer = app.send(request(key)).await;
+        assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "too_many_failures");
+        assert!(answer.header("retry-after").is_some());
+    }
+    // Another address is not blocked.
+    let answer = app.send(server_post(&one_event())).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+}
+
+/// A refusal after the key check does not count in the failure limit.
+#[laravel::test]
+async fn a_scope_refusal_does_not_count_as_a_failure(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let address = "203.0.113.71";
+    for _ in 0..61 {
+        let answer = app
+            .send(post_with(
+                &format!("{URI}?key={SERVER_KEY}"),
+                &[("content-type", "application/json"), ("x-forwarded-for", address)],
+                "{}",
+            ))
+            .await;
+        assert_error(&answer, StatusCode::FORBIDDEN, "key_in_query");
+    }
+}
+
+// ---- The body and the batch shape ----
+
+#[laravel::test]
+async fn each_body_error_has_its_code(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let auth = bearer(SERVER_KEY);
+    let headers = |content_type: &'static str| vec![("content-type", content_type), ("authorization", auth.as_str())];
+    let coded = |coding: &'static str| {
+        vec![
+            ("content-type", "application/json"),
+            ("content-encoding", coding),
+            ("authorization", auth.as_str()),
+        ]
+    };
+    let items = |count: usize| {
+        let items: Vec<Value> = (0..count).map(|_| json!({"type": "event", "data": {}})).collect();
+        serde_json::to_vec(&json!({ "items": items })).unwrap()
+    };
+    let cases: Vec<BodyCase<'_>> = vec![
+        (
+            "not JSON",
+            headers("application/json"),
+            b"not json".to_vec(),
+            StatusCode::BAD_REQUEST,
+            "invalid_json",
+        ),
+        (
+            "a list",
+            headers("application/json"),
+            b"[]".to_vec(),
+            StatusCode::BAD_REQUEST,
+            "invalid_batch",
+        ),
+        (
+            "no items",
+            headers("application/json"),
+            b"{}".to_vec(),
+            StatusCode::BAD_REQUEST,
+            "invalid_batch",
+        ),
+        (
+            "an empty list",
+            headers("application/json"),
+            items(0),
+            StatusCode::BAD_REQUEST,
+            "invalid_batch",
+        ),
+        (
+            "an item with no data",
+            headers("application/json"),
+            br#"{"items": [{"type": "event"}]}"#.to_vec(),
+            StatusCode::BAD_REQUEST,
+            "invalid_batch",
+        ),
+        (
+            "101 items",
+            headers("application/json"),
+            items(101),
+            StatusCode::BAD_REQUEST,
+            "too_many_items",
+        ),
+        (
+            "a form",
+            headers("application/x-www-form-urlencoded"),
+            items(1),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+        ),
+        (
+            "an unknown coding",
+            coded("compress"),
+            items(1),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_encoding",
+        ),
+        (
+            "three codings",
+            coded("gzip, gzip, gzip"),
+            items(1),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_encoding",
+        ),
+        (
+            "a body that is not gzip",
+            coded("gzip"),
+            items(1),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_encoding",
+        ),
+    ];
+    for (name, headers, body, status, code) in cases {
+        let answer = app.send(post_with(URI, &headers, body)).await;
+        assert_eq!(answer.status, status, "{name}");
+        assert_error(&answer, status, code);
+    }
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
+#[laravel::test]
+async fn a_body_over_20_mib_is_413(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let auth = bearer(SERVER_KEY);
+    let large = vec![b' '; 20 * 1024 * 1024 + 1];
+    let answer = app
+        .send(post_with(
+            URI,
+            &[("content-type", "application/json"), ("authorization", &auth)],
+            large,
+        ))
+        .await;
+    assert_error(&answer, StatusCode::PAYLOAD_TOO_LARGE, "body_too_large");
+
+    // After the decompression, the same limit applies.
+    let bomb = gzip(&vec![b' '; 21 * 1024 * 1024]);
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("content-encoding", "gzip"),
+                ("authorization", &auth),
+            ],
+            bomb,
+        ))
+        .await;
+    assert_error(&answer, StatusCode::PAYLOAD_TOO_LARGE, "body_too_large");
+}
+
+#[laravel::test]
+async fn item_errors_reject_only_their_item(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let large = "x".repeat(1024 * 1024);
+    let body = json!({
+        "sdk": {"name": "rustybar.php", "version": "1.0.0"},
+        "items": [
+            event(EVENT_ID, "Card declined"),
+            {"type": "check_in", "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d", "data": {"monitor": "import"}},
+            {"type": "event", "id": "42", "data": {}},
+            {"type": "event", "id": "55555555-5555-4555-8555-555555555555", "data": "text"},
+            {"type": "event", "id": "66666666-6666-4666-8666-666666666666", "data": {"extra": {"blob": large}}},
+        ],
+    });
+
+    let answer = app.send(server_post(&body)).await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.json["accepted"], 1);
+    assert_eq!(answer.json["rejected"], 4);
+    let items = answer.json["items"].as_array().unwrap();
+    assert_eq!(items[0], json!({"id": EVENT_ID, "status": "accepted"}));
+    let rejected: Vec<(Value, Value, Value)> = items[1..]
+        .iter()
+        .map(|item| {
+            assert_eq!(item["status"], "rejected");
+            (
+                item["id"].clone(),
+                item["error"]["code"].clone(),
+                item["error"]["path"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rejected,
+        vec![
+            (
+                json!("7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d"),
+                json!("unsupported_item_type"),
+                json!("/items/1/type")
+            ),
+            (json!("42"), json!("invalid_item"), json!("/items/2/id")),
+            (
+                json!("55555555-5555-4555-8555-555555555555"),
+                json!("invalid_item"),
+                json!("/items/3/data")
+            ),
+            (
+                json!("66666666-6666-4666-8666-666666666666"),
+                json!("item_too_large"),
+                json!("/items/4/data")
+            ),
+        ]
+    );
+    assert_eq!(app.process().await, 1);
+}
+
+#[laravel::test]
+async fn a_batch_with_no_accepted_item_is_422(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let body = json!({"items": [{"type": "check_in", "id": EVENT_ID, "data": {}}]});
+
+    let answer = app.send(server_post(&body)).await;
+
+    assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "no_item_accepted");
+    assert_eq!(answer.json["protocol"], "1.0");
+    assert_eq!(answer.json["accepted"], 0);
+    assert_eq!(answer.json["rejected"], 1);
+    assert_eq!(answer.json["items"][0]["error"]["code"], "unsupported_item_type");
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
+// ---- The routes ----
+
+#[laravel::test]
+async fn an_unknown_version_and_another_method_have_their_codes(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    for uri in ["/api/ingest/v2/batch", "/api/ingest/v2/batch/", "/api/ingest/v0/batch"] {
+        let answer = app
+            .send(post_with(
+                uri,
+                &[
+                    ("content-type", "application/json"),
+                    ("authorization", &bearer(SERVER_KEY)),
+                ],
+                serde_json::to_vec(&one_event()).unwrap(),
+            ))
+            .await;
+        assert_error(&answer, StatusCode::NOT_FOUND, "unknown_version");
+    }
+    for method in ["GET", "PUT", "DELETE"] {
+        let answer = app
+            .send(Request::builder().method(method).uri(URI).body(Body::empty()).unwrap())
+            .await;
+        assert_error(&answer, StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+    }
+    assert_eq!(app.state.spool().pending(), 0);
+}
+
+// ---- CORS ----
+
+#[laravel::test]
+async fn the_preflight_has_the_v1_header_lists(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    for uri in [URI, "/api/ingest/v1/batch/"] {
+        let answer = app
+            .send(
+                Request::options(uri)
+                    .header("origin", "https://shop.example.com")
+                    .header("access-control-request-method", "POST")
+                    .header("access-control-request-headers", "authorization, content-type")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(answer.status, StatusCode::NO_CONTENT, "{uri}");
+        assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
+        assert_eq!(answer.header("access-control-allow-methods"), Some("POST, OPTIONS"));
+        assert_eq!(
+            answer.header("access-control-allow-headers"),
+            Some("authorization, content-type, content-encoding, rustybar-protocol")
+        );
+        assert_eq!(answer.header("access-control-max-age"), Some("3600"));
+        assert!(answer.header("access-control-allow-credentials").is_none());
+    }
+
+    let answer = app.send(server_post(&one_event())).await;
+    assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
+    assert_eq!(
+        answer.header("access-control-expose-headers"),
+        Some(
+            "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, rustybar-rate-limits, rustybar-protocol, deprecation, sunset"
+        )
+    );
+    assert!(answer.header("access-control-allow-credentials").is_none());
+
+    // The legacy routes keep their own lists.
+    let answer = app
+        .send(Request::options("/api/1/envelope/").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(
+        answer
+            .header("access-control-allow-headers")
+            .unwrap()
+            .contains("x-sentry-auth")
+    );
+}
+
+// ---- The limits ----
+
+#[laravel::test]
+async fn a_key_over_its_rate_limit_gets_429(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    app.exec(
+        "UPDATE project_keys SET rate_limit_per_minute = 2, updated_at = '2026-12-11 09:30:00' WHERE kind = 'rustybar' AND scope = 'server' AND is_active = true",
+    )
+    .await;
+    app.reload().await;
+    let ids = [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        "33333333-3333-4333-8333-333333333333",
+    ];
+
+    // A plain take: 3 events do not fit a bucket of 2, so the server takes no token.
+    let three = batch_of(&ids.map(|id| event(id, "x")));
+    let answer = app.send(server_post(&three)).await;
+    assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert!(answer.header("retry-after").is_some());
+    assert_eq!(app.state.spool().pending(), 0);
+
+    let two = batch_of(&[event(ids[0], "x"), event(ids[1], "x")]);
+    assert_eq!(app.send(server_post(&two)).await.status, StatusCode::ACCEPTED);
+
+    // The bucket is empty: the answer comes before the read of the body.
+    let answer = app.send(server_post(&one_event())).await;
+    assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+}
+
+#[laravel::test]
+async fn a_full_spool_answers_429_spool_full(laravel: Application) {
+    let app = with_keys(&laravel)
+        .await
+        .with_settings(|s| s.spool_max_bytes = 100)
+        .await;
+    app.reload().await;
+    assert_eq!(app.send(server_post(&one_event())).await.status, StatusCode::ACCEPTED);
+
+    let answer = app.send(server_post(&one_event())).await;
+    assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "spool_full");
+    assert_eq!(answer.header("retry-after"), Some("10"));
+}
+
+#[laravel::test]
+async fn a_busy_decoder_answers_429_busy(laravel: Application) {
+    let app = with_keys(&laravel)
+        .await
+        .with_settings(|s| {
+            s.decode_slots = 0;
+            s.decode_wait = Duration::from_millis(50);
+        })
+        .await;
+    app.reload().await;
+
+    let answer = app.send(server_post(&one_event())).await;
+    assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "busy");
+    assert_eq!(answer.header("retry-after"), Some("1"));
+}
+
+#[laravel::test]
+async fn a_slow_body_gets_408_body_timeout(laravel: Application) {
+    let app = with_keys(&laravel)
+        .await
+        .with_settings(|s| s.body_timeout = Duration::from_millis(200))
+        .await;
+    app.reload().await;
+    let chunks = futures_util::stream::iter([Ok::<_, std::io::Error>(bytes::Bytes::from_static(b"{"))]);
+    let body = Body::from_stream(futures_util::StreamExt::chain(chunks, futures_util::stream::pending()));
+    let request = post_with(
+        URI,
+        &[
+            ("content-type", "application/json"),
+            ("authorization", &bearer(SERVER_KEY)),
+        ],
+        body,
+    );
+
+    let call = app::ingest::http::batch::batch(&app.state, request, Some("198.51.100.4".into()));
+    let response = tokio::time::timeout(Duration::from_secs(5), call).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+}

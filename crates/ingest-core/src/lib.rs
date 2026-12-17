@@ -1,7 +1,7 @@
 //! The core of the rustybar ingest: the internal event model, the
-//! normalization of the Sentry and Rollbar input, the PII scrubber and the
-//! grouping. `docs/event-model.md` is the contract of the model with
-//! Laravel. This crate does no I/O.
+//! normalization of the Sentry, Rollbar and protocol v1 input, the PII
+//! scrubber and the grouping. `docs/event-model.md` is the contract of the
+//! model with the dashboard. This crate does no I/O.
 
 #![warn(
     missing_docs,

@@ -1256,11 +1256,14 @@ Each limit of section 9 is a constant in `crates/ingest-core/src/limits.rs`:
 The schema describes what an SDK must send. For most fields, the schema limit is the same as the limit of the event model. `limits::v1` has the schema limits that are not the same as a model limit:
 
 - The schema is stricter than the model for `sdk.name`, `sdk.version`, `sdk.integrations[]`, `sdk.packages[]`, `mechanism.type` and `fingerprint[]`. The server accepts a longer value and the worker cuts it at the model limit.
-- The schema accepts more than the model keeps for `frames[].function` (1,024 and 256 characters), `breadcrumbs[].message` (8,192 and 1,024 characters) and a `request.query` string (8,192 and 2,048 characters). The worker cuts these values at the model limit.
+- The schema accepts more than the model keeps for three fields. The server accepts the value that the schema allows, and the worker cuts it at the model limit:
+  - `frames[].function`: the schema allows 1,024 characters. The model keeps 256 characters.
+  - `breadcrumbs[].message`: the schema allows 8,192 characters. The model keeps 1,024 characters.
+  - `request.query` as a string: the schema allows 8,192 characters. The model keeps 2,048 characters in `request.query_string`.
 
 ### Error codes
 
-Each code has an anchor on this page, for example `#invalid_key`. The `docs` URL of an error answer points to it. Section 6 gives the cause and the SDK action of each code.
+Each code has an anchor on this page, for example `#invalid_key`. The `docs` URL of an error answer points to it. The URL is the page in the server repo, for example `https://github.com/amedina068/rustybar/blob/main/docs/ingest-v1.md#invalid_key`. Thus the URL works for each instance, also when the instance does not serve its docs. Section 6 gives the cause and the SDK action of each code.
 
 | Code | Status | Where | The value of this server |
 |---|---|---|---|
@@ -1289,5 +1292,5 @@ Each code has an anchor on this page, for example `#invalid_key`. The `docs` URL
 | <a id="cannot_store"></a>`cannot_store` | `503` | Batch | |
 | <a id="invalid_item"></a>`invalid_item` | `202` or `422` | Item | |
 | <a id="unsupported_item_type"></a>`unsupported_item_type` | `202` or `422` | Item | Protocol 1.0 accepts only `event`. |
-| <a id="item_type_not_allowed"></a>`item_type_not_allowed` | `202` or `422` | Item | |
+| <a id="item_type_not_allowed"></a>`item_type_not_allowed` | `202` or `422` | Item | Not used: protocol 1.0 has only the type `event`, and both scopes can send it. |
 | <a id="item_too_large"></a>`item_too_large` | `202` or `422` | Item | More than 1 MiB of JSON in `data`. |

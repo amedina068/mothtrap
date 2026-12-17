@@ -3,8 +3,9 @@
 //!
 //! The protocol repo `amedina068/rustybar-protocol` is the source of truth.
 //! These tests make sure that the copies in this repo did not drift and that
-//! `limits.rs` has each limit of the schema. The comparison of the golden
-//! batches with the normalized events waits for the v1 normalizer (S3, S4).
+//! `limits.rs` has each limit of the schema. The first v1 normalizer (S3)
+//! maps a part of the fields, so one test compares only these fields of the
+//! golden events. The comparison of the full events waits for S4.
 
 #![expect(
     clippy::unwrap_used,
@@ -19,8 +20,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ingest_core::limits;
-use ingest_core::model::Event;
+use ingest_core::model::{Endpoint, Event};
+use ingest_core::normalize::rustybar::{self, Batch};
+use ingest_core::normalize::{self, Received};
 use ingest_core::scrub::Scrubber;
+use ingest_core::time;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -446,19 +450,11 @@ fn the_schema_refuses_a_batch_that_breaks_a_rule() {
     }
 }
 
-/// The expected event with a `source` that the model of today can read.
-/// S3 adds `Protocol::Rustybar` and `Endpoint::Batch` to the model.
-fn with_legacy_source(event: &Value) -> Value {
-    let mut event = event.clone();
-    event["source"] = json!({"protocol": "sentry", "endpoint": "envelope"});
-    event
-}
-
 #[test]
 fn each_expected_event_matches_the_model_and_the_pii_rules() {
     for pair in pairs() {
         for (name, expected) in &pair.expected {
-            let json = with_legacy_source(expected);
+            let json = expected.clone();
             let event: Event = serde_json::from_value(json.clone()).unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(serde_json::to_value(&event).unwrap(), json, "{name}: round trip");
 
@@ -468,15 +464,72 @@ fn each_expected_event_matches_the_model_and_the_pii_rules() {
     }
 }
 
-/// The v1 normalizer. S3 replaces the body with a call to
-/// `ingest_core::normalize::rustybar`, and S4 completes the field map.
-/// Until then, it gives no event.
-fn normalize_v1(_batch: &Value, _item: &Value, _received_at: &str, _client_ip: &str) -> Option<Event> {
-    None
+/// Normalizes one item of a golden batch, as the worker does with the spool
+/// record of the item. The handler gives the id of the item as the event id.
+fn normalize_v1(batch: &Value, item: &Value, received_at: &str, client_ip: &str) -> Option<Event> {
+    let received = Received {
+        event_id: normalize::uuid(item["id"].as_str()?)?,
+        received_at: time::parse_text(received_at)?,
+        client_ip: Some(client_ip.to_owned()),
+        endpoint: Endpoint::Batch,
+    };
+    let fields = Batch {
+        sdk: batch.get("sdk").cloned(),
+        sent_at: batch["sent_at"].as_str().map(str::to_owned),
+    };
+    rustybar::normalize(&item["data"], &fields, &received).ok()
+}
+
+/// The fields of the model that the first normalizer (S3) does not map yet.
+/// S4 maps them.
+const S4_FIELDS: [&str; 4] = ["user", "request", "breadcrumbs", "contexts"];
+
+/// True when the golden batch needs a rule of S4 for the fields that S3 maps:
+/// the clock correction, or the module rule of JavaScript frames.
+fn needs_s4(batch: &Value) -> bool {
+    batch["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["data"]["platform"] == "javascript")
+}
+
+/// The scrubbed event with no S4 field.
+fn first_fields(event: Event) -> Value {
+    let mut json = serde_json::to_value(Scrubber::defaults().scrub(event).unwrap()).unwrap();
+    for field in S4_FIELDS {
+        json.as_object_mut().unwrap().remove(field);
+    }
+    json
+}
+
+/// The golden batches that need no S4 rule normalize to the expected events,
+/// for each field that S3 maps.
+#[test]
+fn the_first_fields_of_the_golden_batches_normalize() {
+    let mut compared = 0;
+    for pair in pairs().into_iter().filter(|pair| !needs_s4(&pair.batch)) {
+        let items = pair.batch["items"].as_array().unwrap();
+        for (item, (name, expected)) in items.iter().zip(&pair.expected) {
+            let event = normalize_v1(&pair.batch, item, &pair.received_at, &pair.client_ip)
+                .unwrap_or_else(|| panic!("{name}: no event"));
+            let expected = first_fields(serde_json::from_value(expected.clone()).unwrap());
+            let actual = first_fields(event);
+            assert_eq!(
+                actual,
+                expected,
+                "{name}\nactual:   {}\nexpected: {}",
+                serde_json::to_string(&actual).unwrap(),
+                serde_json::to_string(&expected).unwrap()
+            );
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 6, "the PHP batches: 4 batches with 6 events");
 }
 
 #[test]
-#[ignore = "S3/S4: normalizer not built yet"]
+#[ignore = "S4: the full field map (user, request, breadcrumbs, contexts, clock correction, JavaScript modules)"]
 fn each_golden_batch_normalizes_to_the_expected_events() {
     for pair in pairs() {
         let items = pair.batch["items"].as_array().unwrap();

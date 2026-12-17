@@ -6,8 +6,24 @@
 use axum::extract::Request as RawRequest;
 use laravel::prelude::*;
 
-use crate::ingest::http::{health, rollbar, sentry};
+use crate::ingest::http::{batch as v1, health, rollbar, sentry};
 use crate::ingest::{Ingest, client_ip};
+
+/// `POST /api/ingest/v1/batch`: a batch of the ingest protocol v1. The route takes each method,
+/// so that a method other than `POST` gets the `405` answer of the protocol.
+pub async fn batch(ingest: Inject<Ingest>, request: RawRequest) -> Response {
+    let request = Request::from_http(request);
+    let ip = client_ip(request.ip());
+    Response::from_http(v1::batch(ingest.state(), request.into_http(), ip).await)
+}
+
+/// `/api/ingest/{version}/batch` with a version that this server does not know: `404
+/// unknown_version`.
+pub async fn unknown_version(ingest: Inject<Ingest>, request: RawRequest) -> Response {
+    let request = Request::from_http(request);
+    let ip = client_ip(request.ip());
+    Response::from_http(v1::unknown_version(ingest.state(), request.into_http(), ip).await)
+}
 
 /// `POST /api/{project_id}/envelope/`: a Sentry envelope.
 pub async fn envelope(ingest: Inject<Ingest>, request: RawRequest) -> Response {

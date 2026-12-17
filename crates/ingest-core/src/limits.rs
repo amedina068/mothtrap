@@ -144,4 +144,10 @@ pub mod http {
     /// with its own buffers, so a request with more codings gets `400`
     /// before the ingest reads the body.
     pub const MAX_CODINGS: usize = 2;
+    /// The maximum JSON of the `sdk` object of a v1 batch. The handler copies
+    /// the object into the spool record of each event item. A larger object
+    /// is dropped, and the events get the SDK name `unknown`.
+    pub const MAX_BATCH_SDK_BYTES: usize = 16 * 1024;
+    /// The maximum `sent_at` text of a v1 batch. A longer text is dropped.
+    pub const MAX_SENT_AT_CHARS: usize = 64;
 }
