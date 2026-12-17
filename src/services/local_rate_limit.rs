@@ -20,8 +20,14 @@ use std::time::Duration;
 use laravel::errors::Status;
 use laravel::http::header::{HeaderMap, HeaderValue, RETRY_AFTER};
 
-/// The most keys that the store keeps. Over this number, it removes the keys with a full bucket.
+/// The most keys that the store keeps. At this number, it removes the keys with a full bucket. If
+/// each key still has attempts in its bucket, the store keeps no new key until a key is full
+/// again: the attempt of a new key is then not counted. The map never grows over this number.
 const MAX_KEYS: usize = 10_000;
+
+/// The shortest time between two sweeps of a full store. A sweep reads each key, so a flood of
+/// new keys sweeps at most one time each second, not on each request.
+const SWEEP_EVERY: u64 = NANOS_PER_SECOND;
 
 const NANOS_PER_SECOND: u64 = 1_000_000_000;
 
@@ -125,7 +131,34 @@ enum Take {
 /// The buckets of the process. The app keeps one store in its container.
 #[derive(Debug, Default)]
 pub struct LocalRateLimits {
-    buckets: Mutex<HashMap<String, u64>>,
+    buckets: Mutex<Buckets>,
+}
+
+/// The time at which each bucket is full again, and the time of the last sweep.
+#[derive(Debug, Default)]
+struct Buckets {
+    full_at: HashMap<String, u64>,
+    swept_at: Option<u64>,
+}
+
+impl Buckets {
+    /// Makes room for a new key when the store is full: removes the full buckets, at most one time
+    /// each `SWEEP_EVERY`. Returns whether a new key fits.
+    fn room_for_new_key(&mut self, now: u64) -> bool {
+        if self.full_at.len() < MAX_KEYS {
+            return true;
+        }
+
+        let due = self
+            .swept_at
+            .is_none_or(|swept_at| now.saturating_sub(swept_at) >= SWEEP_EVERY);
+        if due {
+            self.full_at.retain(|_, full_at| *full_at > now);
+            self.swept_at = Some(now);
+        }
+
+        self.full_at.len() < MAX_KEYS
+    }
 }
 
 impl LocalRateLimits {
@@ -145,13 +178,15 @@ impl LocalRateLimits {
     }
 
     fn take(&self, key: &str, limit: LocalLimit, take: Take) -> Result<LocalQuota, LocalTooManyAttempts> {
-        let now = now();
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
-        if buckets.len() >= MAX_KEYS && !buckets.contains_key(key) {
-            buckets.retain(|_, full_at| *full_at > now);
-        }
 
-        let stored = buckets.get(key).copied().filter(|full_at| *full_at > now);
+        buckets.take(key, limit, take, now())
+    }
+}
+
+impl Buckets {
+    fn take(&mut self, key: &str, limit: LocalLimit, take: Take, now: u64) -> Result<LocalQuota, LocalTooManyAttempts> {
+        let stored = self.full_at.get(key).copied().filter(|full_at| *full_at > now);
         let decision = limit.decide(stored, now);
         let taken = match take {
             Take::IfAllowed => decision.is_ok(),
@@ -160,7 +195,9 @@ impl LocalRateLimits {
         };
         let full_at = if taken {
             let full_at = limit.after_taking(stored, now);
-            buckets.insert(key.to_owned(), full_at);
+            if self.full_at.contains_key(key) || self.room_for_new_key(now) {
+                self.full_at.insert(key.to_owned(), full_at);
+            }
             Some(full_at)
         } else {
             stored
@@ -222,6 +259,35 @@ mod tests {
         for max in [7, 120, 300] {
             assert_eq!(burst(LocalLimit::per_minute(max), None, 0).0, max, "per_minute({max})");
         }
+    }
+
+    #[test]
+    fn a_full_store_never_grows_and_sweeps_at_most_one_time_each_second() {
+        let limit = LocalLimit::per_minute(1);
+        let mut buckets = Buckets::default();
+
+        for n in 0..MAX_KEYS {
+            assert!(buckets.take(&format!("key-{n}"), limit, Take::Always, 0).is_ok());
+        }
+        assert_eq!(buckets.full_at.len(), MAX_KEYS);
+
+        // Each bucket is still in use: a new key is not kept, and the store does not grow.
+        assert!(buckets.take("new", limit, Take::IfAllowed, SECOND).is_ok());
+        assert_eq!(buckets.full_at.len(), MAX_KEYS);
+        assert!(!buckets.full_at.contains_key("new"));
+        assert_eq!(buckets.swept_at, Some(SECOND));
+
+        // Within the second, no sweep runs again.
+        buckets.take("other", limit, Take::Always, SECOND + 1).ok();
+        assert_eq!(buckets.swept_at, Some(SECOND));
+
+        // A known key still counts.
+        assert!(buckets.take("key-1", limit, Take::IfAllowed, 2 * SECOND).is_err());
+
+        // After the minute, the buckets are full again, and the next sweep removes them.
+        assert!(buckets.take("new", limit, Take::IfAllowed, 61 * SECOND).is_ok());
+        assert_eq!(buckets.full_at.len(), 1);
+        assert!(buckets.full_at.contains_key("new"));
     }
 
     #[test]

@@ -413,7 +413,8 @@ async fn the_setup_makes_an_encrypted_secret_and_eight_codes(app: Application) -
     let user = User::find_or_fail(user.id).await?;
     let stored = user.two_factor_secret.clone().expect("a secret");
     let secret = actions::secret(&user)?.expect("a secret");
-    assert_eq!(secret.len(), 16);
+    // 160 bits as base32.
+    assert_eq!(secret.len(), 32);
     assert!(!stored.contains(&secret));
     assert_eq!(actions::recovery_codes(&user)?.len(), 8);
     assert!(user.two_factor_confirmed_at.is_none());

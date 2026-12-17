@@ -115,18 +115,30 @@ include!(concat!(env!("OUT_DIR"), "/migration_names.rs"));
 
 /// The migrations of this build that did not run, or `None` when the state cannot be read.
 pub async fn pending_migrations() -> Option<u64> {
-    // A database with no migrations table has run nothing.
-    let ran: Vec<String> = db::table("migrations")
-        .pluck::<String>("migration")
-        .await
-        .unwrap_or_default();
+    match pending_migration_count().await {
+        Ok(count) => Some(count),
+        Err(error) => {
+            tracing::warn!(error = %format_args!("{error:#}"), "The migration state cannot be read.");
+            None
+        }
+    }
+}
 
-    Some(
-        MIGRATION_NAMES
-            .iter()
-            .filter(|name| !ran.iter().any(|item| item == *name))
-            .count() as u64,
-    )
+/// The migrations of the binary that have no row in the migrations table. A database with no
+/// migrations table has run nothing. A read error is an error, not a count.
+async fn pending_migration_count() -> laravel::Result<u64> {
+    let connection = db::default_connection()?;
+    let ran: Vec<String> = if connection.schema().has_table("migrations").await? {
+        db::table("migrations").pluck::<String>("migration").await?
+    } else {
+        Vec::new()
+    };
+    let pending = MIGRATION_NAMES
+        .iter()
+        .filter(|name| !ran.iter().any(|item| item == *name))
+        .count();
+
+    Ok(u64::try_from(pending).unwrap_or(u64::MAX))
 }
 
 /// True when the migrations table has the row that the ingest needs before it starts.

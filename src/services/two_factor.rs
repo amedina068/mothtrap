@@ -1,7 +1,9 @@
 //! Time-based one-time passwords (TOTP, RFC 6238) for two-factor authentication.
 //!
-//! The values match the PHP app (Fortify with Google2FA): a 16-character base32 secret, 6 digits,
-//! a 30-second step, HMAC-SHA1, and 8 recovery codes in the form `xxxxxxxxxx-xxxxxxxxxx`. The
+//! The values match the PHP app (Fortify with Google2FA): 6 digits, a 30-second step, HMAC-SHA1,
+//! and 8 recovery codes in the form `xxxxxxxxxx-xxxxxxxxxx`. A new secret has 160 bits, as RFC
+//! 4226 recommends (32 base32 characters). The PHP app made 80-bit secrets (16 characters), and
+//! those secrets keep working. The
 //! secret and the recovery codes are stored encrypted with `APP_KEY`, in the PHP `encrypt()` form
 //! (a serialized PHP string), so a row that the PHP app wrote still works.
 
@@ -11,6 +13,8 @@ use hmac::{Hmac, KeyInit, Mac};
 use laravel::prelude::*;
 use qrcode::{Color, QrCode};
 use sha1::Sha1;
+
+use crate::support::crypto::constant_time_eq;
 
 /// The length of a TOTP time step, in seconds.
 pub const STEP_SECONDS: i64 = 30;
@@ -22,9 +26,12 @@ const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 const ALPHANUMERIC: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-/// A new secret: 10 random bytes as 16 base32 characters.
+/// The random bytes of a new secret: 160 bits.
+pub const SECRET_BYTES: usize = 20;
+
+/// A new secret: 20 random bytes as 32 base32 characters.
 pub fn generate_secret() -> laravel::Result<String> {
-    let mut bytes = [0_u8; 10];
+    let mut bytes = [0_u8; SECRET_BYTES];
     getrandom::fill(&mut bytes).context("the system random source failed")?;
 
     Ok(base32_encode(&bytes))
@@ -167,15 +174,6 @@ pub fn encrypt_recovery_codes(codes: &[String]) -> laravel::Result<String> {
 /// Decrypts a set of recovery codes from [`encrypt_recovery_codes`].
 pub fn decrypt_recovery_codes(payload: &str) -> laravel::Result<Vec<String>> {
     Ok(serde_json::from_str(&decrypt(payload)?)?)
-}
-
-/// Compares two byte strings in a time that depends only on their lengths.
-pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-
-    left.iter().zip(right).fold(0_u8, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
 fn unserialize_string(plain: &str) -> Option<&str> {
