@@ -363,24 +363,28 @@ QA steps:
 
 ## Keys and ingest
 
-### F-18 Keys page: DSN keys and Rollbar tokens
+### F-18 Keys page: rustybar keys and legacy keys
 
 - Role: every user can see the page. Owner and admin manage the keys.
 - Location: `<url>/projects/<id>/keys`.
-- Must do: show the DSN keys and the Rollbar tokens of the project. Create, edit, rotate, disable and enable them. Show a Rollbar server token in full only one time, after a password check. A change reaches the ingest within 5 seconds.
+- Must do: show the rustybar URL, the rustybar server key and the rustybar browser key of the project. Show the server key as a hint only. Show a new server key value one time, after a rotate. Warn when a browser page sent the server key. Show the Sentry DSN keys and the Rollbar tokens in the section "Legacy keys". Create, edit, rotate, disable and enable keys. A change reaches the ingest within 5 seconds.
 
 QA steps:
 
-1. Open "Keys" as the owner. Expected: "Client keys", the section "Sentry DSN" with each key, and the section "Rollbar access tokens" with the two endpoint URLs and each token.
-2. Read a key card. Expected: the name, "Active" or "Disabled", the DSN or token with a Copy button, the rate limit, and when the key was last used.
-3. Look at the server token. Expected: the first 4 characters, then dots. The browser token is shown in full.
-4. Click "Reveal" on the server token. Expected: the password check (F-05), then the box "Copy the server token <name> now" with the full value and "Done".
-5. Click "New DSN key", keep the name and click "Create". Expected: "Key created." and a new DSN.
-6. Click "New token", select the scope `post_server_item`, and click "Create". Expected: "Key created." and the one-time box with the full token.
-7. Click "Edit" on a key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "limit 5/min".
-8. Click "Rotate" on a key. Expected: the dialog "Rotate <name>?". Confirm. Expected: "Key rotated. Update the SDKs that use the old value." After 5 seconds, the old value gets 403 from the ingest, and the new value works.
-9. Click "Disable". Expected: "Key disabled. The ingest refuses it within 5 seconds." After 5 seconds, the ingest answers 403 "The key is disabled." Click "Enable". Expected: "Key enabled." and the key works again.
-10. As the member, open "Keys". Expected: no create, edit, rotate, disable or reveal controls. The server token stays masked with "Only an owner or an admin can see this server token."
+1. Open "Keys" as the owner. Expected: "Client keys" and the section "rustybar keys". The section has the "rustybar URL" with a Copy button, then the card "Server key" (scope `server`) and the card "Browser key" (scope `browser`).
+2. Read the server key card. Expected: `rbs_`, 28 dots and the last 4 characters of the key. The text "rustybar shows a server key one time, when it is new. Rotate this key to see a new value." The card has no Copy button and no "Reveal" button.
+3. Read the browser key card. Expected: the full `rbp_` key with a Copy button, "Active", the rate limit and when the key was last used. Click Copy. Expected: the clipboard holds the key.
+4. Click "Rotate" on the server key. Expected: the dialog "Rotate the key Server key?", which says that rustybar shows the new key one time. Click "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." and the box "Copy the server key Server key now." with the full value, "Copy the server key" and "Done". Click "Done". Expected: the box goes away, and the card shows only the new hint. Reload the page. Expected: no box.
+5. After 5 seconds, send a batch to `POST /api/ingest/v1/batch` with the old server key. Expected: `403 invalid_key`. Send it with the new key. Expected: `202`.
+6. Click "Rotate" on the browser key, then "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." The card shows the new `rbp_` key in full. No one-time box shows.
+7. Click "Disable" on the browser key. Expected: "Key disabled. The ingest refuses it within 5 seconds." and "Disabled". After 5 seconds, a batch with the key gets `403 key_disabled`. Click "Enable". Expected: "Key enabled." and the key works again.
+8. Click "Edit" on a rustybar key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute."
+9. Send a batch with the server key and the header `Origin: https://shop.example.com`. Expected: `403 server_key_in_browser`. Reload "Keys". Expected: the server key card has the warning "This server key was used from a browser at <time>." and "Rotate it, and use the browser key in the front end." Rotate the server key. Expected: the warning goes away.
+10. Read the section "Legacy keys". Expected: the text that the Sentry and Rollbar SDKs are deprecated and work until rustybar v1.0.0. Then the sections "Sentry DSN" with "Add a DSN key", and "Rollbar access tokens" with "Add a Rollbar token" and the two endpoint URLs. A project with no legacy keys shows "This project has no Sentry keys." and "This project has no Rollbar tokens."
+11. Click "Add a DSN key", keep the name and click "Create". Expected: "Key created." and a new DSN with a Copy button.
+12. Click "Add a Rollbar token", select the scope `post_server_item`, and click "Create". Expected: "Key created." and the box "Copy the server token <name> now" with the full token. The Rollbar server token card shows the first 4 characters, then dots.
+13. Click "Reveal" on the Rollbar server token. Expected: the password check (F-05), then the box "Copy the server token <name> now" with the full value and "Done". Only a Rollbar server token has "Reveal".
+14. As the member, open "Keys". Expected: "Only an owner or an admin can add, edit, rotate or disable a key." No add, edit, rotate, disable or reveal controls. The rustybar server key shows its hint and "Only an owner or an admin can rotate it." The Rollbar server token stays masked with "Only an owner or an admin can see this server token."
 
 ### F-19 Sentry SDK ingest (envelope and store)
 
