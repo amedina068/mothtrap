@@ -21,6 +21,9 @@ pub mod tools;
 /// The audit file, under `storage/logs`.
 pub const AUDIT_LOG: &str = "mcp-admin.log";
 
+/// The deepest level of the arguments that the audit line keeps. A deeper value is redacted.
+const MAX_REDACT_DEPTH: usize = 64;
+
 /// Argument names whose values the audit line never stores.
 const SECRET_KEYS: [&str; 8] = [
     "password",
@@ -43,7 +46,7 @@ pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -
         }
     };
 
-    audit(caller, name, arguments, !output.is_error());
+    audit(caller, name, arguments, !output.is_error()).await;
 
     output
 }
@@ -117,7 +120,7 @@ pub fn user_not_found(email: Option<&str>) -> ToolOutput {
 }
 
 /// Writes the audit line. A write that fails is logged, and the result still reaches the caller.
-fn audit(caller: &Caller, tool: &str, arguments: &Map<String, Value>, ok: bool) {
+async fn audit(caller: &Caller, tool: &str, arguments: &Map<String, Value>, ok: bool) {
     let user = caller
         .token
         .as_ref()
@@ -132,14 +135,23 @@ fn audit(caller: &Caller, tool: &str, arguments: &Map<String, Value>, ok: bool) 
         "ok": ok,
     });
 
-    if let Err(error) = append(&line.to_string()) {
-        tracing::error!(%error, "The instance-admin audit line could not be written.");
+    let folder = laravel::config().app.base_path.join("storage/logs");
+    let line = line.to_string();
+    // The file calls block, so they run on the blocking pool.
+    let written = laravel::task::spawn_blocking(move || append(&folder, &line)).await;
+
+    match written {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::error!(%error, "The instance-admin audit line could not be written."),
+        Err(error) => tracing::error!(
+            error = %format_args!("{error:#}"),
+            "The instance-admin audit line could not be written."
+        ),
     }
 }
 
-fn append(line: &str) -> std::io::Result<()> {
-    let folder = laravel::config().app.base_path.join("storage/logs");
-    std::fs::create_dir_all(&folder)?;
+fn append(folder: &std::path::Path, line: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
 
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -150,19 +162,35 @@ fn append(line: &str) -> std::io::Result<()> {
     file.write_all(format!("{line}\n").as_bytes())
 }
 
-/// The arguments with the value of each secret key replaced, at each level.
+/// The arguments with the value of each secret key replaced, at each level. A value deeper than 64
+/// levels is replaced too, so the recursion has a limit of its own.
 pub fn redact(value: &Value) -> Value {
+    redact_at(value, 0)
+}
+
+fn redact_at(value: &Value, depth: usize) -> Value {
+    if depth >= MAX_REDACT_DEPTH {
+        return json!("[redacted]");
+    }
+
     match value {
         Value::Object(map) => Value::Object(
             map.iter()
                 .map(|(key, value)| {
                     let secret = SECRET_KEYS.iter().any(|name| name.eq_ignore_ascii_case(key));
 
-                    (key.clone(), if secret { json!("[redacted]") } else { redact(value) })
+                    (
+                        key.clone(),
+                        if secret {
+                            json!("[redacted]")
+                        } else {
+                            redact_at(value, depth + 1)
+                        },
+                    )
                 })
                 .collect(),
         ),
-        Value::Array(items) => Value::Array(items.iter().map(redact).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| redact_at(item, depth + 1)).collect()),
         other => other.clone(),
     }
 }
@@ -171,7 +199,9 @@ pub fn redact(value: &Value) -> Value {
 mod tests {
     use serde_json::json;
 
-    use super::redact;
+    use serde_json::Value;
+
+    use super::{MAX_REDACT_DEPTH, redact};
 
     #[test]
     fn the_audit_line_has_no_secret_value() {
@@ -181,5 +211,34 @@ mod tests {
             ),
             json!({ "name": "ci", "Token": "[redacted]", "nested": { "password": "[redacted]" }, "list": [{ "secret": "[redacted]" }] })
         );
+    }
+
+    #[test]
+    fn a_value_deeper_than_the_limit_is_redacted() {
+        let mut deep = json!({ "note": "the deepest value" });
+
+        for _ in 0..(MAX_REDACT_DEPTH * 2) {
+            deep = json!({ "next": [deep] });
+        }
+
+        let redacted = redact(&deep);
+        let mut value = &redacted;
+        let mut depth = 0;
+
+        while let Some(next) = value.get("next").or_else(|| value.get(0)) {
+            value = next;
+            depth += 1;
+        }
+
+        assert_eq!(depth, MAX_REDACT_DEPTH);
+        assert_eq!(value, &Value::String("[redacted]".to_owned()));
+        assert!(!redacted.to_string().contains("the deepest value"));
+    }
+
+    #[test]
+    fn a_shallow_value_keeps_its_shape() {
+        let shallow = json!({ "a": { "b": [1, { "c": "d" }] } });
+
+        assert_eq!(redact(&shallow), shallow);
     }
 }

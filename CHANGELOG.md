@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- The SSRF check of the Slack, Discord and webhook URLs now reads the local-use NAT64 prefix `64:ff9b:1::/48` (RFC 8215) as an IPv4 address in the last 32 bits. Before, `64:ff9b:1::a9fe:a9fe` passed the check, and on a network with such a translator it reaches the metadata service `169.254.169.254`.
 - The debug text of the SMTP settings shows `[redacted]` in place of `MAIL_PASSWORD`. The debug text of a webhook request and of a checked webhook URL shows the masked URL, with no token of a Slack or Discord URL.
 - The PII scrubber failed open. If a project word was a part of a typed context field that is not a string (`sim` in `contexts.device.simulator`, `data` in `contexts.trace.data`), the scrubbed event did not match the model, and the worker stored the event with no PII rule applied. For example, `extra.password` and the `Authorization` header kept their values. Now the scrubber removes such a field. If the scrubbed event still does not match the model, the worker drops the event and never stores it raw.
 - A JSON body that an SDK sent as a string (`@sentry/node` does this) was cut to 1,024 characters before the scrubber. A body that was longer did not parse after the cut, and its `password` value stayed. Now the scrubber reads the full body, and the cut comes after it. JSON text that does not parse, for example a body that the SDK cut, gets `"key": "[Filtered]"` for each sensitive key.
@@ -24,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- `alerts:dispatch --loop` no longer panics on `--sleep inf`, `--sleep nan` or a very large `--max-time`. `--sleep` is now between 0.1 seconds and 1 hour.
+- The `retry-failed-jobs` MCP tool stops its `queue:retry` command after 60 seconds and answers the error `retry_timed_out`. Before, a command that did not end held the tool call with no limit.
+- The audit line of an instance-admin MCP call replaces an argument value deeper than 64 levels with `[redacted]`.
 - A Sentry `client_report` with a very large `quantity`, for example `18446744073709551615` two times, made the `client_discarded` counter of `/healthz` wrap to a small number. A debug build stopped the request with a panic. Now the counters of `/healthz` stop at the largest number.
 - An issue of v0.3.3 kept its old secondary hash when a PHP 8.4 closure name was only in a frame that is not in-app. The fingerprint found the issue, but an event with other in-app flags then made a new issue. Now the worker gives the issue the new secondary hash, with the same rule as for an old fingerprint.
 - The alert dispatcher no longer sends an alert two times after a crash or a failed write. The jobs, `last_fired_at` and `processed_at` of a signal now commit in one transaction. Before, a crash between the commit and the write of `processed_at` sent the alert again to each channel. A threshold rule also keeps its cooldown inside one pass: two issues that hit the same rule in one pass send one alert, not two. A long pass refreshes its lock, so a second dispatcher cannot start while the first one runs.
