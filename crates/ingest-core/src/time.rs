@@ -36,6 +36,12 @@ fn in_range(time: Time) -> Option<Time> {
     YEARS.contains(&time.year()).then_some(time)
 }
 
+/// Moves a time by a duration, for the clock correction of the protocol v1.
+/// A result outside the years 0001 to 9999 is `None`.
+pub fn shift(time: &Time, by: chrono::TimeDelta) -> Option<Time> {
+    time.checked_add_signed(by).and_then(in_range)
+}
+
 /// Converts a Unix time in seconds to a time. It rounds to the nearest
 /// microsecond. A time outside the years 0001 to 9999 is `None`.
 #[expect(

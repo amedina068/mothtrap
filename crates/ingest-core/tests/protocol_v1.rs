@@ -2,10 +2,9 @@
 //! the schema limits, the golden batches and the error code anchors.
 //!
 //! The protocol repo `amedina068/rustybar-protocol` is the source of truth.
-//! These tests make sure that the copies in this repo did not drift and that
-//! `limits.rs` has each limit of the schema. The first v1 normalizer (S3)
-//! maps a part of the fields, so one test compares only these fields of the
-//! golden events. The comparison of the full events waits for S4.
+//! These tests make sure that the copies in this repo did not drift, that
+//! `limits.rs` has each limit of the schema, and that each golden batch
+//! normalizes to its expected events.
 
 #![expect(
     clippy::unwrap_used,
@@ -19,6 +18,7 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ingest_core::grouping::group;
 use ingest_core::limits;
 use ingest_core::model::{Endpoint, Event};
 use ingest_core::normalize::rustybar::{self, Batch};
@@ -29,9 +29,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
-const PROTOCOL_TAG: &str = "protocol-v1.0.2";
+const PROTOCOL_TAG: &str = "protocol-v1.0.4";
 /// The SHA-256 of `protocol/PROTOCOL.md` at `PROTOCOL_TAG`.
-const PROTOCOL_SHA256: &str = "cd757ccc6e94b13a0d88959ff45519164dc4c087bffe2c8345c964392455ffd1";
+const PROTOCOL_SHA256: &str = "16513383ef069dc7049b30a7a0ad0633e7a41c547e608b0488218d40cde80601";
 /// The `$id` of the schema: the URL in the protocol repo.
 const SCHEMA_ID: &str = "https://github.com/amedina068/rustybar-protocol/raw/main/protocol/ingest-v1.schema.json";
 
@@ -480,57 +480,9 @@ fn normalize_v1(batch: &Value, item: &Value, received_at: &str, client_ip: &str)
     rustybar::normalize(&item["data"], &fields, &received).ok()
 }
 
-/// The fields of the model that the first normalizer (S3) does not map yet.
-/// S4 maps them.
-const S4_FIELDS: [&str; 4] = ["user", "request", "breadcrumbs", "contexts"];
-
-/// True when the golden batch needs a rule of S4 for the fields that S3 maps:
-/// the clock correction, or the module rule of JavaScript frames.
-fn needs_s4(batch: &Value) -> bool {
-    batch["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|item| item["data"]["platform"] == "javascript")
-}
-
-/// The scrubbed event with no S4 field.
-fn first_fields(event: Event) -> Value {
-    let mut json = serde_json::to_value(Scrubber::defaults().scrub(event).unwrap()).unwrap();
-    for field in S4_FIELDS {
-        json.as_object_mut().unwrap().remove(field);
-    }
-    json
-}
-
-/// The golden batches that need no S4 rule normalize to the expected events,
-/// for each field that S3 maps.
 #[test]
-fn the_first_fields_of_the_golden_batches_normalize() {
-    let mut compared = 0;
-    for pair in pairs().into_iter().filter(|pair| !needs_s4(&pair.batch)) {
-        let items = pair.batch["items"].as_array().unwrap();
-        for (item, (name, expected)) in items.iter().zip(&pair.expected) {
-            let event = normalize_v1(&pair.batch, item, &pair.received_at, &pair.client_ip)
-                .unwrap_or_else(|| panic!("{name}: no event"));
-            let expected = first_fields(serde_json::from_value(expected.clone()).unwrap());
-            let actual = first_fields(event);
-            assert_eq!(
-                actual,
-                expected,
-                "{name}\nactual:   {}\nexpected: {}",
-                serde_json::to_string(&actual).unwrap(),
-                serde_json::to_string(&expected).unwrap()
-            );
-            compared += 1;
-        }
-    }
-    assert_eq!(compared, 6, "the PHP batches: 4 batches with 6 events");
-}
-
-#[test]
-#[ignore = "S4: the full field map (user, request, breadcrumbs, contexts, clock correction, JavaScript modules)"]
 fn each_golden_batch_normalizes_to_the_expected_events() {
+    let mut compared = 0;
     for pair in pairs() {
         let items = pair.batch["items"].as_array().unwrap();
         for (item, (name, expected)) in items.iter().zip(&pair.expected) {
@@ -544,6 +496,29 @@ fn each_golden_batch_normalizes_to_the_expected_events() {
                 serde_json::to_string(&actual).unwrap(),
                 serde_json::to_string(expected).unwrap()
             );
+            compared += 1;
         }
     }
+    assert_eq!(compared, 8, "6 batches with 8 events");
+}
+
+/// The module rule of JavaScript frames (`docs/ingest-v1.md`, section 13): a new deploy gives
+/// new content hashes in the bundle names, and the fingerprint does not change.
+#[test]
+fn a_new_deploy_of_a_javascript_bundle_keeps_the_fingerprint() {
+    let pair = pairs()
+        .into_iter()
+        .find(|pair| pair.raw == "rustybar-browser-minified.json")
+        .unwrap();
+    let text = serde_json::to_string(&pair.batch)
+        .unwrap()
+        .replace("app-3f9c2a1b.js", "app-Dx7k-9aB.js")
+        .replace("vendor-9c8b7a6d.js", "vendor-0a1b2c3d.js");
+    let next: Value = serde_json::from_str(&text).unwrap();
+
+    let first = normalize_v1(&pair.batch, &pair.batch["items"][0], &pair.received_at, &pair.client_ip).unwrap();
+    let second = normalize_v1(&next, &next["items"][0], &pair.received_at, &pair.client_ip).unwrap();
+
+    assert_ne!(first.exception, second.exception, "the file names are new");
+    assert_eq!(group(&first).fingerprint, group(&second).fingerprint);
 }

@@ -3,7 +3,7 @@ info:
   title: rustybar ingest protocol v1
   version: 1.0.0
   description: |-
-    The ingest endpoint of the rustybar SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.
+    The ingest endpoint of the rustybar SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.4`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.
 
     The request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo.
 
