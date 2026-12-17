@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- `e2e:seed` and `e2e:first-run` could delete the tables of a database that is not an e2e database. On Postgres, any error from the read of the database name made the guard check `DB_DATABASE`, but `DATABASE_URL` can point at another database. Now only the error "the database does not exist" (SQLSTATE `3D000`) uses the configured name, and the name comes from the resolved connection config (`DATABASE_URL` or `DB_DATABASE`). Any other error stops the command.
 - A form that failed validation stored the password reset token in the session as old input. The `sessions` table kept the token as plain text until the next request. Now the app never stores the `token`, `code` and `recovery_code` fields as old input. The password fields were already left out.
 - The SSRF check of the Slack, Discord and webhook URLs now reads the local-use NAT64 prefix `64:ff9b:1::/48` (RFC 8215) as an IPv4 address in the last 32 bits. Before, `64:ff9b:1::a9fe:a9fe` passed the check, and on a network with such a translator it reaches the metadata service `169.254.169.254`.
 - The debug text of the SMTP settings shows `[redacted]` in place of `MAIL_PASSWORD`. The debug text of a webhook request and of a checked webhook URL shows the masked URL, with no token of a Slack or Discord URL.
@@ -30,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Tests: the webhook proxy test no longer sets environment variables in a test binary that runs other tests on other threads. In Rust 2024 this is undefined behavior. The test now starts the test binary again as a child process with the proxy variables set.
 - The `read-recent-errors` MCP tool no longer slows down on a log line with many `://`. The search for the key of a Sentry DSN read the whole text before each `://` again, so its time grew with the square of the line length.
 - `alerts:dispatch --loop` no longer panics on `--sleep inf`, `--sleep nan` or a very large `--max-time`. `--sleep` is now between 0.1 seconds and 1 hour.
 - The `retry-failed-jobs` MCP tool stops its `queue:retry` command after 60 seconds and answers the error `retry_timed_out`. Before, a command that did not end held the tool call with no limit.
