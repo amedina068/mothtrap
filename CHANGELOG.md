@@ -58,6 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Internal: the app and ingest-core share `[workspace.package]` and `[workspace.dependencies]`. ingest-core moves from `sha2` 0.10 to 0.11, so the build has one `sha2` and one `digest`. The app moves from `base64` 0.22 to 0.23, the version of the framework. The workspace turns on the `preserve_order` feature of serde_json for both packages, and a new test checks the key order of the CLI JSON envelope. The fingerprints and the JSON output are the same.
 - A failed alert send now writes a warning to the log with a safe cause: the kind of the network error with no URL, or the SMTP reply code and the error kind with no server reply. The `last_error` text of the channel is the same. The logs of a failed MCP tool and of a failed invitation email now hold the full cause chain.
 - A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 - When the two-factor secret or the recovery codes of a user do not decrypt (for example after a change of `APP_KEY`), the app logs a warning with the user id. The code check still fails, as before.
