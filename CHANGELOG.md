@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-17
+
+This release corrects the findings of the Rust best-practice review of 2026-12-16. It closes security gaps in the ingest, the PII scrubber and the debug output. It also corrects faults of the spool and the worker that lost accepted events in rare cases. It has no breaking change for the URLs, the API, the DSNs or the data.
+
+Read "Fixed" and "Changed" before you upgrade:
+
+- The app does not start when `MAIL_PORT`, `RUSTYBAR_API_RATE_LIMIT`, `AUTH_PASSWORD_TIMEOUT` or `RUSTYBAR_SPOOL_MAX_MB` has a value that is not valid. Before, the app used a wrong value with no error.
+- A second rustybar server on the same spool folder does not start.
+- `db:seed` no longer creates the user `test@example.com`.
+- A request with more than 2 content codings gets `400`.
+- An integer overflow in the release build now panics in its task, and does not wrap to a wrong value.
+
 ### Security
 
 - `e2e:seed` and `e2e:first-run` could delete the tables of a database that is not an e2e database. On Postgres, any error from the read of the database name made the guard check `DB_DATABASE`, but `DATABASE_URL` can point at another database. Now only the error "the database does not exist" (SQLSTATE `3D000`) uses the configured name, and the name comes from the resolved connection config (`DATABASE_URL` or `DB_DATABASE`). Any other error stops the command.
@@ -48,6 +60,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The unmute job (`issues:unmute`) could undo a user change. It read the issues with an ended mute, and then set each one to unresolved with no check of the status. A resolve or a new mute between the read and the write was lost, and the activity showed a false "unmuted" row. Now the write checks the status and the mute end again, and writes the activity row only for an issue that it changed. Each chunk of 500 issues is one transaction.
 - An issue could keep an assignee who was not a member any more. The assignee check ran before the transaction of the change, so a removal of the member could commit in between. Now the check runs in the transaction and locks the membership row.
 - On Postgres, two project creates in one organization at the same time could fail on the slug, and two invitations of one email at the same time could leave two pending invitations. Now both lock the organization row first.
+- The normalization mapped all the frames, breadcrumbs and exceptions of an event before it applied the limits. A body of 1 MiB with 350,000 empty frames used 96 MB and more than 240 ms of the worker to keep 250 frames. Now the normalization maps only what it keeps: the same body takes about 13 ms and no extra memory. The output and the fingerprints do not change. A golden table of the fingerprints of each fixture proves it.
 - The ingest worker could drop accepted events after a restart. If the database was not ready when the ingest started, the key cache stayed empty. When the schema check passed before the next key reload, the worker dropped each spooled event as an event of a deleted project, and the SDK had already got `200`. Now the worker writes nothing until the key cache loads from the database.
 - The spool could lose accepted events when the process stopped while it wrote the cursor file. A cut cursor such as `3 80` for `3 8000` pointed into a record, and the worker skipped the rest of that segment. Now the spool writes the cursor to `cursor.tmp` and renames it. At the start, a cursor that is not at the end of a record makes the worker read its segment from the start. The database drops the records that it already has.
 - The spool could lose accepted events after a failed disk write. When the cut of the partial records also failed, the next records followed the bad bytes in the same file, and the reader skipped them. Now the writer starts a new segment file at once. If it cannot, it answers each request with an error (`503`) until a new file starts.
@@ -95,9 +108,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Internal: the MCP modules `mcp::admin` and `mcp::product` are in `mod.rs` files, as the other modules with children. `invalid_arguments` has one public path (`mcp::args`), and the ingest settings have one (`ingest::config::Settings`). The tests use `assert_matches!`, so a failed match prints the value. `demo_data` gives the reason of its lint exception and of the ignored random source error.
 - Internal: the test code passes the pedantic Clippy lints of the coming workspace lint table, with no change to what the tests check: no redundant imports, `to_owned` for `&str`, `Arc::clone`, `assert_eq!` in place of `assert!(x.is_empty())`, no unused `async`, and a reason for each `#[allow]`.
 - Internal: the workspace has one lint table (`[workspace.lints]` in `Cargo.toml`), and both packages use it: the Clippy `pedantic` group and the picks of the slice 8 review, with `unsafe_code = "forbid"`. CI runs Clippy with `-D warnings`, so each lint of the table is an error in CI. The app code passes it with no change of behavior. 6 sites where the code is correct have a narrow `#[expect(..., reason = "...")]`. The three large futures of the first-owner setup are on the heap (`Box::pin`).
+- Internal: the project settings of the REST API (`PATCH /api/v1/projects/{project}`) and of the admin MCP tool `set-setting` use one action, `update_project::patch_settings`. The action writes only the fields that the request sets. The on/off switch of an alert rule uses the action `alert_rules::set_active`. The answers are the same.
+- Tests: `crates/ingest-core/fuzz` has six cargo-fuzz targets for the envelope parser, the Sentry and Rollbar normalization, the time parser, the scrubber and the PHP closure names. They build only with nightly Rust. `.github/workflows/fuzz-weekly.yml` runs each target for 10 minutes each week. `crates/ingest-core/tests/properties.rs` has 7 property tests (proptest) for the normalization, the scrubber, `trim::fit`, the grouping and the text cut.
 
 ### Docs
 
+- `docs/benchmarks.md` has a "v0.3.7 update" section. It compares the `max` case of v0.3.6 and v0.3.7 on SQLite and on Postgres. The new release profile did not make the ingest slower: +2.5 % on SQLite and -0.3 % on Postgres.
 - `.env.example` lists 20 more variables that the app reads, each with its default and a short note. `AUTH_PASSWORD_TIMEOUT`, `RUSTYBAR_INGEST_BATCH`, `RUSTYBAR_SETUP_NONCE_FILE` and `APP_KEY_FILE` were in no document before.
 - `docs/schema.md` had three errors: `issue_activity.created_at` is NOT NULL, and two notes named the PHP class `CreateProject` and the PHP path `App\Support\EventPayload`. A new test (`tests/schema_document.rs`, a port of the PHP `SchemaDocumentTest`) compares each documented table with the migrated database on SQLite and on Postgres.
 - `CONTRIBUTING.md` and `AGENTS.md` give the same Clippy command as CI: `cargo clippy --workspace --all-targets -- -D warnings`.
@@ -110,7 +126,6 @@ The same load tests on the same host, before (v0.3.4) and after (`main` with the
 
 ### Fixed
 
-- The normalization mapped all the frames, breadcrumbs and exceptions of an event before it applied the limits. A body of 1 MiB with 350,000 empty frames used 96 MB and more than 240 ms of the worker to keep 250 frames. Now the normalization maps only what it keeps: the same body takes about 13 ms and no extra memory. The output and the fingerprints do not change. A golden table of the fingerprints of each fixture proves it.
 - The ingest missed a change of a key or a project in the same second as a reload of its key cache. The cache reloads when the row count or `MAX(updated_at)` changes, and `updated_at` has whole seconds. A new rate limit, or a disabled key, thus stayed out of the cache until the next change. Now, after each reload for a change, the next check (5 seconds later) reloads one more time. This race also made the `rate_limit` check of the php-sentry compat suite fail at random.
 - When the spool is full, the ingest answers `429` before it reads or decodes the body, on the Sentry envelope and store routes and on the Rollbar item route. Before, the `429` came after the full decode, so clients that did not wait for `Retry-After` used the CPU of the writer. The answer, the status and the `Retry-After`, `X-Sentry-Rate-Limits` and `X-Rate-Limit-*` headers are the same. With the key in the header or the query, the check also covers the share of the project.
 - A restart on SQLite stopped the ingest for about 13 seconds. The start script looked up the name `postgres` to warn about an unused Postgres service, and on some hosts the DNS server did not answer for 10 seconds. Now the script does the lookup only on a Docker network with the Docker DNS server, with a time limit of 1 second. Each attempt of the database wait has a time limit of 5 seconds (before: 10 seconds).
@@ -542,7 +557,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/amedina068/rustybar/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/amedina068/rustybar/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/amedina068/rustybar/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/amedina068/rustybar/compare/v0.3.3...v0.3.4
