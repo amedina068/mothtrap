@@ -16,9 +16,9 @@ use laravel::http::{Next, Request, Response, middleware};
 use crate::ingest::config::IngestConfig;
 use crate::services::app_url;
 
-/// The release time of v0.4.0, in seconds since the Unix epoch: 2026-12-17 20:30 UTC. The
+/// The release time of v0.4.0, in seconds since the Unix epoch: 2026-12-17 21:00 UTC. The
 /// `Deprecation` header gives it.
-pub const DEPRECATED_AT: i64 = 1_797_539_400;
+pub const DEPRECATED_AT: i64 = 1_797_541_200;
 
 /// The path of the page with the migration guides, on `APP_URL`.
 pub const MIGRATE_PATH: &str = "/docs/migrate";
@@ -92,8 +92,8 @@ mod tests {
     #[test]
     fn the_deprecation_time_is_the_release_time_of_v0_4_0() {
         let time = DateTime::from_timestamp(DEPRECATED_AT, 0).unwrap();
-        assert_eq!(time.to_rfc3339(), "2026-12-17T20:30:00+00:00");
-        assert_eq!(deprecation_value(), "@1797539400");
+        assert_eq!(time.to_rfc3339(), "2026-12-17T21:00:00+00:00");
+        assert_eq!(deprecation_value(), "@1797541200");
     }
 
     #[test]

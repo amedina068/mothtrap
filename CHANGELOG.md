@@ -16,7 +16,7 @@ Read these upgrade notes before you upgrade:
 
 - Back up the database before the upgrade. A downgrade to v0.3.7 is not tested. To go back, restore the backup.
 - The migrations give each existing project one server key and one browser key. Nobody saw these server keys, so rotate the server key on the Keys page to get a key that an app can use.
-- The Sentry DSNs and the Rollbar tokens keep working. Their answers have the new `Deprecation` and `Link` headers. `Deprecation` gives the release time of v0.4.0: `@1797539400` (2026-12-17 20:30 UTC).
+- The Sentry DSNs and the Rollbar tokens keep working. Their answers have the new `Deprecation` and `Link` headers. `Deprecation` gives the release time of v0.4.0: `@1797541200` (2026-12-17 21:00 UTC).
 - Before a downgrade to v0.3.x, let the spool drain. A v1 event uses spool record version 2, and v0.3.x cannot read it.
 - PII rule 5 can change the message of an event. An event with no in-app frame can thus start a new issue.
 - An upgrade from v0.4.0-beta.1 runs no new migration. The entries with #199 and #201 came after the beta, and the `Deprecation` header now gives the release time.
