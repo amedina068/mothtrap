@@ -1,0 +1,114 @@
+{
+  "sent_at": "2026-12-16T10:00:00.250Z",
+  "sdk": {
+    "name": "rustybar.php.laravel",
+    "version": "0.1.0",
+    "integrations": ["exception_handler", "log_channel", "queue", "console"],
+    "packages": [
+      { "name": "composer:rustybar/rustybar-php", "version": "0.1.0" },
+      { "name": "composer:rustybar/rustybar-laravel", "version": "0.1.0" }
+    ]
+  },
+  "items": [
+    {
+      "type": "event",
+      "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+      "data": {
+        "timestamp": "2026-12-16T10:00:00.118Z",
+        "level": "error",
+        "platform": "php",
+        "transaction": "POST /checkout/{order}",
+        "server_name": "web-1",
+        "release": "shop@2.4.0",
+        "environment": "production",
+        "exceptions": [
+          {
+            "type": "RuntimeException",
+            "message": "Card declined",
+            "mechanism": { "type": "laravel.exception_handler", "handled": false },
+            "frames": [
+              {
+                "function": "App\\Services\\Payments::charge",
+                "file": "app/Services/Payments.php",
+                "abs_path": "/var/www/shop/app/Services/Payments.php",
+                "line": 44,
+                "context": {
+                  "pre": ["        if ($response->failed()) {"],
+                  "line": "            throw new RuntimeException('Card declined');",
+                  "post": ["        }"]
+                }
+              },
+              {
+                "function": "App\\Http\\Controllers\\CheckoutController::store",
+                "file": "app/Http/Controllers/CheckoutController.php",
+                "abs_path": "/var/www/shop/app/Http/Controllers/CheckoutController.php",
+                "line": 30
+              },
+              {
+                "function": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
+                "file": "vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+                "abs_path": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+                "line": 46
+              }
+            ]
+          }
+        ],
+        "user": { "id": 42, "email": "ana@example.com", "infer_ip": true },
+        "request": {
+          "method": "POST",
+          "url": "https://shop.example.com/checkout/77",
+          "query": { "step": "pay", "items": ["12", "15"] },
+          "headers": {
+            "Accept": "text/html",
+            "Host": "shop.example.com",
+            "Referer": "https://shop.example.com/cart",
+            "User-Agent": "Mozilla/5.0",
+            "X-Request-Id": "9f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
+          },
+          "body_omitted": "policy"
+        },
+        "breadcrumbs": [
+          {
+            "timestamp": "2026-12-16T09:59:59.700Z",
+            "category": "cache",
+            "message": "Cache miss for cart:77"
+          },
+          {
+            "timestamp": "2026-12-16T09:59:59.750Z",
+            "type": "query",
+            "category": "db.sql.query",
+            "message": "select * from \"orders\" where \"id\" = ? limit 1",
+            "level": "info",
+            "data": { "connection": "mysql", "duration_ms": 1.25 }
+          },
+          {
+            "timestamp": "2026-12-16T09:59:59.800Z",
+            "type": "default",
+            "category": "log",
+            "message": "Charging order 77",
+            "level": "info"
+          },
+          {
+            "timestamp": "2026-12-16T09:59:59.900Z",
+            "type": "http",
+            "category": "http.client",
+            "level": "error",
+            "data": { "method": "POST", "url": "https://api.payments.example/charges", "status_code": 402 }
+          }
+        ],
+        "contexts": {
+          "runtime": { "name": "php", "version": "8.4.2", "sapi": "fpm-fcgi" },
+          "framework": {
+            "name": "laravel",
+            "version": "13.2.0",
+            "route_name": "checkout.store",
+            "route_uri": "checkout/{order}",
+            "action": "App\\Http\\Controllers\\CheckoutController@store"
+          }
+        },
+        "trace": { "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "span_id": "00f067aa0ba902b7" },
+        "tags": { "tenant": "acme" }
+      }
+    }
+  ]
+}

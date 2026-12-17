@@ -1,0 +1,102 @@
+{
+  "sent_at": "2026-12-16T03:00:12.480Z",
+  "sdk": {
+    "name": "rustybar.php",
+    "version": "0.1.0",
+    "integrations": ["error_handler", "exception_handler", "shutdown_handler"],
+    "packages": [{ "name": "composer:rustybar/rustybar-php", "version": "0.1.0" }]
+  },
+  "items": [
+    {
+      "type": "event",
+      "id": "3f6c2a9e-1b4d-4e8f-a7c2-5d9e0b1f2a3c",
+      "data": {
+        "timestamp": "2026-12-16T03:00:12.311Z",
+        "level": "error",
+        "platform": "php",
+        "transaction": "bin/import-comics.php",
+        "server_name": "worker-2",
+        "release": "comicade@2026.12.16+a1b2c3d",
+        "environment": "production",
+        "exceptions": [
+          {
+            "type": "App\\Import\\ImportFailed",
+            "message": "Import of comics-2026-12.csv failed at row 42",
+            "mechanism": { "type": "php.exception_handler", "handled": false },
+            "frames": [
+              {
+                "function": "App\\Import\\ComicImporter::import",
+                "file": "src/Import/ComicImporter.php",
+                "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+                "line": 58,
+                "context": {
+                  "pre": ["        } catch (PDOException $e) {"],
+                  "line": "            throw new ImportFailed(\"Import of {$file} failed at row {$row}\", previous: $e);",
+                  "post": ["        }"]
+                }
+              },
+              {
+                "function": "App\\Import\\ComicImporter::run",
+                "file": "src/Import/ComicImporter.php",
+                "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+                "line": 31
+              },
+              {
+                "file": "bin/import-comics.php",
+                "abs_path": "/srv/comicade/bin/import-comics.php",
+                "line": 12
+              }
+            ]
+          },
+          {
+            "type": "PDOException",
+            "message": "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'batman-2026-12' for key 'comics_slug_unique'",
+            "frames": [
+              {
+                "function": "Doctrine\\DBAL\\Driver\\PDO\\Statement::execute",
+                "file": "vendor/doctrine/dbal/src/Driver/PDO/Statement.php",
+                "abs_path": "/srv/comicade/vendor/doctrine/dbal/src/Driver/PDO/Statement.php",
+                "line": 130
+              },
+              {
+                "function": "App\\Import\\ComicRepository::insert",
+                "file": "src/Import/ComicRepository.php",
+                "abs_path": "/srv/comicade/src/Import/ComicRepository.php",
+                "line": 24,
+                "context": {
+                  "pre": ["    public function insert(array $row): void", "    {"],
+                  "line": "        $this->connection->insert('comics', $row);",
+                  "post": ["    }"]
+                }
+              },
+              {
+                "function": "App\\Import\\ComicImporter::import",
+                "file": "src/Import/ComicImporter.php",
+                "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+                "line": 55
+              },
+              {
+                "function": "App\\Import\\ComicImporter::run",
+                "file": "src/Import/ComicImporter.php",
+                "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+                "line": 31
+              },
+              {
+                "file": "bin/import-comics.php",
+                "abs_path": "/srv/comicade/bin/import-comics.php",
+                "line": 12
+              }
+            ]
+          }
+        ],
+        "contexts": {
+          "runtime": { "name": "php", "version": "8.4.2", "sapi": "cli" },
+          "os": { "name": "Linux", "version": "6.12.48" },
+          "app": { "name": "comicade", "memory_bytes": 48234496 }
+        },
+        "tags": { "importer": "comics" },
+        "extra": { "file": "comics-2026-12.csv", "row": 42 }
+      }
+    }
+  ]
+}

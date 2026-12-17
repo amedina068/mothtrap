@@ -1,0 +1,103 @@
+{
+  "event_id": "e1f2a3b4-c5d6-4e7f-8091-a2b3c4d5e6f7",
+  "timestamp": "2026-12-16T14:10:01.250000Z",
+  "received_at": "2026-12-16T14:10:05.200000Z",
+  "platform": "php",
+  "level": "error",
+  "transaction": "App\\Jobs\\SendInvoiceEmail",
+  "server_name": "worker-1",
+  "release": "shop@2.4.0",
+  "environment": "production",
+  "exception": {
+    "values": [
+      {
+        "type": "RuntimeException",
+        "value": "Invoice 1042 has no customer email.",
+        "mechanism": {
+          "type": "laravel.queue",
+          "handled": false
+        },
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "vendor/laravel/framework/src/Illuminate/Queue/CallQueuedHandler.php",
+              "abs_path": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Queue/CallQueuedHandler.php",
+              "function": "Illuminate\\Queue\\CallQueuedHandler::call",
+              "lineno": 135,
+              "in_app": false
+            },
+            {
+              "filename": "app/Jobs/SendInvoiceEmail.php",
+              "abs_path": "/var/www/shop/app/Jobs/SendInvoiceEmail.php",
+              "function": "App\\Jobs\\SendInvoiceEmail::handle",
+              "lineno": 38,
+              "in_app": true
+            },
+            {
+              "filename": "app/Services/InvoiceMailer.php",
+              "abs_path": "/var/www/shop/app/Services/InvoiceMailer.php",
+              "function": "App\\Services\\InvoiceMailer::send",
+              "lineno": 27,
+              "in_app": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "breadcrumbs": [
+    {
+      "timestamp": "2026-12-16T14:10:01.100000Z",
+      "type": "default",
+      "category": "queue.job",
+      "message": "Processing App\\Jobs\\SendInvoiceEmail",
+      "level": "info",
+      "data": {
+        "queue": "emails",
+        "attempts": 3
+      }
+    }
+  ],
+  "contexts": {
+    "runtime": {
+      "name": "php",
+      "version": "8.4.2",
+      "sapi": "cli"
+    },
+    "job": {
+      "name": "App\\Jobs\\SendInvoiceEmail",
+      "id": "5d1c7b8e-2f4a-4e6b-9c3d-8a7f6e5d4c3b",
+      "queue": "emails",
+      "connection": "redis",
+      "attempts": 3,
+      "max_tries": 3
+    }
+  },
+  "sdk": {
+    "name": "rustybar.php.laravel",
+    "version": "0.1.0",
+    "integrations": [
+      "exception_handler",
+      "log_channel",
+      "queue"
+    ],
+    "packages": [
+      {
+        "name": "composer:rustybar/rustybar-php",
+        "version": "0.1.0"
+      },
+      {
+        "name": "composer:rustybar/rustybar-laravel",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "modules": {
+    "laravel/framework": "13.2.0",
+    "rustybar/rustybar-laravel": "0.1.0"
+  },
+  "source": {
+    "protocol": "rustybar",
+    "endpoint": "batch"
+  }
+}

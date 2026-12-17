@@ -1,0 +1,326 @@
+openapi: 3.1.2
+info:
+  title: rustybar ingest protocol v1
+  version: 1.0.0
+  description: |-
+    The ingest endpoint of the rustybar SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.
+
+    The request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo.
+
+    A server key (`rbs_...`) goes only in the `Authorization` header. A browser key (`rbp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.
+
+    Each error answer has the body `{"error": {"code", "message", "docs"}}`. `code` is stable in protocol v1. `docs` is a link to the anchor of the code in `docs/ingest-v1.md`.
+  license:
+    name: MIT
+servers:
+  -
+    url: 'https://rustybar.example.com/api/ingest/v1'
+    description: 'This instance'
+security:
+  -
+    bearer: []
+  -
+    browserKey: []
+paths:
+  /batch:
+    post:
+      operationId: ingest.v1.batch
+      summary: 'Send a batch of items'
+      description: |-
+        Sends 1 to 100 items. The server checks the key before it reads the body. The answer gives one result for each item, in the order of the request. `accepted` means that the item is in the spool. The worker writes it later.
+        The server also accepts the path `/batch/`.
+      parameters:
+        -
+          name: key
+          in: query
+          description: 'A browser key (`rbp_...`). A server key in the query gets `403 key_in_query`.'
+          schema:
+            type: string
+            pattern: '^rbp_[0-9a-f]{32}$'
+        -
+          name: protocol
+          in: query
+          description: 'The protocol version of a browser request with no custom header, for example `1.0`.'
+          schema:
+            type: string
+        -
+          name: Rustybar-Protocol
+          in: header
+          description: 'The minor version of the protocol that the SDK speaks, for example `1.0`.'
+          schema:
+            type: string
+        -
+          name: Content-Encoding
+          in: header
+          description: 'None, `gzip` or `zstd`.'
+          schema:
+            type: string
+            enum:
+              - gzip
+              - zstd
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../ingest-v1.schema.json'
+          text/plain:
+            schema:
+              $ref: '../ingest-v1.schema.json'
+      responses:
+        '202':
+          description: 'The batch has a valid shape and the server accepted at least one item.'
+          headers:
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimit-Limit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimit-Remaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimit-Reset'
+            Rustybar-Protocol:
+              $ref: '#/components/headers/Rustybar-Protocol'
+            Rustybar-Rate-Limits:
+              $ref: '#/components/headers/Rustybar-Rate-Limits'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResult'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '405':
+          $ref: '#/components/responses/Error'
+        '408':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '422':
+          description: 'The batch has a valid shape, but the server accepted no item. The code is `no_item_accepted`.'
+          headers:
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimit-Limit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimit-Remaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimit-Reset'
+            Rustybar-Protocol:
+              $ref: '#/components/headers/Rustybar-Protocol'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  -
+                    $ref: '#/components/schemas/BatchResult'
+                  -
+                    type: object
+                    required:
+                      - error
+                    properties:
+                      error:
+                        $ref: '#/components/schemas/ErrorDetail'
+        '429':
+          $ref: '#/components/responses/RetryLater'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/RetryLater'
+    options:
+      operationId: ingest.v1.batch.preflight
+      summary: 'Answer the CORS preflight of a browser'
+      security: []
+      responses:
+        '204':
+          description: 'The CORS headers of the endpoint.'
+          headers:
+            Access-Control-Allow-Origin:
+              description: '`*`.'
+              schema:
+                type: string
+            Access-Control-Allow-Methods:
+              description: '`POST, OPTIONS`.'
+              schema:
+                type: string
+            Access-Control-Allow-Headers:
+              description: '`authorization, content-type, content-encoding, rustybar-protocol`.'
+              schema:
+                type: string
+            Access-Control-Max-Age:
+              description: '`3600`.'
+              schema:
+                type: string
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: 'A server key (`rbs_...`) or a browser key (`rbp_...`).'
+    browserKey:
+      type: apiKey
+      in: query
+      name: key
+      description: 'A browser key (`rbp_...`) only.'
+  headers:
+    RateLimit-Limit:
+      description: 'The limit of the tightest bucket, in items each minute.'
+      schema:
+        type: integer
+    RateLimit-Remaining:
+      description: 'The whole tokens that stay in that bucket.'
+      schema:
+        type: integer
+    RateLimit-Reset:
+      description: 'The seconds until the bucket has one token.'
+      schema:
+        type: integer
+    Retry-After:
+      description: 'Whole seconds. The server never sends an HTTP date.'
+      schema:
+        type: integer
+    Rustybar-Protocol:
+      description: 'The highest protocol version of the server, for example `1.0`.'
+      schema:
+        type: string
+    Rustybar-Rate-Limits:
+      description: 'A list of `<seconds>:<types>:<scope>[:<reason>]` entries, separated by commas. Section 7 of the protocol gives the format.'
+      schema:
+        type: string
+  responses:
+    Error:
+      description: 'The server refused the batch. `error.code` gives the cause.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RetryLater:
+      description: 'The server cannot take the batch now. Send it again after `Retry-After`.'
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+        Rustybar-Rate-Limits:
+          $ref: '#/components/headers/Rustybar-Rate-Limits'
+        RateLimit-Limit:
+          $ref: '#/components/headers/RateLimit-Limit'
+        RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimit-Remaining'
+        RateLimit-Reset:
+          $ref: '#/components/headers/RateLimit-Reset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    BatchResult:
+      type: object
+      required:
+        - protocol
+        - project_id
+        - accepted
+        - rejected
+        - items
+      properties:
+        protocol:
+          type: string
+          examples:
+            - '1.0'
+        project_id:
+          type: integer
+        accepted:
+          type: integer
+        rejected:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemResult'
+    ItemResult:
+      type: object
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - accepted
+            - rejected
+        error:
+          $ref: '#/components/schemas/ItemError'
+    ItemError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_item
+            - unsupported_item_type
+            - item_type_not_allowed
+            - item_too_large
+            - rate_limited
+        message:
+          type: string
+        path:
+          type: string
+          description: 'A JSON pointer to the field, for example `/items/1/type`.'
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+    ErrorDetail:
+      type: object
+      required:
+        - code
+        - message
+        - docs
+      properties:
+        code:
+          type: string
+          description: 'Stable in protocol v1. An SDK treats an unknown code with the action of its HTTP status.'
+          enum:
+            - invalid_json
+            - invalid_batch
+            - too_many_items
+            - missing_key
+            - malformed_key
+            - invalid_key
+            - key_disabled
+            - key_in_query
+            - server_key_in_browser
+            - origin_not_allowed
+            - unknown_version
+            - method_not_allowed
+            - body_timeout
+            - body_too_large
+            - unsupported_media_type
+            - unsupported_encoding
+            - no_item_accepted
+            - rate_limited
+            - spool_full
+            - too_many_failures
+            - busy
+            - internal_error
+            - cannot_store
+        message:
+          type: string
+          description: 'A text for people. It can change.'
+        docs:
+          type: string
+          format: uri
+          description: 'The anchor of the code in `docs/ingest-v1.md`, with `APP_URL` of the instance.'
+          examples:
+            - 'https://rustybar.example.com/docs/ingest/v1#invalid_key'

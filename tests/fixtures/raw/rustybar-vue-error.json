@@ -1,0 +1,80 @@
+{
+  "sent_at": "2026-12-16T11:20:05.020Z",
+  "sdk": {
+    "name": "rustybar.javascript.vue",
+    "version": "0.1.0",
+    "integrations": ["global_handlers", "breadcrumbs", "dedupe", "vue", "inertia"],
+    "packages": [
+      { "name": "npm:@rustybar/browser", "version": "0.1.0" },
+      { "name": "npm:@rustybar/vue", "version": "0.1.0" }
+    ]
+  },
+  "items": [
+    {
+      "type": "event",
+      "id": "c4d5e6f7-0819-4a2b-9c3d-4e5f60718293",
+      "data": {
+        "timestamp": "2026-12-16T11:20:04.981Z",
+        "level": "error",
+        "platform": "javascript",
+        "release": "shop@2.4.0",
+        "environment": "production",
+        "exceptions": [
+          {
+            "type": "TypeError",
+            "message": "Cannot read properties of null (reading 'id')",
+            "mechanism": {
+              "type": "vue.error_handler",
+              "handled": false,
+              "data": { "lifecycle": "setup function" }
+            },
+            "frames": [
+              {
+                "function": "setup",
+                "file": "https://shop.example.com/build/assets/Show-a1b2c3d4.js",
+                "abs_path": "https://shop.example.com/build/assets/Show-a1b2c3d4.js",
+                "line": 1,
+                "column": 2214
+              },
+              {
+                "function": "callWithErrorHandling",
+                "file": "https://shop.example.com/build/assets/vendor-9c8b7a6d.js",
+                "abs_path": "https://shop.example.com/build/assets/vendor-9c8b7a6d.js",
+                "line": 1,
+                "column": 13002,
+                "in_app": false
+              }
+            ]
+          }
+        ],
+        "user": { "id": "42" },
+        "request": {
+          "url": "https://shop.example.com/checkout/77",
+          "query": "?tab=payment",
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+          }
+        },
+        "breadcrumbs": [
+          {
+            "timestamp": "2026-12-16T11:20:03.400Z",
+            "type": "navigation",
+            "category": "inertia.navigate",
+            "data": { "from": "/cart", "to": "/checkout/77" }
+          }
+        ],
+        "contexts": {
+          "browser": { "name": "Firefox", "version": "133.0" },
+          "framework": {
+            "name": "vue",
+            "version": "3.5.13",
+            "component": "CheckoutForm",
+            "lifecycle": "setup function"
+          },
+          "inertia": { "component": "Checkout/Show", "url": "/checkout/77" }
+        },
+        "tags": { "page": "Checkout/Show" }
+      }
+    }
+  ]
+}

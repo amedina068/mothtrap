@@ -1,0 +1,112 @@
+{
+  "event_id": "c4d5e6f7-0819-4a2b-9c3d-4e5f60718293",
+  "timestamp": "2026-12-16T11:20:04.981000Z",
+  "received_at": "2026-12-16T11:20:05.150000Z",
+  "platform": "javascript",
+  "level": "error",
+  "release": "shop@2.4.0",
+  "environment": "production",
+  "exception": {
+    "values": [
+      {
+        "type": "TypeError",
+        "value": "Cannot read properties of null (reading 'id')",
+        "mechanism": {
+          "type": "vue.error_handler",
+          "handled": false,
+          "data": {
+            "lifecycle": "setup function"
+          }
+        },
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "https://shop.example.com/build/assets/vendor-9c8b7a6d.js",
+              "abs_path": "https://shop.example.com/build/assets/vendor-9c8b7a6d.js",
+              "module": "build/assets/vendor.js",
+              "function": "callWithErrorHandling",
+              "lineno": 1,
+              "colno": 13002,
+              "in_app": false
+            },
+            {
+              "filename": "https://shop.example.com/build/assets/Show-a1b2c3d4.js",
+              "abs_path": "https://shop.example.com/build/assets/Show-a1b2c3d4.js",
+              "module": "build/assets/Show.js",
+              "function": "setup",
+              "lineno": 1,
+              "colno": 2214,
+              "in_app": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "breadcrumbs": [
+    {
+      "timestamp": "2026-12-16T11:20:03.400000Z",
+      "type": "navigation",
+      "category": "inertia.navigate",
+      "level": "info",
+      "data": {
+        "from": "/cart",
+        "to": "/checkout/77"
+      }
+    }
+  ],
+  "user": {
+    "id": "42"
+  },
+  "request": {
+    "url": "https://shop.example.com/checkout/77",
+    "query_string": "tab=payment",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+    }
+  },
+  "contexts": {
+    "browser": {
+      "name": "Firefox",
+      "version": "133.0"
+    },
+    "framework": {
+      "name": "vue",
+      "version": "3.5.13",
+      "component": "CheckoutForm",
+      "lifecycle": "setup function"
+    },
+    "inertia": {
+      "component": "Checkout/Show",
+      "url": "/checkout/77"
+    }
+  },
+  "tags": {
+    "page": "Checkout/Show"
+  },
+  "sdk": {
+    "name": "rustybar.javascript.vue",
+    "version": "0.1.0",
+    "integrations": [
+      "global_handlers",
+      "breadcrumbs",
+      "dedupe",
+      "vue",
+      "inertia"
+    ],
+    "packages": [
+      {
+        "name": "npm:@rustybar/browser",
+        "version": "0.1.0"
+      },
+      {
+        "name": "npm:@rustybar/vue",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "source": {
+    "protocol": "rustybar",
+    "endpoint": "batch"
+  }
+}

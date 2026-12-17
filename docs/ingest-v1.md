@@ -1,0 +1,1293 @@
+<!--
+This page is a copy. Do not change the text between the start marker and the end marker.
+Source: https://github.com/amedina068/rustybar-protocol, tag protocol-v1.0.2, file protocol/PROTOCOL.md.
+To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
+Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
+-->
+
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/rustybar-protocol/blob/protocol-v1.0.2/protocol/PROTOCOL.md) of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`. The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+
+<!-- protocol/PROTOCOL.md at protocol-v1.0.2: start -->
+# The rustybar ingest protocol, version 1
+
+Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
+
+On 2026-12-16 the owner decided that rustybar stops its compatibility with the Sentry and Rollbar SDKs. rustybar gets its own SDKs and its own ingest protocol. This file defines that protocol. `PLAN.md` in the same folder gives the SDKs, the server work, the migration and the slices.
+
+## Contents
+
+1. Goals and rules
+2. Transport
+3. Authentication and keys
+4. CORS for browsers
+5. The batch request
+6. Responses and error codes
+7. Rate limits and retries
+8. Idempotency
+9. Size limits
+10. The event item, version 1
+11. The JSON Schema
+12. Other item types
+13. The map to the internal event model
+14. Grouping during the migration window
+15. Versioning and compatibility
+16. Sources that we studied
+
+---
+
+## 1. Goals and rules
+
+The protocol has these goals:
+
+- One endpoint, one JSON body shape, one key header. An SDK author can read this file and write a client in one day.
+- The server keeps its event model (`docs/event-model.md`), its grouping and its tables. The protocol is a new input to the same pipeline.
+- One rustybar instance stores events from the old Sentry and Rollbar SDKs and from the new rustybar SDKs at the same time. An error that moves from rollbar-laravel to rustybar-laravel stays in its issue.
+- The server is liberal and the SDK is strict. The server accepts a missing optional field and fills a default. An SDK must send every field that this file marks "SDK must send".
+- A key never goes into the body. The server checks the key before it reads the body.
+
+These words have one meaning in this file:
+
+| Word | Meaning |
+|---|---|
+| batch | One HTTP request body. It holds 1 to 100 items. |
+| item | One unit in a batch: an event, and later a deploy, a check-in or a feedback. |
+| event | One error or one log message that an app captured. |
+| key | A project key of kind `rustybar`. It has the scope `server` or `browser`. |
+| SDK | A client library that sends batches, for example `rustybar/rustybar-laravel`. |
+| model | The normalized event that the worker writes into `events.payload`. |
+
+---
+
+## 2. Transport
+
+| Property | Value |
+|---|---|
+| Method | `POST`. The browser preflight uses `OPTIONS`. |
+| Path | `/api/ingest/v1/batch`. The server also accepts `/api/ingest/v1/batch/`. |
+| Scheme | HTTPS in production. HTTP works for `localhost` and for tests. |
+| Body | One JSON object, UTF-8 (section 5). |
+| `Content-Type` | `application/json`. A browser can send `text/plain;charset=UTF-8` (section 4). Other types get `415`. |
+| `Content-Encoding` | None, `gzip` or `zstd`. |
+| Protocol header | `Rustybar-Protocol: 1.0` (the minor version that the SDK speaks). |
+| `User-Agent` | `<sdk name>/<sdk version>`, for example `rustybar.php.laravel/1.0.0`. A browser keeps its own `User-Agent`. |
+
+The path has no project id. The key tells the server the project.
+
+The path does not collide with the routes of today. `/api/{project_id}/envelope/` and `/api/{project_id}/store/` have 3 segments. The REST API is under `/api/v1`. The ingest route group gets the new path, so it has no session, no CSRF and no Inertia. `ExceptIngest` (`src/ingest/http/except_ingest.rs`) must also skip the new path.
+
+### Compression
+
+The decoder of today (`src/ingest/http/body.rs`) also reads `deflate`, `br` and a list such as `gzip, br`. The server keeps that code. The contract of v1 names only `gzip` and `zstd`. An SDK must use only these two.
+
+- A server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is an option when the runtime has it.
+- A browser SDK does not compress by default, because the header `Content-Encoding` makes a preflight. A browser SDK can compress with `CompressionStream("gzip")` when the app turns it on.
+
+### Batching
+
+An SDK collects items and sends them together. These values are the defaults:
+
+| SDK type | Send the batch when |
+|---|---|
+| A PHP request (PHP-FPM) | The request ends. The SDK sends after the response, in the `terminate` phase. |
+| A queue worker or a long command (PHP, Node, Python) | 50 items, or 1 MiB of JSON, or 5 seconds since the first item, or the end of a job. |
+| A browser page | 20 items, or 5 seconds, or the `pagehide` event. |
+
+On `pagehide`, a browser SDK uses `fetch` with `keepalive: true`. The browser limits all keepalive bodies of a page to 64 KiB. Thus the SDK sends at most 60 KiB on `pagehide` and drops the oldest items over that size.
+
+---
+
+## 3. Authentication and keys
+
+### The key header
+
+| Key scope | Where the key goes |
+|---|---|
+| `server` | `Authorization: Bearer <key>`. Nowhere else. |
+| `browser` | `Authorization: Bearer <key>`, or the query parameter `?key=<key>`. |
+
+A server key in the query gets `403` with the code `key_in_query`. The reason: a query string goes into access logs and proxy logs, and a server key is a secret.
+
+The browser key can go into the query. Then a browser can send with no preflight (section 4). A browser key is public by design. It is in the JavaScript bundle of the app.
+
+### The key format
+
+A key is a prefix plus 32 lowercase hex characters (128 random bits):
+
+| Scope | Prefix | Example |
+|---|---|---|
+| `server` | `rbs_` | `rbs_4f1c0e9a7b2d4c6e8a0b1c2d3e4f5a6b` |
+| `browser` | `rbp_` | `rbp_9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b` |
+
+The prefix tells a person, a log scrubber and a secret scanner what the key is. A key that does not match `^rb[sp]_[0-9a-f]{32}$` gets `401` with the code `malformed_key`. The server does not look up such a key.
+
+### What each scope can do
+
+| Action | `server` | `browser` |
+|---|---|---|
+| Send `event` items | yes | yes |
+| Send `feedback` items (protocol 1.3) | yes | yes |
+| Send `deploy` items (protocol 1.1) | yes | no |
+| Send `check_in` items (protocol 1.2) | yes | no |
+| Send from a page in a browser (the request has an `Origin` header) | no, `403 server_key_in_browser` | yes |
+| Ask the server to fill `user.ip_address` from the client address | yes | yes |
+| Key in the query string | no | yes |
+
+The `Origin` rule finds a server key that an app put into its front-end bundle by mistake. The server refuses the request and the dashboard shows the refusal on the Keys page (PLAN.md, slice S7). A non-browser client can forge `Origin`. Thus this rule is an aid for honest apps, not a security barrier.
+
+A browser SDK must not send with a server key. If the key starts with `rbs_`, the SDK turns itself off before the first request and logs one error. Thus the secret key does not go into the query string, the access logs or the proxy logs.
+
+### The map to `project_keys`
+
+The table `project_keys` (`docs/schema.md`) keeps its columns. v1 adds one value of `kind` and two values of `scope`:
+
+| `kind` | `scope` | Opens | Status |
+|---|---|---|---|
+| `sentry` | null | `/api/<id>/envelope/`, `/api/<id>/store/` | Legacy. Deprecated in v0.4.0. Removed in v1.0.0. |
+| `rollbar` | `post_server_item` | `/api/1/item/` | Legacy. Same as above. It has the role of a `server` key. |
+| `rollbar` | `post_client_item` | `/api/1/item/`, browser platforms only | Legacy. Same as above. It has the role of a `browser` key. |
+| `rustybar` | `server` | `/api/ingest/v1/batch` | New in v0.4.0. |
+| `rustybar` | `browser` | `/api/ingest/v1/batch` | New in v0.4.0. |
+
+Rules:
+
+- `public_key` holds the full key with its prefix (36 characters). The column is `varchar(64)` and unique, so a new key cannot collide with a legacy key.
+- A legacy key does not open the v1 endpoint. A v1 key does not open a legacy route. Each kind opens only its own routes, as today.
+- `is_active`, `rate_limit_per_minute` and `last_used_at` keep their meaning.
+- The key cache (`src/ingest/keys.rs`) needs no change. It already finds a key by `public_key` and reads `kind` and `scope`.
+- The v0.4.0 data migration gives each project one `server` key and one `browser` key. `create_project` makes the same two keys for a new project.
+- A later migration adds a nullable column `allowed_origins` (a JSON list) for browser keys (PLAN.md, slice S12). Until then, a browser key accepts each origin.
+
+### Key checks, in order
+
+1. The path is known. An unknown version, for example `/api/ingest/v2/batch`, gets `404 unknown_version`.
+2. The failure limit of the client address (`FailureLimiter` of today). An address over the limit gets `429 too_many_failures`. The server reads no body.
+3. The key is present (`401 missing_key`) and has the correct form (`401 malformed_key`).
+4. The key exists, has `kind = rustybar` and is active (`403 invalid_key` or `403 key_disabled`). One text covers an unknown key, a rotated key and a key of another kind, as the Sentry route does today.
+5. The key scope fits the request: `403 key_in_query` or `403 server_key_in_browser`.
+6. The spool has room for the project (`429 spool_full`). The server reads no body.
+
+Steps 2 to 6 run before the server reads the body. A refusal at step 3 or 4 adds one failure to the client address, as `refusal.rs` does today.
+
+---
+
+## 4. CORS for browsers
+
+The ingest CORS middleware (`src/ingest/http/cors.rs`) gives the answers. v1 adds its own header lists.
+
+### Requests with no preflight
+
+A browser sends a "simple" request with no preflight when all of these are true:
+
+- The method is `POST`.
+- `Content-Type` is `text/plain;charset=UTF-8`.
+- The request has no `Authorization`, no `Content-Encoding` and no custom header.
+
+The browser SDK uses this form by default. The key goes into `?key=`. The protocol version goes into the query too: `?key=rbp_...&protocol=1.0`. The server reads a `text/plain` body on this route as JSON.
+
+### Preflight answers
+
+For `OPTIONS /api/ingest/v1/batch`, the server answers `204` with these headers:
+
+| Header | Value |
+|---|---|
+| `Access-Control-Allow-Origin` | `*`. When the browser key has `allowed_origins` (later), the matching origin. |
+| `Access-Control-Allow-Methods` | `POST, OPTIONS` |
+| `Access-Control-Allow-Headers` | `authorization, content-type, content-encoding, rustybar-protocol` |
+| `Access-Control-Max-Age` | `3600` |
+
+Each `POST` answer has these headers:
+
+| Header | Value |
+|---|---|
+| `Access-Control-Allow-Origin` | Same rule as the preflight. |
+| `Access-Control-Expose-Headers` | `retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, rustybar-rate-limits, rustybar-protocol, deprecation, sunset` |
+
+The server never sends `Access-Control-Allow-Credentials`. A browser SDK sends with `credentials: "omit"`.
+
+---
+
+## 5. The batch request
+
+### The body
+
+```json
+{
+  "sent_at": "2026-12-16T10:00:00.250Z",
+  "sdk": {
+    "name": "rustybar.php.laravel",
+    "version": "1.0.0",
+    "integrations": ["exception_handler", "log_channel", "queue", "console"],
+    "packages": [
+      { "name": "composer:rustybar/rustybar-php", "version": "1.0.0" },
+      { "name": "composer:rustybar/rustybar-laravel", "version": "1.0.0" }
+    ]
+  },
+  "items": [
+    {
+      "type": "event",
+      "id": "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e",
+      "data": { "...": "the event, section 10" }
+    }
+  ]
+}
+```
+
+| Field | Required | Notes |
+|---|---|---|
+| `sent_at` | SDK must send | RFC 3339 time when the SDK sent the request. The server uses it to correct the clock of the client (below). |
+| `sdk` | SDK must send | The SDK that sent the batch. The server copies it into each event. If it is missing, the model gets `{"name": "unknown"}`. |
+| `sdk.name` | yes, in `sdk` | `rustybar.<language>[.<framework>]`, for example `rustybar.javascript.vue`. Maximum 64 characters. |
+| `sdk.version` | SDK must send | Semver of the SDK. |
+| `sdk.integrations` | no | The names of the active integrations. |
+| `sdk.packages` | no | The packages of the SDK, with `composer:`, `npm:` or `pypi:` in front of the name. |
+| `items` | yes | 1 to 100 items. |
+| `items[].type` | yes | `event` in protocol 1.0. Section 12 lists the later types. |
+| `items[].id` | SDK must send | A lowercase UUID with hyphens. It is the idempotency key (section 8). For an event, it becomes `event_id`. If it is missing, the server makes a random UUID v4, and the item is not idempotent. |
+| `items[].data` | yes | A JSON object. Its shape depends on `type`. |
+
+The server drops an unknown top-level field and an unknown field of an item. Section 15 gives the reason.
+
+### The clock correction
+
+Some clients have a wrong clock, mostly browsers. When `sent_at` and the time of the server differ by more than 60 seconds, the worker moves each time of the event by the difference: `timestamp` and each breadcrumb `timestamp`. The worker writes the difference in seconds into `contexts.rustybar.clock_skew_seconds`. A difference of 60 seconds or less changes nothing.
+
+### Example with curl
+
+```sh
+curl -sS -X POST "https://errors.example.com/api/ingest/v1/batch" \
+  -H "Authorization: Bearer rbs_4f1c0e9a7b2d4c6e8a0b1c2d3e4f5a6b" \
+  -H "Content-Type: application/json" \
+  -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Hello from curl"}}}]}'
+```
+
+This is the smallest valid batch. The server fills `id`, `timestamp` and `platform`.
+
+---
+
+## 6. Responses and error codes
+
+### Success
+
+The server answers `202 Accepted` when the batch has a valid shape and the server accepted at least one item. The body lists each item in the order of the request:
+
+```json
+{
+  "protocol": "1.0",
+  "project_id": 12,
+  "accepted": 1,
+  "rejected": 1,
+  "items": [
+    { "id": "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e", "status": "accepted" },
+    {
+      "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "status": "rejected",
+      "error": {
+        "code": "unsupported_item_type",
+        "message": "This server does not accept the item type check_in.",
+        "path": "/items/1/type"
+      }
+    }
+  ]
+}
+```
+
+- `accepted` means that the item is in the spool. The worker writes it later. The worker can still drop it, for example a duplicate or an event that is larger than 1 MiB after normalization. The SDK does not see these drops. `/healthz` and the dead-letter folder show them.
+- A duplicate `id` gets `accepted` again (section 8).
+- `rustybar:test` uses `project_id` to print a link to the issue.
+
+When the shape is valid but the server accepted no item, the answer is `422` with the same body and an `error` object at the top level.
+
+### Errors
+
+Each error answer has this body:
+
+```json
+{
+  "error": {
+    "code": "invalid_key",
+    "message": "The key is not valid for this endpoint. Copy the current key from the Keys page of the project.",
+    "docs": "https://errors.example.com/docs/ingest/v1#invalid_key"
+  }
+}
+```
+
+`code` is stable within protocol v1. `message` is for people and can change. The `docs` URL uses `APP_URL` of the instance.
+
+| Status | `code` | Cause | SDK action |
+|---|---|---|---|
+| `400` | `invalid_json` | The body is not JSON. | Drop the batch. Log one error. |
+| `400` | `invalid_batch` | The JSON is not a batch: no `items`, `items` is not a list, an item has no `type` or no `data`. | Drop the batch. Log one error. |
+| `400` | `too_many_items` | More than 100 items. | Split the batch. Send the halves. |
+| `401` | `missing_key` | No key. | Turn off the client. Log one error. |
+| `401` | `malformed_key` | The key does not have the key form. | Turn off the client. Log one error. |
+| `403` | `invalid_key` | Unknown, rotated or of another kind. | Turn off the client. Log one error. |
+| `403` | `key_disabled` | `is_active` is false. | Turn off the client. Log one error. |
+| `403` | `key_in_query` | A server key in the query. | Turn off the client. Log one error. |
+| `403` | `server_key_in_browser` | A server key from a browser page. | Turn off the client. Log one error. |
+| `403` | `origin_not_allowed` | The origin is not in `allowed_origins` (later). | Turn off the client. Log one error. |
+| `404` | `unknown_version` | The path has a protocol version that the server does not know. A server older than v0.4.0 answers a plain `404`. | Turn off the client. Log "The rustybar server is older than v0.4.0". |
+| `405` | `method_not_allowed` | Not `POST` or `OPTIONS`. | Turn off the client. |
+| `408` | `body_timeout` | The body did not arrive in 30 seconds. | Retry (section 7). |
+| `413` | `body_too_large` | The body is larger than 20 MiB, before or after decompression. | If the batch has more than one item, split it and send the halves one time. Else drop it. |
+| `415` | `unsupported_media_type` | `Content-Type` is not JSON or text. | Drop the batch. Log one error. |
+| `415` | `unsupported_encoding` | An unknown `Content-Encoding`, or a body that does not decode. | Drop the batch. Log one error. |
+| `422` | `no_item_accepted` | The shape is valid, but each item has a rejection. | Drop the batch. Do not retry. |
+| `429` | `rate_limited` | The key or the project is over its limit. | Wait for `Retry-After`. |
+| `429` | `spool_full` | The spool of the server or the share of the project is full. | Wait for `Retry-After`. |
+| `429` | `too_many_failures` | The client address sent too many keys that are not valid. | Wait for `Retry-After`. |
+| `429` | `busy` | The server holds too many bodies with no checked key. | Wait for `Retry-After`. |
+| `500` | `internal_error` | A fault in the server. | Retry (section 7). |
+| `503` | `cannot_store` | The server cannot write to the spool. | Retry (section 7). |
+
+"Turn off the client" means: the SDK sends nothing more in this process. A PHP SDK stores the state in the Laravel cache for 10 minutes, so that other PHP workers stop too.
+
+### Item errors
+
+An item can get `status: "rejected"` with one of these codes. The SDK never sends a rejected item again.
+
+| `code` | Cause |
+|---|---|
+| `invalid_item` | `id` is not a UUID, or `data` is not an object. |
+| `unsupported_item_type` | The server does not know the `type`. The answer also has a `Rustybar-Rate-Limits` entry with the reason `unsupported` (section 7). |
+| `item_type_not_allowed` | The key scope does not allow the type, for example a `deploy` with a browser key. |
+| `item_too_large` | The JSON of `data` is larger than 1 MiB. |
+| `rate_limited` | The batch has more items than the bucket has tokens. The server accepted the first items and refused the rest. |
+
+The HTTP handler checks only the shape of each item. The worker does the full normalization, as today. An event that the worker cannot normalize goes to the dead-letter folder (`src/ingest/dead_letter.rs`).
+
+---
+
+## 7. Rate limits and retries
+
+### The limits
+
+The limits of today stay: a token bucket for each key and for each project, from `rate_limit_per_minute`, with the default of `RUSTYBAR_DEFAULT_RATE_LIMIT`. One item takes one token.
+
+A batch can take more tokens than the bucket has. Then the server accepts the first items that fit and refuses the rest with the item code `rate_limited`. If no item fits, the answer is `429 rate_limited`. Today a request takes all its tokens or none. The v1 handler needs this partial rule. Without it, a batch of 100 items never fits a limit of 60 events each minute.
+
+### The headers
+
+Each `202`, `422` and `429` answer has these headers:
+
+| Header | Value |
+|---|---|
+| `RateLimit-Limit` | The limit of the tightest bucket, in items each minute. |
+| `RateLimit-Remaining` | The whole tokens that stay in that bucket. |
+| `RateLimit-Reset` | The seconds until the bucket has one token. |
+| `Rustybar-Protocol` | The highest protocol version of the server, for example `1.0`. |
+
+The names are the names of the early IETF draft for rate-limit headers. Many HTTP clients read them.
+
+Each `429` and `503` answer also has:
+
+| Header | Value |
+|---|---|
+| `Retry-After` | Whole seconds. The server never sends an HTTP date. |
+| `Rustybar-Rate-Limits` | One entry or more for each item type, see below. |
+
+`Rustybar-Rate-Limits` is a list of entries, separated by commas. An entry is `<seconds>:<types>:<scope>[:<reason>]`:
+
+- `<types>` is a list of item types separated by `;`. An empty list means all types.
+- `<scope>` is `key`, `project` or `server`.
+- `<reason>` is `rate_limited`, `spool_full` or `unsupported`.
+
+Examples:
+
+```text
+Rustybar-Rate-Limits: 12::project:rate_limited
+Rustybar-Rate-Limits: 86400:check_in;feedback:server:unsupported
+```
+
+The second example tells an SDK that this server does not accept `check_in` and `feedback`. The SDK stops sending these types for one day. A `202` answer can also have this header when an item got `unsupported_item_type`. Thus a new SDK works with an old v0.4 server and does not send the same refused items again and again.
+
+### The retry rules for SDKs
+
+| Answer | Retry |
+|---|---|
+| A network error before the server answered | Yes |
+| `408`, `500`, `502`, `503`, `504` | Yes |
+| `429` | Yes, after `Retry-After` |
+| `202`, `422` | No. The answer is final for each item. |
+| `400`, `401`, `403`, `404`, `405`, `415` | No |
+| `413` | Split one time, see section 6. |
+
+The wait before a retry:
+
+1. If the answer has `Retry-After`, wait that number of seconds. An SDK also accepts an HTTP date.
+2. Else wait 1 second, then 2, 4, 8 and so on, with a maximum of 60 seconds. Use full jitter: a random wait between 0 and that value.
+3. A long-running SDK (queue worker, Node, Python, browser) tries at most 3 retries. Then it drops the batch.
+4. A PHP SDK in a web request sends one time, with no retry. It must not hold the PHP worker. The connect timeout is 1 second and the total timeout is 2 seconds.
+
+While a `Retry-After` or a `Rustybar-Rate-Limits` entry is active, the SDK drops new items of the blocked types. It does not queue them. It counts the dropped items. A later protocol version can send these counts to the server.
+
+---
+
+## 8. Idempotency
+
+- Each item has a client id (`items[].id`). The SDK makes it with UUID v4 (or v7) when it captures the item. It never makes a new id for a retry.
+- For an event, the id becomes `event_id`. The table `events` has a unique key on `(project_id, event_id)`. The worker of today already drops a second event with the same id and counts it as a duplicate. The issue counters do not change.
+- The HTTP handler does not look up the id. It answers `accepted` for a duplicate, as for a new item. Thus a retry after a lost answer is safe.
+- For the later item types, the same rule applies to their own table: a deploy, a check-in and a feedback each have a unique key on `(project_id, client id)`.
+
+---
+
+## 9. Size limits
+
+The limits are the limits of today (`crates/ingest-core/src/limits.rs`). v1 adds no new HTTP limit.
+
+| Item | Limit | When the input is larger |
+|---|---|---|
+| The body before decompression | 20 MiB (`MAX_ENVELOPE_BYTES`) | `413 body_too_large` |
+| The body after decompression | 20 MiB | `413 body_too_large` |
+| Items in one batch | 100 (`MAX_ENVELOPE_ITEMS`) | `400 too_many_items` |
+| The JSON of one item `data` | 1 MiB (`MAX_EVENT_BYTES`) | The item gets `item_too_large`. |
+| The time to send the body | 30 seconds | `408 body_timeout` |
+| A body that the server drains before an early answer | 50 MiB (`http::MAX_BODY_BYTES`) | The connection closes. |
+
+The field limits of the model also apply: 10 exceptions, 250 frames, 100 breadcrumbs, 5 context lines, 8,192 characters for a message, 64 and 200 characters for a tag key and value, and a depth of 5 for a free-form value. `docs/event-model.md`, "Size limits", has the full list. The worker cuts a value over a limit.
+
+An SDK must cut first, before it encodes the event. It must never serialize an unbounded object. One owner app (legendsverse) logged a Rollbar report of about 98 MB on 2026-11-06, and the PHP worker ran out of memory. The SDK serializer must stop at depth 5, at 1,024 characters for each free string, at 100 keys for each object, and at 1 MiB for each event.
+
+---
+
+## 10. The event item, version 1
+
+`items[].type` is `event`. `items[].data` is the event.
+
+### Order of lists
+
+| List | Order |
+|---|---|
+| `exceptions` | Newest first: the exception that the app caught, then its cause, then the cause of the cause. This is the order of `$e->getPrevious()` in PHP and of `error.cause` in JavaScript. |
+| `frames` | Newest first: the frame that threw, then its caller, and so on. This is the order of a PHP trace and of a JavaScript stack. |
+| `breadcrumbs` | Oldest first: the order of time. |
+
+The worker reverses `exceptions` and `frames` into the order of the model (oldest first). The grouping reads the model, so the order on the wire has no effect on the fingerprint.
+
+### The function of a frame
+
+`function` is the function that holds `line`. The frame that threw has the function that threw.
+
+A PHP backtrace names each frame with the function that the line calls. rollbar-php sends these names. An SDK must move each name to the next newer frame, as sentry-php does. Then the oldest frame (the `{main}` script) has no function. The contract suite tests this rule. Section 14 explains why the old names still matter.
+
+### Top-level fields
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `timestamp` | time | SDK must send | The time of the capture. If it is missing, the worker uses `received_at`. |
+| `level` | string | SDK must send | `debug`, `info`, `warning`, `error`, `critical` or `fatal`. If it is missing or unknown, the level is `error`. |
+| `platform` | string | SDK must send | `php`, `javascript`, `node`, `python` or `other`. Pattern `^[a-z0-9_.-]{1,32}$`. If it is missing, the value is `other`. |
+| `message` | object | see note | The log message. The event must have `message`, `exceptions`, or both. |
+| `exceptions` | array | see note | 1 to 10 exceptions, newest first. |
+| `stacktrace` | object | no | `{"frames": [...]}`, newest first. The stack of a message with no exception. |
+| `logger` | string | no | The logger or the log channel, for example `stack`. Maximum 64 characters. |
+| `transaction` | string | no | The route template, the job or the command, for example `POST /checkout/{order}` or `App\Jobs\SendInvoice`. Maximum 200 characters. |
+| `server_name` | string | no | The host name. A browser SDK does not send it. |
+| `release` | string | no | For example `comicade@2026.12.16+a1b2c3d` or a git SHA. Maximum 200 characters. |
+| `dist` | string | no | The build of a release. Maximum 64 characters. |
+| `environment` | string | no | For example `production`. Maximum 64 characters. |
+| `user` | object | no | See `user`. |
+| `request` | object | no | See `request`. |
+| `breadcrumbs` | array | no | 0 to 100 breadcrumbs, oldest first. |
+| `contexts` | object | no | See `contexts`. |
+| `trace` | object | no | W3C trace ids, for later use. See `trace`. |
+| `tags` | object | no | A map of string to string. Key maximum 64 characters, value maximum 200 characters. |
+| `extra` | object | no | Free-form data, for example the context array of a Laravel log call. |
+| `fingerprint` | array of strings | no | The grouping override. `{{ default }}` means the default hash. |
+| `modules` | object | no | A map of package name to version. Off by default in the SDKs. |
+
+### `message`
+
+| Field | Type | Notes |
+|---|---|---|
+| `formatted` | string | Required. The text with the parameters applied. Maximum 8,192 characters. |
+| `template` | string | The text before the parameters, for example `Order {order} failed`. |
+| `params` | array | The parameters. |
+
+### `exceptions[]`
+
+| Field | Type | Notes |
+|---|---|---|
+| `type` | string | The class, for example `RuntimeException` or `TypeError`. |
+| `message` | string | The message of the exception. Maximum 8,192 characters. |
+| `module` | string | The namespace or the module of the class. |
+| `mechanism` | object | How the SDK captured the exception. |
+| `mechanism.type` | string | Required in `mechanism`. For example `laravel.exception_handler`, `laravel.log`, `php.shutdown`, `onerror`, `onunhandledrejection`, `vue.error_handler`. |
+| `mechanism.handled` | boolean | False when the app did not catch the exception. |
+| `mechanism.synthetic` | boolean | True when the SDK made the exception, for example from a PHP fatal error. |
+| `mechanism.data` | object | Free-form data. |
+| `frames` | array | 0 to 250 frames, newest first. |
+
+Each exception has `type`, `message`, or both.
+
+### `frames[]`
+
+| Field | Type | Notes |
+|---|---|---|
+| `function` | string | The function that holds `line`, for example `App\Services\Payments::charge`. |
+| `module` | string | The module, for example `shop.refunds` in Python. A PHP SDK does not send it. A browser SDK does not send it (the server makes it, section 13). |
+| `file` | string | The path relative to the project root, or the URL of the script. |
+| `abs_path` | string | The absolute path or the full URL. |
+| `line` | integer | 1 or more. |
+| `column` | integer | 1 or more. |
+| `in_app` | boolean | Send it only when the user set an explicit in-app rule. If it is missing, the server applies its rule (`docs/event-model.md`, "In-app frames"). |
+| `context` | object | The source lines. |
+| `context.pre` | array of strings | At most 5 lines before `context.line`. |
+| `context.line` | string | The line of the frame. Maximum 1,024 characters. |
+| `context.post` | array of strings | At most 5 lines after `context.line`. |
+| `vars` | object | The local variables or the arguments. The SDKs do not send them by default. |
+
+The SDK omits `in_app` by default for a reason. The server rule is the rule that made the fingerprints of the existing issues. An SDK with its own rule can make a new fingerprint for the same error.
+
+### `breadcrumbs[]`
+
+| Field | Type | Notes |
+|---|---|---|
+| `timestamp` | time | Required. |
+| `type` | string | `default`, `http`, `navigation`, `query`, `error`, `user` or `debug`. If it is missing, the value is `default`. |
+| `category` | string | For example `log`, `queue.job`, `http.client`, `ui.click`, `inertia.navigate`. |
+| `message` | string | |
+| `level` | string | Same values as the event `level`. If it is missing, the level is `info`. |
+| `data` | object | Free-form data. An `http` breadcrumb has `method`, `url` and `status_code`. |
+
+### `user`
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string or integer | The server makes a string. `events.user_id` gets it. Maximum 128 characters. |
+| `email` | string | |
+| `username` | string | |
+| `name` | string | |
+| `ip_address` | string | An IPv4 or IPv6 address. |
+| `infer_ip` | boolean | The privacy flag. Default false. When true and `ip_address` is missing, the server fills `ip_address` from the client address of the request. |
+| `data` | object | Other fields of the user. |
+
+The SDKs send only `id` by default. `email`, `username`, `name` and the IP address need an option of the app (`send_user_email`, `send_user_ip` and similar). This is the rule of sentry-php (`send_default_pii` is false by default). A later server setting "Do not store IP addresses" (gap 15 of the gap report) removes `ip_address` for a project, also when the SDK sends it.
+
+### `request`
+
+| Field | Type | Notes |
+|---|---|---|
+| `method` | string | Uppercase. |
+| `url` | string | The URL with no query string and no fragment. |
+| `query` | object or string | An object of string to string or list of strings, or a query string with no `?`. |
+| `headers` | object | A map of string to string. |
+| `cookies` | object | The SDKs do not send cookies by default. |
+| `body` | object, array or string | The request body. See the body policy. |
+| `body_omitted` | string | Why the body is missing: `policy`, `too_large`, `binary` or `not_read`. |
+| `env` | object | A map of string to string, for example `REMOTE_ADDR`. Off by default. |
+
+The header allow list: by default, an SDK sends only these headers: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Host`, `Origin`, `Referer`, `User-Agent`, `X-Request-Id` and `X-Forwarded-For`. The app can add names. The SDK never sends `Authorization`, `Cookie`, `Set-Cookie` or `Proxy-Authorization` unless the app adds them by name. The server scrubber filters these headers in all cases.
+
+The body policy: the option `request_body` has these values.
+
+| Value | Effect |
+|---|---|
+| `never` (default) | No body. `body_omitted` is `policy`. |
+| `small` | A JSON or form body of 10 KiB or less, after the scrub of the SDK. |
+| `always` | A JSON or form body of 64 KiB or less. A file upload or a binary body is never sent. |
+
+The server PII rules (`docs/event-model.md`, "PII rules") run on each event, also when the SDK scrubbed it.
+
+### `contexts`
+
+`contexts` is an object of objects. These contexts have known fields. Each one can have more keys.
+
+| Context | Fields | Sent by |
+|---|---|---|
+| `os` | `name`, `version`, `build`, `kernel_version` | Server SDKs. |
+| `runtime` | `name`, `version` | All SDKs, for example `{"name": "php", "version": "8.4.2"}`. |
+| `browser` | `name`, `version` | The browser SDK, when the browser gives `navigator.userAgentData`. Else the server can parse `User-Agent` (gap 6 of the gap report). |
+| `device` | `family`, `model`, `brand`, `arch` | The browser SDK, when known. |
+| `framework` | `name`, `version`, `route_name`, `route_uri`, `action` | For example Laravel: `{"name": "laravel", "version": "13.2.0", "route_name": "checkout.store", "route_uri": "checkout/{order}", "action": "App\\Http\\Controllers\\CheckoutController@store"}`. Vue: `{"name": "vue", "version": "3.5.13", "component": "CheckoutForm", "lifecycle": "setup function"}`. |
+| `job` | `name`, `id`, `queue`, `connection`, `attempts`, `max_tries` | A queue job, for example a Laravel job. |
+| `command` | `name`, `exit_code` | A console command, for example `php artisan comics:import`. The arguments are not sent by default. |
+| `app` | `name`, `start_time`, `memory_bytes` | Server SDKs. |
+
+Each other key is a free context. A free context must be an object. The server drops a context that is not an object.
+
+### `trace`
+
+| Field | Type | Notes |
+|---|---|---|
+| `trace_id` | string | 32 lowercase hex characters, as in W3C `traceparent`. |
+| `span_id` | string | 16 lowercase hex characters. |
+| `parent_span_id` | string | 16 lowercase hex characters. |
+
+rustybar has no tracing. The ids let a later version join an error to a trace of another tool, for example an OpenTelemetry collector. The SDKs read `traceparent` from the incoming request when it is there. They do not make ids by default.
+
+### Levels and OpenTelemetry
+
+The levels map to the severity numbers of the OpenTelemetry logs data model. A later OTLP intake (section 12) uses this table.
+
+| Level | OTel `SeverityNumber` |
+|---|---|
+| `debug` | 5 to 8 |
+| `info` | 9 to 12 |
+| `warning` | 13 to 16 |
+| `error` | 17 to 20 |
+| `critical` | 21 to 22 |
+| `fatal` | 23 to 24 |
+
+The exception fields follow the OpenTelemetry exception conventions: `type` is `exception.type`, `message` is `exception.message`, and `frames` is the parsed form of `exception.stacktrace`.
+
+### A full example
+
+```json
+{
+  "type": "event",
+  "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+  "data": {
+    "timestamp": "2026-12-16T10:00:00.118Z",
+    "level": "error",
+    "platform": "php",
+    "logger": "stack",
+    "transaction": "POST /checkout/{order}",
+    "server_name": "web-1",
+    "release": "shop@2.4.0",
+    "environment": "production",
+    "exceptions": [
+      {
+        "type": "RuntimeException",
+        "message": "Card declined",
+        "mechanism": { "type": "laravel.exception_handler", "handled": false },
+        "frames": [
+          {
+            "function": "App\\Services\\Payments::charge",
+            "file": "app/Services/Payments.php",
+            "abs_path": "/var/www/shop/app/Services/Payments.php",
+            "line": 44,
+            "context": {
+              "pre": ["        if ($response->failed()) {"],
+              "line": "            throw new RuntimeException('Card declined');",
+              "post": ["        }"]
+            }
+          },
+          {
+            "function": "App\\Http\\Controllers\\CheckoutController::store",
+            "file": "app/Http/Controllers/CheckoutController.php",
+            "abs_path": "/var/www/shop/app/Http/Controllers/CheckoutController.php",
+            "line": 30
+          },
+          {
+            "function": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
+            "file": "vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+            "abs_path": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+            "line": 46
+          }
+        ]
+      }
+    ],
+    "user": { "id": 42 },
+    "request": {
+      "method": "POST",
+      "url": "https://shop.example.com/checkout/77",
+      "headers": { "Accept": "text/html", "User-Agent": "Mozilla/5.0" },
+      "body_omitted": "policy"
+    },
+    "breadcrumbs": [
+      {
+        "timestamp": "2026-12-16T09:59:59.900Z",
+        "type": "http",
+        "category": "http.client",
+        "level": "error",
+        "data": { "method": "POST", "url": "https://api.payments.example/charges", "status_code": 402 }
+      }
+    ],
+    "contexts": {
+      "runtime": { "name": "php", "version": "8.4.2" },
+      "framework": { "name": "laravel", "version": "13.2.0", "route_name": "checkout.store", "route_uri": "checkout/{order}" }
+    },
+    "tags": { "tenant": "acme" }
+  }
+}
+```
+
+---
+
+## 11. The JSON Schema
+
+The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). The SDK repo keeps a copy, and CI makes sure that the copy is the same as the copy of the pinned server tag. Each SDK test validates the batches of the SDK against it. The schema describes what an SDK must send. The server accepts more (section 1), so the schema is stricter than the server.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/amedina068/rustybar-protocol/raw/main/protocol/ingest-v1.schema.json",
+  "title": "rustybar ingest batch, protocol 1.0",
+  "type": "object",
+  "required": ["sent_at", "sdk", "items"],
+  "properties": {
+    "sent_at": { "$ref": "#/$defs/time" },
+    "sdk": { "$ref": "#/$defs/sdk" },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "level": { "enum": ["debug", "info", "warning", "error", "critical", "fatal"] },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "sdk": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^rustybar\\.[a-z0-9_.]+$", "maxLength": 64 },
+        "version": { "type": "string", "maxLength": 32 },
+        "integrations": { "type": "array", "items": { "type": "string", "maxLength": 64 } },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "maxLength": 128 },
+              "version": { "type": "string", "maxLength": 32 }
+            }
+          }
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["type", "id", "data"],
+      "properties": {
+        "type": { "type": "string", "pattern": "^[a-z_]{1,32}$" },
+        "id": { "$ref": "#/$defs/uuid" },
+        "data": { "type": "object" }
+      },
+      "if": { "properties": { "type": { "const": "event" } } },
+      "then": { "properties": { "data": { "$ref": "#/$defs/event" } } }
+    },
+    "event": {
+      "type": "object",
+      "required": ["timestamp", "level", "platform"],
+      "anyOf": [{ "required": ["message"] }, { "required": ["exceptions"] }],
+      "properties": {
+        "timestamp": { "$ref": "#/$defs/time" },
+        "level": { "$ref": "#/$defs/level" },
+        "platform": { "type": "string", "pattern": "^[a-z0-9_.-]{1,32}$" },
+        "logger": { "type": "string", "maxLength": 64 },
+        "transaction": { "type": "string", "maxLength": 200 },
+        "server_name": { "type": "string", "maxLength": 256 },
+        "release": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "dist": { "type": "string", "maxLength": 64 },
+        "environment": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "message": { "$ref": "#/$defs/message" },
+        "exceptions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/exception" }
+        },
+        "stacktrace": {
+          "type": "object",
+          "required": ["frames"],
+          "properties": { "frames": { "$ref": "#/$defs/frames" } }
+        },
+        "breadcrumbs": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/breadcrumb" }
+        },
+        "user": { "$ref": "#/$defs/user" },
+        "request": { "$ref": "#/$defs/request" },
+        "contexts": {
+          "type": "object",
+          "additionalProperties": { "type": "object" }
+        },
+        "trace": { "$ref": "#/$defs/trace" },
+        "tags": {
+          "type": "object",
+          "propertyNames": { "maxLength": 64 },
+          "additionalProperties": { "type": "string", "maxLength": 200 }
+        },
+        "extra": { "type": "object" },
+        "fingerprint": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "maxLength": 200 }
+        },
+        "modules": { "$ref": "#/$defs/stringMap" }
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": ["formatted"],
+      "properties": {
+        "formatted": { "type": "string", "maxLength": 8192 },
+        "template": { "type": "string", "maxLength": 8192 },
+        "params": { "type": "array" }
+      }
+    },
+    "exception": {
+      "type": "object",
+      "anyOf": [{ "required": ["type"] }, { "required": ["message"] }],
+      "properties": {
+        "type": { "type": "string", "maxLength": 256 },
+        "message": { "type": "string", "maxLength": 8192 },
+        "module": { "type": "string", "maxLength": 256 },
+        "mechanism": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {
+            "type": { "type": "string", "maxLength": 64 },
+            "handled": { "type": "boolean" },
+            "synthetic": { "type": "boolean" },
+            "data": { "type": "object" }
+          }
+        },
+        "frames": { "$ref": "#/$defs/frames" }
+      }
+    },
+    "frames": {
+      "type": "array",
+      "maxItems": 250,
+      "items": { "$ref": "#/$defs/frame" }
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "function": { "type": "string", "maxLength": 1024 },
+        "module": { "type": "string", "maxLength": 256 },
+        "file": { "type": "string", "maxLength": 1024 },
+        "abs_path": { "type": "string", "maxLength": 1024 },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "in_app": { "type": "boolean" },
+        "context": {
+          "type": "object",
+          "properties": {
+            "pre": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 1024 } },
+            "line": { "type": "string", "maxLength": 1024 },
+            "post": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 1024 } }
+          }
+        },
+        "vars": { "type": "object" }
+      }
+    },
+    "breadcrumb": {
+      "type": "object",
+      "required": ["timestamp"],
+      "properties": {
+        "timestamp": { "$ref": "#/$defs/time" },
+        "type": { "enum": ["default", "http", "navigation", "query", "error", "user", "debug"] },
+        "category": { "type": "string", "maxLength": 64 },
+        "message": { "type": "string", "maxLength": 8192 },
+        "level": { "$ref": "#/$defs/level" },
+        "data": { "type": "object" }
+      }
+    },
+    "user": {
+      "type": "object",
+      "properties": {
+        "id": { "type": ["string", "integer"], "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "username": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 256 },
+        "ip_address": { "type": "string", "maxLength": 45 },
+        "infer_ip": { "type": "boolean" },
+        "data": { "type": "object" }
+      }
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "method": { "type": "string", "pattern": "^[A-Z]{1,16}$" },
+        "url": { "type": "string", "maxLength": 2048 },
+        "query": {
+          "oneOf": [
+            { "type": "string", "maxLength": 8192 },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+              }
+            }
+          ]
+        },
+        "headers": { "$ref": "#/$defs/stringMap" },
+        "cookies": { "$ref": "#/$defs/stringMap" },
+        "body": { "type": ["object", "array", "string"] },
+        "body_omitted": { "enum": ["policy", "too_large", "binary", "not_read"] },
+        "env": { "$ref": "#/$defs/stringMap" }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "properties": {
+        "trace_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "span_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "parent_span_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+      }
+    }
+  }
+}
+```
+
+A test in the server repo compares the numbers in this schema with `crates/ingest-core/src/limits.rs`, as the test of `docs/event-model.schema.json` does today.
+
+---
+
+## 12. Other item types
+
+All item types use the same batch, the same key and the same answers. A server that does not know a type answers `unsupported_item_type` for the item and adds a `Rustybar-Rate-Limits` entry with the reason `unsupported`.
+
+| Type | Protocol | rustybar | Keys | Purpose |
+|---|---|---|---|---|
+| `event` | 1.0 | v0.4.0 | server, browser | Errors and log messages. |
+| `deploy` | 1.1 | v0.5 | server | A release went to an environment. |
+| `check_in` | 1.2 | v0.6 | server | A cron or a scheduled task started, passed or failed. |
+| `feedback` | 1.3 | v0.6 or later | server, browser | A user wrote what happened. |
+| `log` | later | not planned | server | Log lines as a product, in the OTel log data model. |
+| `session` | later | not planned | server, browser | Release health (crash-free sessions). |
+| `attachment` | later | not planned | server | A file with an event. |
+
+Source maps are not an item type. A CI job uploads them with an API token to the REST API (`/api/v1`), not with an ingest key. PLAN.md gives the order.
+
+### `deploy` (protocol 1.1)
+
+```json
+{
+  "type": "deploy",
+  "id": "5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f",
+  "data": {
+    "release": "comicade@2026.12.16+a1b2c3d",
+    "environment": "production",
+    "started_at": "2026-12-16T09:58:00Z",
+    "finished_at": "2026-12-16T10:00:00Z",
+    "commit": { "sha": "a1b2c3d4e5f6", "repository": "owner/comicade", "branch": "main" },
+    "deployer": "forge",
+    "url": "https://forge.example.com/deployments/123"
+  }
+}
+```
+
+The server makes the `releases` row when it does not exist and sets `released_at`. A new `deploys` table keeps each deploy. The release resolve rule ("resolve in next release") then knows a release before its first event. `php artisan rustybar:deploy` sends this item from a deploy script.
+
+### `check_in` (protocol 1.2)
+
+```json
+{
+  "type": "check_in",
+  "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+  "data": {
+    "monitor": "comics-import",
+    "status": "in_progress",
+    "run_id": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "duration_ms": 0,
+    "environment": "production",
+    "schedule": { "type": "crontab", "value": "0 3 * * *", "timezone": "UTC" },
+    "margin_minutes": 5,
+    "max_runtime_minutes": 30
+  }
+}
+```
+
+- `status` is `in_progress`, `ok` or `error`. A start and its end share one `run_id`.
+- The first check-in of an unknown `monitor` makes the monitor, with its `schedule`.
+- A scheduler task finds a missed run and a run over `max_runtime_minutes`. It writes an `issue_signals` row, so the alerts of today send it.
+- The Laravel SDK adds a schedule macro: `$schedule->command('comics:import')->daily()->rustybarMonitor()`.
+
+### `feedback` (protocol 1.3)
+
+```json
+{
+  "type": "feedback",
+  "id": "9c8b7a6d-5e4f-4321-8abc-def012345678",
+  "data": {
+    "event_id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+    "name": "Ana",
+    "email": "ana@example.com",
+    "message": "The checkout page went blank after I clicked Pay.",
+    "url": "https://shop.example.com/checkout/77",
+    "timestamp": "2026-12-16T10:01:00Z"
+  }
+}
+```
+
+- `message` is required, maximum 4,096 characters.
+- `event_id` links the feedback to an event and to its issue. The issue page shows it.
+- The server scrubber runs on `message`.
+
+### OTLP logs (later)
+
+A later version can accept OTLP/HTTP JSON logs at `/api/ingest/v1/otlp/logs`. A log record with `exception.type` becomes an event. The level comes from `SeverityNumber` (section 10). This intake is not part of protocol 1.x until a decision of the owner.
+
+---
+
+## 13. The map to the internal event model
+
+A new normalizer, `crates/ingest-core/src/normalize/rustybar.rs`, turns a v1 event into the model of `crates/ingest-core/src/model.rs`. The scrubber, the grouping, the trim and the store run after it with no change.
+
+The model gets one new value in two enums. `docs/event-model.md` and `docs/event-model.schema.json` change in the same PR:
+
+- `Protocol::Rustybar` (`"rustybar"`).
+- `Endpoint::Batch` (`"batch"`).
+
+Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The events of the Sentry and Rollbar routes keep their `source`. The dashboard reads both.
+
+| v1 field | Model field | Rule |
+|---|---|---|
+| `items[].id` | `event_id` | Lowercase. If it is missing, a random UUID v4. |
+| `timestamp` | `timestamp` | RFC 3339 to UTC with 6 fraction digits. Clock correction (section 5). If it is missing, `received_at`. |
+| (server time) | `received_at` | As today. |
+| `level` | `level` | Same values. Unknown or missing: `error`. |
+| `platform` | `platform` | Missing: `other`. |
+| `logger`, `transaction`, `server_name`, `release`, `dist`, `environment` | same names | As today, with the same limits. |
+| `message.formatted` | `message.formatted` | |
+| `message.template` | `message.message` | |
+| `message.params` | `message.params` | |
+| `exceptions` (newest first) | `exception.values` (oldest first) | The worker reverses the list. It keeps the newest 10. |
+| `exceptions[].type` | `exception.values[].type` | |
+| `exceptions[].message` | `exception.values[].value` | |
+| `exceptions[].module` | `exception.values[].module` | |
+| `exceptions[].mechanism` | `exception.values[].mechanism` | `type`, `handled`, `synthetic`, `data`. |
+| `exceptions[].frames` (newest first) | `exception.values[].stacktrace.frames` (oldest first) | The worker reverses the list. |
+| `stacktrace.frames` (newest first) | `stacktrace.frames` (oldest first) | The worker reverses the list. |
+| `frames[].function` | `function` | |
+| `frames[].module` | `module` | For `platform = javascript` with no module, see below. |
+| `frames[].file` | `filename` | |
+| `frames[].abs_path` | `abs_path` | |
+| `frames[].line` | `lineno` | |
+| `frames[].column` | `colno` | |
+| `frames[].in_app` | `in_app` | If it is missing, the in-app rule of today. |
+| `frames[].context.pre`, `.line`, `.post` | `pre_context`, `context_line`, `post_context` | |
+| `frames[].vars` | `vars` | |
+| `breadcrumbs[]` | `breadcrumbs[]` | Same fields. Missing `type`: `default`. Missing `level`: `info`. |
+| `user.id` | `user.id` | A number becomes a string. |
+| `user.email`, `user.username`, `user.name` | same names | |
+| `user.ip_address` | `user.ip_address` | |
+| `user.infer_ip` = true | `user.ip_address` | The client address, when `ip_address` is missing. The flag is not stored. |
+| `user.data` | `user.data` | |
+| `request.method` | `request.method` | Uppercase. |
+| `request.url` | `request.url` | A query string in the URL moves to `query_string`, as today. |
+| `request.query` (object) | `request.query_string` | `key=value` pairs, form-encoded, joined with `&`. A list value gives one pair for each value. |
+| `request.query` (string) | `request.query_string` | A leading `?` is removed. |
+| `request.headers`, `request.cookies`, `request.env` | same names | |
+| `request.body` | `request.data` | |
+| `request.body_omitted` | `contexts.rustybar.request_body_omitted` | |
+| `contexts.os`, `.runtime`, `.browser`, `.device` | same contexts | Typed fields as today. |
+| `contexts.*` (other) | `contexts.*` | Free contexts, for example `framework`, `job`, `command`, `app`. |
+| `trace.*` | `contexts.trace.*` | Lowercase hex. A wrong length is dropped, as today. |
+| `tags`, `extra`, `fingerprint`, `modules` | same names | |
+| batch `sdk` | `sdk` | Copied into each event. |
+| (route) | `source` | `{"protocol": "rustybar", "endpoint": "batch"}` |
+
+### JavaScript frames and hashed bundle names
+
+The gap report (gap 2, bug 1) shows that a Vite bundle such as `assets/app-3f9c2a1b.js` makes a new issue after each deploy. The grouping uses the file basename when a frame has no `module`.
+
+For a v1 event with `platform = javascript`, the normalizer fills `module` of each frame that has none. It takes the path of the URL with no origin and no query, and removes a content hash from the file name. `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`. The rule applies only to v1 events. No v1 browser event exists before v0.4.0, so no stored fingerprint changes. The Sentry and Rollbar routes keep the rule of today.
+
+### The tables do not change
+
+- `events`, `issues`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, `releases` and `environments` get the same writes as today.
+- `project_keys` gets new rows with `kind = rustybar`. Its columns do not change in v0.4.0.
+- The spool record (`Meta` in `src/ingest/pipeline/worker.rs`) gets the new `protocol` and `endpoint` values. The worker writes one spool record for each event item. An older binary cannot read these records, so the release notes of v0.4.0 tell the operator to let the spool drain before a downgrade.
+
+---
+
+## 14. Grouping during the migration window
+
+The grouping (`crates/ingest-core/src/grouping.rs`) and `GROUPING_VERSION = 1` do not change. A v1 event gets its fingerprint from the same function as a Sentry event.
+
+For most errors, the same error sent by an old SDK and by a new SDK has the same fingerprint. The hash reads the exception type, and for each in-app frame the module (or the file basename) and the function. The new SDKs send these values in the same form as sentry-php and as the browser stack parsers.
+
+One case differs, and it is the case of the owner apps: rollbar-php, and rollbar-laravel, which sends with rollbar-php.
+
+### The rollbar-php names
+
+rollbar-php names each frame with the function that its line calls. The worker hashes these names first, and only then moves them to the frame that holds the line (`docs/event-model.md`, "Rollbar traces"). So each issue of a rollbar-laravel app has a fingerprint of the "called" names. rustybar-php sends the "holding" names (section 10). For the example of section 10, the in-app parts of the hash are:
+
+| SDK | In-app parts |
+|---|---|
+| rollbar-laravel | `CheckoutController.php:App\Services\Payments::charge`, `Payments.php:?` |
+| rustybar-laravel | `CheckoutController.php:App\Http\Controllers\CheckoutController::store`, `Payments.php:App\Services\Payments::charge` |
+
+The fingerprints differ. Without a bridge, each open issue of legendsverse, comicade, snapsbrew and byomailer splits into two issues on the day of the switch.
+
+### The bridge
+
+The worker already has one fallback of this type: the PHP 8.4 closure names (`Grouping::legacy`, "PHP 8.4 closure names" in `docs/event-model.md`). The bridge uses the same steps.
+
+1. For a PHP event with exception frames, the grouping also computes a second pair of hashes with the other naming form:
+   - For a v1 event (holding names): move each function name one frame toward the older end. The newest frame gets no function (`?`). This gives the rollbar-php form.
+   - For a rollbar-php event (called names): the names after the move that the worker does today. This gives the v1 form.
+2. The worker finds the issue in this order:
+   1. The issue with the fingerprint of the event.
+   2. The issue with the fingerprint of the closure fallback of today, when it applies.
+   3. The issue with the bridge fingerprint. For a v1 event, the worker writes the v1 fingerprint (and the v1 secondary hash) on this issue.
+   4. The issue with the secondary hash of the event, then with the bridge secondary hash.
+3. Step 3 runs in the write transaction of the batch, which holds the write lock. It runs only when step 1 found no issue, so the unique key on `(project_id, fingerprint)` holds.
+
+Effects:
+
+- The first rustybar-laravel event of an error joins the old rollbar-laravel issue. The issue gets the v1 fingerprint.
+- A rollbar-laravel event of the same error after that point (an old server in a rolling deploy, a queue worker that did not restart) finds the issue by the bridge in the other direction.
+- An issue with a custom `fingerprint` needs no bridge. The SDK sends the same strings, and the hash is the same.
+- A message event (no exception) needs no bridge for the frames. rollbar-laravel hashes `message.formatted`. rustybar-laravel sends `message.template`, and the hash prefers the template. So the bridge also computes the hash of `formatted` for a v1 message event that has a template. Step 3 uses it.
+- `issues.fingerprint` changes only on an issue that a v1 event joined. This is the rule of the closure fallback of v0.3.4. No data migration runs.
+
+The bridge applies only to `platform = php`. rollbar.js and the browser SDK both name a frame with the function that holds the line, so they need no bridge. The owner apps do not use rollbar.js today, so no browser issue exists to keep.
+
+### When the bridge goes
+
+v1.0.0 removes the Rollbar route. Then no new rollbar-php event can arrive. v1.0.0 removes the direction "rollbar-php to v1". The direction "v1 to rollbar-php" stays one more minor version, so that an issue with no event during the window still joins. Then the bridge and the closure fallback go together. The removal is in the list of PLAN.md.
+
+### The proof
+
+A contract test sends the same exception from a Laravel test app two times: one time with rollbar-laravel to the Rollbar route, and one time with rustybar-laravel to the v1 route. The test passes when rustybar has one issue with two events. The same test runs for a chained exception, a queue job, a closure route and a log message.
+
+---
+
+## 15. Versioning and compatibility
+
+### Two version numbers
+
+| Number | Where | Example |
+|---|---|---|
+| The major version of the protocol | The path | `/api/ingest/v1/` |
+| The minor version of the protocol | The header `Rustybar-Protocol`, both ways | `1.0`, `1.1` |
+
+The rustybar version (v0.4.0) and the SDK versions (1.2.3) are separate numbers. Each SDK README gives the oldest protocol minor that it needs and the oldest rustybar version that has it.
+
+### Rules for a minor version (1.x)
+
+A minor version can only add. These changes are allowed:
+
+- A new optional field.
+- A new item type.
+- A new value of a free list, for example a new `mechanism.type` or a new context.
+- A new error code. An SDK treats an unknown code with the action of its HTTP status.
+- A higher limit.
+- A new response header.
+
+These changes need a new major version:
+
+- A new required field.
+- A field that changes its type or its meaning.
+- A removed field, a removed item type or a removed error code.
+- A lower limit.
+- A change to the order rules of section 10.
+- A change to the auth rules of section 3.
+
+### Rules for unknown data
+
+- The server drops an unknown field. It does not refuse the event. Thus an SDK of protocol 1.3 works with a server of protocol 1.0, and the new fields have no effect. The server counts the dropped fields in a metric.
+- The server refuses an unknown item type for each item, with `unsupported_item_type`. It does not refuse the batch.
+- An SDK reads `Rustybar-Protocol` from the answer. It does not send an item type that the server minor version does not have.
+
+### Rules for a new major version
+
+- A server serves the old major and the new major together for at least 12 months.
+- The old major answers with `Deprecation` and `Sunset` headers for that time.
+- The docs give a migration page before the new major ships.
+
+### Rules for the server
+
+- A rustybar release that changes the protocol changes this file, the schema and the fixtures in the same PR.
+- The golden pairs (`tests/fixtures/raw/` with a `rustybar-` prefix) show the raw batch and the normalized event for each case.
+- The SDK contract suite runs against each server release candidate (PLAN.md).
+
+---
+
+## 16. Sources that we studied
+
+We read the docs and the public behavior of these SDKs. We copied no code.
+
+| SDK | What we took as a requirement |
+|---|---|
+| sentry-php, sentry-laravel | The name move for PHP frames. `send_default_pii` off by default. `before_send`. The fatal error handler with reserved memory. The send after the response. Context for queue jobs and console commands. Breadcrumbs for logs, SQL (bindings off) and the HTTP client. The `max_request_body_size` policy. The `sentry:test` command. |
+| rollbar-php, rollbar-laravel | The Monolog channel as the main way in the owner apps. `person_fn` and `capture_email`. `max_nesting_depth`. The owner set 5 after a report of 98 MB. `post_server_item` and `post_client_item` scopes. |
+| @sentry/browser | The text/plain request with the key in the query (no preflight). Keepalive on page hide. The `X-Sentry-Rate-Limits` categories. Dedupe of the same error. `ignoreErrors`, `denyUrls`, `allowUrls`. |
+| @sentry/vue | `app.config.errorHandler` with the previous handler kept. The component name and the lifecycle hook in the context. Props off by default. |
+| rollbar.js | Telemetry types (network, log, dom, navigation). The `post_client_item` token. A maximum of items for each page. |
+| OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
+
+The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
+<!-- protocol/PROTOCOL.md at protocol-v1.0.2: end -->
+
+---
+
+## The facts of this server
+
+This section is part of the rustybar server repo. It is not part of the protocol copy above.
+
+The v1 endpoint ships in rustybar v0.4.0. An older server answers `POST /api/ingest/v1/batch` with a plain `404`.
+
+### The files of the protocol in this repo
+
+| File | Content |
+|---|---|
+| `docs/ingest-v1.md` | This page. |
+| `docs/ingest-v1.schema.json` | The JSON Schema of a batch. It is the same as `protocol/ingest-v1.schema.json` at the tag. The `$id` stays the URL of the protocol repo. |
+| `docs/api/ingest-v1.openapi.yaml` | The OpenAPI document of the endpoint. Its request body refers to the schema file. |
+| `tests/fixtures/raw/rustybar-*.json` | The golden batches. `tests/fixtures/raw/pairs-v1.json` gives the expected normalized events in `tests/fixtures/events/rustybar-*.json`. |
+| `crates/ingest-core/tests/protocol_v1.rs` | The tests of the copy, the schema limits, the golden batches and the anchors of this section. |
+
+### The limits
+
+Each limit of section 9 is a constant in `crates/ingest-core/src/limits.rs`:
+
+| Limit | Value | Constant or setting |
+|---|---|---|
+| The body, before and after decompression | 20 MiB | `limits::http::MAX_ENVELOPE_BYTES` |
+| The items in one batch | 100 | `limits::http::MAX_ENVELOPE_ITEMS` |
+| The JSON of one item `data` | 1 MiB | `limits::MAX_EVENT_BYTES` |
+| The time for one read of the body | 30 seconds | `ingest::config::DEFAULT_BODY_TIMEOUT` |
+| A body that the server drains before an early answer | 50 MiB | `limits::http::MAX_BODY_BYTES` |
+| The events of a key or a project each minute | 1,000 | `rate_limit_per_minute` of the key or the project, else `RUSTYBAR_DEFAULT_RATE_LIMIT` |
+| The requests with a key that is not valid, for each client address | 60 each minute | `FAILURES_PER_MINUTE` in `src/ingest/http/ratelimit.rs` |
+
+The schema describes what an SDK must send. For most fields, the schema limit is the same as the limit of the event model. `limits::v1` has the schema limits that are not the same as a model limit:
+
+- The schema is stricter than the model for `sdk.name`, `sdk.version`, `sdk.integrations[]`, `sdk.packages[]`, `mechanism.type` and `fingerprint[]`. The server accepts a longer value and the worker cuts it at the model limit.
+- The schema accepts more than the model keeps for `frames[].function` (1,024 and 256 characters), `breadcrumbs[].message` (8,192 and 1,024 characters) and a `request.query` string (8,192 and 2,048 characters). The worker cuts these values at the model limit.
+
+### Error codes
+
+Each code has an anchor on this page, for example `#invalid_key`. The `docs` URL of an error answer points to it. Section 6 gives the cause and the SDK action of each code.
+
+| Code | Status | Where | The value of this server |
+|---|---|---|---|
+| <a id="invalid_json"></a>`invalid_json` | `400` | Batch | |
+| <a id="invalid_batch"></a>`invalid_batch` | `400` | Batch | |
+| <a id="too_many_items"></a>`too_many_items` | `400` | Batch | More than 100 items. |
+| <a id="missing_key"></a>`missing_key` | `401` | Batch | |
+| <a id="malformed_key"></a>`malformed_key` | `401` | Batch | |
+| <a id="invalid_key"></a>`invalid_key` | `403` | Batch | |
+| <a id="key_disabled"></a>`key_disabled` | `403` | Batch | |
+| <a id="key_in_query"></a>`key_in_query` | `403` | Batch | |
+| <a id="server_key_in_browser"></a>`server_key_in_browser` | `403` | Batch | |
+| <a id="origin_not_allowed"></a>`origin_not_allowed` | `403` | Batch | Not used before `allowed_origins` ships. |
+| <a id="unknown_version"></a>`unknown_version` | `404` | Batch | |
+| <a id="method_not_allowed"></a>`method_not_allowed` | `405` | Batch | |
+| <a id="body_timeout"></a>`body_timeout` | `408` | Batch | 30 seconds for one read of the body. |
+| <a id="body_too_large"></a>`body_too_large` | `413` | Batch | More than 20 MiB, before or after decompression. |
+| <a id="unsupported_media_type"></a>`unsupported_media_type` | `415` | Batch | |
+| <a id="unsupported_encoding"></a>`unsupported_encoding` | `415` | Batch | |
+| <a id="no_item_accepted"></a>`no_item_accepted` | `422` | Batch | |
+| <a id="rate_limited"></a>`rate_limited` | `429` | Batch and item | 1,000 events each minute by default. |
+| <a id="spool_full"></a>`spool_full` | `429` | Batch | `Retry-After: 10`. |
+| <a id="too_many_failures"></a>`too_many_failures` | `429` | Batch | 60 requests each minute for each client address. |
+| <a id="busy"></a>`busy` | `429` | Batch | `Retry-After: 1`. |
+| <a id="internal_error"></a>`internal_error` | `500` | Batch | |
+| <a id="cannot_store"></a>`cannot_store` | `503` | Batch | |
+| <a id="invalid_item"></a>`invalid_item` | `202` or `422` | Item | |
+| <a id="unsupported_item_type"></a>`unsupported_item_type` | `202` or `422` | Item | Protocol 1.0 accepts only `event`. |
+| <a id="item_type_not_allowed"></a>`item_type_not_allowed` | `202` or `422` | Item | |
+| <a id="item_too_large"></a>`item_too_large` | `202` or `422` | Item | More than 1 MiB of JSON in `data`. |

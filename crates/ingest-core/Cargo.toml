@@ -18,6 +18,8 @@ thiserror.workspace = true
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
+# Validates the golden batches against docs/ingest-v1.schema.json (draft 2020-12).
+boon = "0.6"
 
 [lints]
 workspace = true

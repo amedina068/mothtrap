@@ -1,0 +1,158 @@
+{
+  "event_id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+  "timestamp": "2026-12-16T10:00:00.118000Z",
+  "received_at": "2026-12-16T10:00:00.400000Z",
+  "platform": "php",
+  "level": "error",
+  "transaction": "POST /checkout/{order}",
+  "server_name": "web-1",
+  "release": "shop@2.4.0",
+  "environment": "production",
+  "exception": {
+    "values": [
+      {
+        "type": "RuntimeException",
+        "value": "Card declined",
+        "mechanism": {
+          "type": "laravel.exception_handler",
+          "handled": false
+        },
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+              "abs_path": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+              "function": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
+              "lineno": 46,
+              "in_app": false
+            },
+            {
+              "filename": "app/Http/Controllers/CheckoutController.php",
+              "abs_path": "/var/www/shop/app/Http/Controllers/CheckoutController.php",
+              "function": "App\\Http\\Controllers\\CheckoutController::store",
+              "lineno": 30,
+              "in_app": true
+            },
+            {
+              "filename": "app/Services/Payments.php",
+              "abs_path": "/var/www/shop/app/Services/Payments.php",
+              "function": "App\\Services\\Payments::charge",
+              "lineno": 44,
+              "in_app": true,
+              "pre_context": [
+                "        if ($response->failed()) {"
+              ],
+              "context_line": "            throw new RuntimeException('Card declined');",
+              "post_context": [
+                "        }"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "breadcrumbs": [
+    {
+      "timestamp": "2026-12-16T09:59:59.700000Z",
+      "type": "default",
+      "category": "cache",
+      "message": "Cache miss for cart:77",
+      "level": "info"
+    },
+    {
+      "timestamp": "2026-12-16T09:59:59.750000Z",
+      "type": "query",
+      "category": "db.sql.query",
+      "message": "select * from \"orders\" where \"id\" = ? limit 1",
+      "level": "info",
+      "data": {
+        "connection": "mysql",
+        "duration_ms": 1.25
+      }
+    },
+    {
+      "timestamp": "2026-12-16T09:59:59.800000Z",
+      "type": "default",
+      "category": "log",
+      "message": "Charging order 77",
+      "level": "info"
+    },
+    {
+      "timestamp": "2026-12-16T09:59:59.900000Z",
+      "type": "http",
+      "category": "http.client",
+      "level": "error",
+      "data": {
+        "method": "POST",
+        "url": "https://api.payments.example/charges",
+        "status_code": 402
+      }
+    }
+  ],
+  "user": {
+    "id": "42",
+    "email": "ana@example.com",
+    "ip_address": "203.0.113.24"
+  },
+  "request": {
+    "method": "POST",
+    "url": "https://shop.example.com/checkout/77",
+    "query_string": "step=pay&items=12&items=15",
+    "headers": {
+      "Accept": "text/html",
+      "Host": "shop.example.com",
+      "Referer": "https://shop.example.com/cart",
+      "User-Agent": "Mozilla/5.0",
+      "X-Request-Id": "9f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
+    }
+  },
+  "contexts": {
+    "runtime": {
+      "name": "php",
+      "version": "8.4.2",
+      "sapi": "fpm-fcgi"
+    },
+    "trace": {
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "span_id": "00f067aa0ba902b7"
+    },
+    "framework": {
+      "name": "laravel",
+      "version": "13.2.0",
+      "route_name": "checkout.store",
+      "route_uri": "checkout/{order}",
+      "action": "App\\Http\\Controllers\\CheckoutController@store"
+    },
+    "rustybar": {
+      "request_body_omitted": "policy"
+    }
+  },
+  "tags": {
+    "tenant": "acme"
+  },
+  "sdk": {
+    "name": "rustybar.php.laravel",
+    "version": "0.1.0",
+    "integrations": [
+      "exception_handler",
+      "log_channel",
+      "queue",
+      "console"
+    ],
+    "packages": [
+      {
+        "name": "composer:rustybar/rustybar-php",
+        "version": "0.1.0"
+      },
+      {
+        "name": "composer:rustybar/rustybar-laravel",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "source": {
+    "protocol": "rustybar",
+    "endpoint": "batch"
+  }
+}
