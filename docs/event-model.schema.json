@@ -63,12 +63,13 @@
       "additionalProperties": false,
       "required": ["protocol", "endpoint"],
       "properties": {
-        "protocol": { "enum": ["sentry", "rollbar"] },
-        "endpoint": { "enum": ["envelope", "store", "item"] }
+        "protocol": { "enum": ["sentry", "rollbar", "rustybar"] },
+        "endpoint": { "enum": ["envelope", "store", "item", "batch"] }
       },
       "oneOf": [
         { "properties": { "protocol": { "const": "sentry" }, "endpoint": { "enum": ["envelope", "store"] } } },
-        { "properties": { "protocol": { "const": "rollbar" }, "endpoint": { "const": "item" } } }
+        { "properties": { "protocol": { "const": "rollbar" }, "endpoint": { "const": "item" } } },
+        { "properties": { "protocol": { "const": "rustybar" }, "endpoint": { "const": "batch" } } }
       ]
     }
   },

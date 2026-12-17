@@ -23,10 +23,17 @@ impl<M: Middleware> Middleware for ExceptIngest<M> {
 }
 
 /// Whether the path is one of the ingest routes: `/api/{project_id}/envelope/`,
-/// `/api/{project_id}/store/`, `/api/1/item/` or `/healthz`.
+/// `/api/{project_id}/store/`, `/api/1/item/`, `/api/ingest/{version}/batch` (with or with no end
+/// slash) or `/healthz`.
 pub fn is_ingest_path(path: &str) -> bool {
     if path == "/healthz" || path == "/api/1/item/" {
         return true;
+    }
+    if let Some(rest) = path.strip_prefix("/api/ingest/") {
+        let rest = rest.strip_suffix('/').unwrap_or(rest);
+        return rest
+            .split_once('/')
+            .is_some_and(|(version, endpoint)| !version.is_empty() && !version.contains('/') && endpoint == "batch");
     }
     let Some(rest) = path.strip_prefix("/api/") else {
         return false;
@@ -48,6 +55,9 @@ mod tests {
             "/api/42/store/",
             "/api/abc/store/",
             "/api/1/item/",
+            "/api/ingest/v1/batch",
+            "/api/ingest/v1/batch/",
+            "/api/ingest/v2/batch",
             "/healthz",
         ] {
             assert!(is_ingest_path(path), "{path}");
@@ -58,6 +68,10 @@ mod tests {
             "/api//store/",
             "/api/1/2/store/",
             "/api/1/items/",
+            "/api/ingest/v1",
+            "/api/ingest//batch",
+            "/api/ingest/v1/x/batch",
+            "/api/ingest/v1/batches",
             "/login",
             "/",
         ] {

@@ -102,6 +102,12 @@ async fn each_legacy_answer_has_the_deprecation_headers(laravel: Application) {
     assert!(statuses.contains(&200), "{statuses:?}");
     assert!(statuses.iter().any(|status| *status >= 400), "{statuses:?}");
 
+    // A browser SDK can read the headers.
+    let exposed = answers[0].1.header("access-control-expose-headers").unwrap();
+    for header in ["deprecation", "sunset", "link"] {
+        assert!(exposed.split(", ").any(|name| name == header), "{exposed}");
+    }
+
     for (name, answer) in &answers {
         assert_eq!(answer.header("deprecation"), Some(DEPRECATION), "{name}");
         assert_eq!(answer.header("link"), Some(LINK), "{name}");
@@ -150,6 +156,16 @@ async fn other_routes_have_no_deprecation_headers(laravel: Application) {
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "{uri}");
         assert_eq!(answer.header("deprecation"), None, "{uri}");
         assert_eq!(answer.header("sunset"), None, "{uri}");
+    }
+    // The v1 route of the rustybar SDKs is not deprecated.
+    for uri in ["/api/ingest/v1/batch", "/api/ingest/v9/batch"] {
+        let answer = app.send(Request::post(uri).body(Body::empty()).unwrap()).await;
+        assert!(answer.status.is_client_error(), "{uri}: {}", answer.status);
+        assert_eq!(answer.header("deprecation"), None, "{uri}");
+        assert_eq!(answer.header("link"), None, "{uri}");
+        assert_eq!(answer.header("sunset"), None, "{uri}");
+        let preflight = app.send(preflight(uri)).await;
+        assert_eq!(preflight.header("deprecation"), None, "{uri}");
     }
     let answer = app.send(Request::get("/healthz").body(Body::empty()).unwrap()).await;
     assert_eq!(answer.header("deprecation"), None);

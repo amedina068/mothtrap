@@ -85,12 +85,13 @@ redundant_feature_names = "warn"
 
 # The dependencies of both packages, with one version and one feature set. The JSON output of the
 # app (the CLI envelope, the API and the MCP answers) keeps the key order of the code, so
-# serde_json has `preserve_order` here and not only in ingest-core.
+# serde_json has `preserve_order` here and not only in ingest-core. The v1 batch handler reads each
+# item with `raw_value`, so the spool keeps the bytes of the item as the SDK sent them.
 [workspace.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 form_urlencoded = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11"
 thiserror = "2"
 

@@ -1,5 +1,7 @@
-//! The event ingest: the Sentry and Rollbar routes of the SDKs.
+//! The event ingest: the route of the rustybar SDKs, and the Sentry and Rollbar routes.
 //!
+//! - `POST /api/ingest/v1/batch`: the route of the ingest protocol v1 (`http::batch`,
+//!   `docs/ingest-v1.md`).
 //! - `POST /api/{project_id}/envelope/` and `POST /api/{project_id}/store/`: the Sentry routes
 //!   (`http::sentry`).
 //! - `POST /api/1/item/`: the Rollbar route (`http::rollbar`).

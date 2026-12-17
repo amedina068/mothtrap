@@ -133,7 +133,7 @@ fn exception(value: &Value) -> Option<Exception> {
     })
 }
 
-fn mechanism(value: &Value) -> Option<Mechanism> {
+pub(crate) fn mechanism(value: &Value) -> Option<Mechanism> {
     let map = value.as_object()?;
     Some(Mechanism {
         ty: text(map.get("type"), MAX_MECHANISM_TYPE_CHARS)?,
@@ -408,7 +408,7 @@ fn hex_id(value: Option<&Value>, length: usize) -> Option<String> {
     (id.len() == length && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
 }
 
-fn tags(value: &Value) -> Option<StringMap> {
+pub(crate) fn tags(value: &Value) -> Option<StringMap> {
     let mut tags = StringMap::new();
     let mut add = |key: &str, value: &Value| {
         if key.is_empty() || key.chars().count() > MAX_TAG_KEY_CHARS {
@@ -451,7 +451,7 @@ pub(crate) fn fingerprint(value: &Value) -> Option<Vec<String>> {
     (!parts.is_empty()).then_some(parts)
 }
 
-fn sdk(value: &Value) -> Option<Sdk> {
+pub(crate) fn sdk(value: &Value) -> Option<Sdk> {
     let map = value.as_object()?;
     let integrations = match map.get("integrations") {
         Some(Value::Array(items)) if !items.is_empty() => Some(

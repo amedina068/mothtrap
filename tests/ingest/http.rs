@@ -1076,8 +1076,8 @@ async fn a_limit_of_0_refuses_each_event_with_a_wait_of_60_seconds(laravel: Appl
     assert_eq!(answer.header("x-sentry-rate-limits"), Some("60::key"));
 }
 
-/// v0.4.0 gives each project a rustybar server key and browser key. The v1 endpoint comes in a
-/// later change. Until then, and also after it, a rustybar key opens no Sentry or Rollbar route.
+/// v0.4.0 gives each project a rustybar server key and browser key. They open only the v1 endpoint,
+/// not a Sentry or Rollbar route.
 #[laravel::test]
 async fn a_rustybar_key_opens_no_legacy_route(laravel: Application) {
     const SERVER_KEY: &str = "rbs_0123456789abcdef0123456789abcdef";

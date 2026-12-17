@@ -4,6 +4,7 @@
 mod ingest_support;
 
 mod abuse;
+mod batch;
 mod compat;
 mod deprecation;
 mod http;

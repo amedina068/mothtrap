@@ -10,6 +10,7 @@ use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{self, BatchResult, NewEvent, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
+use ingest_core::normalize::rustybar::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
 use ingest_core::{grouping, time, trim};
 use serde::{Deserialize, Serialize};
@@ -22,8 +23,18 @@ use crate::ingest::metrics::Dropped;
 use crate::ingest::pipeline::spool::{Position, Reader, Record};
 use crate::support::event_payload;
 
-/// The version of the spool record format.
-const RECORD_VERSION: u8 = 1;
+/// The version of the spool record format that the handlers write.
+///
+/// - 1: the records of the Sentry and Rollbar routes.
+/// - 2: adds the optional fields `sdk` and `sent_at` for the event items of a v1 batch, and the
+///   values `rustybar` and `batch` of `protocol` and `endpoint`.
+///
+/// The worker reads each version from `OLDEST_RECORD_VERSION` to `RECORD_VERSION`, so a spool
+/// that an older binary wrote drains after an upgrade. An older binary cannot read a v1 batch
+/// record. The worker drops a record of a newer version as damaged.
+pub const RECORD_VERSION: u8 = 2;
+/// The oldest version of the spool record format that the worker reads.
+pub const OLDEST_RECORD_VERSION: u8 = 1;
 /// The worker logs the schema wait one time in this time.
 const SCHEMA_REPORT_EVERY: Duration = Duration::from_secs(30);
 /// The first wait after a database error. It doubles up to `MAX_BACKOFF`.
@@ -53,6 +64,12 @@ pub struct Meta {
     pub received_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_ip: Option<String>,
+    /// Version 2: the `sdk` object of the v1 batch of the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sdk: Option<serde_json::Value>,
+    /// Version 2: the `sent_at` time of the v1 batch of the event, as the SDK sent it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<String>,
 }
 
 /// The source of a spooled event.
@@ -74,7 +91,18 @@ impl Meta {
             event_id,
             received_at: time::to_model(received_at),
             client_ip,
+            sdk: None,
+            sent_at: None,
         }
+    }
+
+    /// The meta of an event item of a v1 batch: it also keeps the fields of the batch that the
+    /// normalizer copies into each event.
+    #[must_use]
+    pub fn with_batch(mut self, batch: Batch) -> Self {
+        self.sdk = batch.sdk;
+        self.sent_at = batch.sent_at;
+        self
     }
 
     /// The spool record: the meta JSON, a newline, and the event.
@@ -86,10 +114,14 @@ impl Meta {
     }
 }
 
-/// Splits a spool record into the meta and the event bytes.
+/// Splits a spool record into the meta and the event bytes. A record of an unknown version gives
+/// `None`.
 pub fn split_record(bytes: &[u8]) -> Option<(Meta, &[u8])> {
     let newline = bytes.iter().position(|b| *b == b'\n')?;
     let meta: Meta = serde_json::from_slice(&bytes[..newline]).ok()?;
+    if !(OLDEST_RECORD_VERSION..=RECORD_VERSION).contains(&meta.v) {
+        return None;
+    }
     Some((meta, &bytes[newline + 1..]))
 }
 
@@ -120,7 +152,7 @@ fn level_name(level: Level) -> &'static str {
 /// Normalizes, scrubs and groups one record. This is the CPU work of the
 /// worker. It does no I/O.
 pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason> {
-    let (meta, raw) = split_record(bytes).ok_or(DropReason::Damaged)?;
+    let (mut meta, raw) = split_record(bytes).ok_or(DropReason::Damaged)?;
     let project = snapshot.project(meta.project_id).ok_or(DropReason::NoProject)?;
     let json: serde_json::Value =
         serde_json::from_slice(raw).map_err(|error| DropReason::Invalid(error.to_string()))?;
@@ -134,6 +166,13 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason
     let event = match meta.protocol {
         Protocol::Sentry => normalize::sentry::normalize(&json, &received),
         Protocol::Rollbar => normalize::rollbar::normalize(&json, &received),
+        Protocol::Rustybar => {
+            let batch = Batch {
+                sdk: meta.sdk.take(),
+                sent_at: meta.sent_at.take(),
+            };
+            normalize::rustybar::normalize(&json, &batch, &received)
+        }
     }
     .map_err(|error: NormalizeError| DropReason::Invalid(error.to_string()))?;
 

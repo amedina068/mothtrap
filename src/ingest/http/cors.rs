@@ -1,9 +1,15 @@
 //! The CORS answers of the ingest routes. The browser SDKs send events from other origins.
 //!
 //! The `cors` config section of the app does not cover the ingest routes (`src/config/cors.rs`),
-//! so this middleware gives their answers: a preflight gets 200 with the allowed methods and
-//! headers, and each other answer gets `Access-Control-Allow-Origin: *` and the headers that an
-//! SDK can read.
+//! so this middleware gives their answers:
+//!
+//! - The Sentry and Rollbar routes: a preflight gets 200 with the allowed methods and headers.
+//!   The allowed headers are the headers that the browser names, else the SDK headers.
+//! - The routes of the protocol v1 (`/api/ingest/...`): a preflight gets 204 with the fixed
+//!   lists of `docs/ingest-v1.md`, section 4.
+//!
+//! Each other answer gets `Access-Control-Allow-Origin: *` and the headers that an SDK can read.
+//! No answer has `Access-Control-Allow-Credentials`.
 
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use laravel::http::{Middleware, Next, Request, Response};
@@ -12,7 +18,13 @@ use laravel::http::{Middleware, Next, Request, Response};
 /// does not name its headers.
 pub const ALLOW_HEADERS: &str = "x-sentry-auth, x-requested-with, x-forwarded-for, origin, referer, accept, content-type, content-encoding, authentication, authorization, sentry-trace, baggage, x-rollbar-access-token";
 /// The headers that a browser SDK can read in an answer.
-pub const EXPOSE_HEADERS: &str = "x-sentry-error, x-sentry-rate-limits, retry-after, x-rate-limit-limit, x-rate-limit-remaining, x-rate-limit-reset, x-rate-limit-remaining-seconds";
+pub const EXPOSE_HEADERS: &str = "x-sentry-error, x-sentry-rate-limits, retry-after, x-rate-limit-limit, x-rate-limit-remaining, x-rate-limit-reset, x-rate-limit-remaining-seconds, deprecation, sunset, link";
+/// The headers that a browser can send to the v1 endpoint (`docs/ingest-v1.md`, section 4).
+pub const V1_ALLOW_HEADERS: &str = "authorization, content-type, content-encoding, rustybar-protocol";
+/// The headers that a browser SDK can read in an answer of the v1 endpoint.
+pub const V1_EXPOSE_HEADERS: &str = "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, rustybar-rate-limits, rustybar-protocol, deprecation, sunset";
+/// The path prefix of the routes of the protocol v1.
+pub const V1_PREFIX: &str = "/api/ingest/";
 
 /// Answers the CORS preflight, and adds the CORS headers to each answer of the ingest routes.
 #[derive(Debug, Clone, Copy, Default)]
@@ -20,6 +32,9 @@ pub struct IngestCors;
 
 impl Middleware for IngestCors {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        if request.path().starts_with(V1_PREFIX) {
+            return Ok(v1(request, next).await);
+        }
         if *request.method() == Method::OPTIONS {
             let allow = request
                 .headers()
@@ -50,4 +65,33 @@ fn add_cors(headers: &mut HeaderMap) {
         "access-control-expose-headers",
         HeaderValue::from_static(EXPOSE_HEADERS),
     );
+}
+
+/// The CORS answers of the v1 routes. A browser key accepts each origin until `allowed_origins`
+/// comes (slice S12), so `Access-Control-Allow-Origin` is `*`.
+async fn v1(request: Request, next: Next) -> Response {
+    if *request.method() == Method::OPTIONS {
+        let mut response = axum::http::Response::new(axum::body::Body::empty());
+        *response.status_mut() = StatusCode::NO_CONTENT;
+        let headers = response.headers_mut();
+        headers.insert("access-control-allow-origin", HeaderValue::from_static("*"));
+        headers.insert(
+            "access-control-allow-methods",
+            HeaderValue::from_static("POST, OPTIONS"),
+        );
+        headers.insert(
+            "access-control-allow-headers",
+            HeaderValue::from_static(V1_ALLOW_HEADERS),
+        );
+        headers.insert("access-control-max-age", HeaderValue::from_static("3600"));
+        return Response::from_http(response);
+    }
+    let mut response = next.run(request).await.into_http();
+    let headers = response.headers_mut();
+    headers.insert("access-control-allow-origin", HeaderValue::from_static("*"));
+    headers.insert(
+        "access-control-expose-headers",
+        HeaderValue::from_static(V1_EXPOSE_HEADERS),
+    );
+    Response::from_http(response)
 }
