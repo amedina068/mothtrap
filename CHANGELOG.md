@@ -31,11 +31,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Tests: four `status` and `doctor` tests shared one spool folder, and each one removed it, so one test could delete the spool of another. Now each test app gets a new spool folder. The staging app of the ingest tests no longer leaves a spool folder in `/tmp`.
-- Tests: each test app has its own setup nonce file. Before, all the test apps shared one file, so a new setup token in one test could end the token of another test.
-- Tests: the schema wait tests of the ingest no longer sleep 2.1 seconds. The time between two schema checks is a setting of the ingest (`schema_poll`, 2 seconds by default), and the tests set 0.
-- Tests: the time bounds of the decode bomb tests and of the `alerts:dispatch --loop` test are wider (5 and 10 seconds), so a slow CI machine does not fail them. The checks of the decoded bytes stay.
-- Tests: new unit tests for `support::utc::parse_iso` (a date that rolls over, other formats) and `support::utc::civil` (the fraction of a second).
 - Tests: the webhook proxy test no longer sets environment variables in a test binary that runs other tests on other threads. In Rust 2024 this is undefined behavior. The test now starts the test binary again as a child process with the proxy variables set.
 - The `read-recent-errors` MCP tool no longer slows down on a log line with many `://`. The search for the key of a Sentry DSN read the whole text before each `://` again, so its time grew with the square of the line length.
 - `alerts:dispatch --loop` no longer panics on `--sleep inf`, `--sleep nan` or a very large `--max-time`. `--sleep` is now between 0.1 seconds and 1 hour.
@@ -62,6 +57,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The log line "The worker dropped an event." now has the `project_id`, `event_id` and `key_id` fields. The spool size lines and the worker retry line have their values in fields (`percent`, `size`, `max`, `backoff_ms`), and the error messages of the spool, the worker and the schema check give their cause one time.
 - `token:create --expires` no longer panics on a very large duration, for example `99999999999d`. Now the expiry is not valid, and the command shows the usual rule error.
 - `doctor` and `status` no longer show each migration as pending when the read of the `migrations` table fails. Now `pending_migrations` is `null`, the doctor check says that the migration state cannot be read, and the log has the cause. A database with no `migrations` table still has each migration pending.
+- Tests: four `status` and `doctor` tests shared one spool folder, and each one removed it, so one test could delete the spool of another. Now each test app gets a new spool folder. The staging app of the ingest tests no longer leaves a spool folder in `/tmp`.
+- Tests: each test app has its own setup nonce file. Before, all the test apps shared one file, so a new setup token in one test could end the token of another test.
+- Tests: the schema wait tests of the ingest no longer sleep 2.1 seconds. The time between two schema checks is a setting of the ingest (`schema_poll`, 2 seconds by default), and the tests set 0.
+- Tests: the time bounds of the decode bomb tests and of the `alerts:dispatch --loop` test are wider (5 and 10 seconds), so a slow CI machine does not fail them. The checks of the decoded bytes stay.
+- Tests: new unit tests for `support::utc::parse_iso` (a date that rolls over, other formats) and `support::utc::civil` (the fraction of a second).
 
 ### Changed
 
