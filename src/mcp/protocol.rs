@@ -601,7 +601,7 @@ pub fn compact(value: &Value) -> String {
 
 /// Pretty JSON with an indent of 4 spaces, as `JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES`.
 pub fn pretty(value: &Value) -> String {
-    crate::services::json_text::pretty(value).unwrap_or_else(|_| value.to_string())
+    crate::support::json_text::pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
 /// The status of an HTTP answer, as `HttpTransport::statusCode`: 202 with no answer, 404 for an

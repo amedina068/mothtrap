@@ -5,7 +5,7 @@ use laravel::db::{self, FromRow, col};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::{Issue, Level, Release};
+use crate::models::{Issue, Level, Project, Release};
 use crate::queries::issue_search::{self, IssueFilters, Sort};
 use crate::services::page::{BadCursor, CursorPage, CursorValue, Keyset, Order};
 
@@ -37,6 +37,30 @@ pub async fn issues(
             vec![first, CursorValue::Integer(issue.id)]
         })
         .await
+}
+
+/// The live projects of the organizations, by name, then id.
+pub async fn projects(
+    organization_ids: Vec<i64>,
+    per_page: u64,
+    cursor: Option<&str>,
+) -> laravel::Result<Result<CursorPage<Project>, BadCursor>> {
+    let builder = db::table("projects")
+        .select(["projects.*"])
+        .filter(col("projects.organization_id").is_in(organization_ids))
+        .filter(col("projects.deleted_at").is_null());
+
+    Keyset::new([
+        Order::text("projects.name", "name", false),
+        Order::integer("projects.id", "id", false),
+    ])
+    .paginate::<Project>(builder, per_page, cursor, |project| {
+        vec![
+            CursorValue::Text(project.name.clone()),
+            CursorValue::Integer(project.id),
+        ]
+    })
+    .await
 }
 
 /// The releases of the project, newest first.

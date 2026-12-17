@@ -8,6 +8,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::services::{agent_docs, app_url};
+use crate::support::html::escape;
 
 /// The committed OpenAPI document. `docs/api/openapi.yaml` is the source, and a test checks that
 /// both files list the same paths.
@@ -69,11 +70,4 @@ pub async fn reference() -> Response {
     );
 
     (StatusCode::OK, [("content-type", "text/html; charset=UTF-8")], page).into_response()
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }

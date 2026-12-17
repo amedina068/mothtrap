@@ -6,10 +6,36 @@ use laravel::prelude::*;
 use laravel::validation::{Sometimes, ValidatesRequest};
 use serde_json::json;
 
-use crate::actions::issues::state_change::authorize_route;
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::models::{IssueStatus, User};
 use crate::services::project_access;
+
+impl ValidatesRequest for StateChangeInput {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        authorize_route(request).await
+    }
+}
+
+/// The view-or-404 check of the issue routes, before the input is decoded.
+pub(crate) async fn authorize_route(request: &Request) -> laravel::Result<bool> {
+    let Some(user) = request.user::<User>().await? else {
+        return Ok(false);
+    };
+    let id = |name: &str| {
+        request
+            .route(name)
+            .map(|value| value.parse::<i64>().map_err(|_| laravel::abort(404)))
+            .transpose()
+    };
+    let project_id = id("project")?.ok_or_else(|| laravel::abort(404))?;
+    let member = project_access::project(&user, project_id).await?;
+
+    if let Some(issue_id) = id("issue")? {
+        project_access::issue(&member.project, issue_id).await?;
+    }
+
+    Ok(true)
+}
 
 /// `POST /projects/{project}/issues/{issue}/status`.
 pub async fn status(

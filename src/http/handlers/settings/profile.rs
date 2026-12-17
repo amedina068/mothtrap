@@ -4,13 +4,11 @@ use laravel::auth::{Auth, Authenticated, MustVerifyEmail};
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::mail;
-use laravel::model::update;
 use laravel::prelude::*;
-use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde_json::json;
 
-use crate::actions::last_owner;
+use crate::actions::{last_owner, profile};
 use crate::mail::email_changed_mail::EmailChangedMail;
 use crate::models::User;
 
@@ -66,15 +64,10 @@ pub async fn update(
         }
 
         let old_email = user.email.clone();
-        update!(user {
-            name: form.name,
-            email: form.email,
-            email_verified_at: None::<Timestamp>
-        })
-        .await?;
+        profile::change_name_and_email(&mut user, form.name, form.email).await?;
         notify_old_address(old_email, user.email.clone()).await;
     } else {
-        update!(user { name: form.name }).await?;
+        profile::change_name(&mut user, form.name).await?;
     }
 
     inertia::flash("toast", json!({ "type": "success", "message": "Profile updated." }))?;

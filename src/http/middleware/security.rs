@@ -6,11 +6,11 @@ use laravel::config::app::Environment;
 use laravel::http::MiddlewareConfig;
 use laravel::http::middleware::{SecurityHeaders, TrustHosts as FrameworkTrustHosts};
 
+use super::proxy_trust::record_untrusted_forward;
 use super::trust_hosts::TrustHosts;
 use super::web_headers::{security_headers, track_signed_in_user};
 use crate::config::trust::Trust;
 use crate::ingest::http::except_ingest::ExceptIngest;
-use crate::services::proxy_trust::record_untrusted_forward;
 
 /// The bundled Caddy calls the app from these addresses.
 pub const LOOPBACK_PROXIES: [&str; 2] = ["127.0.0.1", "::1"];

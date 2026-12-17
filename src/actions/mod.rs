@@ -10,6 +10,7 @@ pub mod issues;
 pub mod last_owner;
 pub mod members;
 pub mod notification_channels;
+pub mod profile;
 pub mod project_keys;
 pub mod prune_events;
 pub mod two_factor;

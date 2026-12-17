@@ -11,7 +11,8 @@ use crate::actions::delete_project;
 use crate::actions::update_project::{self, Settings};
 use crate::http::handlers::projects;
 use crate::http::toast_success;
-use crate::models::{Environment, Project, User};
+use crate::models::{Project, User};
+use crate::queries;
 use crate::services::platforms::{self, Platform};
 use crate::services::project_access;
 
@@ -74,10 +75,7 @@ impl ValidatesRequest for DeleteProject {
 pub async fn edit(Authenticated(user): Authenticated<User>, project: Project) -> laravel::Result<Page> {
     let role = project_access::view(&user, &project).await?;
 
-    let environments: Vec<Value> = Environment::query()
-        .filter(Environment::project_id.eq(project.id))
-        .order_by(Environment::name.asc())
-        .get()
+    let environments: Vec<Value> = queries::environments::for_project(project.id)
         .await?
         .into_iter()
         .map(
@@ -138,9 +136,7 @@ pub async fn environment(
     Params((project_id, environment_id)): Params<(i64, i64)>,
     Valid(form): Valid<UpdateEnvironment>,
 ) -> laravel::Result<Redirect> {
-    let mut environment = Environment::query()
-        .filter(Environment::project_id.eq(project_id) & Environment::id.eq(environment_id))
-        .first()
+    let mut environment = queries::environments::find(project_id, environment_id)
         .await?
         .or_abort(StatusCode::NOT_FOUND)?;
 

@@ -5,6 +5,8 @@ use std::path::Path;
 use laravel::view::minijinja::{Environment, Value};
 use serde_json::Value as Json;
 
+use crate::support::html::escape;
+
 pub fn register(environment: &mut Environment<'static>) {
     environment.add_function("fonts", fonts);
 }
@@ -62,12 +64,4 @@ fn render_fonts(public: &Path) -> Option<String> {
     }
 
     Some(tags.join("\n"))
-}
-
-fn escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }

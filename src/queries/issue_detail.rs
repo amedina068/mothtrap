@@ -41,6 +41,14 @@ pub async fn selected_event(issue: &Issue, event_id: &str) -> laravel::Result<Ev
         .or_abort(404)
 }
 
+/// The event of the project with this event id, or `None`.
+pub async fn event_in_project(project_id: i64, event_id: Uuid) -> laravel::Result<Option<Event>> {
+    Event::query()
+        .filter(Event::project_id.eq(project_id) & Event::event_id.eq(event_id))
+        .first()
+        .await
+}
+
 pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<Value> {
     let event = match event {
         Some(event) => Some(event),
@@ -90,6 +98,15 @@ pub fn counts(issue: &Issue) -> Value {
         "times_seen": issue.times_seen,
         "users_seen": issue.users_seen,
     })
+}
+
+/// Each comment of the issue, oldest first, with no limit. The REST API lists them.
+pub async fn comments(issue_id: i64) -> laravel::Result<Vec<IssueComment>> {
+    IssueComment::query()
+        .filter(IssueComment::issue_id.eq(issue_id))
+        .order_by(IssueComment::id.asc())
+        .get()
+        .await
 }
 
 /// The comments and the activity of the issue, newest first, at most 100 rows. A `commented`
