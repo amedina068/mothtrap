@@ -264,3 +264,23 @@ fn the_closure_names_keep_their_hashes() {
         check(row, &group(&with_closures(fixture(row.0))));
     }
 }
+
+/// The fields of a v1 event that the grouping must not read: `user`,
+/// `request`, `breadcrumbs`, `contexts` (with `trace` and `contexts.rustybar`)
+/// and the time after the clock correction. Each `rustybar-` row keeps its
+/// hashes with no such field.
+#[test]
+fn the_v1_context_fields_do_not_change_the_hashes() {
+    let mut checked = 0;
+    for row in FIXTURES.iter().filter(|row| row.0.starts_with("rustybar-")) {
+        let mut event = fixture(row.0);
+        event.user = None;
+        event.request = None;
+        event.breadcrumbs = None;
+        event.contexts = None;
+        event.timestamp = "2000-01-01T00:00:00.000000Z".into();
+        check(row, &group(&event));
+        checked += 1;
+    }
+    assert_eq!(checked, 8, "the 8 events of the golden batches");
+}

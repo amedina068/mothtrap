@@ -1,13 +1,13 @@
 <!--
 This page is a copy. Do not change the text between the start marker and the end marker.
-Source: https://github.com/amedina068/rustybar-protocol, tag protocol-v1.0.2, file protocol/PROTOCOL.md.
+Source: https://github.com/amedina068/rustybar-protocol, tag protocol-v1.0.4, file protocol/PROTOCOL.md.
 To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
 Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
 -->
 
-> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/rustybar-protocol/blob/protocol-v1.0.2/protocol/PROTOCOL.md) of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`. The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/rustybar-protocol/blob/protocol-v1.0.4/protocol/PROTOCOL.md) of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.4`. The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
 
-<!-- protocol/PROTOCOL.md at protocol-v1.0.2: start -->
+<!-- protocol/PROTOCOL.md at protocol-v1.0.4: start -->
 # The rustybar ingest protocol, version 1
 
 Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
@@ -64,7 +64,7 @@ These words have one meaning in this file:
 |---|---|
 | Method | `POST`. The browser preflight uses `OPTIONS`. |
 | Path | `/api/ingest/v1/batch`. The server also accepts `/api/ingest/v1/batch/`. |
-| Scheme | HTTPS in production. HTTP works for `localhost` and for tests. |
+| Scheme | HTTPS. A server SDK can use HTTP for an internal host only (see "The scheme" below). |
 | Body | One JSON object, UTF-8 (section 5). |
 | `Content-Type` | `application/json`. A browser can send `text/plain;charset=UTF-8` (section 4). Other types get `415`. |
 | `Content-Encoding` | None, `gzip` or `zstd`. |
@@ -74,6 +74,21 @@ These words have one meaning in this file:
 The path has no project id. The key tells the server the project.
 
 The path does not collide with the routes of today. `/api/{project_id}/envelope/` and `/api/{project_id}/store/` have 3 segments. The REST API is under `/api/v1`. The ingest route group gets the new path, so it has no session, no CSRF and no Inertia. `ExceptIngest` (`src/ingest/http/except_ingest.rs`) must also skip the new path.
+
+### The scheme
+
+An SDK sends the key in each request. On plain HTTP, each network hop between the app and the server can read the key. Thus an SDK uses HTTPS for a public host.
+
+A server SDK can use HTTP for an internal host. An app in Docker often reaches the server by a service name on a private network, with no TLS. These hosts are internal:
+
+- `localhost`, and a name that ends in `.localhost`, `.test`, `.internal` or `.local`.
+- A name with no dot, for example `rustybar`. Docker Compose gives each service a name of this form.
+- A loopback or private IPv4 address: `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`.
+- The IPv6 loopback `::1`, and a unique local IPv6 address (`fc00::/7`).
+
+All other hosts need HTTPS. Link-local addresses (`169.254.0.0/16` and `fe80::/10`) are not internal hosts, because cloud metadata services use them. An SDK reads the host from the URL text only. It does not use DNS for this check. If the URL breaks these rules, the SDK logs one error and sends nothing.
+
+A browser SDK uses the URL that the app gives it. This rule does not apply to browser SDKs.
 
 ### Compression
 
@@ -250,6 +265,14 @@ The server drops an unknown top-level field and an unknown field of an item. Sec
 ### The clock correction
 
 Some clients have a wrong clock, mostly browsers. When `sent_at` and the time of the server differ by more than 60 seconds, the worker moves each time of the event by the difference: `timestamp` and each breadcrumb `timestamp`. The worker writes the difference in seconds into `contexts.rustybar.clock_skew_seconds`. A difference of 60 seconds or less changes nothing.
+
+The time of the server is `received_at`, the time when the server received the request. The difference is `received_at` minus `sent_at`. The worker moves each time by the full difference, with its fraction.
+
+`contexts.rustybar.clock_skew_seconds` is an integer. It is the difference in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind the clock of the server. A negative value means that the clock of the client is ahead. When the worker does no correction, the event has no `clock_skew_seconds`.
+
+For example, `sent_at` is `10:03:00.300Z` and `received_at` is `10:05:00.300Z`. The difference is 120 seconds. The event `timestamp` `10:02:59.870Z` becomes `10:04:59.870Z`, and `clock_skew_seconds` is `120`.
+
+If `sent_at` is missing or is not a valid time, the worker does no correction.
 
 ### Example with curl
 
@@ -1219,7 +1242,7 @@ We read the docs and the public behavior of these SDKs. We copied no code.
 | OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
 
 The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
-<!-- protocol/PROTOCOL.md at protocol-v1.0.2: end -->
+<!-- protocol/PROTOCOL.md at protocol-v1.0.4: end -->
 
 ---
 

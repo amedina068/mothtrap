@@ -6,8 +6,8 @@ use laravel::prelude::*;
 use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, email_verification, first_event, home, invitations,
-    issue_comments, issue_states, issues, login_link, member_invitations, members, password_reset, project_keys,
-    project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
+    issue_comments, issue_states, issues, legacy_notice, login_link, member_invitations, members, password_reset,
+    project_keys, project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -23,6 +23,9 @@ pub fn routes(route: &mut Router) {
         crate::http::handlers::agent_docs::ingest_openapi,
     );
     route.get("/docs/postman.json", crate::http::handlers::agent_docs::postman);
+    // The migration guides. The `Link` header of the deprecated Sentry and Rollbar routes points
+    // to this page.
+    route.get("/docs/migrate", crate::http::handlers::agent_docs::migrate);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         // The first-run page. It creates the owner, the organization and the first project, and
@@ -110,6 +113,9 @@ pub fn routes(route: &mut Router) {
                     route.get("/first-event", first_event::show);
 
                     route.get("/releases", releases::index);
+
+                    // The notice of a project that still sends Sentry or Rollbar payloads.
+                    route.delete("/legacy-notice", legacy_notice::destroy);
 
                     route.get("/keys", project_keys::index);
                     route.post("/keys", project_keys::store);

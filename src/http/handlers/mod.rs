@@ -15,6 +15,7 @@ pub mod invitations;
 pub mod issue_comments;
 pub mod issue_states;
 pub mod issues;
+pub mod legacy_notice;
 pub mod login_link;
 pub mod mcp;
 pub mod member_invitations;
