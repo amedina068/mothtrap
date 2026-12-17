@@ -157,3 +157,14 @@ pub async fn touch_key(id: i64, last_used: &DateTime<Utc>) -> laravel::Result<()
         .await?;
     Ok(())
 }
+
+/// The name of the project, or `None` for a project that does not exist.
+pub async fn project_name(id: i64) -> laravel::Result<Option<String>> {
+    let (connection, pg) = connection()?;
+    let row = connection
+        .query(sql::query("SELECT name FROM projects WHERE id = ?", pg))
+        .bind(id)
+        .select_one()
+        .await?;
+    row.map(|row| row.try_get(0)).transpose()
+}

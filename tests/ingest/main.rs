@@ -5,6 +5,7 @@ mod ingest_support;
 
 mod abuse;
 mod compat;
+mod deprecation;
 mod http;
 mod php84_closures;
 mod refused;

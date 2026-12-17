@@ -18,6 +18,8 @@ type Project = {
     name: string;
     slug: string;
     platform: string | null;
+    /** True when the project sent Sentry or Rollbar payloads in 7 days. */
+    legacy_sdk: boolean;
 };
 
 /** The deferred counts of one project. */
@@ -72,6 +74,11 @@ function ProjectItem({
                     <p className="font-mono text-xs text-muted-foreground">
                         {project.platform ?? 'No platform'}
                     </p>
+                    {project.legacy_sdk && (
+                        <Badge variant="outline" className="w-fit">
+                            Legacy SDK
+                        </Badge>
+                    )}
                 </div>
                 {loading && <Skeleton aria-hidden className="h-5 w-24" />}
                 {counts && (

@@ -14,10 +14,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Keys page shows the rustybar URL, the server key and the browser key at the top. The server key shows its hint: `rbs_`, dots and its last 4 characters. A rotate shows the new server key one time. A server key has no Reveal, because the database has only its digest. After a new project, the setup guide shows its server key one time. The Sentry keys and the Rollbar tokens are in a new section "Legacy keys" with the deprecation text. The page can still add them.
 - The project JSON of the REST API (`connection`), the MCP tools `list-projects` and `create-project`, `project:create`, `project:list`, `project:keys` and `install` have the new object `rustybar` with `url`, `server_key`, `server_key_hint` and `browser_key`. `server_key` has the full key only in the answer of a create: `project:create`, `install`, `POST /api/v1/projects` and the MCP tool `create-project`. Each list and show answer has `server_key: null` and the hint. Each old field stays. For a new project, `dsn` and `rollbar.access_token` are `null`.
 - `install --legacy-keys` and `project:create --legacy-keys` also give the project a Sentry key and two Rollbar tokens, as before v0.4.0. The SDK compat suite, `qa/up.sh` and `scripts/sizing-bench.py` use this option.
+- `doctor` has a new check, `legacy_protocols`. It lists the projects that sent Sentry or Rollbar payloads in the last 7 days. The check is `warn` when the list is not empty. With `--json`, the check has a `projects` list with `id`, `name`, `protocols` and `last_used_at`. The MCP tool `run-doctor` gives the same check.
+- The project pages show a notice when a Sentry key or a Rollbar token of the project was used in the last 7 days. The notice names the protocol, the last use and the migration guide. Each member can hide it for 7 days. The hide is for one user and one project, and it lives in the app cache. The shared prop `legacy_notice` holds the notice.
+- The Projects page shows a "Legacy SDK" badge on each project that sent Sentry or Rollbar payloads in the last 7 days. Each project card has the new field `legacy_sdk`.
+- The public page `/docs/migrate` links to the migration guides from Rollbar and from Sentry.
+- The ingest logs one warning for each Sentry key or Rollbar token each day (UTC) that a request uses it: "Project <name> still sends Sentry payloads with key <id>. Move to the rustybar SDK before v1.0.0." The line gives the id of the key, never its value.
+- `RUSTYBAR_LEGACY_SUNSET` sets the removal date of the Sentry and Rollbar routes. Use an HTTP date or an RFC 3339 date, for example `2027-04-01`. When it has a value, the answers of these routes have a `Sunset` header (RFC 8594). It has no default. A value that is not a date stops the start of the app.
 
 ### Deprecated
 
+- The Sentry routes (`/api/<id>/envelope/`, `/api/<id>/store/`) and the Rollbar route (`/api/1/item/`). Their answers now have a `Deprecation` header. A project that uses them shows a notice.
 - The Sentry keys and the Rollbar tokens. A new project does not get them. The Keys page can still add them until v1.0.0.
+- Each answer of the Sentry and Rollbar routes has the headers `Deprecation: @<unix time>` (RFC 9745) and `Link: <APP_URL/docs/migrate>; rel="deprecation"`. All status codes get them, also a refusal, a `429` and the CORS preflight.
 
 ### Docs
 

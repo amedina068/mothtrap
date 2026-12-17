@@ -3,6 +3,7 @@
 
 pub mod body;
 pub mod cors;
+pub mod deprecation;
 pub mod except_ingest;
 pub mod health;
 pub mod ratelimit;

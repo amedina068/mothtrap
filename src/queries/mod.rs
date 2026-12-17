@@ -9,6 +9,7 @@ pub mod issue_detail;
 pub mod issue_list;
 pub mod issue_search;
 pub mod keyset_pages;
+pub mod legacy_keys;
 pub mod members;
 pub mod project_keys;
 pub mod project_stats;

@@ -252,6 +252,14 @@ The title of each pull request must follow [Conventional Commits](https://www.co
 
 Use one of these types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`. The scope in parentheses is optional.
 
+## Release checklist
+
+Do these steps in the pull request of a release:
+
+1. Move the entries of `## [Unreleased]` in `CHANGELOG.md` to a new section with the version and the date.
+2. For v0.4.0, set `DEPRECATED_AT` in `src/ingest/http/deprecation.rs` to the release time, in seconds since the Unix epoch. The `Deprecation` header of the Sentry and Rollbar routes gives this time. Until the release, the value is the start of 2026-12-17 UTC.
+3. Before v1.0.0, give the removal date in `RUSTYBAR_LEGACY_SUNSET` at least 60 days before the release. Then the `Sunset` header announces it.
+
 ## Security
 
 Do not open a public issue for a security problem. Report it in private through a GitHub security advisory. [SECURITY.md](SECURITY.md) gives the steps.
