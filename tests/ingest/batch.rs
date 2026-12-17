@@ -302,6 +302,39 @@ async fn the_spool_record_has_version_2_with_the_batch_fields(laravel: Applicati
     assert_eq!(app.process().await, 1);
 }
 
+/// The golden batch `rustybar-browser-minified` through the HTTP route and the worker. The
+/// client clock is 120 seconds behind, so each time of the event moves by 120 seconds.
+#[laravel::test]
+async fn a_browser_batch_gets_the_clock_correction_and_the_full_field_map(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    app.set_time("2026-12-16T10:05:00.300Z");
+    let body = fixture("raw/rustybar-browser-minified.json");
+
+    let answer = app
+        .send_from(
+            post_with(
+                &format!("{URI}?key={BROWSER_KEY}&protocol=1.0"),
+                &[
+                    ("content-type", "text/plain;charset=UTF-8"),
+                    ("origin", "https://shop.example.com"),
+                ],
+                body,
+            ),
+            Some("198.51.100.7".parse().unwrap()),
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(app.process().await, 1);
+    let id = "6e2b9d4a-8c1f-4a7e-b3d5-2f0c9e8a7b61";
+    let expected: Value = serde_json::from_slice(&fixture("events/rustybar-browser-minified.json")).unwrap();
+    assert_eq!(app.payload(id).await, expected);
+    assert_eq!(expected["contexts"]["rustybar"]["clock_skew_seconds"], 120);
+    // The SDK sent 10:02:59.870. The database keeps the corrected time.
+    let sql = format!("SELECT CAST(occurred_at AS TEXT) FROM events WHERE CAST(event_id AS TEXT) = '{id}'");
+    assert_eq!(app.text(&sql).await.as_deref(), Some("2026-12-16 10:04:59"));
+}
+
 // ---- The keys ----
 
 #[laravel::test]
