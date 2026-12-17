@@ -1,12 +1,12 @@
 //! `/api/v1/projects`: list, show, create and update projects.
 
-use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::{Sometimes, ValidatesRequest};
 use serde_json::{Value, json};
 
 use super::{bad_cursor, data, forbidden, json_with_status};
 use crate::actions::create_project::create_project;
+use crate::actions::update_project::{self, SettingsPatch};
 use crate::models::Project;
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorValue, Keyset, Order};
@@ -129,31 +129,19 @@ pub async fn update(
     Valid(input): Valid<ProjectChanges>,
 ) -> laravel::Result<Response> {
     let (mut project, _) = super::project(&token, project_id).await?;
-    let name = input
-        .name
-        .present()
-        .map_or_else(|| project.name.clone(), |name| name.trim().to_owned());
-    let platform = match input.platform.present() {
-        Some(platform) => platform.clone().filter(|platform| !platform.is_empty()),
-        None => project.platform.clone(),
-    };
-    let retention = input
-        .event_retention_days
-        .present()
-        .copied()
-        .unwrap_or(project.event_retention_days);
-    let rate_limit = match input.rate_limit_per_minute.present() {
-        Some(limit) => *limit,
-        None => project.rate_limit_per_minute,
+    // The API stores no platform for an empty text. The settings page keeps the stored one.
+    let patch = SettingsPatch {
+        name: input.name.present().cloned(),
+        platform: input
+            .platform
+            .present()
+            .map(|platform| platform.clone().filter(|platform| !platform.is_empty())),
+        event_retention_days: input.event_retention_days.present().copied(),
+        rate_limit_per_minute: input.rate_limit_per_minute.present().copied(),
+        scrub_defaults: None,
     };
 
-    update!(project {
-        name: name,
-        platform: platform,
-        event_retention_days: retention,
-        rate_limit_per_minute: rate_limit,
-    })
-    .await?;
+    update_project::patch_settings(&mut project, patch).await?;
 
     data(fields(&project))
 }
