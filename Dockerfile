@@ -97,9 +97,9 @@ RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
 
 WORKDIR /src
 
-# The release binary has no symbols. The panic messages keep their text.
-ENV CARGO_PROFILE_RELEASE_STRIP=symbols \
-    CARGO_TERM_COLOR=never
+# [profile.release] in Cargo.toml sets the release build. The binary keeps
+# its symbol table, so a backtrace shows the function names.
+ENV CARGO_TERM_COLOR=never
 
 # The dependencies first, with an empty app, in a layer of their own. A
 # change to the app code does not build them again. The target folder stays

@@ -81,5 +81,18 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# The release binary of the Docker image and of `cargo build --release`.
+# - `lto` and `codegen-units` trade a longer build for a smaller and faster binary.
+# - `strip = "debuginfo"` keeps the symbol table, so a backtrace shows the function names.
+# - `panic = "unwind"`: one bad event or request must not stop the whole server.
+# - `overflow-checks`: an integer overflow panics, as in a debug build, and does not wrap to a
+#   wrong length, limit or count.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+panic = "unwind"
+overflow-checks = true
+
 [dev-dependencies]
 brotli = "8"

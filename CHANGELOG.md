@@ -61,6 +61,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Internal: the app and ingest-core share `[workspace.package]` and `[workspace.dependencies]`. ingest-core moves from `sha2` 0.10 to 0.11, so the build has one `sha2` and one `digest`. The app moves from `base64` 0.22 to 0.23, the version of the framework. The workspace turns on the `preserve_order` feature of serde_json for both packages, and a new test checks the key order of the CLI JSON envelope. The fingerprints and the JSON output are the same.
+- The release build has a profile in `Cargo.toml`: thin LTO, one codegen unit, `strip = "debuginfo"`, `panic = "unwind"` and `overflow-checks = true`. The Docker image no longer strips the symbols, so a backtrace shows the function names. An integer overflow in a release build now panics in the task, as in a debug build, and does not wrap to a wrong value. A clean release build on 12 cores takes 294 s (before: 230 s). The binary is 45.15 MB (before: 45.07 MB).
 - CI runs the Rust tests with cargo-nextest (`.config/nextest.toml`). Each test runs in a process of its own. The `ci` profile retries a failed test one time, and the report marks a test that passes on the retry as `FLAKY`. A separate step runs the doctests. The JUnit report is an artifact of the job.
 - CI has two new jobs. `msrv` checks every target with Rust 1.99.1 (`rust-version`), and checks that the toolchain versions of `ci.yml`, `audit.yml` and the Dockerfile agree (`scripts/check-toolchains.sh`). `supply-chain` runs `cargo deny check licenses bans sources` (`deny.toml`: the allowed licenses, crates.io only, no OpenSSL) and `cargo machete`.
 - CI caches the Rust builds with `Swatinem/rust-cache` and no longer sets `CARGO_INCREMENTAL=0`. The image publish job has a time limit of 90 minutes, and only that job can write packages.
@@ -83,8 +84,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Docs
 
-- `CONTRIBUTING.md` and `AGENTS.md` give the same Clippy command as CI: `cargo clippy --workspace --all-targets -- -D warnings`.
 - `docs/schema.md` had three errors: `issue_activity.created_at` is NOT NULL, and two notes named the PHP class `CreateProject` and the PHP path `App\Support\EventPayload`. A new test (`tests/schema_document.rs`, a port of the PHP `SchemaDocumentTest`) compares each documented table with the migrated database on SQLite and on Postgres.
+- `CONTRIBUTING.md` and `AGENTS.md` give the same Clippy command as CI: `cargo clippy --workspace --all-targets -- -D warnings`.
 
 ## [0.3.6] - 2026-12-16
 
