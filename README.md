@@ -602,6 +602,21 @@ curl http://localhost:8080/healthz
 docker exec rustybar curl -fsS http://127.0.0.1:8080/healthz
 ```
 
+## API
+
+The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token with `rustybar token:create`. The rustybar SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
+
+Each instance serves these documents with no login:
+
+| URL | Content |
+|---|---|
+| `/docs/api` | The API reference page. |
+| `/docs/api.json` | The OpenAPI document of the REST API. |
+| `/docs/ingest-v1.json` | The OpenAPI document of the ingest protocol v1. `docs/ingest-v1.md` is the full protocol. |
+| `/docs/postman.json` | A Postman collection with the REST API and the ingest endpoint. |
+
+The same files are in `docs/api/`. To use Postman, import `docs/api/rustybar.postman_collection.json` and `docs/api/rustybar.postman_environment.json`. In the environment, set `baseUrl` to the URL of your instance, and set `apiToken`, `serverKey` and `browserKey`. The files hold no key and no token.
+
 ## Contributing
 
 You need Rust, Node 24 and the [Laravel CLI](https://laravel.com/rust/docs/installation). SQLite needs no server.

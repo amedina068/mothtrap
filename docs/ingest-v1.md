@@ -1259,6 +1259,8 @@ The v1 endpoint ships in rustybar v0.4.0. An older server answers `POST /api/ing
 | `docs/ingest-v1.md` | This page. |
 | `docs/ingest-v1.schema.json` | The JSON Schema of a batch. It is the same as `protocol/ingest-v1.schema.json` at the tag. The `$id` stays the URL of the protocol repo. |
 | `docs/api/ingest-v1.openapi.yaml` | The OpenAPI document of the endpoint. Its request body refers to the schema file. |
+| `docs/api/ingest-v1.openapi.json` | The same document as JSON. A test keeps it the same as the YAML file. The app serves it at `/docs/ingest-v1.json`, with the URL of the instance and with the batch schema in `components.schemas`. |
+| `docs/api/rustybar.postman_collection.json` | The Postman collection. Its folder "Ingest v1" has a batch with the server key, a batch with the browser key in the query, the CORS preflight and a note about gzip. The app serves it at `/docs/postman.json`. |
 | `tests/fixtures/raw/rustybar-*.json` | The golden batches. `tests/fixtures/raw/pairs-v1.json` gives the expected normalized events in `tests/fixtures/events/rustybar-*.json`. |
 | `crates/ingest-core/tests/protocol_v1.rs` | The tests of the copy, the schema limits, the golden batches and the anchors of this section. |
 

@@ -2,10 +2,12 @@
 //! `ApiDocsAccessTest` (php-final). `llms.txt` and `skill.md` must be the text that the PHP app
 //! rendered for the same URL. The command lines in them use the `rustybar <command>` form.
 
+use std::collections::BTreeSet;
+
 use app::models::{Organization, OrganizationUser, Role, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("{}/tests/fixtures/mcp/{name}", env!("CARGO_MANIFEST_DIR")))
@@ -95,7 +97,12 @@ async fn a_guest_an_owner_and_a_member_can_read_the_api_reference(app: Applicati
         .await?;
     }
 
-    for url in ["/docs/api", "/docs/api.json"] {
+    for url in [
+        "/docs/api",
+        "/docs/api.json",
+        "/docs/ingest-v1.json",
+        "/docs/postman.json",
+    ] {
         app.get(url).await.assert_ok();
         app.get(url).acting_as(&owner).await.assert_ok();
         app.get(url).acting_as(&member).await.assert_ok();
@@ -106,27 +113,229 @@ async fn a_guest_an_owner_and_a_member_can_read_the_api_reference(app: Applicati
 
 #[laravel::test]
 async fn the_openapi_document_is_the_committed_file_with_the_url_of_this_instance(app: Application) {
-    let document: Value = app.get("/docs/api.json").await.assert_ok().json();
+    let mut document: Value = app.get("/docs/api.json").await.assert_ok().json();
 
     assert_eq!(document["servers"][0]["url"], "http://localhost/api/v1");
+    document["servers"] = committed("docs/api/openapi.json")["servers"].clone();
+    assert_eq!(document, committed("docs/api/openapi.json"));
+    assert!(read("docs/api/openapi.yaml").contains("Each request adds a new comment."));
+}
 
-    // `openapi.yaml` is the source. The JSON copy must list the same paths in the same order.
-    let yaml =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/api/openapi.yaml")).expect("the YAML file");
-    let yaml_paths: Vec<&str> = yaml
-        .lines()
-        .filter(|line| (line.starts_with("  /") || line.starts_with("  '/")) && line.ends_with(':'))
-        .map(|line| line.trim().trim_end_matches(':').trim_matches('\''))
-        .collect();
-    let json_paths: Vec<&str> = document["paths"]
+#[test]
+fn each_json_copy_is_the_same_document_as_its_yaml_file() {
+    // The YAML files are the source. Change both files, or the JSON copy is out of date.
+    for name in ["openapi", "ingest-v1.openapi"] {
+        let from_yaml = numbers_as_floats(yaml::parse(&read(&format!("docs/api/{name}.yaml"))));
+        let from_json = numbers_as_floats(committed(&format!("docs/api/{name}.json")));
+
+        assert_eq!(from_yaml, from_json, "docs/api/{name}.json is not docs/api/{name}.yaml");
+    }
+}
+
+#[test]
+fn the_yaml_reader_reads_the_forms_of_the_openapi_files() {
+    let text = "a: 1\nb: 'it''s'\nc: {  }\nd: []\ne:\n  -\n    f: true\n  - g\n'200':\n  h: |-\n    one\n\n    two\n  i: null\n  j: 2.5\n";
+
+    assert_eq!(
+        yaml::parse(text),
+        json!({
+            "a": 1,
+            "b": "it's",
+            "c": {},
+            "d": [],
+            "e": [{ "f": true }, "g"],
+            "200": { "h": "one\n\ntwo", "i": null, "j": 2.5 }
+        })
+    );
+}
+
+#[laravel::test]
+async fn the_ingest_document_has_the_url_of_this_instance_and_the_batch_schema(app: Application) {
+    let response = app.get("/docs/ingest-v1.json").await;
+    response.assert_ok().assert_header("content-type", "application/json");
+    let document: Value = response.json();
+
+    assert_eq!(document["servers"][0]["url"], "http://localhost/api/ingest/v1");
+
+    // Each schema of the committed document stays, and each definition of the batch schema is a
+    // schema next to it, so no name of the two files can be the same.
+    let committed = committed("docs/api/ingest-v1.openapi.json");
+    let definitions = committed_schema()["$defs"].as_object().expect("$defs").clone();
+    let schemas = document["components"]["schemas"].as_object().expect("schemas");
+    for (name, schema) in committed["components"]["schemas"].as_object().expect("schemas") {
+        assert!(!definitions.contains_key(name), "{name} is a schema and a definition");
+        assert_eq!(&schemas[name], schema, "{name}");
+    }
+    assert_eq!(
+        schemas.len(),
+        committed["components"]["schemas"]
+            .as_object()
+            .map_or(0, serde_json::Map::len)
+            + definitions.len()
+            + 1
+    );
+    assert_eq!(schemas["Batch"]["required"], json!(["sent_at", "sdk", "items"]));
+    assert!(schemas["Batch"].get("$id").is_none());
+
+    // Each `$ref` points into the document.
+    let mut references = Vec::new();
+    references_in(&document, &mut references);
+    assert!(references.contains(&"#/components/schemas/Batch".to_owned()));
+    for reference in references {
+        let pointer = reference
+            .strip_prefix('#')
+            .unwrap_or_else(|| panic!("{reference} is not local"));
+        assert!(document.pointer(pointer).is_some(), "{reference} points to nothing");
+    }
+}
+
+#[test]
+fn the_ingest_document_names_each_header_that_a_browser_can_read() {
+    let document = committed("docs/api/ingest-v1.openapi.json");
+    let headers: BTreeSet<String> = document["components"]["headers"]
         .as_object()
-        .expect("paths")
+        .expect("headers")
         .keys()
-        .map(String::as_str)
+        .map(|name| name.to_lowercase())
         .collect();
 
-    assert_eq!(json_paths, yaml_paths);
-    assert!(yaml.contains("Each request adds a new comment."));
+    // `deprecation` and `sunset` are for the legacy routes. The v1 route does not send them.
+    for name in app::ingest::http::cors::V1_EXPOSE_HEADERS.split(", ") {
+        if !["deprecation", "sunset"].contains(&name) {
+            assert!(
+                headers.contains(name),
+                "docs/api/ingest-v1.openapi.yaml has no header {name}"
+            );
+        }
+    }
+
+    let expose = document["components"]["headers"]["Access-Control-Expose-Headers"]["description"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(expose.contains(app::ingest::http::cors::V1_EXPOSE_HEADERS), "{expose}");
+}
+
+#[laravel::test]
+async fn the_postman_collection_has_the_url_of_this_instance_and_each_operation(app: Application) {
+    let response = app.get("/docs/postman.json").await;
+    response.assert_ok().assert_header("content-type", "application/json");
+    let collection: Value = response.json();
+
+    assert_eq!(
+        collection["info"]["schema"],
+        "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    );
+    let variables: Vec<(&str, &str)> = collection["variable"]
+        .as_array()
+        .expect("variables")
+        .iter()
+        .map(|variable| {
+            (
+                variable["key"].as_str().unwrap_or_default(),
+                variable["value"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        variables,
+        [
+            ("baseUrl", "http://localhost"),
+            ("apiToken", ""),
+            ("serverKey", ""),
+            ("browserKey", "")
+        ]
+    );
+
+    // `npm run docs:postman` makes the collection. The method and the path of each request must
+    // be an operation of the OpenAPI files, and each operation must have a request.
+    let mut expected = operations(&committed("docs/api/openapi.json"), "/api/v1");
+    expected.extend(operations(
+        &committed("docs/api/ingest-v1.openapi.json"),
+        "/api/ingest/v1",
+    ));
+    let mut found = BTreeSet::new();
+    requests_in(&collection, &mut found);
+
+    assert_eq!(found, expected, "run npm run docs:postman");
+}
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).expect("the file exists")
+}
+
+fn committed(path: &str) -> Value {
+    serde_json::from_str(&read(path)).expect("the file is JSON")
+}
+
+fn committed_schema() -> Value {
+    committed("docs/ingest-v1.schema.json")
+}
+
+/// YAML `200.0` is JSON `200`. The comparison of the two files reads each number as a float.
+fn numbers_as_floats(value: Value) -> Value {
+    match value {
+        Value::Number(number) => json!(number.as_f64().expect("a number")),
+        Value::Array(items) => Value::Array(items.into_iter().map(numbers_as_floats).collect()),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, value)| (key, numbers_as_floats(value)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+fn references_in(node: &Value, found: &mut Vec<String>) {
+    match node {
+        Value::Object(map) => {
+            if let Some(Value::String(reference)) = map.get("$ref") {
+                found.push(reference.clone());
+            }
+            map.values().for_each(|value| references_in(value, found));
+        }
+        Value::Array(items) => items.iter().for_each(|value| references_in(value, found)),
+        _ => {}
+    }
+}
+
+/// `GET /api/v1/projects/{project}` for each operation of a document.
+fn operations(document: &Value, prefix: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for (path, item) in document["paths"].as_object().expect("paths") {
+        for method in item
+            .as_object()
+            .expect("path item")
+            .keys()
+            .filter(|key| *key != "parameters")
+        {
+            found.insert(format!("{} {prefix}{path}", method.to_uppercase()));
+        }
+    }
+    found
+}
+
+/// The method and the path of each request of a collection. `:project` is `{project}`.
+fn requests_in(item: &Value, found: &mut BTreeSet<String>) {
+    if let Some(request) = item.get("request") {
+        let path: Vec<String> = request["url"]["path"]
+            .as_array()
+            .expect("url.path")
+            .iter()
+            .map(|part| {
+                let part = part.as_str().unwrap_or_default();
+                part.strip_prefix(':')
+                    .map_or_else(|| part.to_owned(), |name| format!("{{{name}}}"))
+            })
+            .collect();
+        found.insert(format!(
+            "{} /{}",
+            request["method"].as_str().unwrap_or_default(),
+            path.join("/")
+        ));
+    }
+    for child in item["item"].as_array().into_iter().flatten() {
+        requests_in(child, found);
+    }
 }
 
 #[laravel::test]
@@ -143,10 +352,168 @@ async fn each_link_in_llms_txt_and_skill_md_opens(app: Application) {
         .filter(|link| link.starts_with("http"))
         .collect();
 
-    assert!(links.contains(&"http://localhost/docs/api"));
+    for link in [
+        "http://localhost/docs/api",
+        "http://localhost/docs/api.json",
+        "http://localhost/docs/ingest-v1.json",
+        "http://localhost/docs/postman.json",
+    ] {
+        assert!(links.contains(&link), "{link}");
+    }
 
     for link in links {
         let path = link.trim_start_matches("http://localhost");
         app.get(path).await.assert_ok();
+    }
+}
+
+/// A reader for the YAML of the `OpenAPI` files: block maps, block lists, plain and single-quoted
+/// scalars, `|` and `|-` blocks, `{  }` and `[]`. It is not a full YAML parser. The files use no
+/// other form.
+mod yaml {
+    use serde_json::{Map, Value, json};
+
+    pub fn parse(text: &str) -> Value {
+        let mut reader = Reader {
+            lines: text.lines().collect(),
+            at: 0,
+        };
+        let value = reader.node(0);
+        reader.skip_blank();
+        assert_eq!(reader.at, reader.lines.len(), "line {} is not read", reader.at + 1);
+        value
+    }
+
+    struct Reader<'a> {
+        lines: Vec<&'a str>,
+        at: usize,
+    }
+
+    fn indent(line: &str) -> usize {
+        line.len() - line.trim_start_matches(' ').len()
+    }
+
+    fn is_item(rest: &str) -> bool {
+        rest == "-" || rest.starts_with("- ")
+    }
+
+    impl Reader<'_> {
+        fn skip_blank(&mut self) {
+            while self.at < self.lines.len() && self.lines[self.at].trim().is_empty() {
+                self.at += 1;
+            }
+        }
+
+        /// The indent of the next line that is not blank, or 0 at the end.
+        fn next_indent(&mut self) -> usize {
+            self.skip_blank();
+            self.lines.get(self.at).map_or(0, |line| indent(line))
+        }
+
+        fn node(&mut self, at_indent: usize) -> Value {
+            self.skip_blank();
+            if is_item(&self.lines[self.at][at_indent..]) {
+                self.list(at_indent)
+            } else {
+                self.map(at_indent)
+            }
+        }
+
+        fn list(&mut self, at_indent: usize) -> Value {
+            let mut items = Vec::new();
+            while self.at < self.lines.len() && self.next_indent() == at_indent {
+                let rest = &self.lines[self.at][at_indent..];
+                if !is_item(rest) {
+                    break;
+                }
+                self.at += 1;
+                if rest == "-" {
+                    let child = self.next_indent();
+                    assert!(child > at_indent, "line {}: an empty list item", self.at);
+                    items.push(self.node(child));
+                } else {
+                    items.push(scalar(&rest[2..]));
+                }
+            }
+            Value::Array(items)
+        }
+
+        fn map(&mut self, at_indent: usize) -> Value {
+            let mut map = Map::new();
+            while self.at < self.lines.len() && self.next_indent() == at_indent {
+                let line = self.lines[self.at];
+                let rest = &line[at_indent..];
+                let (key, value) = rest
+                    .split_once(": ")
+                    .or_else(|| rest.strip_suffix(':').map(|key| (key, "")))
+                    .unwrap_or_else(|| panic!("line {}: not a key: {line}", self.at + 1));
+                let key = match scalar(key) {
+                    Value::String(key) => key,
+                    other => other.to_string(),
+                };
+                self.at += 1;
+                let value = match value {
+                    "" => {
+                        let child = self.next_indent();
+                        if child > at_indent {
+                            self.node(child)
+                        } else {
+                            Value::Null
+                        }
+                    }
+                    "|" | "|-" => Value::String(self.block(at_indent, value == "|")),
+                    other => scalar(other),
+                };
+                map.insert(key, value);
+            }
+            assert!(
+                self.at >= self.lines.len() || self.next_indent() < at_indent,
+                "line {}: a wrong indent",
+                self.at + 1
+            );
+            Value::Object(map)
+        }
+
+        /// The lines of a `|` or `|-` block, with the indent of its first line removed.
+        fn block(&mut self, parent: usize, keep_end: bool) -> String {
+            let mut lines = Vec::new();
+            while let Some(line) = self.lines.get(self.at) {
+                if !line.trim().is_empty() && indent(line) <= parent {
+                    break;
+                }
+                lines.push(*line);
+                self.at += 1;
+            }
+            while lines.last().is_some_and(|line| line.trim().is_empty()) {
+                lines.pop();
+                self.at -= 1;
+            }
+            let width = lines.first().map_or(0, |line| indent(line));
+            let text: Vec<&str> = lines.iter().map(|line| line.get(width..).unwrap_or_default()).collect();
+            let mut text = text.join("\n");
+            if keep_end {
+                text.push('\n');
+            }
+            text
+        }
+    }
+
+    fn scalar(text: &str) -> Value {
+        match text {
+            "{  }" | "{}" => json!({}),
+            "[]" => json!([]),
+            "null" | "~" => Value::Null,
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ if text.len() >= 2 && text.starts_with('\'') && text.ends_with('\'') => {
+                Value::String(text[1..text.len() - 1].replace("''", "'"))
+            }
+            _ if text.starts_with('"') => serde_json::from_str(text).expect("a JSON string"),
+            _ => text
+                .parse::<i64>()
+                .map(Value::from)
+                .or_else(|_| text.parse::<f64>().map(Value::from))
+                .unwrap_or_else(|_| Value::String(text.to_owned())),
+        }
     }
 }

@@ -41,3 +41,9 @@ The event data comes from the app that sent it: titles, messages, request data, 
 - `assign-issue` (issues:write)
 - `comment-issue` (issues:write)
 - `list-releases` (releases:read)
+
+## API documents
+
+- [OpenAPI document of the REST API](http://localhost/docs/api.json)
+- [OpenAPI document of the ingest protocol v1](http://localhost/docs/ingest-v1.json)
+- [Postman collection](http://localhost/docs/postman.json)

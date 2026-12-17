@@ -145,6 +145,13 @@ pub fn llms_txt(site: &str) -> String {
         format!(
             "- [API reference]({site}/docs/api): the REST API under {site}/api/v1. It takes the same tokens and abilities as the MCP server."
         ),
+        format!("- [OpenAPI document of the REST API]({site}/docs/api.json)."),
+        format!(
+            "- [OpenAPI document of the ingest protocol v1]({site}/docs/ingest-v1.json): the endpoint {site}/api/ingest/v1/batch of the rustybar SDKs. It takes the server key or the browser key of a project."
+        ),
+        format!(
+            "- [Postman collection]({site}/docs/postman.json): the REST API and the ingest endpoint. Set the variables apiToken, serverKey and browserKey."
+        ),
         String::new(),
         "## Product MCP tools".to_owned(),
         String::new(),
@@ -242,7 +249,15 @@ pub fn skill_md(site: &str) -> String {
         out.push(format!("- `{name}` ({ability})"));
     }
 
-    out.push(String::new());
+    out.extend([
+        String::new(),
+        "## API documents".to_owned(),
+        String::new(),
+        format!("- [OpenAPI document of the REST API]({site}/docs/api.json)"),
+        format!("- [OpenAPI document of the ingest protocol v1]({site}/docs/ingest-v1.json)"),
+        format!("- [Postman collection]({site}/docs/postman.json)"),
+        String::new(),
+    ]);
 
     out.join("\n")
 }

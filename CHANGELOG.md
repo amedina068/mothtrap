@@ -34,6 +34,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The ingest logs one warning for each Sentry key or Rollbar token each day (UTC) that a request uses it: "Project <name> still sends Sentry payloads with key <id>. Move to the rustybar SDK before v1.0.0." The line gives the id of the key, never its value.
 - `RUSTYBAR_LEGACY_SUNSET` sets the removal date of the Sentry and Rollbar routes. Use an HTTP date or an RFC 3339 date, for example `2027-04-01`. When it has a value, the answers of these routes have a `Sunset` header (RFC 8594). It has no default. A value that is not a date stops the start of the app.
 
+- The OpenAPI document of the ingest protocol v1 is served at `/docs/ingest-v1.json`, with the URL of the instance. The batch schema is in the document (`components.schemas.Batch`), so a client needs no other file. `docs/api/ingest-v1.openapi.json` is the JSON copy of the YAML file.
+- A Postman collection (format v2.1.0) at `/docs/postman.json` and in `docs/api/rustybar.postman_collection.json`, with a Postman environment in `docs/api/rustybar.postman_environment.json`. The folder "REST API v1" has one request for each operation, by tag, with the example bodies of the spec. The folder "Ingest v1" has a batch with the server key, a batch with the browser key in the query, the CORS preflight and a note about gzip. The variables are `baseUrl`, `apiToken`, `serverKey` and `browserKey`. The files hold no key and no token. `npm run docs:postman` makes them from the two OpenAPI files, and `npm run test` fails when they are out of date.
+- `/llms.txt`, `/skill.md` and the README list the two OpenAPI documents and the Postman collection.
+
 ### Deprecated
 
 - The Sentry routes (`/api/<id>/envelope/`, `/api/<id>/store/`) and the Rollbar route (`/api/1/item/`). Their answers now have a `Deprecation` header. A project that uses them shows a notice.
@@ -41,6 +45,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Each answer of the Sentry and Rollbar routes has the headers `Deprecation: @<unix time>` (RFC 9745) and `Link: <APP_URL/docs/migrate>; rel="deprecation"`. All status codes get them, also a refusal, a `429` and the CORS preflight. `Access-Control-Expose-Headers` names `Deprecation`, `Sunset` and `Link`, so a browser SDK can read them. The v1 route has no `Link` and no `Deprecation` header.
 
 ### Docs
+
+- The ingest OpenAPI document gives the headers of each answer: `Rustybar-Protocol`, `RateLimit-*`, `Retry-After`, `Rustybar-Rate-Limits` and the CORS headers. The `id` of a rejected item can be `null`. The `docs` link of an error is the GitHub page of `docs/ingest-v1.md`, as the server sends it. The request body and the answers have examples.
+- The REST OpenAPI document has an example for each request body. In `docs/api/openapi.json`, 56 empty schemas were `[]` (not a valid schema). They are `{}` now, as in the YAML file. A test now compares each JSON copy with its YAML file as a whole document, not only the paths.
 
 - The ingest protocol v1 for SDK authors: `docs/ingest-v1.md`, `docs/ingest-v1.schema.json` and `docs/api/ingest-v1.openapi.yaml`. `docs/ingest-v1.md` is a copy of `protocol/PROTOCOL.md` of `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`, with one anchor for each error code and the limits of this server.
 - 6 golden batches of the protocol v1 in `tests/fixtures/raw/rustybar-*.json`, with their expected normalized events in `tests/fixtures/events/rustybar-*.json` and the pairs in `tests/fixtures/raw/pairs-v1.json`. A test validates each batch against the schema. A test compares the fields that the first normalizer maps for the 4 PHP batches. The comparison of the full events waits for the full field map.

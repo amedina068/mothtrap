@@ -208,6 +208,27 @@ If you change the install steps or a rustybar command, also change `README.md` a
 
 `resources/data/sdk-snippets.json` holds the setup snippets of the official Sentry and Rollbar SDKs. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
 
+## The API documents
+
+`docs/api/` holds the API documents. The app serves them with no login:
+
+| File | URL |
+|---|---|
+| `openapi.yaml` and `openapi.json` | `/docs/api.json` (the REST API) |
+| `ingest-v1.openapi.yaml` and `ingest-v1.openapi.json` | `/docs/ingest-v1.json` (the ingest protocol v1) |
+| `rustybar.postman_collection.json` | `/docs/postman.json` |
+| `rustybar.postman_environment.json` | Not served. Import it into Postman. |
+
+Each YAML file is the source. If you change a YAML file, change its JSON copy too. `cargo test --test agent_docs` fails when a JSON copy is not the same document as its YAML file.
+
+`scripts/postman.mjs` makes the Postman collection and the environment from the two JSON files. Each request body of the REST API needs an `example` in the spec. After you change an OpenAPI file, make the Postman files again:
+
+```bash
+npm run docs:postman
+```
+
+`npm run test` fails when the Postman files are out of date. `node scripts/postman.mjs --check` does the same check. The files hold no key and no token. Never put a real key in them.
+
 ## Rules for Rust code
 
 - Keep the handlers small. A handler validates the input, calls an action or a query, and answers.

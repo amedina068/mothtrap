@@ -433,6 +433,20 @@ fn each_golden_batch_matches_the_schema() {
     }
 }
 
+/// The Postman collection sends the example of the `OpenAPI` document, so it must be a valid
+/// batch.
+#[test]
+fn the_openapi_example_matches_the_schema() {
+    let (schemas, index) = validator();
+    let openapi = json_file("docs/api/ingest-v1.openapi.json");
+    let example = &openapi["paths"]["/batch"]["post"]["requestBody"]["content"]["application/json"]["example"];
+
+    assert!(example.is_object(), "the batch operation has an example");
+    if let Err(error) = schemas.validate(example, index) {
+        panic!("the example of docs/api/ingest-v1.openapi.json does not match the schema: {error:#}");
+    }
+}
+
 #[test]
 fn the_schema_refuses_a_batch_that_breaks_a_rule() {
     let (schemas, index) = validator();
