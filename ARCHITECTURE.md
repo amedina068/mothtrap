@@ -263,6 +263,8 @@ The ingest computes the fingerprint in this order:
 
 The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. An issue that v0.3.3 stored with the old hash gets the new fingerprint at its next event. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule.
 
+rollbar-php and the rustybar SDKs name the frames of a PHP trace in two forms, so the same error has two fingerprints. For these events, the ingest also computes the hashes of the other form, and uses them to find the issue of the other SDK. `docs/event-model.md`, "Migration bridge", gives the rule.
+
 Each project stores its `grouping_version`. A new version does not split the existing issues.
 
 ---

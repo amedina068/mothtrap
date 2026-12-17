@@ -297,6 +297,12 @@ fn relative_to<'a>(path: &'a str, root: Option<&str>) -> &'a str {
 /// The notifier name of rollbar-php. rollbar-laravel sends with rollbar-php.
 const ROLLBAR_PHP: &str = "rollbar-php";
 
+/// True when rollbar-php sent the event to the Rollbar route. rollbar-php names each frame with the
+/// function that its line calls.
+pub fn is_rollbar_php(event: &Event) -> bool {
+    event.source.protocol == Protocol::Rollbar && event.sdk.as_ref().is_some_and(|sdk| sdk.name == ROLLBAR_PHP)
+}
+
 /// rollbar-php names each frame with the function that its line calls, as a PHP backtrace does.
 /// The issue page needs the function that holds the line. So the name of each frame moves to the
 /// next newer frame, as the Sentry PHP SDK does it: the oldest frame gets no name, and the frame of
@@ -305,9 +311,7 @@ const ROLLBAR_PHP: &str = "rollbar-php";
 /// The worker calls this after the grouping. The fingerprint reads the names as rollbar-php sends
 /// them, so the events of an issue that exists still join it.
 pub fn name_php_frames(event: &mut Event) -> bool {
-    let from_rollbar_php =
-        event.source.protocol == Protocol::Rollbar && event.sdk.as_ref().is_some_and(|sdk| sdk.name == ROLLBAR_PHP);
-    if !from_rollbar_php {
+    if !is_rollbar_php(event) {
         return false;
     }
     for exception in event.exception.iter_mut().flat_map(|list| list.values.iter_mut()) {

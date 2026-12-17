@@ -18,6 +18,13 @@
 //! a line, a folder or a PHP upgrade does not make a new issue. v0.3.3 and
 //! older hashed the names as they came. `Grouping::legacy` has those hashes,
 //! and the worker uses them to find the issues of v0.3.3.
+//!
+//! rollbar-php names each frame with the function that its line calls. The
+//! rustybar SDKs name each frame with the function that holds its line. So
+//! the same PHP error has two fingerprints during the move from rollbar-php to
+//! a rustybar SDK. `Grouping::bridge` has the hashes of the other naming form,
+//! and the worker uses them to find the issue of the other SDK
+//! (`docs/ingest-v1.md`, section 14).
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -25,8 +32,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 
-use crate::model::{Event, Exception, Frame, Level};
+use crate::model::{Event, Exception, Frame, Level, Protocol};
 use crate::normalize::cut_owned;
+use crate::normalize::rollbar::is_rollbar_php;
 
 /// The grouping version that this code computes.
 pub const GROUPING_VERSION: i64 = 1;
@@ -55,6 +63,9 @@ pub struct Grouping {
     /// they are the same as the hashes above, for example when no frame has a PHP 8.4 closure
     /// name.
     pub legacy: Option<Legacy>,
+    /// The hashes of the other naming form of PHP frames, for the move from rollbar-php to a
+    /// rustybar SDK. `None` when the bridge does not apply or when the hashes are the same.
+    pub bridge: Option<Bridge>,
 }
 
 /// The fingerprint and the secondary hash that v0.3.3 computed for the same event.
@@ -66,6 +77,29 @@ pub struct Legacy {
     pub secondary_hash: Option<String>,
 }
 
+/// The fingerprint and the secondary hash of the same event in the other naming form of PHP
+/// frames (`docs/ingest-v1.md`, section 14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bridge {
+    /// The fingerprint in the other naming form.
+    pub fingerprint: String,
+    /// The secondary hash in the other naming form.
+    pub secondary_hash: Option<String>,
+    /// The naming form of these hashes.
+    pub form: BridgeForm,
+}
+
+/// The naming form of the bridge hashes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeForm {
+    /// The event came from a rustybar SDK. The hashes read the names as rollbar-php sends them.
+    /// The worker writes the fingerprint of the event on the issue that these hashes find.
+    RollbarPhp,
+    /// The event came from rollbar-php. The hashes read the names as a rustybar SDK sends them.
+    /// The issue that these hashes find keeps its fingerprint.
+    Rustybar,
+}
+
 /// How a hash reads the function name of a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Names {
@@ -73,6 +107,12 @@ enum Names {
     Plain,
     /// The names as they came, as v0.3.3 read them.
     Raw,
+    /// Each frame gets the name of the next newer frame, the function that its line calls, as
+    /// rollbar-php sends it. The newest frame has no name. Each `{closure:…}` is `{closure}`.
+    Called,
+    /// Each frame gets the name of the next older frame, the function that holds its line, as a
+    /// rustybar SDK sends it. The oldest frame has no name. Each `{closure:…}` is `{closure}`.
+    Holding,
 }
 
 /// The start of a PHP 8.4 closure name.
@@ -92,6 +132,8 @@ pub fn group(event: &Event) -> Grouping {
             fingerprint,
             secondary_hash,
         });
+    let bridge =
+        bridge(event).filter(|other| other.fingerprint != fingerprint || other.secondary_hash != secondary_hash);
     Grouping {
         fingerprint,
         secondary_hash,
@@ -99,7 +141,41 @@ pub fn group(event: &Event) -> Grouping {
         culprit: culprit(event),
         level: event.level,
         legacy,
+        bridge,
     }
+}
+
+/// The bridge hashes of a PHP event from rollbar-php or from a rustybar SDK. An event with a
+/// fingerprint from the SDK gets none: the SDK sends the same strings in both forms.
+fn bridge(event: &Event) -> Option<Bridge> {
+    if event.platform != "php" || event.fingerprint.as_ref().is_some_and(|parts| !parts.is_empty()) {
+        return None;
+    }
+    if is_rollbar_php(event) {
+        let (fingerprint, secondary_hash) = default_hashes(event, Names::Holding);
+        return Some(Bridge {
+            fingerprint,
+            secondary_hash,
+            form: BridgeForm::Rustybar,
+        });
+    }
+    if event.source.protocol != Protocol::Rustybar {
+        return None;
+    }
+    let (fingerprint, secondary_hash) = match &event.exception {
+        Some(list) if !list.values.is_empty() => default_hashes(event, Names::Called),
+        // rollbar-php hashes the formatted message. A rustybar SDK also sends the template, and
+        // the hash reads the template first.
+        _ => {
+            let formatted = event.message.as_ref().map_or("", |m| m.formatted.as_str());
+            (hash("message", ["", normalize_message(formatted).as_str()]), None)
+        }
+    };
+    Some(Bridge {
+        fingerprint,
+        secondary_hash,
+        form: BridgeForm::RollbarPhp,
+    })
 }
 
 /// True when a frame of an exception has a PHP 8.4 closure name.
@@ -151,10 +227,19 @@ fn default_hashes(event: &Event, names: Names) -> (String, Option<String>) {
         let mut has_frames = false;
         for value in values {
             parts.push((format!("type:{}", value.ty.as_deref().unwrap_or("")), true));
-            for frame in frames_of(value) {
+            let frames = frames_of(value);
+            for (index, frame) in frames.iter().enumerate() {
                 has_frames = true;
                 has_in_app |= frame.in_app;
-                parts.push((frame_part(frame, names), frame.in_app));
+                let function = match names {
+                    Names::Plain | Names::Raw => frame.function.as_deref(),
+                    Names::Called => frames.get(index + 1).and_then(|newer| newer.function.as_deref()),
+                    Names::Holding => index
+                        .checked_sub(1)
+                        .and_then(|older| frames.get(older))
+                        .and_then(|older| older.function.as_deref()),
+                };
+                parts.push((frame_part(frame, function, names), frame.in_app));
             }
         }
         let all = parts.iter().map(|(part, _)| part.as_str());
@@ -192,7 +277,7 @@ fn frames_of(value: &Exception) -> &[Frame] {
 }
 
 /// The module or the file basename, and the function. No line number.
-fn frame_part(frame: &Frame, names: Names) -> String {
+fn frame_part(frame: &Frame, function: Option<&str>, names: Names) -> String {
     let place = frame.module.as_deref().unwrap_or_else(|| {
         frame
             .filename
@@ -201,10 +286,10 @@ fn frame_part(frame: &Frame, names: Names) -> String {
             .map(basename)
             .unwrap_or_default()
     });
-    let function = frame.function.as_deref().unwrap_or("?");
+    let function = function.unwrap_or("?");
     let function = match names {
-        Names::Plain => plain_closures(function),
         Names::Raw => Cow::Borrowed(function),
+        Names::Plain | Names::Called | Names::Holding => plain_closures(function),
     };
     format!("frame:{place}:{function}")
 }
@@ -402,7 +487,7 @@ fn short_closure_paths(name: &str, root: Option<&str>) -> String {
 mod tests {
     use super::*;
     use crate::model::Endpoint;
-    use crate::model::{ExceptionList, Message, Protocol, Source, Stacktrace};
+    use crate::model::{ExceptionList, Message, Source, Stacktrace};
 
     fn frame(module: &str, function: &str, line: u64, in_app: bool) -> Frame {
         Frame {

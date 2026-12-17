@@ -1,9 +1,11 @@
 //! The query plans of the issue list at scale, on SQLite and on Postgres. A small table gives a
 //! sequential scan on Postgres, so the test seeds 10,000 issues with 4 tags each, runs ANALYZE, and
-//! turns off the sequential scan inside its transaction. Ported from `TagSearchExplainTest`.
+//! turns off the sequential scan inside its transaction. Ported from `TagSearchExplainTest`. The
+//! issue lookups of the ingest worker are here too.
 
 mod support;
 
+use app::ingest::store::{self, sql};
 use app::models::{IssueId, ProjectId, Role};
 use app::queries::issue_detail;
 use app::queries::issue_list::PER_PAGE;
@@ -336,6 +338,70 @@ async fn the_recent_event_count_reads_the_project_received_at_index(_app: Applic
 
     assert!(plan.contains("events_project_id_received_at_index"), "{plan}");
     assert!(!plan.contains("Seq Scan on events"), "{plan}");
+
+    Ok(())
+}
+
+/// The plan of an ingest query, with the dialect of the connection and its bindings.
+async fn ingest_plan(template: &'static str, project_id: ProjectId, value: &str) -> laravel::Result<String> {
+    let connection = db::default_connection()?;
+    let postgres = connection.driver() == Driver::Postgres;
+    let sql = sql::convert(template, postgres);
+    let explain = if postgres {
+        format!("EXPLAIN {sql}")
+    } else {
+        format!("EXPLAIN QUERY PLAN {sql}")
+    };
+    let rows = connection
+        .query(db::AssertSqlSafe(explain))
+        .bind(project_id.get())
+        .bind(value)
+        .select()
+        .await?;
+    let column = if postgres { 0 } else { 3 };
+
+    Ok(rows
+        .iter()
+        .map(|row| row.try_get::<String>(column))
+        .collect::<laravel::Result<Vec<_>>>()?
+        .join("\n"))
+}
+
+/// The worker finds the issue of an event by its fingerprint, by the fingerprint of v0.3.3 and by
+/// the bridge fingerprint with one query. It reads the unique index of `(project_id,
+/// fingerprint)` (`docs/event-model.md`, "Migration bridge").
+#[laravel::test]
+async fn the_ingest_finds_an_issue_by_the_fingerprint_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let plan = ingest_plan(store::ISSUE_BY_FINGERPRINT, project_id, "issue 77").await?;
+
+    assert!(plan.contains("issues_project_id_fingerprint"), "{plan}");
+    assert!(
+        !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
+        "{plan}"
+    );
+
+    Ok(())
+}
+
+/// The worker finds the issue of an event by its secondary hash and by the bridge secondary hash
+/// with one query. It reads the index of `(project_id, secondary_hash)`.
+#[laravel::test]
+async fn the_ingest_finds_an_issue_by_the_secondary_hash_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let connection = db::default_connection()?;
+    connection
+        .query("UPDATE issues SET secondary_hash = fingerprint")
+        .statement()
+        .await?;
+    connection.query("ANALYZE").statement().await?;
+    let plan = ingest_plan(store::ISSUE_BY_SECONDARY_HASH, project_id, "issue 77").await?;
+
+    assert!(plan.contains("issues_project_id_secondary_hash"), "{plan}");
+    assert!(
+        !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
+        "{plan}"
+    );
 
     Ok(())
 }

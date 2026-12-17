@@ -307,6 +307,41 @@ Step 2 runs in the write transaction of the batch, which holds the write lock. S
 
 The fallback finds only an event with the same frames as the issue of v0.3.3. If the first event after the upgrade has a new vendor line, v0.3.3 also made a new issue for it. The fallback needs no data migration. Remove step 2 and `Grouping::legacy` in v0.5. By then, each active issue of a PHP 8.4 app has its new fingerprint.
 
+### Migration bridge
+
+An app that moves from rollbar-php (or rollbar-laravel) to a rustybar SDK sends the same error with two naming forms of the frames. rollbar-php names each frame with the function that its line calls. The rustybar SDKs name each frame with the function that holds its line. The fingerprint reads these names, so the two SDKs give two fingerprints for one error. `docs/ingest-v1.md`, section 14, gives the protocol rule.
+
+For each PHP event (`platform` = `php`) from rollbar-php or from the v1 route, `Grouping::bridge` has the fingerprint and the secondary hash of the other naming form:
+
+- For a v1 event, each function name moves one frame toward the older end. The newest frame gets no function. This is the form of rollbar-php.
+- For a rollbar-php event, each function name moves one frame toward the newer end. The oldest frame gets no function. This is the form of the v1 route and of sentry-php.
+- For a v1 message event with no exception, the bridge fingerprint is the hash of `message.formatted`. rollbar-php hashes the formatted text. The fingerprint of the v1 event reads the template first.
+
+An event with a custom `fingerprint` gets no bridge. The SDK sends the same strings in both forms. A JavaScript event gets no bridge, because rollbar.js and the browser SDK name the frames in the same form. A sentry-php event gets no bridge, because sentry-php names the frames as the rustybar SDKs do.
+
+The worker finds the issue in this order:
+
+1. The issue with the fingerprint of the event.
+2. The issue with the fingerprint of v0.3.3, when the event has a PHP 8.4 closure name ("PHP 8.4 closure names").
+3. The issue with the bridge fingerprint. For a v1 event, the worker writes the fingerprint and the secondary hash of the event on this issue. An issue that a rollbar-php event finds keeps its fingerprint.
+4. The issue with the secondary hash of the event, then the issue with the bridge secondary hash.
+
+Steps 2 and 3 run in the write transaction of the batch, which holds the write lock. They run only when step 1 found no issue, so the unique key on `(project_id, fingerprint)` holds. The lookups read the unique index of `(project_id, fingerprint)` and the index of `(project_id, secondary_hash)`.
+
+The effects:
+
+- The first v1 event of an error joins the issue of rollbar-php. The issue gets the v1 fingerprint.
+- A rollbar-php event of the same error after that point finds the issue by the bridge in the other direction. Examples are an old server in a rolling deploy and a queue worker that did not restart.
+- `issues.fingerprint` changes only on an issue that a v1 event joined. No data migration runs. The culprit and the title of the issue do not change.
+
+The bridge has these limits:
+
+- The move of the names is correct only when the oldest frame of each trace has no function. A PHP trace starts at the `{main}` script, which has no function. If the worker cut the frames of a long trace, the bridge hash can differ.
+- A rollbar-php message event cannot compute the template hash. After a v1 message event joins the issue, a rollbar-php event of the same message makes a new issue.
+- The bridge reads the closure names as `{closure}`. It does not find an issue of v0.3.3 with the PHP 8.4 closure names of rollbar-php.
+
+v1.0.0 removes the Rollbar route and the direction "rollbar-php to v1". The direction "v1 to rollbar-php" stays one more minor version. Then the bridge and the closure fallback go together.
+
 ### Rollbar language
 
 `language` can have a version, for example `python 3.13.1`. rollbar-php 4.2.1 sends only `php`, with no version. The worker reads the first word as the name, in lowercase. If the value has a second word, the worker writes `contexts.runtime` = `{"name": <name>, "version": <second word>}`.
