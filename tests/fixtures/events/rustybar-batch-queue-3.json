@@ -1,0 +1,44 @@
+{
+  "event_id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "timestamp": "2026-12-16T14:10:04.750000Z",
+  "received_at": "2026-12-16T14:10:05.200000Z",
+  "platform": "php",
+  "level": "error",
+  "logger": "stack",
+  "server_name": "worker-1",
+  "release": "shop@2.4.0",
+  "environment": "production",
+  "message": {
+    "formatted": "The mail queue is full"
+  },
+  "tags": {
+    "queue": "emails"
+  },
+  "fingerprint": [
+    "invoice-mailer",
+    "{{ default }}"
+  ],
+  "sdk": {
+    "name": "rustybar.php.laravel",
+    "version": "0.1.0",
+    "integrations": [
+      "exception_handler",
+      "log_channel",
+      "queue"
+    ],
+    "packages": [
+      {
+        "name": "composer:rustybar/rustybar-php",
+        "version": "0.1.0"
+      },
+      {
+        "name": "composer:rustybar/rustybar-laravel",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "source": {
+    "protocol": "rustybar",
+    "endpoint": "batch"
+  }
+}

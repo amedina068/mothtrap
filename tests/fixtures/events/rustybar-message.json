@@ -1,0 +1,82 @@
+{
+  "event_id": "d8e9f0a1-b2c3-4d5e-8f60-718293a4b5c6",
+  "timestamp": "2026-12-16T12:45:30.512000Z",
+  "received_at": "2026-12-16T12:45:31.050000Z",
+  "platform": "php",
+  "level": "warning",
+  "logger": "stack",
+  "transaction": "POST /checkout/{order}",
+  "server_name": "web-1",
+  "release": "shop@2.4.0",
+  "environment": "production",
+  "message": {
+    "formatted": "Payment gateway slow: 2350 ms for order 77",
+    "message": "Payment gateway slow: {duration} ms for order {order}",
+    "params": [
+      2350,
+      77
+    ]
+  },
+  "stacktrace": {
+    "frames": [
+      {
+        "filename": "vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+        "abs_path": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+        "function": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
+        "lineno": 46,
+        "in_app": false
+      },
+      {
+        "filename": "app/Http/Controllers/CheckoutController.php",
+        "abs_path": "/var/www/shop/app/Http/Controllers/CheckoutController.php",
+        "function": "App\\Http\\Controllers\\CheckoutController::store",
+        "lineno": 30,
+        "in_app": true
+      },
+      {
+        "filename": "app/Services/Payments.php",
+        "abs_path": "/var/www/shop/app/Services/Payments.php",
+        "function": "App\\Services\\Payments::charge",
+        "lineno": 61,
+        "in_app": true
+      }
+    ]
+  },
+  "user": {
+    "id": "42"
+  },
+  "contexts": {
+    "runtime": {
+      "name": "php",
+      "version": "8.4.2",
+      "sapi": "fpm-fcgi"
+    }
+  },
+  "extra": {
+    "order": 77,
+    "gateway": "stripe",
+    "duration_ms": 2350
+  },
+  "sdk": {
+    "name": "rustybar.php.laravel",
+    "version": "0.1.0",
+    "integrations": [
+      "exception_handler",
+      "log_channel"
+    ],
+    "packages": [
+      {
+        "name": "composer:rustybar/rustybar-php",
+        "version": "0.1.0"
+      },
+      {
+        "name": "composer:rustybar/rustybar-laravel",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "source": {
+    "protocol": "rustybar",
+    "endpoint": "batch"
+  }
+}

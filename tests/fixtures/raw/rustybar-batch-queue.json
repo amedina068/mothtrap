@@ -1,0 +1,112 @@
+{
+  "sent_at": "2026-12-16T14:10:05.000Z",
+  "sdk": {
+    "name": "rustybar.php.laravel",
+    "version": "0.1.0",
+    "integrations": ["exception_handler", "log_channel", "queue"],
+    "packages": [
+      { "name": "composer:rustybar/rustybar-php", "version": "0.1.0" },
+      { "name": "composer:rustybar/rustybar-laravel", "version": "0.1.0" }
+    ]
+  },
+  "items": [
+    {
+      "type": "event",
+      "id": "e1f2a3b4-c5d6-4e7f-8091-a2b3c4d5e6f7",
+      "data": {
+        "timestamp": "2026-12-16T14:10:01.250Z",
+        "level": "error",
+        "platform": "php",
+        "transaction": "App\\Jobs\\SendInvoiceEmail",
+        "server_name": "worker-1",
+        "release": "shop@2.4.0",
+        "environment": "production",
+        "exceptions": [
+          {
+            "type": "RuntimeException",
+            "message": "Invoice 1042 has no customer email.",
+            "mechanism": { "type": "laravel.queue", "handled": false },
+            "frames": [
+              {
+                "function": "App\\Services\\InvoiceMailer::send",
+                "file": "app/Services/InvoiceMailer.php",
+                "abs_path": "/var/www/shop/app/Services/InvoiceMailer.php",
+                "line": 27
+              },
+              {
+                "function": "App\\Jobs\\SendInvoiceEmail::handle",
+                "file": "app/Jobs/SendInvoiceEmail.php",
+                "abs_path": "/var/www/shop/app/Jobs/SendInvoiceEmail.php",
+                "line": 38
+              },
+              {
+                "function": "Illuminate\\Queue\\CallQueuedHandler::call",
+                "file": "vendor/laravel/framework/src/Illuminate/Queue/CallQueuedHandler.php",
+                "abs_path": "/var/www/shop/vendor/laravel/framework/src/Illuminate/Queue/CallQueuedHandler.php",
+                "line": 135
+              }
+            ]
+          }
+        ],
+        "breadcrumbs": [
+          {
+            "timestamp": "2026-12-16T14:10:01.100Z",
+            "type": "default",
+            "category": "queue.job",
+            "message": "Processing App\\Jobs\\SendInvoiceEmail",
+            "level": "info",
+            "data": { "queue": "emails", "attempts": 3 }
+          }
+        ],
+        "contexts": {
+          "runtime": { "name": "php", "version": "8.4.2", "sapi": "cli" },
+          "job": {
+            "name": "App\\Jobs\\SendInvoiceEmail",
+            "id": "5d1c7b8e-2f4a-4e6b-9c3d-8a7f6e5d4c3b",
+            "queue": "emails",
+            "connection": "redis",
+            "attempts": 3,
+            "max_tries": 3
+          }
+        },
+        "modules": { "laravel/framework": "13.2.0", "rustybar/rustybar-laravel": "0.1.0" }
+      }
+    },
+    {
+      "type": "event",
+      "id": "f2a3b4c5-d6e7-4f80-91a2-b3c4d5e6f708",
+      "data": {
+        "timestamp": "2026-12-16T14:10:02.500Z",
+        "level": "info",
+        "platform": "php",
+        "logger": "stack",
+        "transaction": "App\\Jobs\\ChargeOrder",
+        "server_name": "worker-1",
+        "release": "shop@2.4.0",
+        "environment": "production",
+        "message": {
+          "formatted": "Retrying charge 3 of 5 for order 1042",
+          "template": "Retrying charge {attempt} of {max} for order {order}",
+          "params": [3, 5, 1042]
+        },
+        "future_field": { "ignored": true }
+      }
+    },
+    {
+      "type": "event",
+      "id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "data": {
+        "timestamp": "2026-12-16T14:10:04.750Z",
+        "level": "error",
+        "platform": "php",
+        "logger": "stack",
+        "server_name": "worker-1",
+        "release": "shop@2.4.0",
+        "environment": "production",
+        "message": { "formatted": "The mail queue is full" },
+        "tags": { "queue": "emails" },
+        "fingerprint": ["invoice-mailer", "{{ default }}"]
+      }
+    }
+  ]
+}

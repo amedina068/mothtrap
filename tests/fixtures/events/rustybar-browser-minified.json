@@ -1,0 +1,107 @@
+{
+  "event_id": "6e2b9d4a-8c1f-4a7e-b3d5-2f0c9e8a7b61",
+  "timestamp": "2026-12-16T10:04:59.870000Z",
+  "received_at": "2026-12-16T10:05:00.300000Z",
+  "platform": "javascript",
+  "level": "error",
+  "release": "shop@2.4.0",
+  "dist": "build-77",
+  "environment": "production",
+  "exception": {
+    "values": [
+      {
+        "type": "TypeError",
+        "value": "Cannot read properties of undefined (reading 'total')",
+        "mechanism": {
+          "type": "onerror",
+          "handled": false
+        },
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "https://shop.example.com/build/assets/vendor-9c8b7a6d.js",
+              "abs_path": "https://shop.example.com/build/assets/vendor-9c8b7a6d.js",
+              "module": "build/assets/vendor.js",
+              "function": "Ti",
+              "lineno": 2,
+              "colno": 1187,
+              "in_app": true
+            },
+            {
+              "filename": "https://shop.example.com/build/assets/app-3f9c2a1b.js",
+              "abs_path": "https://shop.example.com/build/assets/app-3f9c2a1b.js",
+              "module": "build/assets/app.js",
+              "function": "HTMLButtonElement.<anonymous>",
+              "lineno": 1,
+              "colno": 50110,
+              "in_app": true
+            },
+            {
+              "filename": "https://shop.example.com/build/assets/app-3f9c2a1b.js",
+              "abs_path": "https://shop.example.com/build/assets/app-3f9c2a1b.js",
+              "module": "build/assets/app.js",
+              "function": "Ne",
+              "lineno": 1,
+              "colno": 48213,
+              "in_app": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "breadcrumbs": [
+    {
+      "timestamp": "2026-12-16T10:04:41.120000Z",
+      "type": "navigation",
+      "category": "navigation",
+      "level": "info",
+      "data": {
+        "from": "/products/12",
+        "to": "/cart"
+      }
+    },
+    {
+      "timestamp": "2026-12-16T10:04:59.850000Z",
+      "type": "user",
+      "category": "ui.click",
+      "message": "button#checkout",
+      "level": "info"
+    }
+  ],
+  "request": {
+    "url": "https://shop.example.com/cart",
+    "headers": {
+      "Referer": "https://shop.example.com/products/12",
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
+  },
+  "contexts": {
+    "browser": {
+      "name": "Chrome",
+      "version": "131.0.6778.85"
+    },
+    "rustybar": {
+      "clock_skew_seconds": 120
+    }
+  },
+  "sdk": {
+    "name": "rustybar.javascript.browser",
+    "version": "0.1.0",
+    "integrations": [
+      "global_handlers",
+      "breadcrumbs",
+      "dedupe"
+    ],
+    "packages": [
+      {
+        "name": "npm:@rustybar/browser",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "source": {
+    "protocol": "rustybar",
+    "endpoint": "batch"
+  }
+}
