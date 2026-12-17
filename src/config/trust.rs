@@ -46,6 +46,6 @@ mod tests {
         };
 
         assert_eq!(trust.proxies(), ["10.0.0.0/8", "172.17.0.1"]);
-        assert!(trust.hosts().is_empty());
+        assert_eq!(trust.hosts(), [] as [String; 0]);
     }
 }

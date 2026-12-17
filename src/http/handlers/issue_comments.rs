@@ -27,7 +27,7 @@ pub async fn store(
     Valid(input): Valid<NewComment>,
 ) -> laravel::Result<Redirect> {
     let member = project_access::project(&user, project_id).await?;
-    comment::comment(&member.project, issue_id, &user, &input.body).await?;
+    comment(&member.project, issue_id, &user, &input.body).await?;
 
     Ok(Redirect::back())
 }

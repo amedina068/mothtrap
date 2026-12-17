@@ -203,16 +203,16 @@ mod tests {
     const UNAVAILABLE: Pair = ("unavailable", None);
     const UNKNOWN: Pair = ("unknown", None);
 
-    fn pair(class: Class) -> Pair {
+    fn pair(class: &Class) -> Pair {
         match class {
-            Class::Refused(reason) => ("refused", Some(reason)),
+            Class::Refused(reason) => ("refused", Some(*reason)),
             Class::Unavailable => UNAVAILABLE,
             Class::Unknown => UNKNOWN,
         }
     }
 
     fn class(backend: Backend, code: &'static str) -> Pair {
-        pair(class_of_code(backend, Some(code)))
+        pair(&class_of_code(backend, Some(code)))
     }
 
     fn class_of(error: DatabaseError) -> Pair {
@@ -276,7 +276,7 @@ mod tests {
         assert_eq!(sqlite("12"), UNKNOWN);
         assert_eq!(sqlite("abc"), UNKNOWN);
         // A database error with no code is not in a known class.
-        assert_eq!(pair(class_of_code(Backend::Sqlite, None)), UNKNOWN);
+        assert_eq!(pair(&class_of_code(Backend::Sqlite, None)), UNKNOWN);
     }
 
     #[test]
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(class_of(DatabaseError::Encode("bad value".into())), DATA);
         assert_eq!(
             pair(
-                match WriteError::classify(Backend::Sqlite, laravel::Error::msg("no database")) {
+                &match WriteError::classify(Backend::Sqlite, laravel::Error::msg("no database")) {
                     WriteError::Unavailable(_) => Class::Unavailable,
                     _ => Class::Unknown,
                 }

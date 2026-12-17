@@ -182,7 +182,7 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
     if let Some(output) = preview(
         "invite-user",
         arguments,
-        json!({
+        &json!({
             "action": "invite",
             "email": email,
             "organization": organization_json,
@@ -282,7 +282,7 @@ async fn create_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> la
     if let Some(output) = preview(
         "create-api-token",
         arguments,
-        json!({
+        &json!({
             "action": "create",
             "name": name,
             "user": { "id": owner.id, "email": owner.email },
@@ -321,7 +321,7 @@ async fn revoke_api_token(args: &Args<'_>, arguments: &Map<String, Value>) -> la
     if let Some(output) = preview(
         "revoke-api-token",
         arguments,
-        json!({ "action": "revoke", "token": api_tokens::describe(&token).await? }),
+        &json!({ "action": "revoke", "token": api_tokens::describe(&token).await? }),
     ) {
         return Ok(output);
     }
@@ -422,7 +422,7 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
         map.extend(change.as_object().cloned().unwrap_or_default());
     }
 
-    if let Some(output) = preview("set-setting", arguments, preview_value) {
+    if let Some(output) = preview("set-setting", arguments, &preview_value) {
         return Ok(output);
     }
 
@@ -541,7 +541,7 @@ async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> l
     if let Some(output) = preview(
         "retry-failed-jobs",
         arguments,
-        json!({ "action": "retry", "count": found.len(), "uuids": found.iter().take(100).collect::<Vec<_>>() }),
+        &json!({ "action": "retry", "count": found.len(), "uuids": found.iter().take(100).collect::<Vec<_>>() }),
     ) {
         return Ok(output);
     }

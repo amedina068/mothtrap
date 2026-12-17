@@ -136,13 +136,13 @@ pub async fn install(
 
     // Nobody sees the random password. The owner logs in with the one-time login URL, and can set
     // a password in the settings.
-    let owner = create_instance_owner::create_first_owner(NewOwner {
+    let owner = Box::pin(create_instance_owner::create_first_owner(NewOwner {
         name,
         email,
         password: Password::from(random_alphanumeric(40)?),
         organization,
         project,
-    })
+    }))
     .await?
     .ok_or_else(|| laravel::Error::msg("another process created the first user"))?;
 

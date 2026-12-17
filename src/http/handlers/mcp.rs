@@ -5,8 +5,9 @@
 //! The handlers take the raw request: the `Request` extractor parses a JSON body, and the MCP
 //! server must answer a parse error itself.
 
+use std::fmt::Write as _;
+
 use axum::extract::Request as RawRequest;
-use laravel::http::Response;
 use laravel::prelude::*;
 
 use crate::http::middleware::mcp::{raw_json, read_body};
@@ -44,10 +45,10 @@ async fn serve(server: ServerKind, request: RawRequest) -> Response {
         Reply::None => raw_json(status, String::new()),
         Reply::One(message) => raw_json(status, protocol::encode(&message)),
         Reply::Stream(messages) => {
-            let body: String = messages
-                .iter()
-                .map(|message| format!("data: {}\n\n", protocol::encode(message)))
-                .collect();
+            let body = messages.iter().fold(String::new(), |mut body, message| {
+                let _ = write!(body, "data: {}\n\n", protocol::encode(message));
+                body
+            });
 
             (
                 StatusCode::OK,

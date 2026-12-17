@@ -306,7 +306,7 @@ static PLACEHOLDERS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
 /// Replaces the variable parts of a message: times, UUIDs, IP addresses, hex
 /// ids and numbers.
 pub fn normalize_message(message: &str) -> String {
-    let mut text = message.to_string();
+    let mut text = message.to_owned();
     for (pattern, placeholder) in PLACEHOLDERS.iter() {
         if pattern.is_match(&text) {
             text = pattern.replace_all(&text, *placeholder).into_owned();
@@ -326,7 +326,7 @@ fn title(event: &Event) -> String {
         },
         None => event.message.as_ref().map(|m| m.formatted.clone()).unwrap_or_default(),
     };
-    let title = title.lines().next().unwrap_or_default().to_string();
+    let title = title.lines().next().unwrap_or_default().to_owned();
     if title.is_empty() {
         crate::normalize::UNLABELED.into()
     } else {
@@ -384,7 +384,7 @@ static FILE_CLOSURE: LazyLock<Regex> =
 /// `{closure:routes/web.php:13}`. A path outside `root`, or with no `root`, keeps its basename.
 fn short_closure_paths(name: &str, root: Option<&str>) -> String {
     if !name.contains(CLOSURE_PREFIX) {
-        return name.to_string();
+        return name.to_owned();
     }
     FILE_CLOSURE
         .replace_all(name, |captures: &regex::Captures<'_>| {
@@ -565,7 +565,7 @@ mod tests {
 
     fn php_frame(abs_path: &str, root: &str, function: &str) -> Frame {
         let mut frame = frame("x", function, 9, true);
-        frame.filename = abs_path.strip_prefix(root).map(str::to_string);
+        frame.filename = abs_path.strip_prefix(root).map(str::to_owned);
         frame.abs_path = Some(abs_path.into());
         frame
     }

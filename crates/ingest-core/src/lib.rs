@@ -8,6 +8,7 @@
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::expect_used,
+    clippy::cast_possible_truncation,
     clippy::indexing_slicing,
     clippy::panic_in_result_fn,
     clippy::unwrap_in_result,

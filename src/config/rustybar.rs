@@ -44,12 +44,12 @@ impl Rustybar {
     /// The nonce file: `RUSTYBAR_SETUP_NONCE_FILE`, else `setup_nonce` next to `APP_KEY_FILE`,
     /// else `storage/app/private/setup_nonce`.
     pub fn setup_nonce_path(&self) -> PathBuf {
-        if let Some(file) = present(&self.setup_nonce_file) {
+        if let Some(file) = present(self.setup_nonce_file.as_deref()) {
             return from_base_path(file);
         }
 
-        if let Some(key_file) = present(&self.app_key_file) {
-            let folder = Path::new(key_file).parent().unwrap_or(Path::new("."));
+        if let Some(key_file) = present(self.app_key_file.as_deref()) {
+            let folder = Path::new(key_file).parent().unwrap_or_else(|| Path::new("."));
 
             return from_base_path(&folder.join("setup_nonce").to_string_lossy());
         }
@@ -58,8 +58,8 @@ impl Rustybar {
     }
 }
 
-fn present(value: &Option<String>) -> Option<&str> {
-    value.as_deref().filter(|value| !value.trim().is_empty())
+fn present(value: Option<&str>) -> Option<&str> {
+    value.filter(|value| !value.trim().is_empty())
 }
 
 fn from_base_path(path: &str) -> PathBuf {

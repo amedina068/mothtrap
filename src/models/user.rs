@@ -52,6 +52,7 @@ impl UserFactory {
         })
     }
 
+    #[must_use]
     pub fn unverified(self) -> Self {
         self.state(|user, _| user.email_verified_at(None::<Timestamp>))
     }

@@ -358,8 +358,8 @@ pub fn context_line(value: Option<&Value>) -> Option<String> {
 pub fn split_url(url: &str) -> (String, Option<String>) {
     let without_fragment = url.split('#').next().unwrap_or(url);
     match without_fragment.split_once('?') {
-        Some((base, query)) => (base.to_string(), (!query.is_empty()).then(|| query.to_string())),
-        None => (without_fragment.to_string(), None),
+        Some((base, query)) => (base.to_owned(), (!query.is_empty()).then(|| query.to_owned())),
+        None => (without_fragment.to_owned(), None),
     }
 }
 
@@ -375,7 +375,7 @@ pub fn form_encode<'a>(pairs: impl IntoIterator<Item = (&'a str, String)>) -> St
 /// Reads a query string value: a string, an object, or a list of pairs.
 pub fn query_string(value: &Value) -> Option<String> {
     let text = match value {
-        Value::String(text) => text.trim_start_matches('?').to_string(),
+        Value::String(text) => text.trim_start_matches('?').to_owned(),
         Value::Object(map) => form_encode(
             map.iter()
                 .filter_map(|(key, value)| Some((key.as_str(), query_value(value)?))),

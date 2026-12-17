@@ -205,7 +205,7 @@ impl Metrics {
             .collect();
         let dropped_by: serde_json::Map<String, Value> = Dropped::ALL
             .iter()
-            .map(|reason| (reason.as_str().to_string(), json!(self.dropped_total(*reason))))
+            .map(|reason| (reason.as_str().to_owned(), json!(self.dropped_total(*reason))))
             .collect();
         json!({
             "spool": {

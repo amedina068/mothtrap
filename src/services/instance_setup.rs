@@ -81,7 +81,7 @@ fn read(path: &Path) -> Option<String> {
 }
 
 fn write_temporary(path: &Path, nonce: &str) -> laravel::Result<PathBuf> {
-    let folder = path.parent().unwrap_or(Path::new("."));
+    let folder = path.parent().unwrap_or_else(|| Path::new("."));
 
     create_private_folder(folder).with_context(|| {
         format!(

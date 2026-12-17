@@ -301,10 +301,10 @@ mod keyset {
             let mut any: Option<db::Condition> = None;
 
             for (index, order) in self.orders.iter().enumerate() {
-                let operator = if order.descending != backwards {
-                    Operator::Less
-                } else {
+                let operator = if order.descending == backwards {
                     Operator::Greater
+                } else {
+                    Operator::Less
                 };
                 let mut all = values[index].condition(order.column, operator);
 

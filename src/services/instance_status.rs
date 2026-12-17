@@ -161,7 +161,7 @@ async fn projects_count() -> laravel::Result<u64> {
 /// The events received in the last `minutes` minutes, in all the projects.
 ///
 /// `events` has no index on `received_at` alone. The filter on the project ids lets the
-/// (project_id, received_at) index serve the count, so the count reads only the new events, not
+/// (`project_id`, `received_at`) index serve the count, so the count reads only the new events, not
 /// the whole table.
 pub async fn events_since(minutes: i64) -> laravel::Result<u64> {
     let now = laravel::now().timestamp();

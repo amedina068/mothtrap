@@ -1,6 +1,6 @@
 //! The security page: the password change and two-factor authentication.
 
-use laravel::auth::{Auth, Authenticated};
+use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;

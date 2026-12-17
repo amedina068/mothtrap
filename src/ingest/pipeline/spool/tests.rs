@@ -1,11 +1,9 @@
 use std::assert_matches;
-use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::sync::Weak;
 
 use super::frame::{HEADER_BYTES, frame, parse_frames};
 use super::reader::{CURSOR_FILE, CURSOR_TMP_FILE, write_cursor};
-use super::writer::{Request, Writer};
 use super::*;
 
 fn records(reader: &mut Reader) -> Vec<Vec<u8>> {
@@ -25,7 +23,7 @@ async fn records_come_back_in_order_and_files_go_away() {
     assert_eq!(spool.pending(), 2);
     assert_eq!(records(&mut reader), vec![b"one".to_vec(), b"two".to_vec()]);
     assert_eq!(spool.pending(), 0);
-    assert!(records(&mut reader).is_empty());
+    assert_eq!(records(&mut reader), [] as [Vec<u8>; 0]);
 }
 
 #[tokio::test]
@@ -196,7 +194,7 @@ async fn the_open_deletes_the_segments_before_the_cursor() {
     assert!(!segment_path(dir.path(), 1).exists(), "the acknowledged segment stays");
     assert_eq!(spool.size(), fs::metadata(segment_path(dir.path(), 2)).unwrap().len());
     assert_eq!(spool.pending(), 0);
-    assert!(records(&mut reader).is_empty());
+    assert_eq!(records(&mut reader), [] as [Vec<u8>; 0]);
 }
 
 #[tokio::test]

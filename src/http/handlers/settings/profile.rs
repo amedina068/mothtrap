@@ -1,6 +1,6 @@
 //! The profile page: the name and the email address.
 
-use laravel::auth::{Auth, Authenticated, MustVerifyEmail};
+use laravel::auth::{Auth, MustVerifyEmail};
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::mail;
@@ -54,7 +54,9 @@ pub async fn update(
     Authenticated(mut user): Authenticated<User>,
     Valid(form): Valid<UpdateProfile>,
 ) -> laravel::Result<Redirect> {
-    if form.email != user.email {
+    if form.email == user.email {
+        profile::change_name(&mut user, form.name).await?;
+    } else {
         let password = form.password.as_ref().filter(|password| !password.as_str().is_empty());
         let Some(password) = password else {
             invalid!(password => PASSWORD_REQUIRED);
@@ -66,8 +68,6 @@ pub async fn update(
         let old_email = user.email.clone();
         profile::change_name_and_email(&mut user, form.name, form.email).await?;
         notify_old_address(old_email, user.email.clone()).await;
-    } else {
-        profile::change_name(&mut user, form.name).await?;
     }
 
     inertia::flash("toast", json!({ "type": "success", "message": "Profile updated." }))?;

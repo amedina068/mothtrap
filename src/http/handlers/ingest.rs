@@ -4,7 +4,6 @@
 //! parses a JSON or form body, and the ingest reads the body as a stream with its own limits.
 
 use axum::extract::Request as RawRequest;
-use laravel::http::{Request, Response};
 use laravel::prelude::*;
 
 use crate::ingest::http::{health, rollbar, sentry};
@@ -52,7 +51,7 @@ fn sent_path(request: &RawRequest) -> &str {
     request
         .extensions()
         .get::<axum::extract::OriginalUri>()
-        .map_or(request.uri().path(), |original| original.0.path())
+        .map_or_else(|| request.uri().path(), |original| original.0.path())
 }
 
 /// The 404 of a path that looks like an ingest route: `{"error": "not_found"}`.

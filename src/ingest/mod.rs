@@ -266,6 +266,10 @@ impl Ingest {
 
     /// The service of the container. A test app with no `RUSTYBAR_SPOOL_DIR` gets a temporary
     /// spool folder.
+    #[expect(
+        clippy::used_underscore_binding,
+        reason = "the field only keeps the temporary spool folder until the ingest drops"
+    )]
     pub async fn from_config(config: &laravel::config::Config) -> laravel::Result<Self> {
         let ingest_config = config.section::<config::IngestConfig>();
         let mut settings = ingest_config

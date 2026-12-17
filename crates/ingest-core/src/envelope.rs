@@ -167,7 +167,7 @@ mod tests {
     fn an_item_of_length_zero() {
         let envelope = parse(b"{}\n{\"type\":\"attachment\",\"length\":0}\n\n").unwrap();
         assert_eq!(envelope.items.len(), 1);
-        assert!(envelope.items[0].payload.is_empty());
+        assert_eq!(envelope.items[0].payload, b"");
     }
 
     #[test]
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn an_envelope_with_too_many_items_is_an_error() {
-        let max = crate::limits::http::MAX_ENVELOPE_ITEMS;
+        let max = MAX_ENVELOPE_ITEMS;
         let items = |count: usize| {
             let mut body = b"{}\n".to_vec();
             for _ in 0..count {

@@ -1,7 +1,8 @@
-//! The public docs for agents and API clients: `/llms.txt`, `/skill.md`, the OpenAPI document at
+//! The public docs for agents and API clients: `/llms.txt`, `/skill.md`, the `OpenAPI` document at
 //! `/docs/api.json` and its reference page at `/docs/api`. The PHP app served all four with no
 //! login, so they stay public. They hold no secret.
 
+use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use laravel::prelude::*;
@@ -10,7 +11,7 @@ use serde_json::{Value, json};
 use crate::services::{agent_docs, app_url};
 use crate::support::html::escape;
 
-/// The committed OpenAPI document. `docs/api/openapi.yaml` is the source, and a test checks that
+/// The committed `OpenAPI` document. `docs/api/openapi.yaml` is the source, and a test checks that
 /// both files list the same paths.
 static OPENAPI: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../docs/api/openapi.json")).expect("docs/api/openapi.json is JSON")
@@ -30,7 +31,7 @@ fn text(body: String, content_type: &'static str) -> Response {
     (StatusCode::OK, [("content-type", content_type)], body).into_response()
 }
 
-/// The OpenAPI document with the API URL of this instance.
+/// The `OpenAPI` document with the API URL of this instance.
 pub fn document() -> Value {
     let mut document = OPENAPI.clone();
     document["servers"] = json!([{ "url": format!("{}/api/v1", app_url::root()), "description": "This instance" }]);
@@ -53,13 +54,14 @@ pub async fn reference() -> Response {
             let summary = operation["summary"].as_str().unwrap_or_default();
             let description = operation["description"].as_str().unwrap_or_default();
 
-            rows.push_str(&format!(
-                "<section><h2><code>{} /api/v1{}</code> {}</h2><p>{}</p></section>\n",
+            let _ = writeln!(
+                rows,
+                "<section><h2><code>{} /api/v1{}</code> {}</h2><p>{}</p></section>",
                 escape(&method.to_uppercase()),
                 escape(path),
                 escape(summary),
                 escape(description).replace('\n', "<br>"),
-            ));
+            );
         }
     }
 

@@ -235,7 +235,9 @@ impl Checker<'_> {
                     format!("The {name} field prohibits {other} from being present."),
                 )
             }),
-            Rule::Date => (!value.as_str().is_some_and(|text| time(text).is_some()))
+            Rule::Date => value
+                .as_str()
+                .is_none_or(|text| time(text).is_none())
                 .then(|| ("date", format!("The {name} field must be a valid date."))),
             Rule::AfterNow => {
                 let after = value
@@ -270,7 +272,7 @@ fn size(value: &Value, numeric: bool, list: bool) -> Option<Size> {
         Value::String(text) if numeric => Some(
             text.trim()
                 .parse::<f64>()
-                .map_or(Size::Characters(text.chars().count() as i64), Size::Number),
+                .map_or_else(|_| Size::Characters(text.chars().count() as i64), Size::Number),
         ),
         Value::String(text) => Some(Size::Characters(text.chars().count() as i64)),
         _ => None,
@@ -357,7 +359,10 @@ mod tests {
     use super::*;
 
     fn run(arguments: Value, rules: &[(&str, &[Rule])]) -> Result<(), String> {
-        let map = arguments.as_object().cloned().unwrap_or_default();
+        let map = match arguments {
+            Value::Object(map) => map,
+            _ => Map::new(),
+        };
 
         Args::new(&map).validate(rules)
     }

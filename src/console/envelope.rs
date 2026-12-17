@@ -58,7 +58,7 @@ pub fn write_envelope(
 }
 
 /// The text of the envelope. The keys keep the order of the code, because the workspace turns
-/// on the `preserve_order` feature of serde_json.
+/// on the `preserve_order` feature of `serde_json`.
 fn envelope_text(command: &str, exit_code: u8, data: &impl Serialize, errors: &[ErrorItem]) -> laravel::Result<String> {
     let data = match serde_json::to_value(data)? {
         Value::Null => json!({}),

@@ -1,6 +1,8 @@
 //! The Sentry input: the `event` item of an envelope, and the body of
 //! `/store/`. `docs/event-model.md`, "The Sentry input", gives the rules.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 use super::{
@@ -88,7 +90,7 @@ pub(crate) fn message(value: &Value) -> Option<Message> {
         }),
         Value::Object(map) => {
             let template = text(map.get("message"), MAX_MESSAGE_CHARS);
-            let formatted = text(map.get("formatted"), MAX_MESSAGE_CHARS).or(template.clone())?;
+            let formatted = text(map.get("formatted"), MAX_MESSAGE_CHARS).or_else(|| template.clone())?;
             let params = match map.get("params") {
                 Some(Value::Array(items)) if !items.is_empty() => {
                     Some(items.iter().map(|item| free_value(item, 1)).collect())
@@ -195,7 +197,7 @@ const USER_FIELDS: [&str; 6] = ["id", "email", "username", "name", "ip_address",
 fn user(value: &Value, client_ip: Option<&str>) -> Option<User> {
     let map = value.as_object()?;
     let ip_address = match map.get("ip_address") {
-        Some(Value::String(ip)) if AUTO_IP.contains(&ip.as_str()) => client_ip.map(str::to_string),
+        Some(Value::String(ip)) if AUTO_IP.contains(&ip.as_str()) => client_ip.map(str::to_owned),
         other => text(other, MAX_IP_ADDRESS_CHARS),
     };
     let mut data = match map.get("data") {
@@ -277,7 +279,7 @@ pub(crate) fn pairs_map(value: &Value) -> Option<StringMap> {
             },
         };
         result
-            .entry(name.to_string())
+            .entry(name.to_owned())
             .and_modify(|existing| {
                 existing.push_str(", ");
                 existing.push_str(&text);
@@ -312,7 +314,7 @@ fn cookies(value: &Value) -> Option<StringMap> {
                 .filter_map(|part| {
                     let (name, value) = part.split_once('=')?;
                     let name = name.trim();
-                    (!name.is_empty()).then(|| (name.to_string(), value.trim().to_string()))
+                    (!name.is_empty()).then(|| (name.to_owned(), value.trim().to_owned()))
                 })
                 .collect();
             (!map.is_empty()).then_some(map)
@@ -329,7 +331,7 @@ fn contexts(value: &Value) -> Option<Contexts> {
         browser: None,
         device: None,
         trace: None,
-        other: Default::default(),
+        other: BTreeMap::new(),
     };
     for (name, value) in map {
         let Value::Object(context) = value else {
@@ -413,7 +415,7 @@ fn tags(value: &Value) -> Option<StringMap> {
             return;
         }
         if let Some(value) = scalar_string(value) {
-            tags.insert(key.to_string(), cut_owned(value, MAX_TAG_VALUE_CHARS));
+            tags.insert(key.to_owned(), cut_owned(value, MAX_TAG_VALUE_CHARS));
         }
     };
     match value {
@@ -455,7 +457,7 @@ fn sdk(value: &Value) -> Option<Sdk> {
         Some(Value::Array(items)) if !items.is_empty() => Some(
             items
                 .iter()
-                .filter_map(|item| item.as_str().map(str::to_string))
+                .filter_map(|item| item.as_str().map(str::to_owned))
                 .collect(),
         ),
         _ => None,

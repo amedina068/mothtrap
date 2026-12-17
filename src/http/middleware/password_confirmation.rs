@@ -1,4 +1,4 @@
-use laravel::http::{IntoResponse, Next, middleware};
+use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 use serde_json::json;
 
@@ -18,7 +18,7 @@ pub async fn require_password(request: Request, next: Next) -> laravel::Result<R
     if request.expects_json() {
         let body = Json(json!({ "message": "Password confirmation required." }));
 
-        return Ok((laravel::http::StatusCode::LOCKED, body).into_response());
+        return Ok((StatusCode::LOCKED, body).into_response());
     }
 
     password_confirmation::remember_intended(session, &request);

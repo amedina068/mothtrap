@@ -2,7 +2,6 @@
 //! authentication. The session keeps the user id in `login.id` until the right code arrives.
 
 use laravel::auth::Auth;
-use laravel::http::IntoResponse;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};

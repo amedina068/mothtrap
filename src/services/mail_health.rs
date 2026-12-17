@@ -32,7 +32,7 @@ pub fn local_transport() -> Option<String> {
         match mail.mailers.get(&name) {
             Some(MailerConfig::Log) => return Some(name),
             None if name == "log" => return Some(name),
-            Some(MailerConfig::Failover(failover)) => name = failover.mailers.first()?.clone(),
+            Some(MailerConfig::Failover(failover)) => name.clone_from(failover.mailers.first()?),
             _ => return None,
         }
     }

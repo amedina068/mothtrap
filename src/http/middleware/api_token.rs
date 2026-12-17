@@ -130,6 +130,10 @@ pub async fn throttle_token(
 impl<S: Send + Sync> FromRequestParts<S> for ApiToken {
     type Rejection = Response;
 
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the trait declares the method as an async fn"
+    )]
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Response> {
         parts.extensions.get::<Self>().cloned().ok_or_else(unauthenticated)
     }

@@ -98,6 +98,7 @@ impl RpcError {
         }
     }
 
+    #[must_use]
     pub fn with_data(mut self, data: Value) -> Self {
         self.data = Some(Box::new(data));
         self
@@ -332,15 +333,18 @@ async fn run(server: ServerKind, caller: &Caller, request: &Request<'_>) -> Resu
                 "params": { "_meta": meta, "notifications": {} },
             });
 
-            return Ok(vec![acknowledged, result_message(request.id, json!({ "_meta": meta }))]);
+            return Ok(vec![
+                acknowledged,
+                result_message(request.id, &json!({ "_meta": meta })),
+            ]);
         }
         _ => unreachable!("the method list holds each method"),
     };
 
-    Ok(vec![result_message(request.id, result)])
+    Ok(vec![result_message(request.id, &result)])
 }
 
-fn result_message(id: &Value, result: Value) -> Value {
+fn result_message(id: &Value, result: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
@@ -411,7 +415,7 @@ fn list_page(request: &Request<'_>) -> Result<(usize, usize), RpcError> {
         messages.push("The cursor field must be a string.");
     }
 
-    let size = match per_page.map(|per_page| per_page.as_i64()) {
+    let size = match per_page.map(Value::as_i64) {
         None => None,
         Some(Some(size)) => {
             if size < 1 {
@@ -466,7 +470,7 @@ fn tools_list(server: ServerKind, caller: &Caller, request: &Request<'_>) -> Res
 }
 
 /// The tools that the caller can see. A product token sees only the tools of its abilities.
-fn visible_tools<'a>(server: ServerKind, caller: &'a Caller) -> impl Iterator<Item = &'static Value> + 'a {
+fn visible_tools(server: ServerKind, caller: &Caller) -> impl Iterator<Item = &'static Value> + '_ {
     server.definitions().iter().filter(move |tool| {
         let name = tool["name"].as_str().unwrap_or_default();
 
@@ -511,7 +515,7 @@ async fn tools_call(server: ServerKind, caller: &Caller, request: &Request<'_>) 
 }
 
 /// The arguments of v0.2.0 that a tool refuses with a message of its own, for example
-/// "Use muted_until.".
+/// "Use `muted_until`.".
 const OLD_ARGUMENTS: [(&str, &str); 1] = [("mute-issue", "until")];
 
 /// The error for the arguments that the input schema of the tool does not list. The tool would
