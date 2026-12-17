@@ -3,7 +3,7 @@
 
 mod support;
 
-use app::actions::project_keys::create_rustybar_keys;
+use app::actions::project_keys::{create_rustybar_keys, digest};
 use app::models::{KeyKind, KeyScope, ProjectId, ProjectKey, Role};
 use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
 use laravel::model::create;
@@ -512,26 +512,46 @@ async fn the_debug_output_of_a_key_hides_the_value(_app: Application) -> laravel
     Ok(())
 }
 
-/// The rustybar keys of the project: the server key, then the browser key.
-async fn rustybar_keys(project_id: ProjectId) -> laravel::Result<(ProjectKey, ProjectKey)> {
-    create_rustybar_keys(project_id).await?;
-    let mut keys = ProjectKey::query()
-        .filter(ProjectKey::project_id.eq(project_id) & ProjectKey::kind.eq(KeyKind::Rustybar))
-        .order_by(ProjectKey::id.asc())
-        .get()
-        .await?;
-    let browser = keys.pop().expect("the browser key");
-    let server = keys.pop().expect("the server key");
-    assert_eq!(server.scope, Some(KeyScope::Server));
-    assert_eq!(browser.scope, Some(KeyScope::Browser));
+/// The rustybar keys of the project: the server key, its full value, and the browser key.
+async fn rustybar_keys(project_id: ProjectId) -> laravel::Result<(ProjectKey, String, ProjectKey)> {
+    let created = create_rustybar_keys(project_id).await?;
+    let browser = ProjectKey::query()
+        .filter(
+            ProjectKey::project_id.eq(project_id)
+                & ProjectKey::kind.eq(KeyKind::Rustybar)
+                & ProjectKey::scope.eq(KeyScope::Browser),
+        )
+        .first()
+        .await?
+        .expect("the browser key");
+    assert_eq!(created.key.scope, Some(KeyScope::Server));
 
-    Ok((server, browser))
+    Ok((created.key, created.value.to_string(), browser))
+}
+
+/// The hint of a server key on the pages: `rbs_`, 28 dots and the last 4 characters of the key.
+fn hint(server_key: &str) -> String {
+    format!("rbs_{}{}", "•".repeat(28), &server_key[32..])
 }
 
 #[laravel::test]
-async fn the_keys_page_masks_the_server_key_and_shows_the_browser_key(app: Application) -> laravel::Result<()> {
+async fn the_database_holds_only_the_digest_of_a_server_key(_app: Application) -> laravel::Result<()> {
+    let (_, _, project) = project_workspace(Role::Owner).await?;
+    let (server, value, browser) = rustybar_keys(project.id).await?;
+
+    assert!(value.starts_with("rbs_") && value.len() == 36);
+    assert_eq!(Some(server.public_key.clone()), digest(&value));
+    assert_ne!(server.public_key.as_str(), value);
+    // A browser key is public, so it stays in clear text.
+    assert!(browser.public_key.starts_with("rbp_") && browser.public_key.len() == 36);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_keys_page_shows_the_hint_of_the_server_key_and_the_browser_key(app: Application) -> laravel::Result<()> {
     let (_, organization, project) = project_workspace(Role::Owner).await?;
-    let (server, browser) = rustybar_keys(project.id).await?;
+    let (server, value, browser) = rustybar_keys(project.id).await?;
     key(&project, "Default", KeyKind::Sentry, None).await?;
 
     for role in [Role::Member, Role::Admin, Role::Owner] {
@@ -545,7 +565,7 @@ async fn the_keys_page_masks_the_server_key_and_shows_the_browser_key(app: Appli
             .equals("keys.0.name", "Server key")
             .equals("keys.0.kind", "rustybar")
             .equals("keys.0.scope", "server")
-            .equals("keys.0.public_key", format!("rbs_{}", "•".repeat(32)))
+            .equals("keys.0.public_key", hint(&value))
             .equals("keys.0.masked", true)
             .equals("keys.0.dsn", json!(null))
             .equals("keys.0.is_active", true)
@@ -555,6 +575,7 @@ async fn the_keys_page_masks_the_server_key_and_shows_the_browser_key(app: Appli
             .equals("keys.1.public_key", browser.public_key.as_str())
             .equals("keys.1.masked", false)
             .equals("keys.2.kind", "sentry");
+        assert!(!response.text().contains(&value), "{role:?} page");
         assert!(!response.text().contains(server.public_key.as_str()), "{role:?} page");
     }
 
@@ -564,7 +585,7 @@ async fn the_keys_page_masks_the_server_key_and_shows_the_browser_key(app: Appli
 #[laravel::test]
 async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Application) -> laravel::Result<()> {
     let (admin, _, project) = project_workspace(Role::Admin).await?;
-    let (server, browser) = rustybar_keys(project.id).await?;
+    let (server, value, browser) = rustybar_keys(project.id).await?;
     let keys = keys_url(project.id);
 
     let rotated = app
@@ -573,19 +594,28 @@ async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Applicati
         .from(&keys)
         .await;
     rotated.assert_redirect_to(&keys);
-    let new_value = fresh(&server).await?.public_key;
-    assert_ne!(new_value, server.public_key);
-    assert!(new_value.starts_with("rbs_") && new_value.len() == 36);
 
-    app.get(&keys)
-        .acting_as(&admin)
-        .with_cookies_from(&rotated)
-        .await
-        .assert_inertia()
-        .flash(
-            "server_token",
-            json!({ "id": server.id, "name": "Server key", "value": new_value.as_str() }),
-        );
+    let page = app.get(&keys).acting_as(&admin).with_cookies_from(&rotated).await;
+    let inertia = page.assert_inertia();
+    inertia
+        .flash("server_token.id", server.id)
+        .flash("server_token.name", "Server key");
+    let new_value = inertia.page().flash["server_token"]["value"]
+        .as_str()
+        .expect("the flash has the new key")
+        .to_owned();
+    assert!(new_value.starts_with("rbs_") && new_value.len() == 36);
+    assert_ne!(new_value, value);
+    // The database holds the digest of the new key, and the page shows its hint.
+    let stored = fresh(&server).await?.public_key;
+    assert_eq!(Some(stored.clone()), digest(&new_value));
+    inertia.equals("keys.0.public_key", hint(&new_value));
+
+    // The next page has no flash, and no copy of the key.
+    let next = app.get(&keys).acting_as(&admin).with_cookies_from(&page).await;
+    next.assert_inertia().missing_flash("server_token");
+    assert!(!next.text().contains(&new_value));
+    assert!(!next.text().contains(stored.as_str()));
 
     // A browser key is public, so a rotate shows it on the page with no flash.
     app.post(format!("{keys}/{}/rotate", browser.id))
@@ -602,32 +632,21 @@ async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Applicati
 }
 
 #[laravel::test]
-async fn an_admin_reveals_disables_and_limits_a_server_key(app: Application) -> laravel::Result<()> {
+async fn a_server_key_has_no_reveal_and_an_admin_disables_and_limits_it(app: Application) -> laravel::Result<()> {
     let (admin, _, project) = project_workspace(Role::Admin).await?;
-    let (server, browser) = rustybar_keys(project.id).await?;
+    let (server, _, browser) = rustybar_keys(project.id).await?;
     let keys = keys_url(project.id);
     let confirmed = json!({ PASSWORD_CONFIRMED_AT: laravel::now().timestamp().as_second() });
 
-    let revealed = app
-        .post(format!("{keys}/{}/reveal", server.id))
-        .acting_as(&admin)
-        .with_session(confirmed.clone())
-        .from(&keys)
-        .await;
-    revealed.assert_redirect_to(&keys);
-    app.get(&keys)
-        .acting_as(&admin)
-        .with_cookies_from(&revealed)
-        .await
-        .assert_inertia()
-        .flash("server_token.value", server.public_key.as_str());
-
-    // A browser key is public, so it has nothing to reveal.
-    app.post(format!("{keys}/{}/reveal", browser.id))
-        .acting_as(&admin)
-        .with_session(confirmed)
-        .await
-        .assert_not_found();
+    // The database holds only the digest of a server key, so nobody can see it again. A
+    // browser key is public, so it has nothing to reveal.
+    for key in [&server, &browser] {
+        app.post(format!("{keys}/{}/reveal", key.id))
+            .acting_as(&admin)
+            .with_session(confirmed.clone())
+            .await
+            .assert_not_found();
+    }
 
     let key_url = format!("{keys}/{}", server.id);
     app.patch(&key_url)

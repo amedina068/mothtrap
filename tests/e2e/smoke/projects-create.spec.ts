@@ -87,6 +87,13 @@ test.describe('new project page', () => {
                 name: 'Current project: Checkout API',
             }),
         ).toBeVisible();
+
+        // The setup guide shows the new server key one time.
+        const banner = page.getByRole('status').filter({
+            hasText: 'Copy the server key Server key now.',
+        });
+        await expect(banner).toBeVisible();
+        await expect(banner.locator('code')).toHaveText(/^rbs_[0-9a-f]{32}$/);
     });
 
     test('shows the server error under an empty name', async ({ page }) => {

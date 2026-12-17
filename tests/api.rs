@@ -4,7 +4,7 @@
 mod support;
 
 use app::actions::project_keys;
-use app::models::{IssueComment, Organization, PersonalAccessToken, Project, Role, User, UserId};
+use app::models::{IssueComment, KeyScope, Organization, PersonalAccessToken, Project, ProjectKey, Role, User, UserId};
 use app::services::api_tokens;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
@@ -182,16 +182,17 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
         .assert_json_missing_path("data.connection.rollbar_endpoint")
         .json();
 
-    // A read token of an owner gets the masked server token and server key: they need
-    // projects:write.
+    // A read token of an owner gets the masked server token: it needs projects:write.
     assert_eq!(
         body["data"]["connection"]["rollbar"]["access_token_masked"],
         json!(true)
     );
+    // The database holds only the digest of the server key, so a show has its hint only.
     let rustybar = &body["data"]["connection"]["rustybar"];
     assert_eq!(rustybar["url"], json!("http://localhost"));
-    assert_eq!(rustybar["server_key_masked"], json!(true));
-    assert_eq!(rustybar["server_key"], json!(format!("rbs_{}", "•".repeat(32))));
+    assert_eq!(rustybar["server_key"], Value::Null);
+    assert!(is_server_key_hint(&rustybar["server_key_hint"]), "{rustybar}");
+    assert!(rustybar.get("server_key_masked").is_none());
     assert!(
         rustybar["browser_key"]
             .as_str()
@@ -223,9 +224,10 @@ async fn an_owner_write_token_sees_the_server_token(app: Application) -> laravel
         .assert_json_path_where("data.connection.rollbar.access_token", |token: String| {
             token.len() == 32 && !token.contains('•')
         })
-        .assert_json_path("data.connection.rustybar.server_key_masked", false)
-        .assert_json_path_where("data.connection.rustybar.server_key", |key: String| {
-            is_rustybar_key(&key, "rbs_")
+        // Also an owner with projects:write gets only the hint of the server key.
+        .assert_json_path("data.connection.rustybar.server_key", Value::Null)
+        .assert_json_path_where("data.connection.rustybar.server_key_hint", |hint: Value| {
+            is_server_key_hint(&hint)
         });
 
     Ok(())
@@ -236,10 +238,12 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Admin).await?;
     let token = token(&user, &["projects:write"]).await;
 
-    app.post("/api/v1/projects")
+    let created = app
+        .post("/api/v1/projects")
         .token(&token)
         .json(json!({ "name": "Mobile", "platform": "react" }))
-        .await
+        .await;
+    created
         .assert_created()
         .assert_json_path("data.name", "Mobile")
         .assert_json_path("data.platform", "react")
@@ -254,6 +258,26 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .assert_json_path("data.connection.dsn", Value::Null)
         .assert_json_path("data.connection.rollbar.access_token", Value::Null)
         .assert_json_path("data.connection.rollbar.access_token_masked", false);
+
+    // The create answer has the full server key one time. A show has its hint only.
+    let created = created.json();
+    let server_key = created["data"]["connection"]["rustybar"]["server_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let shown = app
+        .get(format!("/api/v1/projects/{}", created["data"]["id"]))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.connection.rustybar.server_key", Value::Null)
+        .assert_json_path(
+            "data.connection.rustybar.server_key_hint",
+            format!("rbs_{}{}", "•".repeat(28), &server_key[32..]),
+        )
+        .text();
+    assert!(!shown.contains(&server_key));
+    assert!(!shown.contains(":sha256:"), "the digest never goes out");
 
     app.post("/api/v1/projects")
         .token(&token)
@@ -848,6 +872,42 @@ async fn a_token_request_writes_to_the_database_at_most_one_time(app: Applicatio
         used.last_used_at.map(laravel::time::Timestamp::as_second),
         Some(laravel::now().timestamp().as_second())
     );
+
+    Ok(())
+}
+
+/// The database holds only the digest of a server key. No answer and no page has the digest.
+#[laravel::test]
+async fn no_answer_and_no_page_holds_the_digest_of_a_server_key(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let stored = ProjectKey::query()
+        .filter(ProjectKey::project_id.eq(project.id) & ProjectKey::scope.eq(KeyScope::Server))
+        .first()
+        .await?
+        .expect("the server key")
+        .public_key;
+    assert!(stored.starts_with("rbs_"));
+    let token = token(&user, &["projects:read", "projects:write"]).await;
+
+    for url in [
+        "/api/v1/projects".to_owned(),
+        format!("/api/v1/projects/{}", project.id),
+    ] {
+        let text = app.get(&url).token(&token).await.assert_ok().text();
+
+        assert!(!text.contains(stored.as_str()), "{url}");
+        assert!(!text.contains(":sha256:"), "{url}");
+    }
+
+    for url in [
+        format!("/projects/{}/keys", project.id),
+        format!("/projects/{}/first-event", project.id),
+    ] {
+        let text = app.get(&url).acting_as(&user).await.assert_ok().text();
+
+        assert!(!text.contains(stored.as_str()), "{url}");
+        assert!(!text.contains(":sha256:"), "{url}");
+    }
 
     Ok(())
 }

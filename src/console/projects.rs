@@ -60,8 +60,8 @@ pub async fn project_create(
         };
     };
 
-    let project = match instance_projects::create(&found, &name, platform.as_deref()).await? {
-        Ok(project) => project,
+    let created = match instance_projects::create(&found, &name, platform.as_deref()).await? {
+        Ok(created) => created,
         Err(invalid) => {
             return output.fail(
                 EXIT_BAD_INPUT,
@@ -71,18 +71,21 @@ pub async fn project_create(
             );
         }
     };
+    let project = created.project;
 
     if legacy_keys {
         create_legacy_keys(project.id).await?;
     }
 
-    let described = projects::describe(&project, None).await?;
+    // The full server key shows only here, one time.
+    let mut described = projects::describe(&project, None).await?;
+    projects::with_server_key(&mut described, &created.server_key.value);
 
     if !output.wants_json() {
         output.note(format!("Created the project \"{}\" in {}.", project.name, found.name));
         output.line(format!("  rustybar URL: {}", text(&described["rustybar"]["url"])));
         output.line(format!(
-            "  rustybar server key: {}",
+            "  rustybar server key (keep it secret, it shows only now): {}",
             text(&described["rustybar"]["server_key"])
         ));
         output.line(format!(

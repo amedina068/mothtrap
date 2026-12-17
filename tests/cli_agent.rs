@@ -6,7 +6,7 @@ mod cli_support;
 use app::actions::project_keys;
 use app::models::{Organization, Project, ProjectId, User};
 use app::services::{api_tokens, two_factor};
-use cli_support::{first_project, is_rustybar_key, owner, run_json};
+use cli_support::{first_project, is_rustybar_key, is_server_key_hint, owner, run_json};
 use laravel::hash;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -241,7 +241,16 @@ async fn project_create_returns_the_rustybar_keys_and_the_legacy_keys_on_request
         project["rustybar"]["browser_key"].as_str().unwrap(),
         "rbp_"
     ));
-    assert!(project["rustybar"].get("server_key_masked").is_none());
+    // The create answer has the full server key one time, and its hint.
+    let server_key = project["rustybar"]["server_key"].as_str().unwrap().to_owned();
+    assert_eq!(
+        project["rustybar"]["server_key_hint"],
+        format!("rbs_{}{}", "•".repeat(28), &server_key[32..])
+    );
+    let slug = project["slug"].as_str().unwrap().to_owned();
+    let (_, keys, raw) = run_json(&app, &["project:keys", &slug]).await;
+    assert_eq!(keys["data"]["rustybar"]["server_key"], Value::Null);
+    assert!(!raw.contains(&server_key), "the CLI shows a server key one time");
     assert_eq!(project["dsn"], Value::Null);
     assert_eq!(project["rollbar"]["access_token"], Value::Null);
     assert_eq!(project["rollbar"]["endpoint"], "http://localhost/api/1/");
@@ -332,6 +341,8 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
     assert_eq!(projects.len(), 1);
     assert_eq!(projects[0]["name"], "Shop");
     assert!(projects[0].get("dsn").is_some());
+    assert_eq!(projects[0]["rustybar"]["server_key"], Value::Null);
+    assert!(is_server_key_hint(&projects[0]["rustybar"]["server_key_hint"]));
     assert_eq!(projects[0]["rollbar"]["endpoint"], "http://localhost/api/1/");
     assert_eq!(projects[0]["unresolved_issues"], 0);
 
@@ -366,15 +377,19 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
                 .unwrap()["public_key"]
                 .clone()
         };
+        // The database holds only the digest of the server key: the CLI shows its hint.
         assert_eq!(
             json["data"]["rustybar"],
             json!({
                 "url": "http://localhost",
-                "server_key": rustybar_key("server"),
+                "server_key": null,
+                "server_key_hint": rustybar_key("server"),
                 "browser_key": rustybar_key("browser"),
             })
         );
-        assert!(is_rustybar_key(rustybar_key("server").as_str().unwrap(), "rbs_"));
+        assert!(is_server_key_hint(&rustybar_key("server")));
+        assert!(is_rustybar_key(rustybar_key("browser").as_str().unwrap(), "rbp_"));
+        assert!(!json.to_string().contains(":sha256:"), "the digest never goes out");
         let sentry = json["data"]["keys"]
             .as_array()
             .unwrap()

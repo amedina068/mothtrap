@@ -1,4 +1,5 @@
-use app::models::{AlertRule, Organization, OrganizationUser, Project, ProjectKey, Role, User};
+use app::actions::project_keys;
+use app::models::{AlertRule, KeyScope, Organization, OrganizationUser, Project, ProjectKey, Role, User};
 use app::services::instance_setup;
 use laravel::testing::prelude::*;
 
@@ -120,6 +121,25 @@ async fn the_form_creates_the_owner_the_organization_and_the_project(app: Applic
             .await?,
         1
     );
+
+    // The first-run page shows the new server key one time. The database holds its digest.
+    let owner = User::query().first().await?.expect("the owner");
+    let first_run = app
+        .get(format!("/projects/{}/first-event", project.id))
+        .acting_as(&owner)
+        .with_cookies_from(&response)
+        .await;
+    let inertia = first_run.assert_inertia();
+    let value = inertia.page().flash["server_token"]["value"]
+        .as_str()
+        .expect("the flash has the server key")
+        .to_owned();
+    let server = ProjectKey::query()
+        .filter(ProjectKey::project_id.eq(project.id) & ProjectKey::scope.eq(KeyScope::Server))
+        .first()
+        .await?
+        .expect("the server key");
+    assert_eq!(Some(server.public_key), project_keys::digest(&value));
 
     Ok(())
 }

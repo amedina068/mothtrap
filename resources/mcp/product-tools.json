@@ -2,7 +2,7 @@
     {
         "name": "list-projects",
         "title": "List projects",
-        "description": "Lists the projects of your organizations: id, name, slug, platform, organization, the count of unresolved issues, the time of the last issue, the rustybar URL, server key and browser key, and the legacy Sentry DSN and Rollbar endpoint and token. Only an owner or an admin with a projects:write token gets the rustybar server key and the Rollbar server token. Other callers get masked values (server_key_masked and access_token_masked are true). Use the slug or the id as the project argument of list-issues and list-releases.",
+        "description": "Lists the projects of your organizations: id, name, slug, platform, organization, the count of unresolved issues, the time of the last issue, the rustybar URL, the hint of the server key and the browser key, and the legacy Sentry DSN and Rollbar endpoint and token. The server key shows only when it is new. Only an owner or an admin with a projects:write token gets the Rollbar server token. Other callers get a masked value (access_token_masked is true). Use the slug or the id as the project argument of list-issues and list-releases.",
         "inputSchema": {
             "properties": {
                 "per_page": {

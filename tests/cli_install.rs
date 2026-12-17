@@ -94,12 +94,28 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
 
 #[laravel::test]
 async fn a_second_run_returns_exists_and_creates_nothing(app: Application) -> laravel::Result<()> {
-    let (first, _, _) = run_json(&app, &install(&[])).await;
-    let (code, json, _) = run_json(&app, &["install", "--name=Other", "--email=other@example.com"]).await;
+    let (first, created, _) = run_json(&app, &install(&[])).await;
+    let (code, json, raw) = run_json(&app, &["install", "--name=Other", "--email=other@example.com"]).await;
 
     assert_eq!(first, 0);
     assert_eq!(code, 0);
     assert_eq!(json["data"]["status"], "exists");
+    // The first run shows the server key one time. The second run has only its hint.
+    let server_key = created["data"]["project"]["rustybar"]["server_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(json["data"]["project"]["rustybar"]["server_key"], Value::Null);
+    assert_eq!(
+        json["data"]["project"]["rustybar"]["server_key_hint"],
+        format!("rbs_{}{}", "•".repeat(28), &server_key[32..])
+    );
+    assert!(!raw.contains(&server_key));
+    let stored = ProjectKey::query()
+        .filter(ProjectKey::kind.eq(KeyKind::Rustybar))
+        .get()
+        .await?;
+    assert!(stored.iter().all(|key| key.public_key.as_str() != server_key));
     assert_eq!(json["data"]["owner"]["email"], "test@example.com");
     assert!(json["data"]["project"].is_object());
     assert_eq!(User::query().count().await?, 1);

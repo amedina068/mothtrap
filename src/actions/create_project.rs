@@ -11,6 +11,7 @@
 use laravel::model::create;
 use laravel::prelude::*;
 
+use crate::actions::project_keys::CreatedKey;
 use crate::actions::{last_owner, project_keys};
 use crate::models::{AlertRule, Organization, OrganizationId, Project, SignalKind};
 use crate::support::transaction;
@@ -19,11 +20,29 @@ pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
 
 pub const DEFAULT_ALERT_RULE: &str = "New issues";
 
+/// A new project and its server key. The database holds only the digest of the server key, so
+/// `server_key` is the only copy of the full key. Show it one time.
+#[derive(Debug, Clone)]
+pub struct NewProject {
+    pub project: Project,
+    pub server_key: CreatedKey,
+}
+
+/// Creates the project. Use `create_project_with_keys` when the caller shows the server key.
 pub async fn create_project(
     organization: &Organization,
     name: &str,
     platform: Option<&str>,
 ) -> laravel::Result<Project> {
+    Ok(create_project_with_keys(organization, name, platform).await?.project)
+}
+
+/// Creates the project and returns its server key one time.
+pub async fn create_project_with_keys(
+    organization: &Organization,
+    name: &str,
+    platform: Option<&str>,
+) -> laravel::Result<NewProject> {
     let organization_id = organization.id;
     let name = name.to_owned();
     let platform = platform.map(str::to_owned);
@@ -45,7 +64,7 @@ pub async fn create_project(
         })
         .await?;
 
-        project_keys::create_rustybar_keys(project.id).await?;
+        let server_key = project_keys::create_rustybar_keys(project.id).await?;
 
         create!(AlertRule {
             project_id: project.id,
@@ -54,7 +73,7 @@ pub async fn create_project(
         })
         .await?;
 
-        Ok(project)
+        Ok(NewProject { project, server_key })
     })
     .await
 }

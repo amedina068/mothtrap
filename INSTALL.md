@@ -146,7 +146,8 @@ Read these fields from `data`:
 | `login_url` | A one-time login link for the human. It works for 15 minutes. If the owner has two-factor authentication on, the link asks for the two-factor code. |
 | `app_url` | The URL of the dashboard. |
 | `project.rustybar.url` | The URL for the rustybar SDKs (`RUSTYBAR_URL`). It is the `app_url`. |
-| `project.rustybar.server_key` | The server key of the first project (`rbs_...`). It is a secret for the back end of the app (`RUSTYBAR_KEY`). |
+| `project.rustybar.server_key` | The server key of the first project (`rbs_...`). It is a secret for the back end of the app (`RUSTYBAR_KEY`). The command shows it one time, when it creates the owner. The database holds only its digest. If `status` is `exists`, the value is `null`: rotate the key on the Keys page to get a new one. |
+| `project.rustybar.server_key_hint` | The hint of the server key: `rbs_`, dots and its last 4 characters. It is not a secret. |
 | `project.rustybar.browser_key` | The browser key of the first project (`rbp_...`). It is public and goes into the front end. |
 | `project.dsn` | The Sentry DSN of the first project. It is `null`, unless you add `--legacy-keys`. |
 | `project.rollbar.endpoint` | The Rollbar endpoint for rollbar-php, rollbar-laravel and pyrollbar: `<app_url>/api/1/`. |

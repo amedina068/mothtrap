@@ -13,7 +13,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
 
 use crate::actions::create_instance_owner::{self, NewOwner};
-use crate::http::handlers::{dashboard, first_event};
+use crate::http::handlers::{dashboard, first_event, project_keys};
 use crate::models::{Project, User};
 use crate::queries;
 use crate::services::{current_organization, instance_setup};
@@ -130,13 +130,16 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
     .await?;
 
     // Another request created the first account while this one waited.
-    let Some(owner) = owner else {
+    let Some(first) = owner else {
         laravel::abort!(StatusCode::NOT_FOUND);
     };
+    let owner = first.user;
 
     // Login gives the session a new id.
     auth.login(&owner).await?;
     session.forget(SESSION_TOKEN);
+    // The first-run page shows the new server key one time.
+    project_keys::flash_server_token(&first.server_key.key, &first.server_key.value)?;
 
     // The first-run page of the first project shows the DSN and the SDK snippets.
     let redirect = match first_project(&owner).await? {

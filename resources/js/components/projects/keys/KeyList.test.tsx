@@ -59,7 +59,7 @@ const serverKey: ProjectKey = {
     id: 7,
     name: 'Server key',
     kind: 'rustybar',
-    public_key: `rbs_${'•'.repeat(32)}`,
+    public_key: `rbs_${'•'.repeat(28)}cdef`,
     masked: true,
     scope: 'server',
 };
@@ -75,8 +75,6 @@ const browserKey: ProjectKey = {
 
 describe('KeyList with rustybar keys', () => {
     function renderKeys(canManage: boolean, headingLevel?: 3 | 4) {
-        const onReveal = vi.fn();
-
         render(
             <KeyList
                 keys={[serverKey, browserKey]}
@@ -85,27 +83,29 @@ describe('KeyList with rustybar keys', () => {
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
                 onToggle={vi.fn()}
-                onReveal={onReveal}
+                onReveal={vi.fn()}
                 busy={() => false}
             />,
         );
-
-        return onReveal;
     }
 
-    it('masks the server key and reveals it on request', () => {
-        const onReveal = renderKeys(true);
+    it('shows the hint of the server key and no Reveal', () => {
+        renderKeys(true);
 
-        expect(screen.getByText(`rbs_${'•'.repeat(32)}`)).toBeInTheDocument();
+        expect(
+            screen.getByText(`rbs_${'•'.repeat(28)}cdef`),
+        ).toBeInTheDocument();
         expect(
             screen.getByText(
-                'Reveal shows the full server key one time. rustybar asks for your password first.',
+                'rustybar shows a server key one time, when it is new. Rotate this key to see a new value.',
             ),
         ).toBeInTheDocument();
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Reveal Server key' }),
-        );
-        expect(onReveal).toHaveBeenCalledWith(serverKey);
+        expect(
+            screen.queryByRole('button', { name: /^Reveal/ }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Rotate Server key' }),
+        ).toBeInTheDocument();
     });
 
     it('shows the browser key with a copy button', () => {
@@ -124,7 +124,7 @@ describe('KeyList with rustybar keys', () => {
 
         expect(
             screen.getByText(
-                'Only an owner or an admin can see this server key.',
+                'rustybar shows a server key one time, when it is new. Only an owner or an admin can rotate it.',
             ),
         ).toBeInTheDocument();
         expect(

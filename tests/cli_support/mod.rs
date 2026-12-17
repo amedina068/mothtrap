@@ -89,3 +89,10 @@ pub fn is_rustybar_key(key: &str, prefix: &str) -> bool {
     key.strip_prefix(prefix)
         .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
 }
+
+/// The hint of a server key: `rbs_`, 28 dots and the last 4 hex characters of the key.
+pub fn is_server_key_hint(hint: &Value) -> bool {
+    hint.as_str()
+        .and_then(|hint| hint.strip_prefix(&format!("rbs_{}", "•".repeat(28))))
+        .is_some_and(|last| last.len() == 4 && last.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+}

@@ -7,9 +7,9 @@
 //! body byte for byte. A few cases hold keys or times of the PHP database, so they compare the
 //! shape instead.
 //!
-//! v0.4.0 added the `rustybar` object (`url`, `server_key`, `browser_key`, `server_key_masked`) to
-//! the two project cases of the transcripts. Its keys are zeros, because these cases compare only
-//! the shape. The project of the recording also gets the legacy keys, because a new project gets
+//! v0.4.0 added the `rustybar` object (`url`, `server_key`, `server_key_hint`, `browser_key`) to
+//! the two project cases of the transcripts. A list has no server key (null), because the database
+//! holds only its digest. The other values are zeros, because these cases compare only the shape. The project of the recording also gets the legacy keys, because a new project gets
 //! only the rustybar keys.
 
 use std::sync::LazyLock;

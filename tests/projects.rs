@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use app::actions::create_project::create_project;
+use app::actions::project_keys;
 use app::models::{KeyKind, KeyScope, Organization, OrganizationUser, Project, ProjectKey, Role, User};
 use laravel::db;
 use laravel::model::create;
@@ -193,15 +194,37 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
         ]
     );
 
-    app.get(format!("/projects/{}/first-event", project.id))
+    // The first-run page shows the new server key one time. The database holds its digest.
+    let first_run = app
+        .get(format!("/projects/{}/first-event", project.id))
         .acting_as(&user)
         .with_cookies_from(&response)
-        .await
-        .assert_inertia()
+        .await;
+    let inertia = first_run.assert_inertia();
+    inertia
         .flash(
             "toast",
             json!({ "type": "success", "message": "Project Billing API created." }),
-        );
+        )
+        .flash("server_token.name", "Server key");
+    let value = inertia.page().flash["server_token"]["value"]
+        .as_str()
+        .expect("the flash has the server key")
+        .to_owned();
+    let server = ProjectKey::query()
+        .filter(ProjectKey::project_id.eq(project.id) & ProjectKey::scope.eq(KeyScope::Server))
+        .first()
+        .await?
+        .expect("the server key");
+    assert_eq!(Some(server.public_key), project_keys::digest(&value));
+
+    let again = app
+        .get(format!("/projects/{}/first-event", project.id))
+        .acting_as(&user)
+        .with_cookies_from(&first_run)
+        .await;
+    again.assert_inertia().missing_flash("server_token");
+    assert!(!again.text().contains(&value));
 
     Ok(())
 }
