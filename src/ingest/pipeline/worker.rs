@@ -214,10 +214,10 @@ pub enum WorkerError {
     #[error(transparent)]
     Db(#[from] WriteError),
     /// The worker cannot read or acknowledge the records of the spool.
-    #[error("the worker cannot read or update the spool: {0}")]
+    #[error("the worker cannot read or update the spool")]
     Spool(#[from] io::Error),
-    /// The blocking task that prepares a batch panicked or was cancelled.
-    #[error("the prepare task of the worker failed: {0}")]
+    /// A blocking task of the worker panicked or was cancelled.
+    #[error("a blocking task of the worker failed")]
     Join(#[from] JoinError),
     /// The key cache never loaded from the database. With no projects, the worker would drop
     /// each event as an event of a deleted project, so it reads no record.
@@ -243,6 +243,18 @@ async fn within<T>(limit: Duration, write: impl Future<Output = Result<T, WriteE
             limit.as_secs()
         ))))
     })
+}
+
+/// The message of an error and of each error in its source chain, joined with ": ".
+fn chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
 }
 
 /// Returns true when `ping` succeeds before `limit`. A ping that fails or
@@ -437,8 +449,15 @@ impl Worker {
         // Count only the drops of the finished records. The other records
         // come back in the next read.
         let metrics = self.state.metrics();
-        for (_, reason) in drops.iter().filter(|(index, _)| *index < done.done) {
-            tracing::warn!(?reason, "The worker dropped an event.");
+        for (index, reason) in drops.iter().filter(|(index, _)| *index < done.done) {
+            let meta = split_record(&records[*index].bytes).map(|(meta, _)| meta);
+            tracing::warn!(
+                ?reason,
+                project_id = meta.as_ref().map(|meta| meta.project_id),
+                event_id = meta.as_ref().map(|meta| meta.event_id.as_str()),
+                key_id = meta.as_ref().map(|meta| meta.key_id),
+                "The worker dropped an event."
+            );
             metrics.drop_events(reason.metric(), 1, &now);
         }
         done
@@ -644,11 +663,15 @@ impl Runner {
                 }
                 Ok(_) => self.backoff = FIRST_BACKOFF,
                 Err(error) => {
-                    tracing::warn!(%error, "The worker stopped a batch. It tries again in {} ms.", self.backoff.as_millis());
+                    tracing::warn!(
+                        error = &error as &dyn std::error::Error,
+                        backoff_ms = u64::try_from(self.backoff.as_millis()).unwrap_or(u64::MAX),
+                        "The worker stopped a batch. It tries again after the backoff."
+                    );
                     self.worker
                         .state
                         .metrics()
-                        .set_worker(|w| w.last_error = Some(error.to_string()));
+                        .set_worker(|w| w.last_error = Some(chain(&error)));
                     self.retry_at = Some(Instant::now() + self.backoff);
                     self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
                     return;
@@ -764,6 +787,13 @@ mod tests {
         let error = WorkerError::from(std::io::Error::other("disk gone"));
         assert!(matches!(error, WorkerError::Spool(_)), "{error:?}");
         assert!(error.to_string().contains("spool"), "{error}");
+    }
+
+    #[test]
+    fn an_error_prints_its_cause_one_time() {
+        let error = WorkerError::from(std::io::Error::other("disk gone"));
+        assert_eq!(error.to_string(), "the worker cannot read or update the spool");
+        assert_eq!(chain(&error), "the worker cannot read or update the spool: disk gone");
     }
 
     #[tokio::test]

@@ -16,6 +16,7 @@ pub mod sql;
 mod thresholds;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
 pub use ingest_core::grouping::Legacy;
@@ -339,15 +340,27 @@ async fn write_event<'a>(
         return Ok(());
     }
 
-    let issue_id = match find_issue(tx, pg, event).await? {
-        None => {
-            let id = insert_issue(tx, pg, event, now_text).await?;
+    // On Postgres, another writer can add the issue after the read of this batch and commit
+    // first. The insert then adds no row, and the event counts on that issue.
+    let issue = match find_issue(tx, pg, event).await? {
+        Some(issue) => IssueOf::Existing(issue),
+        None => match insert_issue(tx, pg, event, now_text).await? {
+            Some(id) => IssueOf::New(id),
+            None => IssueOf::Existing(
+                find_issue(tx, pg, event)
+                    .await?
+                    .ok_or_else(|| laravel::Error::msg("the issue insert had a conflict, and no issue matches"))?,
+            ),
+        },
+    };
+    let issue_id = match issue {
+        IssueOf::New(id) => {
             let signal = Signal::new(event.project_id, id, "new_issue", &event.event_id);
             insert_signal(tx, pg, signal, now_text).await?;
             state.result.new_issues += 1;
             id
         }
-        Some(issue) => {
+        IssueOf::Existing(issue) => {
             let new_user = match &event.user_id {
                 Some(user_id) => q(
                     tx,
@@ -385,7 +398,8 @@ async fn write_event<'a>(
         pg,
         "INSERT INTO events (project_id, issue_id, event_id, received_at, occurred_at, \
          environment, \"release\", level, platform, user_id, payload, payload_size) \
-         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?) \
+         ON CONFLICT (project_id, event_id) DO NOTHING RETURNING id",
     )
     .bind(event.project_id)
     .bind(issue_id)
@@ -401,23 +415,23 @@ async fn write_event<'a>(
     .bind(event.payload_size)
     .insert_returning()
     .await?
-    .ok_or_else(|| laravel::Error::msg("the event insert returned no id"))?;
+    // On Postgres, another writer stored the same event after the duplicate check. The issue
+    // already counts this event, so the batch rolls back. The error is not a database error, so
+    // the worker keeps the batch and tries again, and the next duplicate check finds the event.
+    .ok_or_else(|| laravel::Error::msg("another writer stored the same event first"))?;
     let event_row_id: i64 = event_row.try_get(0)?;
 
-    for (key, value) in &event.tags {
-        q(
-            tx,
-            pg,
-            "INSERT INTO event_tags (event_id, project_id, issue_id, \"key\", \"value\") \
-             VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(event_row_id)
-        .bind(event.project_id)
-        .bind(issue_id)
-        .bind(key.as_str())
-        .bind(value.as_str())
-        .statement()
-        .await?;
+    for chunk in event.tags.chunks(TAG_ROWS) {
+        let mut insert = q(tx, pg, TAG_INSERTS[chunk.len() - 1]);
+        for (key, value) in chunk {
+            insert = insert
+                .bind(event_row_id)
+                .bind(event.project_id)
+                .bind(issue_id)
+                .bind(key.as_str())
+                .bind(value.as_str());
+        }
+        insert.statement().await?;
     }
 
     *state
@@ -431,6 +445,28 @@ async fn write_event<'a>(
     state.result.inserted += 1;
     Ok(())
 }
+
+/// The issue of an event: an issue that this event made, or an issue that was there.
+enum IssueOf {
+    New(i64),
+    Existing(IssueState),
+}
+
+/// The most tag rows of one INSERT. Each row has 5 parameters, so one INSERT has at most 500:
+/// below the limit of old SQLite builds (999) and of Postgres (65,535).
+const TAG_ROWS: usize = 100;
+
+/// The tag INSERT for 1 to `TAG_ROWS` rows. `sql::query` keeps a converted copy of each one.
+static TAG_INSERTS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    (1..=TAG_ROWS)
+        .map(|rows| {
+            let values = vec!["(?, ?, ?, ?, ?)"; rows].join(", ");
+            let sql =
+                format!("INSERT INTO event_tags (event_id, project_id, issue_id, \"key\", \"value\") VALUES {values}");
+            &*Box::leak(sql.into_boxed_str())
+        })
+        .collect()
+});
 
 /// Writes the hourly counts and the issue filter pairs of the batch.
 async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>) -> laravel::Result<()> {
@@ -603,14 +639,17 @@ async fn update_legacy_secondary_hash(
     Ok(())
 }
 
-async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now: &str) -> laravel::Result<i64> {
+/// Adds the issue of the event. Returns None when the project already has an issue with the
+/// fingerprint: on Postgres, another writer can add it after the read of this batch.
+async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now: &str) -> laravel::Result<Option<i64>> {
     let row = q(
         tx,
         pg,
         "INSERT INTO issues (project_id, fingerprint, secondary_hash, grouping_version, title, \
          culprit, level, platform, status, is_regression, first_seen, last_seen, times_seen, \
          users_seen, first_release, last_release, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unresolved', ?, ?ts, ?ts, 1, ?, ?, ?, ?ts, ?ts) RETURNING id",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unresolved', ?, ?ts, ?ts, 1, ?, ?, ?, ?ts, ?ts) \
+         ON CONFLICT (project_id, fingerprint) DO NOTHING RETURNING id",
     )
     .bind(event.project_id)
     .bind(event.fingerprint.as_str())
@@ -629,9 +668,8 @@ async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now:
     .bind(now)
     .bind(now)
     .insert_returning()
-    .await?
-    .ok_or_else(|| laravel::Error::msg("the issue insert returned no id"))?;
-    row.try_get(0)
+    .await?;
+    row.map(|row| row.try_get(0)).transpose()
 }
 
 /// Counts the event on the issue. When `regression` is true and the issue is still `resolved`,

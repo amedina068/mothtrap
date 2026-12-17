@@ -53,7 +53,14 @@ impl DeadLetter {
         let micros = now.timestamp_micros().max(0);
         let path = self.dir.join(format!("{micros:020}-{id}.{EXTENSION}"));
         fs::write(&path, record)?;
-        self.prune()?;
+        // The record is on the disk. A prune error must not make the worker write it again.
+        if let Err(error) = self.prune() {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                dir = %self.dir.display(),
+                "The dead-letter folder cannot remove its oldest files. It can grow over its limit."
+            );
+        }
         Ok(path)
     }
 
@@ -118,6 +125,19 @@ mod tests {
         assert_eq!(names.len(), 2, "{names:?}");
         assert!(names[0].ends_with("0002.record"), "{names:?}");
         assert!(names[1].ends_with("0003.record"), "{names:?}");
+    }
+
+    #[test]
+    fn a_prune_error_does_not_fail_the_write() {
+        let spool = tempfile::tempdir().unwrap();
+        let dead = DeadLetter::new(spool.path(), 5);
+        // A folder with the name of the oldest record: the prune cannot remove it as a file.
+        fs::create_dir_all(dead.dir().join(format!("{:020}-a.record", 0))).unwrap();
+        let t0 = Utc.timestamp_opt(1_796_983_200, 0).unwrap();
+        let path = dead
+            .write(&t0, "00000000-0000-4000-8000-000000000001", &[b'x'; 10])
+            .unwrap();
+        assert_eq!(fs::read(path).unwrap(), vec![b'x'; 10]);
     }
 
     #[test]
