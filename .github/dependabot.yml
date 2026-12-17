@@ -10,3 +10,33 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  # The crates of both packages (Cargo.lock at the root). The minor and patch
+  # updates come in one pull request. laravel-rust stays an exact pin: the
+  # upgrading-laravel-rust skill upgrades it.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "laravel-rust"
+    groups:
+      cargo-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # The frontend packages (package-lock.json).
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"

@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: docker-publish-${{ github.ref }}
@@ -30,6 +29,12 @@ jobs:
     name: Build and push
     needs: audit
     runs-on: ubuntu-latest
+    # Two platforms with a cold cache take about 40 minutes.
+    timeout-minutes: 90
+    # Only this job pushes the image.
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

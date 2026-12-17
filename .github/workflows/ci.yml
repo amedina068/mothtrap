@@ -18,8 +18,10 @@ env:
   # The toolchain of the checks. The Docker image builds with the minimum
   # version of Cargo.toml (rust-version), so CI checks both.
   RUST_TOOLCHAIN: "1.100.1"
+  # The minimum version of Cargo.toml (rust-version). The Docker image builds
+  # with it. The msrv job checks all the targets with it.
+  MSRV_TOOLCHAIN: "1.99.1"
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
 
 jobs:
   # cargo fmt and Clippy in one job, so the job compiles the crates one time.
@@ -35,15 +37,9 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
           rustup default "$RUST_TOOLCHAIN"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-lint-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          shared-key: lint
 
       - name: Check the format
         run: cargo fmt --all --check
@@ -88,21 +84,81 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
 
       # Both test jobs build the same test binaries, so they share the cache.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Only the sqlite job saves it, so the two jobs do not write it twice.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-test-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          shared-key: test
+          save-if: ${{ matrix.db == 'sqlite' }}
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest
 
       - name: Prepare the environment
         run: cp .env.example .env
 
+      # .config/nextest.toml has the ci profile: 4 test threads, no fail-fast,
+      # and 1 retry. A test that passes on the retry shows as FLAKY.
       - name: Run the tests
-        run: cargo test --workspace --locked -- --test-threads=4
+        run: cargo nextest run --workspace --locked --profile ci
+
+      # nextest does not run the doctests.
+      - name: Run the doctests
+        run: cargo test --doc --workspace --locked
+
+      - name: Upload the JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ matrix.db }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The minimum Rust version (rust-version in Cargo.toml) builds every
+  # target, not only the release binary. The job also checks that the
+  # toolchain versions of the workflows and of the Dockerfile agree.
+  msrv:
+    name: MSRV check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check that the toolchain versions agree
+        run: scripts/check-toolchains.sh
+
+      - name: Install the toolchain
+        run: |
+          rustup toolchain install "$MSRV_TOOLCHAIN" --profile minimal
+          rustup default "$MSRV_TOOLCHAIN"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: msrv
+
+      - name: Check every target
+        run: cargo check --workspace --all-targets --locked
+
+  # The licenses, the crate sources and the banned crates (deny.toml), and
+  # the dependencies that no code uses. cargo-audit (audit.yml) checks the
+  # advisories.
+  supply-chain:
+    name: Supply chain (cargo-deny, cargo-machete)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny,cargo-machete
+
+      - name: Check the licenses, the bans and the sources
+        run: cargo deny --locked check licenses bans sources
+
+      - name: Find unused dependencies
+        run: cargo machete
 
   # The debug binary, built one time. The e2e job and the binary smoke use
   # it, so they do not compile the app again.
@@ -118,15 +174,9 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+          shared-key: build
 
       - name: Build the binary
         run: cargo build --locked --bin rustybar

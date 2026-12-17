@@ -18,10 +18,10 @@ use tokio::sync::mpsc;
 
 /// Starts a fake SMTP server that answers `MAIL FROM` with `mail_reply`, and returns its port and
 /// the bodies of the emails that it took.
-async fn fake_server(mail_reply: &'static str) -> (u16, mpsc::UnboundedReceiver<String>) {
+async fn fake_server(mail_reply: &'static str) -> (u16, mpsc::Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (sender, receiver) = mpsc::unbounded_channel();
+    let (sender, receiver) = mpsc::channel(16);
 
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
@@ -33,7 +33,7 @@ async fn fake_server(mail_reply: &'static str) -> (u16, mpsc::UnboundedReceiver<
     (port, receiver)
 }
 
-async fn serve(stream: tokio::net::TcpStream, mail_reply: &'static str, sender: mpsc::UnboundedSender<String>) {
+async fn serve(stream: tokio::net::TcpStream, mail_reply: &'static str, sender: mpsc::Sender<String>) {
     let (read, mut write) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     let _ = write.write_all(b"220 fake.test ESMTP\r\n").await;
@@ -59,7 +59,7 @@ async fn serve(stream: tokio::net::TcpStream, mail_reply: &'static str, sender: 
                 body.push('\n');
             }
 
-            let _ = sender.send(body);
+            let _ = sender.send(body).await;
             "250 Queued\r\n".to_owned()
         } else if command.starts_with("QUIT") {
             let _ = write.write_all(b"221 Bye\r\n").await;
