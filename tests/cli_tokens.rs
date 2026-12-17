@@ -272,3 +272,35 @@ async fn the_cli_and_mcp_share_the_created_token_json(app: Application) -> larav
 
     Ok(())
 }
+
+/// The debug text of a new token never holds the plain text, so a log of it leaks no secret.
+#[laravel::test]
+async fn the_debug_text_of_a_new_token_hides_the_plain_text(_app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let created = api_tokens::create_token(&user, "agent", &[api_tokens::ISSUES_READ.to_owned()], None)
+        .await?
+        .expect("a valid token request");
+    let text = format!("{created:?}");
+    let (_, secret) = created.plain_text.split_once('|').expect("an id and a secret");
+
+    assert!(!text.contains(secret), "{text}");
+    assert!(text.contains("[redacted]"), "{text}");
+
+    Ok(())
+}
+
+/// A duration over the range of a time span is a rule error, not a panic.
+#[laravel::test]
+async fn a_huge_expiry_is_an_error_not_a_panic(_app: Application) -> laravel::Result<()> {
+    for value in [
+        "99999999999d",
+        "9223372036854775807h",
+        "9223372036854775807m",
+        "500000000d",
+    ] {
+        assert!(api_tokens::parse_expiry(Some(value)).is_err(), "{value}");
+    }
+    assert!(api_tokens::parse_expiry(Some("30d")).is_ok_and(|expiry| expiry.is_some()));
+
+    Ok(())
+}

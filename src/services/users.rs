@@ -4,17 +4,16 @@
 use std::collections::HashMap;
 
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use hmac::{Hmac, KeyInit, Mac};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use laravel::cache;
 use laravel::db::{self, FromRow, col};
 use laravel::prelude::*;
 use serde_json::{Value, json};
-use sha2::Sha256;
 
 use crate::models::{Role, User};
 use crate::services::api_tokens::iso8601;
 use crate::services::app_url;
+use crate::support::crypto;
 
 /// How long a reset link works, as the reset links of the framework.
 pub const RESET_MINUTES: i64 = 60;
@@ -138,13 +137,5 @@ pub async fn reset_link(user: &User) -> laravel::Result<String> {
 
 /// The hex HMAC-SHA256 of the value with the encryption key of `APP_KEY`.
 fn sign(value: &str) -> String {
-    let key = laravel::config().app.key.clone().unwrap_or_default();
-    let key = match key.strip_prefix("base64:") {
-        Some(encoded) => STANDARD.decode(encoded).unwrap_or_else(|_| key.clone().into_bytes()),
-        None => key.into_bytes(),
-    };
-    let mut mac = Hmac::<Sha256>::new_from_slice(&key).expect("HMAC takes a key of any length");
-    mac.update(value.as_bytes());
-
-    hex::encode(mac.finalize().into_bytes())
+    crypto::hmac_sha256_hex(&crypto::app_key_bytes(), value.as_bytes())
 }

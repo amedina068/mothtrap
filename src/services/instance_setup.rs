@@ -9,25 +9,22 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use hmac::{Hmac, KeyInit, Mac};
 use laravel::prelude::*;
-use sha2::Sha256;
 
 use crate::config::rustybar::Rustybar;
 use crate::models::User;
 use crate::services::random;
+use crate::support::crypto;
 
 pub async fn is_needed() -> laravel::Result<bool> {
     Ok(!User::query().exists().await?)
 }
 
 pub fn token() -> laravel::Result<String> {
-    let key = laravel::config().app.key.clone().unwrap_or_default();
-    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC takes a key of any length");
-
-    mac.update(format!("rustybar-setup|{}", nonce()?).as_bytes());
-
-    let mut token = ::hex::encode(mac.finalize().into_bytes());
+    let mut token = crypto::hmac_sha256_hex(
+        crypto::app_key().as_bytes(),
+        format!("rustybar-setup|{}", nonce()?).as_bytes(),
+    );
     token.truncate(32);
 
     Ok(token)
@@ -35,18 +32,7 @@ pub fn token() -> laravel::Result<String> {
 
 /// Whether `token` is the setup token. The compare takes the same time for each wrong token.
 pub fn token_matches(candidate: &str) -> laravel::Result<bool> {
-    let expected = token()?;
-
-    if expected.len() != candidate.len() {
-        return Ok(false);
-    }
-
-    let difference = expected
-        .bytes()
-        .zip(candidate.bytes())
-        .fold(0, |acc, (a, b)| acc | (a ^ b));
-
-    Ok(difference == 0)
+    Ok(crypto::constant_time_eq(token()?.as_bytes(), candidate.as_bytes()))
 }
 
 pub fn url() -> laravel::Result<String> {

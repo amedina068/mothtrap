@@ -12,7 +12,7 @@ use laravel::validation::InvalidInput;
 
 use crate::models::User;
 use crate::services::two_factor;
-use crate::support::transaction;
+use crate::support::{crypto, transaction};
 
 /// The error of a wrong code in the setup dialog and in the challenge.
 pub const INVALID_CODE: &str = "The provided two factor authentication code was invalid.";
@@ -210,7 +210,7 @@ pub async fn use_recovery_code(user_id: i64, code: &str) -> laravel::Result<bool
 
         let mut found = None;
         for (index, stored) in codes.iter().enumerate() {
-            if two_factor::constant_time_eq(stored.as_bytes(), code.as_bytes()) {
+            if crypto::constant_time_eq(stored.as_bytes(), code.as_bytes()) {
                 found = Some(index);
             }
         }

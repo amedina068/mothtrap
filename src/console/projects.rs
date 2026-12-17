@@ -56,11 +56,11 @@ pub async fn project_create(
 
     let project = match instance_projects::create(&found, &name, platform.as_deref()).await? {
         Ok(project) => project,
-        Err(message) => {
+        Err(invalid) => {
             return output.fail(
                 EXIT_BAD_INPUT,
                 "invalid_project",
-                &message,
+                &invalid.to_string(),
                 "Correct the option and run the command again.",
             );
         }

@@ -81,14 +81,12 @@ mod keyset {
 
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use hmac::{Hmac, KeyInit, Mac};
     use laravel::db::{self, Builder, FromRow, col};
     use laravel::time::{Timestamp, civil};
     use serde_json::{Map, Value};
-    use sha2::Sha256;
 
     use super::{Page, PageMeta};
-    use crate::support::utc;
+    use crate::support::{crypto, utc};
 
     /// The time format of a time in a cursor, as Carbon writes it.
     const TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
@@ -340,7 +338,7 @@ mod keyset {
         fn decode(&self, text: &str) -> Option<Cursor> {
             let (encoded, given) = text.split_once('.')?;
 
-            if !crate::services::two_factor::constant_time_eq(signature(encoded).as_bytes(), given.as_bytes()) {
+            if !crypto::constant_time_eq(signature(encoded).as_bytes(), given.as_bytes()) {
                 return None;
             }
 
@@ -371,11 +369,10 @@ mod keyset {
 
     /// The first 32 hex characters of the HMAC of the cursor.
     fn signature(encoded: &str) -> String {
-        let key = laravel::config().app.key.clone().unwrap_or_default();
-        let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC takes a key of any length");
-        mac.update(format!("page-cursor|{encoded}").as_bytes());
-
-        let mut signature = hex::encode(mac.finalize().into_bytes());
+        let mut signature = crypto::hmac_sha256_hex(
+            crypto::app_key().as_bytes(),
+            format!("page-cursor|{encoded}").as_bytes(),
+        );
         signature.truncate(32);
 
         signature
