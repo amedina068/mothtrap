@@ -212,7 +212,7 @@ fn flash_server_token(key: &ProjectKey) -> laravel::Result<()> {
     if key.is_server_token() {
         inertia::flash(
             "server_token",
-            json!({ "id": key.id, "name": key.name, "value": key.public_key }),
+            json!({ "id": key.id, "name": key.name, "value": key.public_key.as_str() }),
         )?;
     }
 

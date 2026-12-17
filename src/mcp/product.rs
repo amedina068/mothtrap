@@ -55,7 +55,7 @@ pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -
     match tools::run(token, name, arguments).await {
         Ok(output) => output,
         Err(error) => {
-            tracing::error!(tool = name, %error, "A product MCP tool failed.");
+            tracing::error!(tool = name, error = %format_args!("{error:#}"), "A product MCP tool failed.");
             ToolOutput::Error("An internal server error occurred.".to_owned())
         }
     }

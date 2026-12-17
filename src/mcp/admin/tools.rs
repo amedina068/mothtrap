@@ -22,6 +22,9 @@ use crate::services::{
     projects, users,
 };
 
+/// The time limit of the `queue:retry` command of `retry-failed-jobs`.
+const RETRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// The default lifetime of a token from `create-api-token`.
 const DEFAULT_EXPIRY_DAYS: i64 = 90;
 
@@ -46,7 +49,7 @@ pub(super) async fn run(caller: &Caller, name: &str, arguments: &Map<String, Val
         "set-setting" => set_setting(&args, arguments).await?,
         "get-queue-health" => queue_health().await?,
         "retry-failed-jobs" => retry_failed_jobs(&args, arguments).await?,
-        "read-recent-errors" => read_recent_errors(&args)?,
+        "read-recent-errors" => read_recent_errors(&args).await?,
         "send-test-email" => send_test_email(&args).await?,
         _ => error("unknown_tool", &format!("The tool {name} does not exist."), ""),
     })
@@ -215,7 +218,7 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
         {
             Ok(_) => (true, None),
             Err(failure) => {
-                tracing::error!(error = %failure, "The invitation email was not sent.");
+                tracing::error!(error = %format_args!("{failure:#}"), "The invitation email was not sent.");
 
                 (
                     false,
@@ -554,16 +557,25 @@ async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> l
     // The framework retries failed jobs only through its `queue:retry` command, so the tool runs
     // the command of this binary.
     let ids: Vec<String> = if all { vec!["all".to_owned()] } else { found.clone() };
-    let status = tokio::process::Command::new(std::env::current_exe()?)
+    let mut command = tokio::process::Command::new(std::env::current_exe()?);
+    command
         .arg("queue:retry")
         .args(&ids)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
-        .await?;
+        // A timeout drops the child, and the drop stops it.
+        .kill_on_drop(true);
 
-    if !status.success() {
+    let Ok(status) = tokio::time::timeout(RETRY_TIMEOUT, command.status()).await else {
+        return Ok(error(
+            "retry_timed_out",
+            "The queue:retry command did not end in 60 seconds, so the tool stopped it.",
+            "Call `get-queue-health` to see which jobs are still failed. Then run rustybar queue:retry on the server and read its output.",
+        ));
+    };
+
+    if !status?.success() {
         return Ok(error(
             "retry_failed",
             "The queue:retry command did not retry each job.",
@@ -574,7 +586,7 @@ async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> l
     Ok(ok(&json!({ "status": "retried", "retried": found })))
 }
 
-fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
+async fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
     if let Err(output) = args.check(&[
         ("limit", &[Rule::Integer, Rule::Min(1), Rule::Max(100)]),
         ("include_warnings", &[Rule::Boolean]),
@@ -582,7 +594,15 @@ fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         return Ok(output);
     }
 
-    let Some(file) = app_logs::newest_log(AUDIT_LOG) else {
+    // The file calls block, so they run on the blocking pool.
+    let newest = laravel::task::spawn_blocking(|| {
+        app_logs::newest_log(AUDIT_LOG)
+            .map(|file| app_logs::tail(&file).map(|content| (file, content)))
+            .transpose()
+    })
+    .await??;
+
+    let Some((file, content)) = newest else {
         return Ok(ok(&json!({
             "file": null,
             "entries": [],
@@ -597,7 +617,7 @@ fn read_recent_errors(args: &Args<'_>) -> laravel::Result<ToolOutput> {
     }
 
     let limit = args.i64("limit").unwrap_or(20).max(1) as usize;
-    let entries: Vec<Value> = app_logs::log_entries(&app_logs::tail(&file)?)
+    let entries: Vec<Value> = app_logs::log_entries(&content)
         .into_iter()
         .filter(|entry| levels.contains(&entry.level.as_str()))
         .rev()

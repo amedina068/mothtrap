@@ -8,7 +8,7 @@
 //! blocked record blocks the host. Loopback, link-local, multicast, "this network" and the cloud
 //! metadata addresses are always blocked. The private networks (RFC 1918, CGNAT and IPv6 ULA) are
 //! blocked unless `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS` is true. An IPv6 address that holds an IPv4
-//! address (mapped, compatible, NAT64 and 6to4) gets the IPv4 rules.
+//! address (mapped, compatible, NAT64, local-use NAT64 and 6to4) gets the IPv4 rules.
 //!
 //! The check runs on save and again on each send. The send connects only to the addresses that
 //! passed the check (see [`Pin`]), so a DNS answer that changes after the check has no effect.
@@ -18,11 +18,13 @@
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::LazyLock;
 
 use reqwest::Url;
 use url::Host;
 
 use crate::alerts::senders::ChannelType;
+use crate::alerts::senders::url::mask;
 use crate::alerts::webhook_http::WebhookHttp;
 use crate::config::rustybar::Rustybar;
 
@@ -61,6 +63,19 @@ const PRIVATE: &[(&str, u8)] = &[
     ("fc00::", 7),      // unique local addresses
 ];
 
+/// A network as an address and a prefix length.
+type Network = (IpAddr, u8);
+
+static ALWAYS_BLOCKED_NETWORKS: LazyLock<Vec<Network>> = LazyLock::new(|| networks(ALWAYS_BLOCKED));
+static PRIVATE_NETWORKS: LazyLock<Vec<Network>> = LazyLock::new(|| networks(PRIVATE));
+
+fn networks(table: &[(&str, u8)]) -> Vec<Network> {
+    table
+        .iter()
+        .map(|(network, bits)| (network.parse().expect("the network table holds addresses"), *bits))
+        .collect()
+}
+
 /// The addresses that a send may connect to: the host of the URL and the checked addresses, IPv4
 /// first, so a server with no IPv6 route can connect.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,10 +110,20 @@ impl Pin {
 }
 
 /// A URL that passed the check. `pin` is `None` for an IP literal, which needs no DNS answer.
-#[derive(Debug, Clone)]
+/// `Debug` masks the URL, because a Slack or Discord URL holds a token.
+#[derive(Clone)]
 pub struct CheckedUrl {
     pub url: Url,
     pub pin: Option<Pin>,
+}
+
+impl fmt::Debug for CheckedUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CheckedUrl")
+            .field("url", &mask(self.url.as_str()))
+            .field("pin", &self.pin)
+            .finish()
+    }
 }
 
 /// Why the check refused a URL. The text is safe to show: it never holds an address that the host
@@ -247,47 +272,61 @@ pub fn is_blocked(address: IpAddr, allow_private: bool) -> bool {
         return is_blocked(IpAddr::V4(v4), allow_private);
     }
 
-    if ALWAYS_BLOCKED
+    if ALWAYS_BLOCKED_NETWORKS
         .iter()
-        .any(|(network, bits)| in_range(address, network, *bits))
+        .any(|(network, bits)| in_range(address, *network, *bits))
     {
         return true;
     }
 
-    !allow_private && PRIVATE.iter().any(|(network, bits)| in_range(address, network, *bits))
+    !allow_private
+        && PRIVATE_NETWORKS
+            .iter()
+            .any(|(network, bits)| in_range(address, *network, *bits))
 }
 
 /// The IPv4 address inside an IPv4-mapped (`::ffff:0:0/96`), IPv4-compatible (`::/96`), NAT64
-/// (`64:ff9b::/96`) or 6to4 (`2002::/16`) address. `::` and `::1` are in `::/96`, but they are not
-/// IPv4 addresses.
+/// (`64:ff9b::/96`), local-use NAT64 (`64:ff9b:1::/48`, RFC 8215) or 6to4 (`2002::/16`) address.
+/// `::` and `::1` are in `::/96`, but they are not IPv4 addresses.
+///
+/// A local-use NAT64 address gives its last 32 bits, as with a `/96` translator. A translator with
+/// a shorter prefix puts the IPv4 bits higher, and the last 32 bits are then zero. `0.0.0.0/8` is
+/// blocked, so such an address is blocked too.
 fn embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
     if v6 == Ipv6Addr::UNSPECIFIED || v6 == Ipv6Addr::LOCALHOST {
         return None;
     }
 
-    let octets = v6.octets();
-    let at = |offset: usize| {
-        Ipv4Addr::new(
-            octets[offset],
-            octets[offset + 1],
-            octets[offset + 2],
-            octets[offset + 3],
-        )
-    };
+    let o = v6.octets();
     let address = IpAddr::V6(v6);
 
-    if in_range(address, "::ffff:0:0", 96) || in_range(address, "::", 96) || in_range(address, "64:ff9b::", 96) {
-        return Some(at(12));
+    if in_range(address, MAPPED, 96)
+        || in_range(address, COMPATIBLE, 96)
+        || in_range(address, NAT64, 96)
+        || in_range(address, LOCAL_NAT64, 48)
+    {
+        return Some(Ipv4Addr::new(o[12], o[13], o[14], o[15]));
     }
 
-    in_range(address, "2002::", 16).then(|| at(2))
+    in_range(address, SIX_TO_FOUR, 16).then(|| Ipv4Addr::new(o[2], o[3], o[4], o[5]))
 }
 
-fn in_range(address: IpAddr, network: &str, bits: u8) -> bool {
-    let Ok(network) = network.parse::<IpAddr>() else {
-        return false;
-    };
+/// `::ffff:0:0`, the IPv4-mapped prefix.
+const MAPPED: IpAddr = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0, 0));
 
+/// `::`, the IPv4-compatible prefix.
+const COMPATIBLE: IpAddr = IpAddr::V6(Ipv6Addr::UNSPECIFIED);
+
+/// `64:ff9b::`, the well-known NAT64 prefix (RFC 6052).
+const NAT64: IpAddr = IpAddr::V6(Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0, 0));
+
+/// `64:ff9b:1::`, the local-use NAT64 prefix (RFC 8215).
+const LOCAL_NAT64: IpAddr = IpAddr::V6(Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0));
+
+/// `2002::`, the 6to4 prefix.
+const SIX_TO_FOUR: IpAddr = IpAddr::V6(Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0));
+
+fn in_range(address: IpAddr, network: IpAddr, bits: u8) -> bool {
     match (address, network) {
         (IpAddr::V4(address), IpAddr::V4(network)) => prefix_matches(&address.octets(), &network.octets(), bits),
         (IpAddr::V6(address), IpAddr::V6(network)) => prefix_matches(&address.octets(), &network.octets(), bits),
@@ -325,6 +364,17 @@ mod tests {
         assert!(!is_blocked_text("100.128.0.0", false));
         assert!(!is_blocked_text("93.184.215.14", false));
         assert!(!is_blocked_text("2606:2800:220:1::1", false));
+    }
+
+    #[test]
+    fn the_local_use_nat64_prefix_gets_the_ipv4_rules() {
+        // RFC 8215: 64:ff9b:1::/48 with a /96 translator, so the last 32 bits are the address.
+        assert!(is_blocked_text("64:ff9b:1::a9fe:a9fe", true));
+        assert!(is_blocked_text("64:ff9b:1:ffff::a00:5", false));
+        assert!(!is_blocked_text("64:ff9b:1:ffff::a00:5", true));
+        assert!(!is_blocked_text("64:ff9b:1::5db8:d70e", false));
+        // The end of the /48 is not NAT64.
+        assert!(!is_blocked_text("64:ff9b:2::a9fe:a9fe", false));
     }
 
     #[test]

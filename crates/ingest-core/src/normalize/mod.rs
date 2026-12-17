@@ -11,10 +11,10 @@ use std::borrow::Cow;
 use serde_json::{Map, Value};
 
 use crate::limits::{
-    KEEP_OLDEST_FRAMES, MAX_BREADCRUMBS, MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_DEPTH, MAX_EXCEPTIONS,
-    MAX_FRAMES, MAX_FREE_STRING_CHARS,
+    KEEP_OLDEST_FRAMES, MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_DEPTH, MAX_FRAMES, MAX_FREE_STRING_CHARS,
+    MAX_PLATFORM_CHARS, MAX_URL_CHARS,
 };
-use crate::model::{Breadcrumb, Endpoint, Event, Exception, Frame, Level, Message, Object, StringMap};
+use crate::model::{Endpoint, Event, Frame, Level, Message, Object, StringMap};
 use crate::time::Time;
 
 /// The facts of the HTTP request that the normalization needs.
@@ -23,16 +23,21 @@ pub struct Received {
     /// The id of the event: a lowercase UUID with hyphens. The HTTP handler
     /// sets it, so the response and the database have the same id.
     pub event_id: String,
+    /// The time when the server accepted the request.
     pub received_at: Time,
     /// The IP address of the HTTP client.
     pub client_ip: Option<String>,
+    /// The route that received the event.
     pub endpoint: Endpoint,
 }
 
+/// Why the normalization refused an input. The worker drops the event.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum NormalizeError {
+    /// The Sentry event is not a JSON object.
     #[error("the event is not a JSON object")]
     NotAnObject,
+    /// The Rollbar item has no `data` object.
     #[error("the Rollbar item has no data object")]
     NoData,
 }
@@ -47,20 +52,48 @@ pub const UNLABELED: &str = "<unlabeled event>";
 /// Cuts a string to `max` characters. A cut string ends with `...`, and its
 /// full length is `max`.
 pub fn cut(text: &str, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        None => text.to_string(),
-        Some(_) => {
-            let keep = max.saturating_sub(CUT_MARK.len());
-            let end = text.char_indices().nth(keep).map_or(text.len(), |(i, _)| i);
-            format!("{}{CUT_MARK}", &text[..end])
+    match cut_end(text, max) {
+        None => text.to_owned(),
+        Some(end) => {
+            let mut cut = String::with_capacity(end + CUT_MARK.len());
+            cut.push_str(text.get(..end).unwrap_or_default());
+            cut.push_str(CUT_MARK);
+            cut
         }
     }
+}
+
+/// The same as `cut`, but it changes the string in place and copies
+/// nothing.
+pub fn cut_owned(mut text: String, max: usize) -> String {
+    if let Some(end) = cut_end(&text, max) {
+        text.truncate(end);
+        text.push_str(CUT_MARK);
+    }
+    text
+}
+
+/// The byte index where `cut` ends the kept text, or `None` when the text
+/// has at most `max` characters.
+fn cut_end(text: &str, max: usize) -> Option<usize> {
+    // A text of at most `max` bytes has at most `max` characters.
+    if text.len() <= max {
+        return None;
+    }
+    text.char_indices().nth(max)?;
+    let keep = max.saturating_sub(CUT_MARK.len());
+    Some(text.char_indices().nth(keep).map_or(text.len(), |(index, _)| index))
 }
 
 /// Returns the input with no NUL character in a string value or an object
 /// key. A Postgres text column refuses NUL, and one refused event stopped
 /// the worker. The body carries NUL as the JSON escape `\u0000`, so the
 /// strip runs on the parsed value. An input with no NUL is not copied.
+///
+/// The walk is recursive. Its depth is the depth of the input. The input
+/// must come from `serde_json` parsing, which refuses more than 128 levels,
+/// so the depth has that limit. A `Value` built in code with no such limit
+/// can make the stack overflow.
 pub fn without_nul(raw: &Value) -> Cow<'_, Value> {
     if has_nul(raw) {
         let mut clean = raw.clone();
@@ -111,14 +144,19 @@ pub fn scalar_string(value: &Value) -> Option<String> {
 
 /// Reads an optional text field and cuts it. An empty string is no value.
 pub fn text(value: Option<&Value>, max: usize) -> Option<String> {
-    let text = scalar_string(value?)?;
-    if text.is_empty() { None } else { Some(cut(&text, max)) }
+    match value? {
+        Value::String(text) if text.is_empty() => None,
+        Value::String(text) => Some(cut(text, max)),
+        other => scalar_string(other).map(|text| cut_owned(text, max)),
+    }
 }
 
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a count can come as a float: `as` drops the fraction and saturates a value out of range"
 )]
+/// Reads a count or a line number: a number that is not negative, or a
+/// string of digits. A float loses its fraction.
 pub fn unsigned(value: Option<&Value>) -> Option<u64> {
     match value? {
         Value::Number(number) => number
@@ -129,6 +167,7 @@ pub fn unsigned(value: Option<&Value>) -> Option<u64> {
     }
 }
 
+/// Reads a boolean. Any other value is `None`.
 pub fn boolean(value: Option<&Value>) -> Option<bool> {
     match value? {
         Value::Bool(flag) => Some(*flag),
@@ -164,7 +203,11 @@ pub fn platform(value: Option<&Value>) -> String {
         && lower
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-'));
-    if valid { cut(&lower, 32) } else { "other".into() }
+    if valid {
+        cut_owned(lower, MAX_PLATFORM_CHARS)
+    } else {
+        "other".into()
+    }
 }
 
 /// Trims a free-form value: a value deeper than `MAX_DEPTH` becomes
@@ -194,6 +237,7 @@ pub fn free_object(value: Option<&Value>) -> Option<Object> {
     }
 }
 
+/// Trims each value of a free-form object, as `free_value` does at level 1.
 pub fn free_map(map: &Map<String, Value>) -> Object {
     map.iter()
         .map(|(key, value)| (key.clone(), free_value(value, 1)))
@@ -248,59 +292,65 @@ pub fn default_in_app(abs_path: Option<&str>, filename: Option<&str>) -> bool {
     !(vendor || system || internal)
 }
 
-/// Keeps at most `MAX_FRAMES`: the oldest 50 and the newest 200.
-pub fn limit_frames(mut frames: Vec<Frame>) -> Vec<Frame> {
-    if frames.len() > MAX_FRAMES {
-        let newest = MAX_FRAMES - KEEP_OLDEST_FRAMES;
-        let drop_end = frames.len() - newest;
-        frames.drain(KEEP_OLDEST_FRAMES..drop_end);
+/// Maps the frame objects of a list and keeps at most `MAX_FRAMES`: the
+/// oldest 50 and the newest 200. An item that is not an object is skipped.
+/// It maps only the frames that it keeps, so a list of many frames costs
+/// little.
+pub fn map_frames(items: &[Value], frame: impl FnMut(&Map<String, Value>) -> Frame) -> Vec<Frame> {
+    let objects = items.iter().filter_map(Value::as_object);
+    let count = objects.clone().count();
+    if count <= MAX_FRAMES {
+        return objects.map(frame).collect();
     }
-    frames
+    let newest = MAX_FRAMES - KEEP_OLDEST_FRAMES;
+    objects
+        .clone()
+        .take(KEEP_OLDEST_FRAMES)
+        .chain(objects.skip(count - newest))
+        .map(frame)
+        .collect()
 }
 
-/// Reads `pre_context` (`before = true`) or `post_context`. It keeps the 5
-/// lines nearest to `context_line` and cuts each line.
-pub fn context_lines(value: Option<&Value>, before: bool) -> Option<Vec<String>> {
+/// Maps the items of a list and keeps the newest `max` values (the last
+/// values). It maps from the end and stops at `max` values, so a long list
+/// costs little. The values keep their order.
+pub fn map_newest<T>(items: &[Value], max: usize, map: impl FnMut(&Value) -> Option<T>) -> Vec<T> {
+    let mut kept: Vec<T> = items.iter().rev().filter_map(map).take(max).collect();
+    kept.reverse();
+    kept
+}
+
+/// Reads `pre_context`. It keeps the last 5 lines, the lines nearest to
+/// `context_line`, and cuts each line.
+pub fn pre_context(value: Option<&Value>) -> Option<Vec<String>> {
     let Value::Array(items) = value? else {
         return None;
     };
-    let lines: Vec<String> = items
-        .iter()
-        .map(|line| cut(&scalar_string(line).unwrap_or_default(), MAX_CONTEXT_LINE_CHARS))
-        .collect();
-    if lines.is_empty() {
+    source_lines(items.get(items.len().saturating_sub(MAX_CONTEXT_LINES)..))
+}
+
+/// Reads `post_context`. It keeps the first 5 lines, the lines nearest to
+/// `context_line`, and cuts each line.
+pub fn post_context(value: Option<&Value>) -> Option<Vec<String>> {
+    let Value::Array(items) = value? else {
         return None;
-    }
-    let lines = if lines.len() > MAX_CONTEXT_LINES {
-        if before {
-            lines[lines.len() - MAX_CONTEXT_LINES..].to_vec()
-        } else {
-            lines[..MAX_CONTEXT_LINES].to_vec()
-        }
-    } else {
-        lines
     };
-    Some(lines)
+    source_lines(items.get(..items.len().min(MAX_CONTEXT_LINES)))
 }
 
+/// The lines as strings, each one cut. No line is no value.
+fn source_lines(items: Option<&[Value]>) -> Option<Vec<String>> {
+    let lines: Vec<String> = items
+        .unwrap_or_default()
+        .iter()
+        .map(|line| cut_owned(scalar_string(line).unwrap_or_default(), MAX_CONTEXT_LINE_CHARS))
+        .collect();
+    (!lines.is_empty()).then_some(lines)
+}
+
+/// Reads `context_line` and cuts it.
 pub fn context_line(value: Option<&Value>) -> Option<String> {
-    scalar_string(value?).map(|line| cut(&line, MAX_CONTEXT_LINE_CHARS))
-}
-
-/// Keeps the newest exceptions (the last values).
-pub fn limit_exceptions(mut values: Vec<Exception>) -> Vec<Exception> {
-    if values.len() > MAX_EXCEPTIONS {
-        values.drain(..values.len() - MAX_EXCEPTIONS);
-    }
-    values
-}
-
-/// Keeps the newest breadcrumbs (the last values).
-pub fn limit_breadcrumbs(mut crumbs: Vec<Breadcrumb>) -> Vec<Breadcrumb> {
-    if crumbs.len() > MAX_BREADCRUMBS {
-        crumbs.drain(..crumbs.len() - MAX_BREADCRUMBS);
-    }
-    crumbs
+    scalar_string(value?).map(|line| cut_owned(line, MAX_CONTEXT_LINE_CHARS))
 }
 
 /// Splits a URL into the URL with no query string and no fragment, and the
@@ -336,7 +386,7 @@ pub fn query_string(value: &Value) -> Option<String> {
         })),
         _ => return None,
     };
-    (!text.is_empty()).then(|| cut(&text, 2048))
+    (!text.is_empty()).then(|| cut_owned(text, MAX_URL_CHARS))
 }
 
 fn query_value(value: &Value) -> Option<String> {
@@ -365,11 +415,6 @@ pub fn uuid(text: &str) -> Option<String> {
         &hex[16..20],
         &hex[20..32]
     ))
-}
-
-/// A new random event id.
-pub fn random_uuid() -> String {
-    uuid::Uuid::new_v4().to_string()
 }
 
 /// The rule for an event with no message and no exception.
@@ -417,26 +462,49 @@ mod tests {
 
     #[test]
     fn frames_keep_the_oldest_50_and_the_newest_200() {
-        let frames: Vec<Frame> = (0..300)
-            .map(|n| Frame {
+        let items: Vec<Value> = (0..300)
+            .flat_map(|n| [json!({"lineno": n}), json!("not a frame")])
+            .collect();
+        let mut mapped = 0;
+        let kept = map_frames(&items, |map| {
+            mapped += 1;
+            Frame {
                 filename: None,
                 abs_path: None,
                 module: None,
                 function: None,
-                lineno: Some(n),
+                lineno: unsigned(map.get("lineno")),
                 colno: None,
                 in_app: true,
                 pre_context: None,
                 context_line: None,
                 post_context: None,
                 vars: None,
-            })
-            .collect();
-        let kept = limit_frames(frames);
+            }
+        });
         assert_eq!(kept.len(), 250);
+        assert_eq!(mapped, 250);
         assert_eq!(kept[49].lineno, Some(49));
         assert_eq!(kept[50].lineno, Some(100));
         assert_eq!(kept[249].lineno, Some(299));
+    }
+
+    #[test]
+    fn map_newest_keeps_the_last_values_in_order() {
+        let items: Vec<Value> = (0..20)
+            .map(|n| if n % 3 == 0 { json!(null) } else { json!(n) })
+            .collect();
+        let kept = map_newest(&items, 4, Value::as_u64);
+        assert_eq!(kept, vec![14, 16, 17, 19]);
+    }
+
+    #[test]
+    fn the_context_keeps_the_nearest_lines() {
+        let lines = json!(["1", "2", "3", "4", "5", "6", 7]);
+        assert_eq!(pre_context(Some(&lines)).unwrap(), vec!["3", "4", "5", "6", "7"]);
+        assert_eq!(post_context(Some(&lines)).unwrap(), vec!["1", "2", "3", "4", "5"]);
+        assert!(pre_context(Some(&json!([]))).is_none());
+        assert!(post_context(Some(&json!("not a list"))).is_none());
     }
 
     #[test]
