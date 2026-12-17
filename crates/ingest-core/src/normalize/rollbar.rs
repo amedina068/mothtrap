@@ -5,10 +5,16 @@ use serde_json::{Map, Value};
 
 use super::sentry::{fingerprint, method, pairs_map};
 use super::{
-    NormalizeError, Received, context_line, context_lines, cut, cut_owned, default_in_app, finish, free_map,
-    free_object, level, map_frames, map_newest, query_string, request_body, scalar_string, split_url, text, unsigned,
+    NormalizeError, Received, context_line, cut, cut_owned, default_in_app, finish, free_map, free_object, level,
+    map_frames, map_newest, post_context, pre_context, query_string, request_body, scalar_string, split_url, text,
+    unsigned,
 };
-use crate::limits::{MAX_BREADCRUMBS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTIONS, MAX_MESSAGE_CHARS, MAX_RELEASE_CHARS};
+use crate::limits::{
+    MAX_BREADCRUMB_CATEGORY_CHARS, MAX_BREADCRUMB_MESSAGE_CHARS, MAX_BREADCRUMBS, MAX_CONTEXT_VALUE_CHARS,
+    MAX_ENVIRONMENT_CHARS, MAX_EXCEPTION_TYPE_CHARS, MAX_EXCEPTIONS, MAX_IP_ADDRESS_CHARS, MAX_MESSAGE_CHARS,
+    MAX_PATH_CHARS, MAX_RELEASE_CHARS, MAX_SDK_NAME_CHARS, MAX_SDK_VERSION_CHARS, MAX_SERVER_NAME_CHARS,
+    MAX_SYMBOL_CHARS, MAX_TRANSACTION_CHARS, MAX_URL_CHARS, MAX_USER_EMAIL_CHARS, MAX_USER_ID_CHARS,
+};
 use crate::model::{
     Breadcrumb, Contexts, Event, Exception, ExceptionList, Frame, Level, Mechanism, Message, NamedContext, Protocol,
     Request, Sdk, Source, Stacktrace, User,
@@ -18,6 +24,12 @@ use crate::time::{Time, from_unix_millis, parse_value, to_model};
 /// The value of `request.user_ip` that asks for the IP of the HTTP client.
 const REMOTE_IP: &str = "$remote_ip";
 
+/// Normalizes a Rollbar item into the model. A missing or bad field gets
+/// its default, so the result is always a valid event.
+///
+/// # Errors
+///
+/// Returns `NormalizeError::NoData` when the item has no `data` object.
 pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeError> {
     let clean = super::without_nul(raw);
     let raw: &Value = &clean;
@@ -154,8 +166,8 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
         platform,
         level: level(get("level")).unwrap_or(default_level),
         logger: None,
-        transaction: text(get("context"), 200),
-        server_name: text(server.and_then(|s| s.get("host")), 256),
+        transaction: text(get("context"), MAX_TRANSACTION_CHARS),
+        server_name: text(server.and_then(|s| s.get("host")), MAX_SERVER_NAME_CHARS),
         release,
         dist: None,
         environment: text(get("environment"), MAX_ENVIRONMENT_CHARS),
@@ -178,8 +190,8 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
         fingerprint: get("fingerprint").and_then(fingerprint),
         sdk: get("notifier").and_then(|notifier| {
             Some(Sdk {
-                name: text(notifier.get("name"), 128)?,
-                version: text(notifier.get("version"), 64),
+                name: text(notifier.get("name"), MAX_SDK_NAME_CHARS)?,
+                version: text(notifier.get("version"), MAX_SDK_VERSION_CHARS),
                 integrations: None,
                 packages: None,
             })
@@ -205,8 +217,8 @@ fn language(value: Option<&Value>, data: &Map<String, Value>) -> (String, Option
         return ("other".into(), None);
     };
     let runtime = words.next().map(|version| NamedContext {
-        name: Some(cut(&name, 256)),
-        version: Some(cut(version, 256)),
+        name: Some(cut(&name, MAX_CONTEXT_VALUE_CHARS)),
+        version: Some(cut(version, MAX_CONTEXT_VALUE_CHARS)),
         other: Map::new(),
     });
     let platform = match name.as_str() {
@@ -224,7 +236,7 @@ fn language(value: Option<&Value>, data: &Map<String, Value>) -> (String, Option
 fn trace_value(trace: &Value, root: Option<&str>) -> Option<Exception> {
     let trace = trace.as_object()?;
     let exception = trace.get("exception").and_then(Value::as_object);
-    let ty = text(exception.and_then(|e| e.get("class")), 256);
+    let ty = text(exception.and_then(|e| e.get("class")), MAX_EXCEPTION_TYPE_CHARS);
     let value = text(exception.and_then(|e| e.get("message")), MAX_MESSAGE_CHARS);
     if ty.is_none() && value.is_none() {
         return None;
@@ -254,19 +266,19 @@ fn trace_value(trace: &Value, root: Option<&str>) -> Option<Exception> {
 /// One frame. `filename` is the path relative to `server.root`, and `abs_path` keeps the path
 /// that the SDK sent. A path outside the root stays as it is.
 fn frame(map: &Map<String, Value>, root: Option<&str>) -> Frame {
-    let abs_path = text(map.get("filename"), 1024);
+    let abs_path = text(map.get("filename"), MAX_PATH_CHARS);
     let filename = abs_path.as_deref().map(|path| relative_to(path, root).to_owned());
     let context = map.get("context").and_then(Value::as_object);
     Frame {
         in_app: default_in_app(abs_path.as_deref(), None),
         abs_path,
-        module: text(map.get("class_name"), 256),
-        function: text(map.get("method"), 256),
+        module: text(map.get("class_name"), MAX_SYMBOL_CHARS),
+        function: text(map.get("method"), MAX_SYMBOL_CHARS),
         lineno: unsigned(map.get("lineno")),
         colno: unsigned(map.get("colno")),
-        pre_context: context_lines(context.and_then(|c| c.get("pre")), true),
+        pre_context: pre_context(context.and_then(|c| c.get("pre"))),
         context_line: context_line(map.get("code")),
-        post_context: context_lines(context.and_then(|c| c.get("post")), false),
+        post_context: post_context(context.and_then(|c| c.get("post"))),
         vars: free_object(map.get("locals")),
         filename,
     }
@@ -346,8 +358,8 @@ fn telemetry(items: &[Value], event_time: &Time) -> Option<Vec<Breadcrumb>> {
         Some(Breadcrumb {
             timestamp: to_model(&time),
             ty: ty.into(),
-            category: category.map(|c| cut_owned(c, 64)),
-            message: message.map(|m| cut_owned(m, 1024)),
+            category: category.map(|c| cut_owned(c, MAX_BREADCRUMB_CATEGORY_CHARS)),
+            message: message.map(|m| cut_owned(m, MAX_BREADCRUMB_MESSAGE_CHARS)),
             level: level(item.get("level")).unwrap_or(Level::Info),
             data: (!body.is_empty()).then(|| free_map(&body)),
         })
@@ -359,12 +371,12 @@ fn user(person: Option<&Value>, user_ip: Option<&Value>, client_ip: Option<&str>
     let person = person.and_then(Value::as_object);
     let ip_address = match user_ip {
         Some(Value::String(ip)) if ip == REMOTE_IP => client_ip.map(str::to_string),
-        other => text(other, 45),
+        other => text(other, MAX_IP_ADDRESS_CHARS),
     };
     let user = User {
-        id: text(person.and_then(|p| p.get("id")), 128),
-        email: text(person.and_then(|p| p.get("email")), 256),
-        username: text(person.and_then(|p| p.get("username")), 128),
+        id: text(person.and_then(|p| p.get("id")), MAX_USER_ID_CHARS),
+        email: text(person.and_then(|p| p.get("email")), MAX_USER_EMAIL_CHARS),
+        username: text(person.and_then(|p| p.get("username")), MAX_USER_ID_CHARS),
         name: None,
         ip_address,
         data: None,
@@ -389,7 +401,7 @@ fn request(request: Option<&Map<String, Value>>, browser: Option<&str>) -> Optio
     let (url, url_query) = match map.get("url") {
         Some(Value::String(url)) if !url.is_empty() => {
             let (url, query) = split_url(url);
-            (Some(cut_owned(url, 2048)), query)
+            (Some(cut_owned(url, MAX_URL_CHARS)), query)
         }
         _ => (None, None),
     };
@@ -398,7 +410,7 @@ fn request(request: Option<&Map<String, Value>>, browser: Option<&str>) -> Optio
         .filter(|value| !value.is_null())
         .and_then(query_string);
     let query = given_query
-        .or_else(|| url_query.map(|q| cut_owned(q, 2048)))
+        .or_else(|| url_query.map(|q| cut_owned(q, MAX_URL_CHARS)))
         .or_else(|| map.get("GET").filter(|value| !is_empty(value)).and_then(query_string));
     let data = match map.get("POST") {
         Some(post) if !is_empty(post) => request_body(post),

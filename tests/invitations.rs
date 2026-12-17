@@ -406,3 +406,17 @@ async fn the_invite_locks_the_organization_before_it_replaces_the_invitation(_ap
 
     Ok(())
 }
+
+/// The link of a new invitation holds the token, so the debug output must not show it.
+#[laravel::test]
+async fn the_debug_output_of_a_new_invitation_hides_the_link(_app: Application) -> laravel::Result<()> {
+    let (owner, organization) = workspace().await?;
+
+    let new = invitations::invite(organization.id, "new@example.com", Role::Member, Some(owner.id)).await?;
+    let output = format!("{new:?}");
+
+    assert!(!output.contains(&new.url), "{output}");
+    assert!(output.contains("[redacted]"), "{output}");
+
+    Ok(())
+}

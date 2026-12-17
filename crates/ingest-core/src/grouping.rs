@@ -40,12 +40,16 @@ const MAX_TITLE_CHARS: usize = 1024;
 /// The facts that the worker writes into `issues`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grouping {
+    /// The hash that finds the issue: `issues.fingerprint`.
     pub fingerprint: String,
     /// The hash of all the frames. `None` for an event with a fingerprint
     /// from the SDK, or with no frames.
     pub secondary_hash: Option<String>,
+    /// `issues.title`: `Type: value` of the last exception, or the message.
     pub title: String,
+    /// `issues.culprit`: the newest in-app frame, or the transaction.
     pub culprit: Option<String>,
+    /// The level of the event.
     pub level: Level,
     /// The hashes of v0.3.3, which read the closure names of PHP 8.4 as they came. `None` when
     /// they are the same as the hashes above, for example when no frame has a PHP 8.4 closure
@@ -56,7 +60,9 @@ pub struct Grouping {
 /// The fingerprint and the secondary hash that v0.3.3 computed for the same event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Legacy {
+    /// The fingerprint of v0.3.3.
     pub fingerprint: String,
+    /// The secondary hash of v0.3.3.
     pub secondary_hash: Option<String>,
 }
 
@@ -75,11 +81,13 @@ const CLOSURE_PREFIX: &str = "{closure:";
 /// The name of a PHP closure before PHP 8.4.
 const CLOSURE: &str = "{closure}";
 
+/// Computes the hashes, the title and the culprit of an event. The rules
+/// are at the top of this module.
 pub fn group(event: &Event) -> Grouping {
     let (fingerprint, secondary_hash) = hashes(event, Names::Plain);
     let legacy = has_closure_names(event)
         .then(|| hashes(event, Names::Raw))
-        .filter(|(old, _)| *old != fingerprint)
+        .filter(|(old, old_secondary)| *old != fingerprint || *old_secondary != secondary_hash)
         .map(|(fingerprint, secondary_hash)| Legacy {
             fingerprint,
             secondary_hash,
@@ -258,11 +266,11 @@ fn hash<'a>(kind: &str, parts: impl IntoIterator<Item = &'a str>) -> String {
 
 /// The bytes as lowercase hex.
 fn lower_hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut hex = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
-        hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        hex.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+        for nibble in [byte >> 4, byte & 0x0f] {
+            hex.extend(char::from_digit(u32::from(nibble), 16));
+        }
     }
     hex
 }
@@ -662,6 +670,26 @@ mod tests {
             .0
         );
         assert!(grouping.legacy.is_none());
+    }
+
+    #[test]
+    fn a_closure_in_a_vendor_frame_changes_only_the_legacy_secondary_hash() {
+        let mut vendor = php_frame(
+            "/srv/app/vendor/laravel/Pipeline.php",
+            "/srv/app/",
+            "Pipeline::{closure:Pipeline::carry():194}",
+        );
+        vendor.in_app = false;
+        let grouping = group(&php_event(vec![
+            vendor,
+            php_frame("/srv/app/app/Auth.php", "/srv/app/", "Auth::handle"),
+        ]));
+        // The in-app frames have no closure name, so the fingerprint of v0.3.3 is the same. The
+        // hash of all the frames is not, and the worker must update the issue of v0.3.3.
+        let legacy = grouping.legacy.expect("legacy");
+        assert_eq!(legacy.fingerprint, grouping.fingerprint);
+        assert_ne!(legacy.secondary_hash, grouping.secondary_hash);
+        assert!(legacy.secondary_hash.is_some());
     }
 
     #[test]

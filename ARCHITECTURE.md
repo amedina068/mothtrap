@@ -237,9 +237,9 @@ A regression: an event for a resolved issue sets `status = unresolved` and `is_r
 
 The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
-1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alert-dispatcher`, 120 s) lets one dispatcher run at a time.
-2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. A muted issue sends nothing.
-3. In one transaction, the pass queues one `SendAlertNotification` job for each channel and sets `last_fired_at` on the matched rules. Each signal gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
+1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alert-dispatcher`, 120 s) lets one dispatcher run at a time. A pass refreshes the lock each 30 s. If a refresh fails, the pass stops before the next signal.
+2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. The cooldown also counts an alert of an earlier signal in the same pass. A muted issue sends nothing.
+3. In one transaction, the pass queues one `SendAlertNotification` job for each channel, sets `last_fired_at` on the matched rules and sets `processed_at` on the signal. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
 5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal of the mail server (a 5xx reply) fails the job with no other try.
 
