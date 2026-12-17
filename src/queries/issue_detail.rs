@@ -100,6 +100,15 @@ pub fn counts(issue: &Issue) -> Value {
     })
 }
 
+/// Each comment of the issue, oldest first, with no limit. The REST API lists them.
+pub async fn comments(issue_id: i64) -> laravel::Result<Vec<IssueComment>> {
+    IssueComment::query()
+        .filter(IssueComment::issue_id.eq(issue_id))
+        .order_by(IssueComment::id.asc())
+        .get()
+        .await
+}
+
 /// The comments and the activity of the issue, newest first, at most 100 rows. A `commented`
 /// activity row does not show, because its comment shows.
 pub async fn activity(issue_id: i64) -> laravel::Result<Vec<Value>> {
