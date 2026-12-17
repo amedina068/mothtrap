@@ -70,7 +70,7 @@ These features are not in v0.4.0:
 | `@rustybar/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [rustybar-js](https://github.com/amedina068/rustybar-js/tree/main/vue) |
 | `@rustybar/browser` | Browsers with `fetch` and `Promise` | Browser key | [rustybar-js](https://github.com/amedina068/rustybar-js/tree/main/browser) |
 
-The SDKs are pre-1.0 (0.1.x). Their options can change before 1.0. Each SDK needs rustybar v0.4.0 or later. The README of each SDK lists all the options.
+The SDKs are pre-1.0 (0.1.x). Their options can change before 1.0. Each SDK needs rustybar v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
 
 The server key (`rbs_`) is a secret. Keep it in the back end. The browser key (`rbp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`RUSTYBAR_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
@@ -697,6 +697,8 @@ To upgrade from v0.3.4, read the v0.3.5 section of [CHANGELOG.md](CHANGELOG.md).
 To upgrade from v0.3.5, read the v0.3.6 section of [CHANGELOG.md](CHANGELOG.md). A restart on SQLite takes a few seconds, not about 13 seconds. The REST API and the MCP servers answer faster on Postgres under ingest load. Their rate limits now count in memory, so a restart sets the counts back to zero.
 
 To upgrade from v0.3.6, read the v0.3.7 section of [CHANGELOG.md](CHANGELOG.md). v0.3.7 corrects security faults in the ingest and the PII scrubber, and faults of the spool that lost accepted events. Before the upgrade, make sure that `MAIL_PORT`, `RUSTYBAR_API_RATE_LIMIT`, `AUTH_PASSWORD_TIMEOUT` and `RUSTYBAR_SPOOL_MAX_MB` have valid values. A value that is not valid now stops the start of the app.
+
+To upgrade from v0.3.7 or from v0.4.0-beta.1, read the v0.4.0 section of [CHANGELOG.md](CHANGELOG.md). Back up the database first, because a downgrade is not tested. The Sentry DSNs and the Rollbar tokens keep working, but they are deprecated. Each existing project gets a server key and a browser key. Rotate the server key on the Keys page to get a key that an app can use. Before a downgrade to v0.3.7, let the spool drain.
 
 Run the installer again. Or pull the image and start a new container with the same volume:
 

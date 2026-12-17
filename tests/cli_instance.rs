@@ -629,6 +629,9 @@ async fn legacy_key(project_id: ProjectId, kind: &str, hours_ago: i64) -> larave
 
 #[laravel::test]
 async fn doctor_lists_the_projects_with_legacy_traffic(app: Application) -> laravel::Result<()> {
+    // Stop the clock at a whole second. Then the stored `last_used_at` and the expected value
+    // come from the same time, also when the test crosses a second boundary.
+    app.freeze_second();
     let _http = healthy();
     owner().await?;
     let shop = first_project().await?;

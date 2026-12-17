@@ -310,6 +310,22 @@ v0.3.7 has a release profile in `Cargo.toml` (PR #173): thin LTO, one codegen un
 - No run had a `5xx` answer or a dropped event. Each run had 478 to 512 answers `429`, as in the runs of v0.3.4.
 - On this quiet host, v0.3.6 wrote 827 events each second on SQLite and 701 on Postgres. "Maximum" has 790 and 691 for v0.3.4.
 
+### v0.4.0 update
+
+v0.4.0 changes the path of the worker: the PII rules of the SDKs with the text and URL regexes (#194), the lookups of the grouping bridge (#193), the v1 normalizer and spool record version 2 (#190, #192). These runs compare the `max` case of two images. Each image came from `docker build` of its own commit on this host: the tag `v0.3.7`, and `main` before the release (commit `63eb74b`). The load still sends the Sentry and Rollbar payloads, so the projects get their legacy keys (`install --legacy-keys`). The v0.3.7 image ran with the same script without this option. The cases ran on 2026-12-17 from 19:23 to 19:58 UTC, two times for each image and size, in the order A B B A. Before each case, the runner waited until the 1-minute load was below 4. The highest 1-minute load in a case was 2.6 to 4.4.
+
+| Size | Image | Written/s (6 runs) | Median |
+|---|---|---|---|
+| 2 vCPU, 2 GB, SQLite | v0.3.7 | 889 / 793 / 770 / 828 / 752 / 764 | 781 |
+| 2 vCPU, 2 GB, SQLite | v0.4.0 (`63eb74b`) | 873 / 769 / 739 / 869 / 733 / 745 | 757 (-3.2 %) |
+| 2 vCPU, 2 GB, Postgres (+2 vCPU, 2 GB) | v0.3.7 | 431 / 434 / 472 / 401 / 416 / 467 | 432 |
+| 2 vCPU, 2 GB, Postgres (+2 vCPU, 2 GB) | v0.4.0 (`63eb74b`) | 430 / 434 / 434 / 381 / 444 / 408 | 432 (-0.2 %) |
+
+- The new worker path did not make the ingest slower by more than the spread between the runs of one image. On SQLite, the app used one CPU (99 to 105 %) with both images. On Postgres, the app used 66 to 71 % and Postgres 32 to 36 %, with both images.
+- No run had a `5xx` answer or a dropped event. Each run had 512 to 640 answers `429`.
+- On Postgres, both images wrote about 430 events each second, not about 700 as in the v0.3.7 update. The drop is the same for the two images, so its cause is on the host, not in the code.
+- A first series of these cases, from 18:38 to 19:15 UTC, had a busy host (1-minute load up to 22). Its runs of one image differed by a factor of 3, so it is not in the table.
+
 ## Findings
 
 1. **The ingest limit is the writer.** One worker writes the events in batches, one transaction for each batch. The limit was 749 to 807 events each second on SQLite at 1, 2 and 4 vCPUs, and 691 to 700 on Postgres at 2 and 4 vCPUs. On SQLite at the limit, the app used one CPU (101 % with 2 and 4 vCPUs). On Postgres, the app used 71 to 74 % and Postgres 28 %, so the worker waited for the round trips to Postgres.
