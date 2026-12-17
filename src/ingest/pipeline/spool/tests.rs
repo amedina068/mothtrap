@@ -1,3 +1,4 @@
+use std::assert_matches;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::sync::Weak;
@@ -112,10 +113,10 @@ async fn each_project_has_a_share_of_the_spool() {
         let (spool, mut reader) = Spool::open(dir.path(), 1000, 3 * frame).unwrap();
         spool.append(7, vec![project_record(7); 3]).await.unwrap();
         assert_eq!(spool.project_bytes(7), 3 * frame);
-        assert!(matches!(
+        assert_matches!(
             spool.append(7, vec![project_record(7)]).await,
             Err(SpoolError::ProjectFull)
-        ));
+        );
         // Another project has its own share.
         spool.append(8, vec![project_record(8)]).await.unwrap();
 
@@ -431,8 +432,5 @@ async fn a_full_spool_refuses_records() {
     let (spool, _reader) = Spool::open(dir.path(), 10, 1 << 30).unwrap();
     spool.append(1, vec![vec![0; 20]]).await.unwrap();
     assert!(spool.is_full());
-    assert!(matches!(
-        spool.append(1, vec![b"x".to_vec()]).await,
-        Err(SpoolError::Full)
-    ));
+    assert_matches!(spool.append(1, vec![b"x".to_vec()]).await, Err(SpoolError::Full));
 }

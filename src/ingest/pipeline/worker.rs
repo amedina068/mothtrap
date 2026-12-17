@@ -763,6 +763,8 @@ fn log_context(error: &WriteError, event: &NewEvent) -> tracing::Span {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[tokio::test]
@@ -778,14 +780,14 @@ mod tests {
     async fn a_write_that_does_not_end_in_time_is_unavailable() {
         let hung = std::future::pending::<Result<(), WriteError>>();
         let result = within(Duration::from_millis(50), hung).await;
-        assert!(matches!(result, Err(WriteError::Unavailable(_))), "{result:?}");
+        assert_matches!(result, Err(WriteError::Unavailable(_)));
         assert!(within(Duration::from_millis(50), async { Ok(()) }).await.is_ok());
     }
 
     #[test]
     fn a_spool_error_is_not_a_database_error() {
         let error = WorkerError::from(std::io::Error::other("disk gone"));
-        assert!(matches!(error, WorkerError::Spool(_)), "{error:?}");
+        assert_matches!(error, WorkerError::Spool(_));
         assert!(error.to_string().contains("spool"), "{error}");
     }
 
@@ -801,6 +803,6 @@ mod tests {
         let task = tokio::spawn(std::future::pending::<()>());
         task.abort();
         let error = WorkerError::from(task.await.unwrap_err());
-        assert!(matches!(error, WorkerError::Join(_)), "{error:?}");
+        assert_matches!(error, WorkerError::Join(_));
     }
 }

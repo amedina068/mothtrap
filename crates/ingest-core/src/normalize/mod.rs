@@ -430,6 +430,8 @@ pub fn finish(event: &mut Event) {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use serde_json::json;
 
@@ -564,7 +566,7 @@ mod tests {
         assert_eq!(*clean, json!({"ab": ["x", {"k": "vv"}], "n": 1, "c": "clean"}));
         // A value with no NUL is not copied.
         let plain = json!({"a": "b"});
-        assert!(matches!(without_nul(&plain), Cow::Borrowed(_)));
+        assert_matches!(without_nul(&plain), Cow::Borrowed(_));
     }
 
     #[test]

@@ -76,6 +76,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The status counts of the issue list and the numbers of a page of releases stay in the cache for 30 seconds, as the issue total does. Each one read every issue or every event of the releases on each page load. A state change from the dashboard counts the status counts again at once.
 - A web page no longer reads `public/hot`, the font manifest and the font CSS from the disk on each request. The app keeps them in memory and reads them again when the file changes.
 - Internal: one set of time formatters (`support::utc::iso`, `iso_opt` and `iso8601`) replaces `services::time_format`, `queries::members::utc`, `alerts::message::time` and `api_tokens::iso8601`. One helper (`support::like::contains`) makes the `LIKE` pattern of the issue search and of the user search. The errors of the random source and of a log file keep their cause and name the file.
+- Internal: the MCP modules `mcp::admin` and `mcp::product` are in `mod.rs` files, as the other modules with children. `invalid_arguments` has one public path (`mcp::args`), and the ingest settings have one (`ingest::config::Settings`). The tests use `assert_matches!`, so a failed match prints the value. `demo_data` gives the reason of its lint exception and of the ignored random source error.
 
 ### Docs
 

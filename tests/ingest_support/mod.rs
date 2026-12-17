@@ -10,8 +10,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use app::ingest::config::Settings;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
-use app::ingest::{AppState, FixedClock, Ingest, Settings};
+use app::ingest::{AppState, FixedClock, Ingest};
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use chrono::{DateTime, Utc};

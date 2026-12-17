@@ -9,10 +9,11 @@ use laravel::time::ToSpan;
 use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Map, Value, json};
 
-use super::{error, forbidden, invalid_arguments, issue_not_found, ok, project_not_found};
+use super::{error, forbidden, issue_not_found, ok, project_not_found};
 use crate::actions::issues::change_state::NOT_A_MEMBER;
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::mcp::ToolOutput;
+use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
 use crate::models::{Event, Issue, IssueComment, IssueStatus, OrganizationUser, Project};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
