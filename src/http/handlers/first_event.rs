@@ -6,20 +6,17 @@
 //! no browser token gets a placeholder and a "Create browser token" button that posts to
 //! `project_keys::store`.
 
-use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use serde_json::json;
 
-use crate::models::{Project, User};
 use crate::queries::first_event;
-use crate::services::project_access;
+use crate::services::project_access::{self, ProjectMember};
 
 /// `GET /projects/{project}/first-event`.
-pub async fn show(Authenticated(user): Authenticated<User>, project: Project) -> laravel::Result<Page> {
-    let role = project_access::view(&user, &project).await?;
-    let id = project.id;
-    let name = project.name;
-    let manage_keys = role >= project_access::MANAGE;
+pub async fn show(member: ProjectMember) -> laravel::Result<Page> {
+    let manage_keys = member.role >= project_access::MANAGE;
+    let id = member.project.id;
+    let name = member.project.name;
 
     Ok(inertia::render(
         "projects/FirstEvent",

@@ -2,11 +2,12 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::models::{IssueId, ProjectId, User};
+use crate::http::access::ProjectIssue;
+use crate::models::User;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
-use crate::services::project_access;
+use crate::services::project_access::ProjectMember;
 
 /// The partial reloads that run `fresh`, for each user and each minute. The count is in the
 /// memory of the process, so a poll writes no rate limit row to the database.
@@ -18,10 +19,10 @@ const FRESH_PER_MINUTE: LocalLimit = LocalLimit::per_minute(60);
 pub async fn index(
     Authenticated(user): Authenticated<User>,
     limits: Inject<LocalRateLimits>,
-    Params(project_id): Params<ProjectId>,
+    member: ProjectMember,
     request: Request,
 ) -> laravel::Result<Response> {
-    let member = project_access::project(&user, project_id).await?;
+    let project_id = member.project.id;
     let params = QueryParams::parse(request.uri().query());
 
     let filters = match IssueFilters::from_params(&params) {
@@ -80,13 +81,8 @@ pub async fn index(
 
 /// `GET /projects/{project}/issues/{issue}`: the issue page. `?event=<uuid>` picks an event of the
 /// issue. The page polls `counts` with a partial reload, and that reload runs only the counts.
-pub async fn show(
-    Authenticated(user): Authenticated<User>,
-    Params((project_id, issue_id)): Params<(ProjectId, IssueId)>,
-    request: Request,
-) -> laravel::Result<Page> {
-    let member = project_access::project(&user, project_id).await?;
-    let issue = project_access::issue(&member.project, issue_id).await?;
+pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request) -> laravel::Result<Page> {
+    let issue_id = issue.id;
     let params = QueryParams::parse(request.uri().query());
 
     let event = match params.text("event") {

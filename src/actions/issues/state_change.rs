@@ -11,10 +11,11 @@ use crate::models::{IssueStatus, UserId};
 
 pub const NO_FIELDS: &str = "Send status, assignee_id, or both.";
 
-/// The fields of a state change. On a web route, `Valid<StateChangeInput>` first checks that the
-/// user can see the project and the issue of the route (see `http::handlers::issue_states`), so a
-/// user of another organization gets 404 before validation.
+/// The fields of a state change. On a web route, the `http::access::ProjectIssue` argument of the
+/// handler first checks that the user can see the project and the issue of the route, so a user of
+/// another organization gets 404 before validation.
 #[laravel::input]
+#[validate(authenticated)]
 pub struct StateChangeInput {
     #[validate(required)]
     pub status: Sometimes<IssueStatus>,

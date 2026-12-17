@@ -1,8 +1,12 @@
-//! The one view-or-404 check of the project pages.
+//! The one view-or-404 check of a project, for the web routes, the REST API and the MCP tools.
 //!
 //! A project or an issue of another organization answers the same 404 as a record that does not
 //! exist, so the answer never shows that the record exists. A deleted project also answers 404. A
 //! member without the role for an action gets 403.
+//!
+//! The web routes do not call these functions themselves: a handler takes an extractor of
+//! `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), and the extractor calls
+//! [`view`] and [`issue`].
 //!
 //! The role comes from the organization of the project, not from the current organization: a
 //! user in two organizations can open the projects of both.
@@ -28,14 +32,6 @@ impl ProjectMember {
     }
 }
 
-/// The project, when the user is a member of its organization and no delete has started on it.
-/// Else 404.
-pub async fn project(user: &User, project_id: ProjectId) -> laravel::Result<ProjectMember> {
-    let (project, role) = find(user, project_id).await?;
-
-    Ok(ProjectMember { project, role })
-}
-
 /// The issue of the project. An issue of another project is 404.
 pub async fn issue(project: &Project, issue_id: IssueId) -> laravel::Result<Issue> {
     Issue::query()
@@ -59,28 +55,6 @@ pub async fn view(user: &User, project: &Project) -> laravel::Result<Role> {
     }
 
     role_in(user.id, project).await?.or_abort(404)
-}
-
-/// Like `view`, then answers 403 when the role is lower than `minimum`.
-pub async fn require(user: &User, project: &Project, minimum: Role) -> laravel::Result<Role> {
-    let role = view(user, project).await?;
-
-    if role < minimum {
-        laravel::abort!(403);
-    }
-
-    Ok(role)
-}
-
-/// The `authorize` hook of a form on a project route: answers 404 or 403 before the input is
-/// validated, as the PHP controllers check the project first.
-pub async fn authorize_request(request: &Request, minimum: Role) -> laravel::Result<bool> {
-    let user: User = request.user().await?.or_abort(404)?;
-    let project: Project = request.model("project").await?;
-
-    require(&user, &project, minimum).await?;
-
-    Ok(true)
 }
 
 /// The issue, its project and the role of the user, when the user can see the project. `None` for

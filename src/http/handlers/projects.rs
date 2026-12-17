@@ -7,11 +7,12 @@ use serde_json::json;
 use crate::actions::create_project::create_project;
 use crate::http::handlers::first_event;
 use crate::http::toast_success;
-use crate::models::{Project, ProjectId, Role, User};
+use crate::models::{ProjectId, Role, User};
 use crate::queries;
 use crate::queries::project_stats::{self, ProjectStats};
+use crate::services::current_organization;
 use crate::services::platforms::{self, Platform};
-use crate::services::{current_organization, project_access};
+use crate::services::project_access::ProjectMember;
 
 #[laravel::input]
 pub struct NewProject {
@@ -108,10 +109,8 @@ pub async fn store(
 }
 
 /// `GET /projects/{project}`: the issues are the home page of a project.
-pub async fn show(Authenticated(user): Authenticated<User>, project: Project) -> laravel::Result<Redirect> {
-    project_access::view(&user, &project).await?;
-
-    Ok(Redirect::to(format!("/projects/{}/issues", project.id)))
+pub async fn show(member: ProjectMember) -> laravel::Result<Redirect> {
+    Ok(Redirect::to(format!("/projects/{}/issues", member.project.id)))
 }
 
 /// Whether the user can create a project in the current organization. A user with no organization

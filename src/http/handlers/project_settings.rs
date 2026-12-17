@@ -3,19 +3,21 @@
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::validation::{ValidatesRequest, invalid};
+use laravel::validation::invalid;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::actions::delete_project;
 use crate::actions::update_project::{self, Settings};
+use crate::http::access::ProjectManager;
 use crate::http::handlers::projects;
 use crate::http::toast_success;
-use crate::models::{Project, ProjectId, User};
 use crate::queries;
 use crate::services::platforms::{self, Platform};
-use crate::services::project_access;
+use crate::services::project_access::{self, ProjectMember};
 
 #[laravel::input]
+#[validate(authenticated)]
 pub struct UpdateSettings {
     #[validate(required, max_length(255))]
     pub name: String,
@@ -39,41 +41,30 @@ pub struct UpdateSettings {
     pub scrub_rules: Vec<String>,
 }
 
-impl ValidatesRequest for UpdateSettings {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        project_access::authorize_request(request, project_access::MANAGE).await
-    }
-}
-
 #[laravel::input]
+#[validate(authenticated)]
 pub struct UpdateEnvironment {
     #[validate(required)]
     pub is_hidden: bool,
 }
 
-impl ValidatesRequest for UpdateEnvironment {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        project_access::authorize_request(request, project_access::MANAGE).await
-    }
+/// The `{environment}` of the route. The route parses it before the access check, so a value
+/// that is not a number answers 404 for each role.
+#[derive(Deserialize)]
+pub struct EnvironmentParam {
+    environment: i64,
 }
 
 /// The user types the project name to confirm the delete.
 #[laravel::input]
+#[validate(authenticated)]
 pub struct DeleteProject {
     #[validate(required)]
     pub confirm_name: String,
 }
 
-impl ValidatesRequest for DeleteProject {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        project_access::authorize_request(request, project_access::MANAGE).await
-    }
-}
-
 /// `GET /projects/{project}/settings`.
-pub async fn edit(Authenticated(user): Authenticated<User>, project: Project) -> laravel::Result<Page> {
-    let role = project_access::view(&user, &project).await?;
-
+pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Result<Page> {
     let environments: Vec<Value> = queries::environments::for_project(project.id)
         .await?
         .into_iter()
@@ -110,7 +101,8 @@ pub async fn edit(Authenticated(user): Authenticated<User>, project: Project) ->
 }
 
 /// `PATCH /projects/{project}/settings`.
-pub async fn update(mut project: Project, Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redirect> {
+pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redirect> {
+    let mut project = manager.into_project();
     update_project::update_settings(
         &mut project,
         Settings {
@@ -132,10 +124,11 @@ pub async fn update(mut project: Project, Valid(form): Valid<UpdateSettings>) ->
 /// `PATCH /projects/{project}/environments/{environment}`: hides an environment from the filters,
 /// or shows it again. No toast.
 pub async fn environment(
-    Params((project_id, environment_id)): Params<(ProjectId, i64)>,
+    Params(EnvironmentParam { environment }): Params<EnvironmentParam>,
+    manager: ProjectManager,
     Valid(form): Valid<UpdateEnvironment>,
 ) -> laravel::Result<Redirect> {
-    let mut environment = queries::environments::find(project_id, environment_id)
+    let mut environment = queries::environments::find(manager.project.id, environment)
         .await?
         .or_abort(StatusCode::NOT_FOUND)?;
 
@@ -145,7 +138,9 @@ pub async fn environment(
 }
 
 /// `DELETE /projects/{project}`. The project disappears at once, and a job deletes its rows.
-pub async fn destroy(project: Project, Valid(form): Valid<DeleteProject>) -> laravel::Result<Redirect> {
+pub async fn destroy(manager: ProjectManager, Valid(form): Valid<DeleteProject>) -> laravel::Result<Redirect> {
+    let project = manager.into_project();
+
     if form.confirm_name != project.name {
         invalid!(confirm_name => "Type the project name to delete the project.");
     }

@@ -4,15 +4,16 @@
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::validation::{InvalidInput, ValidatesRequest};
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::actions::alert_rules::{self, RuleValues, create_alert_rule, update_alert_rule};
-use crate::models::{AlertRule, Level, OrganizationId, Project, ProjectId, Role, SignalKind, User};
+use crate::http::access::{NotAuthorized, ProjectManager};
+use crate::models::{AlertRule, Level, OrganizationId, Project, SignalKind};
 use crate::queries;
 use crate::queries::alert_rules::RuleWithChannels;
-use crate::services::project_access;
+use crate::services::project_access::{self, ProjectMember};
 use crate::support::utc;
 
 /// One row of the rule list.
@@ -41,12 +42,7 @@ struct ChannelChoice {
 }
 
 /// `GET /projects/{project}/alerts`.
-pub async fn index(
-    Authenticated(user): Authenticated<User>,
-    Params(project_id): Params<ProjectId>,
-) -> laravel::Result<Page> {
-    let (project, role) = visible_project(&user, project_id).await?;
-
+pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::Result<Page> {
     let rows: Vec<RuleRow> = queries::alert_rules::for_project(project.id)
         .await?
         .into_iter()
@@ -87,13 +83,14 @@ pub async fn index(
             environments => environments,
             levels => Level::ALL,
             triggers => SignalKind::ALL,
-            can => json!({ "manage": role >= Role::Admin }),
+            can => json!({ "manage": role >= project_access::MANAGE }),
         },
     ))
 }
 
 /// The form of a rule.
 #[laravel::input]
+#[validate(authenticated)]
 pub struct SaveAlertRule {
     #[validate(required, max_length(255))]
     name: String,
@@ -113,25 +110,13 @@ pub struct SaveAlertRule {
     channel_ids: Vec<i64>,
 }
 
-impl ValidatesRequest for SaveAlertRule {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        let user = request.user::<User>().await?.or_abort(StatusCode::UNAUTHORIZED)?;
-        let project_id: ProjectId = request
-            .route_as("project")
-            .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-        let (_, role) = visible_project(&user, project_id).await?;
-
-        Ok(role >= Role::Admin)
-    }
-}
-
-/// `POST /projects/{project}/alerts`.
+/// `POST /projects/{project}/alerts`. A role below admin gets the 403 "This action is
+/// unauthorized.", as the form check of the PHP app answered.
 pub async fn store(
-    Authenticated(user): Authenticated<User>,
-    Params(project_id): Params<ProjectId>,
+    manager: ProjectManager<NotAuthorized>,
     Valid(form): Valid<SaveAlertRule>,
 ) -> laravel::Result<Redirect> {
-    let (project, _) = manageable_project(&user, project_id).await?;
+    let project = manager.into_project();
     let values = values(form, project.organization_id).await?;
 
     create_alert_rule(project.id, values).await?;
@@ -142,11 +127,8 @@ pub async fn store(
 
 /// `PATCH /projects/{project}/alerts/{rule}`. A body with only `is_active` turns the rule on or
 /// off with no other check and no toast, as the switch of the list does.
-pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    let project_id: ProjectId = request
-        .route_as("project")
-        .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-    let (project, _) = manageable_project(&user, project_id).await?;
+pub async fn update(manager: ProjectManager, request: Request) -> laravel::Result<Redirect> {
+    let project = manager.into_project();
     let mut rule = project_rule(&request, &project).await?;
 
     let input: Map<String, Value> = request.parse()?;
@@ -169,11 +151,8 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
 }
 
 /// `DELETE /projects/{project}/alerts/{rule}`.
-pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    let project_id: ProjectId = request
-        .route_as("project")
-        .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-    let (project, _) = manageable_project(&user, project_id).await?;
+pub async fn destroy(manager: ProjectManager, request: Request) -> laravel::Result<Redirect> {
+    let project = manager.into_project();
     let rule = project_rule(&request, &project).await?;
 
     alert_rules::delete_alert_rule(rule).await?;
@@ -225,25 +204,6 @@ fn truthy(value: &Value) -> bool {
 
 fn toast(message: &str) -> laravel::Result<()> {
     inertia::flash("toast", json!({ "type": "success", "message": message }))
-}
-
-/// The project, when the user is a member of its organization. Else 404, the same answer as for a
-/// project that does not exist.
-async fn visible_project(user: &User, project_id: ProjectId) -> laravel::Result<(Project, Role)> {
-    let member = project_access::project(user, project_id).await?;
-
-    Ok((member.project, member.role))
-}
-
-/// Like [`visible_project`], and 403 for a user who is not an admin or an owner.
-async fn manageable_project(user: &User, project_id: ProjectId) -> laravel::Result<(Project, Role)> {
-    let (project, role) = visible_project(user, project_id).await?;
-
-    if role < Role::Admin {
-        return Err(laravel::abort(StatusCode::FORBIDDEN));
-    }
-
-    Ok((project, role))
 }
 
 /// The rule of the route, scoped to the project: a rule of another project answers 404.
