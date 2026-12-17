@@ -31,11 +31,7 @@ pub async fn index(token: ApiToken, Params(project_id): Params<u64>, request: Re
     )
     .await?
     .map_err(|_| bad_cursor())?;
-    let mut data = Vec::with_capacity(page.items.len());
-
-    for issue in &page.items {
-        data.push(issue_detail::issue_fields(issue).await?);
-    }
+    let data = issue_detail::issue_fields_many(&page.items).await?;
 
     Ok(Json(page.into_page(data)).into_response())
 }
@@ -152,11 +148,11 @@ pub async fn comments(token: ApiToken, Params(issue_id): Params<u64>) -> laravel
         .order_by(IssueComment::id.asc())
         .get()
         .await?;
-    let mut list = Vec::with_capacity(comments.len());
-
-    for comment in &comments {
-        list.push(comment_fields(comment).await?);
-    }
+    let users = issue_detail::users_by_id(comments.iter().filter_map(|comment| comment.user_id).collect()).await?;
+    let list: Vec<Value> = comments
+        .iter()
+        .map(|comment| comment_fields(comment, comment.user_id.and_then(|id| users.get(&id))))
+        .collect();
 
     data(list)
 }
@@ -192,20 +188,16 @@ pub async fn comment(
 
     Ok(json_with_status(
         201,
-        json!({ "data": comment_fields(&created).await? }),
+        json!({ "data": comment_fields(&created, Some(&token.user)) }),
     ))
 }
 
-async fn comment_fields(comment: &IssueComment) -> laravel::Result<Value> {
-    let user = match comment.user_id {
-        Some(id) => User::find(id).await?,
-        None => None,
-    };
-
-    Ok(json!({
+/// The fields of a comment and its author. A deleted author is `null`.
+fn comment_fields(comment: &IssueComment, user: Option<&User>) -> Value {
+    json!({
         "id": comment.id,
         "body": comment.body,
         "user": user.map(|user| json!({ "id": user.id, "name": user.name })),
         "created_at": utc::iso_opt(comment.created_at),
-    }))
+    })
 }

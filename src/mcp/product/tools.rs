@@ -14,7 +14,7 @@ use crate::actions::issues::change_state::NOT_A_MEMBER;
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::mcp::ToolOutput;
 use crate::mcp::args::{Args, Rule};
-use crate::models::{Event, Issue, IssueComment, IssueStatus, Project};
+use crate::models::{Event, Issue, IssueComment, IssueStatus, OrganizationUser, Project};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
@@ -106,7 +106,8 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         return Ok(output);
     }
 
-    let organizations = projects::organization_ids(token.user.id).await?;
+    let roles = OrganizationUser::roles_of_user(token.user.id).await?;
+    let organizations: Vec<i64> = roles.keys().copied().collect();
     let builder = db::table("projects")
         .select(["projects.*"])
         .filter(col("projects.organization_id").is_in(organizations))
@@ -119,13 +120,11 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
     else {
         return Ok(bad_cursor());
     };
-    let mut data = Vec::with_capacity(page.items.len());
-
-    for project in &page.items {
-        let role = project_access::role_in(token.user.id, project).await?;
-        let masked = !role.is_some_and(|role| projects::token_sees_server_token(role, token));
-        data.push(projects::describe(project, Some(masked)).await?);
-    }
+    let data = projects::describe_many(&page.items, |project| {
+        let role = roles.get(&project.organization_id).copied();
+        Some(!role.is_some_and(|role| projects::token_sees_server_token(role, token)))
+    })
+    .await?;
 
     Ok(ok(Value::Object(page_value(page, data)?)))
 }
@@ -159,11 +158,7 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     let Ok(page) = keyset_pages::issues(project.id, &filters, per_page(args), args.str("cursor")).await? else {
         return Ok(bad_cursor());
     };
-    let mut data = Vec::with_capacity(page.items.len());
-
-    for issue in &page.items {
-        data.push(issue_detail::issue_fields(issue).await?);
-    }
+    let data = issue_detail::issue_fields_many(&page.items).await?;
 
     Ok(ok(with_first(
         "project",
@@ -245,14 +240,7 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
 
             Some(event)
         }
-        None => {
-            Event::query()
-                .filter(Event::issue_id.eq(issue.id))
-                .order_by(Event::received_at.desc())
-                .order_by(Event::id.desc())
-                .first()
-                .await?
-        }
+        None => issue_detail::latest_event(issue.id).await?,
     };
 
     Ok(ok(event_detail(&issue, event).await?))
