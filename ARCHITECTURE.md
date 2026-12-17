@@ -399,7 +399,7 @@ The health check passes with `waiting: rustybar runs the migrations` while the s
 - `tests/support/`: the shared setup of the feature tests. Each `workspace` function returns (User, Organization, Project). `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
 - `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary.
 - `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
-- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN.
+- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN. It also checks that each old project has one rustybar server key (shown only as a hint) and one browser key, that a rotated server key shows one time, and that the answer of the old DSN has the `Deprecation` header. With `--from-rust <tag>`, a Rust image of that tag writes the data with `install` and `demo`.
 
 CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh` and `scripts/test-upgrade.sh`.
 
