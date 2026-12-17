@@ -24,10 +24,7 @@ pub const ONLY_INSTANCE_OWNER: &str =
 pub async fn guard_member_change(organization_id: i64, member_id: i64) -> laravel::Result<()> {
     lock_organizations(&[organization_id]).await?;
 
-    let role = OrganizationUser::query()
-        .filter(OrganizationUser::organization_id.eq(organization_id) & OrganizationUser::user_id.eq(member_id))
-        .value(OrganizationUser::role)
-        .await?;
+    let role = OrganizationUser::role_of(organization_id, member_id).await?;
 
     if role == Some(Role::Owner) && !has_another_owner(organization_id, member_id).await? {
         invalid!(role => LAST_OWNER);
