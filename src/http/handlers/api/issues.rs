@@ -73,18 +73,11 @@ impl ValidatesRequest for ApiStateChange {
     /// A user who cannot see the issue gets 404 before the input is validated.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
         let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
-        let issue_id = route_id(request, "issue")?;
+        let issue_id = super::route_id(request, "issue")?;
         super::issue(token, issue_id).await?;
 
         Ok(true)
     }
-}
-
-fn route_id(request: &Request, name: &str) -> laravel::Result<u64> {
-    request
-        .route(name)
-        .and_then(|id| id.parse::<u64>().ok())
-        .or_abort(StatusCode::NOT_FOUND)
 }
 
 /// `PATCH /api/v1/issues/{issue}`: changes the status, the release of a resolve, the end of a
@@ -171,7 +164,7 @@ impl ValidatesRequest for NewComment {
     /// A user who cannot see the issue gets 404 before the input is validated.
     async fn authorize(request: &Request) -> laravel::Result<bool> {
         let token = request.extension::<ApiToken>().or_abort(StatusCode::UNAUTHORIZED)?;
-        let issue_id = route_id(request, "issue")?;
+        let issue_id = super::route_id(request, "issue")?;
         super::issue(token, issue_id).await?;
 
         Ok(true)

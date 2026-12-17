@@ -47,6 +47,15 @@ pub async fn issue(token: &ApiToken, issue_id: u64) -> laravel::Result<(Issue, P
         .or_abort(StatusCode::NOT_FOUND)
 }
 
+/// The id of a route parameter. A value that is not a number answers 404, the same as a record
+/// that does not exist.
+pub fn route_id(request: &Request, name: &str) -> laravel::Result<u64> {
+    request
+        .route(name)
+        .and_then(|id| id.parse::<u64>().ok())
+        .or_abort(StatusCode::NOT_FOUND)
+}
+
 /// A JSON answer with a status.
 pub fn json_with_status(status: StatusCode, body: serde_json::Value) -> Response {
     Json(body).into_response().with_status(status)
