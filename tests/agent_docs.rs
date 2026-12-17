@@ -189,6 +189,32 @@ async fn the_ingest_document_has_the_url_of_this_instance_and_the_batch_schema(a
     }
 }
 
+#[test]
+fn the_ingest_document_names_each_header_that_a_browser_can_read() {
+    let document = committed("docs/api/ingest-v1.openapi.json");
+    let headers: BTreeSet<String> = document["components"]["headers"]
+        .as_object()
+        .expect("headers")
+        .keys()
+        .map(|name| name.to_lowercase())
+        .collect();
+
+    // `deprecation` and `sunset` are for the legacy routes. The v1 route does not send them.
+    for name in app::ingest::http::cors::V1_EXPOSE_HEADERS.split(", ") {
+        if !["deprecation", "sunset"].contains(&name) {
+            assert!(
+                headers.contains(name),
+                "docs/api/ingest-v1.openapi.yaml has no header {name}"
+            );
+        }
+    }
+
+    let expose = document["components"]["headers"]["Access-Control-Expose-Headers"]["description"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(expose.contains(app::ingest::http::cors::V1_EXPOSE_HEADERS), "{expose}");
+}
+
 #[laravel::test]
 async fn the_postman_collection_has_the_url_of_this_instance_and_each_operation(app: Application) {
     let response = app.get("/docs/postman.json").await;
