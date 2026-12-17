@@ -1,6 +1,7 @@
-//! The normalized event model. The Sentry event and the Rollbar item both
-//! become this model before the scrubber and the grouping read them. The
-//! worker writes it into `events.payload`, and Laravel reads it.
+//! The normalized event model. The Sentry event, the Rollbar item and the
+//! event item of the protocol v1 become this model before the scrubber and
+//! the grouping read them. The worker writes it into `events.payload`, and
+//! the dashboard reads it.
 //!
 //! `docs/event-model.md` describes each field, and
 //! `docs/event-model.schema.json` is the JSON Schema. A field with no value
@@ -444,6 +445,8 @@ pub enum Protocol {
     Sentry,
     /// A Rollbar SDK.
     Rollbar,
+    /// A rustybar SDK: the ingest protocol v1 (`docs/ingest-v1.md`).
+    Rustybar,
 }
 
 /// The route that received the event.
@@ -456,4 +459,6 @@ pub enum Endpoint {
     Store,
     /// `POST /api/1/item/`
     Item,
+    /// `POST /api/ingest/v1/batch`
+    Batch,
 }

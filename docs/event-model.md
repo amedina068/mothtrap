@@ -1,6 +1,6 @@
 # The normalized event model
 
-This document is the contract for the event JSON in `events.payload`. The ingest writes it. The dashboard reads it. The model is a subset of the [Sentry event payload](https://develop.sentry.dev/sdk/data-model/event-payloads/), with the same field names. A Rollbar item becomes the same model.
+This document is the contract for the event JSON in `events.payload`. The ingest writes it. The dashboard reads it. The model is a subset of the [Sentry event payload](https://develop.sentry.dev/sdk/data-model/event-payloads/), with the same field names. A Rollbar item and an event item of the ingest protocol v1 (`docs/ingest-v1.md`) become the same model.
 
 These files belong to the contract:
 
@@ -65,7 +65,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `fingerprint` | array of strings | no | The grouping fingerprint from the SDK. `{{ default }}` keeps its meaning. |
 | `sdk` | object | no | The SDK or notifier that sent the event. |
 | `modules` | object | no | A map of package name to version. |
-| `source` | object | yes | `{"protocol": "sentry" or "rollbar", "endpoint": "envelope", "store" or "item"}`. |
+| `source` | object | yes | The protocol and the route: `{"protocol": "sentry", "endpoint": "envelope" or "store"}`, `{"protocol": "rollbar", "endpoint": "item"}`, or `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. |
 
 If an event has no message and no exception after normalization, the worker sets `message.formatted` to `<unlabeled event>`.
 
@@ -331,6 +331,22 @@ The fallback finds only an event with the same frames as the issue of v0.3.3. If
 | `manual` | `default` | `manual` | `body.message` |
 | other | `default` | the Rollbar `type` | none |
 
+## The protocol v1 input
+
+The route `POST /api/ingest/v1/batch` receives a batch of the ingest protocol v1. The worker reads the `data` object of each `event` item. `docs/ingest-v1.md`, section 13, gives the full map. `source` is `{"protocol": "rustybar", "endpoint": "batch"}`.
+
+These rules apply now:
+
+- `event_id` is the `id` of the item, in lowercase. If the item has no `id`, the HTTP handler makes a random UUID v4.
+- `timestamp`, `level`, `platform`, `logger`, `transaction`, `server_name`, `release`, `dist`, `environment`, `tags`, `extra`, `fingerprint` and `modules` have the same names and the same limits as in the Sentry input.
+- `message.formatted` maps to `message.formatted`. `message.template` maps to `message.message`. `message.params` maps to `message.params`.
+- The SDK sends `exceptions` and each list of `frames` newest first. The worker reverses each list to oldest first, and keeps the newest 10 exceptions.
+- `exceptions[].message` maps to `exception.values[].value`. `mechanism` keeps `type`, `handled`, `synthetic` and `data`.
+- `frames[].file`, `line`, `column` and `context.pre`, `context.line`, `context.post` map to `filename`, `lineno`, `colno`, `pre_context`, `context_line` and `post_context`.
+- The `sdk` object of the batch goes into each event. If the batch has no `sdk`, the event gets `{"name": "unknown"}`.
+
+The first version of the v1 normalizer drops `user`, `request`, `breadcrumbs`, `contexts` and `trace`. It does not do the clock correction and the module rule for JavaScript frames. A later change of v0.4.0 (slice S4) adds them.
+
 ## In-app frames
 
 If a frame has `in_app`, the worker keeps the value. If a frame has no `in_app`, the worker sets it with this rule. A frame is not in-app when its `abs_path`, or else its `filename`, matches one of these conditions:
@@ -426,6 +442,7 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 | `rollbar-js-trace-telemetry.json` | rollbar.js: a `trace` item with telemetry. |
 | `rollbar-message.json` | rollbar-php: a `message` item. |
 | `pii-scrubbed.json` | A sentry-laravel event after the default PII rules. |
+| `rustybar-*.json` | The events of the golden batches of the protocol v1. `tests/fixtures/raw/pairs-v1.json` names the batch of each event. |
 
 `tests/fixtures/raw/` has the raw input of 4 SDKs, and a sentry-laravel event with PII (`sentry-laravel-pii.envelope`, which gives `pii-scrubbed.json`). `tests/fixtures/raw/pairs.json` names the normalized event that each raw file must produce. It also gives the `received_at` value, the IP address of the HTTP client, and the content type. The default PII rules are on.
 

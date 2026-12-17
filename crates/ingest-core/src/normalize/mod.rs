@@ -1,9 +1,10 @@
 //! The normalization of the SDK input into the model of
-//! `docs/event-model.md`. `sentry` reads a Sentry event, and `rollbar` reads
-//! a Rollbar item. Both use the helpers of this module, so the two protocols
-//! apply the same limits.
+//! `docs/event-model.md`. `sentry` reads a Sentry event, `rollbar` reads a
+//! Rollbar item, and `rustybar` reads an event item of the protocol v1. They
+//! use the helpers of this module, so the protocols apply the same limits.
 
 pub mod rollbar;
+pub mod rustybar;
 pub mod sentry;
 
 use std::borrow::Cow;
@@ -34,7 +35,7 @@ pub struct Received {
 /// Why the normalization refused an input. The worker drops the event.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum NormalizeError {
-    /// The Sentry event is not a JSON object.
+    /// The Sentry event or the `data` of a v1 event item is not a JSON object.
     #[error("the event is not a JSON object")]
     NotAnObject,
     /// The Rollbar item has no `data` object.

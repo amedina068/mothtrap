@@ -22,8 +22,10 @@ type Row = (
     Option<(&'static str, Option<&'static str>)>,
 );
 
-/// The fixtures as they are.
-const FIXTURES: [Row; 9] = [
+/// The fixtures as they are. The `rustybar-` rows are the events of the protocol v1. The event
+/// `rustybar-batch-queue-1.json` is the error of `laravel-queue-job.json`, sent by a rustybar SDK,
+/// so the two rows have the same fingerprint.
+const FIXTURES: [Row; 17] = [
     (
         "js-browser-breadcrumbs.json",
         "f50356f02bd8a7de9636fd0f5655cd1fe7c3d94b399485de90a0576b3d07d3e6",
@@ -76,6 +78,54 @@ const FIXTURES: [Row; 9] = [
         "rollbar-trace-chain.json",
         "446d0d9f8582e334d12d8eb23baa4cdf6d7fd18e824fe8146426190389543702",
         Some("c451de517a383bd1d1d0205c600fb5ae18c5edfff7ccf1d89d5e6fc9a4ec2063"),
+        None,
+    ),
+    (
+        "rustybar-batch-queue-1.json",
+        "45478c7b4fed797cc6c1dba957d83cc06391680e404782276ce4354523150272",
+        Some("6049a1ac7a88bc42277689a85841f5aefb4ee9f91f64d48c17f33b15e7610d31"),
+        None,
+    ),
+    (
+        "rustybar-batch-queue-2.json",
+        "8f28d51f66ff01e6fe344a7aabe4e48b32cff6a877ee2497eb505982fa4c0e2e",
+        None,
+        None,
+    ),
+    (
+        "rustybar-batch-queue-3.json",
+        "58fb2b48f6c8143575e92d8e25769e57f04e22665f7dd8ca25a9126c600f7859",
+        None,
+        None,
+    ),
+    (
+        "rustybar-browser-minified.json",
+        "f038ca9a33ca573e75c38accf5b41f5e3d3310dc82633d3cc0d16230bf76e62e",
+        Some("e9dd6e6c38bc674b073da2d4bf7cc2d1d8c154b998e23c96cde21517faac95af"),
+        None,
+    ),
+    (
+        "rustybar-laravel-request.json",
+        "6f270cd71c95996c9d5dfefe39bfb1bd47be91bbc1c48ef67594f3248182e635",
+        Some("b63c83185329c68bc6a9979837517ed51e976fecc974a6f957a5f49c8ab57ad3"),
+        None,
+    ),
+    (
+        "rustybar-message.json",
+        "9d230a11c32d4791a171483c960bf791bff4b34a20efbf38b4ec4e453fe078d9",
+        None,
+        None,
+    ),
+    (
+        "rustybar-php-exception-chain.json",
+        "c5ce39984356ebb80dc4e451b9610d68f2da85d625bb3c5676fb4ebe8cc54739",
+        Some("ec5b939c7645d6c7f6d1967e51be8806222a87fc318b45f7723efeecd34927d1"),
+        None,
+    ),
+    (
+        "rustybar-vue-error.json",
+        "98cea952eee1eb7e324a116cc35b7127350e1e815dfd3074edfa1dd3b68c72de",
+        Some("825c4f4193dc3b5cdc3f5b8977c9fd20573d73996ba447ee0183aea0b8ff740c"),
         None,
     ),
 ];
@@ -195,9 +245,6 @@ fn the_table_has_a_row_for_each_fixture() {
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
-        // The model reads the `rustybar-` events after S3 adds
-        // `Protocol::Rustybar`. S3 removes this filter and adds their rows.
-        .filter(|name| !name.starts_with("rustybar-"))
         .collect();
     names.sort();
     let rows: Vec<&str> = FIXTURES.iter().map(|row| row.0).collect();

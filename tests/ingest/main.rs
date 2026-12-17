@@ -4,6 +4,7 @@
 mod ingest_support;
 
 mod abuse;
+mod batch;
 mod compat;
 mod http;
 mod php84_closures;

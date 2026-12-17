@@ -1,6 +1,7 @@
-//! The HTTP side of the ingest: the Sentry and Rollbar routes, the body decode, the rate limits,
-//! the refusals, the CORS headers and the health route.
+//! The HTTP side of the ingest: the route of the protocol v1, the Sentry and Rollbar routes, the
+//! body decode, the rate limits, the refusals, the CORS headers and the health route.
 
+pub mod batch;
 pub mod body;
 pub mod cors;
 pub mod except_ingest;
