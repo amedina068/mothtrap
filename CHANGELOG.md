@@ -32,6 +32,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A test compares each limit of the v1 schema with `crates/ingest-core/src/limits.rs`. The new module `limits::v1` has the schema limits that are not the same as a model limit, and `limits::MAX_METHOD_CHARS` is new. No code path changes.
 - `deny.toml` allows the license `MIT-0`, for `borrow-or-share`, a dependency of the new dev-dependency `boon` (the JSON Schema validator of the tests).
 
+### Security
+
+- The default PII rules of the server are now the same as the rules of the rustybar SDKs (`Scrubber.php` of `rustybar-php`, audit of 2026-12-16). They apply to the events of all protocols: Sentry, Rollbar and rustybar v1. `docs/event-model.md`, "PII rules", has the full list.
+  - More key words. A key that contains `signature`, `jwt`, `bearer`, `sessid` or `dsn` is sensitive, so `PHPSESSID` and `SENTRY_DSN` match. A key with the part `sig`, `otp`, `pin` or `sid` (split at `_`, `.`, `[` and `]`) is sensitive. A key that is `code` or `key`, or ends in `.code`, `[code]`, `.key` or `[key]`, is sensitive. `status_code`, `exit_code` and `code.function` stay.
+  - Rule 5, secrets in text. In each string that the scrubber reads, these values become `[Filtered]`: the password of URL user info, `rbs_` and `rbp_` keys, JSON Web Tokens, `Bearer` tokens, bcrypt and Argon2 hashes, the value of a sensitive key in `key=value` and `"key": "value"`, and email addresses. So an email in an exception message, in a log message or in the request body becomes `[Filtered]`. A percent-encoded query value with such a secret also becomes `[Filtered]`.
+  - Rule 6, URLs. In `request.url`, `breadcrumbs[].data.url` and the `Referer` and `Origin` headers, the password of the user info and each token-like path part become `[Filtered]`. A token-like part has 32 or more characters, at least one digit, three or fewer `_` and `-`, and is not a UUID.
+- The default rules still keep `tags`, `transaction` and the fields of `user` other than `user.data`. The SDKs scrub the tags and the transaction. The protocol does not tell the server to scrub them, and the grouping, the search and `users_seen` need them.
+- Rule 5 can change the message of an event, for example an email in an exception message. The fingerprint of an event with no in-app frame reads the message. So after the upgrade, such an event can start a new issue.
+
 ### Changed
 
 - Internal: the ids of the users, the organizations, the projects and the issues have their own types: `UserId`, `OrganizationId`, `ProjectId` and `IssueId` (checklist TYP-1). The models, `services::project_access`, the actions and the queries take these types, so a call with two ids in the wrong order does not compile. Each id is an `i64` in the database, in JSON and in a URL, so the answers are the same. This closes item 7 of the slice 5 review.

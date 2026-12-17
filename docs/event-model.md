@@ -363,29 +363,47 @@ The scrubber runs after the normalization and before the worker writes the event
 
 1. **Headers.** The values of `Authorization`, `Proxy-Authorization`, `Cookie`, and `Set-Cookie` become `[Filtered]`. The comparison ignores case.
 2. **Cookies.** Every value of `request.cookies` becomes `[Filtered]`.
-3. **Sensitive keys.** Before the match, the scrubber changes the key to lowercase and puts `_` in place of each `-` and each space. So `X-Api-Key`, `access-key`, and `Client Secret` match. A key matches when this form contains one of these words: `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `access_key`, `auth`, `credentials`, `cookie`, `session`, `csrf`, `xsrf`, `private_key`, `client_secret`, `credit_card`, `card_number`, `cvv`, `ssn`. The full value of a matching key becomes `[Filtered]`, also when it is an object, an array, or a number.
+3. **Sensitive keys.** Before the match, the scrubber changes the key to lowercase and puts `_` in place of each `-` and each space. So `X-Api-Key`, `access-key`, and `Client Secret` match. A key matches in one of three ways:
+   - The form contains one of these words: `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `access_key`, `auth`, `credentials`, `cookie`, `session`, `csrf`, `xsrf`, `private_key`, `client_secret`, `credit_card`, `card_number`, `cvv`, `ssn`, `signature`, `jwt`, `bearer`, `sessid`, `dsn`. So `PHPSESSID` and `SENTRY_DSN` match.
+   - One part of the form is `sig`, `otp`, `pin`, or `sid`. The parts are split at `_`, `.`, `[`, and `]`. So `otp_code` and `user[pin]` match, and `footprint` and `design` do not.
+   - The full form, or its last part after `.`, `[`, or `]`, is `code` or `key`. So `code`, `user[code]`, and `redis.key` match, and `status_code`, `exit_code`, and `code.function` do not.
+
+   The full value of a matching key becomes `[Filtered]`, also when it is an object, an array, or a number.
 4. **Card numbers.** In a string, a run of 13 to 19 digits that passes the Luhn check becomes `[Filtered]`. One space or one hyphen between two digits is part of the run.
+5. **Secrets in text.** In a string, these values become `[Filtered]`, in this order:
+   - The password in the user info of a URL: `postgres://app:hunter2@db/app` becomes `postgres://app:[Filtered]@db/app`.
+   - A rustybar key: `rbs_` or `rbp_` and 32 hex characters.
+   - A JSON Web Token: `eyJ…`, a dot, `eyJ…`, a dot, and the signature.
+   - A token after `Bearer` with 8 or more characters and at least one digit or symbol. `Bearer authentication` stays.
+   - A bcrypt hash (`$2y$10$…`) and an Argon2 hash (`$argon2id$…`).
+   - The value of a sensitive key (rule 3) in `key=value`, `key = 'value'`, `"key": "value"`, and `'key': 'value'`. Only the value changes: `password=x` becomes `password=[Filtered]`. A key with no quotes, a colon, and a quoted value is prose, so `code: 'E1'` stays.
+   - An email address.
+6. **URLs.** In `request.url`, `breadcrumbs[].data.url`, and the `Referer` and `Origin` headers, the password of the user info becomes `[Filtered]`. A path part becomes `[Filtered]` when it looks like a token: 32 or more characters of `A-Z`, `a-z`, `0-9`, `_`, and `-`, at least one digit, three or fewer `_` and `-`, and not a UUID. Rules 4 and 5 apply to the other path parts. For example, `https://shop.example.com/reset/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8` becomes `https://shop.example.com/reset/[Filtered]`.
+
+Rules 3, 5, and 6 are the same as the rules of the scrubber of the rustybar SDKs (`Scrubber.php` of `rustybar-php`), so the SDKs and the server filter the same values. The server applies them to the events of all protocols: Sentry, Rollbar, and rustybar v1.
 
 The scrubber applies rule 3 to the keys in these places, at all depths: `request.headers`, `request.data`, `request.env`, the parameters of `request.query_string`, the query parameters of `request.url`, `extra`, `contexts`, frame `vars`, breadcrumb `data`, `user.data`, `mechanism.data`, and the objects in `message.params`.
 
-Some fields of the known contexts are not strings: `contexts.device.simulator` (a boolean) and `contexts.trace.data` (an object). These fields cannot hold `[Filtered]`. When the key of one of these fields matches rule 3 or a project word, the scrubber removes the field. In `request.query_string` and in `request.url`, the value becomes `key=[Filtered]` with no percent-encoding. The path of `request.url` stays.
+Some fields of the known contexts are not strings: `contexts.device.simulator` (a boolean) and `contexts.trace.data` (an object). These fields cannot hold `[Filtered]`. When the key of one of these fields matches rule 3 or a project word, the scrubber removes the field. In `request.query_string` and in `request.url`, the value becomes `key=[Filtered]` with no percent-encoding. A percent-encoded value that has a secret of rule 5 after the decode also becomes `[Filtered]`, for example `email=ana%40example.com`. The fragment of `request.url` stays.
 
 Breadcrumbs also carry URLs. The fetch and xhr breadcrumbs of the browser SDKs and the http breadcrumbs of the server SDKs keep the query string in `data.url`. The scrubber applies the rules of `request.url` to `breadcrumbs[].data.url`. It applies the rules of `request.query_string` to `breadcrumbs[].data["http.query"]`. For example, `https://api.example.com/me?access_token=abc&page=2` becomes `https://api.example.com/me?access_token=[Filtered]&page=2`.
 
 When `request.data` is a string, the scrubber reads it first:
 
-- A JSON object or array: the scrubber applies rules 3 and 4 to the parsed value. Then it writes the value back as a string.
-- Text that starts with `{` or `[` but is not valid JSON, for example a body that the SDK cut: each `"key": value` with a sensitive key becomes `"key": "[Filtered]"`. The value can be a string, an object, an array, or a scalar. Then rule 4 applies.
-- A form body: the request has `Content-Type: application/x-www-form-urlencoded`, or the string is `key=value` pairs joined by `&`. The scrubber applies the rules of `request.query_string`. For example, `email=ana%40example.com&password=x` becomes `email=ana%40example.com&password=[Filtered]`.
-- Other text: only rule 4 applies.
+- A JSON object or array: the scrubber applies rules 3, 5, and 4 to the parsed value. Then it writes the value back as a string.
+- Text that starts with `{` or `[` but is not valid JSON, for example a body that the SDK cut: each `"key": value` with a sensitive key becomes `"key": "[Filtered]"`. The value can be a string, an object, an array, or a scalar. Then rules 5 and 4 apply.
+- A form body: the request has `Content-Type: application/x-www-form-urlencoded`, or the string is `key=value` pairs joined by `&`. The scrubber applies the rules of `request.query_string`. For example, `email=ana%40example.com&password=x&page=2` becomes `email=[Filtered]&password=[Filtered]&page=2`.
+- Other text: rules 5 and 4 apply.
 
 The normalization keeps the full string of `request.data`, so that the scrubber reads the full body. After the scrubber, the string is cut to 1,024 characters, also when the project has no PII rules.
 
-The scrubber applies rule 4 to the strings in the same places, and to `message.formatted`, `message.message`, the strings in `message.params`, `exception.values[].value`, `exception.values[].mechanism.description`, and `breadcrumbs[].message`. Rule 4 does not apply to numbers.
+The scrubber applies rules 5 and 4 to the strings in the same places, and to `message.formatted`, `message.message`, the strings in `message.params`, `exception.values[].value`, `exception.values[].mechanism.description`, and `breadcrumbs[].message`. So an email in an exception message becomes `[Filtered]`. Rules 4 and 5 do not apply to numbers.
+
+The key rules apply only in the places of the list above. The scrubber does not read the other fields of an exception, a frame, or a breadcrumb, for example `mechanism.type` and `mechanism.handled`, the file names, the function names, and the source lines. The dashboard reads `data.method`, `data.url`, `data.status_code`, `data.from`, and `data.to` of a breadcrumb, and `code.function` of `contexts.trace.data`. No key rule matches these keys. A key such as `redis.key` or `code` in breadcrumb `data` becomes `[Filtered]`. This is the rule of the SDKs.
 
 The scrubber fails closed. If the scrubbed event does not match the model, the worker drops the event. The worker never stores the event without the PII rules.
 
-The default rules do not change `tags`, `transaction`, the fields of `user` other than `user.data`, or the path of `request.url`. This is a decision: the grouping, the search, the issue filters, and `users_seen` need these values. A tag key such as `session` keeps its value. If an app puts a secret in a tag or in the transaction name, the app must remove it before it sends the event. The PII rules of the project (`projects.scrub_rules`) add to the default rules. The scrubber compares the project words with the same normal form of the key.
+The default rules do not change `tags`, `transaction`, or the fields of `user` other than `user.data`. This is a decision: the grouping, the search, the issue filters, and `users_seen` need these values. The rustybar SDKs scrub the tags and the transaction before they send the event. The protocol (`docs/ingest-v1.md`) does not tell the server to scrub them, so the server keeps them for all protocols. A tag key such as `session` keeps its value. If an app puts a secret in a tag or in the transaction name, the app must remove it before it sends the event. The PII rules of the project (`projects.scrub_rules`) add to the default rules. The scrubber compares the project words with the same normal form of the key.
 
 `tests/fixtures/events/pii-scrubbed.json` shows each rule.
 
