@@ -151,4 +151,4 @@ The orchestrator puts the `/c/<tag>/<mode>` part into each URL after the host. I
 
 ## The weekly run
 
-`.github/workflows/compat.yml` runs the suite on each pull request with the pinned versions. `.github/workflows/compat-weekly.yml` runs it each Monday with `--latest`. When a check fails, the weekly job opens one issue for each SDK and failed check, for example `compat-weekly: @sentry/vue fails pii`. It opens no second issue while an issue with the same title is open.
+`.github/workflows/compat.yml` runs the suite with the pinned versions each Thursday, on each release tag and release candidate tag (`v*`), on a pull request that changes `compat/`, and by hand. `.github/workflows/compat-weekly.yml` runs it each Monday with `--latest`. When a check fails, the weekly job opens one issue for each SDK and failed check, for example `compat-weekly: @sentry/vue fails pii`. It opens no second issue while an issue with the same title is open.

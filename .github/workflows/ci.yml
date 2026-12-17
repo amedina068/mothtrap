@@ -351,6 +351,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # The contract job tests this same image, so it does not build again.
+      - name: Save the image for the contract suite
+        run: docker save rustybar:ci | gzip -1 > "$RUNNER_TEMP/rustybar-image.tar.gz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rustybar-image
+          path: ${{ runner.temp }}/rustybar-image.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
       # The ingest limits, the app key rules, the health check during the
       # start, and the stop time of the container.
       - name: Test the image
@@ -380,3 +391,43 @@ jobs:
             type=gha
             type=gha,scope=arm64
           cache-to: type=gha,mode=max,scope=arm64
+
+  # The contract suite of the ingest protocol v1, against the image of the
+  # docker job. contract.lock pins the tag of rustybar-protocol. The script
+  # makes the owner, the keys and an API token with the CLI of the container,
+  # and gives them to the runner in environment variables. The log shows no
+  # key. A failed scenario fails the job, unless contract.lock lists it in
+  # known_failures.
+  contract:
+    name: Contract suite (protocol v1)
+    needs: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rustybar-image
+          path: ${{ runner.temp }}
+
+      - name: Load the image
+        run: gunzip -c "$RUNNER_TEMP/rustybar-image.tar.gz" | docker load
+
+      - name: Run the contract suite
+        run: scripts/contract-suite.sh --image rustybar:ci -- --json "$RUNNER_TEMP/contract/results.json"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-results
+          path: ${{ runner.temp }}/contract/
+          if-no-files-found: ignore
+          retention-days: 14

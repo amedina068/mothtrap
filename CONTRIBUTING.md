@@ -114,6 +114,41 @@ compat/run.sh php-sentry
 
 [compat/README.md](compat/README.md) describes the cases, the checks and the options.
 
+CI runs the compat suite each week, on each release tag and release candidate tag, and on a pull request that changes `compat/`. It does not run on each push. The contract suite runs on each push.
+
+## Contract suite
+
+The contract suite tests the ingest protocol v1 (`docs/ingest-v1.md`). Its runner and scenarios are in the repo [`rustybar-protocol`](https://github.com/amedina068/rustybar-protocol). `contract.lock` pins the tag. The runner sends hand-made batches to a rustybar server through a recording proxy. It checks the status, the error codes, the headers, the item results and the CORS answers. Then it reads the stored events and issues through `/api/v1`.
+
+CI runs the suite against the image of the Docker build (`ci.yml`, job `contract`). To run it on your machine, you need Docker or a dev server, Node, `jq` and `git`.
+
+Against a new container of an image:
+
+```bash
+docker build --target app -t rustybar:local .
+scripts/contract-suite.sh --image rustybar:local
+```
+
+Against the `docker compose` stack. The container name is `rustybar` by default:
+
+```bash
+docker compose up -d --build
+scripts/contract-suite.sh --container rustybar --url http://127.0.0.1:8080
+```
+
+Against the dev server. The CLI must use the same database as the server:
+
+```bash
+scripts/contract-suite.sh --cli "cargo run --quiet --" --url http://localhost:8000
+```
+
+- The script clones `rustybar-protocol` at the tag of `contract.lock` into `.rustybar-protocol/`. `--protocol-dir <dir>` uses a local checkout instead.
+- The script makes the owner (if the instance has none), a project, a second project with disabled keys, and an API token. It never prints a key.
+- The script can turn off a key only in a container with SQLite. With another server, the runner skips `server_key_disabled`.
+- Each option after `--` goes to the runner, for example `-- --scenario server_cors --verbose`.
+
+If a scenario fails, decide which side is wrong: the server, the scenario or the protocol text. Correct the server here, or the scenario in `rustybar-protocol`. If you cannot correct a server bug in the same pull request, open an issue. Then add the scenario and the issue URL to `known_failures` in `contract.lock`. The runner then shows the scenario as `known`, and the job does not fail. To use a new protocol tag, change `protocol_ref` in `contract.lock`.
+
 ## Code style and checks
 
 Run the Rust checks of the app before you push:
@@ -280,6 +315,15 @@ Do these steps in the pull request of a release:
 1. Move the entries of `## [Unreleased]` in `CHANGELOG.md` to a new section with the version and the date.
 2. For v0.4.0, set `DEPRECATED_AT` in `src/ingest/http/deprecation.rs` to the release time, in seconds since the Unix epoch. The `Deprecation` header of the Sentry and Rollbar routes gives this time. Until the release, the value is the start of 2026-12-17 UTC.
 3. Before v1.0.0, give the removal date in `RUSTYBAR_LEGACY_SUNSET` at least 60 days before the release. Then the `Sunset` header announces it.
+
+A pre-release, for example `v0.4.0-beta.1`, has other steps:
+
+1. Keep the entries in `## [Unreleased]`. Add one line at the top of the section with the pre-release and its date, and add a compare link for it.
+2. Do not change `DEPRECATED_AT`. Only the release that deprecates sets it.
+3. Tag the merge commit with an annotated tag, for example `git tag -a v0.4.0-beta.1 -m "rustybar v0.4.0-beta.1"`.
+4. Create the GitHub release with `gh release create <tag> --prerelease --latest=false`.
+
+The tag push of a pre-release publishes only two image tags: the version (`0.4.0-beta.1`) and `sha-<commit>`. For a pre-release, `docker/metadata-action` gives only the version for each `type=semver` pattern, and `latest=auto` gives no `latest`. Thus `latest`, `0.4` and `0` stay on the last stable release.
 
 ## Security
 
