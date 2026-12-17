@@ -70,6 +70,7 @@ const key: ProjectKey = {
     last_used_at: null,
     created_at: '2026-12-11T10:00:00Z',
     dsn: 'http://ffff@localhost/7',
+    browser_used_at: null,
 };
 
 const scopes = ['post_server_item', 'post_client_item'];

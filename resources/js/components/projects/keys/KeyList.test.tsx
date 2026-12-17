@@ -16,6 +16,7 @@ const key: ProjectKey = {
     last_used_at: null,
     created_at: null,
     dsn: null,
+    browser_used_at: null,
 };
 
 function renderList(canManage: boolean) {
@@ -140,6 +141,45 @@ describe('KeyList with rustybar keys', () => {
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('heading', { level: 3 }),
+        ).not.toBeInTheDocument();
+    });
+});
+
+describe('KeyList with a server key from a browser page', () => {
+    function renderKeys(keys: ProjectKey[]) {
+        render(
+            <KeyList
+                keys={keys}
+                canManage
+                onRotate={vi.fn()}
+                onEdit={vi.fn()}
+                onToggle={vi.fn()}
+                onReveal={vi.fn()}
+                busy={() => false}
+            />,
+        );
+    }
+
+    it('tells the user to rotate the key', () => {
+        renderKeys([
+            { ...serverKey, browser_used_at: '2026-12-12T10:00:00Z' },
+            browserKey,
+        ]);
+
+        const title = screen.getByText(
+            /^This server key was used from a browser at .*2026.*\.$/,
+        );
+        expect(title.closest('[role="status"]')).toHaveTextContent(
+            'Rotate it, and use the browser key in the front end.',
+        );
+        expect(screen.getAllByText(/used from a browser/)).toHaveLength(1);
+    });
+
+    it('shows no warning when no browser page sent the key', () => {
+        renderKeys([serverKey, browserKey]);
+
+        expect(
+            screen.queryByText(/used from a browser/),
         ).not.toBeInTheDocument();
     });
 });

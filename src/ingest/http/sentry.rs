@@ -651,7 +651,7 @@ pub async fn store(state: &AppState, request: Request, client_ip: Option<String>
 fn over_rate_limit(limited: &Limited) -> Response {
     too_many(
         limited.retry_after,
-        limited.scope.sentry_name(),
+        limited.scope.name(),
         "The key or the project is over its rate limit.",
     )
 }

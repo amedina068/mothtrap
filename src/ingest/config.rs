@@ -16,6 +16,10 @@ pub const DEFAULT_BATCH_SIZE: usize = 500;
 /// The events that a project accepts each minute when its key and the project have no rate
 /// limit. `RUSTYBAR_DEFAULT_RATE_LIMIT` changes it.
 pub const DEFAULT_RATE_LIMIT: i64 = 1000;
+/// The events that one client address can send each minute with a browser key, on the v1 route.
+/// A browser key is public, so this limit comes before the limits of the key and the project.
+/// `RUSTYBAR_BROWSER_RATE_LIMIT` changes it.
+pub const DEFAULT_BROWSER_RATE_LIMIT: i64 = 100;
 /// The part of the spool, in percent, that one project can fill.
 /// `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT` changes it.
 pub const DEFAULT_SPOOL_PROJECT_MAX_PERCENT: u64 = 50;
@@ -48,6 +52,9 @@ pub struct IngestConfig {
     /// The part of the spool, in percent, that one project can fill.
     #[env("RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT")]
     pub spool_project_max_percent: Option<String>,
+    /// The events of one client address each minute with a browser key.
+    #[env("RUSTYBAR_BROWSER_RATE_LIMIT")]
+    pub browser_rate_limit: Option<String>,
     /// The removal date of the Sentry and Rollbar routes, for the `Sunset` header. No value means
     /// no header.
     #[env("RUSTYBAR_LEGACY_SUNSET")]
@@ -70,6 +77,7 @@ impl IngestConfig {
                 "RUSTYBAR_INGEST_BATCH" => &self.batch,
                 "RUSTYBAR_DEFAULT_RATE_LIMIT" => &self.default_rate_limit,
                 "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT" => &self.spool_project_max_percent,
+                "RUSTYBAR_BROWSER_RATE_LIMIT" => &self.browser_rate_limit,
                 "RUSTYBAR_LEGACY_SUNSET" => &self.legacy_sunset,
                 _ => return None,
             };
@@ -97,6 +105,8 @@ pub struct Settings {
     /// The rate limit of a project when its key and the project have no limit. None means no
     /// limit.
     pub default_rate_limit: Option<i64>,
+    /// The events of one client address each minute with a browser key. None means no limit.
+    pub browser_rate_limit: Option<i64>,
     /// The part of the spool, in percent, that one project can fill.
     pub spool_project_max_percent: u64,
     /// The decodes that can run at the same time: two for each CPU.
@@ -123,6 +133,7 @@ impl Settings {
             spool_max_bytes: DEFAULT_SPOOL_MAX_MB * 1024 * 1024,
             batch_size: DEFAULT_BATCH_SIZE,
             default_rate_limit: Some(DEFAULT_RATE_LIMIT),
+            browser_rate_limit: Some(DEFAULT_BROWSER_RATE_LIMIT),
             spool_project_max_percent: DEFAULT_SPOOL_PROJECT_MAX_PERCENT,
             decode_slots: cpus * 2,
             decode_wait: DEFAULT_DECODE_WAIT,
@@ -139,8 +150,9 @@ impl Settings {
     }
 
     /// Reads `RUSTYBAR_SPOOL_DIR`, `RUSTYBAR_SPOOL_MAX_MB`, `RUSTYBAR_INGEST_BATCH`,
-    /// `RUSTYBAR_DEFAULT_RATE_LIMIT`, `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT` and
-    /// `RUSTYBAR_LEGACY_SUNSET`. An empty value is the same as no value.
+    /// `RUSTYBAR_DEFAULT_RATE_LIMIT`, `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`,
+    /// `RUSTYBAR_BROWSER_RATE_LIMIT` and `RUSTYBAR_LEGACY_SUNSET`. An empty value is the same as no
+    /// value.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let var = |name: &str| {
             get(name)
@@ -172,6 +184,14 @@ impl Settings {
                 )
             })?;
             settings.default_rate_limit = (limit > 0).then_some(limit);
+        }
+        if let Some(value) = var("RUSTYBAR_BROWSER_RATE_LIMIT") {
+            let limit: i64 = value.parse().ok().filter(|n| *n >= 0).ok_or_else(|| {
+                format!(
+                    "RUSTYBAR_BROWSER_RATE_LIMIT is \"{value}\". Use the events of one client address each minute, for example 100. Use 0 for no limit."
+                )
+            })?;
+            settings.browser_rate_limit = (limit > 0).then_some(limit);
         }
         if let Some(value) = var("RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT") {
             settings.spool_project_max_percent =
@@ -205,6 +225,7 @@ mod tests {
 
         let defaults = Settings::from_lookup(|_| None).unwrap();
         assert_eq!(defaults.default_rate_limit, Some(1000));
+        assert_eq!(defaults.browser_rate_limit, Some(100));
         assert_eq!(defaults.spool_project_max_percent, 50);
         assert!(defaults.decode_slots >= 2);
 
@@ -217,7 +238,19 @@ mod tests {
                 Settings::from_lookup(|name| (name == "RUSTYBAR_DEFAULT_RATE_LIMIT").then(|| value.into())).is_err(),
                 "{value}"
             );
+            let error = Settings::from_lookup(|name| (name == "RUSTYBAR_BROWSER_RATE_LIMIT").then(|| value.into()))
+                .unwrap_err();
+            assert!(error.starts_with("RUSTYBAR_BROWSER_RATE_LIMIT is"), "{error}");
         }
+
+        // The limit of a browser address: a number, and 0 turns it off.
+        let browser = |value: &'static str| {
+            Settings::from_lookup(|name| (name == "RUSTYBAR_BROWSER_RATE_LIMIT").then(|| value.into()))
+                .unwrap()
+                .browser_rate_limit
+        };
+        assert_eq!(browser("30"), Some(30));
+        assert_eq!(browser("0"), None);
         for value in ["0", "101", "x"] {
             assert!(
                 Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT").then(|| value.into()))

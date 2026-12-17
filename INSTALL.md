@@ -267,6 +267,8 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 - The ingest keeps a burst in the spool on disk and writes it later. In the tests, a burst of 5,000 events in 10 s got no `429`. When the spool share of a project is full, the ingest answers `429` with `Retry-After`. Then the SDKs send no events until that time is over.
 - Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
 - A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit on the settings page of the project.
+- One client address can send 100 events each minute with a browser key (`rbp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `RUSTYBAR_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
+- If a reverse proxy on the host sends the requests to rustybar, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `rustybar doctor` warns about this case.
 - The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
 
 ### Disk
