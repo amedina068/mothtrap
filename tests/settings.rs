@@ -2,6 +2,7 @@
 //! `tests/Feature/Settings/SecurityTest.php` (the passkey and the disabled-feature tests do not
 //! apply: passkeys do not exist and two-factor authentication is always on).
 
+use app::actions::two_factor as actions;
 use app::http::handlers::settings::profile;
 use app::mail::email_changed_mail::EmailChangedMail;
 use app::models::User;
@@ -272,23 +273,66 @@ async fn the_security_page_ends_a_pending_setup(app: Application) -> laravel::Re
     Ok(())
 }
 
-/// A wrong code redirects back with the code as old input. The setup stays, so the user can type
-/// the code again.
+/// A wrong code redirects back with an error on the code. A later page load keeps the setup, so
+/// the user can type the code again. The code is not old input.
 #[laravel::test]
 async fn the_security_page_keeps_a_setup_after_a_wrong_code(app: Application) -> laravel::Result<()> {
-    let user = create!(User::factory() { two_factor_secret: two_factor::encrypt("JBSWY3DPEHPK3PXP")? }).await?;
-    let mut session = confirmed();
-    session["two_factor_empty_at"] = json!(laravel::now().timestamp().as_second() - 30);
-    session["two_factor_confirming_at"] = json!(laravel::now().timestamp().as_second() - 30);
-    session["_old_input"] = json!({ "code": "000000" });
-
-    app.get("/settings/security")
+    let user = User::factory().create().await?;
+    let first = app
+        .get("/settings/security")
         .acting_as(&user)
-        .with_session(session)
-        .await
-        .assert_ok();
+        .with_session(confirmed())
+        .await;
+    let enabled = app
+        .post("/user/two-factor-authentication")
+        .acting_as(&user)
+        .with_cookies_from(&first)
+        .from("/settings/security")
+        .await;
+    // `acting_as` keeps the user of the test, so each request gets the stored user.
+    let user = User::find_or_fail(user.id).await?;
+    let setup = app
+        .get("/settings/security")
+        .acting_as(&user)
+        .with_cookies_from(&enabled)
+        .await;
+    let secret = actions::secret(&user)?.expect("a pending setup");
 
+    let wrong = app
+        .post("/user/confirmed-two-factor-authentication")
+        .acting_as(&user)
+        .with_cookies_from(&setup)
+        .from("/settings/security")
+        .form([("code", "000000")])
+        .await;
+    wrong
+        .assert_invalid_in("confirmTwoFactorAuthentication", &["code"])
+        .assert_session_missing_input("code");
+
+    // A later second, so this load is not the load right after the enable.
+    app.travel(2.seconds());
+    let again = app
+        .get("/settings/security")
+        .acting_as(&user)
+        .with_cookies_from(&wrong)
+        .await;
+    again.assert_ok();
     assert!(User::find_or_fail(user.id).await?.two_factor_secret.is_some());
+
+    let code = two_factor::code_at(&secret, two_factor::current_step()).expect("a code");
+    app.post("/user/confirmed-two-factor-authentication")
+        .acting_as(&user)
+        .with_cookies_from(&again)
+        .from("/settings/security")
+        .form([("code", code.as_str())])
+        .await
+        .assert_session_has("status", "two-factor-authentication-confirmed");
+
+    assert!(
+        User::find_or_fail(user.id)
+            .await?
+            .has_enabled_two_factor_authentication()
+    );
 
     Ok(())
 }
@@ -349,6 +393,9 @@ async fn the_correct_password_must_be_provided_to_update_the_password(app: Appli
         ])
         .await
         .assert_invalid(&["current_password"])
+        .assert_session_missing_input("current_password")
+        .assert_session_missing_input("password")
+        .assert_session_missing_input("password_confirmation")
         .assert_redirect_to("/settings/security");
 
     Ok(())

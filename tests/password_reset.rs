@@ -176,6 +176,30 @@ async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) ->
 }
 
 #[laravel::test]
+async fn a_failed_reset_does_not_flash_the_token_or_the_passwords(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+    let mail = mail::fake();
+    let token = reset_token(&app, &mail, "taylor@example.com").await;
+
+    app.post("/reset-password")
+        .from("/reset-password/x")
+        .form([
+            ("token", token.as_str()),
+            ("email", "taylor@example.com"),
+            ("password", "new-password"),
+            ("password_confirmation", "other-password"),
+        ])
+        .await
+        .assert_invalid(&["password"])
+        .assert_session_has_input("email", "taylor@example.com")
+        .assert_session_missing_input("token")
+        .assert_session_missing_input("password")
+        .assert_session_missing_input("password_confirmation");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
