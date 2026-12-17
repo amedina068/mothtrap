@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+- A form that failed validation stored the password reset token in the session as old input. The `sessions` table kept the token as plain text until the next request. Now the app never stores the `token`, `code` and `recovery_code` fields as old input. The password fields were already left out.
 - The SSRF check of the Slack, Discord and webhook URLs now reads the local-use NAT64 prefix `64:ff9b:1::/48` (RFC 8215) as an IPv4 address in the last 32 bits. Before, `64:ff9b:1::a9fe:a9fe` passed the check, and on a network with such a translator it reaches the metadata service `169.254.169.254`.
 - The debug text of the SMTP settings shows `[redacted]` in place of `MAIL_PASSWORD`. The debug text of a webhook request and of a checked webhook URL shows the masked URL, with no token of a Slack or Discord URL.
 - The PII scrubber failed open. If a project word was a part of a typed context field that is not a string (`sim` in `contexts.device.simulator`, `data` in `contexts.trace.data`), the scrubbed event did not match the model, and the worker stored the event with no PII rule applied. For example, `extra.password` and the `Authorization` header kept their values. Now the scrubber removes such a field. If the scrubbed event still does not match the model, the worker drops the event and never stores it raw.
