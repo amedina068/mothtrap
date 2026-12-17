@@ -17,10 +17,22 @@ type RotateKeyDialogProps = {
     fallbackFocus?: RefObject<HTMLElement | null>;
 };
 
+/** The word for the value of the key in the dialog text. */
+function valueName(key: ProjectKey | null): string {
+    switch (key?.kind) {
+        case 'sentry':
+            return 'DSN';
+        case 'rustybar':
+            return 'key';
+        default:
+            return 'token';
+    }
+}
+
 function result(key: ProjectKey | null): string {
-    const value = key?.kind === 'sentry' ? 'DSN' : 'token';
+    const value = valueName(key);
     const once = key?.masked
-        ? ' rustybar shows the new token one time, so copy it at once.'
+        ? ` rustybar shows the new ${value} one time, so copy it at once.`
         : '';
 
     return `The old ${value} stops working within 5 seconds. Each SDK that uses it needs the new ${value}.${once}`;

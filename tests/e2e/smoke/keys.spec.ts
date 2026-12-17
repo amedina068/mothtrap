@@ -15,7 +15,8 @@ function keyItem(page: Page, name: string) {
         .getByRole('main')
         .getByRole('listitem')
         .filter({
-            has: page.getByRole('heading', { level: 3, name, exact: true }),
+            // A rustybar key name is an h3, and a legacy key name an h4.
+            has: page.getByRole('heading', { name, exact: true }),
         });
 }
 
@@ -68,6 +69,33 @@ test.describe('project keys page', () => {
         );
         await expect(
             server.getByRole('button', { name: 'Reveal Server token' }),
+        ).toBeVisible();
+
+        // The rustybar keys come first. The server key is masked, and the
+        // browser key is public. The Sentry and Rollbar keys are legacy keys.
+        await expect(
+            main.getByRole('heading', { level: 2, name: 'rustybar keys' }),
+        ).toBeVisible();
+        await expect(
+            main.getByRole('button', { name: 'Copy the rustybar URL' }),
+        ).toBeVisible();
+        const serverKey = keyItem(page, 'Server key');
+        await expect(serverKey.locator('code')).toHaveText(
+            `rbs_${'•'.repeat(32)}`,
+        );
+        await expect(
+            serverKey.getByRole('button', { name: 'Reveal Server key' }),
+        ).toBeVisible();
+        await expect(
+            keyItem(page, 'Browser key').getByRole('button', {
+                name: 'Copy the key Browser key',
+            }),
+        ).toBeVisible();
+        await expect(
+            main.getByRole('heading', { level: 2, name: 'Legacy keys' }),
+        ).toBeVisible();
+        await expect(
+            main.getByText(/The Sentry and Rollbar SDKs are deprecated/),
         ).toBeVisible();
 
         await checkEveryViewport(page, 'project-keys');

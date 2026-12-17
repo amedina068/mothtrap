@@ -741,7 +741,7 @@ QA steps:
 2. Run `doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem.
 3. Run `project:list --json` and `project:keys example-demo/storefront --json`. Expected: the projects, and the DSN and tokens of Storefront.
 4. Run `project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
-5. Run `project:create --name="CLI project" --json`. Expected: a new project with its DSN.
+5. Run `project:create --name="CLI project" --json`. Expected: a new project with its rustybar server key and browser key, and `dsn` is `null`. With `--legacy-keys`, the project also has a DSN.
 6. Run `user:list --json`. Expected: the users.
 7. Run `user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output.
 8. Run `demo --json` a second time. Expected: exit code 3 and the error code `demo_exists`.

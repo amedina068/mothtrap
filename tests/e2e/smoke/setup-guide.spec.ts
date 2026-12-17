@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 
 import {
     checkEveryViewport,
@@ -7,31 +7,8 @@ import {
     expectNoAxeViolations,
     fixtures,
     logInOnce,
-    pageProps,
-    sendJson,
     type E2eProject,
 } from '../fixtures';
-
-type ProjectKeyProp = { id: number; scope: string | null };
-
-/** Turns off the browser token that a new project gets. */
-async function disableBrowserToken(
-    page: Page,
-    project: E2eProject,
-): Promise<void> {
-    await page.goto(`/projects/${project.id}/keys`);
-    const { keys } = await pageProps<{ keys: ProjectKeyProp[] }>(page);
-    const browserToken = keys.find((key) => key.scope === 'post_client_item');
-    expect(browserToken).toBeDefined();
-
-    const response = await sendJson(
-        page,
-        'PATCH',
-        `/projects/${project.id}/keys/${browserToken?.id}`,
-        { is_active: false },
-    );
-    expect(response.status()).toBe(302);
-}
 
 async function isFirstEventPoll(route: Route): Promise<boolean> {
     const only = await route.request().headerValue('x-inertia-partial-data');
@@ -229,7 +206,7 @@ test.describe('setup guide', () => {
         created = await createProject(page, name, 'php');
         const id = created.id;
 
-        await disableBrowserToken(page, created);
+        // A new project gets rustybar keys and no Rollbar browser token.
         await page.goto(`/projects/${id}/first-event`);
 
         const main = page.getByRole('main');

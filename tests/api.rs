@@ -3,6 +3,7 @@
 
 mod support;
 
+use app::actions::project_keys;
 use app::models::{IssueComment, Organization, PersonalAccessToken, Project, Role, User, UserId};
 use app::services::api_tokens;
 use laravel::db::{self, col, values};
@@ -154,6 +155,7 @@ async fn the_guard_refuses_bad_tokens(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn the_projects(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
+    project_keys::create_legacy_keys(project.id).await?;
     let other = create!(Organization {
         name: "Other",
         slug: "other"
@@ -180,10 +182,21 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
         .assert_json_missing_path("data.connection.rollbar_endpoint")
         .json();
 
-    // A read token of an owner gets the masked server token: it needs projects:write.
+    // A read token of an owner gets the masked server token and server key: they need
+    // projects:write.
     assert_eq!(
         body["data"]["connection"]["rollbar"]["access_token_masked"],
         json!(true)
+    );
+    let rustybar = &body["data"]["connection"]["rustybar"];
+    assert_eq!(rustybar["url"], json!("http://localhost"));
+    assert_eq!(rustybar["server_key_masked"], json!(true));
+    assert_eq!(rustybar["server_key"], json!(format!("rbs_{}", "•".repeat(32))));
+    assert!(
+        rustybar["browser_key"]
+            .as_str()
+            .is_some_and(|key| key.len() == 36 && key.starts_with("rbp_")),
+        "the browser key is public: {rustybar}"
     );
 
     app.get(format!("/api/v1/projects/{}", hidden.id))
@@ -199,6 +212,7 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn an_owner_write_token_sees_the_server_token(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
+    project_keys::create_legacy_keys(project.id).await?;
     let token = token(&user, &["projects:write"]).await;
 
     app.get(format!("/api/v1/projects/{}", project.id))
@@ -208,6 +222,10 @@ async fn an_owner_write_token_sees_the_server_token(app: Application) -> laravel
         .assert_json_path("data.connection.rollbar.access_token_masked", false)
         .assert_json_path_where("data.connection.rollbar.access_token", |token: String| {
             token.len() == 32 && !token.contains('•')
+        })
+        .assert_json_path("data.connection.rustybar.server_key_masked", false)
+        .assert_json_path_where("data.connection.rustybar.server_key", |key: String| {
+            is_rustybar_key(&key, "rbs_")
         });
 
     Ok(())
@@ -225,7 +243,17 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .assert_created()
         .assert_json_path("data.name", "Mobile")
         .assert_json_path("data.platform", "react")
-        .assert_json_path_where("data.connection.dsn", |dsn: String| dsn.starts_with("http://"));
+        .assert_json_path("data.connection.rustybar.url", "http://localhost")
+        .assert_json_path_where("data.connection.rustybar.server_key", |key: String| {
+            is_rustybar_key(&key, "rbs_")
+        })
+        .assert_json_path_where("data.connection.rustybar.browser_key", |key: String| {
+            is_rustybar_key(&key, "rbp_")
+        })
+        // A new project gets no Sentry key and no Rollbar token. The fields stay, with null.
+        .assert_json_path("data.connection.dsn", Value::Null)
+        .assert_json_path("data.connection.rollbar.access_token", Value::Null)
+        .assert_json_path("data.connection.rollbar.access_token_masked", false);
 
     app.post("/api/v1/projects")
         .token(&token)

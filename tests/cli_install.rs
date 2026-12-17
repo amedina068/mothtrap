@@ -9,7 +9,7 @@ use app::models::{
 };
 use app::services::api_tokens::PRODUCT;
 use app::support::event_payload;
-use cli_support::run_json;
+use cli_support::{is_rustybar_key, run_json};
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -50,8 +50,8 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
         .filter(ProjectKey::project_id.eq(project.id))
         .get()
         .await?;
-    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Sentry).count(), 1);
-    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Rollbar).count(), 2);
+    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Rustybar).count(), 2);
+    assert!(keys.iter().all(|key| key.kind == KeyKind::Rustybar));
 
     let data = &json["data"];
     assert_eq!(
@@ -63,12 +63,21 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
         json!({ "id": organization.id, "name": "Acme", "slug": "acme" })
     );
     assert_eq!(data["project"]["id"], project.id.get());
-    let dsn = data["project"]["dsn"].as_str().unwrap();
-    assert!(dsn.ends_with(&format!("@localhost/{}", project.id)), "{dsn}");
+    assert_eq!(data["project"]["rustybar"]["url"], "http://localhost");
+    assert!(is_rustybar_key(
+        data["project"]["rustybar"]["server_key"].as_str().unwrap(),
+        "rbs_"
+    ));
+    assert!(is_rustybar_key(
+        data["project"]["rustybar"]["browser_key"].as_str().unwrap(),
+        "rbp_"
+    ));
+    assert_eq!(data["project"]["dsn"], Value::Null);
     assert_eq!(data["project"]["rollbar"]["endpoint"], "http://localhost/api/1/");
     assert_eq!(data["project"]["rollbar"]["item_url"], "http://localhost/api/1/item/");
-    assert_eq!(data["project"]["rollbar"]["access_token"].as_str().unwrap().len(), 32);
+    assert_eq!(data["project"]["rollbar"]["access_token"], Value::Null);
     assert!(data["project"].get("rollbar_endpoint").is_none());
+    assert!(data["next_steps"]["rustybar"].is_string());
     assert!(
         data["login_url"]
             .as_str()
@@ -149,11 +158,49 @@ async fn users_without_an_owner_are_a_conflict(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn the_text_output_shows_the_login_link_and_the_dsn(app: Application) {
+async fn legacy_keys_give_the_first_project_a_dsn_and_rollbar_tokens(app: Application) -> laravel::Result<()> {
+    let (code, json, _) = run_json(&app, &install(&["--legacy-keys"])).await;
+
+    assert_eq!(code, 0);
+    let project = &json["data"]["project"];
+    let dsn = project["dsn"].as_str().unwrap();
+    assert!(dsn.ends_with(&format!("@localhost/{}", project["id"])), "{dsn}");
+    assert_eq!(project["rollbar"]["access_token"].as_str().unwrap().len(), 32);
+    assert!(is_rustybar_key(
+        project["rustybar"]["server_key"].as_str().unwrap(),
+        "rbs_"
+    ));
+    let keys = ProjectKey::query().get().await?;
+    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Sentry).count(), 1);
+    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Rollbar).count(), 2);
+    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Rustybar).count(), 2);
+
+    // A second run finds the owner and adds no keys.
+    let (code, _, _) = run_json(&app, &install(&["--legacy-keys"])).await;
+    assert_eq!(code, 0);
+    assert_eq!(ProjectKey::query().count().await?, 5);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_text_output_shows_the_login_link_and_the_rustybar_keys(app: Application) {
     app.command_args(install(&[]))
         .await
         .assert_successful()
         .assert_output_contains("/login/link/")
+        .assert_output_contains("RUSTYBAR_URL: http://localhost")
+        .assert_output_contains("rbs_")
+        .assert_output_contains("rbp_")
+        .assert_output_missing("@localhost/");
+}
+
+#[laravel::test]
+async fn the_text_output_shows_the_dsn_with_legacy_keys(app: Application) {
+    app.command_args(install(&["--legacy-keys"]))
+        .await
+        .assert_successful()
+        .assert_output_contains("rbs_")
         .assert_output_contains("@localhost/");
 }
 

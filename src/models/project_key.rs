@@ -15,25 +15,39 @@ use crate::models::ProjectId;
 pub enum KeyKind {
     Sentry,
     Rollbar,
+    /// A key of the rustybar ingest protocol v1. Its scope is `server` or `browser`.
+    Rustybar,
 }
 
-/// The scope of a Rollbar access token. A Sentry key has no scope.
+impl KeyKind {
+    /// True for the kinds of the Sentry and Rollbar SDKs. v0.4.0 deprecates them.
+    pub fn is_legacy(self) -> bool {
+        matches!(self, Self::Sentry | Self::Rollbar)
+    }
+}
+
+/// The scope of a Rollbar access token or of a rustybar key. A Sentry key has no scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyScope {
     PostServerItem,
     PostClientItem,
+    /// A rustybar server key (`rbs_`). It is a secret for the back end.
+    Server,
+    /// A rustybar browser key (`rbp_`). It is public and goes into the front end.
+    Browser,
 }
 
-/// A Sentry public key or a Rollbar access token. The ingest writes only `last_used_at`, and
-/// reloads its key cache when `MAX(updated_at)` changes.
+/// A Sentry public key, a Rollbar access token or a rustybar key. The ingest writes only
+/// `last_used_at`, and reloads its key cache when `MAX(updated_at)` changes.
 #[model]
 pub struct ProjectKey {
     pub id: i64,
     pub project_id: ProjectId,
     pub name: String,
     pub kind: KeyKind,
-    /// A Rollbar server token is a secret. Never send it in a prop, except one time in a flash.
+    /// A server token or a server key is a secret. Never send it in a prop, except one time in a
+    /// flash.
     #[serde(skip)]
     pub public_key: KeyValue,
     pub scope: Option<KeyScope>,
@@ -45,7 +59,7 @@ pub struct ProjectKey {
     pub updated_at: Option<Timestamp>,
 }
 
-/// The value of a key (`project_keys.public_key`). A Rollbar server token is a secret, so the
+/// The value of a key (`project_keys.public_key`). A server token or key is a secret, so the
 /// debug output is `KeyValue([redacted])`. The type has no `Display` and no `Serialize`: read the
 /// text with `as_str` (or through `Deref`) where the value must go out.
 #[derive(Clone, PartialEq, Eq)]
@@ -108,14 +122,18 @@ impl<'a> From<&&'a KeyValue> for Value<'a> {
 }
 
 impl ProjectKey {
-    /// The characters at the start of a masked server token that stay visible.
+    /// The characters at the start of a masked server token that stay visible. For a rustybar
+    /// server key, they are the prefix `rbs_`.
     const VISIBLE_CHARACTERS: usize = 4;
 
-    /// A Rollbar `post_server_item` token. It can write any event to the project, so a page shows
-    /// it masked. The DSN key and a `post_client_item`
-    /// token are public by design.
+    /// A Rollbar `post_server_item` token or a rustybar server key. It can write any event to the
+    /// project, so a page shows it masked. The DSN key, a `post_client_item` token and a rustybar
+    /// browser key are public by design.
     pub fn is_server_token(&self) -> bool {
-        self.kind == KeyKind::Rollbar && self.scope == Some(KeyScope::PostServerItem)
+        matches!(
+            (self.kind, self.scope),
+            (KeyKind::Rollbar, Some(KeyScope::PostServerItem)) | (KeyKind::Rustybar, Some(KeyScope::Server))
+        )
     }
 
     /// The value that a page may show: the full key, or the first 4 characters of a server token

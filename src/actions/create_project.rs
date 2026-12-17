@@ -1,21 +1,18 @@
-//! Creates a project with a Sentry key, a Rollbar server token and a Rollbar browser token, so an
-//! SDK can send events at once. The browser snippet uses the browser token, so the server token
-//! never goes to a browser.
+//! Creates a project with a rustybar server key (`rbs_`) and a rustybar browser key (`rbp_`), so a
+//! rustybar SDK can send events at once. A new project gets no Sentry key and no Rollbar token,
+//! because v0.4.0 deprecates them. The Keys page can still add them until v1.0.0.
 //!
 //! A new project also gets a "New issues" alert rule with no channel. The project, the keys and
 //! the rule are one transaction, so a failed insert leaves no project.
 //!
-//! A DSN is public by design, so a new project accepts at most 1,000 events each minute. The keys
-//! get no own limit, so a higher project limit applies to every key.
+//! A browser key is public by design, so a new project accepts at most 1,000 events each minute.
+//! The keys get no own limit, so a higher project limit applies to every key.
 
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::actions::last_owner;
-use crate::models::{
-    AlertRule, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectKey, SignalKind,
-};
-use crate::services::random;
+use crate::actions::{last_owner, project_keys};
+use crate::models::{AlertRule, Organization, OrganizationId, Project, SignalKind};
 use crate::support::transaction;
 
 pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
@@ -48,31 +45,7 @@ pub async fn create_project(
         })
         .await?;
 
-        create!(ProjectKey {
-            project_id: project.id,
-            name: "Default",
-            kind: KeyKind::Sentry,
-            public_key: KeyValue::from(random::hex(16)?),
-        })
-        .await?;
-
-        create!(ProjectKey {
-            project_id: project.id,
-            name: "Default server token",
-            kind: KeyKind::Rollbar,
-            public_key: KeyValue::from(random::hex(16)?),
-            scope: KeyScope::PostServerItem,
-        })
-        .await?;
-
-        create!(ProjectKey {
-            project_id: project.id,
-            name: "Default browser token",
-            kind: KeyKind::Rollbar,
-            public_key: KeyValue::from(random::hex(16)?),
-            scope: KeyScope::PostClientItem,
-        })
-        .await?;
+        project_keys::create_rustybar_keys(project.id).await?;
 
         create!(AlertRule {
             project_id: project.id,

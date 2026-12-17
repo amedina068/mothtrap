@@ -111,7 +111,7 @@ async fn the_form_creates_the_owner_the_organization_and_the_project(app: Applic
             .filter(ProjectKey::project_id.eq(project.id))
             .count()
             .await?,
-        3
+        2
     );
     assert_eq!(
         AlertRule::query()

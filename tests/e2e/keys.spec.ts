@@ -24,7 +24,8 @@ function keyItem(page: Page, name: string) {
         .getByRole('main')
         .getByRole('listitem')
         .filter({
-            has: page.getByRole('heading', { level: 3, name, exact: true }),
+            // A rustybar key name is an h3, and a legacy key name an h4.
+            has: page.getByRole('heading', { name, exact: true }),
         });
 }
 
@@ -48,10 +49,12 @@ test.describe('rotate a project key', () => {
         created.push(project);
         await openKeys(page, project);
 
-        const item = keyItem(page, 'Default');
-        const dsn = item.locator('code');
-        const before = await dsn.textContent();
-        expect(before).toContain('@');
+        // A new project has a server key and a browser key. The browser key
+        // is public, so the page shows it.
+        const item = keyItem(page, 'Browser key');
+        const value = item.locator('code');
+        const before = await value.textContent();
+        expect(before).toMatch(/^rbp_[0-9a-f]{32}$/);
         const rotations: string[] = [];
         page.on('request', (request) => {
             if (
@@ -62,11 +65,11 @@ test.describe('rotate a project key', () => {
             }
         });
 
-        await item.getByRole('button', { name: 'Rotate Default' }).click();
+        await item.getByRole('button', { name: 'Rotate Browser key' }).click();
         const dialog = page.getByRole('alertdialog', {
-            name: 'Rotate the key Default?',
+            name: 'Rotate the key Browser key?',
         });
-        await expect(dialog).toContainText('The old DSN stops working');
+        await expect(dialog).toContainText('The old key stops working');
         await expect(
             dialog.getByRole('button', { name: 'Cancel' }),
         ).toBeFocused();
@@ -75,21 +78,21 @@ test.describe('rotate a project key', () => {
         await expect(dialog).toHaveCount(0);
 
         expect(rotations).toHaveLength(1);
-        await expect(dsn).not.toHaveText(before ?? '');
+        await expect(value).not.toHaveText(before ?? '');
         // The focus goes back to the Rotate button of the key.
         await expect(
-            item.getByRole('button', { name: 'Rotate Default' }),
+            item.getByRole('button', { name: 'Rotate Browser key' }),
         ).toBeFocused();
     });
 
-    test('a rotated server token shows one time', async ({ page }) => {
+    test('a rotated server key shows one time', async ({ page }) => {
         test.slow();
         await logInOnce(page, fixtures().users.owner);
         const project = await createProject(page, 'E2E keys server token');
         created.push(project);
         await openKeys(page, project);
 
-        const name = 'Default server token';
+        const name = 'Server key';
         await keyItem(page, name)
             .getByRole('button', { name: `Rotate ${name}` })
             .click();
@@ -99,11 +102,11 @@ test.describe('rotate a project key', () => {
             .click();
 
         const banner = page.getByRole('status').filter({
-            hasText: `Copy the server token ${name} now.`,
+            hasText: `Copy the server key ${name} now.`,
         });
         await expect(banner).toBeVisible();
         const token = await banner.locator('code').textContent();
-        expect(token).toMatch(/^[A-Za-z0-9]{32,}$/);
+        expect(token).toMatch(/^rbs_[0-9a-f]{32}$/);
         // The key card still shows the masked value only.
         await expect(keyItem(page, name).locator('code')).not.toHaveText(
             token ?? '',
@@ -131,14 +134,14 @@ test.describe('rotate a project key', () => {
         created.push(project);
         await openKeys(page, project);
 
-        const item = keyItem(page, 'Default');
-        await item.getByRole('button', { name: 'Disable Default' }).click();
+        const item = keyItem(page, 'Browser key');
+        await item.getByRole('button', { name: 'Disable Browser key' }).click();
         await expect(item.getByText('Disabled', { exact: true })).toBeVisible();
         await expect(
-            item.getByRole('button', { name: 'Enable Default' }),
+            item.getByRole('button', { name: 'Enable Browser key' }),
         ).toBeFocused();
 
-        await item.getByRole('button', { name: 'Enable Default' }).click();
+        await item.getByRole('button', { name: 'Enable Browser key' }).click();
         await expect(item.getByText('Active', { exact: true })).toBeVisible();
     });
 
@@ -160,11 +163,11 @@ test.describe('rotate a project key', () => {
                 : route.continue();
         });
 
-        const item = keyItem(page, 'Default');
+        const item = keyItem(page, 'Browser key');
         const before = await item.locator('code').textContent();
-        await item.getByRole('button', { name: 'Rotate Default' }).click();
+        await item.getByRole('button', { name: 'Rotate Browser key' }).click();
         const dialog = page.getByRole('alertdialog', {
-            name: 'Rotate the key Default?',
+            name: 'Rotate the key Browser key?',
         });
         const confirm = dialog.getByRole('button', { name: 'Rotate the key' });
         await confirm.click();
@@ -190,7 +193,7 @@ test.describe('rotate a project key', () => {
         const { keys } = await pageProps<{
             keys: { id: number; name: string }[];
         }>(page);
-        const key = keys.find((candidate) => candidate.name === 'Default');
+        const key = keys.find((candidate) => candidate.name === 'Browser key');
         const name = `E2E${'x'.repeat(97)}`;
         const renamed = await sendJson(
             page,
@@ -205,11 +208,13 @@ test.describe('rotate a project key', () => {
         expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBe(360);
-        await expect(
-            keyItem(page, name).getByRole('button', {
-                name: `Copy the DSN of ${name}`,
-            }),
-        ).toBeInViewport();
+        // The browser key comes after the server key, so it can be below
+        // the fold. Scroll to it: the test is about the width.
+        const copy = keyItem(page, name).getByRole('button', {
+            name: `Copy the key ${name}`,
+        });
+        await copy.scrollIntoViewIfNeeded();
+        await expect(copy).toBeInViewport();
     });
 });
 

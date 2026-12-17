@@ -145,16 +145,20 @@ Read these fields from `data`:
 | `status` | `created` for a new owner. `exists` if the instance has an owner. Both exit with `0`. |
 | `login_url` | A one-time login link for the human. It works for 15 minutes. If the owner has two-factor authentication on, the link asks for the two-factor code. |
 | `app_url` | The URL of the dashboard. |
-| `project.dsn` | The Sentry DSN of the first project. |
+| `project.rustybar.url` | The URL for the rustybar SDKs (`RUSTYBAR_URL`). It is the `app_url`. |
+| `project.rustybar.server_key` | The server key of the first project (`rbs_...`). It is a secret for the back end of the app (`RUSTYBAR_KEY`). |
+| `project.rustybar.browser_key` | The browser key of the first project (`rbp_...`). It is public and goes into the front end. |
+| `project.dsn` | The Sentry DSN of the first project. It is `null`, unless you add `--legacy-keys`. |
 | `project.rollbar.endpoint` | The Rollbar endpoint for rollbar-php, rollbar-laravel and pyrollbar: `<app_url>/api/1/`. |
 | `project.rollbar.item_url` | The Rollbar endpoint for rollbar.js: `<app_url>/api/1/item/`. |
-| `project.rollbar.access_token` | The Rollbar access token of the first project, with the `post_server_item` scope. |
+| `project.rollbar.access_token` | The Rollbar access token of the first project, with the `post_server_item` scope. It is `null`, unless you add `--legacy-keys`. |
 | `token.value` | The API token for the MCP server and the REST API. |
 | `connect.env` | The `export RUSTYBAR_TOKEN=...` line. It is the only line that holds the token. |
 | `connect.claude` | The `claude mcp add` command. It reads the token from `RUSTYBAR_TOKEN`. |
 | `connect.codex` | The `codex mcp add` command. It reads the token from `RUSTYBAR_TOKEN`. |
 
 - If `status` is `exists`, the command makes no new owner. It returns a new `login_url`. With `--with-token`, it makes a new token for the existing owner.
+- The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes them. If an app still uses one of them, add `--legacy-keys`. Then the first project also gets a Sentry key and two Rollbar tokens.
 - If the exit code is `3` with the error code `users_without_owner`, the instance has users but no owner. Tell the human the `fix`.
 - The command needs no password. After the first login, the owner sets a password in the settings.
 

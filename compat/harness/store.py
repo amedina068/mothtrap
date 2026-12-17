@@ -218,7 +218,8 @@ class Instance:
         self.artisan = artisan
 
     def create_project(self, name: str, platform: str | None = None) -> Project:
-        args = ["project:create", f"--name={name}"]
+        # The compat suite tests the Sentry and Rollbar SDKs, so each project needs the legacy keys.
+        args = ["project:create", f"--name={name}", "--legacy-keys"]
         if platform:
             args.append(f"--platform={platform}")
         envelope = self.artisan(args + ["--json"])

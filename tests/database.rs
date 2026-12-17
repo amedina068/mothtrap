@@ -1,4 +1,4 @@
-use laravel::db;
+use laravel::db::{self, AssertSqlSafe};
 use laravel::testing::prelude::*;
 
 /// The ingest waits until the `migrations` table has a row for this migration
@@ -118,4 +118,141 @@ async fn the_default_seeder_creates_no_user(app: Application) -> laravel::Result
     assert_eq!(db::table("users").count().await?, 0);
 
     Ok(())
+}
+
+/// The name of the migration that gives each project its rustybar keys.
+const RUSTYBAR_KEYS_MIGRATION: &str = "2026_12_17_000100_add_rustybar_keys_to_projects";
+
+/// Runs the rustybar keys migration one more time: it removes its row from `migrations`, then runs
+/// `migrate`.
+async fn run_rustybar_keys_migration(app: &Application) -> laravel::Result<()> {
+    db::query!("DELETE FROM migrations WHERE migration = {RUSTYBAR_KEYS_MIGRATION}")
+        .delete()
+        .await?;
+    app.command_args(["migrate", "--force"]).await.assert_successful();
+
+    let ran = db::query!("SELECT COUNT(*) FROM migrations WHERE migration = {RUSTYBAR_KEYS_MIGRATION}")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(ran, Some(1));
+
+    Ok(())
+}
+
+/// The kind, the scope and the first 4 characters of each key of the project, by id.
+async fn key_forms(project_id: i64) -> laravel::Result<Vec<(String, Option<String>, String)>> {
+    #[derive(db::FromRow)]
+    struct Row {
+        kind: String,
+        scope: Option<String>,
+        public_key: String,
+    }
+
+    Ok(
+        db::query!("SELECT kind, scope, public_key FROM project_keys WHERE project_id = {project_id} ORDER BY id")
+            .select_as::<Row>()
+            .await?
+            .into_iter()
+            .map(|row| (row.kind, row.scope, row.public_key[..4].to_owned()))
+            .collect(),
+    )
+}
+
+/// A key that the rustybar keys migration added.
+#[derive(db::FromRow)]
+struct AddedKey {
+    name: String,
+    #[db(rename = "public_key")]
+    value: String,
+    is_active: bool,
+    rate_limit_per_minute: Option<i32>,
+}
+
+#[laravel::test]
+async fn the_migration_gives_each_project_a_server_key_and_a_browser_key(app: Application) -> laravel::Result<()> {
+    let at = "'2026-12-11 09:00:00'";
+
+    // Project 1 has the legacy keys of v0.3. Project 2 has a server key and no browser key.
+    // Project 3 has a delete in progress.
+    for sql in [
+        format!(
+            "INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (1, 'Acme', 'acme', {at}, {at})"
+        ),
+        format!(
+            "INSERT INTO projects (id, organization_id, name, slug, created_at, updated_at) VALUES \
+             (1, 1, 'Shop', 'shop', {at}, {at}), (2, 1, 'Api', 'api', {at}, {at})"
+        ),
+        format!(
+            "INSERT INTO projects (id, organization_id, name, slug, deleted_at, created_at, updated_at) VALUES \
+             (3, 1, 'Old', 'old', {at}, {at}, {at})"
+        ),
+        format!(
+            "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES \
+             (1, 'Default', 'sentry', '0123456789abcdef0123456789abcdef', NULL, true, {at}, {at}), \
+             (1, 'Server', 'rollbar', '1123456789abcdef0123456789abcdef', 'post_server_item', true, {at}, {at}), \
+             (2, 'Mine', 'rustybar', 'rbs_2123456789abcdef0123456789abcdef', 'server', false, {at}, {at})"
+        ),
+    ] {
+        db::default_connection()?.query(AssertSqlSafe(sql)).statement().await?;
+    }
+
+    run_rustybar_keys_migration(&app).await?;
+
+    let server = || ("rustybar".to_owned(), Some("server".to_owned()), "rbs_".to_owned());
+    let browser = || ("rustybar".to_owned(), Some("browser".to_owned()), "rbp_".to_owned());
+    let expected_shop = vec![
+        ("sentry".to_owned(), None, "0123".to_owned()),
+        (
+            "rollbar".to_owned(),
+            Some("post_server_item".to_owned()),
+            "1123".to_owned(),
+        ),
+        server(),
+        browser(),
+    ];
+    assert_eq!(key_forms(1).await?, expected_shop);
+    // A disabled server key still counts, so project 2 gets only a browser key.
+    assert_eq!(key_forms(2).await?, vec![server(), browser()]);
+    assert_eq!(key_forms(3).await?, Vec::new());
+
+    let added = db::query!(
+        "SELECT name, public_key, is_active, rate_limit_per_minute FROM project_keys \
+         WHERE project_id = 1 AND kind = 'rustybar' ORDER BY id"
+    )
+    .select_as::<AddedKey>()
+    .await?;
+    assert_eq!(
+        added.iter().map(|key| key.name.as_str()).collect::<Vec<_>>(),
+        ["Server key", "Browser key"]
+    );
+    for key in &added {
+        assert!(key.is_active);
+        assert_eq!(key.rate_limit_per_minute, None);
+        assert_eq!(key.value.len(), 36);
+        assert!(
+            key.value[4..]
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        );
+    }
+
+    // A second run adds nothing and keeps the values.
+    let before: Vec<String> = added.into_iter().map(|key| key.value).collect();
+    run_rustybar_keys_migration(&app).await?;
+    assert_eq!(key_forms(1).await?, expected_shop);
+    assert_eq!(key_forms(2).await?, vec![server(), browser()]);
+    let after =
+        db::query!("SELECT public_key FROM project_keys WHERE project_id = 1 AND kind = 'rustybar' ORDER BY id")
+            .select_as::<String>()
+            .await?;
+    assert_eq!(after, before);
+
+    Ok(())
+}
+
+/// The rustybar keys migration adds rows only, so the ingest does not wait for it.
+#[test]
+fn the_rustybar_keys_migration_is_not_the_expected_migration_of_the_ingest() {
+    assert_eq!(app::ingest::store::schema::EXPECTED_MIGRATION, EXPECTED_MIGRATION);
+    assert_ne!(EXPECTED_MIGRATION, RUSTYBAR_KEYS_MIGRATION);
 }

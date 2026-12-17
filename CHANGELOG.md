@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Project keys of kind `rustybar` for the rustybar SDKs and the ingest protocol v1. A server key (`rbs_` and 32 hex characters, scope `server`) is a secret for the back end. A browser key (`rbp_` and 32 hex characters, scope `browser`) is public and goes into the front end. The keys are stored as the keys of today. The ingest does not accept them yet: a later change adds the endpoint `POST /api/ingest/v1/batch`.
+- A new project gets one server key and one browser key. It gets no Sentry key and no Rollbar token. The migration `2026_12_17_000100_add_rustybar_keys_to_projects` gives each existing project one server key and one browser key. It adds rows only, so the ingest does not wait for it.
+- The Keys page shows the rustybar URL, the server key and the browser key at the top. The server key is masked. Reveal, a rotate and a new key show it one time, as for a Rollbar server token. The Sentry keys and the Rollbar tokens are in a new section "Legacy keys" with the deprecation text. The page can still add them.
+- The project JSON of the REST API (`connection`), the MCP tools `list-projects` and `create-project`, `project:create`, `project:list`, `project:keys` and `install` have the new object `rustybar` with `url`, `server_key` and `browser_key`. A caller that cannot see the server token gets a masked server key and `server_key_masked: true`. Each old field stays. For a new project, `dsn` and `rollbar.access_token` are `null`.
+- `install --legacy-keys` and `project:create --legacy-keys` also give the project a Sentry key and two Rollbar tokens, as before v0.4.0. The SDK compat suite, `qa/up.sh` and `scripts/sizing-bench.py` use this option.
+
+### Deprecated
+
+- The Sentry keys and the Rollbar tokens. A new project does not get them. The Keys page can still add them until v1.0.0.
+
 ### Docs
 
 - The ingest protocol v1 for SDK authors: `docs/ingest-v1.md`, `docs/ingest-v1.schema.json` and `docs/api/ingest-v1.openapi.yaml`. `docs/ingest-v1.md` is a copy of `protocol/PROTOCOL.md` of `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`, with one anchor for each error code and the limits of this server. The server does not have the endpoint yet. v0.4.0 adds it.

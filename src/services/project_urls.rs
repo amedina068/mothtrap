@@ -1,5 +1,5 @@
-//! The addresses that an SDK needs to send events to a project: the Sentry DSN of a key and the
-//! two Rollbar URLs of the instance. All of them start at `APP_URL`.
+//! The addresses that an SDK needs to send events to a project: the URL of the rustybar SDKs, the
+//! Sentry DSN of a key and the two Rollbar URLs of the instance. All of them start at `APP_URL`.
 
 use serde::Serialize;
 
@@ -12,6 +12,12 @@ use crate::services::app_url;
 pub struct RollbarUrls {
     pub endpoint: String,
     pub item_url: String,
+}
+
+/// The URL that a rustybar SDK takes (`RUSTYBAR_URL`): `APP_URL` with no slash at the end. The SDK
+/// adds the path of the ingest protocol v1.
+pub fn rustybar() -> String {
+    app_url::root()
 }
 
 /// The Rollbar URLs of this instance.

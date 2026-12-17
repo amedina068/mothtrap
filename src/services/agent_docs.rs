@@ -43,9 +43,15 @@ pub const COMMANDS: [(&str, &str); 18] = [
         "Print the command or config that connects an MCP client to this instance",
     ),
     ("openapi", "Write the OpenAPI document of the REST API as YAML"),
-    ("project:create", "Create a project and print its DSN and Rollbar token"),
-    ("project:keys", "List the Sentry keys and Rollbar tokens of a project"),
-    ("project:list", "List the projects with their DSN and Rollbar token"),
+    ("project:create", "Create a project and print its rustybar URL and keys"),
+    (
+        "project:keys",
+        "List the rustybar keys, the Sentry keys and the Rollbar tokens of a project",
+    ),
+    (
+        "project:list",
+        "List the projects with their rustybar keys, DSN and Rollbar token",
+    ),
     (
         "setup-url",
         "Print the URL of the setup page that creates the owner account",
@@ -103,7 +109,7 @@ pub fn llms_txt(site: &str) -> String {
         String::new(),
         format!("> {SUMMARY}"),
         String::new(),
-        "Each instance is self-hosted. Each project has a Sentry DSN and a Rollbar access token.".to_owned(),
+        "Each instance is self-hosted. Each project has a rustybar server key and browser key. A project can also have a legacy Sentry DSN and Rollbar access token.".to_owned(),
         "An AI agent can install the instance, read the errors, go to the code, and resolve the issues.".to_owned(),
         String::new(),
         "## Send errors".to_owned(),
@@ -167,7 +173,7 @@ pub fn llms_txt(site: &str) -> String {
         .map(str::to_owned),
     );
     out.push(format!(
-        "data.project has the DSN and the Rollbar token. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
+        "data.project.rustybar has the URL and the keys. With --legacy-keys, data.project also has the DSN and the Rollbar token. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
     ));
     out.extend(
         [

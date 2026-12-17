@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use app::actions::create_project::create_project;
-use app::models::{Organization, OrganizationUser, Project, ProjectKey, Role, User};
+use app::models::{KeyKind, KeyScope, Organization, OrganizationUser, Project, ProjectKey, Role, User};
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -158,15 +158,40 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
     response.assert_redirect_to(format!("/projects/{}/first-event", project.id));
     assert_eq!(project.organization_id, organization.id);
     assert_eq!(project.platform.as_deref(), Some("laravel"));
-    // The DSN is public, so a new project has a limit. Each key has no own limit.
+    // The browser key is public, so a new project has a limit. Each key has no own limit.
     assert_eq!(project.rate_limit_per_minute, Some(1000));
 
-    let keys = ProjectKey::query()
+    // A new project gets one server key and one browser key, and no Sentry or Rollbar key.
+    let mut keys: Vec<(KeyKind, Option<KeyScope>, String, String)> = ProjectKey::query()
         .filter(ProjectKey::project_id.eq(project.id))
+        .order_by(ProjectKey::id.asc())
         .get()
-        .await?;
-    assert_eq!(keys.len(), 3);
-    assert!(keys.iter().all(|key| key.rate_limit_per_minute.is_none()));
+        .await?
+        .into_iter()
+        .inspect(|key| {
+            assert!(key.rate_limit_per_minute.is_none());
+            assert!(key.is_active);
+        })
+        .map(|key| (key.kind, key.scope, key.name, key.public_key.as_str()[..4].to_owned()))
+        .collect();
+    keys.sort_by_key(|key| key.3.clone());
+    assert_eq!(
+        keys,
+        [
+            (
+                KeyKind::Rustybar,
+                Some(KeyScope::Browser),
+                "Browser key".to_owned(),
+                "rbp_".to_owned()
+            ),
+            (
+                KeyKind::Rustybar,
+                Some(KeyScope::Server),
+                "Server key".to_owned(),
+                "rbs_".to_owned()
+            ),
+        ]
+    );
 
     app.get(format!("/projects/{}/first-event", project.id))
         .acting_as(&user)
