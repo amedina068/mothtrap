@@ -31,6 +31,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A `MAIL_PORT` that is not a port, for example `abc`, was port 2525 with no error. Now the app does not start, and the error names `MAIL_PORT`. An empty value is still 2525.
+- `RUSTYBAR_API_RATE_LIMIT=0` was 1 request each minute with no error. Now the app does not start.
+- `AUTH_PASSWORD_TIMEOUT` is now a duration in whole seconds, as the timeouts of the framework. A negative value or text made a confirmation window that was always closed, with no error. Now the app does not start.
+- A very large `RUSTYBAR_SPOOL_MAX_MB` could wrap when the ingest made the size in bytes. Now it gets the usual error of `RUSTYBAR_SPOOL_MAX_MB`.
+- The `read-recent-errors` MCP tool reads `log_channel` from the log config of the app, not from the process environment. With no `LOG_CHANNEL`, the value is `stderr`, as before.
+- The build prints a Cargo warning when it cannot read `database/migrations`. Then `status` shows no pending migrations.
 - Tests: the webhook proxy test no longer sets environment variables in a test binary that runs other tests on other threads. In Rust 2024 this is undefined behavior. The test now starts the test binary again as a child process with the proxy variables set.
 - The `read-recent-errors` MCP tool no longer slows down on a log line with many `://`. The search for the key of a Sentry DSN read the whole text before each `://` again, so its time grew with the square of the line length.
 - `alerts:dispatch --loop` no longer panics on `--sleep inf`, `--sleep nan` or a very large `--max-time`. `--sleep` is now between 0.1 seconds and 1 hour.
@@ -57,11 +63,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The log line "The worker dropped an event." now has the `project_id`, `event_id` and `key_id` fields. The spool size lines and the worker retry line have their values in fields (`percent`, `size`, `max`, `backoff_ms`), and the error messages of the spool, the worker and the schema check give their cause one time.
 - `token:create --expires` no longer panics on a very large duration, for example `99999999999d`. Now the expiry is not valid, and the command shows the usual rule error.
 - `doctor` and `status` no longer show each migration as pending when the read of the `migrations` table fails. Now `pending_migrations` is `null`, the doctor check says that the migration state cannot be read, and the log has the cause. A database with no `migrations` table still has each migration pending.
+- Tests: four `status` and `doctor` tests shared one spool folder, and each one removed it, so one test could delete the spool of another. Now each test app gets a new spool folder. The staging app of the ingest tests no longer leaves a spool folder in `/tmp`.
+- Tests: each test app has its own setup nonce file. Before, all the test apps shared one file, so a new setup token in one test could end the token of another test.
+- Tests: the schema wait tests of the ingest no longer sleep 2.1 seconds. The time between two schema checks is a setting of the ingest (`schema_poll`, 2 seconds by default), and the tests set 0.
+- Tests: the time bounds of the decode bomb tests and of the `alerts:dispatch --loop` test are wider (5 and 10 seconds), so a slow CI machine does not fail them. The checks of the decoded bytes stay.
+- Tests: new unit tests for `support::utc::parse_iso` (a date that rolls over, other formats) and `support::utc::civil` (the fraction of a second).
 
 ### Changed
 
 - Internal: the app and ingest-core share `[workspace.package]` and `[workspace.dependencies]`. ingest-core moves from `sha2` 0.10 to 0.11, so the build has one `sha2` and one `digest`. The app moves from `base64` 0.22 to 0.23, the version of the framework. The workspace turns on the `preserve_order` feature of serde_json for both packages, and a new test checks the key order of the CLI JSON envelope. The fingerprints and the JSON output are the same.
 - The release build has a profile in `Cargo.toml`: thin LTO, one codegen unit, `strip = "debuginfo"`, `panic = "unwind"` and `overflow-checks = true`. The Docker image no longer strips the symbols, so a backtrace shows the function names. An integer overflow in a release build now panics in the task, as in a debug build, and does not wrap to a wrong value. A clean release build on 12 cores takes 294 s (before: 230 s). The binary is 45.15 MB (before: 45.07 MB).
+- CI runs the Rust tests with cargo-nextest (`.config/nextest.toml`). Each test runs in a process of its own. The `ci` profile retries a failed test one time, and the report marks a test that passes on the retry as `FLAKY`. A separate step runs the doctests. The JUnit report is an artifact of the job.
+- CI has two new jobs. `msrv` checks every target with Rust 1.99.1 (`rust-version`), and checks that the toolchain versions of `ci.yml`, `audit.yml` and the Dockerfile agree (`scripts/check-toolchains.sh`). `supply-chain` runs `cargo deny check licenses bans sources` (`deny.toml`: the allowed licenses, crates.io only, no OpenSSL) and `cargo machete`.
+- CI caches the Rust builds with `Swatinem/rust-cache` and no longer sets `CARGO_INCREMENTAL=0`. The image publish job has a time limit of 90 minutes, and only that job can write packages.
+- `clippy.toml` bans the methods that block a Tokio worker, that have no timeout or no backpressure, or that are unsafe in Rust 2024 (`std::env::set_var`, `std::env::remove_var`). Two alert tests use a bounded channel now.
+- Dependabot also proposes the cargo and npm updates each week, with the minor and patch updates in one pull request and a wait of 7 days. `laravel-rust` stays an exact pin. `.cargo/config.toml` sets the same wait of 7 days for `cargo update` (Cargo 1.100 and later).
 - A failed alert send now writes a warning to the log with a safe cause: the kind of the network error with no URL, or the SMTP reply code and the error kind with no server reply. The `last_error` text of the channel is the same. The logs of a failed MCP tool and of a failed invitation email now hold the full cause chain.
 - A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 - When the two-factor secret or the recovery codes of a user do not decrypt (for example after a change of `APP_KEY`), the app logs a warning with the user id. The code check still fails, as before.
@@ -80,7 +96,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Docs
 
+- `.env.example` lists 20 more variables that the app reads, each with its default and a short note. `AUTH_PASSWORD_TIMEOUT`, `RUSTYBAR_INGEST_BATCH`, `RUSTYBAR_SETUP_NONCE_FILE` and `APP_KEY_FILE` were in no document before.
 - `docs/schema.md` had three errors: `issue_activity.created_at` is NOT NULL, and two notes named the PHP class `CreateProject` and the PHP path `App\Support\EventPayload`. A new test (`tests/schema_document.rs`, a port of the PHP `SchemaDocumentTest`) compares each documented table with the migrated database on SQLite and on Postgres.
+- `CONTRIBUTING.md` and `AGENTS.md` give the same Clippy command as CI: `cargo clippy --workspace --all-targets -- -D warnings`.
 
 ## [0.3.6] - 2026-12-16
 

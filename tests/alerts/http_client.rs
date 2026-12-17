@@ -11,10 +11,10 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
 /// A listener that answers each request with `answer` and sends the request text to the test.
-async fn listener(answer: Vec<u8>) -> (u16, mpsc::UnboundedReceiver<String>) {
+async fn listener(answer: Vec<u8>) -> (u16, mpsc::Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (sender, receiver) = mpsc::unbounded_channel();
+    let (sender, receiver) = mpsc::channel(16);
 
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
@@ -24,7 +24,7 @@ async fn listener(answer: Vec<u8>) -> (u16, mpsc::UnboundedReceiver<String>) {
             tokio::spawn(async move {
                 let mut buffer = vec![0; 16 * 1024];
                 let read = stream.read(&mut buffer).await.unwrap_or(0);
-                let _ = sender.send(String::from_utf8_lossy(&buffer[..read]).into_owned());
+                let _ = sender.send(String::from_utf8_lossy(&buffer[..read]).into_owned()).await;
                 let _ = stream.write_all(&answer).await;
                 let _ = stream.shutdown().await;
             });

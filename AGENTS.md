@@ -35,7 +35,7 @@ v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the las
 - Run the app with the queue worker and Vite: `laravel dev`. Without the CLI: `npm run dev`.
 - Run an app command: `laravel <command>`, or `cargo run -- <command>`.
 - Run the tests: `cargo test`. On Postgres: set `TEST_DATABASE_URL`.
-- Lint and format Rust: `cargo clippy --all-targets` and `cargo fmt`.
+- Lint and format Rust: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt`.
 - Check the frontend: `npm run check`. Build it: `npm run build`.
 
 ## Conventions
@@ -61,7 +61,7 @@ Load the skill under `.agents/skills/` for the area of the change:
 
 ## Before you finish a change
 
-- If you change the Rust code of the app, run `cargo fmt`, `cargo clippy --all-targets` and `cargo test`.
+- If you change the Rust code of the app, run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test`.
 - If you change the ingest or `crates/ingest-core`, run `cargo test --workspace`. The ingest tests are in `tests/ingest/` (one test binary, `cargo test --test ingest`).
 - If you change the frontend, run `npm run check` and `npm run build`.
 - The app owns every migration. If a migration changes a table that the ingest reads or writes, change `EXPECTED_MIGRATION` in `src/ingest/store/schema.rs`.

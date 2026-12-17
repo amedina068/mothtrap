@@ -259,7 +259,7 @@ impl Ingest {
         let worker = Worker::new(state.clone(), reader, settings.batch_size);
         Ok(Self {
             state,
-            runner: tokio::sync::Mutex::new(Runner::new(worker)),
+            runner: tokio::sync::Mutex::new(Runner::new(worker, settings.schema_poll)),
             _temp_dir: None,
         })
     }

@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
@@ -18,6 +20,7 @@ pub fn configure() -> ApplicationBuilder {
 /// migrations itself.
 pub fn configure_without_refresh() -> ApplicationBuilder {
     let database_url = database_url(std::env::var("TEST_DATABASE_URL").ok());
+    let setup_nonce_file = setup_nonce_file();
     let connection = if database_url.starts_with("postgres") {
         "pgsql"
     } else {
@@ -39,15 +42,25 @@ pub fn configure_without_refresh() -> ApplicationBuilder {
         ("MAIL_MAILER", "log"),
         ("OTEL_SDK_DISABLED", "true"),
         ("QUEUE_CONNECTION", "sync"),
-        (
-            "RUSTYBAR_SETUP_NONCE_FILE",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/target/testing/setup_nonce"),
-        ),
+        ("RUSTYBAR_SETUP_NONCE_FILE", setup_nonce_file.as_str()),
         ("SEARCH_ENGINE", "database"),
         ("SESSION_DRIVER", "memory"),
         ("SMS_SENDER", "log"),
         ("WORKFLOW_STORE", "memory"),
     ])
+}
+
+/// A new setup nonce file for each test app. A new setup token writes a new nonce, so with one
+/// shared file a test could end the setup token of a test on another thread or in another process.
+fn setup_nonce_file() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+
+    format!(
+        "{}/target/testing/setup_nonce-{}-{number}",
+        env!("CARGO_MANIFEST_DIR"),
+        std::process::id()
+    )
 }
 
 /// The database of the test app. An unset or empty `TEST_DATABASE_URL` gives in-memory SQLite.
