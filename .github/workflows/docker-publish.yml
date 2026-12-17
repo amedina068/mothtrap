@@ -64,9 +64,9 @@ jobs:
 
       # A tag v1.2.3 gives the image tags 1.2.3, 1.2, 1 and latest. A tag
       # v0.1.0 gives 0.1.0, 0.1, 0 and latest. A pre-release tag such as
-      # v1.3.0-rc.1 gives only 1.3.0-rc.1, and "latest" stays on the last
-      # stable release. A manual run on a branch gives the branch name and
-      # sha-<commit>.
+      # v1.3.0-rc.1 gives only 1.3.0-rc.1, and "latest", "1.3" and "1" stay
+      # on the last stable release. Each tag push also gives sha-<commit>. A
+      # manual run on a branch gives the branch name and sha-<commit>.
       - name: Read the image tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0

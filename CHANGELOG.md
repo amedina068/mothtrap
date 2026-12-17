@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+[v0.4.0-beta.1] (2026-12-17) contains the entries below. It is a pre-release, so the image tags `latest`, `0.4` and `0` do not move.
+
+Read these notes before you upgrade to the beta:
+
+- Back up the database before the upgrade. A downgrade to v0.3.7 is not tested. To go back, restore the backup.
+- The migrations give each existing project one server key and one browser key. Nobody saw these server keys, so rotate the server key on the Keys page to get a key that an app can use.
+- The Sentry DSNs and the Rollbar tokens keep working. Their answers have the new `Deprecation` and `Link` headers.
+- A v1 event uses spool record version 2. v0.3.7 cannot read it, so let the spool drain before a downgrade.
+- PII rule 5 can change the message of an event. An event with no in-app frame can thus start a new issue.
+
 ### Added
 
 - Project keys of kind `rustybar` for the rustybar SDKs and the ingest protocol v1. A server key (`rbs_` and 32 hex characters, scope `server`) is a secret for the back end. A browser key (`rbp_` and 32 hex characters, scope `browser`) is public and goes into the front end. The endpoint `POST /api/ingest/v1/batch` accepts them.
@@ -18,7 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The key checks of the protocol, before the server reads the body. A server key goes only in `Authorization: Bearer <key>`. The ingest hashes it with `project_keys::digest` and finds the digest in the key cache. A browser key goes in the header or in the query parameter `key`. Each refusal has a JSON body with `code`, `message` and a `docs` URL to the anchor of the code in `docs/ingest-v1.md`. The codes: `missing_key`, `malformed_key`, `invalid_key`, `key_disabled`, `key_in_query`, `server_key_in_browser`, `too_many_failures`, `spool_full`, `rate_limited`, `unsupported_media_type`, `unsupported_encoding`, `body_timeout`, `body_too_large`, `invalid_json`, `invalid_batch`, `too_many_items`, `busy`, `internal_error`, `cannot_store`, `method_not_allowed` and `unknown_version` (any other version in the path). The item codes: `invalid_item`, `unsupported_item_type` and `item_too_large`. A refusal of a missing or wrong key counts in the failure limit of the client address, as on the Sentry and Rollbar routes.
 - The CORS answers of the v1 route: a preflight gets `204` with `Access-Control-Allow-Headers: authorization, content-type, content-encoding, rustybar-protocol`, and each answer exposes the v1 headers. Each answer of the route has `Rustybar-Protocol: 1.0`. A browser can send a `text/plain` body with the browser key in the query, with no preflight.
 - The model values `source.protocol = "rustybar"` and `source.endpoint = "batch"` (`docs/event-model.md`, `docs/event-model.schema.json`).
-- A first normalizer for v1 events (`crates/ingest-core/src/normalize/rustybar.rs`). It maps the id, the times, the level, the platform, the message, the exceptions and their frames (reversed to oldest first), the stack trace, `logger`, `transaction`, `server_name`, `release`, `dist`, `environment`, `tags`, `extra`, `fingerprint`, `modules` and the SDK of the batch. The PII rules and the grouping run on v1 events as on the other events. `user`, `request`, `breadcrumbs`, `contexts`, `trace`, the clock correction and the module rule for JavaScript frames come in a later change of v0.4.0.
+- The normalizer of v1 events (`crates/ingest-core/src/normalize/rustybar.rs`). It maps the id, the times, the level, the platform, the message, the exceptions and their frames (reversed to oldest first), the stack trace, `logger`, `transaction`, `server_name`, `release`, `dist`, `environment`, `tags`, `extra`, `fingerprint`, `modules` and the SDK of the batch. The PII rules and the grouping run on v1 events as on the other events. The field map entry below gives the other fields.
 - The rate limits of the protocol v1 (`docs/ingest-v1.md`, section 7). The take is partial: a batch with more events than tokens gets its first events accepted, and each other event gets the item code `rate_limited`. Only a batch with no event that fits gets `429 rate_limited`. The Sentry and Rollbar routes keep the take of all the events or none.
 - The headers of the protocol v1. Each answer after the key check has `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` of the tightest bucket. Each `429` and `503` has `Retry-After` and `Rustybar-Rate-Limits`. An answer with an `unsupported_item_type` item has the entry `86400:<types>:server:unsupported`, so that an SDK stops sending these types for one day.
 - A rate limit for each client address that sends with a browser key, on the v1 route: 100 events each minute by default. `RUSTYBAR_BROWSER_RATE_LIMIT` changes it, and `0` turns it off. A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. A server key has no address limit.
@@ -34,14 +44,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The public page `/docs/migrate` links to the migration guides from Rollbar and from Sentry.
 - The ingest logs one warning for each Sentry key or Rollbar token each day (UTC) that a request uses it: "Project <name> still sends Sentry payloads with key <id>. Move to the rustybar SDK before v1.0.0." The line gives the id of the key, never its value.
 - `RUSTYBAR_LEGACY_SUNSET` sets the removal date of the Sentry and Rollbar routes. Use an HTTP date or an RFC 3339 date, for example `2027-04-01`. When it has a value, the answers of these routes have a `Sunset` header (RFC 8594). It has no default. A value that is not a date stops the start of the app.
-
 - The OpenAPI document of the ingest protocol v1 is served at `/docs/ingest-v1.json`, with the URL of the instance. The batch schema is in the document (`components.schemas.Batch`), so a client needs no other file. `docs/api/ingest-v1.openapi.json` is the JSON copy of the YAML file.
 - A Postman collection (format v2.1.0) at `/docs/postman.json` and in `docs/api/rustybar.postman_collection.json`, with a Postman environment in `docs/api/rustybar.postman_environment.json`. The folder "REST API v1" has one request for each operation, by tag, with the example bodies of the spec. The folder "Ingest v1" has a batch with the server key, a batch with the browser key in the query, the CORS preflight and a note about gzip. The variables are `baseUrl`, `apiToken`, `serverKey` and `browserKey`. The files hold no key and no token. `npm run docs:postman` makes them from the two OpenAPI files, and `npm run test` fails when they are out of date.
 - `/llms.txt`, `/skill.md` and the README list the two OpenAPI documents and the Postman collection.
 
 ### Deprecated
 
-- The Sentry routes (`/api/<id>/envelope/`, `/api/<id>/store/`) and the Rollbar route (`/api/1/item/`). Their answers now have a `Deprecation` header. A project that uses them shows a notice.
+- The Sentry routes (`/api/<id>/envelope/`, `/api/<id>/store/`) and the Rollbar route (`/api/1/item/`). They accept events as before. A project that uses them shows a notice.
 - The Sentry keys and the Rollbar tokens. A new project does not get them. The Keys page can still add them until v1.0.0.
 - Each answer of the Sentry and Rollbar routes has the headers `Deprecation: @<unix time>` (RFC 9745) and `Link: <APP_URL/docs/migrate>; rel="deprecation"`. All status codes get them, also a refusal, a `429` and the CORS preflight. `Access-Control-Expose-Headers` names `Deprecation`, `Sunset` and `Link`, so a browser SDK can read them. The v1 route has no `Link` and no `Deprecation` header.
 
@@ -49,11 +58,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The ingest OpenAPI document gives the headers of each answer: `Rustybar-Protocol`, `RateLimit-*`, `Retry-After`, `Rustybar-Rate-Limits` and the CORS headers. The `id` of a rejected item can be `null`. The `docs` link of an error is the GitHub page of `docs/ingest-v1.md`, as the server sends it. The request body and the answers have examples.
 - The REST OpenAPI document has an example for each request body. In `docs/api/openapi.json`, 56 empty schemas were `[]` (not a valid schema). They are `{}` now, as in the YAML file. A test now compares each JSON copy with its YAML file as a whole document, not only the paths.
-
-- The ingest protocol v1 for SDK authors: `docs/ingest-v1.md`, `docs/ingest-v1.schema.json` and `docs/api/ingest-v1.openapi.yaml`. `docs/ingest-v1.md` is a copy of `protocol/PROTOCOL.md` of `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`, with one anchor for each error code and the limits of this server.
-- 6 golden batches of the protocol v1 in `tests/fixtures/raw/rustybar-*.json`, with their expected normalized events in `tests/fixtures/events/rustybar-*.json` and the pairs in `tests/fixtures/raw/pairs-v1.json`. A test validates each batch against the schema. A test compares the fields that the first normalizer maps for the 4 PHP batches. The comparison of the full events waits for the full field map.
-- `docs/ingest-v1.md` is now a copy of the protocol at the tag `protocol-v1.0.4`. The new text defines `contexts.rustybar.clock_skew_seconds` as an integer: `received_at` minus `sent_at` in whole seconds. It also gives the internal hosts that a server SDK can reach with HTTP (`protocol-v1.0.3`). The schema does not change.
-- All 6 golden batches of the protocol v1 normalize to their 8 expected events. A grouping test shows that the v1 context fields do not change the fingerprint. An HTTP test sends the browser batch with a client clock 120 seconds behind.
+- The ingest protocol v1 for SDK authors: `docs/ingest-v1.md`, `docs/ingest-v1.schema.json` and `docs/api/ingest-v1.openapi.yaml`. `docs/ingest-v1.md` is a copy of `protocol/PROTOCOL.md` of `amedina068/rustybar-protocol` at the tag `protocol-v1.0.4`, with one anchor for each error code and the limits of this server.
+- 6 golden batches of the protocol v1 in `tests/fixtures/raw/rustybar-*.json`, with their expected normalized events in `tests/fixtures/events/rustybar-*.json` and the pairs in `tests/fixtures/raw/pairs-v1.json`. A test validates each batch against the schema. All 6 batches normalize to their 8 expected events. A grouping test shows that the v1 context fields do not change the fingerprint. An HTTP test sends the browser batch with a client clock 120 seconds behind.
 - A test compares each limit of the v1 schema with `crates/ingest-core/src/limits.rs`. The new module `limits::v1` has the schema limits that are not the same as a model limit, and `limits::MAX_METHOD_CHARS` is new. No code path changes.
 - `deny.toml` allows the license `MIT-0`, for `borrow-or-share`, a dependency of the new dev-dependency `boon` (the JSON Schema validator of the tests).
 
@@ -68,6 +74,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Dependencies: CI uses `taiki-e/install-action` 2.91.0 (#176). The dev dependency `nodemon` is 3.1.14, and the optional Rollup packages are 4.70.2 (#177).
 - Internal: the ids of the users, the organizations, the projects and the issues have their own types: `UserId`, `OrganizationId`, `ProjectId` and `IssueId` (checklist TYP-1). The models, `services::project_access`, the actions and the queries take these types, so a call with two ids in the wrong order does not compile. Each id is an `i64` in the database, in JSON and in a URL, so the answers are the same. This closes item 7 of the slice 5 review.
 - Internal: each handler of a `/projects/{project}` web route gets its project from an extractor of the new module `http::access`: `ProjectMember`, `ProjectManager` or `ProjectIssue`. The extractor finds the project of the route and checks the role before the handler runs and before the form is read. A handler that does not take one has no project, so a new route cannot skip the check. The extractors replace the form `authorize` hooks of the project forms, `project_access::authorize_request`, `project_access::require`, `project_access::project`, `issue_states::authorize_route`, the `visible_project` and `manageable_project` helpers of the alert rules and `managed_key` of the keys. A new test sends each project route as a user of another organization and expects 404. The status codes and the messages are the same.
 - Internal: the channels, the members, the invitations, the project create form and the REST API use extractors of `http::access` too: `Membership`, `OrganizationManager`, `ManagedChannel`, `ManagedInvitation`, `ApiProject`, `ApiProjectManager`, `ApiIssue` and `ApiOrganizationManager`. They replace the `authorize` hooks of the API forms and of the project and channel forms, the channel helpers `manager`, `can_manage`, `authorize_manage` and `owned_channel`, `members::managing_membership`, `projects::can_create` and the API helpers `project`, `issue` and `route_id`. The MCP tools find a project with `project_access::find_by_reference` (before: `projects::find_for_user`). A new test sends each project and issue route of the REST API with a token of another organization and expects 404. The status codes and the messages are the same.
@@ -624,6 +631,7 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - The open items for v0.2 have the `v0.2` label.
 
 [Unreleased]: https://github.com/amedina068/rustybar/compare/v0.3.7...HEAD
+[v0.4.0-beta.1]: https://github.com/amedina068/rustybar/compare/v0.3.7...v0.4.0-beta.1
 [0.3.7]: https://github.com/amedina068/rustybar/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/amedina068/rustybar/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/amedina068/rustybar/compare/v0.3.4...v0.3.5
