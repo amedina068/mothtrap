@@ -1,32 +1,56 @@
 #!/bin/sh
-# Tests the upgrade from the v0.2.0 image (PHP) to a new image on the same
-# /data volume.
+# Tests the upgrade from an old image to a new image on the same /data
+# volume. By default the old image is the v0.2.0 image (PHP). With
+# --from-rust <tag>, the old image is a Rust image (v0.3.0 or later).
 #
 # The steps:
 #   1. The old image makes the owner, a project, one issue and a Slack
-#      channel. Laravel PHP encrypts the channel config with the key file.
+#      channel. The old image encrypts the channel config with the key file.
+#      The PHP image uses `rustybar:install` and tinker. A Rust image uses
+#      `install` and `demo`.
 #   2. The new image starts on the same volume with no APP_KEY. It must run
 #      the new migrations and use the key file of the old image.
 #   3. The owner logs in with the old password. The issue list shows the old
 #      issue. The channel page reads the encrypted config of the old image.
-#   4. The old DSN still works: the worker writes a new issue.
+#      Each old project has one rustybar server key, stored as a digest, and
+#      one browser key. The Keys page shows the server key only as a hint. A
+#      rotate of a server key shows the new key one time.
+#   4. The old DSN still works: the worker writes a new issue. The answer
+#      has the `Deprecation` header.
 #
 # Usage: test-upgrade.sh <new image> [old image] [host port]
+#        test-upgrade.sh --from-rust <tag> <new image> [host port]
+# Examples:
+#   test-upgrade.sh rustybar:local
+#   test-upgrade.sh --from-rust v0.3.7 ghcr.io/amedina068/rustybar:0.4.0-beta.1
 # The script needs docker, curl and python3. It removes its container and
-# its volume at the end.
+# its volume at the end. It never prints a key.
 set -eu
 
+from_rust=
+if [ "${1:-}" = "--from-rust" ]; then
+    tag=${2:?Give the tag of the old Rust image, for example v0.3.7}
+    from_rust=1
+    shift 2
+fi
 new_image=${1:?Give the new image name, for example rustybar:local}
-old_image=${2:-ghcr.io/amedina068/rustybar:0.2.0}
-port=${3:-48161}
+if [ -n "$from_rust" ]; then
+    old_image="ghcr.io/amedina068/rustybar:${tag#v}"
+    port=${2:-48161}
+else
+    old_image=${2:-ghcr.io/amedina068/rustybar:0.2.0}
+    port=${3:-48161}
+fi
 name="rustybar-upgrade-test-$$"
 base="http://127.0.0.1:$port"
 password="upgrade-password-1"
 script_dir=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
 
 cleanup() {
     docker rm -f "$name" > /dev/null 2>&1 || true
     docker volume rm "$name" > /dev/null 2>&1 || true
+    rm -rf "$work"
 }
 trap cleanup EXIT
 
@@ -62,15 +86,20 @@ send_event_until_200() {
     done
 }
 
+# The answer headers of the last event go to $work/headers.
 send_event() {
-    curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/1/store/" \
+    curl -s -o /dev/null -D "$work/headers" -w '%{http_code}' -X POST "$base/api/$project/store/" \
         -H 'Content-Type: application/json' \
         -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=$1, sentry_client=upgrade-test/1.0" \
         -d "{\"platform\":\"python\",\"level\":\"error\",\"exception\":{\"values\":[{\"type\":\"UpgradeError\",\"value\":\"$2\"}]}}"
 }
 
+sql() {
+    docker exec "$name" sqlite3 /data/database.sqlite "$1"
+}
+
 issue_count() {
-    docker exec "$name" sqlite3 /data/database.sqlite 'select count(*) from issues'
+    sql 'select count(*) from issues'
 }
 
 wait_for_issues() {
@@ -82,29 +111,52 @@ wait_for_issues() {
     [ "$(issue_count)" -ge "$1" ]
 }
 
-# 1. The old image. It is the PHP image of v0.2.0, so it runs the PHP commands.
+# 1. The old image.
 echo "Starting $old_image ..."
 start "$old_image"
-install=$(docker exec "$name" php artisan rustybar:install --name="Up Grade" \
-    --email=upgrade@example.com --organization=Upgrade --project=Backend \
-    --json --no-interaction 2> /dev/null)
-key=$(printf '%s\n' "$install" | sed -n 's|.*"dsn": "http://\([0-9a-f]*\)@.*|\1|p')
+if [ -n "$from_rust" ]; then
+    # A Rust image. `install` prepares the instance. `demo` makes an owner
+    # with a known password, 2 projects and an encrypted Slack channel
+    # ("#errors on Slack"). The checks use the first demo project.
+    email=ana@example.com
+    channel="#errors on Slack"
+    docker exec "$name" rustybar install --name="Up Grade" --email=upgrade@example.com \
+        --organization=Upgrade --project=Backend --json --no-interaction > /dev/null
+    docker exec "$name" rustybar demo --email="$email" --password="$password" --json > /dev/null
+    project=$(sql "select p.id from projects p join organizations o on o.id = p.organization_id
+        where o.slug <> 'upgrade' order by p.id limit 1")
+    key=$(sql "select public_key from project_keys where project_id = $project
+        and kind = 'sentry' and is_active = 1 limit 1")
+else
+    # The PHP image of v0.2.0, so it runs the PHP commands.
+    email=upgrade@example.com
+    channel="Ops Slack"
+    project=1
+    install=$(docker exec "$name" php artisan rustybar:install --name="Up Grade" \
+        --email="$email" --organization=Upgrade --project=Backend \
+        --json --no-interaction 2> /dev/null)
+    key=$(printf '%s\n' "$install" | sed -n 's|.*"dsn": "http://\([0-9a-f]*\)@.*|\1|p')
+    docker exec "$name" php artisan tinker --execute "
+        \$user = App\\Models\\User::first();
+        \$user->password = Illuminate\\Support\\Facades\\Hash::make('$password');
+        \$user->save();
+        App\\Models\\NotificationChannel::create(['organization_id' => 1, 'type' => 'slack',
+            'name' => '$channel', 'is_active' => true,
+            'config' => ['url' => 'https://hooks.slack.com/services/T000/B000/upgrade']]);
+    " > /dev/null
+fi
 if [ -z "$key" ]; then
-    echo "rustybar:install of $old_image gave no DSN."
+    echo "$old_image gave no DSN key."
     exit 1
 fi
-docker exec "$name" php artisan tinker --execute "
-    \$user = App\\Models\\User::first();
-    \$user->password = Illuminate\\Support\\Facades\\Hash::make('$password');
-    \$user->save();
-    App\\Models\\NotificationChannel::create(['organization_id' => 1, 'type' => 'slack',
-        'name' => 'Ops Slack', 'is_active' => true,
-        'config' => ['url' => 'https://hooks.slack.com/services/T000/B000/upgrade']]);
-" > /dev/null
-if ! send_event_until_200 "$key" 'before the upgrade' || ! wait_for_issues 1; then
+before=$(issue_count)
+if ! send_event_until_200 "$key" 'before the upgrade' || ! wait_for_issues $((before + 1)); then
     echo "$old_image did not write the first issue."
     exit 1
 fi
+# The projects of the organization of the checked project. The owner sees them.
+projects=$(sql "select group_concat(id) from (select id from projects where organization_id =
+    (select organization_id from projects where id = $project) order by id)")
 docker stop -t 30 "$name" > /dev/null
 docker rm "$name" > /dev/null
 
@@ -121,18 +173,41 @@ case "$logs" in
     *) pass "the new image ran the migrations on the old database" ;;
 esac
 
-# 3. The old password, the old issue and the encrypted channel config.
-if python3 -I "$script_dir/upgrade-check.py" "$base" upgrade@example.com "$password"; then
+# 3. Each old project has one server key, stored as a digest, and one
+#    browser key.
+good=$(sql "select count(*) from projects p where
+    (select count(*) from project_keys k where k.project_id = p.id and k.kind = 'rustybar'
+        and k.scope = 'server' and k.public_key glob 'rbs_????:sha256:*') = 1
+    and (select count(*) from project_keys k where k.project_id = p.id and k.kind = 'rustybar'
+        and k.scope = 'browser' and k.public_key glob 'rbp_*' and length(k.public_key) = 36) = 1")
+all=$(sql 'select count(*) from projects')
+if [ "$good" = "$all" ]; then
+    pass "each of the $all old projects has one server key (a digest) and one browser key"
+else
+    fail "only $good of the $all old projects have one server key and one browser key"
+fi
+
+# The old password, the old issue, the encrypted channel config, the keys on
+# the Keys page and the rotate.
+if python3 -I "$script_dir/upgrade-check.py" "$base" "$email" "$password" \
+    --project "$project" --channel "$channel" --key-projects "$projects"; then
     pass "the owner logs in and sees the old issue and the old channel config"
+    pass "the Keys page of each project ($projects) shows the server key as a hint"
+    pass "a rotated server key shows one time"
 else
     fail "the pages of the new image do not show the data of the old image"
 fi
 
 # 4. The old DSN.
-if send_event_until_200 "$key" 'after the upgrade' && wait_for_issues 2; then
+if send_event_until_200 "$key" 'after the upgrade' && wait_for_issues $((before + 2)); then
     pass "the old DSN works and the worker writes the new issue"
 else
     fail "the new image did not write an event of the old DSN"
+fi
+if grep -qi '^deprecation: @[0-9]' "$work/headers"; then
+    pass "the answer of the old DSN has the Deprecation header"
+else
+    fail "the answer of the old DSN has no Deprecation header"
 fi
 
 exit "$failed"
