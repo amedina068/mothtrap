@@ -195,6 +195,9 @@ fn the_table_has_a_row_for_each_fixture() {
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        // The model reads the `rustybar-` events after S3 adds
+        // `Protocol::Rustybar`. S3 removes this filter and adds their rows.
+        .filter(|name| !name.starts_with("rustybar-"))
         .collect();
     names.sort();
     let rows: Vec<&str> = FIXTURES.iter().map(|row| row.0).collect();

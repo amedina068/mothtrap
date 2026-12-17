@@ -339,10 +339,11 @@ fn each_database_attempt_of_the_start_script_has_a_time_limit() {
 /// The product and its docs show the `rustybar <command>` form. The old form stays only in the
 /// changelog, in the INSTALL upgrade note about old MCP configs, in `sentry:test` of a customer
 /// Laravel app that uses the Sentry SDK, and in the upgrade test, which starts the v0.2.0 PHP
-/// image.
+/// image. `docs/ingest-v1.md` is a copy of the protocol repo. Its old-form commands are commands
+/// of a customer Laravel app and of the rustybar Laravel SDK.
 #[test]
 fn the_product_shows_no_php_artisan_command() {
-    const ALLOWED_FILES: [&str; 2] = ["CHANGELOG.md", "scripts/test-upgrade.sh"];
+    const ALLOWED_FILES: [&str; 3] = ["CHANGELOG.md", "docs/ingest-v1.md", "scripts/test-upgrade.sh"];
     const ALLOWED_LINES: [(&str, &str); 3] = [
         ("INSTALL.md", "Change the MCP config command from"),
         ("README.md", "artisan sentry:test"),

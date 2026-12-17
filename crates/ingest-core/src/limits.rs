@@ -62,6 +62,8 @@ pub const MAX_USER_EMAIL_CHARS: usize = 256;
 pub const MAX_IP_ADDRESS_CHARS: usize = 45;
 /// `request.url` and `request.query_string`.
 pub const MAX_URL_CHARS: usize = 2048;
+/// `request.method`. The normalizers accept 1 to 16 uppercase letters.
+pub const MAX_METHOD_CHARS: usize = 16;
 /// The typed text fields of the contexts, for example `os.name` and
 /// `trace.op`.
 pub const MAX_CONTEXT_VALUE_CHARS: usize = 256;
@@ -76,6 +78,44 @@ pub const MAX_SDK_PACKAGE_NAME_CHARS: usize = 256;
 pub const MAX_DEPTH: usize = 5;
 /// The maximum length of a string in a free-form value.
 pub const MAX_FREE_STRING_CHARS: usize = 1024;
+
+/// The limits of the ingest protocol v1 (`docs/ingest-v1.schema.json`) that
+/// are not the same as a limit of the model. The other limits of the schema
+/// are the model limits above. A test compares the schema with this file.
+///
+/// The schema tells what an SDK must send. The server accepts more
+/// (`docs/ingest-v1.md`, section 1). The normalizer cuts a value at the
+/// model limit, not at the limit of this module.
+pub mod v1 {
+    /// `items[].type`. The schema pattern accepts 1 to 32 characters.
+    pub const MAX_ITEM_TYPE_CHARS: usize = 32;
+    /// `sdk.name`. Stricter than the model limit [`super::MAX_SDK_NAME_CHARS`].
+    pub const MAX_SDK_NAME_CHARS: usize = 64;
+    /// `sdk.version` and `sdk.packages[].version`. Stricter than the model
+    /// limit [`super::MAX_SDK_VERSION_CHARS`].
+    pub const MAX_SDK_VERSION_CHARS: usize = 32;
+    /// Each name of `sdk.integrations`. The model has no limit for it.
+    pub const MAX_SDK_INTEGRATION_CHARS: usize = 64;
+    /// `sdk.packages[].name`. Stricter than the model limit
+    /// [`super::MAX_SDK_PACKAGE_NAME_CHARS`].
+    pub const MAX_SDK_PACKAGE_NAME_CHARS: usize = 128;
+    /// `exceptions[].mechanism.type`. Stricter than the model limit
+    /// [`super::MAX_MECHANISM_TYPE_CHARS`].
+    pub const MAX_MECHANISM_TYPE_CHARS: usize = 64;
+    /// Each part of `fingerprint`. Stricter than the model limit
+    /// [`super::MAX_FINGERPRINT_PART_CHARS`].
+    pub const MAX_FINGERPRINT_PART_CHARS: usize = 200;
+    /// `frames[].function`. The model keeps [`super::MAX_SYMBOL_CHARS`], so
+    /// the worker cuts a longer name.
+    pub const MAX_FUNCTION_CHARS: usize = 1024;
+    /// `breadcrumbs[].message`. The model keeps
+    /// [`super::MAX_BREADCRUMB_MESSAGE_CHARS`], so the worker cuts a longer
+    /// message.
+    pub const MAX_BREADCRUMB_MESSAGE_CHARS: usize = 8192;
+    /// `request.query` as a string. The model keeps [`super::MAX_URL_CHARS`]
+    /// for `request.query_string`, so the worker cuts a longer query.
+    pub const MAX_QUERY_STRING_CHARS: usize = 8192;
+}
 
 /// The HTTP limits of the ingest routes. A larger request gets `413`.
 ///

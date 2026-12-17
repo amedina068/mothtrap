@@ -30,6 +30,14 @@ fn normalized_events() -> Vec<(String, Value)> {
         .expect("read tests/fixtures/events")
         .map(|entry| entry.expect("a directory entry").path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        // The `rustybar-` events have `source.protocol = "rustybar"`, and the
+        // model gets `Protocol::Rustybar` in S3. Until then, `protocol_v1.rs`
+        // checks them. S3 removes this filter.
+        .filter(|path| {
+            !path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("rustybar-"))
+        })
         .map(|path| {
             let text = fs::read_to_string(&path).expect("read a fixture");
             let name = path.file_name().unwrap().to_string_lossy().into_owned();

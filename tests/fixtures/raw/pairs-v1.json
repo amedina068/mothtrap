@@ -1,0 +1,55 @@
+{
+  "description": "Golden pairs for the ingest protocol v1 (docs/ingest-v1.md). Each raw batch must normalize to the expected events in tests/fixtures/events, one file for each event item, in the order of the batch. The rules are in docs/ingest-v1.md, section 13. The test sets received_at and the client IP of the HTTP request from these values, and uses the default PII rules (scrub_defaults = true). In rustybar-browser-minified.json, sent_at is 120 seconds before received_at. Thus the normalizer adds 120 seconds to each time of the event and writes contexts.rustybar.clock_skew_seconds = 120 (received_at minus sent_at, in whole seconds).",
+  "pairs": [
+    {
+      "raw": "rustybar-php-exception-chain.json",
+      "expected": [
+        "rustybar-php-exception-chain.json"
+      ],
+      "received_at": "2026-12-16T03:00:12.600000Z",
+      "client_ip": "10.0.4.22"
+    },
+    {
+      "raw": "rustybar-laravel-request.json",
+      "expected": [
+        "rustybar-laravel-request.json"
+      ],
+      "received_at": "2026-12-16T10:00:00.400000Z",
+      "client_ip": "203.0.113.24"
+    },
+    {
+      "raw": "rustybar-browser-minified.json",
+      "expected": [
+        "rustybar-browser-minified.json"
+      ],
+      "received_at": "2026-12-16T10:05:00.300000Z",
+      "client_ip": "198.51.100.7"
+    },
+    {
+      "raw": "rustybar-vue-error.json",
+      "expected": [
+        "rustybar-vue-error.json"
+      ],
+      "received_at": "2026-12-16T11:20:05.150000Z",
+      "client_ip": "198.51.100.8"
+    },
+    {
+      "raw": "rustybar-message.json",
+      "expected": [
+        "rustybar-message.json"
+      ],
+      "received_at": "2026-12-16T12:45:31.050000Z",
+      "client_ip": "10.0.4.17"
+    },
+    {
+      "raw": "rustybar-batch-queue.json",
+      "expected": [
+        "rustybar-batch-queue-1.json",
+        "rustybar-batch-queue-2.json",
+        "rustybar-batch-queue-3.json"
+      ],
+      "received_at": "2026-12-16T14:10:05.200000Z",
+      "client_ip": "10.0.4.18"
+    }
+  ]
+}

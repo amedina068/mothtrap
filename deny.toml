@@ -10,6 +10,8 @@ version = 2
 confidence-threshold = 0.93
 allow = [
     "MIT",
+    # MIT with no attribution clause: borrow-or-share, a dependency of the dev-dependency boon.
+    "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",

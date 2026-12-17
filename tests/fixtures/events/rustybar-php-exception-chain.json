@@ -1,0 +1,145 @@
+{
+  "event_id": "3f6c2a9e-1b4d-4e8f-a7c2-5d9e0b1f2a3c",
+  "timestamp": "2026-12-16T03:00:12.311000Z",
+  "received_at": "2026-12-16T03:00:12.600000Z",
+  "platform": "php",
+  "level": "error",
+  "transaction": "bin/import-comics.php",
+  "server_name": "worker-2",
+  "release": "comicade@2026.12.16+a1b2c3d",
+  "environment": "production",
+  "exception": {
+    "values": [
+      {
+        "type": "PDOException",
+        "value": "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'batman-2026-12' for key 'comics_slug_unique'",
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "bin/import-comics.php",
+              "abs_path": "/srv/comicade/bin/import-comics.php",
+              "lineno": 12,
+              "in_app": true
+            },
+            {
+              "filename": "src/Import/ComicImporter.php",
+              "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+              "function": "App\\Import\\ComicImporter::run",
+              "lineno": 31,
+              "in_app": true
+            },
+            {
+              "filename": "src/Import/ComicImporter.php",
+              "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+              "function": "App\\Import\\ComicImporter::import",
+              "lineno": 55,
+              "in_app": true
+            },
+            {
+              "filename": "src/Import/ComicRepository.php",
+              "abs_path": "/srv/comicade/src/Import/ComicRepository.php",
+              "function": "App\\Import\\ComicRepository::insert",
+              "lineno": 24,
+              "in_app": true,
+              "pre_context": [
+                "    public function insert(array $row): void",
+                "    {"
+              ],
+              "context_line": "        $this->connection->insert('comics', $row);",
+              "post_context": [
+                "    }"
+              ]
+            },
+            {
+              "filename": "vendor/doctrine/dbal/src/Driver/PDO/Statement.php",
+              "abs_path": "/srv/comicade/vendor/doctrine/dbal/src/Driver/PDO/Statement.php",
+              "function": "Doctrine\\DBAL\\Driver\\PDO\\Statement::execute",
+              "lineno": 130,
+              "in_app": false
+            }
+          ]
+        }
+      },
+      {
+        "type": "App\\Import\\ImportFailed",
+        "value": "Import of comics-2026-12.csv failed at row 42",
+        "mechanism": {
+          "type": "php.exception_handler",
+          "handled": false
+        },
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "bin/import-comics.php",
+              "abs_path": "/srv/comicade/bin/import-comics.php",
+              "lineno": 12,
+              "in_app": true
+            },
+            {
+              "filename": "src/Import/ComicImporter.php",
+              "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+              "function": "App\\Import\\ComicImporter::run",
+              "lineno": 31,
+              "in_app": true
+            },
+            {
+              "filename": "src/Import/ComicImporter.php",
+              "abs_path": "/srv/comicade/src/Import/ComicImporter.php",
+              "function": "App\\Import\\ComicImporter::import",
+              "lineno": 58,
+              "in_app": true,
+              "pre_context": [
+                "        } catch (PDOException $e) {"
+              ],
+              "context_line": "            throw new ImportFailed(\"Import of {$file} failed at row {$row}\", previous: $e);",
+              "post_context": [
+                "        }"
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "contexts": {
+    "os": {
+      "name": "Linux",
+      "version": "6.12.48"
+    },
+    "runtime": {
+      "name": "php",
+      "version": "8.4.2",
+      "sapi": "cli"
+    },
+    "app": {
+      "name": "comicade",
+      "memory_bytes": 48234496
+    }
+  },
+  "tags": {
+    "importer": "comics"
+  },
+  "extra": {
+    "file": "comics-2026-12.csv",
+    "row": 42
+  },
+  "sdk": {
+    "name": "rustybar.php",
+    "version": "0.1.0",
+    "integrations": [
+      "error_handler",
+      "exception_handler",
+      "shutdown_handler"
+    ],
+    "packages": [
+      {
+        "name": "composer:rustybar/rustybar-php",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "source": {
+    "protocol": "rustybar",
+    "endpoint": "batch"
+  }
+}

@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Docs
+
+- The ingest protocol v1 for SDK authors: `docs/ingest-v1.md`, `docs/ingest-v1.schema.json` and `docs/api/ingest-v1.openapi.yaml`. `docs/ingest-v1.md` is a copy of `protocol/PROTOCOL.md` of `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`, with one anchor for each error code and the limits of this server. The server does not have the endpoint yet. v0.4.0 adds it.
+- 6 golden batches of the protocol v1 in `tests/fixtures/raw/rustybar-*.json`, with their expected normalized events in `tests/fixtures/events/rustybar-*.json` and the pairs in `tests/fixtures/raw/pairs-v1.json`. A test validates each batch against the schema. The comparison with the normalizer waits for slices S3 and S4.
+- A test compares each limit of the v1 schema with `crates/ingest-core/src/limits.rs`. The new module `limits::v1` has the schema limits that are not the same as a model limit, and `limits::MAX_METHOD_CHARS` is new. No code path changes.
+- `deny.toml` allows the license `MIT-0`, for `borrow-or-share`, a dependency of the new dev-dependency `boon` (the JSON Schema validator of the tests).
+
 ### Changed
 
 - Internal: the ids of the users, the organizations, the projects and the issues have their own types: `UserId`, `OrganizationId`, `ProjectId` and `IssueId` (checklist TYP-1). The models, `services::project_access`, the actions and the queries take these types, so a call with two ids in the wrong order does not compile. Each id is an `i64` in the database, in JSON and in a URL, so the answers are the same. This closes item 7 of the slice 5 review.
