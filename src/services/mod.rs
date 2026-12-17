@@ -27,6 +27,7 @@ pub mod projects;
 pub mod proxy_trust;
 pub mod random;
 pub mod sdk_snippets;
+pub mod server_key_in_browser;
 pub mod token_mask;
 pub mod two_factor;
 pub mod users;

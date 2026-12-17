@@ -350,7 +350,8 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
         assert_eq!(stored["request"]["headers"]["Accept"], "a");
         assert_eq!(stored["request"]["cookies"]["laravel_session"], "[Filtered]");
         assert_eq!(stored["request"]["data"]["password"], "[Filtered]");
-        assert_eq!(stored["request"]["data"]["email"], "ana@example.com");
+        // Rule 5: an email in a string of the request data.
+        assert_eq!(stored["request"]["data"]["email"], "[Filtered]");
         assert_eq!(stored["extra"]["iban"], "[Filtered]");
         assert_eq!(stored["extra"]["phone_number"], "[Filtered]");
         assert_eq!(stored["extra"]["cookie"], "[Filtered]");

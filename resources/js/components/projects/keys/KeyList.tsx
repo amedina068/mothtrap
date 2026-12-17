@@ -1,9 +1,11 @@
 import { Eye, Pencil, RefreshCw } from 'lucide-react';
 
+import { Banner } from '@/components/common/Banner';
 import { CopyField } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { formatTime } from '@/lib/format';
 import type { KeyAction, ProjectKey } from '@/types/projects';
 
 /** QA-mobile-2: each key button is 44 px high on a touch screen. */
@@ -95,6 +97,22 @@ function KeyValue({
                 </Button>
             )}
         </div>
+    );
+}
+
+/**
+ * The warning of a server key that a browser page sent. Each visitor of that
+ * page can copy the key, so the key must get a new value.
+ */
+function BrowserUseWarning({ usedAt }: { usedAt: string }) {
+    return (
+        <Banner
+            variant="warning"
+            role="status"
+            title={`This server key was used from a browser at ${formatTime(usedAt, 'local')}.`}
+        >
+            Rotate it, and use the browser key in the front end.
+        </Banner>
     );
 }
 
@@ -194,6 +212,9 @@ export function KeyList({
                             </div>
                         )}
                     </div>
+                    {key.browser_used_at && (
+                        <BrowserUseWarning usedAt={key.browser_used_at} />
+                    )}
                     <KeyValue
                         projectKey={key}
                         canManage={canManage}
