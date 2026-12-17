@@ -24,6 +24,9 @@ async fn used(key: &ProjectKey, ago: laravel::time::Span) -> laravel::Result<()>
 
 #[laravel::test]
 async fn a_project_page_shows_the_notice_of_a_recent_legacy_use(app: Application) -> laravel::Result<()> {
+    // Stop the clock at a whole second. Then the stored `last_used_at` and the expected value
+    // come from the same time, also when the test crosses a second boundary.
+    app.freeze_second();
     let (user, _, project) = workspace(Role::Member).await?;
     let issues = format!("/projects/{}/issues", project.id);
 
