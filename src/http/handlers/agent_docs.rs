@@ -1,6 +1,8 @@
 //! The public docs for agents and API clients: `/llms.txt`, `/skill.md`, the `OpenAPI` document at
-//! `/docs/api.json` and its reference page at `/docs/api`. The PHP app served all four with no
-//! login, so they stay public. They hold no secret.
+//! `/docs/api.json` and its reference page at `/docs/api`. The PHP app served these four with no
+//! login, so they stay public. The `OpenAPI` document of the ingest protocol v1 at
+//! `/docs/ingest-v1.json` and the Postman collection at `/docs/postman.json` are public too. They
+//! hold no secret.
 
 use std::fmt::Write as _;
 use std::sync::LazyLock;
@@ -16,6 +18,28 @@ use crate::support::html::escape;
 static OPENAPI: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../docs/api/openapi.json")).expect("docs/api/openapi.json is JSON")
 });
+
+/// The committed `OpenAPI` document of the ingest protocol v1. `docs/api/ingest-v1.openapi.yaml`
+/// is the source.
+static INGEST_OPENAPI: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../docs/api/ingest-v1.openapi.json"))
+        .expect("docs/api/ingest-v1.openapi.json is JSON")
+});
+
+/// The JSON Schema of a batch. The ingest document refers to it as a file.
+static BATCH_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../docs/ingest-v1.schema.json"))
+        .expect("docs/ingest-v1.schema.json is JSON")
+});
+
+/// The committed Postman collection. `scripts/postman.mjs` makes it from the two documents.
+static POSTMAN: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../docs/api/rustybar.postman_collection.json"))
+        .expect("docs/api/rustybar.postman_collection.json is JSON")
+});
+
+/// The reference of the batch schema in the ingest document, relative to `docs/api/`.
+pub const BATCH_SCHEMA_FILE: &str = "../ingest-v1.schema.json";
 
 /// `GET /llms.txt`.
 pub async fn llms() -> Response {
@@ -42,6 +66,82 @@ pub fn document() -> Value {
 /// `GET /docs/api.json`.
 pub async fn openapi() -> Response {
     Json(document()).into_response()
+}
+
+/// The `OpenAPI` document of the ingest protocol v1, with the URL of this instance. A client
+/// cannot open the schema file of the repo, so the batch schema goes into the document: the
+/// schema is `components.schemas.Batch`, and each of its `$defs` is a schema next to it.
+pub fn ingest_document() -> Value {
+    let mut document = INGEST_OPENAPI.clone();
+    document["servers"] =
+        json!([{ "url": format!("{}/api/ingest/v1", app_url::root()), "description": "This instance" }]);
+
+    let mut batch = BATCH_SCHEMA.clone();
+    let definitions = batch
+        .as_object_mut()
+        .map(|schema| {
+            // `$id` would make the URL of the protocol repo the base of each `$ref` in the schema.
+            schema.remove("$id");
+            schema.remove("$schema");
+            schema.remove("$defs")
+        })
+        .unwrap_or_default();
+
+    let schemas = &mut document["components"]["schemas"];
+    for (name, definition) in definitions.as_ref().and_then(Value::as_object).into_iter().flatten() {
+        schemas[name] = definition.clone();
+    }
+    schemas["Batch"] = batch;
+
+    move_references(&mut document);
+
+    document
+}
+
+/// Points each reference to the schema file or to its `$defs` at the copy in `components`.
+fn move_references(node: &mut Value) {
+    match node {
+        Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                if key == "$ref"
+                    && let Value::String(reference) = value
+                {
+                    if reference == BATCH_SCHEMA_FILE {
+                        "#/components/schemas/Batch".clone_into(reference);
+                    } else if let Some(name) = reference.strip_prefix("#/$defs/") {
+                        *reference = format!("#/components/schemas/{name}");
+                    }
+                } else {
+                    move_references(value);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(move_references),
+        _ => {}
+    }
+}
+
+/// `GET /docs/ingest-v1.json`.
+pub async fn ingest_openapi() -> Response {
+    Json(ingest_document()).into_response()
+}
+
+/// The Postman collection with the URL of this instance in `baseUrl`.
+pub fn postman_collection() -> Value {
+    let mut collection = POSTMAN.clone();
+
+    for variable in collection["variable"].as_array_mut().into_iter().flatten() {
+        if variable["key"] == "baseUrl" {
+            variable["value"] = json!(app_url::root());
+        }
+    }
+
+    collection
+}
+
+/// `GET /docs/postman.json`.
+pub async fn postman() -> Response {
+    Json(postman_collection()).into_response()
 }
 
 /// `GET /docs/api`: each operation of the REST API with its summary, and a link to the document.

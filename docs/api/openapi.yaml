@@ -192,6 +192,9 @@ paths:
                     - null
               required:
                 - name
+            example:
+              name: 'Checkout API'
+              platform: laravel
       responses:
         201:
           description: ''
@@ -339,6 +342,9 @@ paths:
                     - 'null'
                   minimum: 1.0
                   maximum: 1000000.0
+            example:
+              name: 'Checkout API'
+              event_retention_days: 30
       responses:
         200:
           description: ''
@@ -1248,6 +1254,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ChangeIssueStateRequest'
+            example:
+              status: resolved
       responses:
         200:
           description: ''
@@ -1644,6 +1652,8 @@ paths:
                   maxLength: 10000.0
               required:
                 - body
+            example:
+              body: 'The cause is a timeout of the payment gateway. The fix is in 2.4.1.'
       responses:
         201:
           description: ''

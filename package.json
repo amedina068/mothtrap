@@ -13,6 +13,7 @@
         "dev:server": "nodemon --exec \"cargo run\"",
         "dev:queue": "nodemon --exec \"cargo run --quiet -- queue:work\"",
         "dev:vite": "vite",
+        "docs:postman": "node scripts/postman.mjs",
         "format": "prettier --write resources/",
         "format:check": "prettier --check resources/",
         "lint": "eslint . --fix",

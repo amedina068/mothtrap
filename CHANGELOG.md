@@ -21,11 +21,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A first normalizer for v1 events (`crates/ingest-core/src/normalize/rustybar.rs`). It maps the id, the times, the level, the platform, the message, the exceptions and their frames (reversed to oldest first), the stack trace, `logger`, `transaction`, `server_name`, `release`, `dist`, `environment`, `tags`, `extra`, `fingerprint`, `modules` and the SDK of the batch. The PII rules and the grouping run on v1 events as on the other events. `user`, `request`, `breadcrumbs`, `contexts`, `trace`, the clock correction and the module rule for JavaScript frames come in a later change of v0.4.0.
 - Spool record version 2. It adds the `sdk` and `sent_at` of the batch to the record of each v1 event. The worker still reads version 1 records. An older binary cannot read a v1 event record, so let the spool drain before a downgrade.
 
+- The OpenAPI document of the ingest protocol v1 is served at `/docs/ingest-v1.json`, with the URL of the instance. The batch schema is in the document (`components.schemas.Batch`), so a client needs no other file. `docs/api/ingest-v1.openapi.json` is the JSON copy of the YAML file.
+- A Postman collection (format v2.1.0) at `/docs/postman.json` and in `docs/api/rustybar.postman_collection.json`, with a Postman environment in `docs/api/rustybar.postman_environment.json`. The folder "REST API v1" has one request for each operation, by tag, with the example bodies of the spec. The folder "Ingest v1" has a batch with the server key, a batch with the browser key in the query, the CORS preflight and a note about gzip. The variables are `baseUrl`, `apiToken`, `serverKey` and `browserKey`. The files hold no key and no token. `npm run docs:postman` makes them from the two OpenAPI files, and `npm run test` fails when they are out of date.
+- `/llms.txt`, `/skill.md` and the README list the two OpenAPI documents and the Postman collection.
+
 ### Deprecated
 
 - The Sentry keys and the Rollbar tokens. A new project does not get them. The Keys page can still add them until v1.0.0.
 
 ### Docs
+
+- The ingest OpenAPI document gives the headers of each answer: `Rustybar-Protocol`, `RateLimit-*`, `Retry-After`, `Rustybar-Rate-Limits` and the CORS headers. The `id` of a rejected item can be `null`. The `docs` link of an error is the GitHub page of `docs/ingest-v1.md`, as the server sends it. The request body and the answers have examples.
+- The REST OpenAPI document has an example for each request body. In `docs/api/openapi.json`, 56 empty schemas were `[]` (not a valid schema). They are `{}` now, as in the YAML file. A test now compares each JSON copy with its YAML file as a whole document, not only the paths.
 
 - The ingest protocol v1 for SDK authors: `docs/ingest-v1.md`, `docs/ingest-v1.schema.json` and `docs/api/ingest-v1.openapi.yaml`. `docs/ingest-v1.md` is a copy of `protocol/PROTOCOL.md` of `amedina068/rustybar-protocol` at the tag `protocol-v1.0.2`, with one anchor for each error code and the limits of this server.
 - 6 golden batches of the protocol v1 in `tests/fixtures/raw/rustybar-*.json`, with their expected normalized events in `tests/fixtures/events/rustybar-*.json` and the pairs in `tests/fixtures/raw/pairs-v1.json`. A test validates each batch against the schema. A test compares the fields that the first normalizer maps for the 4 PHP batches. The comparison of the full events waits for the full field map.
