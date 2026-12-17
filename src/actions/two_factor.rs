@@ -50,13 +50,14 @@ const EMPTY_AT: &str = "two_factor_empty_at";
 /// The session key of the first page load of a pending setup.
 const CONFIRMING_AT: &str = "two_factor_confirming_at";
 
-/// The old input of a wrong code in the confirm step.
-const OLD_CODE: &str = "_old_input.code";
+/// The error of a wrong code in the confirm step. The app does not keep the code itself as old
+/// input (see `dont_flash` in `src/app.rs`), so the error marks the page load after a wrong code.
+const WRONG_CODE: &str = "errors.confirmTwoFactorAuthentication.code";
 
 /// Ends a setup that the user did not confirm, as Fortify `ensureStateIsValid()` does when the
 /// security page loads. The page load right after the enable request keeps the setup and marks
 /// its time, so the dialog can read the QR code. A later page load ends the setup, except the
-/// load after a wrong code, which keeps the code as old input.
+/// load after a wrong code, which has the error of the code.
 pub async fn ensure_state_is_valid(user: &mut User, session: &Session) -> laravel::Result<()> {
     let now = laravel::now().timestamp().as_second();
     let pending = user.two_factor_secret.is_some() && user.two_factor_confirmed_at.is_none();
@@ -69,7 +70,7 @@ pub async fn ensure_state_is_valid(user: &mut User, session: &Session) -> larave
         session.put(CONFIRMING_AT, now);
     }
 
-    let never_finished = !session.has(OLD_CODE)
+    let never_finished = !session.has(WRONG_CODE)
         && user.two_factor_confirmed_at.is_none()
         && session.get::<i64>(CONFIRMING_AT).unwrap_or(0) != now;
 

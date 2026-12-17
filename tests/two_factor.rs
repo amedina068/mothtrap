@@ -164,6 +164,7 @@ async fn a_wrong_code_logs_in_nobody(app: Application) -> laravel::Result<()> {
         .form([("code", "000000")])
         .await
         .assert_invalid(&["code"])
+        .assert_session_missing_input("code")
         .assert_guest();
 
     Ok(())
@@ -212,7 +213,8 @@ async fn the_recovery_code_challenge_is_throttled(app: Application) -> laravel::
             .from("/two-factor-challenge")
             .form([("recovery_code", "wrong-code")])
             .await
-            .assert_invalid_messages(&[("recovery_code", "The provided two factor recovery code was invalid.")]);
+            .assert_invalid_messages(&[("recovery_code", "The provided two factor recovery code was invalid.")])
+            .assert_session_missing_input("recovery_code");
     }
 
     app.post("/two-factor-challenge")
