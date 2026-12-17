@@ -63,6 +63,10 @@ Read these notes before you upgrade to the beta:
 - A test compares each limit of the v1 schema with `crates/ingest-core/src/limits.rs`. The new module `limits::v1` has the schema limits that are not the same as a model limit, and `limits::MAX_METHOD_CHARS` is new. No code path changes.
 - `deny.toml` allows the license `MIT-0`, for `borrow-or-share`, a dependency of the new dev-dependency `boon` (the JSON Schema validator of the tests).
 
+### Fixed
+
+- Tests: the test of the legacy notice no longer fails sometimes on Postgres. It stops the clock at a whole second, so the stored `last_used_at` and the expected value use the same time (#197).
+
 ### Security
 
 - The default PII rules of the server are now the same as the rules of the rustybar SDKs (`Scrubber.php` of `rustybar-php`, audit of 2026-12-16). They apply to the events of all protocols: Sentry, Rollbar and rustybar v1. `docs/event-model.md`, "PII rules", has the full list.
