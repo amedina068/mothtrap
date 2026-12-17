@@ -18,7 +18,7 @@ use laravel::http::{Middleware, Next, Request, Response};
 /// does not name its headers.
 pub const ALLOW_HEADERS: &str = "x-sentry-auth, x-requested-with, x-forwarded-for, origin, referer, accept, content-type, content-encoding, authentication, authorization, sentry-trace, baggage, x-rollbar-access-token";
 /// The headers that a browser SDK can read in an answer.
-pub const EXPOSE_HEADERS: &str = "x-sentry-error, x-sentry-rate-limits, retry-after, x-rate-limit-limit, x-rate-limit-remaining, x-rate-limit-reset, x-rate-limit-remaining-seconds";
+pub const EXPOSE_HEADERS: &str = "x-sentry-error, x-sentry-rate-limits, retry-after, x-rate-limit-limit, x-rate-limit-remaining, x-rate-limit-reset, x-rate-limit-remaining-seconds, deprecation, sunset, link";
 /// The headers that a browser can send to the v1 endpoint (`docs/ingest-v1.md`, section 4).
 pub const V1_ALLOW_HEADERS: &str = "authorization, content-type, content-encoding, rustybar-protocol";
 /// The headers that a browser SDK can read in an answer of the v1 endpoint.

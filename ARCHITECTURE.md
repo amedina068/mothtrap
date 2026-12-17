@@ -297,6 +297,8 @@ The route file has no session, no CSRF and no Inertia. The handlers read the bod
 - `POST /api/1/item/` (Rollbar)
 - `GET /healthz` (the health of the database, the spool and the worker)
 
+v0.4.0 deprecates the Sentry and Rollbar routes. The middleware `legacy_deprecation` (`src/ingest/http/deprecation.rs`) runs first on these routes. It adds `Deprecation` and `Link` to each answer, and `Sunset` when `RUSTYBAR_LEGACY_SUNSET` has a value. The `ingest-keys` tick logs one warning for each Sentry key or Rollbar token each day that a request uses it.
+
 The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptIngest` in `src/ingest/http/except_ingest.rs`). The SDKs send the host of their DSN, and their bodies are not forms. The kernel trusts `X-Forwarded-For` from the loopback (`src/app.rs`).
 
 ### Health

@@ -308,7 +308,8 @@ impl Ingest {
     }
 
     /// The body of the `ingest-keys` tick: loads the key cache again when a key, a project or a
-    /// threshold rule changed, and writes `last_used_at`.
+    /// threshold rule changed, writes `last_used_at`, and logs the daily warning of each Sentry or
+    /// Rollbar key that a request used.
     pub async fn refresh_keys(&self) {
         let state = &self.state;
         match state.keys().refresh().await {
@@ -320,6 +321,14 @@ impl Ingest {
         }
         if let Err(error) = state.keys().flush_used(state.now()).await {
             tracing::warn!(%error, "The ingest cannot write last_used_at of the keys.");
+        }
+        match state.keys().legacy_warnings(state.now()).await {
+            Ok(lines) => {
+                for line in lines {
+                    tracing::warn!("{line}");
+                }
+            }
+            Err(error) => tracing::warn!(%error, "The ingest cannot read the projects of the legacy keys."),
         }
     }
 }

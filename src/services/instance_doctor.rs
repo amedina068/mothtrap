@@ -11,9 +11,11 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::config::trust::Trust;
+use crate::ingest::http::deprecation::MIGRATE_PATH;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
-use crate::models::User;
-use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
+use crate::models::{KeyKind, Project, ProjectId, User};
+use crate::queries::legacy_keys::{self, RECENT_DAYS};
+use crate::services::{app_url, heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
 use crate::support::utc;
 use crate::support::utc::iso8601;
 
@@ -28,7 +30,7 @@ pub const SAFE_FIXES: [&str; 1] = ["spool"];
 pub const SIGNAL_STALE_MINUTES: i64 = 5;
 
 /// The ids of the checks, in order.
-pub const IDS: [&str; 16] = [
+pub const IDS: [&str; 17] = [
     "app_key",
     "database",
     "migrations",
@@ -45,6 +47,7 @@ pub const IDS: [&str; 16] = [
     "app_env",
     "app_debug",
     "trusted_proxies",
+    "legacy_protocols",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -55,6 +58,20 @@ pub struct Check {
     pub fix: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fixed: Option<bool>,
+    /// The projects of the `legacy_protocols` check. The other checks have no list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<LegacyProject>>,
+}
+
+/// A project that sent Sentry or Rollbar payloads in the last 7 days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LegacyProject {
+    pub id: ProjectId,
+    pub name: String,
+    /// `sentry`, `rollbar` or both, Rollbar first.
+    pub protocols: Vec<KeyKind>,
+    /// The last use of a legacy key of the project, in ISO 8601.
+    pub last_used_at: String,
 }
 
 impl Check {
@@ -65,6 +82,7 @@ impl Check {
             message: message.into(),
             fix: String::new(),
             fixed: None,
+            projects: None,
         }
     }
 
@@ -75,6 +93,7 @@ impl Check {
             message: message.into(),
             fix: fix.into(),
             fixed: None,
+            projects: None,
         }
     }
 
@@ -85,6 +104,7 @@ impl Check {
             message: message.into(),
             fix: fix.into(),
             fixed: None,
+            projects: None,
         }
     }
 }
@@ -144,6 +164,7 @@ async fn check(id: &'static str) -> Check {
         "owner" => owner().await,
         "app_env" => app_env(),
         "trusted_proxies" => trusted_proxies().await,
+        "legacy_protocols" => legacy_protocols().await,
         _ => app_debug(),
     }
 }
@@ -531,4 +552,94 @@ async fn trusted_proxies() -> Check {
         "trusted_proxies",
         format!("The app trusts X-Forwarded-For from {}.", trusted.join(", ")),
     )
+}
+
+/// The projects that sent Sentry or Rollbar payloads in the last 7 days. v1.0.0 removes both
+/// protocols. It ships only when this check was empty for 14 days on the instance of the owner.
+async fn legacy_protocols() -> Check {
+    let Ok(projects) = legacy_projects().await else {
+        return Check::warn(
+            "legacy_protocols",
+            "The keys of the projects cannot be read.",
+            "Correct the database and migrations checks first.",
+        );
+    };
+
+    if projects.is_empty() {
+        let mut check = Check::ok(
+            "legacy_protocols",
+            format!("No project sent Sentry or Rollbar payloads in the last {RECENT_DAYS} days."),
+        );
+        check.projects = Some(projects);
+        return check;
+    }
+
+    let list: Vec<String> = projects
+        .iter()
+        .map(|project| {
+            let protocols: Vec<&str> = project
+                .protocols
+                .iter()
+                .copied()
+                .map(legacy_keys::protocol_label)
+                .collect();
+            format!(
+                "{} (id {}, {}, last at {})",
+                project.name,
+                project.id,
+                protocols.join(" and "),
+                project.last_used_at
+            )
+        })
+        .collect();
+    let count = projects.len();
+    let mut check = Check::warn(
+        "legacy_protocols",
+        format!(
+            "{count} {} sent Sentry or Rollbar payloads in the last {RECENT_DAYS} days: {}. These SDKs are deprecated, and v1.0.0 removes them.",
+            if count == 1 { "project" } else { "projects" },
+            list.join(", ")
+        ),
+        format!(
+            "Move each app of these projects to a rustybar SDK. Read {}.",
+            app_url::to(MIGRATE_PATH)
+        ),
+    );
+    check.projects = Some(projects);
+    check
+}
+
+async fn legacy_projects() -> laravel::Result<Vec<LegacyProject>> {
+    let uses = legacy_keys::recent(None).await?;
+    if uses.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<ProjectId> = uses.iter().map(|row| row.project_id).collect();
+    let projects = Project::query().filter(Project::id.is_in(ids)).get().await?;
+
+    let mut list: Vec<LegacyProject> = Vec::new();
+    for row in uses {
+        if let Some(last) = list.last_mut()
+            && last.id == row.project_id
+        {
+            last.protocols.push(row.protocol);
+            let at = iso8601(row.last_used_at);
+            if at > last.last_used_at {
+                last.last_used_at = at;
+            }
+            continue;
+        }
+        let name = projects
+            .iter()
+            .find(|project| project.id == row.project_id)
+            .map_or_else(|| row.project_id.to_string(), |project| project.name.clone());
+        list.push(LegacyProject {
+            id: row.project_id,
+            name,
+            protocols: vec![row.protocol],
+            last_used_at: iso8601(row.last_used_at),
+        });
+    }
+
+    Ok(list)
 }
