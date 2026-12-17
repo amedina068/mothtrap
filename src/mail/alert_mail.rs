@@ -4,6 +4,8 @@
 //! Markdown or HTML in a `text/plain` part. Each run of white space in the event text becomes one
 //! space, so the text cannot add a line, for example a false "Open the issue" link.
 
+use std::fmt::Write as _;
+
 use laravel::mail::{Mailable, Message};
 
 use crate::alerts::message::AlertMessage;
@@ -39,11 +41,11 @@ impl AlertMail {
         );
 
         for (label, value) in self.alert.facts() {
-            body.push_str(&format!("{label}: {}\n", text::one_line(&value)));
+            let _ = writeln!(body, "{label}: {}", text::one_line(&value));
         }
 
         if let Some(url) = self.alert.url().filter(|url| !url.is_empty()) {
-            body.push_str(&format!("\nOpen the issue: {url}\n"));
+            let _ = write!(body, "\nOpen the issue: {url}\n");
         }
 
         body.push_str("\nYou get this email because a rustybar alert rule sends to this address.\n");

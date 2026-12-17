@@ -525,9 +525,8 @@ pub async fn payload(headers: &HeaderMap, body: Bytes, fields: &[&str]) -> Resul
                     .map_err(|error| BodyError::Decode(error.to_string()))?;
                 match rank {
                     Some(rank) if best.as_ref().is_none_or(|(best, _)| rank < *best) => best = Some((rank, bytes)),
-                    Some(_) => {}
                     None if first.is_none() => first = Some(bytes),
-                    None => {}
+                    Some(_) | None => {}
                 }
             }
             best.map(|(_, bytes)| bytes)
@@ -555,9 +554,8 @@ fn form_field(body: &[u8], fields: &[&str]) -> Option<String> {
                     break;
                 }
             }
-            Some(_) => {}
             None if first.is_none() => first = Some(value),
-            None => {}
+            Some(_) | None => {}
         }
     }
     // A body that is not a form parses as one field with no value. Then
@@ -727,9 +725,8 @@ mod tests {
     #[tokio::test]
     async fn a_prefix_holds_only_its_first_bytes() {
         let budget = Arc::new(Semaphore::new(1000));
-        let chunks: Vec<Vec<u8>> = (0..10).map(|_| vec![b'c'; 300]).collect();
         let body = Body::from_stream(futures_util::stream::iter(
-            chunks.into_iter().map(|chunk| Ok::<_, io::Error>(Bytes::from(chunk))),
+            (0..10).map(|_| Ok::<_, io::Error>(Bytes::from(vec![b'c'; 300]))),
         ));
         let prefix = read_prefix(body, 500, 5000, SECOND, &budget).await.unwrap();
         assert_eq!(prefix.head().len(), 600);
@@ -744,9 +741,8 @@ mod tests {
             read_prefix(body, 500, 2000, SECOND, &budget).await.err(),
             Some(BodyError::TooLarge)
         );
-        let chunks: Vec<Vec<u8>> = (0..10).map(|_| vec![b'c'; 300]).collect();
         let body = Body::from_stream(futures_util::stream::iter(
-            chunks.into_iter().map(|chunk| Ok::<_, io::Error>(Bytes::from(chunk))),
+            (0..10).map(|_| Ok::<_, io::Error>(Bytes::from(vec![b'c'; 300]))),
         ));
         let prefix = read_prefix(body, 500, 2000, SECOND, &budget).await.unwrap();
         assert_eq!(prefix.discard(SECOND).await, 3000);

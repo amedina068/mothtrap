@@ -4,7 +4,6 @@
 //! The page always masks a `post_server_item` token, also for an owner. The full value shows one
 //! time, in the `server_token` flash of the create, rotate or reveal action.
 
-use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::{Sometimes, ValidatesRequest};

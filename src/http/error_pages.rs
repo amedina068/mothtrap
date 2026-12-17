@@ -23,7 +23,7 @@ pub fn configure(errors: &mut Errors) {
             return None;
         }
 
-        let page = laravel::view::view(
+        let page = view(
             "errors.400",
             data! {
                 status => status.as_u16(),

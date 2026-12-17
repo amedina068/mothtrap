@@ -1,7 +1,6 @@
 //! The invitations of the members page. The link shows one time, in the `invitation` flash, and
 //! never in the page props.
 
-use laravel::auth::Authenticated;
 use laravel::inertia;
 use laravel::prelude::*;
 use serde_json::json;

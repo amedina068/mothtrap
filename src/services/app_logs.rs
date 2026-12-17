@@ -11,6 +11,10 @@ pub const TAIL_BYTES: u64 = 2_000_000;
 
 /// The newest `*.log` file of `storage/logs` whose name does not start with `skip`, for example
 /// the audit log.
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "the logs of the app end in lowercase `.log`, and the match stays as in the PHP app"
+)]
 pub fn newest_log(skip: &str) -> Option<PathBuf> {
     let folder = laravel::config().app.base_path.join("storage/logs");
 

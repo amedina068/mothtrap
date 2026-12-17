@@ -195,7 +195,7 @@ pub fn issue_url(project_id: i64, issue_id: i64) -> String {
     crate::services::app_url::to(&format!("/projects/{project_id}/issues/{issue_id}"))
 }
 
-/// The snake_case name of an enum value, as the database stores it.
+/// The `snake_case` name of an enum value, as the database stores it.
 fn enum_name(value: &impl Serialize) -> String {
     serde_json::to_value(value)
         .ok()

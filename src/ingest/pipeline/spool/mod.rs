@@ -225,7 +225,7 @@ impl Spool {
         inner.size_changed();
 
         let writer_inner = Arc::downgrade(&inner);
-        let writer_dir = dir.clone();
+        let writer_dir = dir;
         std::thread::Builder::new().name("spool-writer".into()).spawn(move || {
             let writer = Writer {
                 dir: writer_dir,

@@ -123,6 +123,6 @@ mod tests {
 
         assert_eq!(deadline(now, 0), now + Duration::from_secs(1));
         assert_eq!(deadline(now, 60), now + Duration::from_secs(60));
-        assert!(deadline(now, u64::MAX) > now + Duration::from_secs(3600 * 24 * 365));
+        assert!(deadline(now, u64::MAX) > now + Duration::from_hours(8760));
     }
 }

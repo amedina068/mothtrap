@@ -191,7 +191,7 @@ fn header_key(headers: &HeaderMap) -> Option<String> {
     let value = value.strip_prefix("Sentry ").unwrap_or(value);
     value.split(',').find_map(|part| {
         let (name, key) = part.trim().split_once('=')?;
-        (name.trim() == "sentry_key").then(|| key.trim().to_string())
+        (name.trim() == "sentry_key").then(|| key.trim().to_owned())
     })
 }
 
@@ -200,7 +200,7 @@ fn header_key(headers: &HeaderMap) -> Option<String> {
 fn dsn_parts(dsn: &str) -> Option<(String, Option<i64>)> {
     let (_, rest) = dsn.split_once("://")?;
     let (user, after) = rest.split_once('@')?;
-    let key = user.split(':').next()?.to_string();
+    let key = user.split(':').next()?.to_owned();
     let project = after
         .trim_end_matches('/')
         .rsplit('/')

@@ -4,7 +4,7 @@
 //! The migration reads the issues in id ranges of 200. Each range is one short write, outside a
 //! migration transaction. A failed run can start again from the beginning: ON CONFLICT DO NOTHING
 //! skips the pairs that are already there. While this migration runs, the ingest waits, because
-//! EXPECTED_MIGRATION in src/ingest/store/schema.rs names this file.
+//! `EXPECTED_MIGRATION` in src/ingest/store/schema.rs names this file.
 
 use laravel::db::{self, Connection};
 

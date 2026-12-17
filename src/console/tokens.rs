@@ -18,7 +18,7 @@ pub async fn token_create(
     #[arg(long)]
     name: Option<String>,
     /// A comma-separated list. The default is all of issues:read, issues:write, projects:read,
-    /// projects:write, releases:read. Or instance_admin alone.
+    /// projects:write, releases:read. Or `instance_admin` alone.
     #[arg(long)]
     abilities: Option<String>,
     /// never, a duration (30d, 12h, 45m) or a date.

@@ -1,6 +1,8 @@
 //! The Rollbar input: the item of `POST /api/1/item/`. `docs/event-model.md`,
 //! "The Rollbar input", gives the rules.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 use super::sentry::{fingerprint, method, pairs_map};
@@ -110,7 +112,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
             mechanism: None,
             stacktrace: None,
         });
-        crash_report = Some(raw.to_string());
+        crash_report = Some(raw.to_owned());
     }
     let mut extra = free_map(&extra);
     // The crash report keeps its full text.
@@ -125,7 +127,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
         browser: None,
         device: None,
         trace: None,
-        other: Default::default(),
+        other: BTreeMap::new(),
     };
     if let Some(server) = server {
         let rest: Map<String, Value> = server
@@ -230,7 +232,7 @@ fn language(value: Option<&Value>, data: &Map<String, Value>) -> (String, Option
         "python" | "php" | "ruby" | "java" | "go" => name.as_str(),
         _ => "other",
     };
-    (platform.to_string(), runtime)
+    (platform.to_owned(), runtime)
 }
 
 fn trace_value(trace: &Value, root: Option<&str>) -> Option<Exception> {
@@ -333,7 +335,7 @@ fn telemetry(items: &[Value], event_time: &Time) -> Option<Vec<Breadcrumb>> {
         let take =
             |body: &mut Map<String, Value>, key: &str| body.shift_remove(key).and_then(|value| scalar_string(&value));
         let (ty, category, message) = match rollbar_type {
-            "log" => ("default", Some("console".to_string()), take(&mut body, "message")),
+            "log" => ("default", Some("console".to_owned()), take(&mut body, "message")),
             "network" => ("http", take(&mut body, "subtype"), None),
             "dom" => {
                 let subtype = take(&mut body, "subtype");
@@ -344,11 +346,11 @@ fn telemetry(items: &[Value], event_time: &Time) -> Option<Vec<Breadcrumb>> {
                     element,
                 )
             }
-            "navigation" => ("navigation", Some("navigation".to_string()), None),
-            "error" => ("error", Some("error".to_string()), take(&mut body, "message")),
+            "navigation" => ("navigation", Some("navigation".to_owned()), None),
+            "error" => ("error", Some("error".to_owned()), take(&mut body, "message")),
             // `Rollbar::log` and the telemetry of rollbar-php put the text in `body.message`.
-            "manual" => ("default", Some("manual".to_string()), take(&mut body, "message")),
-            other => ("default", Some(other.to_string()), None),
+            "manual" => ("default", Some("manual".to_owned()), take(&mut body, "message")),
+            other => ("default", Some(other.to_owned()), None),
         };
         let time = item
             .get("timestamp_ms")
@@ -370,7 +372,7 @@ fn telemetry(items: &[Value], event_time: &Time) -> Option<Vec<Breadcrumb>> {
 fn user(person: Option<&Value>, user_ip: Option<&Value>, client_ip: Option<&str>) -> Option<User> {
     let person = person.and_then(Value::as_object);
     let ip_address = match user_ip {
-        Some(Value::String(ip)) if ip == REMOTE_IP => client_ip.map(str::to_string),
+        Some(Value::String(ip)) if ip == REMOTE_IP => client_ip.map(str::to_owned),
         other => text(other, MAX_IP_ADDRESS_CHARS),
     };
     let user = User {
@@ -424,7 +426,7 @@ fn request(request: Option<&Map<String, Value>>, browser: Option<&str>) -> Optio
         if !has_agent {
             headers
                 .get_or_insert_with(Default::default)
-                .insert("User-Agent".into(), browser.to_string());
+                .insert("User-Agent".into(), browser.to_owned());
         }
     }
     let request = Request {
@@ -462,7 +464,7 @@ mod tests {
     #[test]
     fn a_message_item_matches_the_fixture() {
         let item = json!({"data": {
-            "timestamp": 1796958012,
+            "timestamp": 1_796_958_012,
             "environment": "production",
             "language": "php",
             "platform": "Linux",

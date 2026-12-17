@@ -2,7 +2,6 @@
 //! Admins and owners change them. Every member reads the list, with a masked target and no
 //! stored secret.
 
-use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::{Rules, ValidatesRequest};
@@ -96,6 +95,10 @@ impl ValidatesRequest for StoreChannel {
         can_manage(request).await
     }
 
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the trait declares the method as an async fn"
+    )]
     async fn rules(&self, _request: &Request, rules: Rules) -> laravel::Result<Rules> {
         Ok(rules::for_type(rules, self.channel_type, None))
     }

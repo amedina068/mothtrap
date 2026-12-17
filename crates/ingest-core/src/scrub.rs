@@ -754,7 +754,7 @@ mod tests {
                 "query_string": "token=abc&page=2",
                 "headers": {"Authorization": "Bearer x", "X-Csrf-Token": "y", "Accept": "a"},
                 "cookies": {"theme": "dark"},
-                "data": {"user": {"password": "p", "email": "ana@example.com"}, "amount": 4111111111111111u64},
+                "data": {"user": {"password": "p", "email": "ana@example.com"}, "amount": 4_111_111_111_111_111u64},
             },
             "extra": {"client_secret": "s", "retry": 1},
             "user": {"email": "ana@example.com", "data": {"session_id": "1"}},
@@ -772,7 +772,7 @@ mod tests {
         assert_eq!(scrubbed["request"]["data"]["user"]["password"], FILTERED);
         assert_eq!(scrubbed["request"]["data"]["user"]["email"], "ana@example.com");
         // Rule 4 does not apply to numbers.
-        assert_eq!(scrubbed["request"]["data"]["amount"], 4111111111111111u64);
+        assert_eq!(scrubbed["request"]["data"]["amount"], 4_111_111_111_111_111_u64);
         assert_eq!(scrubbed["extra"]["client_secret"], FILTERED);
         assert_eq!(scrubbed["extra"]["retry"], 1);
         assert_eq!(scrubbed["user"]["email"], "ana@example.com");
@@ -1011,7 +1011,7 @@ mod tests {
     fn a_bad_project_rule_is_ignored() {
         let rules = json!([{"type": "pattern", "value": "("}, 42, {"type": "other", "value": "x"}]);
         let scrubber = Scrubber::new(false, Some(&rules));
-        assert!(scrubber.words.is_empty());
+        assert_eq!(scrubber.words, Vec::<String>::new());
         assert!(scrubber.patterns.is_empty());
     }
 

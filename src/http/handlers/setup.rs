@@ -7,7 +7,6 @@
 
 use laravel::auth::Auth;
 use laravel::hash::Password;
-use laravel::http::IntoResponse;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
@@ -121,13 +120,13 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
         invalid!(token => "The setup token is not correct. Copy the setup URL from the log of the container, or run rustybar setup-url.");
     }
 
-    let owner = create_instance_owner::create_first_owner(NewOwner {
+    let owner = Box::pin(create_instance_owner::create_first_owner(NewOwner {
         name: form.name.clone(),
         email: form.email.clone(),
         password: form.password.clone(),
         organization: form.organization.clone(),
         project: form.project.clone(),
-    })
+    }))
     .await?;
 
     // Another request created the first account while this one waited.

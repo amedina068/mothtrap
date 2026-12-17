@@ -27,7 +27,7 @@ mod tests {
         );
 
         let env = Env::from_iter([("AUTH_PASSWORD_TIMEOUT", "900")]);
-        assert_eq!(*Account::from_env(&env).password_timeout, Duration::from_secs(900));
+        assert_eq!(*Account::from_env(&env).password_timeout, Duration::from_mins(15));
         assert!(env.validate().is_ok());
     }
 

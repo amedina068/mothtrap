@@ -6,7 +6,6 @@
 //! user confirms the setup, the JSON routes answer 404 (B-064). The recovery codes then show one
 //! time, in the `recovery_codes` flash after the confirm and after a regenerate.
 
-use laravel::auth::Authenticated;
 use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;

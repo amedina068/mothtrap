@@ -1,4 +1,4 @@
-//! `openapi`: the OpenAPI document of the REST API.
+//! `openapi`: the `OpenAPI` document of the REST API.
 //!
 //! The PHP app made the document with Scramble from the controllers. The Rust app has no
 //! generator, so `docs/api/openapi.yaml` is the source, and `docs/api/openapi.json` holds the
@@ -18,7 +18,7 @@ pub const YAML: &str = include_str!("../../docs/api/openapi.yaml");
 /// The same document as JSON.
 pub const JSON: &str = include_str!("../../docs/api/openapi.json");
 
-/// Write the OpenAPI document of the REST API as YAML.
+/// Write the `OpenAPI` document of the REST API as YAML.
 #[command("openapi")]
 pub async fn openapi(
     /// The file to write, relative to the project folder.

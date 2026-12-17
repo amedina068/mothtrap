@@ -1,7 +1,6 @@
 //! The settings of a project: the name, the platform, the retention, the rate limit, the PII
 //! rules, the hidden environments and the delete. The grouping version is read-only.
 
-use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::{ValidatesRequest, invalid};

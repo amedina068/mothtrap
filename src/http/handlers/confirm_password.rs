@@ -1,9 +1,8 @@
 //! The password confirmation page. Pages that need a recent confirmation send the user here
 //! (`require_password`), and the user comes back after the right password.
 
-use laravel::auth::{Auth, Authenticated};
+use laravel::auth::Auth;
 use laravel::hash::Password;
-use laravel::http::IntoResponse;
 use laravel::inertia::{self, Page};
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};

@@ -2,7 +2,6 @@
 //! A project of another organization answers 404. A member reads the rules, and an admin or an
 //! owner changes them.
 
-use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::{InvalidInput, ValidatesRequest};

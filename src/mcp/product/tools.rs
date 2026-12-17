@@ -5,7 +5,6 @@
 use laravel::db::{self, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::time::ToSpan;
 use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Map, Value, json};
 
@@ -378,7 +377,7 @@ async fn has_pair(table: &str, column: &str, issue_id: i64, value: Option<&str>)
 /// the log message.
 async fn messages(ids: Vec<i64>) -> laravel::Result<std::collections::HashMap<i64, Option<String>>> {
     if ids.is_empty() {
-        return Ok(Default::default());
+        return Ok(std::collections::HashMap::new());
     }
 
     let events = Event::query().filter(Event::id.is_in(ids)).get().await?;

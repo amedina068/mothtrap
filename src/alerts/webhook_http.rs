@@ -165,7 +165,8 @@ impl WebhookHttp {
         if let Some(fake) = &self.fake {
             lock(&fake.sent).push(request);
 
-            return match lock(&fake.answer).clone() {
+            let answer = lock(&fake.answer).clone();
+            return match answer {
                 FakeAnswer::Status(status, _) if (200..300).contains(&status) => Ok(()),
                 FakeAnswer::Status(status, _) => Err(HttpFailure::Status(status)),
                 FakeAnswer::ConnectionError => Err(HttpFailure::Connection),

@@ -1,8 +1,7 @@
 //! The email verification notice, the link in the email and the resend button, as Fortify serves
 //! them in the PHP app. Dashboard routes need a verified email (`RequireVerifiedEmail`).
 
-use laravel::auth::{Authenticated, EmailVerification, MustVerifyEmail};
-use laravel::http::IntoResponse;
+use laravel::auth::{EmailVerification, MustVerifyEmail};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 

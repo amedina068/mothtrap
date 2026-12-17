@@ -75,7 +75,7 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
 }
 
 /// The query of the latest event of an issue: the event that the ingest received last, and the
-/// highest id for two events of one second. The (issue_id, received_at) index of events serves
+/// highest id for two events of one second. The (`issue_id`, `received_at`) index of events serves
 /// this order. `tests/issue_search_explain.rs` checks the plan.
 pub fn latest_event_query(issue_id: i64) -> db::Builder<Event> {
     Event::query()
@@ -135,7 +135,7 @@ pub async fn activity(issue_id: i64) -> laravel::Result<Vec<Value>> {
     let mut items: Vec<(i64, bool, i64, Value)> = comments
         .into_iter()
         .map(|comment| {
-            let created = comment.created_at.map_or(0, |time| time.as_second());
+            let created = comment.created_at.map_or(0, laravel::time::Timestamp::as_second);
             let item = json!({
                 "key": format!("comment-{}", comment.id),
                 "type": "comment",

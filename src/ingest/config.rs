@@ -5,17 +5,17 @@ use std::time::Duration;
 
 use laravel::config::Section;
 
-/// The spool folder when RUSTYBAR_SPOOL_DIR is not set, relative to the base path.
+/// The spool folder when `RUSTYBAR_SPOOL_DIR` is not set, relative to the base path.
 pub const DEFAULT_SPOOL_DIR: &str = "storage/app/spool";
-/// The spool limit in MiB when RUSTYBAR_SPOOL_MAX_MB is not set.
+/// The spool limit in MiB when `RUSTYBAR_SPOOL_MAX_MB` is not set.
 pub const DEFAULT_SPOOL_MAX_MB: u64 = 512;
 /// The events of one database transaction. SQLite has one writer, so a batch must stay short.
 pub const DEFAULT_BATCH_SIZE: usize = 500;
 /// The events that a project accepts each minute when its key and the project have no rate
-/// limit. RUSTYBAR_DEFAULT_RATE_LIMIT changes it.
+/// limit. `RUSTYBAR_DEFAULT_RATE_LIMIT` changes it.
 pub const DEFAULT_RATE_LIMIT: i64 = 1000;
 /// The part of the spool, in percent, that one project can fill.
-/// RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT changes it.
+/// `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT` changes it.
 pub const DEFAULT_SPOOL_PROJECT_MAX_PERCENT: u64 = 50;
 /// The time between two schema checks while the worker waits for the schema.
 pub const DEFAULT_SCHEMA_POLL: Duration = Duration::from_secs(2);
@@ -127,8 +127,8 @@ impl Settings {
         (self.spool_max_bytes.saturating_mul(self.spool_project_max_percent) / 100).max(1)
     }
 
-    /// Reads RUSTYBAR_SPOOL_DIR, RUSTYBAR_SPOOL_MAX_MB, RUSTYBAR_INGEST_BATCH,
-    /// RUSTYBAR_DEFAULT_RATE_LIMIT and RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT. An empty value is the
+    /// Reads `RUSTYBAR_SPOOL_DIR`, `RUSTYBAR_SPOOL_MAX_MB`, `RUSTYBAR_INGEST_BATCH`,
+    /// `RUSTYBAR_DEFAULT_RATE_LIMIT` and `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`. An empty value is the
     /// same as no value.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let var = |name: &str| {

@@ -498,7 +498,7 @@ impl Worker {
 
         // Write the batch again, one event in each transaction.
         tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
-        let mut total = store::BatchResult::default();
+        let mut total = BatchResult::default();
         for (event, &index) in events.iter().zip(indexes) {
             match write_in_time(std::slice::from_ref(event), rules, now).await {
                 Ok(one) => {
@@ -517,7 +517,7 @@ impl Worker {
         all
     }
 
-    fn count_written(&self, result: &store::BatchResult, now: &DateTime<Utc>) {
+    fn count_written(&self, result: &BatchResult, now: &DateTime<Utc>) {
         let metrics = self.state.metrics();
         metrics.processed.add(result.inserted as u64, now);
         metrics.drop_events(Dropped::Duplicate, result.duplicates as u64, now);
@@ -787,14 +787,14 @@ mod tests {
 
     #[test]
     fn a_spool_error_is_not_a_database_error() {
-        let error = WorkerError::from(std::io::Error::other("disk gone"));
+        let error = WorkerError::from(io::Error::other("disk gone"));
         assert_matches!(error, WorkerError::Spool(_));
         assert!(error.to_string().contains("spool"), "{error}");
     }
 
     #[test]
     fn an_error_prints_its_cause_one_time() {
-        let error = WorkerError::from(std::io::Error::other("disk gone"));
+        let error = WorkerError::from(io::Error::other("disk gone"));
         assert_eq!(error.to_string(), "the worker cannot read or update the spool");
         assert_eq!(chain(&error), "the worker cannot read or update the spool: disk gone");
     }

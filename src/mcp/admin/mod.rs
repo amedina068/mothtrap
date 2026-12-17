@@ -73,7 +73,7 @@ pub fn error_with(code: &str, message: &str, fix: &str, details: Option<Value>) 
 }
 
 /// The preview of a tool that needs `confirm: true`, or `None` when the call confirms.
-pub fn preview(tool: &str, arguments: &Map<String, Value>, preview: Value) -> Option<ToolOutput> {
+pub fn preview(tool: &str, arguments: &Map<String, Value>, preview: &Value) -> Option<ToolOutput> {
     if arguments.get("confirm") == Some(&Value::Bool(true)) {
         return None;
     }

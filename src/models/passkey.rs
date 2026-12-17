@@ -1,7 +1,7 @@
 use laravel::model::model;
 use laravel::time::Timestamp;
 
-/// The migration 2026_12_11_000800 drops this table. The model stays only so that every migrated
+/// The migration `2026_12_11_000800` drops this table. The model stays only so that every migrated
 /// table has a model. Do not use it.
 #[model]
 pub struct Passkey {

@@ -1,7 +1,6 @@
 //! The members of the organization and the open invitations. Public sign-up is off, so an admin
 //! invites a person with a link. rustybar sends no email: the admin copies the link and sends it.
 
-use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::json;

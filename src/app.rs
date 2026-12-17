@@ -3,7 +3,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{SpoofMethods, TokenMismatch};
 use laravel::prelude::*;
 use laravel::validation::PasswordRule;
-use laravel::{Application, inertia, model};
+use laravel::{inertia, model};
 
 use crate::config::rustybar::Rustybar;
 use crate::http::error_pages;
@@ -40,16 +40,16 @@ pub fn configure() -> ApplicationBuilder {
             // the spool is empty, and runs one last time at shutdown.
             ticks
                 .every(50.milliseconds(), async |ingest: Inject<Ingest>| {
-                    ingest.run_worker().await
+                    ingest.run_worker().await;
                 })
                 .name(crate::ingest::WORKER_TICK)
-                .when(|host| host.is_server())
+                .when(laravel::foundation::Host::is_server)
                 .immediately()
                 .run_on_shutdown();
             ticks
                 .every(5.seconds(), async |ingest: Inject<Ingest>| ingest.refresh_keys().await)
                 .name(crate::ingest::KEYS_TICK)
-                .when(|host| host.is_server());
+                .when(laravel::foundation::Host::is_server);
         })
         .with_views(|views, _| {
             views.minijinja(view::register);

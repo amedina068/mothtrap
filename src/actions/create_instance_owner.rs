@@ -36,19 +36,22 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<User>
     // bcrypt runs before the lock and the transaction, so they are not held during the hash.
     let password = hash::make(&owner.password).await?;
 
-    cache::lock("rustybar:instance-setup", 30.seconds())?
-        .block(10.seconds())
-        .get(async move || {
-            transaction::write(async move |_| {
-                if !instance_setup::is_needed().await? {
-                    return Ok(None);
-                }
+    // The lock future holds the whole transaction, so it goes on the heap.
+    Box::pin(
+        cache::lock("rustybar:instance-setup", 30.seconds())?
+            .block(10.seconds())
+            .get(async move || {
+                transaction::write(async move |_| {
+                    if !instance_setup::is_needed().await? {
+                        return Ok(None);
+                    }
 
-                create_owner(&owner, &password).await.map(Some)
-            })
-            .await
-        })
-        .await
+                    create_owner(&owner, &password).await.map(Some)
+                })
+                .await
+            }),
+    )
+    .await
 }
 
 async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Result<User> {

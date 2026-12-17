@@ -189,6 +189,10 @@ struct TokenProbe<'a> {
 /// The `access_token` of the item from a probe that builds no `Value`. `None` when the probe
 /// cannot tell: the body is not an object, a key is repeated, or the token is not a string. Then
 /// the full parse decides, with the same result as before the probe.
+#[expect(
+    clippy::option_option,
+    reason = "None means that the probe cannot tell, and Some(None) means that the item has no token"
+)]
 fn probe_token(data: &[u8]) -> Option<Option<String>> {
     let first = data.iter().find(|byte| !byte.is_ascii_whitespace());
     if first != Some(&b'{') {
@@ -243,7 +247,7 @@ fn prepare_item(headers: &HeaderMap, raw: Bytes, decoded: &mut u64, token: Token
         Some(token) => (token, None),
         None => {
             let item = parse_item(&data).ok_or_else(|| Refusal::Unchecked(not_an_object()))?;
-            let token = item.get("access_token").and_then(Value::as_str).map(str::to_string);
+            let token = item.get("access_token").and_then(Value::as_str).map(str::to_owned);
             (token, Some(item))
         }
     };
@@ -294,7 +298,7 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
         .and_then(|value| value.to_str().ok())
         .map(str::trim)
         .filter(|token| !token.is_empty())
-        .map(str::to_string);
+        .map(str::to_owned);
     let early = match header_token {
         Some(token) => match check_token(&snapshot, Some(token)) {
             Ok(key) => Some(key),
@@ -411,7 +415,7 @@ pub async fn item(state: &AppState, request: Request, client_ip: Option<String>)
             );
         }
     }
-    let given_uuid = data_object.get("uuid").and_then(Value::as_str).map(str::to_string);
+    let given_uuid = data_object.get("uuid").and_then(Value::as_str).map(str::to_owned);
     let event_id = given_uuid
         .as_deref()
         .and_then(normalize::uuid)
