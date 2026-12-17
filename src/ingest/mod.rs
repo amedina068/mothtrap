@@ -30,13 +30,12 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use tokio::sync::Semaphore;
 
+use crate::ingest::config::Settings;
 use crate::ingest::http::ratelimit::{FailureLimiter, RateLimiter};
 use crate::ingest::keys::KeyCache;
 use crate::ingest::metrics::Metrics;
 use crate::ingest::pipeline::spool::Spool;
 use crate::ingest::pipeline::worker::{Runner, Worker, WorkerError};
-
-pub use crate::ingest::config::Settings;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

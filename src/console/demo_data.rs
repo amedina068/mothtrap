@@ -825,7 +825,10 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
 }
 
 /// The fixture with the time, the environment, the release and the error of the demo issue.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is one field of the demo event, and a struct for one caller adds nothing"
+)]
 fn payload(
     template: &Value,
     title: &str,
@@ -999,6 +1002,8 @@ struct Random(u64);
 impl Random {
     fn new() -> Self {
         let mut seed = [0_u8; 8];
+        // The demo data needs no secret quality. When the random source fails, the seed stays 0,
+        // and `| 1` below still gives a valid xorshift state.
         let _ = getrandom::fill(&mut seed);
 
         Self(u64::from_le_bytes(seed) | 1)

@@ -9,6 +9,7 @@
     reason = "the test helpers stop the test on the first failure"
 )]
 
+use std::assert_matches;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -65,7 +66,7 @@ fn the_model_refuses_an_unknown_key() {
     let mut json = message_only();
     json["title"] = Value::from("Not a field of the model");
 
-    assert!(serde_json::from_value::<Event>(json).is_err());
+    assert_matches!(serde_json::from_value::<Event>(json), Err(_));
 }
 
 #[test]

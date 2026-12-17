@@ -17,7 +17,7 @@ use base64::engine::general_purpose::STANDARD;
 use laravel::http::StatusCode;
 use serde_json::{Map, Value, json};
 
-use super::{Caller, ServerKind, admin, product};
+use super::{Caller, ServerKind, admin, args, product};
 
 pub const PARSE_ERROR: i64 = -32700;
 pub const INVALID_REQUEST: i64 = -32600;
@@ -499,7 +499,7 @@ async fn tools_call(server: ServerKind, caller: &Caller, request: &Request<'_>) 
     };
 
     if let Some(message) = unknown_arguments(name, tool, &arguments) {
-        return Ok(product::invalid_arguments(&message).into_result());
+        return Ok(args::invalid_arguments(&message).into_result());
     }
 
     let output = match server {
