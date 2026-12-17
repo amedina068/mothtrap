@@ -120,11 +120,13 @@ Run the Rust checks of the app before you push:
 
 ```bash
 cargo fmt
-cargo clippy --all-targets
-cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
-`rustfmt.toml` sets a line width of 120. Clippy must give no warning.
+`rustfmt.toml` sets a line width of 120. Clippy must give no warning. `clippy.toml` lists the methods that the code must not call, for example `std::thread::sleep` and `std::env::set_var`.
+
+CI runs the tests with [cargo-nextest](https://nexte.st/) (`cargo nextest run --workspace --profile ci`), with the profiles in `.config/nextest.toml`. Each test runs in a process of its own. A test that fails and then passes on the retry shows as `FLAKY`. CI also checks every target with the minimum Rust version (`rust-version` in `Cargo.toml`), and runs `cargo deny` (`deny.toml`) and `cargo machete`.
 
 ### Dependency audit
 
@@ -237,7 +239,7 @@ Write the docs, the comments of more than one line, the commit messages, the log
 2. To report a bug or to ask for a feature, open an issue. If the change is large, open an issue first.
 3. Make a branch from `main`.
 4. Write the failing test first. Then write the code.
-5. Run `cargo fmt`, `cargo clippy --all-targets` and the tests for the code that you changed.
+5. Run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and the tests for the code that you changed.
 6. Open a pull request. Tell what changed and why.
 
 ## Pull request titles

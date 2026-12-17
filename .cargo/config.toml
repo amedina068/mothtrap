@@ -1,1 +1,7 @@
 include = [{ path = "config.local.toml", optional = true }]
+
+# A crate version must be 7 days old before `cargo update` or a new
+# dependency picks it. Cargo 1.99 (the MSRV) does not know this key and
+# prints a warning only.
+[registry]
+global-min-publish-age = "7 days"

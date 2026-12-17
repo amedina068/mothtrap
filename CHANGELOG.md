@@ -60,6 +60,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- CI runs the Rust tests with cargo-nextest (`.config/nextest.toml`). Each test runs in a process of its own. The `ci` profile retries a failed test one time, and the report marks a test that passes on the retry as `FLAKY`. A separate step runs the doctests. The JUnit report is an artifact of the job.
+- CI has two new jobs. `msrv` checks every target with Rust 1.99.1 (`rust-version`), and checks that the toolchain versions of `ci.yml`, `audit.yml` and the Dockerfile agree (`scripts/check-toolchains.sh`). `supply-chain` runs `cargo deny check licenses bans sources` (`deny.toml`: the allowed licenses, crates.io only, no OpenSSL) and `cargo machete`.
+- CI caches the Rust builds with `Swatinem/rust-cache` and no longer sets `CARGO_INCREMENTAL=0`. The image publish job has a time limit of 90 minutes, and only that job can write packages.
+- `clippy.toml` bans the methods that block a Tokio worker, that have no timeout or no backpressure, or that are unsafe in Rust 2024 (`std::env::set_var`, `std::env::remove_var`). Two alert tests use a bounded channel now.
+- Dependabot also proposes the cargo and npm updates each week, with the minor and patch updates in one pull request and a wait of 7 days. `laravel-rust` stays an exact pin. `.cargo/config.toml` sets the same wait of 7 days for `cargo update` (Cargo 1.100 and later).
 - A failed alert send now writes a warning to the log with a safe cause: the kind of the network error with no URL, or the SMTP reply code and the error kind with no server reply. The `last_error` text of the channel is the same. The logs of a failed MCP tool and of a failed invitation email now hold the full cause chain.
 - A new migration adds an index to each foreign key column that a delete sets to null: `issues.assigned_user_id`, `issue_activity.user_id`, `issue_comments.user_id`, `issue_signals.alert_rule_id` and `organization_invitations.invited_by_user_id`. Before, a delete of a user or of an alert rule read the whole table. On Postgres, the migration builds each index with `CREATE INDEX CONCURRENTLY`, so the ingest and the app can write while it runs. The ingest does not wait for this migration.
 - When the two-factor secret or the recovery codes of a user do not decrypt (for example after a change of `APP_KEY`), the app logs a warning with the user id. The code check still fails, as before.
@@ -77,6 +82,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Docs
 
+- `CONTRIBUTING.md` and `AGENTS.md` give the same Clippy command as CI: `cargo clippy --workspace --all-targets -- -D warnings`.
 - `docs/schema.md` had three errors: `issue_activity.created_at` is NOT NULL, and two notes named the PHP class `CreateProject` and the PHP path `App\Support\EventPayload`. A new test (`tests/schema_document.rs`, a port of the PHP `SchemaDocumentTest`) compares each documented table with the migrated database on SQLite and on Postgres.
 
 ## [0.3.6] - 2026-12-16
