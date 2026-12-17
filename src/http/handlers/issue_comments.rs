@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use laravel::validation::ValidatesRequest;
 
 use crate::actions::issues::comment;
-use crate::actions::issues::state_change::authorize_route;
+use crate::http::handlers::issue_states::authorize_route;
 use crate::models::User;
 use crate::services::project_access;
 

@@ -4,18 +4,16 @@
 //! The assignee has three states. A request without `assignee_id` keeps the assignee,
 //! `assignee_id: null` removes it, and an id sets it.
 
-use laravel::prelude::*;
 use laravel::time::{Timestamp, civil, tz};
-use laravel::validation::{InvalidInput, Sometimes, ValidatesRequest};
+use laravel::validation::{InvalidInput, Sometimes};
 
-use crate::models::{IssueStatus, User};
-use crate::services::project_access;
+use crate::models::IssueStatus;
 
 pub const NO_FIELDS: &str = "Send status, assignee_id, or both.";
 
-/// The fields of a state change. `Valid<StateChangeInput>` first checks that the user can see the
-/// project and the issue of the route, so a user of another organization gets 404 before
-/// validation.
+/// The fields of a state change. On a web route, `Valid<StateChangeInput>` first checks that the
+/// user can see the project and the issue of the route (see `http::handlers::issue_states`), so a
+/// user of another organization gets 404 before validation.
 #[laravel::input]
 pub struct StateChangeInput {
     #[validate(required)]
@@ -25,12 +23,6 @@ pub struct StateChangeInput {
     pub in_next_release: Sometimes<bool>,
     pub muted_until: Option<String>,
     pub assignee_id: Sometimes<Option<i64>>,
-}
-
-impl ValidatesRequest for StateChangeInput {
-    async fn authorize(request: &Request) -> laravel::Result<bool> {
-        authorize_route(request).await
-    }
 }
 
 /// The checked change.
@@ -107,27 +99,6 @@ impl IssueStateChange {
             assignee_id: input.assignee_id.present().copied().flatten(),
         })
     }
-}
-
-/// The view-or-404 check of the issue routes, before the input is decoded.
-pub async fn authorize_route(request: &Request) -> laravel::Result<bool> {
-    let Some(user) = request.user::<User>().await? else {
-        return Ok(false);
-    };
-    let id = |name: &str| {
-        request
-            .route(name)
-            .map(|value| value.parse::<i64>().map_err(|_| laravel::abort(404)))
-            .transpose()
-    };
-    let project_id = id("project")?.ok_or_else(|| laravel::abort(404))?;
-    let member = project_access::project(&user, project_id).await?;
-
-    if let Some(issue_id) = id("issue")? {
-        project_access::issue(&member.project, issue_id).await?;
-    }
-
-    Ok(true)
 }
 
 /// A time as the PHP `date` rule reads it: an RFC 3339 time, a date and time in UTC, or a date.

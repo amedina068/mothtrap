@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::actions::project_keys::{self, KeyChanges, NewKey};
 use crate::http::toast_success;
 use crate::models::{KeyKind, KeyScope, ProjectKey, User};
+use crate::queries;
 use crate::services::{project_access, project_urls, time_format};
 
 #[laravel::input]
@@ -89,11 +90,7 @@ impl From<ProjectKey> for KeyRow {
 pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id): Params<i64>) -> laravel::Result<Page> {
     let (project, role) = project_access::find(&user, project_id).await?;
 
-    let keys: Vec<KeyRow> = ProjectKey::query()
-        .filter(ProjectKey::project_id.eq(project.id))
-        .order_by(ProjectKey::kind.asc())
-        .order_by(ProjectKey::id.asc())
-        .get()
+    let keys: Vec<KeyRow> = queries::project_keys::for_project(project.id)
         .await?
         .into_iter()
         .map(KeyRow::from)
@@ -199,9 +196,7 @@ async fn managed_key(user: &User, project_id: i64, key_id: i64) -> laravel::Resu
 
 /// A key of another project answers 404.
 async fn find_key(project_id: i64, key_id: i64) -> laravel::Result<ProjectKey> {
-    ProjectKey::query()
-        .filter(ProjectKey::project_id.eq(project_id) & ProjectKey::id.eq(key_id))
-        .first()
+    queries::project_keys::find(project_id, key_id)
         .await?
         .or_abort(StatusCode::NOT_FOUND)
 }

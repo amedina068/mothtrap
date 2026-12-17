@@ -412,7 +412,7 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
     }
 
     let given = args.str("event_id").unwrap_or_default();
-    let event_id = crate::http::handlers::api::events::with_hyphens(&given.trim().to_lowercase());
+    let event_id = crate::support::event_id::with_hyphens(&given.trim().to_lowercase());
     let not_found = || {
         error(
             "event_not_found",

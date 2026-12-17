@@ -58,7 +58,7 @@ pub async fn destroy(
         .or_abort(StatusCode::NOT_FOUND)?;
     managing_membership(&user).await?;
 
-    invitation.delete().await?;
+    invitations::revoke(invitation).await?;
     toast("Invitation revoked. The link does not work now.".to_owned())?;
 
     Ok(Redirect::back())

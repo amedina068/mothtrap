@@ -279,7 +279,7 @@ pub async fn ensure_instance_admin(request: Request, next: Next) -> laravel::Res
 
 /// The JSON of an aborted PHP request, which Laravel writes with `JSON_PRETTY_PRINT`.
 fn pretty_message(status: StatusCode, message: &str) -> Response {
-    let body = crate::services::json_text::pretty(&json!({ "message": message })).unwrap_or_default();
+    let body = crate::support::json_text::pretty(&json!({ "message": message })).unwrap_or_default();
 
     raw_json(status, body)
 }

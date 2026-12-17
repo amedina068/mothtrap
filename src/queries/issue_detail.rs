@@ -41,6 +41,14 @@ pub async fn selected_event(issue: &Issue, event_id: &str) -> laravel::Result<Ev
         .or_abort(404)
 }
 
+/// The event of the project with this event id, or `None`.
+pub async fn event_in_project(project_id: i64, event_id: Uuid) -> laravel::Result<Option<Event>> {
+    Event::query()
+        .filter(Event::project_id.eq(project_id) & Event::event_id.eq(event_id))
+        .first()
+        .await
+}
+
 pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<Value> {
     let event = match event {
         Some(event) => Some(event),

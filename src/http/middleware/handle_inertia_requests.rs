@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::models::{Project, User};
+use crate::queries;
 use crate::services::{current_organization, mail_health};
 
 pub struct HandleInertiaRequests;
@@ -65,11 +66,7 @@ async fn workspace(user: Option<User>, current_project: Option<i64>) -> laravel:
         return Ok(Value::Null);
     };
 
-    let projects = Project::query()
-        .filter(Project::organization_id.eq(membership.organization.id) & Project::is_live())
-        .order_by(Project::name.asc())
-        .get()
-        .await?;
+    let projects = queries::projects::live_of_organization(membership.organization.id).await?;
     let summary = |project: &Project| json!({ "id": project.id, "name": project.name, "platform": project.platform });
     let current = projects
         .iter()
