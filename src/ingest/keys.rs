@@ -11,12 +11,15 @@
 //!
 //! The cache also keeps the time when each key was last used. It writes
 //! `project_keys.last_used_at` at most one time each minute for each key.
+//!
+//! v0.4.0 deprecates the Sentry and Rollbar keys. The cache gives one warning for each of these
+//! keys each day (UTC) that a request uses the key. It keeps the day of the last warning in memory.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use crate::ingest::store::{self, KeyRow, Stamp, ThresholdRule};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ingest_core::scrub::Scrubber;
 
 /// The minimum time between two writes of `last_used_at` for one key.
@@ -66,6 +69,8 @@ struct KeyUse {
 pub struct KeyCache {
     snapshot: RwLock<Arc<Snapshot>>,
     used: Mutex<HashMap<i64, KeyUse>>,
+    /// The day (UTC) of the last deprecation warning of each Sentry or Rollbar key.
+    warned: Mutex<HashMap<i64, NaiveDate>>,
 }
 
 impl Default for KeyCache {
@@ -80,6 +85,7 @@ impl KeyCache {
         Self {
             snapshot: RwLock::new(Arc::new(Snapshot::default())),
             used: Mutex::new(HashMap::new()),
+            warned: Mutex::new(HashMap::new()),
         }
     }
 
@@ -175,4 +181,57 @@ impl KeyCache {
         }
         Ok(due.len())
     }
+
+    /// The deprecation warnings of the Sentry and Rollbar keys that a request used on the day of
+    /// `now` (UTC), and that got no warning on that day. Each line names the project and the id
+    /// of the key, never the key value. The caller logs the lines.
+    pub async fn legacy_warnings(&self, now: DateTime<Utc>) -> laravel::Result<Vec<String>> {
+        let today = now.date_naive();
+        let snapshot = self.snapshot();
+        let due: Vec<(i64, i64, String)> = {
+            let used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut warned = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut due = Vec::new();
+            let mut keys: Vec<&KeyRow> = snapshot.keys.values().collect();
+            keys.sort_by_key(|key| key.id);
+            for key in keys {
+                let Some(protocol) = legacy_protocol(&key.kind) else {
+                    continue;
+                };
+                let used_today = used
+                    .get(&key.id)
+                    .is_some_and(|entry| entry.last_used.date_naive() == today);
+                if used_today && warned.get(&key.id) != Some(&today) {
+                    warned.insert(key.id, today);
+                    due.push((key.id, key.project_id, protocol.to_owned()));
+                }
+            }
+            due
+        };
+        let mut lines = Vec::with_capacity(due.len());
+        for (key_id, project_id, protocol) in due {
+            let name = store::project_name(project_id)
+                .await?
+                .unwrap_or_else(|| project_id.to_string());
+            lines.push(legacy_warning(&name, &protocol, key_id));
+        }
+        lines.sort();
+        Ok(lines)
+    }
+}
+
+/// The protocol name of a Sentry or Rollbar key, or `None` for another kind.
+fn legacy_protocol(kind: &str) -> Option<&'static str> {
+    match kind {
+        "sentry" => Some("Sentry"),
+        "rollbar" => Some("Rollbar"),
+        _ => None,
+    }
+}
+
+/// The daily warning of a Sentry or Rollbar key.
+pub fn legacy_warning(project: &str, protocol: &str, key_id: i64) -> String {
+    format!(
+        "Project {project} still sends {protocol} payloads with key {key_id}. Move to the rustybar SDK before v1.0.0."
+    )
 }
