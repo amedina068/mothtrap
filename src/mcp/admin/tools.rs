@@ -11,13 +11,12 @@ use super::redact::redact;
 use super::{AUDIT_LOG, error, error_with, ok, preview, user_not_found, user_or_owner};
 use crate::actions::invitations;
 use crate::config::rustybar::Rustybar;
-use crate::console::envelope::mask_in;
-use crate::console::tokens::describe_tokens;
 use crate::mail::invitation_mail::InvitationMail;
 use crate::mcp::args::{Args, Rule};
 use crate::mcp::{Caller, ToolOutput};
 use crate::models::{PersonalAccessToken, Project, Role};
-use crate::services::api_tokens::{self, PRODUCT, iso8601};
+use crate::services::api_tokens::{self, PRODUCT, describe_tokens, iso8601};
+use crate::services::token_mask::mask_in;
 use crate::services::{
     app_logs, heartbeats, ingest_health, instance_doctor, instance_projects, instance_status, project_settings,
     projects, users,

@@ -245,7 +245,7 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
 The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded.
 
-The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. It stops after 10 s and reads at most 64 KiB of an answer. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
+The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. The HTTP request stops after 10 s, and it reads at most 64 KiB of an answer. The DNS check before the request has its own limit of 10 s, so a send can take up to 20 s. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
 
 `notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the rows of v0.2.0 still decrypt. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 

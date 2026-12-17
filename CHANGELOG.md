@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The `read-recent-errors` MCP tool no longer slows down on a log line with many `://`. The search for the key of a Sentry DSN read the whole text before each `://` again, so its time grew with the square of the line length.
 - `alerts:dispatch --loop` no longer panics on `--sleep inf`, `--sleep nan` or a very large `--max-time`. `--sleep` is now between 0.1 seconds and 1 hour.
 - The `retry-failed-jobs` MCP tool stops its `queue:retry` command after 60 seconds and answers the error `retry_timed_out`. Before, a command that did not end held the tool call with no limit.
 - The audit line of an instance-admin MCP call replaces an argument value deeper than 64 levels with `[redacted]`.

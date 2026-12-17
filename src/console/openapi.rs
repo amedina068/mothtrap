@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use laravel::console::{Console, command};
 use serde_json::Value;
 
-use crate::console::envelope::{EXIT_OK, Output, mask_in, mask_tokens_in};
+use crate::console::envelope::{EXIT_OK, Output};
+use crate::services::token_mask::{mask_in, mask_tokens_in};
 
 /// The committed YAML document.
 pub const YAML: &str = include_str!("../../docs/api/openapi.yaml");

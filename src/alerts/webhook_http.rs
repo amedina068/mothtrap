@@ -7,7 +7,8 @@
 //!   answers only the pinned host, so a DNS answer that changes after the check (DNS rebinding)
 //!   has no effect.
 //! - No redirects. A redirect answer is a failed send.
-//! - A 10-second limit for the whole send.
+//! - A 10-second limit for the HTTP request. The DNS check of the send runs before the request
+//!   and has a 10-second limit of its own, so a send can take up to 20 seconds.
 //! - The client reads at most 64 KiB of the answer and never shows it.
 //!
 //! Tests swap the service for [`WebhookHttp::fake`], which answers DNS from a table and records
@@ -28,7 +29,7 @@ use reqwest::redirect::Policy;
 use crate::alerts::senders::url::mask;
 use crate::alerts::webhook_url::Pin;
 
-/// The time limit of one send, and of one DNS lookup.
+/// The time limit of one HTTP request, and of one DNS lookup.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The most bytes of an answer that a send reads.

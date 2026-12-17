@@ -471,6 +471,25 @@ pub async fn revoke(id: i64) -> laravel::Result<bool> {
     }
 }
 
+/// The fields of each token, oldest first. `user_id` limits the list to the tokens of one user.
+pub async fn describe_tokens(user_id: Option<i64>) -> laravel::Result<Vec<serde_json::Value>> {
+    let mut query = PersonalAccessToken::query();
+
+    if let Some(user_id) = user_id {
+        query = query
+            .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id));
+    }
+
+    let tokens = query.order_by(PersonalAccessToken::id.asc()).get().await?;
+    let mut list = Vec::with_capacity(tokens.len());
+
+    for token in &tokens {
+        list.push(serde_json::to_value(describe(token).await?)?);
+    }
+
+    Ok(list)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
