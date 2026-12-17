@@ -349,6 +349,9 @@ async fn the_correct_password_must_be_provided_to_update_the_password(app: Appli
         ])
         .await
         .assert_invalid(&["current_password"])
+        .assert_session_missing_input("current_password")
+        .assert_session_missing_input("password")
+        .assert_session_missing_input("password_confirmation")
         .assert_redirect_to("/settings/security");
 
     Ok(())
