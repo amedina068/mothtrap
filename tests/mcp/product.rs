@@ -3,7 +3,7 @@
 
 use crate::support::*;
 use app::actions::create_project::create_project;
-use app::models::{Organization, OrganizationUser, PersonalAccessToken, Project, Role, User};
+use app::models::{IssueId, Organization, OrganizationUser, PersonalAccessToken, Project, Role, User};
 use app::services::api_tokens;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
@@ -14,7 +14,7 @@ struct Shop {
     owner: User,
     organization: Organization,
     project: Project,
-    issue: i64,
+    issue: IssueId,
 }
 
 /// The owner "Olive Owner" of the organization "Acme" with the project "Shop" and one issue, as
@@ -54,7 +54,7 @@ async fn token(user: &User, abilities: &[&str]) -> laravel::Result<String> {
         let secret = format!("star-{}", laravel::str::uuid().simple());
         let row = create!(PersonalAccessToken {
             tokenable_type: api_tokens::USER_TYPE,
-            tokenable_id: user.id,
+            tokenable_id: user.id.get(),
             name: "agent",
             token: api_tokens::hash(&secret),
             abilities: Some("[\"*\"]".to_owned()),

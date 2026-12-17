@@ -246,7 +246,7 @@ async fn stored_token(owner: &User, index: usize, abilities: &[String]) -> larav
     let secret = format!("legacy{index}secret0123456789abcdefghijklmn");
     let token = create!(PersonalAccessToken {
         tokenable_type: api_tokens::USER_TYPE,
-        tokenable_id: owner.id,
+        tokenable_id: owner.id.get(),
         name: "legacy",
         token: api_tokens::hash(&secret),
         abilities: Some(serde_json::to_string(abilities)?),

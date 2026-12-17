@@ -3,7 +3,7 @@ use laravel::validation::ValidatesRequest;
 
 use crate::actions::issues::comment;
 use crate::http::handlers::issue_states::authorize_route;
-use crate::models::User;
+use crate::models::{IssueId, ProjectId, User};
 use crate::services::project_access;
 
 /// A plain-text comment. The action trims it and checks the length again.
@@ -23,7 +23,7 @@ impl ValidatesRequest for NewComment {
 /// the activity.
 pub async fn store(
     Authenticated(user): Authenticated<User>,
-    Params((project_id, issue_id)): Params<(i64, i64)>,
+    Params((project_id, issue_id)): Params<(ProjectId, IssueId)>,
     Valid(input): Valid<NewComment>,
 ) -> laravel::Result<Redirect> {
     let member = project_access::project(&user, project_id).await?;

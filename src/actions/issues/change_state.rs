@@ -11,7 +11,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
-use crate::models::{ActivityKind, IssueStatus, OrganizationUser, Project, User};
+use crate::models::{ActivityKind, IssueId, IssueStatus, OrganizationUser, Project, ProjectId, User, UserId};
 use crate::queries::issue_list;
 use crate::services::project_access;
 use crate::support::{transaction, utc};
@@ -27,15 +27,15 @@ pub const BULK_LIMIT: usize = 100;
 /// The state columns of an issue after a change.
 #[derive(Debug, Clone, db::FromRow)]
 pub struct IssueState {
-    pub id: i64,
-    pub project_id: i64,
+    pub id: IssueId,
+    pub project_id: ProjectId,
     pub status: IssueStatus,
     pub is_regression: bool,
     pub resolved_at: Option<Timestamp>,
     pub resolved_in_release: Option<String>,
     pub resolved_in_next_release: bool,
     pub muted_until: Option<Timestamp>,
-    pub assigned_user_id: Option<i64>,
+    pub assigned_user_id: Option<UserId>,
     pub last_release: Option<String>,
 }
 
@@ -54,12 +54,12 @@ const STATE_COLUMNS: [&str; 10] = [
 
 #[derive(Debug, Clone)]
 struct Assignee {
-    id: i64,
+    id: UserId,
     name: String,
 }
 
 pub(crate) struct ActivityRow {
-    pub(crate) issue_id: i64,
+    pub(crate) issue_id: IssueId,
     pub(crate) kind: ActivityKind,
     pub(crate) data: Option<Value>,
 }
@@ -67,7 +67,7 @@ pub(crate) struct ActivityRow {
 /// Applies the change to one issue of the project and returns its new state.
 pub async fn change_one(
     project: &Project,
-    issue_id: i64,
+    issue_id: IssueId,
     actor: &User,
     change: &IssueStateChange,
 ) -> laravel::Result<IssueState> {
@@ -97,7 +97,7 @@ pub async fn change_one(
 /// in with one insert.
 pub async fn change_many(
     project: &Project,
-    ids: &[i64],
+    ids: &[IssueId],
     actor: &User,
     change: &IssueStateChange,
 ) -> laravel::Result<usize> {
@@ -168,7 +168,7 @@ async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> larav
     }
 }
 
-async fn locked(project_id: i64, ids: &[i64]) -> laravel::Result<Vec<IssueState>> {
+async fn locked(project_id: ProjectId, ids: &[IssueId]) -> laravel::Result<Vec<IssueState>> {
     db::table("issues")
         .select(STATE_COLUMNS)
         .filter(col("project_id").eq(project_id))
@@ -181,7 +181,7 @@ async fn locked(project_id: i64, ids: &[i64]) -> laravel::Result<Vec<IssueState>
 
 /// Resets the cached issue totals of the project after the commit. A change of many issues
 /// registers it one time.
-async fn forget_totals_after_commit(project_id: i64) -> laravel::Result<()> {
+async fn forget_totals_after_commit(project_id: ProjectId) -> laravel::Result<()> {
     db::after_commit(async move || issue_list::forget_totals(project_id).await).await
 }
 

@@ -5,6 +5,7 @@
 use app::alerts::message::{AlertMessage, EventPart, IssuePart, ProjectPart, RulePart};
 use app::alerts::senders::{discord, slack};
 use app::mail::alert_mail::AlertMail;
+use app::models::{IssueId, ProjectId};
 use laravel::mail;
 use serde_json::{Value, json};
 
@@ -25,11 +26,11 @@ fn message(
         delivery_id: "d-1".to_owned(),
         created_at: "2026-12-11T10:00:00Z".to_owned(),
         project: Some(ProjectPart {
-            id: 1,
+            id: ProjectId::new(1),
             name: project.to_owned(),
         }),
         issue: Some(IssuePart {
-            id: 7,
+            id: IssueId::new(7),
             title: title.to_owned(),
             culprit: Some(culprit.to_owned()),
             level: "error".to_owned(),

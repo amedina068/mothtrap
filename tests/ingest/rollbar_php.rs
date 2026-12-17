@@ -105,7 +105,7 @@ async fn the_critical_level_stays_critical_and_the_filter_finds_it(laravel: Appl
 
     let user = User::factory().create().await?;
     create!(OrganizationUser {
-        organization_id: 1,
+        organization_id: app::models::OrganizationId::new(1),
         user_id: user.id,
         role: Role::Member,
     })
@@ -140,7 +140,7 @@ async fn the_laravel_version_comes_from_the_framework_field(laravel: Application
 
     let user = User::factory().create().await?;
     create!(OrganizationUser {
-        organization_id: 1,
+        organization_id: app::models::OrganizationId::new(1),
         user_id: user.id,
         role: Role::Member,
     })

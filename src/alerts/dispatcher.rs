@@ -28,7 +28,10 @@ use serde_json::Value;
 use crate::alerts::json::php_decoded;
 use crate::alerts::message::{AlertMessage, SignalParts};
 use crate::jobs::send_alert_notification::SendAlertNotification;
-use crate::models::{AlertRule, AlertRuleChannel, Issue, IssueStatus, Level, NotificationChannel, Project, SignalKind};
+use crate::models::{
+    AlertRule, AlertRuleChannel, Issue, IssueId, IssueStatus, Level, NotificationChannel, Project, ProjectId,
+    SignalKind,
+};
 use crate::support::{transaction, utc};
 
 /// The most signals of one pass.
@@ -68,8 +71,8 @@ impl DispatchResult {
 #[derive(Debug, Clone, db::FromRow)]
 struct SignalRow {
     id: i64,
-    project_id: i64,
-    issue_id: i64,
+    project_id: ProjectId,
+    issue_id: IssueId,
     kind: String,
     event_id: Option<Uuid>,
     alert_rule_id: Option<i64>,
@@ -225,8 +228,8 @@ async fn write_mark(signal: &SignalRow, done: bool) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn issues(signals: &[SignalRow]) -> laravel::Result<HashMap<i64, Issue>> {
-    let ids: HashSet<i64> = signals.iter().map(|signal| signal.issue_id).collect();
+async fn issues(signals: &[SignalRow]) -> laravel::Result<HashMap<IssueId, Issue>> {
+    let ids: HashSet<IssueId> = signals.iter().map(|signal| signal.issue_id).collect();
     let issues = Issue::query().filter(Issue::id.is_in(ids)).get().await?;
 
     Ok(issues.into_iter().map(|issue| (issue.id, issue)).collect())
@@ -234,8 +237,8 @@ async fn issues(signals: &[SignalRow]) -> laravel::Result<HashMap<i64, Issue>> {
 
 /// The projects of the issues. A project with a started delete is left out, so its signals send
 /// nothing.
-async fn projects(issues: &HashMap<i64, Issue>) -> laravel::Result<HashMap<i64, Project>> {
-    let ids: HashSet<i64> = issues.values().map(|issue| issue.project_id).collect();
+async fn projects(issues: &HashMap<IssueId, Issue>) -> laravel::Result<HashMap<ProjectId, Project>> {
+    let ids: HashSet<ProjectId> = issues.values().map(|issue| issue.project_id).collect();
     let projects = Project::query()
         .filter(Project::id.is_in(ids) & Project::is_live())
         .get()
@@ -245,8 +248,8 @@ async fn projects(issues: &HashMap<i64, Issue>) -> laravel::Result<HashMap<i64, 
 }
 
 /// The active rules of the projects of the signals, with their active channels.
-async fn active_rules(signals: &[SignalRow]) -> laravel::Result<HashMap<i64, Vec<ActiveRule>>> {
-    let project_ids: HashSet<i64> = signals.iter().map(|signal| signal.project_id).collect();
+async fn active_rules(signals: &[SignalRow]) -> laravel::Result<HashMap<ProjectId, Vec<ActiveRule>>> {
+    let project_ids: HashSet<ProjectId> = signals.iter().map(|signal| signal.project_id).collect();
     let rules = AlertRule::query()
         .filter(AlertRule::is_active.eq(true) & AlertRule::project_id.is_in(project_ids))
         .order_by(AlertRule::id.asc())
@@ -265,7 +268,7 @@ async fn active_rules(signals: &[SignalRow]) -> laravel::Result<HashMap<i64, Vec
         .await?;
     active_channels.sort_unstable();
 
-    let mut grouped: HashMap<i64, Vec<ActiveRule>> = HashMap::new();
+    let mut grouped: HashMap<ProjectId, Vec<ActiveRule>> = HashMap::new();
 
     for rule in rules {
         let mut channels: Vec<i64> = links

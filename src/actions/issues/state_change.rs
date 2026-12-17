@@ -7,7 +7,7 @@
 use laravel::time::{Timestamp, civil, tz};
 use laravel::validation::{InvalidInput, Sometimes};
 
-use crate::models::IssueStatus;
+use crate::models::{IssueStatus, UserId};
 
 pub const NO_FIELDS: &str = "Send status, assignee_id, or both.";
 
@@ -33,7 +33,7 @@ pub struct IssueStateChange {
     pub in_next_release: bool,
     pub muted_until: Option<Timestamp>,
     pub changes_assignee: bool,
-    pub assignee_id: Option<i64>,
+    pub assignee_id: Option<UserId>,
 }
 
 impl IssueStateChange {
@@ -96,7 +96,7 @@ impl IssueStateChange {
             in_next_release: resolves && in_next_release == Some(true),
             muted_until: muted_until.filter(|_| status == Some(IssueStatus::Muted)),
             changes_assignee: !input.assignee_id.is_missing(),
-            assignee_id: input.assignee_id.present().copied().flatten(),
+            assignee_id: input.assignee_id.present().copied().flatten().map(UserId::new),
         })
     }
 }

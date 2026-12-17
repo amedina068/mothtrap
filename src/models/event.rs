@@ -2,14 +2,14 @@ use laravel::model::model;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::Level;
+use crate::models::{IssueId, Level, ProjectId};
 
 /// The ingest inserts events. The app deletes old events. `payload` is gzip-compressed JSON.
 #[model]
 pub struct Event {
     pub id: i64,
-    pub project_id: i64,
-    pub issue_id: i64,
+    pub project_id: ProjectId,
+    pub issue_id: IssueId,
     pub event_id: Uuid,
     pub received_at: Timestamp,
     pub occurred_at: Option<Timestamp>,
@@ -28,8 +28,8 @@ pub struct Event {
 pub struct EventTag {
     pub id: i64,
     pub event_id: i64,
-    pub project_id: i64,
-    pub issue_id: i64,
+    pub project_id: ProjectId,
+    pub issue_id: IssueId,
     #[column("key")]
     pub tag_key: String,
     #[column("value")]

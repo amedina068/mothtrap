@@ -3,7 +3,7 @@
 
 mod support;
 
-use app::models::{KeyKind, KeyScope, ProjectKey, Role};
+use app::models::{KeyKind, KeyScope, ProjectId, ProjectKey, Role};
 use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -13,7 +13,7 @@ async fn fresh(key: &ProjectKey) -> laravel::Result<ProjectKey> {
     Ok(ProjectKey::find(key.id).await?.expect("the key exists"))
 }
 
-fn keys_url(project_id: i64) -> String {
+fn keys_url(project_id: ProjectId) -> String {
     format!("/projects/{project_id}/keys")
 }
 

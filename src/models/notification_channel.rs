@@ -2,6 +2,8 @@ use laravel::crypt::Encrypted;
 use laravel::model::model;
 use laravel::time::Timestamp;
 
+use crate::models::OrganizationId;
+
 /// An email, Slack, Discord or webhook channel of an organization.
 ///
 /// `config` holds the address, the webhook URL and the signing secret, so it is encrypted at rest
@@ -20,7 +22,7 @@ use laravel::time::Timestamp;
 #[model]
 pub struct NotificationChannel {
     pub id: i64,
-    pub organization_id: i64,
+    pub organization_id: OrganizationId,
     #[column("type")]
     pub channel_type: String,
     pub name: String,

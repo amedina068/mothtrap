@@ -3,14 +3,14 @@
 
 mod support;
 
-use app::models::Role;
+use app::models::{IssueId, ProjectId, Role};
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
 use support::*;
 
-fn page_url(project_id: i64, issue_id: i64) -> String {
+fn page_url(project_id: ProjectId, issue_id: IssueId) -> String {
     format!("/projects/{project_id}/issues/{issue_id}")
 }
 

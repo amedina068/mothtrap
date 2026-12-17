@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::console::demo_data;
-use crate::models::{Issue, IssueStatus, Organization, OrganizationUser, Project, Role, User};
+use crate::models::{Issue, IssueId, IssueStatus, Organization, OrganizationUser, Project, ProjectId, Role, User};
 use crate::services::{instance_setup, login_link, two_factor};
 use crate::support::{event_payload, utc};
 
@@ -81,7 +81,7 @@ pub async fn first_run(
             console.line("Made the first-run database.");
         }
         ("event", Some(project_id)) => {
-            let project = Project::find(project_id)
+            let project = Project::find(ProjectId::new(project_id))
                 .await?
                 .ok_or_else(|| laravel::Error::msg(format!("The project {project_id} does not exist.")))?;
 
@@ -242,16 +242,16 @@ struct Users {
 
 #[derive(Serialize)]
 struct ProjectRow {
-    id: i64,
+    id: ProjectId,
     name: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Issues {
-    muted: i64,
-    javascript_url: i64,
-    system_frames: i64,
+    muted: IssueId,
+    javascript_url: IssueId,
+    system_frames: IssueId,
 }
 
 /// The shape of `tests/e2e/.state/fixtures.json` (the `E2eFixtures` type of `fixtures.ts`).
@@ -508,7 +508,7 @@ pub async fn reset_token(user: &User) -> laravel::Result<String> {
 /// The HMAC-SHA256 of `message` with `key`, in lowercase hex.
 /// An issue with one event in the project, as the ingest writes them. It writes no filter pair,
 /// as `tests/e2e/seed.php` did.
-async fn issue_with_event(project: &Project, title: &str, extra: Value) -> laravel::Result<i64> {
+async fn issue_with_event(project: &Project, title: &str, extra: Value) -> laravel::Result<IssueId> {
     let now = utc::now();
     let event_id = laravel::str::uuid();
     let mut payload = json!({
@@ -565,7 +565,7 @@ async fn issue_with_event(project: &Project, title: &str, extra: Value) -> larav
         })
         .await?;
 
-    Ok(issue_id)
+    Ok(IssueId::new(issue_id))
 }
 
 /// The first event of a project: an issue, an event, and the environment and release pairs, as

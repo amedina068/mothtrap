@@ -12,7 +12,9 @@ use laravel::model::create;
 use laravel::prelude::*;
 
 use crate::actions::last_owner;
-use crate::models::{AlertRule, KeyKind, KeyScope, KeyValue, Organization, Project, ProjectKey, SignalKind};
+use crate::models::{
+    AlertRule, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectKey, SignalKind,
+};
 use crate::services::random;
 use crate::support::transaction;
 
@@ -85,7 +87,7 @@ pub async fn create_project(
 }
 
 /// A slug from the name that no other project of the organization uses.
-async fn unique_slug(organization_id: i64, name: &str) -> laravel::Result<String> {
+async fn unique_slug(organization_id: OrganizationId, name: &str) -> laravel::Result<String> {
     let base = Some(name.ascii().slug())
         .filter(|slug| !slug.is_empty())
         .unwrap_or_else(|| "project".to_owned());

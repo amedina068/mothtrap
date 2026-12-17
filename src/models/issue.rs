@@ -1,15 +1,15 @@
 use laravel::model::model;
 use laravel::time::Timestamp;
 
-use crate::models::{IssueStatus, Level};
+use crate::models::{IssueId, IssueStatus, Level, ProjectId, UserId};
 
 /// The ingest inserts issues and writes the counters and the regression. The app writes the state
 /// columns: `status`, `is_regression`, `resolved_at`, `resolved_in_release`,
 /// `resolved_in_next_release`, `muted_until` and `assigned_user_id`.
 #[model]
 pub struct Issue {
-    pub id: i64,
-    pub project_id: i64,
+    pub id: IssueId,
+    pub project_id: ProjectId,
     pub fingerprint: String,
     pub secondary_hash: Option<String>,
     #[default]
@@ -30,7 +30,7 @@ pub struct Issue {
     #[default]
     pub resolved_in_next_release: bool,
     pub muted_until: Option<Timestamp>,
-    pub assigned_user_id: Option<i64>,
+    pub assigned_user_id: Option<UserId>,
     pub first_seen: Timestamp,
     pub last_seen: Timestamp,
     #[default]
@@ -50,8 +50,8 @@ pub struct Issue {
 #[model]
 pub struct IssueHourlyCount {
     #[key]
-    pub issue_id: i64,
-    pub project_id: i64,
+    pub issue_id: IssueId,
+    pub project_id: ProjectId,
     pub hour: Timestamp,
     #[column("count")]
     pub events: i32,

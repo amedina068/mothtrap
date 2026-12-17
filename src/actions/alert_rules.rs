@@ -3,7 +3,7 @@
 
 use laravel::model::{create, update};
 
-use crate::models::{AlertRule, AlertRuleChannel, Level, SignalKind};
+use crate::models::{AlertRule, AlertRuleChannel, Level, ProjectId, SignalKind};
 use crate::support::transaction;
 
 /// The values of a rule, after validation.
@@ -35,7 +35,7 @@ impl RuleValues {
     }
 }
 
-pub async fn create_alert_rule(project_id: i64, values: RuleValues) -> laravel::Result<AlertRule> {
+pub async fn create_alert_rule(project_id: ProjectId, values: RuleValues) -> laravel::Result<AlertRule> {
     let values = values.normalized();
 
     transaction::write(async move |_| {

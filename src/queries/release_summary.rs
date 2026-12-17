@@ -11,7 +11,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::models::Release;
+use crate::models::{ProjectId, Release};
 use crate::services::page;
 use crate::support::utc;
 
@@ -42,7 +42,7 @@ struct IssueTotal {
 
 /// The issues that each release started, by version. A version with no new issue is not in the
 /// map. The REST API and the MCP `list-releases` tool read the same numbers.
-pub async fn new_issue_counts(project_id: i64, versions: Vec<String>) -> laravel::Result<HashMap<String, i64>> {
+pub async fn new_issue_counts(project_id: ProjectId, versions: Vec<String>) -> laravel::Result<HashMap<String, i64>> {
     if versions.is_empty() {
         return Ok(HashMap::new());
     }
@@ -59,7 +59,7 @@ pub async fn new_issue_counts(project_id: i64, versions: Vec<String>) -> laravel
 
 /// One page of the releases of the project, newest first, `page::PER_PAGE` on a page. The page
 /// number comes from the request.
-pub async fn releases_page(project_id: i64) -> laravel::Result<Paginator<Release>> {
+pub async fn releases_page(project_id: ProjectId) -> laravel::Result<Paginator<Release>> {
     Release::query()
         .filter(Release::project_id.eq(project_id))
         .order_by(Release::id.desc())
@@ -73,7 +73,7 @@ pub const SUMMARY_TTL: i64 = 30;
 
 /// The numbers of each release, in the order of `releases`. The rows of one page stay in the
 /// cache for `SUMMARY_TTL` seconds.
-pub async fn for_releases(project_id: i64, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
+pub async fn for_releases(project_id: ProjectId, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
     if releases.is_empty() {
         return Ok(Vec::new());
     }
@@ -92,7 +92,7 @@ pub async fn for_releases(project_id: i64, releases: Vec<Release>) -> laravel::R
     .await
 }
 
-async fn summarize(project_id: i64, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
+async fn summarize(project_id: ProjectId, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
     let versions: Vec<String> = releases.iter().map(|release| release.version.clone()).collect();
 
     // The (project_id, release) index of events serves this query.

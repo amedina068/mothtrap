@@ -9,7 +9,7 @@
 
 use laravel::prelude::*;
 
-use crate::models::{Issue, OrganizationUser, Project, Role, User};
+use crate::models::{Issue, IssueId, OrganizationUser, Project, ProjectId, Role, User, UserId};
 
 /// The role that `ProjectPolicy::update`, `delete`, `manageKeys` and `manageAlerts` need.
 pub const MANAGE: Role = Role::Admin;
@@ -30,14 +30,14 @@ impl ProjectMember {
 
 /// The project, when the user is a member of its organization and no delete has started on it.
 /// Else 404.
-pub async fn project(user: &User, project_id: i64) -> laravel::Result<ProjectMember> {
+pub async fn project(user: &User, project_id: ProjectId) -> laravel::Result<ProjectMember> {
     let (project, role) = find(user, project_id).await?;
 
     Ok(ProjectMember { project, role })
 }
 
 /// The issue of the project. An issue of another project is 404.
-pub async fn issue(project: &Project, issue_id: i64) -> laravel::Result<Issue> {
+pub async fn issue(project: &Project, issue_id: IssueId) -> laravel::Result<Issue> {
     Issue::query()
         .filter(Issue::id.eq(issue_id) & Issue::project_id.eq(project.id))
         .first()
@@ -47,7 +47,7 @@ pub async fn issue(project: &Project, issue_id: i64) -> laravel::Result<Issue> {
 
 /// The role of the user in the organization of the project, or `None` for a user who is not a
 /// member. `OrganizationUser::role_of` is the one query of a role.
-pub async fn role_in(user_id: i64, project: &Project) -> laravel::Result<Option<Role>> {
+pub async fn role_in(user_id: UserId, project: &Project) -> laravel::Result<Option<Role>> {
     OrganizationUser::role_of(project.organization_id, user_id).await
 }
 
@@ -86,7 +86,7 @@ pub async fn authorize_request(request: &Request, minimum: Role) -> laravel::Res
 /// The issue, its project and the role of the user, when the user can see the project. `None` for
 /// an issue that does not exist, an issue of another organization and an issue of a deleted
 /// project, so the caller answers each case the same way.
-pub async fn find_issue(user: &User, issue_id: i64) -> laravel::Result<Option<(Issue, Project, Role)>> {
+pub async fn find_issue(user: &User, issue_id: IssueId) -> laravel::Result<Option<(Issue, Project, Role)>> {
     let Some(issue) = Issue::find(issue_id).await? else {
         return Ok(None);
     };
@@ -101,7 +101,7 @@ pub async fn find_issue(user: &User, issue_id: i64) -> laravel::Result<Option<(I
 }
 
 /// Finds a project by the id of the URL and checks that the user can view it.
-pub async fn find(user: &User, project_id: i64) -> laravel::Result<(Project, Role)> {
+pub async fn find(user: &User, project_id: ProjectId) -> laravel::Result<(Project, Role)> {
     let project = Project::find(project_id).await?.or_abort(404)?;
     let role = view(user, &project).await?;
 

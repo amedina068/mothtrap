@@ -20,7 +20,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde_json::{Map, Value, json};
 
-use crate::models::{Event, Issue, IssueActivity, IssueComment, User};
+use crate::models::{Event, Issue, IssueActivity, IssueComment, IssueId, ProjectId, User, UserId};
 use crate::support::{event_payload, laravel_context, utc};
 
 /// The tag summary reads only the newest events, so the page stays fast for a large issue.
@@ -42,7 +42,7 @@ pub async fn selected_event(issue: &Issue, event_id: &str) -> laravel::Result<Ev
 }
 
 /// The event of the project with this event id, or `None`.
-pub async fn event_in_project(project_id: i64, event_id: Uuid) -> laravel::Result<Option<Event>> {
+pub async fn event_in_project(project_id: ProjectId, event_id: Uuid) -> laravel::Result<Option<Event>> {
     Event::query()
         .filter(Event::project_id.eq(project_id) & Event::event_id.eq(event_id))
         .first()
@@ -77,7 +77,7 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
 /// The query of the latest event of an issue: the event that the ingest received last, and the
 /// highest id for two events of one second. The (`issue_id`, `received_at`) index of events serves
 /// this order. `tests/issue_search_explain.rs` checks the plan.
-pub fn latest_event_query(issue_id: i64) -> db::Builder<Event> {
+pub fn latest_event_query(issue_id: IssueId) -> db::Builder<Event> {
     Event::query()
         .filter(Event::issue_id.eq(issue_id))
         .order_by(Event::received_at.desc())
@@ -86,7 +86,7 @@ pub fn latest_event_query(issue_id: i64) -> db::Builder<Event> {
 
 /// The latest event of an issue, or `None` when the issue has no stored event. The issue page, the
 /// REST API and the MCP `get-issue` tool show this event.
-pub async fn latest_event(issue_id: i64) -> laravel::Result<Option<Event>> {
+pub async fn latest_event(issue_id: IssueId) -> laravel::Result<Option<Event>> {
     latest_event_query(issue_id).first().await
 }
 
@@ -101,7 +101,7 @@ pub fn counts(issue: &Issue) -> Value {
 }
 
 /// Each comment of the issue, oldest first, with no limit. The REST API lists them.
-pub async fn comments(issue_id: i64) -> laravel::Result<Vec<IssueComment>> {
+pub async fn comments(issue_id: IssueId) -> laravel::Result<Vec<IssueComment>> {
     IssueComment::query()
         .filter(IssueComment::issue_id.eq(issue_id))
         .order_by(IssueComment::id.asc())
@@ -111,7 +111,7 @@ pub async fn comments(issue_id: i64) -> laravel::Result<Vec<IssueComment>> {
 
 /// The comments and the activity of the issue, newest first, at most 100 rows. A `commented`
 /// activity row does not show, because its comment shows.
-pub async fn activity(issue_id: i64) -> laravel::Result<Vec<Value>> {
+pub async fn activity(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     let comments = IssueComment::query()
         .filter(IssueComment::issue_id.eq(issue_id))
         .order_by(IssueComment::id.desc())
@@ -124,13 +124,13 @@ pub async fn activity(issue_id: i64) -> laravel::Result<Vec<Value>> {
         .limit(ACTIVITY_LIMIT)
         .get()
         .await?;
-    let user_ids: Vec<i64> = comments
+    let user_ids: Vec<UserId> = comments
         .iter()
         .filter_map(|comment| comment.user_id)
         .chain(rows.iter().filter_map(|row| row.user_id))
         .collect();
     let names = user_names(user_ids).await?;
-    let name = |id: Option<i64>| id.and_then(|id| names.get(&id).cloned());
+    let name = |id: Option<UserId>| id.and_then(|id| names.get(&id).cloned());
 
     let mut items: Vec<(i64, bool, i64, Value)> = comments
         .into_iter()
@@ -255,7 +255,7 @@ fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
     })
 }
 
-async fn navigation(issue_id: i64, event_id: i64) -> laravel::Result<Value> {
+async fn navigation(issue_id: IssueId, event_id: i64) -> laravel::Result<Value> {
     let events = || db::table("events").filter(col("issue_id").eq(issue_id));
     let id = |uuid: Option<Uuid>| uuid.map(|uuid| uuid.to_string());
 
@@ -407,7 +407,7 @@ struct TagCount {
 
 /// The top values of each tag in the newest events of the issue. The environment and the release
 /// come from the event columns when the ingest did not write them as tags.
-async fn tags(issue_id: i64) -> laravel::Result<Vec<Value>> {
+async fn tags(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     let limit = TAG_SAMPLE_EVENTS;
     let mut counts: BTreeMap<String, Vec<(String, i64)>> = BTreeMap::new();
 
@@ -474,7 +474,7 @@ fn add_column_counts(counts: &mut BTreeMap<String, Vec<(String, i64)>>, key: &st
     }
 }
 
-async fn user_names(ids: Vec<i64>) -> laravel::Result<HashMap<i64, String>> {
+async fn user_names(ids: Vec<UserId>) -> laravel::Result<HashMap<UserId, String>> {
     Ok(users_by_id(ids)
         .await?
         .into_iter()
@@ -483,7 +483,7 @@ async fn user_names(ids: Vec<i64>) -> laravel::Result<HashMap<i64, String>> {
 }
 
 /// The users of the ids, by id, with one query. An id with no user is not in the map.
-pub async fn users_by_id(mut ids: Vec<i64>) -> laravel::Result<HashMap<i64, User>> {
+pub async fn users_by_id(mut ids: Vec<UserId>) -> laravel::Result<HashMap<UserId, User>> {
     ids.sort_unstable();
     ids.dedup();
 

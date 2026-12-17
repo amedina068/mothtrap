@@ -2,7 +2,7 @@
 //! two `user:password` tests belong to the CLI slice) and the login-link part of
 //! `SetupPageTest`, with the rules K2 to K8 of INVENTORY 5.8.
 
-use app::models::User;
+use app::models::{User, UserId};
 use app::services::{login_link, two_factor};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -246,7 +246,7 @@ async fn parallel_visits_log_in_one_time(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-async fn futures_join(user_id: i64, nonce: &str) -> laravel::Result<Vec<Option<User>>> {
+async fn futures_join(user_id: UserId, nonce: &str) -> laravel::Result<Vec<Option<User>>> {
     let (a, b, c, d) = tokio::join!(
         login_link::consume(user_id, nonce),
         login_link::consume(user_id, nonce),

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alerts::text;
-use crate::models::{Issue, NotificationChannel, Project};
+use crate::models::{Issue, IssueId, NotificationChannel, Project, ProjectId};
 use crate::support::utc;
 
 /// The `type` of the test button.
@@ -32,13 +32,13 @@ pub struct AlertMessage {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectPart {
-    pub id: i64,
+    pub id: ProjectId,
     pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IssuePart {
-    pub id: i64,
+    pub id: IssueId,
     pub title: String,
     pub culprit: Option<String>,
     pub level: String,
@@ -191,7 +191,7 @@ impl AlertMessage {
 }
 
 /// The URL of the issue page.
-pub fn issue_url(project_id: i64, issue_id: i64) -> String {
+pub fn issue_url(project_id: ProjectId, issue_id: IssueId) -> String {
     crate::services::app_url::to(&format!("/projects/{project_id}/issues/{issue_id}"))
 }
 

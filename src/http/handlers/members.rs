@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::actions::members;
 use crate::http::handlers::home;
 use crate::http::toast_success as toast;
-use crate::models::{OrganizationUser, Role, User};
+use crate::models::{OrganizationUser, Role, User, UserId};
 use crate::queries::members as rows;
 use crate::services::current_organization::{self, Membership};
 
@@ -49,7 +49,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
 /// `PATCH /members/{member}`. Only an owner gives or takes the owner role.
 pub async fn update(
     Authenticated(user): Authenticated<User>,
-    Params(member_id): Params<i64>,
+    Params(member_id): Params<UserId>,
     request: Request,
 ) -> laravel::Result<Redirect> {
     let membership = managing_membership(&user).await?;
@@ -69,7 +69,7 @@ pub async fn update(
 /// `DELETE /members/{member}`. A user who removes their own membership goes to the home page.
 pub async fn destroy(
     Authenticated(user): Authenticated<User>,
-    Params(member_id): Params<i64>,
+    Params(member_id): Params<UserId>,
 ) -> laravel::Result<Redirect> {
     let membership = managing_membership(&user).await?;
     let (member, current) = member_of(&membership, member_id).await?;
@@ -100,7 +100,7 @@ pub(crate) async fn managing_membership(user: &User) -> laravel::Result<Membersh
 }
 
 /// The member and the role. 404 when the user is not a member of the organization.
-async fn member_of(membership: &Membership, member_id: i64) -> laravel::Result<(User, Role)> {
+async fn member_of(membership: &Membership, member_id: UserId) -> laravel::Result<(User, Role)> {
     let member = User::find(member_id).await?.or_abort(StatusCode::NOT_FOUND)?;
     let role = OrganizationUser::role_of(membership.organization.id, member.id)
         .await?

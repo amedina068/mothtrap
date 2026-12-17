@@ -74,7 +74,7 @@ pub async fn issue(project: &Project, title: &str, level: Level, status: IssueSt
         resolved_at: None::<laravel::time::Timestamp>,
         resolved_in_release: None::<String>,
         muted_until: None::<laravel::time::Timestamp>,
-        assigned_user_id: None::<i64>,
+        assigned_user_id: None::<app::models::UserId>,
         first_seen: now,
         last_seen: now,
         times_seen: 3,

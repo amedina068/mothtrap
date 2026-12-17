@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::projects::PageQuery;
 use super::{bad_cursor, data, json_with_status};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
-use crate::models::{Issue, IssueComment, IssueStatus, User};
+use crate::models::{Issue, IssueComment, IssueId, IssueStatus, ProjectId, User};
 use crate::queries::issue_detail;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
@@ -18,7 +18,11 @@ use crate::support::utc;
 
 /// `GET /api/v1/projects/{project}/issues`: the issues of a project with the filters of the
 /// dashboard. The default is the unresolved issues, the most recent first.
-pub async fn index(token: ApiToken, Params(project_id): Params<u64>, request: Request) -> laravel::Result<Response> {
+pub async fn index(
+    token: ApiToken,
+    Params(project_id): Params<ProjectId>,
+    request: Request,
+) -> laravel::Result<Response> {
     let (project, _) = super::project(&token, project_id).await?;
     let params = QueryParams::parse(request.uri().query());
     let filters = IssueFilters::from_params(&params)
@@ -45,7 +49,7 @@ pub struct ShowQuery {
 /// `GET /api/v1/issues/{issue}`: the issue with its latest event, or the event of `?event=`.
 pub async fn show(
     token: ApiToken,
-    Params(issue_id): Params<u64>,
+    Params(issue_id): Params<IssueId>,
     Query(query): Query<ShowQuery>,
 ) -> laravel::Result<Response> {
     let (issue, _, _) = super::issue(&token, issue_id).await?;
@@ -84,7 +88,7 @@ impl ValidatesRequest for ApiStateChange {
 /// mute or the assignee.
 pub async fn update(
     token: ApiToken,
-    Params(issue_id): Params<u64>,
+    Params(issue_id): Params<IssueId>,
     Valid(input): Valid<ApiStateChange>,
 ) -> laravel::Result<Response> {
     let (issue, project, _) = super::issue(&token, issue_id).await?;
@@ -105,7 +109,7 @@ pub async fn update(
 /// `GET /api/v1/issues/{issue}/events`: the stored events of the issue, newest first.
 pub async fn events(
     token: ApiToken,
-    Params(issue_id): Params<u64>,
+    Params(issue_id): Params<IssueId>,
     Query(query): Query<PageQuery>,
 ) -> laravel::Result<Response> {
     let (issue, _, _) = super::issue(&token, issue_id).await?;
@@ -137,7 +141,7 @@ fn event_fields(event: &EventRow) -> Value {
 }
 
 /// `GET /api/v1/issues/{issue}/comments`: the comments, oldest first, with no pagination.
-pub async fn comments(token: ApiToken, Params(issue_id): Params<u64>) -> laravel::Result<Response> {
+pub async fn comments(token: ApiToken, Params(issue_id): Params<IssueId>) -> laravel::Result<Response> {
     let (issue, _, _) = super::issue(&token, issue_id).await?;
     let comments = issue_detail::comments(issue.id).await?;
     let users = issue_detail::users_by_id(comments.iter().filter_map(|comment| comment.user_id).collect()).await?;
@@ -171,7 +175,7 @@ impl ValidatesRequest for NewComment {
 /// new comment.
 pub async fn comment(
     token: ApiToken,
-    Params(issue_id): Params<u64>,
+    Params(issue_id): Params<IssueId>,
     Valid(input): Valid<NewComment>,
 ) -> laravel::Result<Response> {
     let (issue, project, _) = super::issue(&token, issue_id).await?;

@@ -10,7 +10,7 @@ use crate::actions::delete_project;
 use crate::actions::update_project::{self, Settings};
 use crate::http::handlers::projects;
 use crate::http::toast_success;
-use crate::models::{Project, User};
+use crate::models::{Project, ProjectId, User};
 use crate::queries;
 use crate::services::platforms::{self, Platform};
 use crate::services::project_access;
@@ -132,7 +132,7 @@ pub async fn update(mut project: Project, Valid(form): Valid<UpdateSettings>) ->
 /// `PATCH /projects/{project}/environments/{environment}`: hides an environment from the filters,
 /// or shows it again. No toast.
 pub async fn environment(
-    Params((project_id, environment_id)): Params<(i64, i64)>,
+    Params((project_id, environment_id)): Params<(ProjectId, i64)>,
     Valid(form): Valid<UpdateEnvironment>,
 ) -> laravel::Result<Redirect> {
     let mut environment = queries::environments::find(project_id, environment_id)

@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::actions::alert_rules::{self, RuleValues, create_alert_rule, update_alert_rule};
-use crate::models::{AlertRule, Level, Project, Role, SignalKind, User};
+use crate::models::{AlertRule, Level, OrganizationId, Project, ProjectId, Role, SignalKind, User};
 use crate::queries;
 use crate::queries::alert_rules::RuleWithChannels;
 use crate::services::project_access;
@@ -41,7 +41,10 @@ struct ChannelChoice {
 }
 
 /// `GET /projects/{project}/alerts`.
-pub async fn index(Authenticated(user): Authenticated<User>, Params(project_id): Params<i64>) -> laravel::Result<Page> {
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Params(project_id): Params<ProjectId>,
+) -> laravel::Result<Page> {
     let (project, role) = visible_project(&user, project_id).await?;
 
     let rows: Vec<RuleRow> = queries::alert_rules::for_project(project.id)
@@ -113,7 +116,7 @@ pub struct SaveAlertRule {
 impl ValidatesRequest for SaveAlertRule {
     async fn authorize(request: &Request) -> laravel::Result<bool> {
         let user = request.user::<User>().await?.or_abort(StatusCode::UNAUTHORIZED)?;
-        let project_id: i64 = request
+        let project_id: ProjectId = request
             .route_as("project")
             .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
         let (_, role) = visible_project(&user, project_id).await?;
@@ -125,7 +128,7 @@ impl ValidatesRequest for SaveAlertRule {
 /// `POST /projects/{project}/alerts`.
 pub async fn store(
     Authenticated(user): Authenticated<User>,
-    Params(project_id): Params<i64>,
+    Params(project_id): Params<ProjectId>,
     Valid(form): Valid<SaveAlertRule>,
 ) -> laravel::Result<Redirect> {
     let (project, _) = manageable_project(&user, project_id).await?;
@@ -140,7 +143,7 @@ pub async fn store(
 /// `PATCH /projects/{project}/alerts/{rule}`. A body with only `is_active` turns the rule on or
 /// off with no other check and no toast, as the switch of the list does.
 pub async fn update(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    let project_id: i64 = request
+    let project_id: ProjectId = request
         .route_as("project")
         .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
     let (project, _) = manageable_project(&user, project_id).await?;
@@ -167,7 +170,7 @@ pub async fn update(Authenticated(user): Authenticated<User>, request: Request) 
 
 /// `DELETE /projects/{project}/alerts/{rule}`.
 pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
-    let project_id: i64 = request
+    let project_id: ProjectId = request
         .route_as("project")
         .map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
     let (project, _) = manageable_project(&user, project_id).await?;
@@ -180,7 +183,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, request: Request)
 }
 
 /// The rule values, after a check that each channel belongs to the organization of the project.
-async fn values(form: SaveAlertRule, organization_id: i64) -> laravel::Result<RuleValues> {
+async fn values(form: SaveAlertRule, organization_id: OrganizationId) -> laravel::Result<RuleValues> {
     let known = queries::channels::ids_in_organization(organization_id, form.channel_ids.clone()).await?;
     let mut errors = InvalidInput::new();
 
@@ -226,14 +229,14 @@ fn toast(message: &str) -> laravel::Result<()> {
 
 /// The project, when the user is a member of its organization. Else 404, the same answer as for a
 /// project that does not exist.
-async fn visible_project(user: &User, project_id: i64) -> laravel::Result<(Project, Role)> {
+async fn visible_project(user: &User, project_id: ProjectId) -> laravel::Result<(Project, Role)> {
     let member = project_access::project(user, project_id).await?;
 
     Ok((member.project, member.role))
 }
 
 /// Like [`visible_project`], and 403 for a user who is not an admin or an owner.
-async fn manageable_project(user: &User, project_id: i64) -> laravel::Result<(Project, Role)> {
+async fn manageable_project(user: &User, project_id: ProjectId) -> laravel::Result<(Project, Role)> {
     let (project, role) = visible_project(user, project_id).await?;
 
     if role < Role::Admin {

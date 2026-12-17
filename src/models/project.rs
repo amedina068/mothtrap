@@ -2,13 +2,13 @@ use laravel::db;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::Organization;
+use crate::models::{Organization, OrganizationId, ProjectId};
 
 /// The id of a project is the project id in the Sentry DSN.
 #[model]
 pub struct Project {
-    pub id: i64,
-    pub organization_id: i64,
+    pub id: ProjectId,
+    pub organization_id: OrganizationId,
     pub team_id: Option<i64>,
     pub name: String,
     pub slug: String,
@@ -45,7 +45,7 @@ impl ProjectFactory {
         let name = fake.unique().word();
 
         create!(Project {
-            organization_id: 0,
+            organization_id: OrganizationId::new(0),
             team_id: None::<i64>,
             slug: name.clone(),
             name,

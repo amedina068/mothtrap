@@ -10,7 +10,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 
-use crate::models::User;
+use crate::models::{User, UserId};
 use crate::services::two_factor;
 use crate::support::{crypto, transaction};
 
@@ -157,7 +157,7 @@ pub async fn verify_code(user: &User, code: &str) -> laravel::Result<bool> {
         Ok(Some(secret)) => secret,
         Ok(None) => return Ok(false),
         Err(error) => {
-            tracing::warn!(user_id = user.id, %error, "The two-factor secret of the user does not decrypt.");
+            tracing::warn!(user_id = user.id.get(), %error, "The two-factor secret of the user does not decrypt.");
             return Ok(false);
         }
     };
@@ -185,7 +185,7 @@ pub async fn verify_code(user: &User, code: &str) -> laravel::Result<bool> {
 /// Spends a recovery code: it finds the code, compares it in constant time and replaces it with
 /// a new code. The read and the write run in one transaction with the user row locked, so two
 /// parallel requests cannot spend one code twice. Returns whether the code was valid.
-pub async fn use_recovery_code(user_id: i64, code: &str) -> laravel::Result<bool> {
+pub async fn use_recovery_code(user_id: UserId, code: &str) -> laravel::Result<bool> {
     let code = code.trim().to_owned();
     if code.is_empty() {
         return Ok(false);
@@ -203,7 +203,7 @@ pub async fn use_recovery_code(user_id: i64, code: &str) -> laravel::Result<bool
         let mut codes = match recovery_codes(&user) {
             Ok(codes) => codes,
             Err(error) => {
-                tracing::warn!(user_id, %error, "The recovery codes of the user do not decrypt.");
+                tracing::warn!(user_id = user_id.get(), %error, "The recovery codes of the user do not decrypt.");
                 return Ok(false);
             }
         };

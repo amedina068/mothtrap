@@ -4,11 +4,11 @@
 use laravel::db;
 
 use crate::actions::last_owner;
-use crate::models::{OrganizationUser, Role};
+use crate::models::{OrganizationId, OrganizationUser, Role, UserId};
 use crate::support::transaction;
 
 /// Gives `member_id` the role `role`. A change to owner needs no guard, because it adds an owner.
-pub async fn change_role(organization_id: i64, member_id: i64, role: Role) -> laravel::Result<()> {
+pub async fn change_role(organization_id: OrganizationId, member_id: UserId, role: Role) -> laravel::Result<()> {
     transaction::write(async move |_| {
         if role != Role::Owner {
             last_owner::guard_member_change(organization_id, member_id).await?;
@@ -27,7 +27,7 @@ pub async fn change_role(organization_id: i64, member_id: i64, role: Role) -> la
 
 /// Removes `member_id` from the organization. The member keeps no assigned issues in the projects
 /// of this organization.
-pub async fn remove(organization_id: i64, member_id: i64) -> laravel::Result<()> {
+pub async fn remove(organization_id: OrganizationId, member_id: UserId) -> laravel::Result<()> {
     transaction::write(async move |_| {
         last_owner::guard_member_change(organization_id, member_id).await?;
 

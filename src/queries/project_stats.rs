@@ -8,12 +8,14 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil, tz};
 use serde::Serialize;
 
+use crate::models::ProjectId;
+
 /// The hours in a sparkline.
 const HOURS: usize = 24;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ProjectStats {
-    pub id: i64,
+    pub id: ProjectId,
     pub unresolved_count: i64,
     pub events_24h: i64,
     /// The event counts of the last 24 hours, oldest hour first.
@@ -24,24 +26,24 @@ pub struct ProjectStats {
 
 #[derive(db::FromRow)]
 struct IssueTotals {
-    project_id: i64,
+    project_id: ProjectId,
     unresolved: i64,
     last_seen: Option<Timestamp>,
 }
 
 #[derive(db::FromRow)]
 struct HourTotal {
-    project_id: i64,
+    project_id: ProjectId,
     hour: Timestamp,
     total: i64,
 }
 
-pub async fn for_projects(project_ids: Vec<i64>) -> laravel::Result<Vec<ProjectStats>> {
+pub async fn for_projects(project_ids: Vec<ProjectId>) -> laravel::Result<Vec<ProjectStats>> {
     if project_ids.is_empty() {
         return Ok(Vec::new());
     }
 
-    let totals: HashMap<i64, IssueTotals> = db::query!(
+    let totals: HashMap<ProjectId, IssueTotals> = db::query!(
         "SELECT project_id, \
          SUM(CASE WHEN status = 'unresolved' THEN 1 ELSE 0 END) AS unresolved, \
          MAX(last_seen) AS last_seen \
@@ -75,7 +77,7 @@ pub async fn for_projects(project_ids: Vec<i64>) -> laravel::Result<Vec<ProjectS
 }
 
 /// The events of the last 24 hours of each project, from the hourly counts, oldest hour first.
-async fn sparklines(project_ids: &[i64]) -> laravel::Result<HashMap<i64, Vec<i64>>> {
+async fn sparklines(project_ids: &[ProjectId]) -> laravel::Result<HashMap<ProjectId, Vec<i64>>> {
     let start_second = laravel::now().timestamp().as_second().div_euclid(3600) * 3600 - (HOURS as i64 - 1) * 3600;
     let start = Timestamp::from_second(start_second)?;
     // A wall-clock UTC value, so SQLite compares it as `YYYY-MM-DD HH:MM:SS` text like the ingest.
@@ -89,7 +91,7 @@ async fn sparklines(project_ids: &[i64]) -> laravel::Result<HashMap<i64, Vec<i64
     .select_as::<HourTotal>()
     .await?;
 
-    let mut sparklines: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut sparklines: HashMap<ProjectId, Vec<i64>> = HashMap::new();
 
     for row in rows {
         let index = (row.hour.as_second() - start_second).div_euclid(3600);

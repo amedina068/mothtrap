@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::models::Level;
+use crate::models::{Level, ProjectId};
 use crate::support::like;
 
 pub const MAX_TAGS: usize = 3;
@@ -246,7 +246,7 @@ impl IssueFilters {
 }
 
 /// The issues of the project that match the filters, with no order and no columns.
-pub fn search(project_id: i64, filters: &IssueFilters) -> Builder {
+pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
     let mut query = db::table("issues").filter(col("issues.project_id").eq(project_id));
 
     if filters.status != StatusFilter::All {

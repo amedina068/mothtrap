@@ -5,13 +5,13 @@ use laravel::db::{self, FromRow, col};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::{Issue, Level, Project, Release};
+use crate::models::{Issue, IssueId, Level, OrganizationId, Project, ProjectId, Release};
 use crate::queries::issue_search::{self, IssueFilters, Sort};
 use crate::services::page::{BadCursor, CursorPage, CursorValue, Keyset, Order};
 
 /// The issues of the project that match the filters, in the order of the sort, newest first.
 pub async fn issues(
-    project_id: i64,
+    project_id: ProjectId,
     filters: &IssueFilters,
     per_page: u64,
     cursor: Option<&str>,
@@ -34,14 +34,14 @@ pub async fn issues(
                 Sort::Users => CursorValue::Integer(i64::from(issue.users_seen)),
             };
 
-            vec![first, CursorValue::Integer(issue.id)]
+            vec![first, CursorValue::Integer(issue.id.get())]
         })
         .await
 }
 
 /// The live projects of the organizations, by name, then id.
 pub async fn projects(
-    organization_ids: Vec<i64>,
+    organization_ids: Vec<OrganizationId>,
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<Project>, BadCursor>> {
@@ -57,7 +57,7 @@ pub async fn projects(
     .paginate::<Project>(builder, per_page, cursor, |project| {
         vec![
             CursorValue::Text(project.name.clone()),
-            CursorValue::Integer(project.id),
+            CursorValue::Integer(project.id.get()),
         ]
     })
     .await
@@ -65,7 +65,7 @@ pub async fn projects(
 
 /// The releases of the project, newest first.
 pub async fn releases(
-    project_id: i64,
+    project_id: ProjectId,
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<Release>, BadCursor>> {
@@ -85,7 +85,7 @@ pub async fn releases(
 pub struct EventRow {
     pub id: i64,
     pub event_id: Uuid,
-    pub issue_id: i64,
+    pub issue_id: IssueId,
     pub received_at: Timestamp,
     pub occurred_at: Option<Timestamp>,
     pub environment: Option<String>,
@@ -112,7 +112,7 @@ const EVENT_COLUMNS: [&str; 11] = [
 
 /// The events of the issue by id, newest first, as the REST API lists them.
 pub async fn issue_events(
-    issue_id: i64,
+    issue_id: IssueId,
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<EventRow>, BadCursor>> {
@@ -128,7 +128,7 @@ pub async fn issue_events(
 /// The events of the issue by receive time, newest first, as the MCP `list-events` tool lists
 /// them. An empty filter value is no filter.
 pub async fn issue_events_by_time(
-    issue_id: i64,
+    issue_id: IssueId,
     environment: Option<&str>,
     release: Option<&str>,
     per_page: u64,

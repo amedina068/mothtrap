@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::actions::create_project::create_project;
 use crate::http::handlers::first_event;
 use crate::http::toast_success;
-use crate::models::{Project, Role, User};
+use crate::models::{Project, ProjectId, Role, User};
 use crate::queries;
 use crate::queries::project_stats::{self, ProjectStats};
 use crate::services::platforms::{self, Platform};
@@ -34,7 +34,7 @@ impl ValidatesRequest for NewProject {
 /// the page.
 #[derive(Debug, Serialize)]
 struct ProjectCard {
-    id: i64,
+    id: ProjectId,
     name: String,
     slug: String,
     platform: Option<String>,
@@ -55,7 +55,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     };
 
     let projects = queries::projects::live_of_organization(membership.organization.id).await?;
-    let ids: Vec<i64> = projects.iter().map(|project| project.id).collect();
+    let ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
     let cards: Vec<ProjectCard> = projects
         .into_iter()
         .map(|project| ProjectCard {

@@ -8,6 +8,7 @@ use laravel::db::{self, col};
 use laravel::time::{Timestamp, tz};
 use serde::Serialize;
 
+use crate::models::IssueId;
 use crate::support::utc;
 
 const HOURS: usize = 24;
@@ -30,14 +31,14 @@ pub struct IssueChart {
 
 #[derive(db::FromRow)]
 struct HourCount {
-    issue_id: i64,
+    issue_id: IssueId,
     hour: Timestamp,
     count: i32,
 }
 
 /// The counts of the last 24 hours for each issue, oldest hour first.
-pub async fn sparklines(issue_ids: &[i64]) -> laravel::Result<HashMap<i64, Vec<i64>>> {
-    let mut result: HashMap<i64, Vec<i64>> = issue_ids.iter().map(|id| (*id, vec![0; HOURS])).collect();
+pub async fn sparklines(issue_ids: &[IssueId]) -> laravel::Result<HashMap<IssueId, Vec<i64>>> {
+    let mut result: HashMap<IssueId, Vec<i64>> = issue_ids.iter().map(|id| (*id, vec![0; HOURS])).collect();
 
     if issue_ids.is_empty() {
         return Ok(result);
@@ -59,7 +60,7 @@ pub async fn sparklines(issue_ids: &[i64]) -> laravel::Result<HashMap<i64, Vec<i
 }
 
 /// The chart of the issue page.
-pub async fn for_issue(issue_id: i64) -> laravel::Result<IssueChart> {
+pub async fn for_issue(issue_id: IssueId) -> laravel::Result<IssueChart> {
     let hour_start = hour_start() - (HOURS as i64 - 1) * HOUR;
     let now = laravel::now().timestamp().as_second();
     let day_start = now.div_euclid(DAY) * DAY - (DAYS as i64 - 1) * DAY;
@@ -92,7 +93,7 @@ fn hour_start() -> i64 {
     laravel::now().timestamp().as_second().div_euclid(HOUR) * HOUR
 }
 
-async fn counts_since(issue_ids: &[i64], start_second: i64) -> laravel::Result<Vec<HourCount>> {
+async fn counts_since(issue_ids: &[IssueId], start_second: i64) -> laravel::Result<Vec<HourCount>> {
     let start = utc::civil(Timestamp::from_second(start_second)?);
 
     db::table("issue_hourly_counts")

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Internal: the ids of the users, the organizations, the projects and the issues have their own types: `UserId`, `OrganizationId`, `ProjectId` and `IssueId` (checklist TYP-1). The models, `services::project_access`, the actions and the queries take these types, so a call with two ids in the wrong order does not compile. Each id is an `i64` in the database, in JSON and in a URL, so the answers are the same. This closes item 7 of the slice 5 review.
+
 ## [0.3.7] - 2026-12-17
 
 This release corrects the findings of the Rust best-practice review of 2026-12-16. It closes security gaps in the ingest, the PII scrubber and the debug output. It also corrects faults of the spool and the worker that lost accepted events in rare cases. It has no breaking change for the URLs, the API, the DSNs or the data.

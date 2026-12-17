@@ -8,7 +8,7 @@ use laravel::db;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::models::{Issue, KeyKind, KeyScope, ProjectKey};
+use crate::models::{Issue, IssueId, KeyKind, KeyScope, ProjectId, ProjectKey};
 use crate::services::project_urls::{self, RollbarUrls};
 use crate::services::sdk_snippets::{self, Rendered};
 use crate::support::utc;
@@ -26,7 +26,7 @@ pub struct Connection {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FirstEvent {
-    pub issue_id: i64,
+    pub issue_id: IssueId,
     pub issue_url: String,
     pub title: Option<String>,
     pub received_at: Option<String>,
@@ -34,11 +34,11 @@ pub struct FirstEvent {
 
 #[derive(db::FromRow)]
 struct OldestEvent {
-    issue_id: i64,
+    issue_id: IssueId,
     received_at: Timestamp,
 }
 
-pub async fn connection(project_id: i64) -> laravel::Result<Connection> {
+pub async fn connection(project_id: ProjectId) -> laravel::Result<Connection> {
     let sentry = ProjectKey::query()
         .filter(
             ProjectKey::project_id.eq(project_id)
@@ -57,7 +57,7 @@ pub async fn connection(project_id: i64) -> laravel::Result<Connection> {
 
 /// The oldest active `post_client_item` token of the project. A project without one gets `None`:
 /// the server token is never the fallback.
-pub async fn client_token(project_id: i64) -> laravel::Result<Option<String>> {
+pub async fn client_token(project_id: ProjectId) -> laravel::Result<Option<String>> {
     let token = ProjectKey::query()
         .filter(
             ProjectKey::project_id.eq(project_id)
@@ -73,7 +73,7 @@ pub async fn client_token(project_id: i64) -> laravel::Result<Option<String>> {
 }
 
 /// The snippets with the values of the project.
-pub async fn snippets(project_id: i64) -> laravel::Result<Rendered> {
+pub async fn snippets(project_id: ProjectId) -> laravel::Result<Rendered> {
     let dsn = connection(project_id).await?.dsn.unwrap_or_default();
     let sentry_key = dsn
         .split_once("://")
@@ -100,7 +100,7 @@ pub async fn snippets(project_id: i64) -> laravel::Result<Rendered> {
 
 /// The oldest event of the project, or `None`. The `(project_id, received_at)` index of the events
 /// table serves the query.
-pub async fn first_event(project_id: i64) -> laravel::Result<Option<FirstEvent>> {
+pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstEvent>> {
     let Some(event) = db::query!(
         "SELECT issue_id, received_at FROM events WHERE project_id = {project_id} \
          ORDER BY received_at, id LIMIT 1"

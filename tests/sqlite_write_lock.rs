@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use app::actions::invitations::{self, Joiner};
 use app::actions::issues::{self, IssueStateChange};
-use app::models::{IssueStatus, OrganizationUser, Project, Role, User};
+use app::models::{IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Role, User};
 use ingest_support::{TestApp, new_id, send_event, sentry_event};
 use laravel::hash::Password;
 use laravel::model::create;
@@ -60,11 +60,11 @@ async fn app_writes_do_not_fail_while_the_ingest_writes(app: Application) -> lar
     send_event(&ingest, &sentry_event(&new_id(), "KeyError", "checkout", 10)).await;
     ingest.process().await;
 
-    let issue_id = ingest.count("SELECT MIN(id) FROM issues").await;
-    let project = Project::find(1).await?.expect("the seed project");
+    let issue_id = IssueId::new(ingest.count("SELECT MIN(id) FROM issues").await);
+    let project = Project::find(ProjectId::new(1)).await?.expect("the seed project");
     let owner = User::factory().create().await?;
     create!(OrganizationUser {
-        organization_id: 1,
+        organization_id: OrganizationId::new(1),
         user_id: owner.id,
         role: Role::Owner,
     })
@@ -73,7 +73,7 @@ async fn app_writes_do_not_fail_while_the_ingest_writes(app: Application) -> lar
     let mut invitation_ids = Vec::new();
     for round in 0..ROUNDS {
         let email = format!("dev{round}@example.com");
-        let invitation = invitations::invite(1, &email, Role::Member, Some(owner.id)).await?;
+        let invitation = invitations::invite(OrganizationId::new(1), &email, Role::Member, Some(owner.id)).await?;
         invitation_ids.push(invitation.invitation.id);
     }
 

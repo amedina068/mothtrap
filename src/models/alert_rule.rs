@@ -1,12 +1,12 @@
 use laravel::model::model;
 use laravel::time::Timestamp;
 
-use crate::models::{Level, SignalKind};
+use crate::models::{Level, ProjectId, SignalKind};
 
 #[model]
 pub struct AlertRule {
     pub id: i64,
-    pub project_id: i64,
+    pub project_id: ProjectId,
     pub name: String,
     pub trigger: SignalKind,
     pub threshold_count: Option<i32>,

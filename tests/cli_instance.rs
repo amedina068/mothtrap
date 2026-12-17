@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use app::ingest::config::IngestConfig;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
+use app::models::{IssueId, ProjectId};
 use app::services::{heartbeats, ingest_health};
 use app::support::utc;
 use cli_support::{first_project, owner, run_json};
@@ -96,7 +97,7 @@ fn check(json: &Value, id: &str) -> Value {
         .unwrap_or_else(|| panic!("no check {id}"))
 }
 
-async fn event(issue_id: i64, project_id: i64, minutes_ago: i64) -> laravel::Result<()> {
+async fn event(issue_id: IssueId, project_id: ProjectId, minutes_ago: i64) -> laravel::Result<()> {
     let received = laravel::now().timestamp().checked_sub(minutes_ago.minutes())?;
     db::table("events")
         .insert(values! {
@@ -113,7 +114,7 @@ async fn event(issue_id: i64, project_id: i64, minutes_ago: i64) -> laravel::Res
     Ok(())
 }
 
-async fn issue(project_id: i64) -> laravel::Result<i64> {
+async fn issue(project_id: ProjectId) -> laravel::Result<IssueId> {
     let now = utc::now();
 
     db::table("issues")
@@ -129,6 +130,7 @@ async fn issue(project_id: i64) -> laravel::Result<i64> {
             "id",
         )
         .await
+        .map(IssueId::new)
 }
 
 #[laravel::test]

@@ -12,6 +12,7 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::models::{IssueId, OrganizationId, ProjectId, UserId};
 use crate::queries::issue_charts;
 use crate::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
 use crate::support::utc;
@@ -33,7 +34,7 @@ const FRESH_MAX_AGE_HOURS: i64 = 24;
 
 #[derive(db::FromRow)]
 struct IssueRow {
-    id: i64,
+    id: IssueId,
     title: String,
     culprit: Option<String>,
     level: String,
@@ -46,13 +47,13 @@ struct IssueRow {
     users_seen: i32,
     first_seen: Timestamp,
     last_seen: Timestamp,
-    assigned_user_id: Option<i64>,
+    assigned_user_id: Option<UserId>,
 }
 
 /// An assignee choice. Only the members page shows an email.
 #[derive(db::FromRow, Serialize, Debug, Clone)]
 pub struct Member {
-    pub id: i64,
+    pub id: UserId,
     pub name: String,
 }
 
@@ -66,7 +67,7 @@ pub fn page_number(params: &QueryParams) -> u64 {
 }
 
 /// One page of rows in the page shape `{data, meta}`, with no total.
-pub async fn rows(project_id: i64, filters: &IssueFilters, page: u64) -> laravel::Result<Value> {
+pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> laravel::Result<Value> {
     let offset = (page - 1) * PER_PAGE;
     let mut rows: Vec<IssueRow> = issue_search::ordered(issue_search::search(project_id, filters), filters.sort)
         .select([
@@ -93,7 +94,7 @@ pub async fn rows(project_id: i64, filters: &IssueFilters, page: u64) -> laravel
     let has_more = rows.len() as u64 > PER_PAGE && page < MAX_PAGE;
     rows.truncate(PER_PAGE as usize);
 
-    let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    let ids: Vec<IssueId> = rows.iter().map(|row| row.id).collect();
     let mut sparklines = issue_charts::sparklines(&ids).await?;
     let assignees = names(rows.iter().filter_map(|row| row.assigned_user_id).collect()).await?;
     let count = rows.len() as u64;
@@ -141,7 +142,7 @@ pub async fn rows(project_id: i64, filters: &IssueFilters, page: u64) -> laravel
 /// The number of issues of the project in each status. The count reads each issue of the
 /// project, so it stays in the cache for `TOTAL_TTL` seconds, as the totals do. A state change
 /// from the dashboard makes it old at once (`forget_totals`).
-pub async fn status_counts(project_id: i64) -> laravel::Result<Value> {
+pub async fn status_counts(project_id: ProjectId) -> laravel::Result<Value> {
     let version: i64 = cache::get(&version_key(project_id)).await?.unwrap_or(0);
     let key = format!("project:{project_id}:issues:status-counts:{version}");
     let counts: HashMap<String, i64> = cache::remember(&key, TOTAL_TTL.seconds(), async move || {
@@ -161,7 +162,7 @@ pub async fn status_counts(project_id: i64) -> laravel::Result<Value> {
 }
 
 /// The members of the organization in name order: the assignee choices.
-pub async fn members(organization_id: i64) -> laravel::Result<Vec<Member>> {
+pub async fn members(organization_id: OrganizationId) -> laravel::Result<Vec<Member>> {
     db::table("users")
         .select(["users.id", "users.name"])
         .filter(db::exists(
@@ -181,7 +182,7 @@ pub const ENVIRONMENT_CHOICES: u64 = 100;
 
 /// The choices of the environment and release filters: the first 100 visible environments by
 /// name and the newest 50 releases. An active value is always a choice, also a hidden environment or an older release.
-pub async fn filter_options(project_id: i64, filters: &IssueFilters) -> laravel::Result<Value> {
+pub async fn filter_options(project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<Value> {
     let environments: Vec<String> = db::table("environments")
         .filter(col("project_id").eq(project_id))
         .filter(col("is_hidden").eq(false))
@@ -205,7 +206,7 @@ pub async fn filter_options(project_id: i64, filters: &IssueFilters) -> laravel:
 /// The count of the matching issues. On Postgres with 1M issues a text search count takes about
 /// 400 ms, so each total stays in the cache for 30 seconds. A state change from the dashboard
 /// makes the totals of its project old at once.
-pub async fn total(project_id: i64, filters: &IssueFilters) -> laravel::Result<u64> {
+pub async fn total(project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<u64> {
     let version: i64 = cache::get(&version_key(project_id)).await?.unwrap_or(0);
     let key = format!("project:{project_id}:issues:count:{version}:{}", filters.count_key());
     let query = issue_search::search(project_id, filters);
@@ -214,7 +215,7 @@ pub async fn total(project_id: i64, filters: &IssueFilters) -> laravel::Result<u
 }
 
 /// Makes the cached totals of the project old. Call it after the commit of a state change.
-pub async fn forget_totals(project_id: i64) -> laravel::Result<()> {
+pub async fn forget_totals(project_id: ProjectId) -> laravel::Result<()> {
     cache::increment_or_add(&version_key(project_id), 1, 30.days()).await?;
 
     Ok(())
@@ -228,7 +229,7 @@ pub fn as_of() -> String {
 
 /// The count of the matching issues with an event after `since`, at most `FRESH_LIMIT`. A `since`
 /// that is not in the format of `as_of` gives 0 and runs no query.
-pub async fn fresh_count(project_id: i64, filters: &IssueFilters, since: Option<&str>) -> laravel::Result<u64> {
+pub async fn fresh_count(project_id: ProjectId, filters: &IssueFilters, since: Option<&str>) -> laravel::Result<u64> {
     let Some(since) = since.and_then(utc::parse_iso) else {
         return Ok(0);
     };
@@ -253,7 +254,7 @@ pub async fn fresh_count(project_id: i64, filters: &IssueFilters, since: Option<
     Ok(rows.len() as u64)
 }
 
-fn version_key(project_id: i64) -> String {
+fn version_key(project_id: ProjectId) -> String {
     format!("project:{project_id}:issues:version")
 }
 
@@ -268,7 +269,7 @@ fn with_active(mut values: Vec<String>, active: Option<&str>) -> Vec<String> {
 }
 
 /// The names of the users, by id.
-async fn names(mut ids: Vec<i64>) -> laravel::Result<HashMap<i64, String>> {
+async fn names(mut ids: Vec<UserId>) -> laravel::Result<HashMap<UserId, String>> {
     ids.sort_unstable();
     ids.dedup();
 

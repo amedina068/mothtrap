@@ -12,7 +12,7 @@ use laravel::cache;
 use laravel::prelude::*;
 use sha2::Sha256;
 
-use crate::models::User;
+use crate::models::{User, UserId};
 use crate::services::two_factor::random_alphanumeric;
 use crate::support::crypto;
 
@@ -81,9 +81,9 @@ pub fn has_valid_signature(path: &str, query: Option<&str>) -> bool {
 /// Removes the nonce and returns its user when the nonce was stored for `user_id`. Only the
 /// request whose delete removes the nonce gets the user, so two parallel visits cannot both log
 /// in.
-pub async fn consume(user_id: i64, nonce: &str) -> laravel::Result<Option<User>> {
+pub async fn consume(user_id: UserId, nonce: &str) -> laravel::Result<Option<User>> {
     let key = format!("{CACHE_PREFIX}{nonce}");
-    let Some(stored) = cache::get::<i64>(&key).await? else {
+    let Some(stored) = cache::get::<UserId>(&key).await? else {
         return Ok(None);
     };
 

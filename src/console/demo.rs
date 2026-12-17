@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::console::demo_data::{self, ORGANIZATION_SLUG};
 use crate::console::envelope::{EXIT_CONFLICT, Output};
-use crate::models::{Organization, Project};
+use crate::models::{Organization, Project, ProjectId};
 use crate::services::login_link;
 use crate::services::two_factor::random_alphanumeric;
 use crate::support::transaction;
@@ -91,7 +91,7 @@ async fn delete_organization(organization: &Organization) -> laravel::Result<()>
     let organization_id = organization.id;
 
     transaction::write(async move |_| {
-        let projects: Vec<i64> = Project::query()
+        let projects: Vec<ProjectId> = Project::query()
             .filter(Project::organization_id.eq(organization_id))
             .pluck(Project::id)
             .await?;

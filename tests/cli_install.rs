@@ -4,7 +4,7 @@
 mod cli_support;
 
 use app::models::{
-    Event, Issue, IssueStatus, KeyKind, Level, Organization, OrganizationUser, PersonalAccessToken, Project,
+    Event, Issue, IssueStatus, KeyKind, Level, Organization, OrganizationUser, PersonalAccessToken, Project, ProjectId,
     ProjectKey, User,
 };
 use app::services::api_tokens::PRODUCT;
@@ -62,7 +62,7 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
         data["organization"],
         json!({ "id": organization.id, "name": "Acme", "slug": "acme" })
     );
-    assert_eq!(data["project"]["id"], project.id);
+    assert_eq!(data["project"]["id"], project.id.get());
     let dsn = data["project"]["dsn"].as_str().unwrap();
     assert!(dsn.ends_with(&format!("@localhost/{}", project.id)), "{dsn}");
     assert_eq!(data["project"]["rollbar"]["endpoint"], "http://localhost/api/1/");
@@ -274,7 +274,7 @@ async fn demo_seeds_a_demo_organization(app: Application) -> laravel::Result<()>
         .first()
         .await?
         .unwrap();
-    let projects: Vec<i64> = Project::query()
+    let projects: Vec<ProjectId> = Project::query()
         .filter(Project::organization_id.eq(organization.id))
         .pluck(Project::id)
         .await?;

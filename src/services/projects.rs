@@ -11,7 +11,9 @@ use laravel::db::{self, col};
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
-use crate::models::{IssueStatus, KeyKind, KeyScope, Organization, Project, ProjectKey, Role, User};
+use crate::models::{
+    IssueStatus, KeyKind, KeyScope, Organization, OrganizationId, Project, ProjectId, ProjectKey, Role, User, UserId,
+};
 use crate::services::api_tokens::{ApiToken, PROJECTS_WRITE};
 use crate::services::{project_access, project_urls};
 use crate::support::utc::iso8601;
@@ -41,13 +43,13 @@ pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Res
 
 /// The first active Sentry key and the first active `post_server_item` token of each project.
 struct ActiveKeys {
-    sentry: HashMap<i64, ProjectKey>,
-    server: HashMap<i64, ProjectKey>,
+    sentry: HashMap<ProjectId, ProjectKey>,
+    server: HashMap<ProjectId, ProjectKey>,
 }
 
 impl ActiveKeys {
     /// Reads the active keys of the projects with one query.
-    async fn of(project_ids: &[i64]) -> laravel::Result<Self> {
+    async fn of(project_ids: &[ProjectId]) -> laravel::Result<Self> {
         let mut keys = Self {
             sentry: HashMap::new(),
             server: HashMap::new(),
@@ -118,7 +120,7 @@ pub async fn describe(project: &Project, masked: Option<bool>) -> laravel::Resul
 
 #[derive(db::FromRow)]
 struct IssueTotals {
-    project_id: i64,
+    project_id: ProjectId,
     unresolved: i64,
     last_seen: Option<Timestamp>,
 }
@@ -130,12 +132,12 @@ pub async fn describe_many(
     projects: &[Project],
     masked: impl Fn(&Project) -> Option<bool>,
 ) -> laravel::Result<Vec<Value>> {
-    let ids: Vec<i64> = projects.iter().map(|project| project.id).collect();
+    let ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
     let keys = ActiveKeys::of(&ids).await?;
-    let mut organization_ids: Vec<i64> = projects.iter().map(|project| project.organization_id).collect();
+    let mut organization_ids: Vec<OrganizationId> = projects.iter().map(|project| project.organization_id).collect();
     organization_ids.sort_unstable();
     organization_ids.dedup();
-    let organizations: HashMap<i64, Organization> = if organization_ids.is_empty() {
+    let organizations: HashMap<OrganizationId, Organization> = if organization_ids.is_empty() {
         HashMap::new()
     } else {
         Organization::query()
@@ -146,7 +148,7 @@ pub async fn describe_many(
             .map(|organization| (organization.id, organization))
             .collect()
     };
-    let totals: HashMap<i64, IssueTotals> = if ids.is_empty() {
+    let totals: HashMap<ProjectId, IssueTotals> = if ids.is_empty() {
         HashMap::new()
     } else {
         let unresolved = IssueStatus::Unresolved.as_str();
@@ -235,14 +237,14 @@ pub async fn find_for_user(user: &User, reference: &str) -> laravel::Result<Opti
 }
 
 /// The ids of the organizations where the user is a member.
-pub async fn organization_ids(user_id: i64) -> laravel::Result<Vec<i64>> {
+pub async fn organization_ids(user_id: UserId) -> laravel::Result<Vec<OrganizationId>> {
     db::table("organization_user")
         .filter(col("user_id").eq(user_id))
-        .pluck::<i64>("organization_id")
+        .pluck::<OrganizationId>("organization_id")
         .await
 }
 
-async fn find_among(reference: &str, organizations: Option<Vec<i64>>) -> laravel::Result<Option<Project>> {
+async fn find_among(reference: &str, organizations: Option<Vec<OrganizationId>>) -> laravel::Result<Option<Project>> {
     let reference = reference.trim();
     let mut condition = Project::is_live();
 
@@ -255,7 +257,10 @@ async fn find_among(reference: &str, organizations: Option<Vec<i64>>) -> laravel
             return Ok(None);
         };
 
-        return Project::query().filter(condition & Project::id.eq(id)).first().await;
+        return Project::query()
+            .filter(condition & Project::id.eq(ProjectId::new(id)))
+            .first()
+            .await;
     }
 
     if let Some((organization, slug)) = reference.split_once('/') {
@@ -287,7 +292,7 @@ pub async fn organization(reference: Option<&str>) -> laravel::Result<Option<Org
     if !reference.is_empty() {
         if reference.bytes().all(|byte| byte.is_ascii_digit()) {
             return match reference.parse::<i64>() {
-                Ok(id) => Organization::find(id).await,
+                Ok(id) => Organization::find(OrganizationId::new(id)).await,
                 Err(_) => Ok(None),
             };
         }

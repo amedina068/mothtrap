@@ -9,11 +9,11 @@
 use laravel::db;
 
 use crate::jobs::PurgeProject;
-use crate::models::{Project, ProjectKey};
+use crate::models::{Project, ProjectId, ProjectKey};
 use crate::support::{transaction, utc};
 
 #[derive(db::FromRow)]
-struct IssueId {
+struct IssueRow {
     id: i64,
 }
 
@@ -52,7 +52,7 @@ pub async fn start_delete(project: &Project) -> laravel::Result<()> {
 
 /// Deletes at most `max_batches` batches of at most `batch_size` rows each. Each batch is its own
 /// statement, so no statement holds a lock for long.
-pub async fn purge_rows(project_id: i64, batch_size: i64, max_batches: usize) -> laravel::Result<Progress> {
+pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usize) -> laravel::Result<Progress> {
     let mut batches = 0;
 
     while batches < max_batches {
@@ -79,7 +79,7 @@ pub async fn purge_rows(project_id: i64, batch_size: i64, max_batches: usize) ->
 
         let ids: Vec<i64> =
             db::query!("SELECT id FROM issues WHERE project_id = {project_id} ORDER BY id LIMIT {issues_per_batch}")
-                .select_as::<IssueId>()
+                .select_as::<IssueRow>()
                 .await?
                 .into_iter()
                 .map(|row| row.id)
@@ -111,7 +111,7 @@ pub async fn purge_rows(project_id: i64, batch_size: i64, max_batches: usize) ->
     Ok(Progress::More)
 }
 
-async fn delete_event_tags(project_id: i64, batch_size: i64) -> laravel::Result<u64> {
+async fn delete_event_tags(project_id: ProjectId, batch_size: i64) -> laravel::Result<u64> {
     db::query!(
         "DELETE FROM event_tags WHERE id IN \
          (SELECT id FROM event_tags WHERE project_id = {project_id} LIMIT {batch_size})"
@@ -120,7 +120,7 @@ async fn delete_event_tags(project_id: i64, batch_size: i64) -> laravel::Result<
     .await
 }
 
-async fn delete_events(project_id: i64, batch_size: i64) -> laravel::Result<u64> {
+async fn delete_events(project_id: ProjectId, batch_size: i64) -> laravel::Result<u64> {
     db::query!(
         "DELETE FROM events WHERE id IN \
          (SELECT id FROM events WHERE project_id = {project_id} LIMIT {batch_size})"

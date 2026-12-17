@@ -13,7 +13,7 @@ use laravel::prelude::*;
 use laravel::validation::InvalidInput;
 use serde_json::json;
 
-use crate::models::{Issue, Project, Role};
+use crate::models::{Issue, IssueId, Project, ProjectId, Role};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::BAD_CURSOR;
 use crate::services::project_access;
@@ -32,27 +32,24 @@ pub fn bad_cursor() -> laravel::Error {
 }
 
 /// The project of the route when the token user can see it, and the role of the user. Else 404.
-pub async fn project(token: &ApiToken, project_id: u64) -> laravel::Result<(Project, Role)> {
-    let id = i64::try_from(project_id).map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-
-    project_access::find(&token.user, id).await
+pub async fn project(token: &ApiToken, project_id: ProjectId) -> laravel::Result<(Project, Role)> {
+    project_access::find(&token.user, project_id).await
 }
 
 /// The issue of the route when the token user can see its project. Else 404.
-pub async fn issue(token: &ApiToken, issue_id: u64) -> laravel::Result<(Issue, Project, Role)> {
-    let id = i64::try_from(issue_id).map_err(|_| laravel::abort(StatusCode::NOT_FOUND))?;
-
-    project_access::find_issue(&token.user, id)
+pub async fn issue(token: &ApiToken, issue_id: IssueId) -> laravel::Result<(Issue, Project, Role)> {
+    project_access::find_issue(&token.user, issue_id)
         .await?
         .or_abort(StatusCode::NOT_FOUND)
 }
 
 /// The id of a route parameter. A value that is not a number answers 404, the same as a record
 /// that does not exist.
-pub fn route_id(request: &Request, name: &str) -> laravel::Result<u64> {
+pub fn route_id<Id: From<i64>>(request: &Request, name: &str) -> laravel::Result<Id> {
     request
         .route(name)
-        .and_then(|id| id.parse::<u64>().ok())
+        .and_then(|id| id.parse::<i64>().ok())
+        .map(Id::from)
         .or_abort(StatusCode::NOT_FOUND)
 }
 

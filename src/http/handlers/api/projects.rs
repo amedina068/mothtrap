@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{bad_cursor, data, forbidden, json_with_status};
 use crate::actions::create_project::create_project;
 use crate::actions::update_project::{self, SettingsPatch};
-use crate::models::Project;
+use crate::models::{Project, ProjectId};
 use crate::queries::keyset_pages;
 use crate::services::api_tokens::ApiToken;
 use crate::services::page;
@@ -38,7 +38,7 @@ pub async fn index(token: ApiToken, Query(query): Query<PageQuery>) -> laravel::
 }
 
 /// `GET /api/v1/projects/{project}`: the project and the values that an SDK needs.
-pub async fn show(token: ApiToken, Params(project_id): Params<u64>) -> laravel::Result<Response> {
+pub async fn show(token: ApiToken, Params(project_id): Params<ProjectId>) -> laravel::Result<Response> {
     let (project, role) = super::project(&token, project_id).await?;
 
     data(with_connection(&project, role, &token).await?)
@@ -107,7 +107,7 @@ impl ValidatesRequest for ProjectChanges {
 /// `PATCH /api/v1/projects/{project}`: changes only the fields of the request.
 pub async fn update(
     token: ApiToken,
-    Params(project_id): Params<u64>,
+    Params(project_id): Params<ProjectId>,
     Valid(input): Valid<ProjectChanges>,
 ) -> laravel::Result<Response> {
     let (mut project, _) = super::project(&token, project_id).await?;
