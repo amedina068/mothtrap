@@ -10,7 +10,7 @@ use laravel::db;
 
 use crate::jobs::PurgeProject;
 use crate::models::{Project, ProjectKey};
-use crate::support::transaction;
+use crate::support::{transaction, utc};
 
 #[derive(db::FromRow)]
 struct IssueId {
@@ -32,7 +32,7 @@ pub async fn start_delete(project: &Project) -> laravel::Result<()> {
     let project_id = project.id;
 
     transaction::write(async move |_| {
-        let now = laravel::now();
+        let now = utc::now();
 
         db::query!("UPDATE projects SET deleted_at = {now}, updated_at = {now} WHERE id = {project_id}")
             .update()

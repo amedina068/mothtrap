@@ -5,7 +5,7 @@ use laravel::db::{self, col, values};
 use laravel::validation::invalid;
 use serde_json::json;
 
-use crate::models::{Project, User};
+use crate::models::{ActivityKind, Project, User};
 use crate::support::{transaction, utc};
 
 use super::change_state::{self, ActivityRow};
@@ -41,7 +41,7 @@ pub async fn comment(project: &Project, issue_id: i64, actor: &User, body: &str)
             .await?;
         let activity = ActivityRow {
             issue_id,
-            kind: "commented",
+            kind: ActivityKind::Commented,
             data: Some(json!({ "comment_id": id })),
         };
         change_state::record(actor, vec![activity]).await?;

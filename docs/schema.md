@@ -1,6 +1,6 @@
 # The database contract between the dashboard and the ingest
 
-This document lists each table that the ingest (`src/ingest/`) reads or writes. The dashboard code of the same app reads these tables. In the "Writer" column, "Rust" is the ingest and "Laravel" is the dashboard code of the app: its migrations, models and actions. The PHP test `SchemaDocumentTest` compared each table here with the database. It is not ported yet.
+This document lists each table that the ingest (`src/ingest/`) reads or writes. The dashboard code of the same app reads these tables. In the "Writer" column, "Rust" is the ingest and "Laravel" is the dashboard code of the app: its migrations, models and actions. The test `tests/schema_document.rs` compares each table here with the migrated database, on SQLite and on Postgres.
 
 ## Rules for the ingest and the dashboard
 
@@ -58,7 +58,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 | `grouping_version` | `integer` | `smallint` | no | Laravel | Rust reads it. The version of the grouping rules for new issues. Default `1`. |
 | `scrub_defaults` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. When true, Rust applies the default PII rules. Default true. |
 | `scrub_rules` | `text` | `json` | yes | Laravel | Rust reads it. The extra PII rules of the project: a JSON array of lowercase key words, for example `["iban","phone"]`. A value under a key that contains one of the words becomes `[Filtered]`, as with PII rule 3. Rust also reads the items `{"type": "key", "value": "iban"}` (the same rule) and `{"type": "pattern", "value": "ACC-[0-9]+"}` (each match of the regular expression, in the places of PII rule 4). Rust ignores an item that it cannot read. |
-| `rate_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. The events that the project accepts each minute. Null means no project limit. The column has no default. `CreateProject` gives each new project `1000`. |
+| `rate_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. The events that the project accepts each minute. Null means no project limit. The column has no default. `actions::create_project` gives each new project `1000`. |
 | `event_retention_days` | `integer` | `smallint` | no | Laravel | The retention job of Laravel reads it. Default `90`. |
 | `deleted_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The ingest does not read it. A project delete sets it and deletes the keys of the project in the same transaction. The `PurgeProject` job then deletes the rows of the project in batches, and the project row last. The dashboard hides a project with a value, and the alert dispatcher sends nothing for its signals. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
@@ -152,7 +152,7 @@ One row for each accepted event. Only Rust inserts. The retention job of Laravel
 | `level` | `varchar` | `character varying(16)` | no | Rust | The same values as `issues.level`. |
 | `platform` | `varchar` | `character varying(32)` | yes | Rust | |
 | `user_id` | `varchar` | `character varying(128)` | yes | Rust | The id of the user in the app that sent the event (Sentry `user.id`, Rollbar `person.id`). It is not a rustybar user. |
-| `payload` | `blob` | `bytea` | no | Rust | The normalized event after the PII scrubber, as JSON compressed with gzip. `docs/event-model.md` describes the JSON. Laravel reads the column with `App\Support\EventPayload`. |
+| `payload` | `blob` | `bytea` | no | Rust | The normalized event after the PII scrubber, as JSON compressed with gzip. `docs/event-model.md` describes the JSON. Laravel reads the column with `support::event_payload`. |
 | `payload_size` | `integer` | `integer` | no | Rust | The size of the JSON before compression, in bytes. |
 
 ### `event_tags`
@@ -241,7 +241,7 @@ The Activity feed of an issue. Laravel inserts a row when a user changes the iss
 | `user_id` | `integer` | `bigint` | yes | Laravel | The user who acted. Null for a row of Rust and for the end of a mute. The foreign key to `users` sets null on a delete of the user. The index `issue_activity_user_id_index` serves that delete. |
 | `type` | `varchar` | `character varying(32)` | no | Laravel, Rust | Rust writes only `regressed`. Laravel writes `resolved`, `resolved_in_release`, `unresolved`, `muted`, `unmuted`, `assigned`, `unassigned` and `commented`. |
 | `data` | `text` | `json` | yes | Laravel, Rust | For `regressed`: `{"event_id": "…", "release": "cc-1.0.2"}`. The release is null when the event has no release. For `resolved_in_release`: `{"release": "cc-1.0.0"}`, with `"next_release": true` for "Resolve in the next release". |
-| `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
+| `created_at` | `datetime` | `timestamp(0) without time zone` | no | Laravel, Rust | Default: the current time. |
 
 ### `issue_signals`
 
