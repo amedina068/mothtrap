@@ -122,7 +122,7 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
     let mut data = Vec::with_capacity(page.items.len());
 
     for project in &page.items {
-        let role = project_access::role_in(token.user.id, project.organization_id).await?;
+        let role = project_access::role_in(token.user.id, project).await?;
         let masked = !role.is_some_and(|role| projects::token_sees_server_token(role, token));
         data.push(projects::describe(project, Some(masked)).await?);
     }

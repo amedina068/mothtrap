@@ -7,7 +7,7 @@ use app::actions::update_project::{self, SettingsPatch};
 use app::models::{Environment, Project, Role};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::project_workspace;
+use support::{other_project, project_workspace};
 
 async fn fresh(project: &Project) -> laravel::Result<Project> {
     Ok(Project::find(project.id).await?.expect("the project exists"))
@@ -244,6 +244,32 @@ async fn an_environment_can_be_hidden(app: Application) -> laravel::Result<()> {
         .json(json!({}))
         .await
         .assert_invalid(&["is_hidden"]);
+
+    Ok(())
+}
+
+/// An owner of one organization cannot change the environments or the settings of a project of
+/// another organization. Each write answers 404 and changes nothing.
+#[laravel::test]
+async fn a_write_on_a_project_of_another_organization_answers_404(app: Application) -> laravel::Result<()> {
+    let (user, _, _) = project_workspace(Role::Owner).await?;
+    let foreign = other_project().await?;
+    let staging = environment(&foreign, "staging").await?;
+
+    app.patch(format!("/projects/{}/environments/{}", foreign.id, staging.id))
+        .acting_as(&user)
+        .json(json!({ "is_hidden": true }))
+        .await
+        .assert_not_found();
+    app.patch(format!("/projects/{}/settings", foreign.id))
+        .acting_as(&user)
+        .json(valid_settings())
+        .await
+        .assert_not_found();
+
+    let environment = Environment::find(staging.id).await?.expect("the environment exists");
+    assert!(!environment.is_hidden);
+    assert_eq!(fresh(&foreign).await?.name, "Elsewhere");
 
     Ok(())
 }
