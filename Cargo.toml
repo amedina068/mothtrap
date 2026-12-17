@@ -1,10 +1,10 @@
 [package]
 name = "rustybar"
-version = "0.3.6"
-edition = "2024"
-rust-version = "1.99"
-license = "MIT"
-publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
 
 # Keep `app` as the library name when renaming the package.
 [lib]
@@ -14,18 +14,36 @@ name = "app"
 [workspace]
 members = ["crates/ingest-core"]
 
+[workspace.package]
+version = "0.3.6"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+# The dependencies of both packages, with one version and one feature set. The JSON output of the
+# app (the CLI envelope, the API and the MCP answers) keeps the key order of the code, so
+# serde_json has `preserve_order` here and not only in ingest-core.
+[workspace.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+form_urlencoded = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+thiserror = "2"
+
 [dependencies]
 # Both drivers are on. DB_CONNECTION picks the connection at runtime.
 laravel-rust = { version = "=0.3.0", features = ["database-sqlite", "database-postgres"] }
 ingest-core = { path = "crates/ingest-core" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
-base64 = "0.22"
+base64 = "0.23"
 brotli-decompressor = "5"
 bytes = "1"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono = { workspace = true, features = ["clock"] }
 crc32fast = "1"
 flate2 = "1"
-form_urlencoded = "1"
+form_urlencoded.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 multer = "3"
@@ -41,13 +59,13 @@ mimalloc = "0.1"
 # The webhook client of the alerts: no proxy, no redirect, and the connection pinned to the checked addresses.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 qrcode = { version = "0.15", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde.workspace = true
+serde_json.workspace = true
 sha1 = "0.11"
-sha2 = "0.11"
+sha2.workspace = true
 # The constant-time compare of the secrets (tokens, codes and signatures).
 subtle = "2"
-thiserror = "2"
+thiserror.workspace = true
 tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
 url = "2"
