@@ -14,6 +14,7 @@
 //! each request instead of sending it.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -24,6 +25,7 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
 
+use crate::alerts::senders::url::mask;
 use crate::alerts::webhook_url::Pin;
 
 /// The time limit of one send, and of one DNS lookup.
@@ -32,13 +34,25 @@ pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// The most bytes of an answer that a send reads.
 pub const MAX_ANSWER_BYTES: usize = 64 * 1024;
 
-/// One outgoing webhook request.
-#[derive(Debug, Clone)]
+/// One outgoing webhook request. `Debug` masks the URL, because a Slack or Discord URL holds a
+/// token.
+#[derive(Clone)]
 pub struct WebhookRequest {
     pub url: Url,
     pub pin: Option<Pin>,
     pub headers: Vec<(String, String)>,
     pub body: String,
+}
+
+impl fmt::Debug for WebhookRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookRequest")
+            .field("url", &mask(self.url.as_str()))
+            .field("pin", &self.pin)
+            .field("headers", &self.headers)
+            .field("body", &self.body)
+            .finish()
+    }
 }
 
 impl WebhookRequest {
@@ -197,7 +211,11 @@ impl Resolve for PinnedResolver {
 }
 
 async fn send(request: WebhookRequest) -> Result<(), HttpFailure> {
-    let client = client(request.pin.as_ref()).map_err(|_| HttpFailure::Connection)?;
+    let client = client(request.pin.as_ref()).map_err(|error| {
+        tracing::warn!(error = %safe_cause(error), "The webhook client could not be built.");
+
+        HttpFailure::Connection
+    })?;
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
@@ -216,7 +234,13 @@ async fn send(request: WebhookRequest) -> Result<(), HttpFailure> {
         .body(request.body)
         .send()
         .await
-        .map_err(|_| HttpFailure::Connection)?;
+        .map_err(|error| {
+            let (timeout, connect) = (error.is_timeout(), error.is_connect());
+            let cause = safe_cause(error);
+            tracing::warn!(timeout, connect, error = %cause, "The webhook send failed.");
+
+            HttpFailure::Connection
+        })?;
 
     let status = response.status();
     let mut read = 0;
@@ -234,6 +258,21 @@ async fn send(request: WebhookRequest) -> Result<(), HttpFailure> {
     } else {
         Err(HttpFailure::Status(status.as_u16()))
     }
+}
+
+/// The text of a client error and of its causes, with no URL: a Slack or Discord URL holds a token.
+pub fn safe_cause(error: reqwest::Error) -> String {
+    let error = error.without_url();
+    let mut text = error.to_string();
+    let mut source = std::error::Error::source(&error);
+
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+
+    text
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

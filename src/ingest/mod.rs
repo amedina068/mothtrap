@@ -113,8 +113,12 @@ pub struct AppState {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    #[error("The ingest cannot open the spool folder {path}: {source}. Give the folder to the user of the process.")]
-    Spool { path: String, source: std::io::Error },
+    #[error("the ingest cannot open the spool folder {path} (give the folder to the user of the process)")]
+    Spool {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 impl AppState {
@@ -219,8 +223,8 @@ impl Ingest {
         }
         if spool.pending() > 0 {
             tracing::info!(
-                "The spool has {} events from the last run. The worker writes them first.",
-                spool.pending()
+                pending = spool.pending(),
+                "The spool has events from the last run. The worker writes them first."
             );
         }
         let state = AppState {

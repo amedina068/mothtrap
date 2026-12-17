@@ -16,6 +16,7 @@
 //! The URL is parsed with the same WHATWG parser that the HTTP client uses, so the check and the
 //! connection always see the same host.
 
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::LazyLock;
 
@@ -23,6 +24,7 @@ use reqwest::Url;
 use url::Host;
 
 use crate::alerts::senders::ChannelType;
+use crate::alerts::senders::url::mask;
 use crate::alerts::webhook_http::WebhookHttp;
 use crate::config::rustybar::Rustybar;
 
@@ -108,10 +110,20 @@ impl Pin {
 }
 
 /// A URL that passed the check. `pin` is `None` for an IP literal, which needs no DNS answer.
-#[derive(Debug, Clone)]
+/// `Debug` masks the URL, because a Slack or Discord URL holds a token.
+#[derive(Clone)]
 pub struct CheckedUrl {
     pub url: Url,
     pub pin: Option<Pin>,
+}
+
+impl fmt::Debug for CheckedUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CheckedUrl")
+            .field("url", &mask(self.url.as_str()))
+            .field("pin", &self.pin)
+            .finish()
+    }
 }
 
 /// The error text for the URL, or `None` when the URL passes.

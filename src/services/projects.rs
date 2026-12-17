@@ -34,7 +34,7 @@ pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Res
     let sentry = active_key(project.id, KeyKind::Sentry, None).await?;
     let server = active_key(project.id, KeyKind::Rollbar, Some(KeyScope::PostServerItem)).await?;
     let urls = project_urls::rollbar();
-    let token = server.as_ref().map(|key| key.public_key.clone());
+    let token = server.as_ref().map(|key| key.public_key.to_string());
 
     let mut rollbar = json!({
         "endpoint": urls.endpoint,
@@ -125,7 +125,7 @@ pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
                 "id": key.id,
                 "name": key.name,
                 "kind": key.kind,
-                "public_key": key.public_key,
+                "public_key": key.public_key.as_str(),
                 "scope": key.scope,
                 "is_active": key.is_active,
                 "dsn": dsn,

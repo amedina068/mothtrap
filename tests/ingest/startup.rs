@@ -105,3 +105,45 @@ async fn the_worker_waits_when_the_database_has_no_migrations_table(laravel: App
     // The tests can still write with no schema check.
     assert_eq!(app.process().await, 1);
 }
+
+/// The start of the ingest cannot load the key cache, for example because the database comes up
+/// late. The spool still has events of the last run. The worker must not drop them as events of
+/// a deleted project: it waits until the key cache loads, and then it writes them.
+#[laravel::test]
+async fn the_worker_waits_for_the_first_load_of_the_keys(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let event = br#"{"message":"Keys late","platform":"python"}"#.to_vec();
+    let answer = app
+        .send(post(
+            &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
+            "application/json",
+            event,
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+
+    // The next start cannot read the keys.
+    app.exec("ALTER TABLE project_keys RENAME TO project_keys_moved").await;
+    let app = app.restart().await;
+    assert!(!app.state.keys().snapshot().is_loaded());
+    assert_eq!(app.state.spool().pending(), 1);
+
+    laravel.tick(WORKER_TICK).await.expect("the tick runs");
+    assert_eq!(report(&app)["worker"]["status"], "waiting", "{}", report(&app));
+    assert_eq!(app.state.spool().pending(), 1, "the worker dropped the spooled event");
+    assert_eq!(
+        report(&app)["events_dropped_total"]["no_project"],
+        0,
+        "{}",
+        report(&app)
+    );
+
+    // The database is ready. The next check of the worker loads the keys and writes the event.
+    app.exec("ALTER TABLE project_keys_moved RENAME TO project_keys").await;
+    tokio::time::sleep(SCHEMA_POLL).await;
+    laravel.tick(WORKER_TICK).await.expect("the tick runs");
+
+    assert!(app.state.keys().snapshot().is_loaded());
+    assert_eq!(app.state.spool().pending(), 0);
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+}

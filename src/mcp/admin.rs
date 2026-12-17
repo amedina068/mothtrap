@@ -41,7 +41,7 @@ pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -
     let output = match tools::run(caller, name, arguments).await {
         Ok(output) => output,
         Err(error) => {
-            tracing::error!(tool = name, %error, "An instance-admin MCP tool failed.");
+            tracing::error!(tool = name, error = %format_args!("{error:#}"), "An instance-admin MCP tool failed.");
             ToolOutput::Error("An internal server error occurred.".to_owned())
         }
     };

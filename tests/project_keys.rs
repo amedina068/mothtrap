@@ -32,9 +32,9 @@ async fn the_keys_page_and_the_key_actions(app: Application) -> laravel::Result<
         .equals("project", json!({ "id": project.id, "name": "Checkout" }))
         .equals(
             "keys.0.dsn",
-            format!("http://{}@localhost/{}", sentry.public_key, project.id),
+            format!("http://{}@localhost/{}", sentry.public_key.as_str(), project.id),
         )
-        .equals("keys.0.public_key", &sentry.public_key)
+        .equals("keys.0.public_key", sentry.public_key.as_str())
         .equals("keys.0.masked", false)
         .equals("keys.0.scope", json!(null))
         .equals("keys.0.is_active", true)
@@ -314,10 +314,10 @@ async fn the_keys_page_masks_only_the_server_token_for_each_role(app: Applicatio
             .equals("keys.0.public_key", &masked)
             .equals("keys.0.masked", true)
             .equals("keys.0.dsn", json!(null))
-            .equals("keys.1.public_key", &client.public_key)
+            .equals("keys.1.public_key", client.public_key.as_str())
             .equals("keys.1.masked", false)
             .equals("keys.2.kind", "sentry");
-        assert!(!response.text().contains(&server.public_key), "{role:?} page");
+        assert!(!response.text().contains(server.public_key.as_str()), "{role:?} page");
     }
 
     Ok(())
@@ -336,7 +336,7 @@ async fn a_new_or_rotated_server_token_shows_one_time(app: Application) -> larav
         .from(&keys)
         .await;
     rotated.assert_redirect_to(&keys);
-    let token = fresh(&server).await?.public_key;
+    let token = fresh(&server).await?.public_key.to_string();
 
     app.get(&keys)
         .acting_as(&admin)
@@ -384,7 +384,9 @@ async fn a_new_or_rotated_server_token_shows_one_time(app: Application) -> larav
         .first()
         .await?
         .expect("the worker token exists");
-    created.assert_inertia().flash("server_token.value", &worker.public_key);
+    created
+        .assert_inertia()
+        .flash("server_token.value", worker.public_key.as_str());
 
     Ok(())
 }
@@ -441,7 +443,7 @@ async fn an_admin_reveals_the_server_token_after_a_password_confirmation(app: Ap
         .assert_inertia()
         .flash(
             "server_token",
-            json!({ "id": server.id, "name": "Server", "value": server.public_key }),
+            json!({ "id": server.id, "name": "Server", "value": server.public_key.as_str() }),
         )
         .missing_flash("toast");
 
@@ -451,6 +453,22 @@ async fn an_admin_reveals_the_server_token_after_a_password_confirmation(app: Ap
         .with_session(confirmed)
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+/// A Rollbar server token is a secret, so the debug output of a key (a log line, a panic message)
+/// must not show its value.
+#[laravel::test]
+async fn the_debug_output_of_a_key_hides_the_value(_app: Application) -> laravel::Result<()> {
+    let (_, _, project) = project_workspace(Role::Owner).await?;
+    let server = key(&project, "Server", KeyKind::Rollbar, Some(KeyScope::PostServerItem)).await?;
+    let loaded = fresh(&server).await?;
+
+    for output in [format!("{server:?}"), format!("{loaded:?}")] {
+        assert!(!output.contains(server.public_key.as_str()), "{output}");
+        assert!(output.contains("KeyValue([redacted])"), "{output}");
+    }
 
     Ok(())
 }

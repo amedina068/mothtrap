@@ -1140,3 +1140,29 @@ async fn a_key_over_its_rate_limit_gets_429_before_the_read(laravel: Application
     assert_eq!(answer.header("x-rate-limit-remaining-seconds"), Some("60"));
     assert_eq!(app.state.metrics().decoded_bytes.total(), decoded);
 }
+
+/// A client report gives any `quantity`. Two reports of `u64::MAX` wrapped
+/// the counter in a release build, and stopped the request with a panic in
+/// a debug build. Now the counts saturate.
+#[laravel::test]
+async fn a_huge_client_report_quantity_saturates(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let max = u64::MAX;
+    let report = format!(r#"{{"discarded_events":[{{"quantity":{max}}},{{"quantity":{max}}}]}}"#);
+    let body = format!("{{}}\n{{\"type\":\"client_report\"}}\n{report}\n{{\"type\":\"client_report\"}}\n{report}\n");
+    for _ in 0..2 {
+        let answer = app
+            .send(post(
+                &format!("/api/1/envelope/?sentry_key={SENTRY_KEY}"),
+                "application/x-sentry-envelope",
+                body.clone(),
+            ))
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    }
+    let health = app.send(health_from("127.0.0.1:40000", None)).await;
+    assert_eq!(health.status, StatusCode::OK, "{}", health.text);
+    let ingest = &health.json["ingest"];
+    assert_eq!(ingest["totals"]["client_discarded"], json!(max), "{ingest}");
+    assert_eq!(ingest["last_minute"]["client_discarded"], json!(max), "{ingest}");
+}

@@ -38,10 +38,14 @@ pub fn editable(config: &Value) -> Value {
     json!({ "url": { "value": null, "set": !stored_url(config).is_empty() } })
 }
 
+/// The masked stored URL, see [`mask`].
+pub fn target(config: &Value) -> String {
+    mask(stored_url(config))
+}
+
 /// The scheme, the host and the path with `…` for the last path segment. The token of a Slack or
 /// Discord URL is the last segment, so no part of it shows. The query is never shown.
-pub fn target(config: &Value) -> String {
-    let url = stored_url(config);
+pub fn mask(url: &str) -> String {
     let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
@@ -83,12 +87,26 @@ pub async fn send_body(
     let url = stored_url(&channel.config);
     let checked = webhook_url::inspect(channel_type, url)
         .await
-        .map_err(|_| SendError::Other("DnsError".to_owned()))?
+        .map_err(|error| {
+            tracing::warn!(
+                channel = channel.id,
+                error = %format_args!("{error:#}"),
+                "The URL check of a send failed."
+            );
+
+            SendError::Other("DnsError".to_owned())
+        })?
         .map_err(SendError::Refused)?;
 
-    let http = laravel::resolve::<WebhookHttp>()
-        .await
-        .map_err(|_| SendError::Other("ContainerError".to_owned()))?;
+    let http = laravel::resolve::<WebhookHttp>().await.map_err(|error| {
+        tracing::warn!(
+            channel = channel.id,
+            error = %format_args!("{error:#}"),
+            "The webhook client is not available."
+        );
+
+        SendError::Other("ContainerError".to_owned())
+    })?;
 
     http.post(WebhookRequest {
         url: checked.url,

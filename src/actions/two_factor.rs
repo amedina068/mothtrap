@@ -152,8 +152,13 @@ pub fn secret(user: &User) -> laravel::Result<Option<String>> {
 /// than or equal to it fails. The claim of a step is atomic (`cache::add`), so two parallel
 /// requests with one code cannot both pass. A secret that does not decrypt fails every code.
 pub async fn verify_code(user: &User, code: &str) -> laravel::Result<bool> {
-    let Ok(Some(secret)) = secret(user) else {
-        return Ok(false);
+    let secret = match secret(user) {
+        Ok(Some(secret)) => secret,
+        Ok(None) => return Ok(false),
+        Err(error) => {
+            tracing::warn!(user_id = user.id, %error, "The two-factor secret of the user does not decrypt.");
+            return Ok(false);
+        }
     };
     let Some(step) = two_factor::matching_step(&secret, code, two_factor::current_step()) else {
         return Ok(false);
@@ -194,8 +199,12 @@ pub async fn use_recovery_code(user_id: i64, code: &str) -> laravel::Result<bool
         else {
             return Ok(false);
         };
-        let Ok(mut codes) = recovery_codes(&user) else {
-            return Ok(false);
+        let mut codes = match recovery_codes(&user) {
+            Ok(codes) => codes,
+            Err(error) => {
+                tracing::warn!(user_id, %error, "The recovery codes of the user do not decrypt.");
+                return Ok(false);
+            }
         };
 
         let mut found = None;

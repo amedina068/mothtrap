@@ -219,7 +219,7 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
         {
             Ok(_) => (true, None),
             Err(failure) => {
-                tracing::error!(error = %failure, "The invitation email was not sent.");
+                tracing::error!(error = %format_args!("{failure:#}"), "The invitation email was not sent.");
 
                 (
                     false,
