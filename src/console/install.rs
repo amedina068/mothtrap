@@ -112,7 +112,7 @@ pub async fn install(
             EXIT_BAD_INPUT,
             "missing_option",
             "Give --name and --email to create the owner.",
-            "Run rustybar install --name=\"Your Name\" --email=you@example.com --json.",
+            "Run mothtrap install --name=\"Your Name\" --email=you@example.com --json.",
         );
     };
 

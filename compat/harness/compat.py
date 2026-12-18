@@ -1,8 +1,8 @@
 """The orchestrator of the SDK compat suite. compat/run.sh calls it.
 
-It starts rustybar on a new volume, creates the owner with install,
+It starts Mothtrap on a new volume, creates the owner with install,
 creates one project for each target, runs each case container, and checks
-what rustybar stored. It prints a pass/fail table and writes results.json
+what Mothtrap stored. It prints a pass/fail table and writes results.json
 and results.md to the output folder.
 
 The exit code is 0 when every check passes, 1 when a check fails, and 2 when
@@ -31,10 +31,10 @@ from harness.store import DbStore, DockerSqlite, Instance, Project, StoreError, 
 
 COMPAT = Path(__file__).resolve().parents[1]
 REPO = COMPAT.parent
-COMPOSE = ["docker", "compose", "-p", "rustybar-compat", "-f", str(COMPAT / "compose.yml")]
-CORE = "rustybar-compat-core"
-NETWORK = "rustybar-compat"
-BASE_URL = "http://rustybar:8080"
+COMPOSE = ["docker", "compose", "-p", "mothtrap-compat", "-f", str(COMPAT / "compose.yml")]
+CORE = "mothtrap-compat-core"
+NETWORK = "mothtrap-compat"
+BASE_URL = "http://mothtrap:8080"
 ENVIRONMENT = "compat"
 KEY_RATE_LIMIT = 2
 BURST = 6
@@ -103,7 +103,7 @@ def start_stack(run: Run) -> None:
     (run.out / "proxy").mkdir(parents=True, exist_ok=True)
     env = compose_env(run)
     sh(COMPOSE + ["down", "-v", "--remove-orphans"], env=env, check=False)
-    log(f"Start rustybar ({run.image}) on a new volume, and the proxy.")
+    log(f"Start Mothtrap ({run.image}) on a new volume, and the proxy.")
     sh(COMPOSE + ["up", "-d", "--build", "--force-recreate"], env=env, timeout=1200)
 
 
@@ -121,14 +121,14 @@ def wait_ready(timeout: int = 300) -> float:
             return time.time() - started
         state = sh(["docker", "inspect", "-f", "{{.State.Status}}", CORE], check=False).stdout.strip()
         if state not in ("running", "created", ""):
-            raise SuiteError(f"The rustybar container stopped (state {state}). Read the log of {CORE}.")
+            raise SuiteError(f"The Mothtrap container stopped (state {state}). Read the log of {CORE}.")
         time.sleep(2)
-    raise SuiteError(f"rustybar did not answer on /up after {timeout} s.")
+    raise SuiteError(f"Mothtrap did not answer on /up after {timeout} s.")
 
 
 def install() -> dict[str, Any]:
     result = sh(
-        ["docker", "exec", CORE, "rustybar", "install", "--name=Compat Owner",
+        ["docker", "exec", CORE, "mothtrap", "install", "--name=Compat Owner",
          "--email=compat@example.com", "--organization=Compat", "--project=Compat harness", "--legacy-keys", "--json"],
         check=False,
         timeout=120,
@@ -146,7 +146,7 @@ def install() -> dict[str, Any]:
 
 def harness_checks(run: Run, envelope: dict[str, Any], store: DbStore, ready_seconds: float) -> None:
     """The checks that pass with no ingest route: the install output, /healthz, the proxy and the database read."""
-    target, sdk = "harness", "rustybar image"
+    target, sdk = "harness", "Mothtrap image"
     data = envelope.get("data") or {}
     project = data.get("project") or {}
     problems = []
@@ -171,12 +171,12 @@ def harness_checks(run: Run, envelope: dict[str, Any], store: DbStore, ready_sec
     probe = (
         "import json,urllib.request,urllib.error\n"
         "try:\n"
-        "    r=urllib.request.urlopen('http://rustybar:8080/healthz',timeout=10); code=r.status; body=r.read()\n"
+        "    r=urllib.request.urlopen('http://mothtrap:8080/healthz',timeout=10); code=r.status; body=r.read()\n"
         "except urllib.error.HTTPError as e:\n"
         "    code=e.code; body=e.read()\n"
         "print(json.dumps({'status': code, 'body': body.decode('utf-8','replace')}))"
     )
-    result = sh(["docker", "run", "--rm", "--network", NETWORK, "rustybar-compat-proxy:local", "python3", "-c", probe], check=False, timeout=60)
+    result = sh(["docker", "run", "--rm", "--network", NETWORK, "mothtrap-compat-proxy:local", "python3", "-c", probe], check=False, timeout=60)
     try:
         answer = json.loads(result.stdout)
         body = json.loads(answer["body"])
@@ -219,7 +219,7 @@ def read_proxy_log(run: Run) -> list[dict[str, Any]]:
 
 
 def build_case(case: plan.Case, latest: bool) -> tuple[str, str | None]:
-    image = f"rustybar-compat-case-{case.name}:local"
+    image = f"mothtrap-compat-case-{case.name}:local"
     command = ["docker", "build", "-t", image, "-f", str(case.folder / "Dockerfile")]
     if latest:
         command += ["--build-arg", "COMPAT_LATEST=1", "--no-cache"]
@@ -278,7 +278,7 @@ def case_environment(case: plan.Case, targets: list[dict[str, Any]], secret: dic
 
 
 def run_case_container(run: Run, case: plan.Case, image: str, env: dict[str, str]) -> tuple[int, str]:
-    name = f"rustybar-compat-case-{case.name}"
+    name = f"mothtrap-compat-case-{case.name}"
     sh(["docker", "rm", "-f", name], check=False)
     command = ["docker", "run", "--rm", "--name", name, "--network", NETWORK, "--shm-size=1g"]
     for key, value in env.items():
@@ -348,7 +348,7 @@ def check_target(
             others = store.issues(info["project_id"])
             stored = store.project_event_count(info["project_id"])
             if not accepted:
-                reason = "the SDK got no 2xx, so rustybar stored nothing"
+                reason = "the SDK got no 2xx, so Mothtrap stored nothing"
             else:
                 titles = "; ".join(repr(i["title"]) for i in others[:3])
                 reason = f"{stored} events and {len(others)} issues in the project" + (f" ({titles})" if titles else "")
@@ -471,7 +471,7 @@ def markdown(run: Run) -> str:
         lines += ["", "</details>", ""]
     gaps = [r for r in run.rows if r.status == checks.GAP]
     if gaps:
-        lines += ["Known SDK gaps (not a failure of rustybar):", ""]
+        lines += ["Known SDK gaps (not a failure of Mothtrap):", ""]
         for row in gaps:
             lines.append(f"- {row.target}, {row.check}: {row.message}")
         lines.append("")
@@ -502,10 +502,10 @@ def write_results(run: Run) -> None:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="compat/run.sh", description="Run the SDK compat suite against a rustybar image.")
+    parser = argparse.ArgumentParser(prog="compat/run.sh", description="Run the SDK compat suite against a Mothtrap image.")
     parser.add_argument("filters", nargs="*", help="case names or target prefixes, for example php-sentry or browser/sentry-vue")
-    parser.add_argument("--image", default=os.environ.get("MOTHTRAP_IMAGE", "rustybar-compat:local"), help="the rustybar image to test")
-    parser.add_argument("--build", action="store_true", help="build the rustybar image from this repo first")
+    parser.add_argument("--image", default=os.environ.get("MOTHTRAP_IMAGE", "mothtrap-compat:local"), help="the Mothtrap image to test")
+    parser.add_argument("--build", action="store_true", help="build the Mothtrap image from this repo first")
     parser.add_argument("--latest", action="store_true", help="install the latest SDK versions, not the pinned versions")
     parser.add_argument("--keep", action="store_true", help="do not stop the stack at the end")
     parser.add_argument("--capture", action="store_true", help="save the first request bodies of each target in <out>/proxy/bodies")
@@ -537,7 +537,7 @@ def main(argv: list[str]) -> int:
     code = 0
     try:
         if args.build:
-            log(f"Build the rustybar image {args.image} from {REPO}.")
+            log(f"Build the Mothtrap image {args.image} from {REPO}.")
             sh(["docker", "build", "-t", args.image, "--target", "app", str(REPO)], timeout=3600)
         run_targets = [t for t in targets if t.case.kind == "container"]
         start_stack(run)
@@ -551,7 +551,7 @@ def main(argv: list[str]) -> int:
                     if result[1]:
                         log(f"The image of {case.name} did not build.")
         ready = wait_ready()
-        log(f"rustybar answers on /up ({ready:.0f} s after the case builds).")
+        log(f"Mothtrap answers on /up ({ready:.0f} s after the case builds).")
         envelope = install()
         store = DbStore(DockerSqlite(CORE))
         harness_checks(run, envelope, store, ready)

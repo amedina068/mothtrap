@@ -15,7 +15,7 @@ use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// The cache key of the last private address that the app does not trust.
-pub const UNTRUSTED_FORWARD: &str = "rustybar:untrusted-forwarded-for";
+pub const UNTRUSTED_FORWARD: &str = "mothtrap:untrusted-forwarded-for";
 
 /// The time that `doctor` shows a record, in seconds.
 pub const RECENT_SECONDS: i64 = 24 * 60 * 60;

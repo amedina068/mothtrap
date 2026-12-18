@@ -7,10 +7,10 @@
 # hour, and s6 starts a new process.
 #
 # Set MOTHTRAP_ALERTS=false when another container runs the dispatcher.
-. /etc/rustybar/env.sh
+. /etc/mothtrap/env.sh
 
 if [ "${MOTHTRAP_ALERTS:-true}" != "true" ]; then
     exec s6-pause
 fi
 
-exec /app/rustybar alerts:dispatch --loop --sleep=2 --max-time=3600 --no-interaction > /dev/null
+exec /app/mothtrap alerts:dispatch --loop --sleep=2 --max-time=3600 --no-interaction > /dev/null

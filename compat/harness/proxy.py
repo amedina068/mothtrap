@@ -1,13 +1,13 @@
-"""A recording HTTP proxy between the SDKs and rustybar.
+"""A recording HTTP proxy between the SDKs and Mothtrap.
 
-The SDKs send to this proxy, and the proxy sends each request to rustybar.
+The SDKs send to this proxy, and the proxy sends each request to Mothtrap.
 It writes one JSON line for each request: the route, the request headers that
 matter, the status, Retry-After and the start of the response body. The checks
 read this log to say "the SDK got 404 from POST /api/3/envelope/".
 
 The first two path parts select the log tag and the mode:
 
-    /c/<tag>/<mode>/api/3/envelope/  ->  /api/3/envelope/ on rustybar
+    /c/<tag>/<mode>/api/3/envelope/  ->  /api/3/envelope/ on Mothtrap
 
 The modes change the request before the proxy sends it:
 
@@ -20,7 +20,7 @@ A browser cannot set Content-Encoding on a request with no CORS preflight,
 so the proxy does the compression. The browser still sends the real SDK
 request, with its CORS headers, through the proxy.
 
-Run: python3 proxy.py  (UPSTREAM=rustybar-core:8080 LISTEN=0.0.0.0:8080 LOG=/log/requests.jsonl)
+Run: python3 proxy.py  (UPSTREAM=mothtrap-core:8080 LISTEN=0.0.0.0:8080 LOG=/log/requests.jsonl)
 Set CAPTURE_DIR to save the first request bodies of each tag, to debug a case.
 """
 
@@ -42,13 +42,13 @@ except ImportError:  # The unit tests run on hosts with no brotli module.
     brotli = None
 
 MODES = {"plain", "gzip", "br", "textplain"}
-# The proxy keeps the Host header of the SDK (http://rustybar:8080, the host
+# The proxy keeps the Host header of the SDK (http://mothtrap:8080, the host
 # of APP_URL), because Laravel answers 400 to an unknown host.
 HOP_HEADERS = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-connection"}
 
 
 def split_prefix(path: str) -> tuple[str, str, str]:
-    """Returns (tag, mode, path for rustybar)."""
+    """Returns (tag, mode, path for Mothtrap)."""
     if not path.startswith("/c/"):
         return "-", "plain", path
     parts = path.split("/", 4)  # ['', 'c', tag, mode, rest]
@@ -223,7 +223,7 @@ def make_server(
 
 
 def main() -> None:
-    upstream = os.environ.get("UPSTREAM", "rustybar-core:8080")
+    upstream = os.environ.get("UPSTREAM", "mothtrap-core:8080")
     host, _, port = os.environ.get("LISTEN", "0.0.0.0:8080").partition(":")
     log_path = os.environ.get("LOG", "/log/requests.jsonl")
     lock = threading.Lock()

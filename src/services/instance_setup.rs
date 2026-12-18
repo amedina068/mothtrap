@@ -1,7 +1,7 @@
 //! The first-run state of a self-hosted instance.
 //!
 //! An instance needs setup while the users table has no rows. The setup token is the first 32 hex
-//! characters of `HMAC-SHA256("rustybar-setup|" + nonce)` with `APP_KEY` as the key, as in the PHP
+//! characters of `HMAC-SHA256("mothtrap-setup|" + nonce)` with `APP_KEY` as the key, as in the PHP
 //! app. The nonce is in a file with mode 600 (`Rustybar::setup_nonce_path`).
 //! `setup-url --rotate` writes a new nonce, so each old setup URL stops working.
 
@@ -23,7 +23,7 @@ pub async fn is_needed() -> laravel::Result<bool> {
 pub fn token() -> laravel::Result<String> {
     let mut token = crypto::hmac_sha256_hex(
         crypto::app_key().as_bytes(),
-        format!("rustybar-setup|{}", nonce()?).as_bytes(),
+        format!("mothtrap-setup|{}", nonce()?).as_bytes(),
     );
     token.truncate(32);
 

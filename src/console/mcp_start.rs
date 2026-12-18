@@ -1,9 +1,9 @@
-//! The stdio transport of the MCP servers, `rustybar mcp:start <handle>`, as `mcp:start` of `laravel/mcp`:
+//! The stdio transport of the MCP servers, `mothtrap mcp:start <handle>`, as `mcp:start` of `laravel/mcp`:
 //! one JSON-RPC message on each line of stdin, and one answer on each line of stdout.
 //!
-//! - `rustybar-admin` is the instance-admin server. Shell access to the server is the access
+//! - `mothtrap-admin` is the instance-admin server. Shell access to the server is the access
 //!   control, so it needs no token.
-//! - `rustybar` is the product server. It reads the API token from `MOTHTRAP_TOKEN` (or the old
+//! - `mothtrap` is the product server. It reads the API token from `MOTHTRAP_TOKEN` (or the old
 //!   name `RUSTYBAR_TOKEN`), because each product tool acts as a user. The PHP app had no stdio
 //!   product server.
 
@@ -19,7 +19,7 @@ use crate::services::mcp_connect::TOKEN_ENV;
 /// Start an MCP server over stdio.
 #[command("mcp:start", long_running)]
 pub async fn mcp_start(
-    /// The handle of the server: rustybar-admin or rustybar.
+    /// The handle of the server: mothtrap-admin or mothtrap.
     handle: String,
     console: &mut Console,
 ) -> laravel::Result<u8> {

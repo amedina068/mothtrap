@@ -277,7 +277,7 @@ The browser key is public. Each visitor of the page can read it and copy it. The
 4. If `bootstrap/providers.php` lists `RollbarServiceProvider::class`, remove it.
 5. On the Keys page, disable the Rollbar tokens of the project.
 
-When the project shows no legacy notice, the move of the app is complete. `rustybar doctor` lists each project that still sent Rollbar payloads in the last 7 days (the check `legacy_protocols`).
+When the project shows no legacy notice, the move of the app is complete. `mothtrap doctor` lists each project that still sent Rollbar payloads in the last 7 days (the check `legacy_protocols`).
 
 ## The grouping bridge
 

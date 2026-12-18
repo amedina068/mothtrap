@@ -48,7 +48,7 @@ export const VARIABLES = [
         key: 'apiToken',
         value: '',
         secret: true,
-        description: 'An API token. Create it with `rustybar token:create`.',
+        description: 'An API token. Create it with `mothtrap token:create`.',
     },
     {
         key: 'serverKey',

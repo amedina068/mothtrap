@@ -235,7 +235,7 @@ fn message(email: &Email) -> laravel::Result<lettre::Message> {
     let mut builder = lettre::Message::builder()
         .from(mailbox(email.from())?)
         .subject(email.subject())
-        .message_id(Some(format!("<{}@rustybar>", email.id())));
+        .message_id(Some(format!("<{}@mothtrap>", email.id())));
 
     for address in email.to() {
         builder = builder.to(mailbox(address)?);

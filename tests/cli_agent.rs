@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 fn named_container_app() -> Application {
     app::testing::configure()
-        .with_env("MOTHTRAP_CONTAINER", "rustybar-dogfood")
+        .with_env("MOTHTRAP_CONTAINER", "mothtrap-dogfood")
         .create()
 }
 
@@ -25,7 +25,7 @@ async fn mcp_connect_names_the_default_container(app: Application) -> laravel::R
     let (_, json, _) = run_json(&app, &["mcp:connect", "--client=claude"]).await;
     assert_eq!(
         json["data"]["admin"]["stdio"],
-        "ssh <host> docker exec -i rustybar rustybar mcp:start rustybar-admin"
+        "ssh <host> docker exec -i mothtrap mothtrap mcp:start mothtrap-admin"
     );
 
     Ok(())
@@ -38,12 +38,12 @@ async fn mcp_connect_names_the_container_of_rustybar_container(app: Application)
     let (_, json, _) = run_json(&app, &["mcp:connect", "--client=claude"]).await;
     assert_eq!(
         json["data"]["admin"]["stdio"],
-        "ssh <host> docker exec -i rustybar-dogfood rustybar mcp:start rustybar-admin"
+        "ssh <host> docker exec -i mothtrap-dogfood mothtrap mcp:start mothtrap-admin"
     );
     app.command("mcp:connect")
         .await
         .assert_successful()
-        .assert_output_contains("docker exec -i rustybar-dogfood rustybar mcp:start rustybar-admin");
+        .assert_output_contains("docker exec -i mothtrap-dogfood mothtrap mcp:start mothtrap-admin");
 
     Ok(())
 }
@@ -56,31 +56,31 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
     assert_eq!(code, 0);
     assert_eq!(
         json["data"]["command"],
-        "claude mcp add --transport http rustybar http://localhost/mcp --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\""
+        "claude mcp add --transport http mothtrap http://localhost/mcp --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\""
     );
     assert!(json["data"]["token"].is_null());
     assert!(
         json["data"]["admin"]["claude"]
             .as_str()
             .unwrap()
-            .contains("mcp:start rustybar-admin")
+            .contains("mcp:start mothtrap-admin")
     );
 
     let (_, json, _) = run_json(&app, &["mcp:connect", "--client=codex"]).await;
     assert_eq!(
         json["data"]["command"],
-        "codex mcp add rustybar --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
+        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
     );
     assert!(
         json["data"]["config_toml"]
             .as_str()
             .unwrap()
-            .contains("[mcp_servers.rustybar]")
+            .contains("[mcp_servers.mothtrap]")
     );
 
     let (_, json, _) = run_json(&app, &["mcp:connect", "--client=cursor"]).await;
     assert_eq!(
-        json["data"]["config"]["mcpServers"]["rustybar"]["url"],
+        json["data"]["config"]["mcpServers"]["mothtrap"]["url"],
         "http://localhost/mcp"
     );
 
@@ -92,7 +92,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
         .await
         .assert_successful()
         .assert_output_contains("export MOTHTRAP_TOKEN=<token>")
-        .assert_output_contains("claude mcp add --transport http rustybar");
+        .assert_output_contains("claude mcp add --transport http mothtrap");
 
     Ok(())
 }
@@ -106,7 +106,7 @@ async fn mcp_connect_with_a_new_token_puts_the_token_in_the_output(app: Applicat
     let value = json["data"]["token"]["value"].as_str().unwrap();
     assert_eq!(json["data"]["token"]["name"], "mcp-json");
     assert_eq!(
-        json["data"]["config"]["mcpServers"]["rustybar"]["headers"]["Authorization"],
+        json["data"]["config"]["mcpServers"]["mothtrap"]["headers"]["Authorization"],
         format!("Bearer {value}")
     );
     assert_eq!(json["data"]["env"], format!("export MOTHTRAP_TOKEN='{value}'"));

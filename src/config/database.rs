@@ -43,7 +43,7 @@ fn pgsql(env: &Env) -> ConnectionConfig {
         .port(env.get("DB_PORT").unwrap_or(5432))
         .database(text(env, "DB_DATABASE").unwrap_or_else(|| "laravel".to_owned()))
         .username(text(env, "DB_USERNAME").unwrap_or_else(|| "root".to_owned()))
-        .application_name("rustybar");
+        .application_name("mothtrap");
 
     if let Some(password) = text(env, "DB_PASSWORD") {
         options = options.password(password);

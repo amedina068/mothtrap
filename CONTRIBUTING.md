@@ -127,8 +127,8 @@ CI runs the suite against the image of the Docker build (`ci.yml`, job `contract
 Against a new container of an image:
 
 ```bash
-docker build --target app -t rustybar:local .
-scripts/contract-suite.sh --image rustybar:local
+docker build --target app -t mothtrap:local .
+scripts/contract-suite.sh --image mothtrap:local
 ```
 
 Against the `docker compose` stack. The container name is `rustybar` by default:
@@ -212,7 +212,7 @@ npm run smoke
 
 `npm run smoke` builds the frontend. Then `playwright.config.ts` starts the app binary two times, on SQLite files in `tests/e2e/.state`. Before each start, a hidden command prepares the database: `rustybar e2e:seed` seeds the demo data and the e2e records, and `rustybar e2e:first-run fresh` makes an empty database for the first-run journey. The commands refuse to run without `MOTHTRAP_E2E=1` or on a database whose name does not contain `e2e`.
 
-- `E2E_BINARY` is the binary to test. The default is `target/debug/rustybar`.
+- `E2E_BINARY` is the binary to test. The default is `target/debug/mothtrap`.
 - `E2E_PORT` is the port of the main server (default 8765). The first-run server uses the next port.
 - `E2E_DB_CONNECTION=pgsql` and the `E2E_DB_*` values run the suite on Postgres.
 - `E2E_CHROMIUM_PATH` uses a system Chromium, for example `/usr/bin/chromium`.

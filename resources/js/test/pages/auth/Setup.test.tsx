@@ -39,8 +39,8 @@ vi.mock('@inertiajs/react', () => ({
 }));
 
 const commands = [
-    { label: 'Docker', command: 'docker logs rustybar' },
-    { label: 'Any install', command: 'rustybar setup-url' },
+    { label: 'Docker', command: 'docker logs mothtrap' },
+    { label: 'Any install', command: 'mothtrap setup-url' },
 ];
 
 function renderSetup(

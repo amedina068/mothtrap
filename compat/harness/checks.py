@@ -13,7 +13,7 @@ from typing import Any, Iterable
 from harness.store import EventView
 
 PASS, FAIL, SKIP = "pass", "fail", "skip"
-# A known limit of the SDK, not of rustybar. The case file names it. It does not fail the run.
+# A known limit of the SDK, not of Mothtrap. The case file names it. It does not fail the run.
 GAP = "gap"
 
 
@@ -40,13 +40,13 @@ def _short(text: Any, limit: int = 160) -> str:
 def transport(records: list[dict[str, Any]], sdk_errors: list[str]) -> Result:
     """The SDK got 2xx for each request, and it logged no error."""
     if not records:
-        return Result(FAIL, "The SDK sent no request to rustybar.")
+        return Result(FAIL, "The SDK sent no request to Mothtrap.")
     problems = []
     if not _sends(records):
         problems.append("the browser sent only the CORS preflight, and it blocked the POST")
     for r in records:
         if r.get("error"):
-            problems.append(f"the proxy could not reach rustybar for {r['method']} {r['path']}: {r['error']}")
+            problems.append(f"the proxy could not reach Mothtrap for {r['method']} {r['path']}: {r['error']}")
         elif not _ok(r.get("status")):
             body = (r.get("resp") or {}).get("body")
             line = f"the SDK got {r.get('status')} from {r['method']} {r['path']}"
@@ -66,13 +66,13 @@ def rate_limit(records: list[dict[str, Any]], sdk_gap: str = "") -> Result:
     """After a 429, the SDK sends nothing until Retry-After is over.
 
     sdk_gap names a known SDK that does not read Retry-After. Then the check
-    needs only the 429 with Retry-After from rustybar.
+    needs only the 429 with Retry-After from Mothtrap.
     """
     sends = sorted(_sends(records), key=lambda r: r["ts"])
     first = next((r for r in sends if r.get("status") == 429), None)
     if first is None:
         statuses = sorted({str(r.get("status")) for r in sends}) or ["none"]
-        return Result(FAIL, f"rustybar sent no 429 to the rate-limited key (statuses: {', '.join(statuses)}).")
+        return Result(FAIL, f"Mothtrap sent no 429 to the rate-limited key (statuses: {', '.join(statuses)}).")
     retry_after = (first.get("resp") or {}).get("retry_after")
     try:
         seconds = float(retry_after)
@@ -83,7 +83,7 @@ def rate_limit(records: list[dict[str, Any]], sdk_gap: str = "") -> Result:
     if early and sdk_gap:
         return Result(
             GAP,
-            f"rustybar sent 429 with Retry-After {seconds:g} s. The SDK sent {len(early)} more requests in the "
+            f"Mothtrap sent 429 with Retry-After {seconds:g} s. The SDK sent {len(early)} more requests in the "
             f"window: {sdk_gap}",
         )
     if early:

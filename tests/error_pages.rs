@@ -52,7 +52,7 @@ async fn a_server_error_shows_the_php_page_and_hides_the_message(app: Applicatio
         .await
         .assert_status(500)
         .assert_see("The server had an error")
-        .assert_see("docker logs rustybar")
+        .assert_see("docker logs mothtrap")
         .assert_dont_see("the secret internal message")
         .assert_header("x-frame-options", "DENY")
         .assert_header("x-content-type-options", "nosniff");

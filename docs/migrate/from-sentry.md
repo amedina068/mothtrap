@@ -271,7 +271,7 @@ The options of `@rustybar/vue` are the options of `@rustybar/browser`, plus thes
 3. Remove `SENTRY_LARAVEL_DSN` (or `SENTRY_DSN`) from `.env`, `.env.example` and the deploy secrets.
 4. On the Keys page, disable the Sentry key of the project.
 
-When the project shows no legacy notice, the move of the app is complete. `rustybar doctor` lists each project that still sent Sentry payloads in the last 7 days (the check `legacy_protocols`).
+When the project shows no legacy notice, the move of the app is complete. `mothtrap doctor` lists each project that still sent Sentry payloads in the last 7 days (the check `legacy_protocols`).
 
 ## The issues after the move
 

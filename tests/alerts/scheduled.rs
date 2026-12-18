@@ -232,8 +232,8 @@ async fn the_scheduler_runs_the_jobs(app: Application) {
     for task in [
         "events:prune",
         "issues:unmute",
-        "rustybar:scheduler-heartbeat",
-        "rustybar:queue-heartbeat",
+        "mothtrap:scheduler-heartbeat",
+        "mothtrap:queue-heartbeat",
     ] {
         assert!(listing.contains(task), "{task} is not in the schedule:\n{listing}");
     }

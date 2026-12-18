@@ -19,7 +19,7 @@ use crate::support::crypto;
 /// How long a link works.
 pub const MINUTES: i64 = 15;
 
-const CACHE_PREFIX: &str = "rustybar:login-link:";
+const CACHE_PREFIX: &str = "mothtrap:login-link:";
 
 /// Makes a link for the user, on `APP_URL`.
 pub async fn create(user: &User) -> laravel::Result<String> {

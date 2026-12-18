@@ -4,13 +4,13 @@ You are an AI agent with a shell on a Linux server. Do the steps in this order. 
 
 ## Rules
 
-- Run each rustybar command with `--json --no-interaction`.
+- Run each Mothtrap command with `--json --no-interaction`.
 - With `--json`, stdout holds exactly one JSON object. Messages go to stderr. Parse stdout only.
 - The JSON object has this shape: `{"ok":true,"command":"status","schema":1,"data":{},"errors":[]}`.
 - Each item in `errors` has `code`, `message` and `fix`. If `ok` is `false`, read `fix` first.
 - Exit codes: `0` success or no change, `1` a check or an action failed, `2` bad input, `3` conflict.
-- Never delete the `rustybar` volume. It holds the database, the event spool and `APP_KEY`.
-- Never edit files in the container. Use environment variables and rustybar commands.
+- Never delete the data volume (`mothtrap`, or `rustybar` for an install of v0.4.0 or older). It holds the database, the event spool and `APP_KEY`.
+- Never edit files in the container. Use environment variables and Mothtrap commands.
 - Never print the API token in a public place. Give the token only to the human.
 - The DSN and the Rollbar token of a project are less sensitive than the API token, because a browser app shows them to each visitor. Do not put them in a public repository.
 - If a command fails two times with the same error, stop. Tell the human the `message` and the `fix`.
@@ -68,7 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh
 
 - Exit code `0`: the app answers on `/up`. Go to step 4.
 - Exit code `1`: stderr has an `Error:` line and a `Fix:` line. Do the fix, then run the command again.
-- The installer writes a log with mode 600 to `~/.local/state/rustybar/` and prints its path in the `Log:` line. Read it if the `Fix:` line is not enough. The log never holds the setup URL.
+- The installer writes a log with mode 600 to `~/.local/state/mothtrap/` and prints its path in the `Log:` line. Read it if the `Fix:` line is not enough. The log never holds the setup URL.
 - In localhost mode, the container listens on `127.0.0.1` of the server only, on the port of `MOTHTRAP_HTTP_PORT` (default `8080`). In domain mode, it listens on the ports 80 and 443 of all interfaces. Inside the container, the app always listens on port 8080.
 - To see each command before it runs, add `--dry-run`.
 
@@ -80,8 +80,8 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 |---|---|---|
 | `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.4.0`, so that a second run does not upgrade. |
 | `MOTHTRAP_HTTP_PORT` | `8080` | The host port in localhost mode. |
-| `MOTHTRAP_CONTAINER` | `rustybar` | The container name. In the next steps, replace `rustybar` after `docker exec` with this name. |
-| `MOTHTRAP_VOLUME` | `rustybar` | The volume of `/data`. It holds the database, the event spool and the app key. |
+| `MOTHTRAP_CONTAINER` | `mothtrap` | The container name. In the next steps, replace `mothtrap` after `docker exec` with this name. |
+| `MOTHTRAP_VOLUME` | `mothtrap` | The volume of `/data`. It holds the database, the event spool and the app key. When only the volume `rustybar` of an install of v0.4.0 or older exists, the installer keeps it. |
 | `MOTHTRAP_NETWORK` | none | A Docker network that the container joins, for example the network of a mail container or a webhook receiver. The network must exist. Each run makes a new container, so set it on each run. The option `--network=<name>` does the same. |
 
 Before v0.5.0, these variables started with `RUSTYBAR_`. The old names work until v1.0.0. The installer shows a warning for each old name.
@@ -90,22 +90,32 @@ For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
-  | MOTHTRAP_VERSION=0.4.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=rustybar-test MOTHTRAP_VOLUME=rustybar-test \
+  | MOTHTRAP_VERSION=0.4.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
     bash -s -- --non-interactive
 ```
 
 Use the same values each time that you run the installer for that instance. Another `MOTHTRAP_VOLUME` starts an empty instance.
 
+### Upgrade from v0.4.0 or older
+
+v0.5.0 renamed rustybar to Mothtrap. The image is now `ghcr.io/amedina068/mothtrap`, and the command in the container is `mothtrap`. The data does not move.
+
+- Run the installer again. When no variable names the container or the volume, it finds the container `rustybar` and the volume `rustybar` of the old install. It keeps the old volume and replaces the old container with the container `mothtrap`.
+- If you start the container yourself, change only the image name. Keep the old volume: `-v rustybar:/data`.
+- Run each command as `docker exec mothtrap mothtrap <command>`.
+- The MCP servers are now `mothtrap` and `mothtrap-admin`. Run `docker exec mothtrap mothtrap mcp:connect` again, and replace the old MCP config.
+- Each user logs in one more time, because the session cookie has a new name.
+
 ### Upgrade from v0.2.0
 
 v0.2.0 is the last PHP image. The new image is one Rust binary. It uses the same volume, the same app key file and the same variables. To upgrade, run the installer again, or run `docker pull` and start a new container with the same volume. With Compose, run `docker compose pull` (or `docker compose up -d --build`).
 
-- The first start runs the new migrations. During the migrations, the health check prints `waiting: rustybar runs the migrations`.
-- Never start the new image with an empty or a new volume on a database with data. The app key is in the volume. With no key, the container stops with the message `The database has data, but rustybar has no app key.` Restore the volume or set `APP_KEY`.
+- The first start runs the new migrations. During the migrations, the health check prints `waiting: Mothtrap runs the migrations`.
+- Never start the new image with an empty or a new volume on a database with data. The app key is in the volume. With no key, the container stops with the message `The database has data, but Mothtrap has no app key.` Restore the volume or set `APP_KEY`.
 - `CACHE_STORE=file` is not supported. The image uses `database` and prints one warning line. Remove `CACHE_STORE` from your settings.
-- In the container, run each command as `rustybar <command>`. For example: `docker exec rustybar rustybar setup-url`.
+- In the container, run each command as `mothtrap <command>`. For example: `docker exec mothtrap mothtrap setup-url`.
 - Breaking (v0.3.1): the commands have no `rustybar:` prefix. For example, the setup URL command is `setup-url`. An old name gets an unknown command error. The v0.3.1 section of `CHANGELOG.md` has the table of old and new names.
-- Breaking: the image has no `php` command. Change the MCP config command from `php artisan mcp:start rustybar-admin` to `rustybar mcp:start rustybar-admin`. Run `docker exec rustybar rustybar mcp:connect` to print the new config.
+- Breaking: the image has no `php` command. Change the MCP config command from `php artisan mcp:start rustybar-admin` to `mothtrap mcp:start mothtrap-admin`. Run `docker exec mothtrap mothtrap mcp:connect` to print the new config.
 - `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR` and `RUSTYBAR_INGEST_HEALTH_URL` of v0.2.0 have no effect. The app serves the ingest and `/healthz` on port 8080.
 
 ### Postgres mode (only if the human asks for it)
@@ -114,7 +124,7 @@ The default database is SQLite. Use Postgres 17 only if the human asks for it. r
 
 ```bash
 git clone https://github.com/amedina068/rustybar.git
-cd rustybar
+cd mothtrap
 cat > .env <<EOF
 COMPOSE_PROFILES=postgres
 DB_CONNECTION=pgsql
@@ -129,13 +139,13 @@ EOF
 - Start the stack with `docker compose up -d --build`.
 - Run `docker compose ps` every 10 seconds. Continue when the `web` service shows `healthy`.
 - If `web` is not `healthy` after 5 minutes, run `docker compose logs --tail 50 web`. Report the last error line.
-- In the next steps, replace `docker exec rustybar` with `docker compose exec -T web`. Run it in the `rustybar` folder. The stack also names the container `rustybar` (`MOTHTRAP_CONTAINER`), so `docker exec rustybar` works too.
+- In the next steps, replace `docker exec mothtrap` with `docker compose exec -T web`. Run it in the `mothtrap` folder. The stack also names the container `mothtrap` (`MOTHTRAP_CONTAINER`), so `docker exec mothtrap` works too.
 - Never run `docker compose down -v`. It deletes the database volume.
 
 ## 4. Create the owner and an API token
 
 ```bash
-docker exec rustybar rustybar install \
+docker exec mothtrap mothtrap install \
   --name="Ada Lovelace" --email=ada@example.com --project=Backend \
   --with-token=agent --json --no-interaction
 ```
@@ -168,13 +178,13 @@ Read these fields from `data`:
 ## 5. Check the instance
 
 ```bash
-docker exec rustybar rustybar doctor --json --no-interaction
+docker exec mothtrap mothtrap doctor --json --no-interaction
 ```
 
 `data.checks` is a list. Each check has `id`, `status`, `message` and `fix`. `status` is `ok`, `warn` or `fail`.
 
-1. If a check has `fail`, run `rustybar doctor --fix --json --no-interaction` one time. This applies only safe fixes.
-2. Run `rustybar doctor --json --no-interaction` again.
+1. If a check has `fail`, run `mothtrap doctor --fix --json --no-interaction` one time. This applies only safe fixes.
+2. Run `mothtrap doctor --json --no-interaction` again.
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
@@ -182,7 +192,7 @@ On a new instance, the `mail` check is `warn`, because the alert emails go to th
 
 The `legacy_protocols` check is `warn` when a project sent Sentry or Rollbar payloads in the last 7 days. The Sentry and Rollbar SDKs are deprecated, removed in v1.0.0. This warning does not stop the install. Tell the human to move each app to a rustybar SDK before v1.0.0.
 
-For a short summary of the instance, run `rustybar status --json --no-interaction`.
+For a short summary of the instance, run `mothtrap status --json --no-interaction`.
 
 ## 6. Send a test event
 
@@ -208,7 +218,7 @@ Run these commands on the computer where the agent runs, not in the container. F
 
 ```bash
 export MOTHTRAP_TOKEN='<token>'
-claude mcp add --transport http rustybar https://errors.example.com/mcp \
+claude mcp add --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
@@ -217,8 +227,8 @@ Codex reads `MOTHTRAP_TOKEN` each time that it starts. Keep the variable in the 
 To show the command again, or to make a new token:
 
 ```bash
-docker exec rustybar rustybar mcp:connect --client=claude --json
-docker exec rustybar rustybar mcp:connect --client=claude --token=new --json
+docker exec mothtrap mothtrap mcp:connect --client=claude --json
+docker exec mothtrap mothtrap mcp:connect --client=claude --token=new --json
 ```
 
 `--client` also accepts `codex`, `cursor` and `json`.
@@ -230,17 +240,17 @@ To test the connection, call the `list-issues` tool. After step 6, the list has 
 A second MCP server operates the instance: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH and `docker exec`, with no token and no open port:
 
 ```bash
-claude mcp add rustybar-admin -- ssh <host> docker exec -i rustybar rustybar mcp:start rustybar-admin
+claude mcp add mothtrap-admin -- ssh <host> docker exec -i mothtrap mothtrap mcp:start mothtrap-admin
 ```
 
-`rustybar` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `rustybar`). `rustybar mcp:connect` prints this command with the name of the container.
+The first `mothtrap` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `mothtrap`). `mothtrap mcp:connect` prints this command with the name of the container.
 
 A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
 
 Keep the two MCP servers apart:
 
 - By default, the HTTP route `/mcp/admin` is off. Do not set `MCP_ADMIN_ENABLED=true`. Use the SSH command above.
-- Do not connect `rustybar` and `rustybar-admin` to the same agent session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
+- Do not connect `mothtrap` and `mothtrap-admin` to the same agent session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
 
 ## 8. Report to the human
 
@@ -252,7 +262,7 @@ Give the human these items:
 - The next step: "Log in. The first-run page shows the SDK snippets for your app. To add people, open Members and copy an invitation link."
 - The `connect.env` and `connect.claude` lines, if the human runs the agent on another computer.
 - The results of step 5 that are not `ok`.
-- This warning: "Back up the `rustybar` volume. It holds the database and `APP_KEY`."
+- This warning: "Back up the `mothtrap` volume. It holds the database and `APP_KEY`."
 
 ## Server size
 
@@ -270,7 +280,7 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 - Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
 - A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit on the settings page of the project.
 - One client address can send 100 events each minute with a browser key (`rbp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `MOTHTRAP_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
-- If a reverse proxy on the host sends the requests to rustybar, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `rustybar doctor` warns about this case.
+- If a reverse proxy on the host sends the requests to rustybar, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `mothtrap doctor` warns about this case.
 - The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
 
 ### Disk
@@ -289,8 +299,8 @@ disk = bytes for each event × events in the retention period × 1.5
 To find your own value on SQLite, divide the size of the database file by the count of events:
 
 ```bash
-docker exec rustybar du -b /data/database.sqlite
-docker exec rustybar sqlite3 /data/database.sqlite "SELECT count(*) FROM events"
+docker exec mothtrap du -b /data/database.sqlite
+docker exec mothtrap sqlite3 /data/database.sqlite "SELECT count(*) FROM events"
 ```
 
 ### Retention
@@ -326,13 +336,13 @@ Postgres does not increase the ingest limit. In the tests, Postgres wrote about 
 | Symptom | Action |
 |---|---|
 | `Port 80 is in use` or `Port 443 is in use` | Find the process with `sudo ss -ltnp`. Ask the human before you stop it. |
-| `The container stopped.` | Run `docker logs --tail 50 rustybar`. Report the last error line. |
+| `The container stopped.` | Run `docker logs --tail 50 mothtrap`. Report the last error line. |
 | The browser shows `Error 400` and `This address is not set up` | The app does not know the address in the browser. For a domain, set `APP_DOMAIN`. For the IP address of the server, set `APP_URL=http://<ip>:<port>`. To accept one more address, set `TRUSTED_HOSTS`. Then start the container again with the same volume. |
 | The browser cannot open the domain | Run `getent hosts <domain>`. It must return the IP address of the server. If not, the DNS record is missing. |
 | No HTTPS certificate | Make sure that ports 80 and 443 are open in the firewall. Caddy needs both. |
 | The SDK gets `403` | The DSN or the token is not correct, or the key is not active. Copy the values from the first-run page again. |
-| The ingest does not answer | Run `docker exec rustybar curl -fsS http://127.0.0.1:8080/healthz`. Then run `docker exec rustybar rustybar doctor --json`. |
-| The setup URL is lost | Run `docker exec rustybar rustybar setup-url --json`. |
-| A user cannot log in | Run `docker exec rustybar rustybar user:password <email> --json`. Give the one-time link in `data` to the user. |
+| The ingest does not answer | Run `docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz`. Then run `docker exec mothtrap mothtrap doctor --json`. |
+| The setup URL is lost | Run `docker exec mothtrap mothtrap setup-url --json`. |
+| A user cannot log in | Run `docker exec mothtrap mothtrap user:password <email> --json`. Give the one-time link in `data` to the user. |
 | A user lost the two-factor device | Add `--reset-two-factor` to the command above. |
-| `users_without_owner`, exit code `3` | Run `docker exec rustybar rustybar user:list --json`. Ask the human which user becomes the owner. |
+| `users_without_owner`, exit code `3` | Run `docker exec mothtrap mothtrap user:list --json`. Ask the human which user becomes the owner. |

@@ -1,6 +1,6 @@
 // The driver of the browser case. It serves dist/ on http://localhost:8000
 // and opens one page for each target of COMPAT_TARGETS in Chromium, Firefox
-// or WebKit. The SDK in the page sends to http://rustybar:8080 (the proxy),
+// or WebKit. The SDK in the page sends to http://mothtrap:8080 (the proxy),
 // a different origin, so the browser does the real CORS checks.
 //
 // Output lines for the orchestrator:
@@ -64,7 +64,7 @@ async function visit(browser, tag, prefix, sdk, endpoints, steps) {
     if (isSdkError(text)) console.log(`${prefix}[${tag}]: ${clean(text)}`);
   });
   page.on('requestfailed', (request) => {
-    if (request.url().includes('rustybar:8080')) {
+    if (request.url().includes('mothtrap:8080')) {
       const path = new URL(request.url()).pathname;
       console.log(`${prefix}[${tag}]: ${request.method()} ${path} failed in the browser: ${request.failure()?.errorText}`);
     }

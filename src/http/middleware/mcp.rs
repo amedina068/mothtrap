@@ -28,7 +28,7 @@ use crate::services::api_tokens::ApiToken;
 pub const MAX_BODY: usize = 1024 * 1024;
 
 pub const PRODUCT_TOKEN_MESSAGE: &str =
-    "This route needs an API token with a product ability. Create one with rustybar token:create --name=agent.";
+    "This route needs an API token with a product ability. Create one with mothtrap token:create --name=agent.";
 
 pub const ADMIN_TOKEN_MESSAGE: &str =
     "This route needs an owner token with the instance_admin ability that expires in 7 days or less.";

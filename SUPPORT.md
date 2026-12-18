@@ -18,7 +18,7 @@ Before you ask, search the old discussions. In your question, give these items:
 - The database: SQLite or Postgres.
 - The SDK and its version, for example `sentry/sentry-laravel` 4.10 or `rollbar.js` 2.26.
 - The steps that you did and the full error.
-- The output of `docker exec rustybar rustybar doctor --json`. Remove the tokens and the DSNs first.
+- The output of `docker exec mothtrap mothtrap doctor --json`. Remove the tokens and the DSNs first.
 
 ## Report a bug or ask for a feature
 

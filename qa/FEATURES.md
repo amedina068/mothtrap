@@ -722,12 +722,12 @@ QA steps:
 ### F-38 Instance-admin MCP server
 
 - Role: the operator of the server.
-- Location: `<cli>`, then `mcp:start rustybar-admin` over stdio. The HTTP route exists only if the operator turns it on.
+- Location: `<cli>`, then `mcp:start mothtrap-admin` over stdio. The HTTP route exists only if the operator turns it on.
 - Must do: give the status, the doctor, the users, the tokens, the projects, the queue and the ingest health. A tool that changes data first returns a preview and changes nothing until `confirm: true`.
 
 QA steps:
 
-1. Start the server with `<cli> mcp:start rustybar-admin`. Send `initialize` and `tools/list` over stdin. Expected: the admin tools.
+1. Start the server with `<cli> mcp:start mothtrap-admin`. Send `initialize` and `tools/list` over stdin. Expected: the admin tools.
 2. Call `get-instance-status`. Expected: the same data as `status --json`.
 3. Call `invite-user` with `qa.admin@example.com` and no `confirm`. Expected: a preview with "Nothing changed." No invitation exists.
 4. Call it again with `confirm: true`. Expected: an invitation link that works for 7 days.

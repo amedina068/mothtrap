@@ -18,7 +18,7 @@ use crate::models::{KeyKind, KeyScope, ProjectKey};
 use crate::support::utc;
 
 /// The start of the cache key. The id of the key follows it.
-pub const CACHE_PREFIX: &str = "rustybar:server-key-in-browser:";
+pub const CACHE_PREFIX: &str = "mothtrap:server-key-in-browser:";
 
 /// The days that the cache keeps a record. A rotate hides the record before that time.
 const KEEP_DAYS: i64 = 365;

@@ -60,7 +60,7 @@ pub async fn create(session: Session) -> Page {
 /// `POST /forgot-password`. A second request for one email within 60 seconds gets an error on
 /// `email`, for an unknown email too, so the answer does not show who has an account.
 pub async fn store(passwords: Passwords<User>, Valid(form): Valid<ForgotPassword>) -> laravel::Result<Redirect> {
-    let throttle = format!("rustybar:password-reset-request:{}", form.email);
+    let throttle = format!("mothtrap:password-reset-request:{}", form.email);
 
     if !cache::add(&throttle, true, RESEND_SECONDS.seconds()).await? {
         invalid!(email => WAIT);

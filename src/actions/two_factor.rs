@@ -165,14 +165,14 @@ pub async fn verify_code(user: &User, code: &str) -> laravel::Result<bool> {
         return Ok(false);
     };
 
-    let last_key = format!("rustybar:two-factor:last-step:{}", user.id);
+    let last_key = format!("mothtrap:two-factor:last-step:{}", user.id);
     let last = cache::get::<i64>(&last_key).await?;
 
     if last.is_some_and(|last| step <= last) {
         return Ok(false);
     }
 
-    let claim = format!("rustybar:two-factor:step:{}:{step}", user.id);
+    let claim = format!("mothtrap:two-factor:step:{}:{step}", user.id);
     if !cache::add(&claim, true, REPLAY_MINUTES.minutes()).await? {
         return Ok(false);
     }

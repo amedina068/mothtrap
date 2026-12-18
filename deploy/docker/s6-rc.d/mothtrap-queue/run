@@ -8,7 +8,7 @@
 # The worker writes no line for each job. The error of a failed job still
 # goes to the log. Set MOTHTRAP_QUEUE_VERBOSE=true to see a line for each job.
 # The worker stops after one hour, and s6 starts a new process.
-. /etc/rustybar/env.sh
+. /etc/mothtrap/env.sh
 
 if [ "${MOTHTRAP_QUEUE_WORKER:-true}" != "true" ]; then
     exec s6-pause
@@ -24,5 +24,5 @@ quiet="--quiet"
 [ "${MOTHTRAP_QUEUE_VERBOSE:-false}" = "true" ] && quiet=""
 
 # shellcheck disable=SC2086
-exec /app/rustybar queue:work "${QUEUE_CONNECTION}" $quiet \
+exec /app/mothtrap queue:work "${QUEUE_CONNECTION}" $quiet \
     --queue=default --sleep=1 --max-time=3600 --no-interaction

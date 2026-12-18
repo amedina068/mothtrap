@@ -1,20 +1,20 @@
 # The stack of the SDK compat suite. compat/run.sh starts it. Do not start it
 # by hand unless you debug a case.
 #
-#   rustybar-core  the rustybar image under test, on a new volume
-#   proxy          the recording proxy. Its network alias is "rustybar", so
-#                  each SDK sends to http://rustybar:8080 through the proxy.
+#   mothtrap-core  the Mothtrap image under test, on a new volume
+#   proxy          the recording proxy. Its network alias is "mothtrap", so
+#                  each SDK sends to http://mothtrap:8080 through the proxy.
 #
-# Each case runs in its own container on the network rustybar-compat.
+# Each case runs in its own container on the network mothtrap-compat.
 # The host ports are in the range of the compat stream (48200-48249).
-name: rustybar-compat
+name: mothtrap-compat
 
 services:
-  rustybar-core:
-    image: ${MOTHTRAP_IMAGE:-rustybar-compat:local}
-    container_name: rustybar-compat-core
+  mothtrap-core:
+    image: ${MOTHTRAP_IMAGE:-mothtrap-compat:local}
+    container_name: mothtrap-compat-core
     environment:
-      APP_URL: http://rustybar:8080
+      APP_URL: http://mothtrap:8080
       LOG_LEVEL: warning
     volumes:
       - data:/data
@@ -27,11 +27,11 @@ services:
     build:
       context: .
       dockerfile: harness/proxy.Dockerfile
-    image: rustybar-compat-proxy:local
-    container_name: rustybar-compat-proxy
+    image: mothtrap-compat-proxy:local
+    container_name: mothtrap-compat-proxy
     user: "${COMPAT_UID:-1000}:${COMPAT_GID:-1000}"
     environment:
-      UPSTREAM: rustybar-core:8080
+      UPSTREAM: mothtrap-core:8080
       LISTEN: 0.0.0.0:8080
       LOG: /log/requests.jsonl
       # run.sh --capture sets this folder. The proxy then saves the first request bodies of each tag.
@@ -43,11 +43,11 @@ services:
     networks:
       compat:
         aliases:
-          - rustybar
+          - mothtrap
 
 networks:
   compat:
-    name: rustybar-compat
+    name: mothtrap-compat
 
 volumes:
   data:

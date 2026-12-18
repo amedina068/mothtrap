@@ -1,22 +1,22 @@
 # syntax=docker/dockerfile:1
 
-# One image runs all of rustybar. One Rust binary (/app/rustybar) is the
+# One image runs all of Mothtrap. One Rust binary (/app/mothtrap) is the
 # dashboard, the ingest of the SDKs, the queue worker and the scheduler.
 # s6-overlay keeps these processes running:
-#   - rustybar-web: the HTTP server on port 8080 (dashboard, ingest, /healthz)
-#   - rustybar-queue: the queue worker (queue:work)
-#   - rustybar-scheduler: the scheduler (schedule:work)
-#   - rustybar-alerts: the alert dispatcher (alerts:dispatch --loop)
-#   - rustybar-caddy: Caddy with automatic HTTPS, only when APP_DOMAIN is set
-#   - rustybar-ready: prints the URL to open
-# The oneshot rustybar-init runs first: it prepares /data, the app key and
-# the migrations (deploy/docker/rustybar/init.sh).
+#   - mothtrap-web: the HTTP server on port 8080 (dashboard, ingest, /healthz)
+#   - mothtrap-queue: the queue worker (queue:work)
+#   - mothtrap-scheduler: the scheduler (schedule:work)
+#   - mothtrap-alerts: the alert dispatcher (alerts:dispatch --loop)
+#   - mothtrap-caddy: Caddy with automatic HTTPS, only when APP_DOMAIN is set
+#   - mothtrap-ready: prints the URL to open
+# The oneshot mothtrap-init runs first: it prepares /data, the app key and
+# the migrations (deploy/docker/mothtrap/init.sh).
 #
 # The volume /data holds the SQLite database, the app key, the storage
 # folder, the spool of the ingest and the Caddy certificates. With no
 # variables, the image runs SQLite on port 8080:
 #
-#   docker run -d -p 8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar
+#   docker run -d -p 8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap
 #
 # docker-compose.yml also runs this image with Postgres 17 (the "postgres"
 # profile).
@@ -119,7 +119,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     mkdir -p src; \
     echo 'fn main() {}' > src/main.rs; \
     : > src/lib.rs; \
-    cargo zigbuild --release --locked --target "$target" --bin rustybar; \
+    cargo zigbuild --release --locked --target "$target" --bin mothtrap; \
     rm -r src
 
 # The build reads the migrations, the schema dump, the SDK snippets, the
@@ -139,8 +139,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     set -eu; \
     target="$(musl-target "$TARGETARCH")"; \
     touch src/main.rs src/lib.rs build.rs; \
-    cargo zigbuild --release --locked --target "$target" --bin rustybar; \
-    cp "target/$target/release/rustybar" /rustybar
+    cargo zigbuild --release --locked --target "$target" --bin mothtrap; \
+    cp "target/$target/release/mothtrap" /mothtrap
 
 ############################################
 # The Caddy binary for automatic HTTPS
@@ -158,40 +158,40 @@ ENV APP_VERSION=${APP_VERSION}
 
 # s6-overlay keeps the services running. curl is for the health check, the
 # ready service and the commands of INSTALL.md. sqlite (the sqlite3 CLI) is
-# for the compat suite and for backups. The user rustybar has the uid and the
+# for the compat suite and for backups. The user mothtrap has the uid and the
 # gid 33, as www-data in the v0.2.0 image, so an old /data volume stays
 # writable after an upgrade.
 RUN apk add --no-cache ca-certificates curl s6-overlay sqlite tzdata \
-    && addgroup -S -g 33 rustybar \
-    && adduser -S -D -H -u 33 -G rustybar -h /app -s /sbin/nologin rustybar \
+    && addgroup -S -g 33 mothtrap \
+    && adduser -S -D -H -u 33 -G mothtrap -h /app -s /sbin/nologin mothtrap \
     && mkdir -p /data /run \
-    && chown rustybar:rustybar /data /run
+    && chown mothtrap:mothtrap /data /run
 
 COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
 COPY deploy/docker/Caddyfile /etc/caddy/Caddyfile
 
-# --chmod also sets the mode of the new folder /etc/rustybar, so it must keep
+# --chmod also sets the mode of the new folder /etc/mothtrap, so it must keep
 # the x bit.
-COPY --chmod=755 deploy/docker/rustybar/env.sh deploy/docker/rustybar/init.sh /etc/rustybar/
-COPY --chmod=755 deploy/docker/rustybar/rustybar /usr/local/bin/rustybar
+COPY --chmod=755 deploy/docker/mothtrap/env.sh deploy/docker/mothtrap/init.sh /etc/mothtrap/
+COPY --chmod=755 deploy/docker/mothtrap/mothtrap /usr/local/bin/mothtrap
 COPY deploy/docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 
 # The app reads public/, resources/views/ and storage/ from APP_BASE_PATH.
 # storage/ is a link to /data/storage, so the sessions and the files of the
 # app stay in the volume.
 WORKDIR /app
-COPY --from=binary /rustybar /app/rustybar
+COPY --from=binary /mothtrap /app/mothtrap
 COPY resources/views/ /app/resources/views/
 COPY --from=assets /src/public/ /app/public/
 RUN ln -s /data/storage /app/storage
 
-USER rustybar
+USER mothtrap
 
 # The defaults for one container with SQLite. Each value can change with -e.
 # APP_URL has no default here: env.sh derives it from APP_DOMAIN, or uses
 # http://localhost:8080. SERVER_PORT has no default here: env.sh uses
 # NGINX_HTTP_PORT (a v0.2.0 variable), else 8080.
-ENV APP_NAME=rustybar \
+ENV APP_NAME=Mothtrap \
     APP_ENV=production \
     APP_DEBUG=false \
     APP_BASE_PATH=/app \
@@ -221,10 +221,10 @@ STOPSIGNAL SIGTERM
 
 # The start script runs the migrations before the server starts. During an
 # upgrade of a large database, they can run for many minutes. While
-# /run/rustybar/starting exists, the check passes with the output
-# "waiting: rustybar runs the migrations", so the container does not become
+# /run/mothtrap/starting exists, the check passes with the output
+# "waiting: Mothtrap runs the migrations", so the container does not become
 # unhealthy.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=300s --start-interval=2s --retries=3 \
-    CMD ["sh", "-c", "curl --silent --fail --output /dev/null http://127.0.0.1:${SERVER_PORT:-${NGINX_HTTP_PORT:-8080}}/up && exit 0; [ -e /run/rustybar/starting ] || exit 1; echo 'waiting: rustybar runs the migrations'"]
+    CMD ["sh", "-c", "curl --silent --fail --output /dev/null http://127.0.0.1:${SERVER_PORT:-${NGINX_HTTP_PORT:-8080}}/up && exit 0; [ -e /run/mothtrap/starting ] || exit 1; echo 'waiting: Mothtrap runs the migrations'"]
 
 ENTRYPOINT ["/init"]

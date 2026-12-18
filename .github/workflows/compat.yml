@@ -1,7 +1,7 @@
 name: SDK compat
 
 # Runs the SDK compat suite (compat/) with the pinned SDK versions of
-# compat/versions.lock. Each job builds the rustybar image, starts it on a new
+# compat/versions.lock. Each job builds the Mothtrap image, starts it on a new
 # volume, and runs one group of cases. compat/README.md describes the suite.
 #
 # Since v0.4.0, the suite does not run on each push. The contract suite of
@@ -75,21 +75,21 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # The same cache as the Docker build of ci.yml, so this build is fast.
-      - name: Build the rustybar image
+      - name: Build the Mothtrap image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: app
           platforms: linux/amd64
           load: true
-          tags: rustybar-compat:local
+          tags: mothtrap-compat:local
           cache-from: type=gha
 
       - name: Run the compat cases
         env:
           COMPAT_SKIP_UNIT: "1"
           COMPAT_OUT: ${{ runner.temp }}/compat-results
-        run: compat/run.sh --image rustybar-compat:local ${{ matrix.cases }}
+        run: compat/run.sh --image mothtrap-compat:local ${{ matrix.cases }}
 
       - name: Write the result table to the job summary
         if: always()

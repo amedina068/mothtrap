@@ -10,9 +10,9 @@ use laravel::cache;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
-pub const QUEUE: &str = "rustybar:heartbeat:queue";
+pub const QUEUE: &str = "mothtrap:heartbeat:queue";
 
-pub const SCHEDULER: &str = "rustybar:heartbeat:scheduler";
+pub const SCHEDULER: &str = "mothtrap:heartbeat:scheduler";
 
 /// A beat older than this many seconds is stale.
 pub const STALE_AFTER_SECONDS: i64 = 300;

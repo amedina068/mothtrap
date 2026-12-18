@@ -24,7 +24,7 @@ pub struct Mothtrap {
     #[env(with = api_rate_limit, default = NonZeroU32::new(300).expect("300 is not 0"))]
     pub api_rate_limit: NonZeroU32,
     /// Serves the instance-admin MCP server over HTTP at `/mcp/admin`. The stdio server
-    /// (`mcp:start rustybar-admin`) does not need it.
+    /// (`mcp:start mothtrap-admin`) does not need it.
     #[env("MCP_ADMIN_ENABLED", default = false)]
     pub mcp_admin_enabled: bool,
     /// The ingest of this process. False when another container runs the ingest.
@@ -38,7 +38,7 @@ pub struct Mothtrap {
     #[env("APP_VERSION")]
     pub app_version: Option<String>,
     /// The name of the container of this app. `install.sh` and the compose files set it. The
-    /// app prints it in the `docker exec` commands that it shows. The default is `rustybar`.
+    /// app prints it in the `docker exec` commands that it shows. The default is `mothtrap`.
     #[env(with = container)]
     pub container: Option<String>,
     /// The old `RUSTYBAR_*` names that have a value. The server logs a warning for them at start,

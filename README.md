@@ -5,9 +5,9 @@
 A self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work. You keep your errors on your own server.
 
 ```bash
-docker run -d --name rustybar -p 127.0.0.1:8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar
-docker logs -f rustybar
-#   ✓ rustybar is ready (5s)
+docker run -d --name mothtrap -p 127.0.0.1:8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap
+docker logs -f mothtrap
+#   ✓ Mothtrap is ready (5s)
 #   → Open http://localhost:8080/setup?token=...
 ```
 
@@ -21,7 +21,7 @@ The app answers only at its own URL. The default URL is `http://localhost:8080`.
 | **The first-run page** | **The client keys** |
 | ![The first-run page with the DSN, the Rollbar token, the endpoints and the SDK snippets](.github/screenshots/first-event.webp) | ![The Sentry DSN and the Rollbar tokens of a project](.github/screenshots/keys.webp) |
 
-The screenshots show the demo data of `rustybar demo`.
+The screenshots show the demo data of `mothtrap demo`.
 
 ## What rustybar is
 
@@ -578,24 +578,24 @@ The installer asks for one value, the domain. It checks Docker and the ports, st
 To start the container yourself, set `APP_DOMAIN` and publish ports 80 and 443:
 
 ```bash
-docker run -d --name rustybar --restart unless-stopped \
+docker run -d --name mothtrap --restart unless-stopped \
   -p 80:80 -p 443:443 -p 443:443/udp \
   -e APP_DOMAIN=errors.example.com \
-  -v rustybar:/data \
-  ghcr.io/amedina068/rustybar
+  -v mothtrap:/data \
+  ghcr.io/amedina068/mothtrap
 ```
 
 HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN` is the only required variable. The app derives the URL and the cookie settings from it. The DSN of each project uses the same host.
 
 - To put the app behind your own proxy, set `CADDY_ENABLED=false` and send the traffic to port 8080. The proxy must send the ingest routes (`/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`) to the same port.
-- If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `rustybar doctor` warns when requests come from a private address that is not a trusted proxy.
-- Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `rustybar doctor` warns about `*`.
+- If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `mothtrap doctor` warns when requests come from a private address that is not a trusted proxy.
+- Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `mothtrap doctor` warns about `*`.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
 
-A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/rustybar .`
+A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/mothtrap .`
 
 ## Server size
 
@@ -624,7 +624,7 @@ The `invite-user` tool of the instance-admin MCP server makes the same invitatio
 ### If an account is stolen
 
 - A password reset with the "Forgot password" link revokes each API token of the user.
-- A password change on the Security page does not revoke the API tokens. To revoke them, run `rustybar token:list --user=<email>`, then run `rustybar token:revoke <id>` for each token.
+- A password change on the Security page does not revoke the API tokens. To revoke them, run `mothtrap token:list --user=<email>`, then run `mothtrap token:revoke <id>` for each token.
 - A change of the email address needs the current password. rustybar sends a notice to the old address.
 
 ## Install with an AI agent
@@ -639,18 +639,18 @@ The agent installs the app, creates the owner and makes an API token. Its last s
 
 ```bash
 export MOTHTRAP_TOKEN='<token>'
-claude mcp add --transport http rustybar https://errors.example.com/mcp \
+claude mcp add --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-To show the lines again, run `docker exec rustybar rustybar mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
+To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
 
 With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
 
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 
 ```bash
-claude mcp add rustybar-admin -- ssh my-server docker exec -i rustybar rustybar mcp:start rustybar-admin
+claude mcp add mothtrap-admin -- ssh my-server docker exec -i mothtrap mothtrap mcp:start mothtrap-admin
 ```
 
 ## Postgres
@@ -703,9 +703,17 @@ To upgrade from v0.3.7 or from v0.4.0-beta.1, read the v0.4.0 section of [CHANGE
 Run the installer again. Or pull the image and start a new container with the same volume:
 
 ```bash
-docker pull ghcr.io/amedina068/rustybar
+docker pull ghcr.io/amedina068/mothtrap
+docker rm -f mothtrap
+docker run -d --name mothtrap ...   # the same command as before
+```
+
+To upgrade from v0.4.0 or older, read the upgrade note of v0.5.0 in [CHANGELOG.md](CHANGELOG.md). v0.5.0 renamed the image to `ghcr.io/amedina068/mothtrap` and the command to `mothtrap`. Keep the volume of the old install. Its default name is `rustybar`. The installer finds the old container and the old volume. To do it yourself:
+
+```bash
+docker pull ghcr.io/amedina068/mothtrap
 docker rm -f rustybar
-docker run -d --name rustybar ...   # the same command as before
+docker run -d --name mothtrap ... -v rustybar:/data ghcr.io/amedina068/mothtrap
 ```
 
 The container runs the new migrations when it starts. On a large database, they can take minutes. During that time, the health check shows "waiting" and the container does not become unhealthy. If the app serves before the migrations are complete, the ingest keeps the events in its spool and logs "waiting for the schema". When the migrations are complete, it writes the events to the database.
@@ -715,10 +723,10 @@ The container runs the new migrations when it starts. On a large database, they 
 The `/data` volume holds all the data: the SQLite database, the event spool, the generated `APP_KEY` and the TLS certificates.
 
 ```bash
-docker stop rustybar
-docker run --rm -v rustybar:/data -v "$PWD":/backup alpine \
-  tar czf /backup/rustybar-$(date +%F).tar.gz -C /data .
-docker start rustybar
+docker stop mothtrap
+docker run --rm -v mothtrap:/data -v "$PWD":/backup alpine \
+  tar czf /backup/mothtrap-$(date +%F).tar.gz -C /data .
+docker start mothtrap
 ```
 
 While the container is stopped, the SDKs cannot send events.
@@ -746,18 +754,18 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `mcp:connect` | Prints the line that connects an AI agent. |
 
-Run a command in the container: `docker exec rustybar rustybar doctor`.
+Run a command in the container: `docker exec mothtrap mothtrap doctor`.
 
 The ingest has its own health route, `/healthz`. It answers `503` when the database does not answer. The container serves it on port 8080. On the host, use the port of the container: 8080 by default, or the `MOTHTRAP_HTTP_PORT` of the installer.
 
 ```bash
 curl http://localhost:8080/healthz
-docker exec rustybar curl -fsS http://127.0.0.1:8080/healthz
+docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz
 ```
 
 ## API
 
-The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token with `rustybar token:create`. The rustybar SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
+The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token with `mothtrap token:create`. The rustybar SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
 
 Each instance serves these documents with no login:
 

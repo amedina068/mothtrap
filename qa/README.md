@@ -1,4 +1,4 @@
-# QA persona council for rustybar
+# QA persona council for Mothtrap
 
 This folder is the app pack of the `qa-persona-council` skill. The council tests the whole app as black-box users: mobile, UX, angry, technical, non-technical, accessibility and permissions. The personas get no source code. They get only an app URL, the accounts and the feature catalog.
 
@@ -13,8 +13,8 @@ This folder is the app pack of the `qa-persona-council` skill. The council tests
 
 ## Run the council
 
-1. Open Claude Code in the main checkout of rustybar.
-2. Ask: "Run the QA persona council against rustybar."
+1. Open Claude Code in the main checkout of Mothtrap.
+2. Ask: "Run the QA persona council against Mothtrap."
 3. The director skill boots one instance for each persona, starts the seven personas in parallel, and starts `qa-master` with their reports.
 4. Read the findings and the fix slices in `.council/qa-<date>/`.
 5. Select the slices to fix. The director fixes each slice in its own worktree with a failing test first, and opens one PR for each slice.
@@ -22,7 +22,7 @@ This folder is the app pack of the `qa-persona-council` skill. The council tests
 
 ## Before the first run
 
-- Build the image one time: `docker build -t rustybar-qa:local .` (or let `up.sh` build it).
+- Build the image one time: `docker build -t mothtrap-qa:local .` (or let `up.sh` build it).
 - Make sure that Chromium is at `/usr/bin/chromium`, or that Chrome is installed.
 - Free the ports 18081 to 18087.
 

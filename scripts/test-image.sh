@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests the rustybar image from the outside, as an operator uses it.
+# Tests the Mothtrap image from the outside, as an operator uses it.
 #
 # The checks:
 #   - The first start makes the key file (mode 600) and the setup URL.
@@ -25,9 +25,9 @@
 # its volumes at the end.
 set -eu
 
-image=${1:?Give the image name, for example rustybar:local}
+image=${1:?Give the image name, for example mothtrap:local}
 port=${2:-48151}
-name="rustybar-image-test-$$"
+name="mothtrap-image-test-$$"
 slow="$name-slow"
 nokey="$name-nokey"
 work=$(mktemp -d)
@@ -73,7 +73,7 @@ if [ "$mode" = "600 33" ]; then
 else
     fail "the key file has the mode and owner \"$mode\", expected \"600 33\""
 fi
-setup_url=$(docker exec "$name" rustybar setup-url --no-interaction)
+setup_url=$(docker exec "$name" mothtrap setup-url --no-interaction)
 case "$setup_url" in
     http://localhost:8080/setup\?token=*) pass "setup-url gives the setup URL" ;;
     *) fail "setup-url gave no setup URL: $setup_url" ;;
@@ -86,7 +86,7 @@ else
 fi
 sleep 1
 logs=$(docker logs "$name" 2>&1)
-if printf '%s\n' "$logs" | grep -q '✓ rustybar is ready' && printf '%s\n' "$logs" | grep -qF "→ Open $setup_url"; then
+if printf '%s\n' "$logs" | grep -q '✓ Mothtrap is ready' && printf '%s\n' "$logs" | grep -qF "→ Open $setup_url"; then
     pass "the log shows the ready line and the setup URL"
 else
     fail "the log has no ready line with the setup URL"
@@ -236,9 +236,9 @@ fi
 # spool, and the worker writes them when the row is back. A restart of the
 # web service starts a new worker, which checks the schema again.
 marker=$(sed -n 's/^pub const EXPECTED_MIGRATION: &str = "\(.*\)";/\1/p' "$script_dir/../src/ingest/store/schema.rs")
-web_pid() { docker exec "$name" s6-svstat -p /run/service/rustybar-web; }
+web_pid() { docker exec "$name" s6-svstat -p /run/service/mothtrap-web; }
 sql "DELETE FROM migrations WHERE migration = '$marker'"
-docker exec "$name" s6-svc -r /run/service/rustybar-web
+docker exec "$name" s6-svc -r /run/service/mothtrap-web
 sleep 3
 wait_up
 pid=$(web_pid)
@@ -285,13 +285,13 @@ while [ "$(docker inspect --format '{{.State.Running}}' "$slow")" = "true" ] && 
     sleep 1
 done
 if ! printf '%s' "$states" | grep -q unhealthy \
-    && printf '%s' "$outputs" | grep -q 'waiting: rustybar runs the migrations'; then
+    && printf '%s' "$outputs" | grep -q 'waiting: Mothtrap runs the migrations'; then
     pass "the health check shows waiting while the start script runs"
 else
     fail "the health check while the start script runs (attempts: $attempt):$states"
 fi
 if [ "$(docker inspect --format '{{.State.Running}}' "$slow")" = "false" ] \
-    && docker logs "$slow" 2>&1 | grep -q 'rustybar cannot read the database after 20 seconds'; then
+    && docker logs "$slow" 2>&1 | grep -q 'Mothtrap cannot read the database after 20 seconds'; then
     pass "the container stops when the database does not answer"
 else
     fail "the container does not stop when the database does not answer"
@@ -311,7 +311,7 @@ while [ "$(docker inspect --format '{{.State.Running}}' "$nokey")" = "true" ] &&
     sleep 1
 done
 if [ "$(docker inspect --format '{{.State.Running}}' "$nokey")" = "false" ] \
-    && docker logs "$nokey" 2>&1 | grep -q 'The database has data, but rustybar has no app key' \
+    && docker logs "$nokey" 2>&1 | grep -q 'The database has data, but Mothtrap has no app key' \
     && ! docker run --rm -v "$nokey:/data" --entrypoint test "$image" -e /data/.secrets/app_key; then
     pass "a database with data and no app key stops the start, and no key file is made"
 else

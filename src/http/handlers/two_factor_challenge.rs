@@ -43,7 +43,7 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<Challenge>) -> laravel::
         return Ok(Redirect::to("/login").into_response());
     };
 
-    rate_limit::attempt(&format!("rustybar:two-factor:{}", user.id), Limit::per_minute(5)).await??;
+    rate_limit::attempt(&format!("mothtrap:two-factor:{}", user.id), Limit::per_minute(5)).await??;
 
     let recovery_code = form.recovery_code.as_deref().filter(|code| !code.trim().is_empty());
 
@@ -52,7 +52,7 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<Challenge>) -> laravel::
             invalid!(recovery_code => INVALID_RECOVERY_CODE);
         }
     } else {
-        let failures = format!("rustybar:two-factor-failures:{}", user.id);
+        let failures = format!("mothtrap:two-factor-failures:{}", user.id);
 
         if let Err(lockout) = rate_limit::check(&failures, CODE_FAILURES).await? {
             let minutes = lockout.retry_after().as_secs().div_ceil(60).max(1);

@@ -55,7 +55,7 @@ pub async fn mcp_connect(
                 EXIT_BAD_INPUT,
                 "user_not_found",
                 "No user matches for the new token.",
-                "Run rustybar install first, or give --user=<email>.",
+                "Run mothtrap install first, or give --user=<email>.",
             );
         };
         let abilities: Vec<String> = PRODUCT.iter().map(|ability| (*ability).to_owned()).collect();
@@ -81,7 +81,7 @@ fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
     let client = data["client"].as_str().unwrap_or_default();
 
     if data["token"].is_null() && matches!(client, "claude" | "codex") {
-        output.line("# Set the token first. Create one with rustybar token:create --name=agent.");
+        output.line("# Set the token first. Create one with mothtrap token:create --name=agent.");
         output.line(format!("export {TOKEN_ENV}=<token>"));
     } else if let Some(env) = data["env"].as_str() {
         output.line(env);

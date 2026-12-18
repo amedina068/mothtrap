@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the SDK compat suite. Read compat/README.md for the options.
 #
-#   compat/run.sh                      all cases, against rustybar-compat:local
-#   compat/run.sh --build              build the rustybar image from this repo first
+#   compat/run.sh                      all cases, against mothtrap-compat:local
+#   compat/run.sh --build              build the Mothtrap image from this repo first
 #   compat/run.sh php-sentry browser/sentry-vue
 #   compat/run.sh --list
 #

@@ -5,14 +5,14 @@ use serde_json::{Value, json};
 
 use crate::mcp::ADMIN_HANDLE;
 
-pub const SERVER_NAME: &str = "rustybar";
+pub const SERVER_NAME: &str = "mothtrap";
 pub const TOKEN_ENV: &str = "MOTHTRAP_TOKEN";
 pub const CLIENTS: [&str; 4] = ["claude", "codex", "cursor", "json"];
 
 /// The upgrade note for the MCP configs of v0.2.0. The image has no `php` command, so a config
 /// that starts the admin server with PHP stops working. The text output of `status`
 /// and `doctor` shows it. The commands do not look for old configs.
-pub const V020_CONFIG_NOTE: &str = "Note: an MCP config of v0.2.0 that starts the admin server with PHP stops working. Change its command to rustybar mcp:start rustybar-admin. Run rustybar mcp:connect to print the new config.";
+pub const V020_CONFIG_NOTE: &str = "Note: an MCP config of v0.2.0 that starts the admin server with PHP stops working. Change its command to mothtrap mcp:start mothtrap-admin. Run mothtrap mcp:connect to print the new config.";
 
 /// The URL of `/mcp` on `APP_URL`.
 pub fn url() -> String {
@@ -87,7 +87,7 @@ pub fn codex_toml() -> String {
 }
 
 /// The container name when `MOTHTRAP_CONTAINER` is not set, as in `install.sh`.
-pub const DEFAULT_CONTAINER: &str = "rustybar";
+pub const DEFAULT_CONTAINER: &str = "mothtrap";
 
 /// The name of the container of this app (`MOTHTRAP_CONTAINER`), for the `docker exec`
 /// commands that the app prints.
@@ -110,7 +110,7 @@ fn container_from(value: Option<String>) -> String {
 /// The instance-admin server runs over stdio on the server itself.
 pub fn admin() -> Value {
     let command = format!(
-        "docker exec -i {} rustybar mcp:start {ADMIN_HANDLE}",
+        "docker exec -i {} mothtrap mcp:start {ADMIN_HANDLE}",
         shell_word(&container())
     );
 
@@ -144,10 +144,10 @@ mod tests {
 
     #[test]
     fn the_container_name_comes_from_the_variable() {
-        assert_eq!(container_from(Some("rustybar-dogfood".into())), "rustybar-dogfood");
-        assert_eq!(container_from(Some("  ".into())), "rustybar");
-        assert_eq!(container_from(None), "rustybar");
-        assert_eq!(shell_word("rustybar-dogfood"), "rustybar-dogfood");
+        assert_eq!(container_from(Some("mothtrap-dogfood".into())), "mothtrap-dogfood");
+        assert_eq!(container_from(Some("  ".into())), "mothtrap");
+        assert_eq!(container_from(None), "mothtrap");
+        assert_eq!(shell_word("mothtrap-dogfood"), "mothtrap-dogfood");
         assert_eq!(shell_word("a b"), "'a b'");
     }
 

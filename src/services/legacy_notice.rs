@@ -94,5 +94,5 @@ async fn is_hidden(user_id: UserId, project_id: ProjectId) -> bool {
 }
 
 fn cache_key(user_id: UserId, project_id: ProjectId) -> String {
-    format!("rustybar:legacy-notice:hidden:{user_id}:{project_id}")
+    format!("mothtrap:legacy-notice:hidden:{user_id}:{project_id}")
 }

@@ -108,7 +108,7 @@ async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         return Ok(error(
             "organization_not_found",
             "The organization does not exist.",
-            "Call `list-projects` to read the organization slugs, or run rustybar install first.",
+            "Call `list-projects` to read the organization slugs, or run mothtrap install first.",
         ));
     };
 
@@ -569,7 +569,7 @@ async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> l
         return Ok(error(
             "retry_timed_out",
             "The queue:retry command did not end in 60 seconds, so the tool stopped it.",
-            "Call `get-queue-health` to see which jobs are still failed. Then run rustybar queue:retry on the server and read its output.",
+            "Call `get-queue-health` to see which jobs are still failed. Then run mothtrap queue:retry on the server and read its output.",
         ));
     };
 
@@ -577,7 +577,7 @@ async fn retry_failed_jobs(args: &Args<'_>, arguments: &Map<String, Value>) -> l
         return Ok(error(
             "retry_failed",
             "The queue:retry command did not retry each job.",
-            "Run rustybar queue:retry on the server and read its output.",
+            "Run mothtrap queue:retry on the server and read its output.",
         ));
     }
 

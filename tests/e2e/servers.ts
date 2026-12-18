@@ -7,7 +7,7 @@ import path from 'node:path';
  * database, for the first-run journey (`rustybar e2e:first-run fresh`).
  * `main` uses E2E_PORT (default 8765), and `firstRun` uses E2E_PORT + 1.
  *
- * E2E_BINARY is the app binary. The default is target/debug/rustybar, so
+ * E2E_BINARY is the app binary. The default is target/debug/mothtrap, so
  * run `cargo build` first. CI passes the binary of its build job.
  *
  * The default database is SQLite in tests/e2e/.state. For Postgres, set
@@ -23,7 +23,7 @@ import path from 'node:path';
 const connection = process.env.E2E_DB_CONNECTION ?? 'sqlite';
 const mainPort = Number(process.env.E2E_PORT ?? 8765);
 
-export const binary = process.env.E2E_BINARY ?? 'target/debug/rustybar';
+export const binary = process.env.E2E_BINARY ?? 'target/debug/mothtrap';
 
 /** A fixed key for the e2e servers only. Never use it in production. */
 const APP_KEY = 'base64:ZTJlLXRlc3Qta2V5LW9ubHktZm9yLXBsYXl3cmlnaHQ=';
