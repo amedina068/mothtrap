@@ -9,6 +9,7 @@ pub mod confirm_password;
 pub mod dashboard;
 pub mod email_verification;
 pub mod first_event;
+pub mod github_webhook;
 pub mod home;
 pub mod ingest;
 pub mod invitations;

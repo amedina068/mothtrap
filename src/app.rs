@@ -69,6 +69,7 @@ pub fn configure() -> ApplicationBuilder {
                 .web(routes::web::routes)
                 .api(move |route| routes::api::routes(route, api_limit))
                 .routes(routes::ingest::routes)
+                .routes(routes::integrations::routes)
                 .routes(move |route| routes::mcp::routes(route, mcp_admin))
                 .health("/up");
         })

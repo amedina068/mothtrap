@@ -119,6 +119,8 @@ uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
 getrandom = "0.3"
 hmac = "0.13"
+# RS256 for the JWT of the GitHub App, and the HMAC of the GitHub webhook. The version that rustls already uses.
+ring = "0.17.14"
 # The SMTP transport of the mail alerts. The framework has no SMTP transport.
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 mimalloc = "0.1"

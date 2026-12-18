@@ -2608,6 +2608,7 @@ dependencies = [
  "multer 3.1.0",
  "qrcode",
  "reqwest",
+ "ring",
  "ruzstd",
  "serde",
  "serde_json",

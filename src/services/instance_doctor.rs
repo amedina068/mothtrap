@@ -15,7 +15,9 @@ use crate::config::mothtrap::Mothtrap;
 use crate::config::trust::Trust;
 use crate::ingest::http::deprecation::MIGRATE_PATH;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
-use crate::models::{KeyKind, Project, ProjectId, User};
+use crate::integrations::github::client::{self, GithubError};
+use crate::integrations::github::jwt;
+use crate::models::{GithubApp, KeyKind, Project, ProjectId, User};
 use crate::queries::legacy_keys::{self, RECENT_DAYS};
 use crate::services::{app_url, heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
 use crate::support::utc;
@@ -32,7 +34,7 @@ pub const SAFE_FIXES: [&str; 1] = ["spool"];
 pub const SIGNAL_STALE_MINUTES: i64 = 5;
 
 /// The ids of the checks, in order.
-pub const IDS: [&str; 18] = [
+pub const IDS: [&str; 19] = [
     "app_key",
     "database",
     "migrations",
@@ -51,6 +53,7 @@ pub const IDS: [&str; 18] = [
     "trusted_proxies",
     "legacy_protocols",
     "env_names",
+    "github",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -67,6 +70,10 @@ pub struct Check {
     /// The old variable names of the `env_names` check. The other checks have no list.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub env_names: Option<Vec<OldName>>,
+    /// The state of the `github` check: `not_configured`, `ok`, `key_unreadable`, `clock_skew` or
+    /// `unreachable`. The other checks have no state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github: Option<&'static str>,
 }
 
 /// A project that sent Sentry or Rollbar payloads in the last 7 days.
@@ -90,6 +97,7 @@ impl Check {
             fixed: None,
             projects: None,
             env_names: None,
+            github: None,
         }
     }
 
@@ -102,6 +110,7 @@ impl Check {
             fixed: None,
             projects: None,
             env_names: None,
+            github: None,
         }
     }
 
@@ -114,6 +123,7 @@ impl Check {
             fixed: None,
             projects: None,
             env_names: None,
+            github: None,
         }
     }
 }
@@ -175,6 +185,7 @@ async fn check(id: &'static str) -> Check {
         "trusted_proxies" => trusted_proxies().await,
         "legacy_protocols" => legacy_protocols().await,
         "env_names" => env_names(),
+        "github" => github().await,
         _ => app_debug(),
     }
 }
@@ -634,6 +645,108 @@ fn env_names() -> Check {
     };
     check.env_names = Some(old);
     check
+}
+
+/// The most seconds between the clock of this server and the clock of GitHub. The JWT of the
+/// GitHub App starts 60 seconds in the past, so a bigger skew makes GitHub refuse it.
+pub const MAX_CLOCK_SKEW_SECONDS: i64 = 30;
+
+/// The GitHub Apps of the instance: `APP_KEY` reads the credentials, `ring` reads the private key,
+/// GitHub accepts the JWT, and the clock of this server is near the clock of GitHub.
+async fn github() -> Check {
+    let state = |mut check: Check, state: &'static str| {
+        check.github = Some(state);
+        check
+    };
+    let Ok(apps) = GithubApp::query().order_by(GithubApp::id.asc()).get().await else {
+        return state(
+            Check::warn("github", "The GitHub Apps could not be read.", "Run doctor again."),
+            "unreachable",
+        );
+    };
+
+    if apps.is_empty() {
+        return state(Check::ok("github", "No GitHub App is set up."), "not_configured");
+    }
+
+    for app in &apps {
+        let host = app.host().to_owned();
+        let unreadable = |message: String| {
+            state(
+                Check::fail(
+                    "github",
+                    message,
+                    "Create the GitHub App again on the Integrations page. To keep old secrets readable, put the old APP_KEY in APP_PREVIOUS_KEYS.",
+                ),
+                "key_unreadable",
+            )
+        };
+
+        let Ok(credentials) = app.read_credentials() else {
+            return unreadable(format!(
+                "APP_KEY cannot read the credentials of the GitHub App on {host}."
+            ));
+        };
+
+        if !jwt::is_readable(&credentials.private_key) {
+            return unreadable(format!(
+                "The private key of the GitHub App on {host} is not a valid RSA key."
+            ));
+        }
+
+        let answer = client::get_app(app).await;
+        let skew = match &answer {
+            Ok(response) => clock_skew(response.header("date")),
+            Err(_) => None,
+        };
+
+        if let Some(seconds) = skew.filter(|seconds| seconds.abs() > MAX_CLOCK_SKEW_SECONDS) {
+            return state(
+                Check::fail(
+                    "github",
+                    format!(
+                        "The clock of this server is {} seconds away from the clock of GitHub. GitHub refuses the JWT of the GitHub App.",
+                        seconds.abs()
+                    ),
+                    "Turn on time sync (NTP) on this server.",
+                ),
+                "clock_skew",
+            );
+        }
+
+        match answer {
+            Ok(_) => {}
+            Err(GithubError::Unauthorized) => {
+                return unreadable(format!("GitHub refused the private key of the GitHub App on {host}."));
+            }
+            Err(error) => {
+                return state(
+                    Check::warn(
+                        "github",
+                        format!("Mothtrap could not reach GitHub on {host}: {error}"),
+                        "Check that this server can open HTTPS connections to the GitHub host.",
+                    ),
+                    "unreachable",
+                );
+            }
+        }
+    }
+
+    state(
+        Check::ok(
+            "github",
+            "GitHub accepts the GitHub App, and the clock of this server is correct.",
+        ),
+        "ok",
+    )
+}
+
+/// The seconds between the clock of this server and the `date` header of GitHub. Positive when
+/// this server is ahead.
+fn clock_skew(date: Option<&str>) -> Option<i64> {
+    let github = chrono::DateTime::parse_from_rfc2822(date?.trim()).ok()?.timestamp();
+
+    Some(laravel::now().timestamp().as_second() - github)
 }
 
 async fn legacy_projects() -> laravel::Result<Vec<LegacyProject>> {

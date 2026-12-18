@@ -25,6 +25,12 @@ pub struct ProjectRepository {
     /// The path prefixes that the code links remove from `abs_path`. A `*` matches one segment.
     #[default]
     pub strip_prefixes: Json<Vec<String>>,
+    /// The id of the repository on GitHub. The repository picker sets it. A rename keeps it.
+    pub github_repository_id: Option<i64>,
+    /// The GitHub installation that can read the repository.
+    pub github_installation_id: Option<i64>,
+    /// When the installation lost the repository, from the `installation_repositories` webhook.
+    pub access_lost_at: Option<Timestamp>,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
 }

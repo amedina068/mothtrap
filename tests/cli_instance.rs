@@ -319,11 +319,13 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
             "trusted_proxies",
             "legacy_protocols",
             "env_names",
+            "github",
         ]
     );
 
     for id in [
         "env_names",
+        "github",
         "database",
         "migrations",
         "schema_marker",
