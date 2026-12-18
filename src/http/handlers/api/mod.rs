@@ -10,6 +10,7 @@ pub mod events;
 pub mod issues;
 pub mod projects;
 pub mod releases;
+pub mod source_maps;
 
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;

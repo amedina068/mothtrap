@@ -39,6 +39,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **IssueHourlyCount** | The count of events of an issue in one hour, for the charts. |
 | **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
 | **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. A release can have a commit. |
+| **SourceMap** | One source map of a release that a CI job uploaded through `/api/v1`. The content is a file on disk. |
 | **Deploy** | A release that went to an environment, from a `deploy` item of protocol 1.2. It can have a commit. The commit of a deploy becomes the commit of its release. |
 | **ProjectRepository** | The GitHub repository link of a project. The stack frames of the project get code links to the files on GitHub. A link can also have the GitHub id of the repository and the GitHub installation that reads it. |
 | **GithubApp** | The GitHub App of the instance on one GitHub host. The instance owner creates it from a manifest. Its private key, client secret and webhook secret are encrypted with `APP_KEY`. |
@@ -95,6 +96,11 @@ deploys                       (written by Rust, protocol 1.2)
 ├── id, project_id (FK), release_id (FK), client_id (uuid, unique in a project)
 ├── environment, commit_sha, commit_repository, name, url
 └── started_at, finished_at, deployed_at, created_at
+
+source_maps                   (unique: release_id, name)
+├── id, project_id (FK), release_id (FK), name, source_file
+├── debug_id (lowercase UUID, nullable), sha256 (names the file on disk), size
+└── last_used_at, created_at, updated_at
 
 project_repositories          (one for each project at most)
 ├── id, project_id (FK, unique), provider (github), web_url (default https://github.com)
@@ -201,7 +207,8 @@ Organization ─┬─< organization_user >─ User
               ├─< GithubInstallation >── GithubApp
               ├─< OrganizationIntegration
               └─< Project ─┬─< ProjectKey
-                           ├─< Release, Environment
+                           ├─< Release ─< Deploy, SourceMap
+                           ├─< Environment
                            ├── ProjectRepository
                            ├─< AlertRule >─< NotificationChannel
                            └─< Issue ─┬─< Event ─< EventTag
@@ -255,7 +262,7 @@ The write operations.
 
 `src/console/envelope.rs` writes the JSON shape of the agent contract: `{"ok":true,"command":"...","schema":1,"data":{},"errors":[]}`. The exit codes are `0` success, `1` failed, `2` bad input and `3` conflict.
 
-The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `integrations:prune`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `mothtrap list` for the full list.
+The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `integrations:prune`, `source-maps:prune`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `mothtrap list` for the full list.
 
 ### Ingest health
 
@@ -324,7 +331,7 @@ The webhook client (`alerts::webhook_http`) is the only network path of the URL 
 
 The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
 
-The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `issues:unmute` each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
+The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, `issues:unmute` each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
 
 ### Grouping
 
@@ -390,6 +397,17 @@ The route file has no session, no CSRF and no Inertia. `POST /api/integrations/g
 `resources/views/errors/` has the 401, 403, 404, 419, 429, 500 and 503 pages. The pages are MiniJinja views. `errors/layout.html` loads no build assets and no outside fonts. It copies the color tokens of `resources/css/app.css` into an inline `<style>`, with a dark theme. Each page says what happened and gives one next step.
 
 ---
+
+## Source maps
+
+A CI job uploads the source maps of a JavaScript build. `.council/source-maps/PLAN.md` gives the design.
+
+- `POST /api/v1/projects/{project}/source-maps` takes `multipart/form-data`: `release` (the version), `url_prefix` (default `~/`) and `files[]` (1 to 20 maps, at most 50 MiB in all). The token needs `releases:write`, and each member of the project can upload. The upload creates the release when it does not exist. A name that exists in the release gets the new content.
+- The name of a map is `url_prefix` and the file name of the part, for example `~/build/assets/app-3f9c2a1b.js.map`. `services::source_maps::name` refuses an absolute path, another scheme, a `..` segment, a backslash, a control character and a name longer than 1,024 bytes. `source_file` is the name with no `.map`, else the `file` key of the map in the folder of the name.
+- The upload reads only the header of each map (`version: 3`, `mappings` or `sections`, `file`, `debugId`). The content goes to `MOTHTRAP_SOURCE_MAP_DIR` (default `storage/app/source-maps`) at `<project id>/<sha256>.map`, through a temporary file and a rename. The name of the upload is never part of a path.
+- A project holds at most `MOTHTRAP_SOURCE_MAP_PROJECT_MB` of maps (default 1,024). An upload over the limit gets `422` and stores no row.
+- `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists the maps of a release, and `DELETE /api/v1/projects/{project}/source-maps/{source_map}` removes one. No route serves the content of a map, because a map holds source code. The release page lists the maps (the prop `sourceMaps`: 200 rows at most, the count and the total size).
+- `source-maps:prune` removes each map whose `last_used_at`, else `created_at`, is older than the event retention of its project. Then it removes the files and the project folders that no row names, and the temporary files older than one hour. `--dry-run` removes nothing. The purge of a deleted project removes its folder.
 
 ## Code links
 
@@ -472,7 +490,7 @@ A member creates a ticket of an issue in GitHub or Linear, or links the URL of a
 - The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, rotate keys, revoke all tokens and delete data.
 - In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.
 
-API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write` and `releases:read`. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less.
+API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less.
 
 ---
 
@@ -518,6 +536,7 @@ Each longrun service depends on `mothtrap-init`. If the start script fails, the 
 /data/database.sqlite       the SQLite database
 /data/storage               the storage folder of the app (/app/storage is a link)
 /data/spool                 the events that the ingest accepted
+/data/storage/app/source-maps  the uploaded source maps (MOTHTRAP_SOURCE_MAP_DIR)
 /data/caddy                 the TLS certificates
 ```
 

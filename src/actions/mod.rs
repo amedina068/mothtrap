@@ -17,6 +17,7 @@ pub mod profile;
 pub mod project_keys;
 pub mod project_repositories;
 pub mod prune_events;
+pub mod source_maps;
 pub mod two_factor;
 pub mod unmute_issues;
 pub mod update_project;

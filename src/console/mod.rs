@@ -15,6 +15,7 @@ mod openapi;
 pub mod projects;
 mod prune;
 mod setup_url;
+mod source_maps_prune;
 mod status;
 pub mod tokens;
 mod unmute;
@@ -38,6 +39,11 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .command("integrations:prune")
         .daily_at("03:30")
+        .without_overlapping()
+        .on_one_runner();
+    schedule
+        .command("source-maps:prune")
+        .daily_at("03:45")
         .without_overlapping()
         .on_one_runner();
     schedule

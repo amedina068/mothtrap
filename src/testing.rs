@@ -21,6 +21,7 @@ pub fn configure() -> ApplicationBuilder {
 pub fn configure_without_refresh() -> ApplicationBuilder {
     let database_url = database_url(std::env::var("TEST_DATABASE_URL").ok());
     let setup_nonce_file = setup_nonce_file();
+    let source_map_dir = source_map_dir();
     let connection = if database_url.starts_with("postgres") {
         "pgsql"
     } else {
@@ -43,6 +44,7 @@ pub fn configure_without_refresh() -> ApplicationBuilder {
         ("OTEL_SDK_DISABLED", "true"),
         ("QUEUE_CONNECTION", "sync"),
         ("MOTHTRAP_SETUP_NONCE_FILE", setup_nonce_file.as_str()),
+        ("MOTHTRAP_SOURCE_MAP_DIR", source_map_dir.as_str()),
         ("SEARCH_ENGINE", "database"),
         ("SESSION_DRIVER", "memory"),
         ("SMS_SENDER", "log"),
@@ -58,6 +60,20 @@ fn setup_nonce_file() -> String {
 
     format!(
         "{}/target/testing/setup_nonce-{}-{number}",
+        env!("CARGO_MANIFEST_DIR"),
+        std::process::id()
+    )
+}
+
+/// A new source map folder for each test app. The project ids of the test databases repeat, so
+/// a shared folder would mix the files of two tests, and the prune of one test would remove the
+/// files of another test.
+fn source_map_dir() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+
+    format!(
+        "{}/target/testing/source-maps-{}-{number}",
         env!("CARGO_MANIFEST_DIR"),
         std::process::id()
     )

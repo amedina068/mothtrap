@@ -1,8 +1,13 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::api::{events, issues, projects, releases};
+use laravel::http::middleware::LimitUploads;
+
+use crate::http::handlers::api::{events, issues, projects, releases, source_maps};
 use crate::http::middleware::{authenticate_token, ensure_token_ability, throttle_token};
-use crate::services::api_tokens::{ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ};
+use crate::services::api_tokens::{
+    ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+};
+use crate::services::source_maps::MAX_REQUEST_BYTES;
 
 /// The REST API under `/api/v1`. Each route needs an API token
 /// in the `Authorization: Bearer` header and one token ability, and the user may send
@@ -40,6 +45,18 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
             route
                 .get("/projects/{project}/releases/{release}/deploys", releases::deploys)
                 .middleware(ensure_token_ability(RELEASES_READ));
+            route
+                .get("/projects/{project}/releases/{release}/source-maps", source_maps::index)
+                .middleware(ensure_token_ability(RELEASES_READ));
+            route
+                .post("/projects/{project}/source-maps", source_maps::store)
+                .middleware((
+                    ensure_token_ability(RELEASES_WRITE),
+                    LimitUploads::bytes(MAX_REQUEST_BYTES),
+                ));
+            route
+                .delete("/projects/{project}/source-maps/{source_map}", source_maps::destroy)
+                .middleware(ensure_token_ability(RELEASES_WRITE));
 
             route
                 .get("/issues/{issue}", issues::show)

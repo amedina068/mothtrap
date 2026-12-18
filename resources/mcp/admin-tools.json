@@ -188,7 +188,7 @@
     {
         "name": "create-api-token",
         "title": "Create an API token",
-        "description": "Creates a product API token for a user. The abilities are issues:read, issues:write, projects:read, projects:write and releases:read. The default is all of them. The token opens the /mcp server and the REST API for the projects of the user, never the admin server. The token expires in 90 days unless expires_in_days sets another value. The default user is the first owner. Without confirm: true, the tool returns a preview and creates nothing. With confirm: true, the response holds the token value one time.",
+        "description": "Creates a product API token for a user. The abilities are issues:read, issues:write, projects:read, projects:write, releases:read and releases:write. The default is all of them. The token opens the /mcp server and the REST API for the projects of the user, never the admin server. The token expires in 90 days unless expires_in_days sets another value. The default user is the first owner. Without confirm: true, the tool returns a preview and creates nothing. With confirm: true, the response holds the token value one time.",
         "inputSchema": {
             "properties": {
                 "name": {
@@ -207,7 +207,8 @@
                             "issues:write",
                             "projects:read",
                             "projects:write",
-                            "releases:read"
+                            "releases:read",
+                            "releases:write"
                         ],
                         "type": "string"
                     },

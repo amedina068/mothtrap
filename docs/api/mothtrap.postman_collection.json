@@ -7,7 +7,7 @@
     "item": [
         {
             "name": "REST API v1",
-            "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write` and `releases:read`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nEach list uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`.\n\nThe OpenAPI document: `{{baseUrl}}/docs/api.json`. Set `apiToken` to an API token.",
+            "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nEach list uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`.\n\nThe OpenAPI document: `{{baseUrl}}/docs/api.json`. Set `apiToken` to an API token.",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -643,6 +643,156 @@
                                     ]
                                 },
                                 "description": "Returns the deploys of one release, newest first. A deploy script sends\na deploy item with the server key (ingest protocol 1.2). The commit has\na GitHub link when the project has a repository link and the deploy\nnames no other repository. The list uses cursor pagination. A release of\nanother project answers 404.\n\n`GET /api/v1/projects/{project}/releases/{release}/deploys` (v1.projects.releases.deploys)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Upload source maps",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/source-maps",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "source-maps"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project ID"
+                                        }
+                                    ]
+                                },
+                                "description": "Uploads the source maps of one release. A CI job sends them after the\nbuild and before the deploy. The ingest worker then shows the original\nfile, line and source of each minified JavaScript frame. The request\nis `multipart/form-data`, at most 50 MiB and 20 files. The name of\neach map is `url_prefix` and the file name of the part, for example\n`~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release\ngets the new content. The upload creates the release when it does not\nexist. Each member of the project can upload. Mothtrap never downloads\na map from the internet, and no route serves the content of a map.\n\n`POST /api/v1/projects/{project}/source-maps` (v1.projects.source-maps.store).",
+                                "body": {
+                                    "mode": "formdata",
+                                    "formdata": [
+                                        {
+                                            "key": "release",
+                                            "type": "text",
+                                            "value": "shop@1.4.0"
+                                        },
+                                        {
+                                            "key": "url_prefix",
+                                            "type": "text",
+                                            "value": "~/build/assets/"
+                                        },
+                                        {
+                                            "key": "files[]",
+                                            "type": "file",
+                                            "src": [],
+                                            "description": "app-3f9c2a1b.js.map"
+                                        }
+                                    ]
+                                }
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Remove a source map",
+                            "request": {
+                                "method": "DELETE",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/source-maps/:source_map",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "source-maps",
+                                        ":source_map"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project ID"
+                                        },
+                                        {
+                                            "key": "source_map",
+                                            "value": "1",
+                                            "description": "The source map ID"
+                                        }
+                                    ]
+                                },
+                                "description": "Removes one source map. The file on disk goes too when no other map of\nthe project has the same content. A map of another project answers\n404.\n\n`DELETE /api/v1/projects/{project}/source-maps/{source_map}` (v1.projects.source-maps.destroy)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "List the source maps of a release",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/releases/:release/source-maps",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "releases",
+                                        ":release",
+                                        "source-maps"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "per_page",
+                                            "value": "25",
+                                            "description": "From 1 to 100.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "cursor",
+                                            "value": "",
+                                            "description": "The `meta.next_cursor` or `meta.prev_cursor` value of another page.",
+                                            "disabled": true
+                                        }
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project ID"
+                                        },
+                                        {
+                                            "key": "release",
+                                            "value": "1",
+                                            "description": "The release ID from the release list"
+                                        }
+                                    ]
+                                },
+                                "description": "Returns the source maps of one release, by name. The list uses cursor\npagination. A release of another project answers 404. The content of\na map is never in the answer.\n\n`GET /api/v1/projects/{project}/releases/{release}/source-maps` (v1.projects.releases.source-maps)."
                             },
                             "response": []
                         }

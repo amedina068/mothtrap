@@ -7,7 +7,7 @@ use laravel::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::models::Deploy;
+use crate::models::{Deploy, SourceMap};
 use crate::queries::{deploys, release_summary};
 use crate::services::project_access::ProjectMember;
 use crate::services::{code_links, page, release_commits};
@@ -81,6 +81,25 @@ pub async fn show(
                 "commit": commit,
             }),
             deploys => page::from_offset(&paginator, rows),
+            sourceMaps => source_maps(release.id).await?,
         },
     ))
+}
+
+/// The most source maps that the release page lists.
+const SOURCE_MAP_ROWS: usize = 200;
+
+/// The source maps of the release, by name: at most 200 rows, the count and the total size. The
+/// content of a map never leaves the server.
+async fn source_maps(release_id: i64) -> laravel::Result<serde_json::Value> {
+    let maps = SourceMap::query()
+        .filter(SourceMap::release_id.eq(release_id))
+        .order_by(SourceMap::name.asc())
+        .order_by(SourceMap::id.asc())
+        .get()
+        .await?;
+    let total_size: i64 = maps.iter().map(|map| map.size).sum();
+    let rows: Vec<serde_json::Value> = maps.iter().take(SOURCE_MAP_ROWS).map(SourceMap::fields).collect();
+
+    Ok(json!({ "data": rows, "total": maps.len(), "total_size": total_size }))
 }

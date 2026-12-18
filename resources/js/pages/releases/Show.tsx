@@ -16,6 +16,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import AppLayout from '@/layouts/AppLayout';
+import { formatBytes } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { show as projectShow } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
@@ -60,16 +61,41 @@ type DeployRow = {
     url: string | null;
 };
 
+/** One uploaded source map of the release. The content never leaves the server. */
+type SourceMapRow = {
+    id: number;
+    name: string;
+    source_file: string;
+    debug_id: string | null;
+    size: number;
+    created_at: string | null;
+    updated_at: string | null;
+    last_used_at: string | null;
+};
+
+/** At most 200 maps by name, with the count and the total size of all the maps. */
+type SourceMaps = {
+    data: SourceMapRow[];
+    total: number;
+    total_size: number;
+};
+
 type ShowProps = {
     project: ProjectRef;
     release: Release;
     deploys: Page<DeployRow>;
+    sourceMaps: SourceMaps;
 };
 
-// Below 640 px the deploy tool column does not show.
+// Below 640 px the deploy tool column and the debug ID column do not show.
 const WIDE = 'hidden sm:table-cell';
 
-export default function Show({ project, release, deploys }: ShowProps) {
+export default function Show({
+    project,
+    release,
+    deploys,
+    sourceMaps,
+}: ShowProps) {
     const heading = useRef<HTMLHeadingElement>(null);
     const issuesPath = issuesIndex(project.id, {
         query: { release: release.version, status: 'all' },
@@ -152,6 +178,8 @@ export default function Show({ project, release, deploys }: ShowProps) {
                         />
                     )}
                 </section>
+
+                <SourceMapSection sourceMaps={sourceMaps} />
             </div>
         </AppLayout>
     );
@@ -269,5 +297,99 @@ function DeployTool({ deploy }: { deploy: DeployRow }) {
         >
             {label}
         </a>
+    );
+}
+
+function SourceMapSection({ sourceMaps }: { sourceMaps: SourceMaps }) {
+    const hidden = sourceMaps.total - sourceMaps.data.length;
+
+    return (
+        <section
+            aria-labelledby="source-maps-heading"
+            className="flex flex-col gap-3"
+        >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2
+                    id="source-maps-heading"
+                    className="text-base font-semibold text-foreground"
+                >
+                    Source maps
+                </h2>
+                {sourceMaps.total > 0 && (
+                    <p className="text-sm text-muted-foreground">
+                        {sourceMaps.total}{' '}
+                        {sourceMaps.total === 1 ? 'file' : 'files'},{' '}
+                        {formatBytes(sourceMaps.total_size)}
+                    </p>
+                )}
+            </div>
+            {sourceMaps.total > 0 ? (
+                <>
+                    <SourceMapTable maps={sourceMaps.data} />
+                    {hidden > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                            The page shows the first {sourceMaps.data.length}{' '}
+                            files by name. The REST API lists all{' '}
+                            {sourceMaps.total}.
+                        </p>
+                    )}
+                </>
+            ) : (
+                <EmptyState
+                    title="No source maps yet."
+                    description="Upload the source maps of this release from your CI job, with an API token that has the releases:write ability. Then the stack traces of minified JavaScript show the original files and lines."
+                />
+            )}
+        </section>
+    );
+}
+
+function SourceMapTable({ maps }: { maps: SourceMapRow[] }) {
+    return (
+        <Table className="table-fixed">
+            <TableCaption className="sr-only">
+                Source maps of the release, by name
+            </TableCaption>
+            <TableHeader>
+                <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead className="w-20 sm:w-24">Size</TableHead>
+                    <TableHead className={cn(WIDE, 'w-1/4')}>
+                        Debug ID
+                    </TableHead>
+                    <TableHead className="w-28 sm:w-36">Uploaded</TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                {maps.map((map) => (
+                    <TableRow key={map.id}>
+                        <TableCell className="font-mono text-xs break-all whitespace-normal text-foreground">
+                            {map.name}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                            {formatBytes(map.size)}
+                        </TableCell>
+                        <TableCell
+                            className={cn(
+                                WIDE,
+                                'font-mono text-xs break-all whitespace-normal',
+                            )}
+                        >
+                            {map.debug_id ?? (
+                                <span className="font-sans text-muted-foreground">
+                                    None
+                                </span>
+                            )}
+                        </TableCell>
+                        <TableCell>
+                            <Time
+                                value={map.updated_at ?? map.created_at}
+                                className="text-xs"
+                            />
+                        </TableCell>
+                    </TableRow>
+                ))}
+            </TableBody>
+        </Table>
     );
 }

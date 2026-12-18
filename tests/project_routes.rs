@@ -5,7 +5,10 @@
 mod support;
 
 use app::models::{AlertRule, Environment, IssueTicket, ProjectKey, Release, Role};
-use app::services::api_tokens::{self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ};
+use app::services::api_tokens::{
+    self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+};
+use laravel::db::{self, values};
 use laravel::http::Method;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -117,7 +120,15 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
 #[laravel::test]
 async fn each_api_project_and_issue_route_answers_404_to_another_organization(app: Application) -> laravel::Result<()> {
     let (outsider, _, _) = workspace(Role::Owner).await?;
-    let abilities = [ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ].map(str::to_owned);
+    let abilities = [
+        ISSUES_READ,
+        ISSUES_WRITE,
+        PROJECTS_READ,
+        PROJECTS_WRITE,
+        RELEASES_READ,
+        RELEASES_WRITE,
+    ]
+    .map(str::to_owned);
     let token = api_tokens::create_token(&outsider, "sweep", &abilities, None)
         .await?
         .expect("a valid token request")
@@ -130,6 +141,19 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
         version: "1.0.0",
     })
     .await?;
+    let source_map = db::table("source_maps")
+        .insert_get_id(
+            values! {
+                project_id: project.id,
+                release_id: release.id,
+                name: "~/app.js.map",
+                source_file: "~/app.js",
+                sha256: "0".repeat(64),
+                size: 10,
+            },
+            "id",
+        )
+        .await?;
 
     let mut checked = Vec::new();
 
@@ -143,7 +167,8 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
             .replace("{project}", &project.id.to_string())
             .replace("{issue}", &issue.to_string())
             .replace("{event}", &event)
-            .replace("{release}", &release.id.to_string());
+            .replace("{release}", &release.id.to_string())
+            .replace("{source_map}", &source_map.to_string());
         assert!(
             !uri.contains('{'),
             "{uri}: the sweep has no value for a parameter of this route. Add one."
