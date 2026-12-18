@@ -50,10 +50,10 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ### Planned
 
-These features are not in v0.5.0:
+These features are not in v0.4.0:
 
-- **v0.6:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
-- **v0.7:** cron monitors (check-ins) and user feedback.
+- **v0.5:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
+- **v0.6:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
   - Ticket creation in Linear, GitHub Issues and Jira.
