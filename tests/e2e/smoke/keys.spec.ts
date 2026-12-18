@@ -84,7 +84,7 @@ test.describe('project keys page', () => {
         // shows its hint and has no Reveal button.
         const serverKey = keyItem(page, 'Server key');
         await expect(serverKey.locator('code')).toHaveText(
-            /^rbs_•{28}[0-9a-f]{4}$/,
+            /^mts_•{28}[0-9a-f]{4}$/,
         );
         await expect(
             serverKey.getByText('Rotate this key to see a new value.', {

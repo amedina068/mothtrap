@@ -102,7 +102,7 @@ test.describe('setup guide', () => {
         await command.focus();
         await expect(command).toBeFocused();
         await expect(command).toContainText('/api/ingest/v1/batch');
-        await expect(command).toContainText('Bearer rbs_...');
+        await expect(command).toContainText('Bearer mts_...');
 
         // The rustybar platforms use the tablist pattern.
         const platforms = main.getByRole('tablist', {
