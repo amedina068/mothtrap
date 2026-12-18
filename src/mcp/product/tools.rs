@@ -15,10 +15,10 @@ use crate::mcp::ToolOutput;
 use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
 use crate::models::{
-    Event, Issue, IssueComment, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId,
+    Event, Issue, IssueComment, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Release,
 };
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{issue_detail, keyset_pages, release_summary};
+use crate::queries::{deploys, issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
 use crate::services::suspect_commits::{self, Viewer};
@@ -47,6 +47,7 @@ pub(super) async fn run(token: &ApiToken, name: &str, arguments: &Map<String, Va
         "assign-issue" => assign_issue(token, &args).await,
         "comment-issue" => comment_issue(token, &args).await,
         "list-releases" => list_releases(token, &args).await,
+        "list-deploys" => list_deploys(token, &args).await,
         _ => return Ok(error("unknown_tool", &format!("The tool {name} does not exist."), "")),
     };
 
@@ -654,6 +655,50 @@ async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
             })
         })
         .collect();
+
+    Ok(ok(with_first(
+        "project",
+        json!({ "id": project.id, "slug": project.slug }),
+        page_value(page, data)?,
+    )))
+}
+
+async fn list_deploys(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
+    let rules: [(&str, &[Rule]); 4] = [
+        ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+        ("release", &[Rule::Required, Rule::Str, Rule::Max(200)]),
+        ("per_page", &[Rule::Integer]),
+        ("cursor", &[Rule::Str]),
+    ];
+
+    if let Err(output) = args.check(&rules) {
+        return Ok(output);
+    }
+
+    let reference = args.str("project").unwrap_or_default();
+    let Some(project) = project_access::find_by_reference(&token.user, reference).await? else {
+        return Ok(project_not_found(reference));
+    };
+    let version = args.str("release").unwrap_or_default();
+    let Some(release) = Release::query()
+        .filter(Release::project_id.eq(project.id) & Release::version.eq(version))
+        .first()
+        .await?
+    else {
+        return Ok(error(
+            "release_not_found",
+            &format!("The project has no release `{version}`."),
+            "Call `list-releases` to read the versions. Then call this tool again.",
+        ));
+    };
+    let Ok(page) = keyset_pages::deploys(project.id, release.id, per_page(args), args.str("cursor")).await? else {
+        return Ok(bad_cursor());
+    };
+    let rows = deploys::rows(project.id, &release, page.items.clone()).await?;
+    let data = rows
+        .into_iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(ok(with_first(
         "project",

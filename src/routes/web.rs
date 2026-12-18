@@ -114,6 +114,7 @@ pub fn routes(route: &mut Router) {
                     route.get("/first-event", first_event::show);
 
                     route.get("/releases", releases::index);
+                    route.get("/releases/{release}", releases::show);
 
                     // The notice of a project that still sends Sentry or Rollbar payloads.
                     route.delete("/legacy-notice", legacy_notice::destroy);

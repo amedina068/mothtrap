@@ -299,7 +299,18 @@ export function ingestFolder(document) {
     const body = jsonBody(
         batchBody(exampleBody(document, batch, 'POST /batch')),
     );
-    const protocol = header('Mothtrap-Protocol', '1.1');
+    const deployExample =
+        batch.requestBody?.content?.['application/json']?.examples?.deploy
+            ?.value;
+
+    if (deployExample === undefined) {
+        throw new Error(
+            `${INGEST_SPEC}: POST /batch has no "deploy" example. Add it to the examples of its application/json content.`,
+        );
+    }
+
+    const deployBody = jsonBody(batchBody(deployExample));
+    const protocol = header('Mothtrap-Protocol', '1.2');
 
     return {
         name: 'Ingest v1',
@@ -336,11 +347,26 @@ export function ingestFolder(document) {
                         [],
                         [
                             { key: 'key', value: '{{browserKey}}' },
-                            { key: 'protocol', value: '1.0' },
+                            { key: 'protocol', value: '1.2' },
                         ],
                     ),
                     description:
                         'A browser SDK can send the browser key in the query and the body as `text/plain`. Then the browser sends no CORS preflight. A server key in the query gets `403 key_in_query`.',
+                },
+                response: [],
+            },
+            {
+                name: 'Send a deploy with the server key',
+                request: {
+                    method: 'POST',
+                    header: [
+                        header('Content-Type', 'application/json'),
+                        protocol,
+                    ],
+                    body: deployBody,
+                    url: url(INGEST_PREFIX, '/batch'),
+                    description:
+                        'A deploy script sends a `deploy` item after a release goes to an environment (protocol 1.2). Only a server key can send it: a browser key gets the item code `item_type_not_allowed`. Mothtrap writes the commit to the release, so the code links of its events use the commit.',
                 },
                 response: [],
             },
@@ -377,7 +403,7 @@ export function ingestFolder(document) {
                     description: [
                         'Postman cannot compress a request body. This request sends the body with no compression, and the `Content-Encoding` header is off. A body that does not decode gets `415 unsupported_encoding`.',
                         'A server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is the other value. To send a gzip body, use curl:',
-                        "```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Rustybar-Protocol: 1.0' \\\n  --data-binary @-\n```",
+                        "```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Mothtrap-Protocol: 1.2' \\\n  --data-binary @-\n```",
                     ].join('\n\n'),
                 },
                 response: [],

@@ -4,7 +4,7 @@
 
 mod support;
 
-use app::models::{AlertRule, Environment, IssueTicket, ProjectKey, Role};
+use app::models::{AlertRule, Environment, IssueTicket, ProjectKey, Release, Role};
 use app::services::api_tokens::{self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ};
 use laravel::http::Method;
 use laravel::model::create;
@@ -51,6 +51,11 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
         linked: true,
     })
     .await?;
+    let release = create!(Release {
+        project_id: project.id,
+        version: "1.0.0",
+    })
+    .await?;
     let confirmed_at = laravel::now().timestamp().as_second();
 
     let mut checked = Vec::new();
@@ -67,7 +72,8 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
             .replace("{key}", &key.id.to_string())
             .replace("{environment}", &environment.id.to_string())
             .replace("{rule}", &rule.id.to_string())
-            .replace("{ticket}", &ticket.id.to_string());
+            .replace("{ticket}", &ticket.id.to_string())
+            .replace("{release}", &release.id.to_string());
         assert!(
             !uri.contains('{'),
             "{uri}: the sweep has no value for a parameter of this route. Add one."
@@ -119,6 +125,11 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
     let (_, _, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
     let (_, event) = create_event(issue, fixture("message-only")).await?;
+    let release = create!(Release {
+        project_id: project.id,
+        version: "1.0.0",
+    })
+    .await?;
 
     let mut checked = Vec::new();
 
@@ -131,7 +142,8 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
             .uri
             .replace("{project}", &project.id.to_string())
             .replace("{issue}", &issue.to_string())
-            .replace("{event}", &event);
+            .replace("{event}", &event)
+            .replace("{release}", &release.id.to_string());
         assert!(
             !uri.contains('{'),
             "{uri}: the sweep has no value for a parameter of this route. Add one."

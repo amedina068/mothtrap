@@ -20,8 +20,10 @@ import AppLayout from '@/layouts/AppLayout';
 import { formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { show as projectShow } from '@/routes/projects';
-import { index as issuesIndex } from '@/routes/projects/issues';
-import { index as releasesIndex } from '@/routes/projects/releases';
+import {
+    show as releaseShow,
+    index as releasesIndex,
+} from '@/routes/projects/releases';
 import type { ListVisit, Page } from '@/types/common';
 import type { ProjectRef } from '@/types/projects';
 
@@ -34,6 +36,8 @@ type ReleaseRow = {
     last_event: string | null;
     events: number;
     new_issues: number;
+    /** The newest deploy of the release, or null. */
+    last_deploy: { environment: string; deployed_at: string } | null;
 };
 
 type IndexProps = {
@@ -41,7 +45,7 @@ type IndexProps = {
     releases: Page<ReleaseRow>;
 };
 
-// Below 640 px the first event and the events columns do not show.
+// Below 640 px the first event, the events and the last deploy columns do not show.
 const WIDE = 'hidden sm:table-cell';
 
 export default function Index({ project, releases }: IndexProps) {
@@ -153,8 +157,9 @@ export default function Index({ project, releases }: IndexProps) {
                         Releases
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Mothtrap adds a release when an event names a new
-                        version. The counts include the stored events only.
+                        Mothtrap adds a release when an event or a deploy names
+                        a new version. The counts include the stored events
+                        only. Open a release to see its deploys.
                     </p>
                 </header>
 
@@ -189,6 +194,9 @@ function ReleaseTable({
                     <TableHead className={cn(WIDE, 'w-24 text-right')}>
                         Events
                     </TableHead>
+                    <TableHead className={cn(WIDE, 'w-40')}>
+                        Last deploy
+                    </TableHead>
                     <TableHead className="w-24 text-right">
                         New issues
                     </TableHead>
@@ -203,11 +211,9 @@ function ReleaseTable({
                         <TableCell className="py-0 whitespace-normal">
                             {/* QA-mobile-2: the link is a 44 px target. */}
                             <Link
-                                href={issuesIndex(projectId, {
-                                    query: {
-                                        release: release.version,
-                                        status: 'all',
-                                    },
+                                href={releaseShow({
+                                    project: projectId,
+                                    release: release.id,
                                 })}
                                 className="flex min-h-11 items-center rounded-sm font-mono font-medium break-all text-foreground underline-offset-2 focus-ring-inset outline-none hover:underline"
                             >
@@ -235,6 +241,22 @@ function ReleaseTable({
                             )}
                         >
                             {formatCount(release.events)}
+                        </TableCell>
+                        <TableCell className={cn(WIDE, 'text-xs')}>
+                            {release.last_deploy ? (
+                                <span className="flex flex-col">
+                                    <span className="break-all text-foreground">
+                                        {release.last_deploy.environment}
+                                    </span>
+                                    <Time
+                                        value={release.last_deploy.deployed_at}
+                                    />
+                                </span>
+                            ) : (
+                                <span className="text-muted-foreground">
+                                    No deploys
+                                </span>
+                            )}
                         </TableCell>
                         <TableCell
                             className={cn(

@@ -11,8 +11,8 @@ use app::integrations::github::http::{FakeAnswer, GithubHttp};
 use app::jobs::find_suspect_commits::FindSuspectCommits;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::models::{
-    AlertRule, AlertRuleChannel, IssueId, IssueSignal, NotificationChannel, Organization, Project, Release, Role,
-    SignalKind, User,
+    AlertRule, AlertRuleChannel, Deploy, IssueId, IssueSignal, NotificationChannel, Organization, Project, Release,
+    Role, SignalKind, User,
 };
 use app::services::api_tokens::{self, ISSUES_READ};
 use app::services::suspect_commits;
@@ -22,6 +22,7 @@ use laravel::model::{create, update};
 use laravel::queue;
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 use support::{NewIssue, create_event_in, create_issue, member_of, workspace};
 
@@ -376,6 +377,96 @@ async fn a_commit_from_the_diff_and_the_blame_keeps_both_reasons(app: Applicatio
     Ok(())
 }
 
+/// A deploy of the release in the environment, at the time, with the commit.
+async fn deploy(release: &Release, environment: &str, at: &str, sha: Option<&str>) -> laravel::Result<()> {
+    create!(Deploy {
+        project_id: release.project_id,
+        release_id: release.id,
+        client_id: Uuid::new_v4(),
+        environment: environment.to_owned(),
+        commit_sha: sha.map(str::to_owned),
+        deployed_at: at.parse::<Timestamp>().expect("a time"),
+    })
+    .await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_previous_release_is_the_last_deploy_before_c_in_the_environment_of_the_event(
+    app: Application,
+) -> laravel::Result<()> {
+    let setup = linked(&app).await?;
+    let project = setup.project.id;
+    let p = create!(Release {
+        project_id: project,
+        version: "shop@1.0".to_owned()
+    })
+    .await?;
+    // A newer release that only went to staging. With no deploys, it would be P.
+    let staging = create!(Release {
+        project_id: project,
+        version: format!("shop@1.05+{P_SHORT}")
+    })
+    .await?;
+    let c = create!(Release {
+        project_id: project,
+        version: c_release()
+    })
+    .await?;
+    deploy(&p, "production", "2026-12-14T08:00:00Z", Some(FIRST)).await?;
+    deploy(&staging, "staging", "2026-12-15T08:00:00Z", None).await?;
+    deploy(&c, "production", "2026-12-16T08:00:00Z", None).await?;
+    let (issue, event) = issue_with_event(&setup.project, checkout_frames(), Some(&c_release())).await?;
+    setup
+        .http
+        .on("GET", "/repos/acme/shop/commits", FakeAnswer::json(200, &json!([])))
+        .on("GET", "/repos/acme/shop/commits", FakeAnswer::json(200, &json!([])))
+        .on("POST", "/graphql", blame_answer(BLAMED));
+
+    app.job(job(issue, event)).await.assert_succeeded();
+
+    // The commit list reads the commits after the production deploy of P, not after the staging
+    // release.
+    let sent = setup.http.sent_to("/repos/acme/shop/commits");
+    assert_eq!(sent.len(), 2);
+    let query: Vec<(String, String)> = sent[0].url.query_pairs().into_owned().collect();
+    assert!(query.contains(&("sha".to_owned(), C_SHORT.to_owned())), "{query:?}");
+    assert!(
+        query.contains(&("since".to_owned(), "2026-12-14T08:00:00Z".to_owned())),
+        "{query:?}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn with_no_deploy_of_the_environment_the_previous_release_is_the_older_release(
+    app: Application,
+) -> laravel::Result<()> {
+    let setup = linked(&app).await?;
+    releases(&setup.project).await?;
+    let c = Release::query()
+        .filter(Release::version.eq(c_release()))
+        .first()
+        .await?
+        .expect("the release C");
+    // A deploy of another environment does not count.
+    deploy(&c, "staging", "2026-12-16T08:00:00Z", None).await?;
+    let (issue, event) = issue_with_event(&setup.project, checkout_frames(), Some(&c_release())).await?;
+    setup
+        .http
+        .on("GET", "/repos/acme/shop/commits", FakeAnswer::json(200, &json!([])))
+        .on("GET", "/repos/acme/shop/commits", FakeAnswer::json(200, &json!([])))
+        .on("POST", "/graphql", blame_answer(BLAMED));
+
+    app.job(job(issue, event)).await.assert_succeeded();
+
+    assert_eq!(setup.http.sent_to("/repos/acme/shop/commits").len(), 2);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn with_no_previous_release_the_blame_gives_one_commit(app: Application) -> laravel::Result<()> {
     let setup = linked(&app).await?;
@@ -600,7 +691,7 @@ async fn the_card_shows_the_state_of_the_link(app: Application) -> laravel::Resu
 
     // An active link and no lookup yet.
     update!(link {
-        access_lost_at: None::<laravel::time::Timestamp>
+        access_lost_at: None::<Timestamp>
     })
     .await?;
     let card = suspects_prop(&app, &member, &project, issue).await;

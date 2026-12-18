@@ -17,7 +17,7 @@ use crate::integrations::github::client::GithubError;
 use crate::integrations::github::linked::{self, LinkedRepository};
 use crate::integrations::github::suspects::{self, Previous};
 use crate::models::{Event, GithubInstallation, Issue, IssueId, ProjectId, Release};
-use crate::queries::issue_detail;
+use crate::queries::{deploys, issue_detail};
 use crate::services::release_commits::{self, ReleaseCommit};
 use crate::services::{code_links, suspect_commits};
 use crate::support::{event_payload, utc};
@@ -71,7 +71,7 @@ impl FindSuspectCommits {
             return suspect_commits::save_state(issue.id, "skipped", Some(suspect_commits::SKIPPED)).await;
         }
 
-        let previous = previous(issue.project_id, &release, &commit).await?;
+        let previous = previous(issue.project_id, &release, event.environment.as_deref(), &commit).await?;
         let found = suspects::find(&linked, &frames, &commit.sha, previous.as_ref(), &release).await;
 
         match found {
@@ -141,10 +141,18 @@ async fn event(issue: &Issue, event_id: Option<Uuid>) -> laravel::Result<Option<
     issue_detail::latest_event(issue.id).await
 }
 
-/// The commit P of the previous release: the release with the next lower id that has a commit,
-/// and a commit other than C. Mothtrap has no deploys yet, so the order of the releases is the
-/// order in which the ingest first saw them.
-async fn previous(project_id: ProjectId, version: &str, commit: &ReleaseCommit) -> laravel::Result<Option<Previous>> {
+/// The commit P of the previous release (section 6.2 of the GitHub plan):
+///
+/// 1. The last deploy before the deploy of C in the environment of the event, with a commit other
+///    than C (`queries::deploys::previous`). Its time is the deploy time.
+/// 2. With no such deploy: the release with the next lower id that has a commit, and a commit
+///    other than C. The order of the releases is the order in which the ingest first saw them.
+async fn previous(
+    project_id: ProjectId,
+    version: &str,
+    environment: Option<&str>,
+    commit: &ReleaseCommit,
+) -> laravel::Result<Option<Previous>> {
     let Some(current) = Release::query()
         .filter(Release::project_id.eq(project_id) & Release::version.eq(version))
         .first()
@@ -152,6 +160,16 @@ async fn previous(project_id: ProjectId, version: &str, commit: &ReleaseCommit) 
     else {
         return Ok(None);
     };
+
+    if let Some(environment) = environment.filter(|environment| !environment.is_empty())
+        && let Some(deploy) = deploys::previous(project_id, environment, current.id, &commit.sha).await?
+    {
+        return Ok(Some(Previous {
+            sha: deploy.sha,
+            since: utc::iso(deploy.deployed_at),
+        }));
+    }
+
     let older = Release::query()
         .filter(Release::project_id.eq(project_id) & Release::id.lt(current.id))
         .order_by(Release::id.desc())

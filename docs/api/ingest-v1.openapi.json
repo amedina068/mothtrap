@@ -2,8 +2,8 @@
     "openapi": "3.1.2",
     "info": {
         "title": "Mothtrap ingest protocol v1",
-        "version": "1.1.0",
-        "description": "The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.1.1`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo.\n\nA server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nA browser key can have a list of allowed origins. Then a request with no `Origin` header, or with an origin that is not in the list, gets `403 origin_not_allowed`. An SDK does not retry this answer. `docs/ingest-v1.md`, section 4, gives the rules.\n\nUntil server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.",
+        "version": "1.2.0",
+        "description": "The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol`, protocol 1.2. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo. An item is an `event` (protocol 1.0) or a `deploy` (protocol 1.2). Only a server key can send a `deploy`.\n\nA server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nA browser key can have a list of allowed origins. Then a request with no `Origin` header, or with an origin that is not in the list, gets `403 origin_not_allowed`. An SDK does not retry this answer. `docs/ingest-v1.md`, section 4, gives the rules.\n\nUntil server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.",
         "license": {
             "name": "MIT"
         }
@@ -41,7 +41,7 @@
                     {
                         "name": "protocol",
                         "in": "query",
-                        "description": "The protocol version of a browser request with no custom header, for example `1.1`.",
+                        "description": "The protocol version of a browser request with no custom header, for example `1.2`.",
                         "schema": {
                             "type": "string"
                         }
@@ -49,7 +49,7 @@
                     {
                         "name": "Mothtrap-Protocol",
                         "in": "header",
-                        "description": "The minor version of the protocol that the SDK speaks, for example `1.1`.",
+                        "description": "The minor version of the protocol that the SDK speaks, for example `1.2`.",
                         "schema": {
                             "type": "string"
                         }
@@ -83,28 +83,61 @@
                             "schema": {
                                 "$ref": "../ingest-v1.schema.json"
                             },
-                            "example": {
-                                "sent_at": "2026-12-16T12:45:30.900Z",
-                                "sdk": {
-                                    "name": "mothtrap.php.laravel",
-                                    "version": "1.0.0"
-                                },
-                                "items": [
-                                    {
-                                        "type": "event",
-                                        "id": "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e",
-                                        "data": {
-                                            "timestamp": "2026-12-16T12:45:30.512Z",
-                                            "level": "error",
-                                            "platform": "php",
-                                            "environment": "production",
-                                            "release": "shop@2.4.0",
-                                            "message": {
-                                                "formatted": "Payment failed for order 77"
+                            "examples": {
+                                "event": {
+                                    "summary": "An event",
+                                    "value": {
+                                        "sent_at": "2026-12-16T12:45:30.900Z",
+                                        "sdk": {
+                                            "name": "mothtrap.php.laravel",
+                                            "version": "1.0.0"
+                                        },
+                                        "items": [
+                                            {
+                                                "type": "event",
+                                                "id": "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e",
+                                                "data": {
+                                                    "timestamp": "2026-12-16T12:45:30.512Z",
+                                                    "level": "error",
+                                                    "platform": "php",
+                                                    "environment": "production",
+                                                    "release": "shop@2.4.0",
+                                                    "message": {
+                                                        "formatted": "Payment failed for order 77"
+                                                    }
+                                                }
                                             }
-                                        }
+                                        ]
                                     }
-                                ]
+                                },
+                                "deploy": {
+                                    "summary": "A deploy with a commit (protocol 1.2, server key only)",
+                                    "value": {
+                                        "sent_at": "2026-12-16T10:00:00.300Z",
+                                        "sdk": {
+                                            "name": "mothtrap.php.laravel",
+                                            "version": "1.0.0"
+                                        },
+                                        "items": [
+                                            {
+                                                "type": "deploy",
+                                                "id": "5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f",
+                                                "data": {
+                                                    "release": "shop@2.4.0",
+                                                    "environment": "production",
+                                                    "started_at": "2026-12-16T09:58:00Z",
+                                                    "finished_at": "2026-12-16T10:00:00Z",
+                                                    "commit": {
+                                                        "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                                                        "repository": "acme/shop"
+                                                    },
+                                                    "name": "forge #123",
+                                                    "url": "https://forge.example.com/deployments/123"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
                             }
                         },
                         "text/plain": {
@@ -152,7 +185,7 @@
                                     "$ref": "#/components/schemas/BatchResult"
                                 },
                                 "example": {
-                                    "protocol": "1.1",
+                                    "protocol": "1.2",
                                     "project_id": 12,
                                     "accepted": 1,
                                     "rejected": 1,
@@ -166,7 +199,7 @@
                                             "status": "rejected",
                                             "error": {
                                                 "code": "unsupported_item_type",
-                                                "message": "This server accepts only the item type event.",
+                                                "message": "This server accepts only the item types event and deploy.",
                                                 "path": "/items/1/type"
                                             }
                                         }
@@ -370,7 +403,7 @@
                 }
             },
             "Mothtrap-Protocol": {
-                "description": "The highest protocol version of the server, for example `1.1`. Each answer of the endpoint has it.",
+                "description": "The highest protocol version of the server, for example `1.2`. Each answer of the endpoint has it.",
                 "schema": {
                     "type": "string"
                 }
@@ -494,7 +527,7 @@
                     "protocol": {
                         "type": "string",
                         "examples": [
-                            "1.1"
+                            "1.2"
                         ]
                     },
                     "project_id": {
@@ -555,7 +588,8 @@
                             "item_type_not_allowed",
                             "item_too_large",
                             "rate_limited"
-                        ]
+                        ],
+                        "description": "`item_type_not_allowed`: the key scope does not allow the type, for example a `deploy` with a browser key. `invalid_item` also covers a `deploy` that breaks a rule of section 12 of the protocol."
                     },
                     "message": {
                         "type": "string"

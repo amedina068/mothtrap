@@ -22,14 +22,18 @@
 //!
 //! Then the handler checks the `Content-Type` (`415 unsupported_media_type`) and the
 //! `Content-Encoding` (`415 unsupported_encoding`), reads the body, decodes it on the blocking
-//! threads and checks the shape of the batch. It writes one spool record for each accepted event
-//! item. The worker normalizes the events later.
+//! threads and checks the shape of the batch. It writes one spool record for each accepted item.
+//! The worker normalizes the events and writes the deploys later.
 //!
-//! The rate limits of section 7: one token for each event item. A browser key also takes the
+//! The item types: `event`, and `deploy` from protocol 1.2. Only a server key can send a deploy. A
+//! browser key gets the item code `item_type_not_allowed`. The handler checks each deploy with
+//! `ingest_core::deploy::parse`, so a deploy that breaks a rule gets `invalid_item` with the path
+//! of the field.
+//!
+//! The rate limits of section 7: one token for each accepted item. A browser key also takes the
 //! tokens of the client address (`MOTHTRAP_BROWSER_RATE_LIMIT`), because each person can copy a
-//! browser key. The take is partial: the handler accepts the first event items that fit, and
-//! refuses the others with the item code `rate_limited`. When no event fits, the answer is
-//! `429 rate_limited`.
+//! browser key. The take is partial: the handler accepts the first items that fit, and refuses the
+//! others with the item code `rate_limited`. When no item fits, the answer is `429 rate_limited`.
 //!
 //! The headers of section 7:
 //!
@@ -57,6 +61,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
+use ingest_core::deploy;
 use ingest_core::limits::{MAX_EVENT_BYTES, http};
 use ingest_core::model::{Endpoint, Protocol};
 use ingest_core::normalize;
@@ -74,14 +79,14 @@ use crate::ingest::http::refusal::{
 };
 use crate::ingest::keys::Snapshot;
 use crate::ingest::pipeline::spool::SpoolError;
-use crate::ingest::pipeline::worker::{Meta, Source};
+use crate::ingest::pipeline::worker::{Meta, RecordItem, Source};
 use crate::ingest::store::KeyRow;
 use crate::ingest::{AppState, DecodeError};
 use crate::support::crypto::constant_time_eq;
 
 /// The highest protocol version of this server. Each answer of the v1 routes has it in the
 /// `Mothtrap-Protocol` header and, until v1.0.0, in the `Rustybar-Protocol` header.
-pub const PROTOCOL_VERSION: &str = "1.1";
+pub const PROTOCOL_VERSION: &str = "1.2";
 
 /// The protocol header: the name of protocol 1.1 first, then the name of protocol 1.0. Each answer
 /// has both until v1.0.0. A request can send either one.
@@ -96,8 +101,11 @@ pub const RATE_LIMITS_HEADERS: [&str; 2] = ["mothtrap-rate-limits", "rustybar-ra
 /// depend on `APP_URL`.
 pub const DOCS_URL: &str = "https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md";
 
-/// The item type of an event. Protocol 1.0 accepts no other type.
+/// The item type of an event (protocol 1.0).
 const EVENT_TYPE: &str = "event";
+
+/// The item type of a deploy (protocol 1.2). Only a server key can send it.
+const DEPLOY_TYPE: &str = "deploy";
 
 /// The v1 answers of the shared refusals.
 const ANSWERS: Answers = Answers {
@@ -133,12 +141,13 @@ pub enum Code {
     CannotStore,
     InvalidItem,
     UnsupportedItemType,
+    ItemTypeNotAllowed,
     ItemTooLarge,
 }
 
 impl Code {
     /// Each code of the server, for the test of the `docs` anchors.
-    pub const ALL: [Code; 26] = [
+    pub const ALL: [Code; 27] = [
         Code::InvalidJson,
         Code::InvalidBatch,
         Code::TooManyItems,
@@ -164,6 +173,7 @@ impl Code {
         Code::CannotStore,
         Code::InvalidItem,
         Code::UnsupportedItemType,
+        Code::ItemTypeNotAllowed,
         Code::ItemTooLarge,
     ];
 
@@ -195,6 +205,7 @@ impl Code {
             Code::CannotStore => "cannot_store",
             Code::InvalidItem => "invalid_item",
             Code::UnsupportedItemType => "unsupported_item_type",
+            Code::ItemTypeNotAllowed => "item_type_not_allowed",
             Code::ItemTooLarge => "item_too_large",
         }
     }
@@ -214,9 +225,11 @@ impl Code {
             Code::BodyTimeout => StatusCode::REQUEST_TIMEOUT,
             Code::BodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Code::UnsupportedMediaType | Code::UnsupportedEncoding => StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            Code::NoItemAccepted | Code::InvalidItem | Code::UnsupportedItemType | Code::ItemTooLarge => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            Code::NoItemAccepted
+            | Code::InvalidItem
+            | Code::UnsupportedItemType
+            | Code::ItemTypeNotAllowed
+            | Code::ItemTooLarge => StatusCode::UNPROCESSABLE_ENTITY,
             Code::RateLimited | Code::SpoolFull | Code::TooManyFailures | Code::Busy => StatusCode::TOO_MANY_REQUESTS,
             Code::InternalError => StatusCode::INTERNAL_SERVER_ERROR,
             Code::CannotStore => StatusCode::SERVICE_UNAVAILABLE,
@@ -268,9 +281,10 @@ impl Code {
             Code::InternalError => "The server cannot read the batch because of a fault.",
             Code::CannotStore => "The server cannot store the batch now. Send again later.",
             Code::InvalidItem => {
-                "The item is not valid: the type is not a string, the id is not a UUID, or the data is not an object."
+                "The item is not valid: the type is not a string, the id is not a UUID, the data is not an object, or a field of a deploy breaks a rule of the protocol."
             }
-            Code::UnsupportedItemType => "This server accepts only the item type event.",
+            Code::UnsupportedItemType => "This server accepts only the item types event and deploy.",
+            Code::ItemTypeNotAllowed => "A browser key cannot send this item type. Send a deploy with the server key.",
             Code::ItemTooLarge => "The JSON of the item data is larger than 1 MiB.",
         }
     }
@@ -627,8 +641,8 @@ fn read_error(problem: &BodyError) -> Response {
 
 /// The result of one item.
 enum ItemResult {
-    /// An event item: its id and the bytes of `data`.
-    Accepted { id: String, data: Bytes },
+    /// An accepted item: its type, its id and the bytes of `data`.
+    Accepted { item: RecordItem, id: String, data: Bytes },
     /// A rejected item: the id that the SDK sent, the code and the JSON pointer of the problem.
     /// `unsupported` is the type of an `unsupported_item_type` item.
     Rejected {
@@ -680,8 +694,9 @@ fn batch_fields(wire: &WireBatch<'_>) -> Batch {
     Batch { sdk, sent_at }
 }
 
-/// Decodes the body and checks the shape of the batch. It runs on a blocking thread.
-fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64) -> Result<Prepared, Response> {
+/// Decodes the body and checks the shape of the batch. It runs on a blocking thread. `browser` is
+/// true for a browser key, which cannot send a deploy.
+fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64, browser: bool) -> Result<Prepared, Response> {
     let data = body::decode(headers, raw, http::MAX_ENVELOPE_BYTES, decoded).map_err(|problem| read_error(&problem))?;
     // The first parse checks only the JSON syntax. Thus a body that is JSON but not a batch gets
     // `invalid_batch`, not `invalid_json`.
@@ -703,7 +718,7 @@ fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64) -> Result<Prepare
     let items = items
         .iter()
         .enumerate()
-        .map(|(index, item)| check_item(index, item, &data))
+        .map(|(index, item)| check_item(index, item, &data, browser))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Prepared {
         batch: batch_fields(&wire),
@@ -713,7 +728,7 @@ fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64) -> Result<Prepare
 
 /// Checks the shape of one item. An item that is not an object, or that has no `type` or no
 /// `data`, makes the whole batch `invalid_batch`. Each other problem rejects only the item.
-fn check_item(index: usize, item: &RawValue, body: &Bytes) -> Result<ItemResult, Response> {
+fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Result<ItemResult, Response> {
     if !is_object(item) {
         return Err(error(Code::InvalidBatch));
     }
@@ -731,8 +746,10 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes) -> Result<ItemResult,
         unsupported: None,
     };
 
-    match serde_json::from_str::<String>(ty.get()) {
-        Ok(ty) if ty == EVENT_TYPE => {}
+    let kind = match serde_json::from_str::<String>(ty.get()) {
+        Ok(ty) if ty == EVENT_TYPE => RecordItem::Event,
+        Ok(ty) if ty == DEPLOY_TYPE && browser => return Ok(reject(Code::ItemTypeNotAllowed, "type")),
+        Ok(ty) if ty == DEPLOY_TYPE => RecordItem::Deploy,
         Ok(ty) => {
             return Ok(ItemResult::Rejected {
                 id: shown_id.clone(),
@@ -742,7 +759,7 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes) -> Result<ItemResult,
             });
         }
         Err(_) => return Ok(reject(Code::InvalidItem, "type")),
-    }
+    };
     let id = match given_id {
         None => super::random_event_id(),
         Some(Ok(id)) => match normalize::uuid(&id) {
@@ -757,7 +774,14 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes) -> Result<ItemResult,
     if data.get().len() > MAX_EVENT_BYTES {
         return Ok(reject(Code::ItemTooLarge, "data"));
     }
+    if kind == RecordItem::Deploy {
+        let fields: Value = serde_json::from_str(data.get()).map_err(|_| error(Code::InvalidBatch))?;
+        if let Err(deploy::Invalid(field)) = deploy::parse(&fields) {
+            return Ok(reject(Code::InvalidItem, &format!("data/{field}")));
+        }
+    }
     Ok(ItemResult::Accepted {
+        item: kind,
         id,
         data: body.slice_ref(data.get().as_bytes()),
     })
@@ -836,7 +860,7 @@ fn unsupported_entry(items: &[ItemResult]) -> Vec<String> {
     )]
 }
 
-/// Refuses the event items after the first `taken` with the item code `rate_limited`.
+/// Refuses the accepted items after the first `taken` with the item code `rate_limited`.
 fn refuse_over_limit(items: &mut [ItemResult], taken: usize) {
     let mut events = 0;
     for (index, item) in items.iter_mut().enumerate() {
@@ -923,10 +947,11 @@ async fn after_key_check(
         Err(problem) => return read_error(&problem),
     };
     let headers = parts.headers.clone();
+    let browser = key.scope.as_deref() == Some("browser");
     let (prepared, decoded) = match state
         .decode(move || {
             let mut decoded = 0;
-            let prepared = prepare(&headers, raw, &mut decoded);
+            let prepared = prepare(&headers, raw, &mut decoded, browser);
             (prepared, decoded)
         })
         .await
@@ -980,9 +1005,22 @@ async fn after_key_check(
     let records = items
         .into_iter()
         .filter_map(|item| match item {
-            ItemResult::Accepted { id, data } => Some(
+            ItemResult::Accepted {
+                item: RecordItem::Event,
+                id,
+                data,
+            } => Some(
                 Meta::new(&source, id, &now, client_ip.map(str::to_owned))
                     .with_batch(batch.clone())
+                    .record(&data),
+            ),
+            ItemResult::Accepted {
+                item: RecordItem::Deploy,
+                id,
+                data,
+            } => Some(
+                Meta::new(&source, id, &now, client_ip.map(str::to_owned))
+                    .deploy()
                     .record(&data),
             ),
             ItemResult::Rejected { .. } => None,
@@ -1066,6 +1104,7 @@ mod tests {
                 | Code::CannotStore
                 | Code::InvalidItem
                 | Code::UnsupportedItemType
+                | Code::ItemTypeNotAllowed
                 | Code::ItemTooLarge => Code::ALL.contains(&code),
             }
         }
@@ -1090,7 +1129,7 @@ mod tests {
     }
 
     fn checked(body: &str) -> Result<Prepared, StatusCode> {
-        prepare(&HeaderMap::new(), Bytes::from(body.to_owned()), &mut 0).map_err(|response| response.status())
+        prepare(&HeaderMap::new(), Bytes::from(body.to_owned()), &mut 0, false).map_err(|response| response.status())
     }
 
     #[test]
@@ -1122,7 +1161,7 @@ mod tests {
         assert_eq!(prepared.batch.sent_at.as_deref(), Some("2026-12-16T10:00:00Z"));
         assert_eq!(prepared.batch.sdk, Some(json!({"name": "rustybar.php"})));
         match &prepared.items[0] {
-            ItemResult::Accepted { id, data } => {
+            ItemResult::Accepted { id, data, .. } => {
                 assert_eq!(id, "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e");
                 assert_eq!(&data[..], br#"{"level": "error"}"#);
             }

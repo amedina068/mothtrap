@@ -131,8 +131,8 @@ fn assert_error(answer: &Answer, status: StatusCode, code: &str) {
 
 /// Each answer has `Mothtrap-Protocol`, and `Rustybar-Protocol` of v0.4.0 with the same value.
 fn assert_protocol(answer: &Answer) {
-    assert_eq!(answer.header("mothtrap-protocol"), Some("1.1"), "{}", answer.text);
-    assert_eq!(answer.header("rustybar-protocol"), Some("1.1"), "{}", answer.text);
+    assert_eq!(answer.header("mothtrap-protocol"), Some("1.2"), "{}", answer.text);
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.2"), "{}", answer.text);
 }
 
 /// `Mothtrap-Rate-Limits` of an answer. `Rustybar-Rate-Limits` of v0.4.0 has the same value.
@@ -184,7 +184,7 @@ async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {
     assert_eq!(
         answer.json,
         json!({
-            "protocol": "1.1",
+            "protocol": "1.2",
             "project_id": 1,
             "accepted": 1,
             "rejected": 0,
@@ -300,8 +300,9 @@ async fn the_spool_record_has_version_2_with_the_batch_fields(laravel: Applicati
     assert_eq!(records.len(), 1);
     let (meta, data) = split_record(&records[0]).expect("a spool record");
 
-    assert_eq!(RECORD_VERSION, 2);
-    assert_eq!(meta.v, RECORD_VERSION);
+    // An event record keeps version 2. Only a deploy record has version 3 (`tests/ingest/deploys.rs`).
+    assert_eq!(RECORD_VERSION, 3);
+    assert_eq!(meta.v, 2);
     assert_eq!(meta.event_id, EVENT_ID);
     assert_eq!(meta.project_id, 1);
     assert_eq!(
@@ -830,7 +831,7 @@ async fn a_batch_with_no_accepted_item_is_422(laravel: Application) {
     let answer = app.send(server_post(&body)).await;
 
     assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "no_item_accepted");
-    assert_eq!(answer.json["protocol"], "1.1");
+    assert_eq!(answer.json["protocol"], "1.2");
     assert_eq!(answer.json["accepted"], 0);
     assert_eq!(answer.json["rejected"], 1);
     assert_eq!(answer.json["items"][0]["error"]["code"], "unsupported_item_type");

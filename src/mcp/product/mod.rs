@@ -20,7 +20,7 @@ pub fn ability(tool: &str) -> Option<&'static str> {
         "list-projects" => PROJECTS_READ,
         "list-issues" | "get-issue" | "list-events" | "get-event" => ISSUES_READ,
         "resolve-issue" | "unresolve-issue" | "mute-issue" | "assign-issue" | "comment-issue" => ISSUES_WRITE,
-        "list-releases" => RELEASES_READ,
+        "list-releases" | "list-deploys" => RELEASES_READ,
         _ => return None,
     })
 }

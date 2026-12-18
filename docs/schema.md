@@ -29,7 +29,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, and `issue_signals`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. Rust also inserts the `regressed` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -271,19 +271,39 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 
 ### `releases`
 
-Rust inserts a row for each new release that an event names, with `ON CONFLICT (project_id, version) DO NOTHING`. A later deploy API will let Laravel add a release. The order of `id` in a project is the order in which the project first saw the releases. The regression rule of `issues` uses this order.
+Rust inserts a row for each new release that an event or a deploy names, with `ON CONFLICT (project_id, version) DO NOTHING`. The order of `id` in a project is the order in which the project first saw the releases. The regression rule of `issues` uses this order.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
 | `id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `project_id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `version` | `varchar` | `character varying(200)` | no | Laravel, Rust | Unique in a project. |
-| `released_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The deploy time. No code writes it yet. A later deploy API will set it. The API and the MCP tools do not send it. |
-| `commit_sha` | `varchar` | `character varying(40)` | yes | Laravel | The commit of the release: 7 to 40 lowercase hex characters. The deploy item of protocol 1.2 will write it. The code links read it before the release name. Rust does not read or write it. |
-| `commit_source` | `varchar` | `character varying(16)` | yes | Laravel | Where `commit_sha` came from: `deploy`, or `release_name` for a short SHA of the name that a GitHub job expanded. |
-| `commit_repository` | `varchar` | `character varying(200)` | yes | Laravel | The `owner/name` of the repository that the deploy named. |
+| `released_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time of the first deploy of the release: `COALESCE(released_at, deployed_at)` when Rust writes a new deploy. The API and the MCP tools do not send it. |
+| `commit_sha` | `varchar` | `character varying(40)` | yes | Laravel, Rust | The commit of the release: 7 to 40 lowercase hex characters. Rust writes it from a new deploy with a commit, with `commit_source = 'deploy'`. The newer deploy wins. The GitHub job `ExpandReleaseCommit` writes it only when it is null. The code links read it before the release name. |
+| `commit_source` | `varchar` | `character varying(16)` | yes | Laravel, Rust | Where `commit_sha` came from: `deploy`, or `release_name` for a short SHA of the name that a GitHub job expanded. |
+| `commit_repository` | `varchar` | `character varying(200)` | yes | Laravel, Rust | The `owner/name` of the repository that the deploy named, or null. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
 | `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
+
+### `deploys`
+
+Rust inserts a row for each new `deploy` item of protocol 1.2 (`docs/ingest-v1.md`, section 12), with `ON CONFLICT (project_id, client_id) DO NOTHING`. One transaction writes the deploy, its release and its environment when they are new, and the commit of the release. A project delete removes the rows through the foreign keys.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `id` | `integer` | `bigint` | no | Rust | |
+| `project_id` | `integer` | `bigint` | no | Rust | Foreign key to `projects`, cascade on delete. |
+| `release_id` | `integer` | `bigint` | no | Rust | Foreign key to `releases`, cascade on delete. |
+| `client_id` | `varchar` | `uuid` | no | Rust | The `id` of the item. Unique with `project_id`, so a retry of the SDK writes no second row. |
+| `environment` | `varchar` | `character varying(64)` | no | Rust | Rust also inserts the `environments` row. |
+| `commit_sha` | `varchar` | `character varying(40)` | yes | Rust | 7 to 40 lowercase hex characters. |
+| `commit_repository` | `varchar` | `character varying(200)` | yes | Rust | `owner/name`, as the SDK sent it. |
+| `name` | `varchar` | `character varying(200)` | yes | Rust | A label for people. |
+| `url` | `text` | `text` | yes | Rust | An `http://` or `https://` URL of the deploy tool. |
+| `started_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | |
+| `finished_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | |
+| `deployed_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | `finished_at`, else `started_at`, else the time when the server received the batch. The index `(project_id, environment, deployed_at)` serves the lookup of the previous deploy of an environment. |
+| `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | |
 
 ### `environments`
 

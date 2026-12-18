@@ -22,6 +22,7 @@
     )
 )]
 
+pub mod deploy;
 pub mod envelope;
 pub mod grouping;
 pub mod limits;

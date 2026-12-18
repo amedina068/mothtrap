@@ -2,6 +2,7 @@
 //! `docs/schema.md` before you change them.
 
 mod alert_rule;
+mod deploy;
 mod enums;
 mod environment;
 mod event;
@@ -30,6 +31,7 @@ mod team;
 mod user;
 
 pub use alert_rule::{AlertRule, AlertRuleChannel};
+pub use deploy::Deploy;
 pub use enums::{ActivityKind, IssueStatus, Level, Role, SignalKind};
 pub use environment::Environment;
 pub use event::{Event, EventTag};

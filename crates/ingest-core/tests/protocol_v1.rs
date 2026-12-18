@@ -28,10 +28,11 @@ use ingest_core::time;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
-const PROTOCOL_TAG: &str = "protocol-v1.1.1";
+/// The protocol ref that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy: a tag, or the
+/// commit of protocol 1.2 until its tag `protocol-v1.2.0` exists.
+const PROTOCOL_TAG: &str = "528a76f6";
 /// The SHA-256 of `protocol/PROTOCOL.md` at `PROTOCOL_TAG`.
-const PROTOCOL_SHA256: &str = "bebae57aed141978d4bc8a71c3602137386dc4009edc7aa328d979db8070d1e9";
+const PROTOCOL_SHA256: &str = "d2c9cce02cd65205f34264f45300ba38e4c926b3dc3b45a6e94c2ad60a475bee";
 /// The `$id` of the schema: the URL in the protocol repo.
 const SCHEMA_ID: &str = "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json";
 
@@ -200,7 +201,7 @@ fn the_schema_limits_match_limits_rs() {
     let ml = "maxLength";
     let mi = "maxItems";
     let pt = "pattern";
-    let expected: [(&str, &str, usize); 45] = [
+    let expected: [(&str, &str, usize); 50] = [
         ("/properties/items", mi, limits::http::MAX_ENVELOPE_ITEMS),
         ("/$defs/sdk/properties/name", ml, limits::v1::MAX_SDK_NAME_CHARS),
         ("/$defs/sdk/properties/version", ml, limits::v1::MAX_SDK_VERSION_CHARS),
@@ -305,6 +306,19 @@ fn the_schema_limits_match_limits_rs() {
         ("/$defs/user/properties/ip_address", ml, limits::MAX_IP_ADDRESS_CHARS),
         ("/$defs/request/properties/method", pt, limits::MAX_METHOD_CHARS),
         ("/$defs/request/properties/url", ml, limits::MAX_URL_CHARS),
+        ("/$defs/deploy/properties/release", ml, limits::MAX_RELEASE_CHARS),
+        (
+            "/$defs/deploy/properties/environment",
+            ml,
+            limits::MAX_ENVIRONMENT_CHARS,
+        ),
+        (
+            "/$defs/deploy/properties/commit/properties/repository",
+            ml,
+            limits::v1::MAX_REPOSITORY_CHARS,
+        ),
+        ("/$defs/deploy/properties/name", ml, limits::v1::MAX_DEPLOY_NAME_CHARS),
+        ("/$defs/deploy/properties/url", ml, limits::MAX_URL_CHARS),
         (
             "/$defs/request/properties/query/oneOf/0",
             ml,
@@ -433,17 +447,20 @@ fn each_golden_batch_matches_the_schema() {
     }
 }
 
-/// The Postman collection sends the example of the `OpenAPI` document, so it must be a valid
-/// batch.
+/// The Postman collection sends the examples of the `OpenAPI` document, so each one must be a
+/// valid batch: the event and the deploy.
 #[test]
-fn the_openapi_example_matches_the_schema() {
+fn the_openapi_examples_match_the_schema() {
     let (schemas, index) = validator();
     let openapi = json_file("docs/api/ingest-v1.openapi.json");
-    let example = &openapi["paths"]["/batch"]["post"]["requestBody"]["content"]["application/json"]["example"];
+    let examples = &openapi["paths"]["/batch"]["post"]["requestBody"]["content"]["application/json"]["examples"];
 
-    assert!(example.is_object(), "the batch operation has an example");
-    if let Err(error) = schemas.validate(example, index) {
-        panic!("the example of docs/api/ingest-v1.openapi.json does not match the schema: {error:#}");
+    for name in ["event", "deploy"] {
+        let example = &examples[name]["value"];
+        assert!(example.is_object(), "the batch operation has the example {name}");
+        if let Err(error) = schemas.validate(example, index) {
+            panic!("the example {name} of docs/api/ingest-v1.openapi.json does not match the schema: {error:#}");
+        }
     }
 }
 
