@@ -242,6 +242,14 @@ export default function Index({
         visit(href);
     }
 
+    /**
+     * A full visit, not a reload of the rows: the server opens the issue of
+     * the short id when the project has it. Else the list shows the search.
+     */
+    function openShortId(next: Filters): void {
+        router.visit(issueFiltersHref(issuesPath, next));
+    }
+
     function clearFilters(): void {
         show(withoutFilters(filters));
     }
@@ -383,6 +391,7 @@ export default function Index({
                     filters={filters}
                     options={filters_options}
                     onChange={show}
+                    onOpen={openShortId}
                     loading={loading}
                     showClear={failure !== null || issues.data.length > 0}
                 />

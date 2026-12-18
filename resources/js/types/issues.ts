@@ -12,6 +12,8 @@ export type StatusCounts = Record<IssueStatus, number>;
 
 export type IssueRow = {
     id: number;
+    /** The short id, for example `MOTH-48213`. */
+    short_id: string;
     title: string;
     culprit: string | null;
     level: Level;
@@ -68,6 +70,8 @@ export type TagSummary = {
 
 export type IssueSummary = {
     id: number;
+    /** The short id, for example `MOTH-48213`. */
+    short_id: string;
     project_id: number;
     title: string;
     culprit: string | null;

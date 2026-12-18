@@ -241,7 +241,7 @@
                                         {
                                             "key": "query",
                                             "value": "",
-                                            "description": "Text in the title or the culprit. The case does not matter.",
+                                            "description": "Text in the title or the culprit. The case does not matter. A short id of an issue of the project, for example MOTH-48213, also matches that issue.",
                                             "disabled": true
                                         },
                                         {

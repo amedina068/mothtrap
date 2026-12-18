@@ -27,6 +27,7 @@ const longTitle =
 function row(overrides: Partial<IssueRow> = {}): IssueRow {
     return {
         id: 7,
+        short_id: 'MOTH-7',
         title: longTitle,
         culprit: 'App\\Services\\ShippingRates::quote',
         level: 'error',
@@ -50,6 +51,19 @@ function filters(changes: Partial<IssueFilters> = {}): IssueFilters {
 }
 
 describe('IssueTable', () => {
+    it('shows the short id in each row', () => {
+        render(
+            <IssueTable
+                projectId={2}
+                issues={[row(), row({ id: 8, short_id: 'MOTH-8' })]}
+                filters={filters()}
+            />,
+        );
+
+        expect(screen.getByText('MOTH-7')).toBeInTheDocument();
+        expect(screen.getByText('MOTH-8')).toBeInTheDocument();
+    });
+
     it('names the table by the status and the sort, and marks the sorted column', () => {
         render(
             <IssueTable

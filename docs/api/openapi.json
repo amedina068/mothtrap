@@ -628,7 +628,7 @@
                     {
                         "name": "query",
                         "in": "query",
-                        "description": "Text in the title or the culprit. The case does not matter.",
+                        "description": "Text in the title or the culprit. The case does not matter. A short id of an issue of the project, for example MOTH-48213, also matches that issue.",
                         "schema": {
                             "type": "string"
                         }
@@ -675,6 +675,10 @@
                                                 "properties": {
                                                     "id": {
                                                         "type": "integer"
+                                                    },
+                                                    "short_id": {
+                                                        "type": "string",
+                                                        "description": "The short id of the issue, for example MOTH-48213. MOTHTRAP_ISSUE_PREFIX sets the prefix. The issue id is unique in the instance, so the short id finds one issue."
                                                     },
                                                     "project_id": {
                                                         "type": "integer"
@@ -794,6 +798,7 @@
                                                 },
                                                 "required": [
                                                     "id",
+                                                    "short_id",
                                                     "project_id",
                                                     "title",
                                                     "culprit",
@@ -945,6 +950,10 @@
                                                         "id": {
                                                             "type": "integer"
                                                         },
+                                                        "short_id": {
+                                                            "type": "string",
+                                                            "description": "The short id of the issue, for example MOTH-48213. MOTHTRAP_ISSUE_PREFIX sets the prefix. The issue id is unique in the instance, so the short id finds one issue."
+                                                        },
                                                         "project_id": {
                                                             "type": "integer"
                                                         },
@@ -1063,6 +1072,7 @@
                                                     },
                                                     "required": [
                                                         "id",
+                                                        "short_id",
                                                         "project_id",
                                                         "title",
                                                         "culprit",
@@ -1729,6 +1739,10 @@
                                                 "id": {
                                                     "type": "integer"
                                                 },
+                                                "short_id": {
+                                                    "type": "string",
+                                                    "description": "The short id of the issue, for example MOTH-48213. MOTHTRAP_ISSUE_PREFIX sets the prefix. The issue id is unique in the instance, so the short id finds one issue."
+                                                },
                                                 "project_id": {
                                                     "type": "integer"
                                                 },
@@ -1847,6 +1861,7 @@
                                             },
                                             "required": [
                                                 "id",
+                                                "short_id",
                                                 "project_id",
                                                 "title",
                                                 "culprit",
@@ -2423,6 +2438,10 @@
                                                         "id": {
                                                             "type": "integer"
                                                         },
+                                                        "short_id": {
+                                                            "type": "string",
+                                                            "description": "The short id of the issue, for example MOTH-48213. MOTHTRAP_ISSUE_PREFIX sets the prefix. The issue id is unique in the instance, so the short id finds one issue."
+                                                        },
                                                         "project_id": {
                                                             "type": "integer"
                                                         },
@@ -2541,6 +2560,7 @@
                                                     },
                                                     "required": [
                                                         "id",
+                                                        "short_id",
                                                         "project_id",
                                                         "title",
                                                         "culprit",

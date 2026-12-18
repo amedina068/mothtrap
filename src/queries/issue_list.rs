@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::models::{IssueId, OrganizationId, ProjectId, UserId};
 use crate::queries::issue_charts;
 use crate::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
+use crate::services::short_ids;
 use crate::support::utc;
 
 /// The rows of one page.
@@ -108,6 +109,7 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
 
             json!({
                 "id": row.id,
+                "short_id": short_ids::format(row.id),
                 "title": row.title,
                 "culprit": row.culprit,
                 "level": row.level,

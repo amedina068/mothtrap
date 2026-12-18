@@ -736,3 +736,101 @@ async fn find_issue_hides_the_issues_that_the_user_cannot_see(app: Application) 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn each_row_has_the_short_id(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+
+    app.get(list(project.id, ""))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("issues.data.0.short_id", format!("MOTH-{issue}"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_search_for_the_short_id_opens_the_issue(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    create_issue(project.id, NewIssue::titled("Other")).await?;
+    // The list shows the unresolved issues, but the short id opens a resolved issue too.
+    let issue = create_issue(
+        project.id,
+        NewIssue {
+            status: "resolved",
+            ..NewIssue::default()
+        },
+    )
+    .await?;
+    let page = format!("/projects/{}/issues/{issue}", project.id);
+
+    for query in [
+        format!("MOTH-{issue}"),
+        format!("moth-{issue}"),
+        format!("%20MOTH-{issue}%20"),
+    ] {
+        app.get(list(project.id, &format!("query={query}")))
+            .acting_as(&user)
+            .await
+            .assert_redirect_to(&page);
+    }
+
+    // A reload of the rows does not leave the list. It shows the issue as a row.
+    let list_page = app
+        .get(list(project.id, "status=all"))
+        .acting_as(&user)
+        .await
+        .assert_inertia();
+    let version = list_page.page().version.clone();
+    let partial = app
+        .get(list(project.id, &format!("status=all&query=MOTH-{issue}")))
+        .acting_as(&user)
+        .header("x-inertia", "true")
+        .header("x-inertia-version", version)
+        .header("x-inertia-partial-component", "issues/Index")
+        .header("x-inertia-partial-data", "issues")
+        .await
+        .assert_ok()
+        .json();
+    let ids: Vec<i64> = partial["props"]["issues"]["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [issue.get()]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_search_for_the_short_id_of_another_project_shows_no_result(app: Application) -> laravel::Result<()> {
+    let (user, organization, project) = workspace(Role::Owner).await?;
+    create_issue(project.id, NewIssue::default()).await?;
+    let other = app::actions::create_project::create_project(&organization, "Other", None).await?;
+    let foreign = create_issue(other.id, NewIssue::default()).await?;
+
+    for query in [
+        format!("query=MOTH-{foreign}"),
+        format!("status=all&query=MOTH-{foreign}"),
+    ] {
+        app.get(list(project.id, &query))
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .has_count("issues.data", 0);
+    }
+
+    // A short id with another prefix is text.
+    app.get(list(project.id, "query=SHOP-1"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has_count("issues.data", 0);
+
+    Ok(())
+}

@@ -21,7 +21,7 @@ use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
-use crate::services::{project_access, projects};
+use crate::services::{project_access, projects, short_ids};
 use crate::support::{event_payload, utc};
 
 /// The text of the `notice` key of get-issue and get-event.
@@ -208,7 +208,7 @@ fn scalar(value: &Value) -> String {
 
 async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 2] = [
-        ("issue_id", &[Rule::Required, Rule::Integer]),
+        ("issue_id", &[Rule::Required]),
         ("event_id", &[Rule::Str, Rule::Max(64)]),
     ];
 
@@ -216,7 +216,12 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         return Ok(output);
     }
 
-    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
+    let Some(issue_id) = issue_reference(args) else {
+        return Ok(invalid_arguments(&format!(
+            "The issue_id field must be an issue id or a short id, for example {}-48213.",
+            short_ids::prefix()
+        )));
+    };
     let Some((issue, _)) = find_issue(token, issue_id).await? else {
         return Ok(issue_not_found(issue_id));
     };
@@ -246,6 +251,16 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
     };
 
     Ok(ok(event_detail(&issue, event).await?))
+}
+
+/// The `issue_id` of `get-issue`: the issue id, or the short id that the issue page shows, for
+/// example `MOTH-48213`.
+fn issue_reference(args: &Args<'_>) -> Option<IssueId> {
+    if let Some(id) = args.i64("issue_id") {
+        return Some(IssueId::new(id));
+    }
+
+    args.str("issue_id").and_then(short_ids::parse)
 }
 
 /// The detail of an issue and one event for an agent. The event text comes from the monitored

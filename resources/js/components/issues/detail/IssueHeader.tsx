@@ -15,7 +15,8 @@ type IssueHeaderProps = {
 };
 
 /**
- * The level, the status, the title (the one h1) and the culprit. The title
+ * The short id, the level, the status, the title (the one h1) and the
+ * culprit. The title
  * and the culprit are event data, so they render as text.
  */
 export function IssueHeader({ issue, link, actions }: IssueHeaderProps) {
@@ -25,6 +26,15 @@ export function IssueHeader({ issue, link, actions }: IssueHeaderProps) {
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="flex min-w-0 flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
+                    <span className="flex items-center">
+                        <span className="font-mono text-sm text-muted-foreground">
+                            {issue.short_id}
+                        </span>
+                        <CopyButton
+                            value={issue.short_id}
+                            label="Copy the short id"
+                        />
+                    </span>
                     <LevelBadge level={issue.level} />
                     <StatusBadge
                         status={issue.status}

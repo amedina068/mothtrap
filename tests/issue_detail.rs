@@ -497,3 +497,62 @@ async fn a_large_payload_keeps_the_issue_page_fast(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_page_shows_the_short_id(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.issue.id", issue)
+        .equals("detail.issue.short_id", format!("MOTH-{issue}"));
+
+    Ok(())
+}
+
+fn shop_prefix_app() -> Application {
+    app::testing::configure()
+        .with_env("MOTHTRAP_ISSUE_PREFIX", "SHOP")
+        .create()
+}
+
+#[laravel::test(app = shop_prefix_app)]
+async fn the_issue_prefix_sets_the_short_id(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.issue.short_id", format!("SHOP-{issue}"));
+    app.get(format!("/projects/{}/issues?query=SHOP-{issue}", project.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to(page_url(project.id, issue));
+    app.get(format!("/projects/{}/issues?query=MOTH-{issue}", project.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("issues.data", 0);
+
+    Ok(())
+}
+
+#[test]
+fn an_issue_prefix_that_is_not_valid_stops_the_start() {
+    match app::testing::configure()
+        .with_env("MOTHTRAP_ISSUE_PREFIX", "shop-1")
+        .try_create()
+    {
+        Ok(_) => panic!("the app started with MOTHTRAP_ISSUE_PREFIX=shop-1"),
+        Err(error) => {
+            let error = error.to_string();
+            assert!(error.contains("MOTHTRAP_ISSUE_PREFIX"), "{error}");
+            assert!(error.contains("shop-1"), "{error}");
+        }
+    }
+}

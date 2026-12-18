@@ -8,6 +8,7 @@ use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 use crate::services::project_access::ProjectMember;
+use crate::services::short_ids;
 
 /// The partial reloads that run `fresh`, for each user and each minute. The count is in the
 /// memory of the process, so a poll writes no rate limit row to the database.
@@ -38,6 +39,15 @@ pub async fn index(
             return Ok(Redirect::to(format!("/projects/{project_id}/issues")).into_response());
         }
     };
+
+    // A visit of the page with the short id of an issue of the project opens the issue. A partial
+    // reload of the rows stays on the list, so a search that the user still types does not leave it.
+    if let Some(text) = filters.query.as_deref()
+        && !is_partial_reload(&request)
+        && let Some(issue_id) = short_ids::find_in_project(project_id, text).await?
+    {
+        return Ok(Redirect::to(format!("/projects/{project_id}/issues/{issue_id}")).into_response());
+    }
 
     if runs_fresh(&request) {
         limits.attempt(&format!("issues-fresh:{}", user.id), FRESH_PER_MINUTE)?;
@@ -110,9 +120,14 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
     ))
 }
 
+/// Whether the request is a partial reload of the issue list.
+fn is_partial_reload(request: &Request) -> bool {
+    request.header("x-inertia-partial-component") == Some("issues/Index")
+}
+
 /// Whether the request is a partial reload of the issue list that runs the `fresh` prop.
 fn runs_fresh(request: &Request) -> bool {
-    if request.header("x-inertia-partial-component") != Some("issues/Index") {
+    if !is_partial_reload(request) {
         return false;
     }
 

@@ -21,6 +21,7 @@ use laravel::str::Uuid;
 use serde_json::{Map, Value, json};
 
 use crate::models::{Event, Issue, IssueActivity, IssueComment, IssueId, ProjectId, User, UserId};
+use crate::services::short_ids;
 use crate::support::{event_payload, laravel_context, utc};
 
 /// The tag summary reads only the newest events, so the page stays fast for a large issue.
@@ -191,6 +192,7 @@ pub async fn issue_fields_many(issues: &[Issue]) -> laravel::Result<Vec<Value>> 
 fn fields_with_assignee(issue: &Issue, assignee: Option<&User>) -> Value {
     let mut fields = json!({
         "id": issue.id,
+        "short_id": short_ids::format(issue.id),
         "project_id": issue.project_id,
         "title": issue.title,
         "culprit": issue.culprit,

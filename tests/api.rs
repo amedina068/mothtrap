@@ -399,10 +399,19 @@ async fn list_issues_with_filters_and_cursor_pages(app: Application) -> laravel:
     assert_eq!(titles(&back), ["A", "B"]);
     assert_eq!(back["meta"]["prev_cursor"], Value::Null);
 
-    app.get(format!("{url}?status=resolved"))
+    let done = app
+        .get(format!("{url}?status=resolved"))
         .token(&token)
         .await
-        .assert_json_path("data.0.title", "Done");
+        .assert_json_path("data.0.title", "Done")
+        .json();
+    let done_id = done["data"][0]["id"].as_i64().unwrap();
+    assert_eq!(done["data"][0]["short_id"], json!(format!("MOTH-{done_id}")));
+    app.get(format!("{url}?status=all&query=MOTH-{done_id}"))
+        .token(&token)
+        .await
+        .assert_json_path("data.0.id", done_id)
+        .assert_json_count_at("data", 1);
     app.get(format!("{url}?status=closed"))
         .token(&token)
         .await
@@ -479,7 +488,9 @@ async fn get_an_issue_with_the_detail(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_json_path("data.exceptions.0.type", "RefundError")
-        .assert_json_path("data.navigation.older", older.clone());
+        .assert_json_path("data.navigation.older", older.clone())
+        .assert_json_path("data.issue.id", issue)
+        .assert_json_path("data.issue.short_id", format!("MOTH-{issue}"));
     app.get(format!("/api/v1/issues/{issue}?event={older}"))
         .token(&token)
         .await

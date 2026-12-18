@@ -216,6 +216,9 @@ function IssueTableRow({
                     {withBreakPoints(issue.title)}
                 </Link>
                 <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                        {issue.short_id}
+                    </span>
                     <LevelBadge level={issue.level} />
                     {(showStatus || regression) && (
                         <StatusBadge

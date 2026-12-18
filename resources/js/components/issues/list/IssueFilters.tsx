@@ -26,6 +26,8 @@ type IssueFiltersProps = {
     /** The deferred `filters_options` prop. Undefined until it loads. */
     options: FilterOptions | undefined;
     onChange: (next: Filters) => void;
+    /** Opens the issue of a short id. The list stays when no issue has it. */
+    onOpen: (next: Filters) => void;
     /** True while the list reloads. The old rows stay. */
     loading: boolean;
     /** False when the empty list already offers "Clear the filters". */
@@ -41,6 +43,7 @@ export function IssueFilters({
     filters,
     options,
     onChange,
+    onOpen,
     loading,
     showClear = true,
 }: IssueFiltersProps) {
@@ -65,6 +68,9 @@ export function IssueFilters({
                     value={filters.query}
                     onSearch={(query) =>
                         onChange(withIssueFilters(filters, { query }))
+                    }
+                    onOpen={(query) =>
+                        onOpen(withIssueFilters(filters, { query }))
                     }
                 />
                 {isMobile && (

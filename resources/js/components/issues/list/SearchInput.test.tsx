@@ -111,6 +111,52 @@ describe('SearchInput', () => {
         expect(onSearch).toHaveBeenCalledOnce();
     });
 
+    it('opens a short id on Enter', () => {
+        const onSearch = vi.fn();
+        const onOpen = vi.fn();
+        render(
+            <SearchInput value={null} onSearch={onSearch} onOpen={onOpen} />,
+        );
+
+        type(' MOTH-12 ');
+        fireEvent.keyDown(input(), { key: 'Enter' });
+        expect(onOpen).toHaveBeenCalledWith('MOTH-12');
+
+        act(() => vi.advanceTimersByTime(DELAY));
+        expect(onSearch).not.toHaveBeenCalled();
+    });
+
+    it('searches a short id after the delay, and opens it on Enter', () => {
+        const onSearch = vi.fn();
+        const onOpen = vi.fn();
+        render(
+            <SearchInput value={null} onSearch={onSearch} onOpen={onOpen} />,
+        );
+
+        type('MOTH-12');
+        act(() => vi.advanceTimersByTime(DELAY));
+        expect(onSearch).toHaveBeenCalledWith('MOTH-12');
+        expect(onOpen).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(input(), { key: 'Enter' });
+        expect(onOpen).toHaveBeenCalledWith('MOTH-12');
+        expect(onSearch).toHaveBeenCalledOnce();
+    });
+
+    it('sends other text on Enter when it can open a short id', () => {
+        const onSearch = vi.fn();
+        const onOpen = vi.fn();
+        render(
+            <SearchInput value={null} onSearch={onSearch} onOpen={onOpen} />,
+        );
+
+        type('redis');
+        fireEvent.keyDown(input(), { key: 'Enter' });
+
+        expect(onSearch).toHaveBeenCalledWith('redis');
+        expect(onOpen).not.toHaveBeenCalled();
+    });
+
     it('clears the search with a button and keeps the focus in the input', () => {
         const onSearch = vi.fn();
         render(<SearchInput value="redis" onSearch={onSearch} />);
