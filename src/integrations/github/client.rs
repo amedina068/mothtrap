@@ -362,6 +362,155 @@ pub async fn create_issue(
     .await
 }
 
+/// One commit of the commit list of a file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ListedCommit {
+    pub sha: String,
+    pub commit: CommitDetail,
+    /// The GitHub user of the author. `null` when the email matches no user.
+    #[serde(default)]
+    pub author: Option<Account>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CommitDetail {
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub author: Option<GitAuthor>,
+}
+
+/// The git author of a commit. Mothtrap reads the name and the date, never the email.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GitAuthor {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub date: Option<String>,
+}
+
+/// `GET /repos/{owner}/{repo}/commits?sha=&path=&since=&per_page=10`: the newest 10 commits that
+/// changed the file at `path`, up to the commit `sha` and after `since`.
+pub async fn commits_for_path(
+    app: &GithubApp,
+    token: &str,
+    owner: &str,
+    name: &str,
+    sha: &str,
+    path: &str,
+    since: &str,
+) -> Result<Vec<ListedCommit>, GithubError> {
+    let query: String = form_urlencoded::Serializer::new(String::new())
+        .append_pair("sha", sha)
+        .append_pair("path", path)
+        .append_pair("since", since)
+        .append_pair("per_page", "10")
+        .finish();
+    let url = format!(
+        "{}/repos/{}/{}/commits?{query}",
+        app.api_url,
+        segment(owner),
+        segment(name)
+    );
+
+    call(&app.web_url, Method::GET, &url, &Auth::Token(token.to_owned()), None).await
+}
+
+/// One range of a blame: the lines from `starting_line` to `ending_line` came from `commit`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameRange {
+    pub starting_line: u32,
+    pub ending_line: u32,
+    pub commit: BlameCommit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameCommit {
+    pub oid: String,
+    #[serde(default)]
+    pub message_headline: String,
+    #[serde(default)]
+    pub committed_date: Option<String>,
+    #[serde(default)]
+    pub author: Option<BlameAuthor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BlameAuthor {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub user: Option<Account>,
+}
+
+/// The GraphQL query of a blame. Each value comes in as a variable, never in the query text.
+const BLAME_QUERY: &str = "query($owner: String!, $name: String!, $expression: String!, $path: String!) { \
+repository(owner: $owner, name: $name) { object(expression: $expression) { ... on Commit { \
+blame(path: $path) { ranges { startingLine endingLine commit { oid messageHeadline committedDate \
+author { name user { login } } } } } } } } }";
+
+/// The GraphQL address of the app: `https://api.github.com/graphql` on github.com, and
+/// `https://<host>/api/graphql` on GitHub Enterprise Server, where the REST address ends with
+/// `/api/v3`.
+pub fn graphql_url(api_url: &str) -> String {
+    let api_url = api_url.trim_end_matches('/');
+
+    match api_url.strip_suffix("/api/v3") {
+        Some(host) => format!("{host}/api/graphql"),
+        None => format!("{api_url}/graphql"),
+    }
+}
+
+/// The GraphQL `blame` of the file `path` at the commit `expression`. A file or a commit that does
+/// not exist gives no range.
+pub async fn blame(
+    app: &GithubApp,
+    token: &str,
+    owner: &str,
+    name: &str,
+    expression: &str,
+    path: &str,
+) -> Result<Vec<BlameRange>, GithubError> {
+    let body = serde_json::json!({
+        "query": BLAME_QUERY,
+        "variables": { "owner": owner, "name": name, "expression": expression, "path": path },
+    });
+    let response = send(
+        &app.web_url,
+        Method::POST,
+        &graphql_url(&app.api_url),
+        &Auth::Token(token.to_owned()),
+        Some(&body),
+    )
+    .await?;
+    let answer: Value = serde_json::from_slice(&response.body).map_err(|_| GithubError::BadAnswer)?;
+
+    // GitHub answers a GraphQL rate limit with `200` and an error of the type `RATE_LIMITED`.
+    let errors = answer.get("errors").and_then(Value::as_array);
+
+    if errors.is_some_and(|errors| errors.iter().any(|error| error["type"] == "RATE_LIMITED")) {
+        return Err(GithubError::RateLimited {
+            reset_at: response
+                .header("x-ratelimit-reset")
+                .and_then(|reset| reset.trim().parse::<i64>().ok()),
+        });
+    }
+
+    let ranges = answer
+        .pointer("/data/repository/object/blame/ranges")
+        .filter(|ranges| !ranges.is_null());
+
+    match ranges {
+        Some(ranges) => serde_json::from_value(ranges.clone()).map_err(|_| GithubError::BadAnswer),
+        None if errors.is_some_and(|errors| !errors.is_empty()) && answer.get("data").is_none_or(Value::is_null) => {
+            Err(GithubError::BadAnswer)
+        }
+        None => Ok(Vec::new()),
+    }
+}
+
 /// One path segment, encoded.
 fn segment(text: &str) -> String {
     form_urlencoded::byte_serialize(text.as_bytes())
@@ -384,6 +533,19 @@ mod tests {
     fn the_reset_time_is_in_hours_and_minutes() {
         assert_eq!(clock_time(0), "00:00");
         assert_eq!(clock_time(3600 * 13 + 60 * 7 + 59), "13:07");
+    }
+
+    #[test]
+    fn the_graphql_address_of_github_enterprise_is_under_api() {
+        assert_eq!(graphql_url("https://api.github.com"), "https://api.github.com/graphql");
+        assert_eq!(
+            graphql_url("https://github.acme.internal/api/v3"),
+            "https://github.acme.internal/api/graphql"
+        );
+        assert_eq!(
+            graphql_url("https://github.acme.internal/api/v3/"),
+            "https://github.acme.internal/api/graphql"
+        );
     }
 
     #[test]

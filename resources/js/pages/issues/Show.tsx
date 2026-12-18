@@ -19,6 +19,7 @@ import { IssueTickets } from '@/components/issues/detail/IssueTickets';
 import { LaravelPanel } from '@/components/issues/detail/LaravelPanel';
 import { RequestPanel } from '@/components/issues/detail/RequestPanel';
 import { StackTrace } from '@/components/issues/detail/StackTrace';
+import { SuspectCommitsSection } from '@/components/issues/detail/SuspectCommits';
 import { TagSummary } from '@/components/issues/TagSummary';
 import { useLivePoll } from '@/hooks/use-live-poll';
 import AppLayout from '@/layouts/AppLayout';
@@ -32,6 +33,7 @@ import type {
     IssueCounts,
     IssueDetail,
     IssueTicket,
+    SuspectCommits,
     TicketProviders,
 } from '@/types/issues';
 import type { Member } from '@/types/members';
@@ -44,6 +46,8 @@ type ShowProps = {
     counts?: IssueCounts;
     /** Deferred: absent until it loads, and after a failure. */
     chart?: IssueChart;
+    /** Deferred: null when the viewer sees no suspect commits card. */
+    suspectCommits?: SuspectCommits | null;
     can: { update: boolean };
     /** The assignee choices. */
     members: Member[];
@@ -64,6 +68,7 @@ export default function Show({
     detail,
     counts,
     chart,
+    suspectCommits,
     can,
     members,
     activity,
@@ -125,6 +130,12 @@ export default function Show({
                 >
                     {() => chart && <EventChart chart={chart} />}
                 </DeferredSection>
+
+                <SuspectCommitsSection
+                    suspects={suspectCommits}
+                    projectId={project.id}
+                    issueId={issue.id}
+                />
 
                 {event ? (
                     <>

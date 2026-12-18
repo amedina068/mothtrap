@@ -2,6 +2,7 @@
 //! `#[job]` attribute.
 
 pub mod expand_release_commit;
+pub mod find_suspect_commits;
 mod purge_project;
 pub mod record_queue_heartbeat;
 pub mod send_alert_notification;

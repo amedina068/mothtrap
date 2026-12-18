@@ -1,5 +1,6 @@
 import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../../../wayfinder'
 import comments from './comments'
+import suspects from './suspects'
 import tickets from './tickets'
 /**
 * @route '/projects/{project}/issues'
@@ -391,6 +392,7 @@ const issues = {
     status: Object.assign(status, status),
     assign: Object.assign(assign, assign),
     comments: Object.assign(comments, comments),
+    suspects: Object.assign(suspects, suspects),
     tickets: Object.assign(tickets, tickets),
 }
 

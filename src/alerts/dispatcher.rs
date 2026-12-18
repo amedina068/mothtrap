@@ -14,6 +14,9 @@
 //! The jobs, `last_fired_at` and `processed_at` of a signal commit in one transaction. The queue
 //! gets the jobs after the commit. When that push fails, the signal stays processed: a second
 //! pass would send again to the channels that got the alert.
+//!
+//! A `new_issue` signal of a project with a linked repository also queues `FindSuspectCommits` in
+//! the same transaction, also when no rule matches.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -32,6 +35,7 @@ use crate::models::{
     AlertRule, AlertRuleChannel, Issue, IssueId, IssueStatus, Level, NotificationChannel, Project, ProjectId,
     SignalKind,
 };
+use crate::services::suspect_commits;
 use crate::support::{transaction, utc};
 
 /// The most signals of one pass.
@@ -137,6 +141,7 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
     let issues = issues(&signals).await?;
     let projects = projects(&issues).await?;
     let mut rules = active_rules(&signals).await?;
+    let mut finds_suspects: HashMap<ProjectId, bool> = HashMap::new();
     let mut refreshed_at: Option<Instant> = None;
 
     for signal in signals {
@@ -158,10 +163,14 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
         let project = issue.and_then(|issue| projects.get(&issue.project_id));
         let project_rules = rules.get_mut(&signal.project_id).map_or(&mut [][..], Vec::as_mut_slice);
 
-        match dispatch(&signal, issue, project, project_rules).await {
+        match dispatch(&signal, issue, project, project_rules, &mut finds_suspects).await {
             Ok(Outcome::Skipped) => {
                 result.skipped += 1;
                 mark(&signal, true).await;
+            }
+            // Only the suspect commit job: no alert went out.
+            Ok(Outcome::Queued(0)) => {
+                result.skipped += 1;
             }
             Ok(Outcome::Queued(sent)) => {
                 result.notifications += sent;
@@ -289,13 +298,15 @@ async fn active_rules(signals: &[SignalRow]) -> laravel::Result<HashMap<ProjectI
     Ok(grouped)
 }
 
-/// Queues the notifications of one signal. On success, `rules` gets the new `last_fired_at`, so
-/// the cooldown of a threshold rule also applies to the next signals of the same pass.
+/// Queues the notifications of one signal, and the suspect commit job of a new issue. On success,
+/// `rules` gets the new `last_fired_at`, so the cooldown of a threshold rule also applies to the
+/// next signals of the same pass. `finds_suspects` keeps the answer of each project for the pass.
 async fn dispatch(
     signal: &SignalRow,
     issue: Option<&Issue>,
     project: Option<&Project>,
     rules: &mut [ActiveRule],
+    finds_suspects: &mut HashMap<ProjectId, bool>,
 ) -> laravel::Result<Outcome> {
     let kind = parse_kind(&signal.kind)?;
 
@@ -316,7 +327,9 @@ async fn dispatch(
         .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &event))
         .collect();
 
-    if matched.is_empty() {
+    let find_suspects = kind == SignalKind::NewIssue && project_finds_suspects(project.id, finds_suspects).await?;
+
+    if matched.is_empty() && !find_suspects {
         return Ok(Outcome::Skipped);
     }
 
@@ -353,6 +366,8 @@ async fn dispatch(
     let fired_at = laravel::now().timestamp();
     let now = utc::civil(fired_at);
 
+    let (issue_id, event_id) = (issue.id, signal.event_id);
+
     let committed = transaction::write(async |_| {
         for channel_id in &channels {
             SendAlertNotification {
@@ -363,10 +378,16 @@ async fn dispatch(
             .await?;
         }
 
-        db::table("alert_rules")
-            .filter(col("id").is_in(rule_ids.clone()))
-            .update(Values::new().set("last_fired_at", now).set("updated_at", now))
-            .await?;
+        if !rule_ids.is_empty() {
+            db::table("alert_rules")
+                .filter(col("id").is_in(rule_ids.clone()))
+                .update(Values::new().set("last_fired_at", now).set("updated_at", now))
+                .await?;
+        }
+
+        if find_suspects {
+            suspect_commits::queue(issue_id, event_id).await?;
+        }
 
         db::query!("UPDATE issue_signals SET processed_at = {now}, attempts = {attempts} WHERE id = {signal_id}")
             .update()
@@ -387,6 +408,18 @@ async fn dispatch(
     }
 
     Ok(outcome)
+}
+
+/// Whether the project has a linked repository, from the answers of this pass or from the database.
+async fn project_finds_suspects(project_id: ProjectId, known: &mut HashMap<ProjectId, bool>) -> laravel::Result<bool> {
+    if let Some(finds) = known.get(&project_id) {
+        return Ok(*finds);
+    }
+
+    let finds = suspect_commits::finds_suspects(project_id).await?;
+    known.insert(project_id, finds);
+
+    Ok(finds)
 }
 
 fn parse_kind(kind: &str) -> laravel::Result<SignalKind> {

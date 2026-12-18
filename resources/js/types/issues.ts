@@ -217,3 +217,52 @@ export type TicketProviders = {
     /** True for an owner or an admin, who can connect a provider. */
     can_connect: boolean;
 };
+
+/** Why a commit is a suspect. */
+export type SuspectReason = {
+    /** `release_diff`: the commit changed the file in the release. `blame`: the commit changed the line last. */
+    kind: 'release_diff' | 'blame';
+    path: string;
+    line: number | null;
+    release: string | null;
+};
+
+/** One suspect commit. Each text comes from GitHub: show it as text only. */
+export type SuspectCommit = {
+    sha: string;
+    short_sha: string;
+    /** The commit on GitHub. The server builds it from the repository link. */
+    url: string;
+    repository: string;
+    message: string;
+    author_name: string;
+    author_login: string | null;
+    committed_at: string | null;
+    file_path: string;
+    line: number | null;
+    reasons: SuspectReason[];
+};
+
+export type SuspectStatus =
+    | 'unchecked'
+    | 'queued'
+    | 'found'
+    | 'none'
+    | 'no_commit'
+    | 'no_frames'
+    | 'no_repository'
+    | 'no_access'
+    | 'no_installation'
+    | 'skipped'
+    | 'failed';
+
+/** The deferred prop `suspectCommits`. Null when the viewer sees no card. */
+export type SuspectCommits = {
+    status: SuspectStatus;
+    /** The text of the card for a state with no commit. Null for `found`. */
+    message: string | null;
+    checked_at: string | null;
+    commits: SuspectCommit[];
+    /** Whether the card shows the button that starts a new lookup. */
+    can_refresh: boolean;
+};

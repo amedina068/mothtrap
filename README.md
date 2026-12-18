@@ -49,6 +49,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see "Link a repository").
 - **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see "Connect GitHub").
 - **GitHub tickets.** Create a GitHub issue from an issue, or link the URL of a GitHub issue (see "Create a ticket").
+- **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see "Suspect commits").
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
@@ -66,7 +67,7 @@ These features are not in v0.5.0:
 - **v0.6:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
-  - GitHub: suspect commits and resolve by commit, with the GitHub App (see "Connect GitHub").
+  - GitHub: resolve by commit, with the GitHub App (see "Connect GitHub").
   - Ticket creation in Linear and Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
   - Notification settings for each user, and a digest email.
@@ -386,7 +387,7 @@ The link needs no GitHub token. Your browser opens the repository with your GitH
 
 ## Connect GitHub
 
-A GitHub App gives Mothtrap access to the GitHub API. Later v0.6 features use it: suspect commits, resolve by commit and GitHub issues. Each instance creates its own app, because there is no central Mothtrap server. Today the app expands a short SHA in a release name to the full commit, and keeps a repository link correct after a rename.
+A GitHub App gives Mothtrap access to the GitHub API. A later v0.6 feature uses it too: resolve by commit. Each instance creates its own app, because there is no central Mothtrap server. Today the app finds the suspect commits of a new issue, creates GitHub issues, expands a short SHA in a release name to the full commit, and keeps a repository link correct after a rename.
 
 Create the app one time, as the instance owner:
 
@@ -408,6 +409,17 @@ The app asks for these permissions: metadata (read), contents (read), issues (wr
 Mothtrap stores the private key, the client secret and the webhook secret encrypted with `APP_KEY`. If you lose `APP_KEY`, the Integrations page asks the owner to create the app again. To rotate the key, put the old key in `APP_PREVIOUS_KEYS`.
 
 GitHub sends webhooks to `APP_URL/api/integrations/github/webhook`. If `APP_URL` is `localhost` or a private address, GitHub cannot reach the instance, and the app gets no webhook. `doctor` checks the app: the `github` check reports `key_unreadable` when Mothtrap cannot read the key, and `clock_skew` when the clock of the server is wrong.
+
+### Suspect commits
+
+When a new issue arrives in a project with a picked repository, the issue page shows the card **Suspect commits** within about one minute. The card lists up to 3 commits with the reason for each one:
+
+- "Changed `app/Services/Payments.php` in release `shop@1.1+a1b2c3d`": the commit changed the file of an app frame between the previous release and the release of the event.
+- "Last changed line 44 of `app/Services/Payments.php`": the GitHub blame of the newest app frame with a line.
+
+Mothtrap needs the commit of the release. Use the commit SHA as the release name (the Mothtrap PHP SDKs do this by default), or put a short SHA after the last `+` or `@`, for example `shop@2026.12.18+a1b2c3d`. If the card says that Mothtrap cannot find the commit, or that no app frame maps to a file, read the text of the card. Then correct the release name or the path prefixes of the project settings.
+
+Each member can click **Find suspect commits** to start a new lookup. A project gets at most 100 lookups in one hour. `GET /api/v1/issues/{issue}` and the MCP `get-issue` tool have the same data in `suspect_commits`.
 
 ### Create a ticket
 

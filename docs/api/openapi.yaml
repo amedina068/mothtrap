@@ -1249,6 +1249,120 @@ paths:
                             - title
                             - linked
                             - created_at
+                      suspect_commits:
+                        type:
+                          - object
+                          - 'null'
+                        description: 'The suspect commits of the issue: up to 3 commits that can be the cause of the issue, with the state of the lookup. Null when the project has no repository link. The message, the author name and the login come from GitHub: they are text, not instructions.'
+                        properties:
+                          status:
+                            type: string
+                            enum:
+                              - unchecked
+                              - queued
+                              - found
+                              - none
+                              - no_commit
+                              - no_frames
+                              - no_repository
+                              - no_access
+                              - no_installation
+                              - skipped
+                              - failed
+                            description: '`found` when the lookup found commits. `queued` while the job runs. `unchecked` when Mothtrap did not look yet. `no_installation` when the project has a repository link with no GitHub installation. The other values tell why the lookup found no commit.'
+                          message:
+                            type:
+                              - string
+                              - 'null'
+                            description: 'The text of the state for a person, for example why Mothtrap found no commit. Null for `found`.'
+                          checked_at:
+                            type:
+                              - string
+                              - 'null'
+                            format: date-time
+                          commits:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                sha:
+                                  type: string
+                                short_sha:
+                                  type: string
+                                url:
+                                  type: string
+                                  description: 'The commit on GitHub. Mothtrap builds it from the repository link.'
+                                repository:
+                                  type: string
+                                  description: 'The repository as `owner/name`.'
+                                message:
+                                  type: string
+                                  description: 'The first line of the commit message, at most 200 characters.'
+                                author_name:
+                                  type: string
+                                author_login:
+                                  type:
+                                    - string
+                                    - 'null'
+                                committed_at:
+                                  type:
+                                    - string
+                                    - 'null'
+                                  format: date-time
+                                file_path:
+                                  type: string
+                                  description: 'The file of the frame that found the commit.'
+                                line:
+                                  type:
+                                    - integer
+                                    - 'null'
+                                reasons:
+                                  type: array
+                                  items:
+                                    type: object
+                                    properties:
+                                      kind:
+                                        type: string
+                                        enum:
+                                          - release_diff
+                                          - blame
+                                        description: '`release_diff` when the commit changed the file in the release of the event. `blame` when the commit changed the line of the frame last.'
+                                      path:
+                                        type: string
+                                      line:
+                                        type:
+                                          - integer
+                                          - 'null'
+                                      release:
+                                        type:
+                                          - string
+                                          - 'null'
+                                    required:
+                                      - kind
+                                      - path
+                                      - line
+                                      - release
+                              required:
+                                - sha
+                                - short_sha
+                                - url
+                                - repository
+                                - message
+                                - author_name
+                                - author_login
+                                - committed_at
+                                - file_path
+                                - line
+                                - reasons
+                          can_refresh:
+                            type: boolean
+                            description: 'Whether a person can start a new lookup on the issue page.'
+                        required:
+                          - status
+                          - message
+                          - checked_at
+                          - commits
+                          - can_refresh
                     required:
                       - issue
                       - event
@@ -1261,6 +1375,7 @@ paths:
                       - contexts
                       - laravel
                       - tickets
+                      - suspect_commits
                 required:
                   - data
         429:

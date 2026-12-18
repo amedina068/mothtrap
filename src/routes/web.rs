@@ -6,8 +6,8 @@ use laravel::prelude::*;
 use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, email_verification, first_event, github_apps,
-    github_installations, home, integrations, invitations, issue_comments, issue_states, issue_tickets, issues,
-    legacy_notice, login_link, member_invitations, members, password_reset, project_keys, project_repositories,
+    github_installations, home, integrations, invitations, issue_comments, issue_states, issue_suspects, issue_tickets,
+    issues, legacy_notice, login_link, member_invitations, members, password_reset, project_keys, project_repositories,
     project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
@@ -150,6 +150,9 @@ pub fn routes(route: &mut Router) {
                     "/projects/{project}/issues/{issue}/tickets/{ticket}",
                     issue_tickets::destroy,
                 );
+                route
+                    .post("/projects/{project}/issues/{issue}/suspects", issue_suspects::refresh)
+                    .middleware(Throttle::per_minute(5).bucket("issue-suspects"));
 
                 route.get("/members", members::index);
                 route.post("/members/invitations", member_invitations::store);
