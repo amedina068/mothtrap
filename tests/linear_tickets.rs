@@ -199,6 +199,23 @@ async fn a_key_that_linear_refuses_saves_nothing(app: Application) -> laravel::R
             .assert_invalid_messages(&[("api_key", message)]);
     }
 
+    // A refused key does not go into the session as old input.
+    http.on("Viewer", auth_error(401));
+    app.post("/integrations/linear")
+        .acting_as(&admin)
+        .from("/integrations")
+        .form([("api_key", KEY)])
+        .await
+        .assert_invalid(&["api_key"])
+        .assert_session_missing_input("api_key");
+    app.patch("/integrations/linear")
+        .acting_as(&admin)
+        .from("/integrations")
+        .form([("api_key", KEY), ("default_team_id", "")])
+        .await
+        .assert_invalid(&["default_team_id"])
+        .assert_session_missing_input("api_key");
+
     assert!(OrganizationIntegration::linear_for(organization.id).await?.is_none());
     app.get("/integrations")
         .acting_as(&admin)
