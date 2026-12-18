@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boot one isolated rustybar instance for the QA persona council.
+# Boot one isolated Mothtrap instance for the QA persona council.
 #
 # Usage: qa/up.sh <name> <port>
 #
@@ -9,10 +9,10 @@
 # as one JSON object, so `qa/up.sh qa-ux 18082 > instance.json` works.
 #
 # Environment:
-#   QA_IMAGE   The image to run. Default: rustybar-qa:local. If the image
+#   QA_IMAGE   The image to run. Default: mothtrap-qa:local. If the image
 #              does not exist, the script builds it from this checkout.
 #   QA_SOURCE  A checkout to build the image from, for example a fix
-#              worktree. The image gets the tag rustybar-qa:<name>.
+#              worktree. The image gets the tag mothtrap-qa:<name>.
 #   QA_BOOT_TIMEOUT  Seconds to wait for /up. Default: 300.
 #   QA_EMPTY   If 1, do not seed. The instance has no user, and the JSON
 #              gives the setup URL. Use it to test the first setup page.
@@ -60,13 +60,13 @@ fi
 
 # 1. Select or build the image.
 if [[ -n "${QA_SOURCE:-}" ]]; then
-    IMAGE="rustybar-qa:${NAME}"
+    IMAGE="mothtrap-qa:${NAME}"
     log "Building $IMAGE from $QA_SOURCE."
     docker build -q -t "$IMAGE" --build-arg APP_VERSION="qa-${NAME}" "$QA_SOURCE" >&2
 else
-    IMAGE="${QA_IMAGE:-rustybar-qa:local}"
+    IMAGE="${QA_IMAGE:-mothtrap-qa:local}"
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-        if [[ "$IMAGE" == rustybar-qa:* ]]; then
+        if [[ "$IMAGE" == mothtrap-qa:* ]]; then
             log "Building $IMAGE from $REPO_ROOT. The first build takes several minutes."
             docker build -q -t "$IMAGE" --build-arg APP_VERSION=qa-local "$REPO_ROOT" >&2
         else
@@ -103,15 +103,15 @@ until [[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/up" || true)" == "200" 
 done
 log "The app is up after $(( $(date +%s) - START )) seconds."
 
-rustybar_cmd() { docker exec -i "$NAME" rustybar "$@"; }
+mothtrap_cmd() { docker exec -i "$NAME" mothtrap "$@"; }
 
 if [[ "${QA_EMPTY:-0}" == "1" ]]; then
-    SETUP_URL=$(rustybar_cmd setup-url --json 2>/dev/null | jq -r '.data.url // empty')
+    SETUP_URL=$(mothtrap_cmd setup-url --json 2>/dev/null | jq -r '.data.url // empty')
     [[ -n "$SETUP_URL" ]] || fail "setup-url returned no URL."
     log "Ready. The instance is empty. Open the setup URL."
     jq -n --arg name "$NAME" --arg url "$URL" --arg image "$IMAGE" --arg volume "$VOLUME" \
         --arg setup_url "$SETUP_URL" \
-        --arg cli "docker exec -i $NAME rustybar" --arg mail_log "docker logs $NAME" \
+        --arg cli "docker exec -i $NAME mothtrap" --arg mail_log "docker logs $NAME" \
         '{name: $name, url: $url, setup_url: $setup_url, image: $image, container: $name,
           volume: $volume, cli: $cli, mail_log: $mail_log, empty: true, accounts: {}, projects: []}'
     exit 0
@@ -119,7 +119,7 @@ fi
 
 # 4. The instance owner and the second organization. install must
 #    run before demo, because the demo users are not instance owners.
-INSTALL_JSON=$(rustybar_cmd install --name="Omar Outsider" --email="$OUTSIDER_EMAIL" \
+INSTALL_JSON=$(mothtrap_cmd install --name="Omar Outsider" --email="$OUTSIDER_EMAIL" \
     --organization="Other Corp" --project="Other API" --legacy-keys --json 2>/dev/null) \
     || fail "install failed: $INSTALL_JSON"
 OTHER_DSN=$(jq -r '.data.project.dsn // empty' <<<"$INSTALL_JSON")
@@ -128,7 +128,7 @@ OTHER_DSN=$(jq -r '.data.project.dsn // empty' <<<"$INSTALL_JSON")
 # 5. The demo organization: Example Inc with Ana (owner), Ben (admin) and
 #    Cleo (member), 2 projects and about 30 issues. The binary holds the
 #    event fixtures of the demo, so the image needs no tests/ folder.
-DEMO_JSON=$(rustybar_cmd demo --email="$OWNER_EMAIL" --password="$OWNER_PASSWORD" --json 2>/dev/null) \
+DEMO_JSON=$(mothtrap_cmd demo --email="$OWNER_EMAIL" --password="$OWNER_PASSWORD" --json 2>/dev/null) \
     || fail "demo failed: $DEMO_JSON"
 
 # 6. Known passwords for the other persona accounts. user:password
@@ -136,7 +136,7 @@ DEMO_JSON=$(rustybar_cmd demo --email="$OWNER_EMAIL" --password="$OWNER_PASSWORD
 #    password to the reset form, as a person does in the browser.
 set_password() {
     local email="$1" password="$2" link_json reset_url token jar xsrf status
-    link_json=$(rustybar_cmd user:password "$email" --json 2>/dev/null) \
+    link_json=$(mothtrap_cmd user:password "$email" --json 2>/dev/null) \
         || fail "user:password failed for $email: $link_json"
     reset_url=$(jq -r '.data.reset_url // empty' <<<"$link_json")
     [[ -n "$reset_url" ]] || fail "user:password returned no link for $email."
@@ -161,9 +161,9 @@ set_password "$MEMBER_EMAIL" "$MEMBER_PASSWORD"
 set_password "$OUTSIDER_EMAIL" "$OUTSIDER_PASSWORD"
 
 # 7. The keys of the demo projects.
-STOREFRONT_JSON=$(rustybar_cmd project:keys example-demo/storefront --json 2>/dev/null) \
+STOREFRONT_JSON=$(mothtrap_cmd project:keys example-demo/storefront --json 2>/dev/null) \
     || fail "Could not read the keys of example-demo/storefront."
-CHECKOUT_JSON=$(rustybar_cmd project:keys example-demo/checkout-web --json 2>/dev/null) \
+CHECKOUT_JSON=$(mothtrap_cmd project:keys example-demo/checkout-web --json 2>/dev/null) \
     || fail "Could not read the keys of example-demo/checkout-web."
 
 project_facts() {
@@ -197,7 +197,7 @@ jq -n \
     --arg url "$URL" \
     --arg image "$IMAGE" \
     --arg volume "$VOLUME" \
-    --arg cli "docker exec -i $NAME rustybar" \
+    --arg cli "docker exec -i $NAME mothtrap" \
     --arg owner_email "$OWNER_EMAIL" --arg owner_password "$OWNER_PASSWORD" \
     --arg admin_email "$ADMIN_EMAIL" --arg admin_password "$ADMIN_PASSWORD" \
     --arg member_email "$MEMBER_EMAIL" --arg member_password "$MEMBER_PASSWORD" \

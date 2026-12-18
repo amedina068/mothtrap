@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn the_dev_server_comes_from_the_hot_file() {
-        let public = std::env::temp_dir().join(format!("rustybar-hot-{}", std::process::id()));
+        let public = std::env::temp_dir().join(format!("mothtrap-hot-{}", std::process::id()));
         std::fs::create_dir_all(&public).unwrap();
 
         assert_eq!(dev_server(&public), None);

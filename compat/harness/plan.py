@@ -2,7 +2,7 @@
 
 A case is a folder in compat/cases with a case.json. A case with a "matrix"
 runs once for each combination of the matrix values (a target). Each target
-gets its own rustybar project, so that its issues and counts are separate.
+gets its own Mothtrap project, so that its issues and counts are separate.
 """
 
 from __future__ import annotations

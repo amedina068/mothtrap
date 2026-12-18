@@ -86,7 +86,7 @@ pub fn mcp_url(site: &str) -> String {
 /// The Claude Code line that connects the product server.
 pub fn claude_line(site: &str) -> String {
     format!(
-        "claude mcp add --transport http rustybar {} --header \"Authorization: Bearer ${{{TOKEN_ENV}}}\"",
+        "claude mcp add --transport http mothtrap {} --header \"Authorization: Bearer ${{{TOKEN_ENV}}}\"",
         mcp_url(site)
     )
 }
@@ -94,7 +94,7 @@ pub fn claude_line(site: &str) -> String {
 /// The Codex line that connects the product server.
 pub fn codex_line(site: &str) -> String {
     format!(
-        "codex mcp add rustybar --url {} --bearer-token-env-var {TOKEN_ENV}",
+        "codex mcp add mothtrap --url {} --bearer-token-env-var {TOKEN_ENV}",
         mcp_url(site)
     )
 }
@@ -190,11 +190,11 @@ pub fn llms_txt(site: &str) -> String {
             "",
             "An agent can install and run an instance without a browser. Start the container:",
             "",
-            "    docker run -d --name rustybar -p 8080:8080 -v rustybar:/data ghcr.io/amedina068/rustybar",
+            "    docker run -d --name mothtrap -p 8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap",
             "",
             "Create the owner, the first project and an API token:",
             "",
-            "    docker exec rustybar rustybar install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
+            "    docker exec mothtrap mothtrap install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
             "",
             "The command prints one JSON object. Give data.login_url to the person. The link works one time.",
         ]
@@ -223,7 +223,7 @@ pub fn llms_txt(site: &str) -> String {
         String::new(),
         "The admin server operates the instance. It runs over stdio. Start it through SSH:".to_owned(),
         String::new(),
-        format!("    ssh <host> docker exec -i rustybar rustybar mcp:start {ADMIN_HANDLE}"),
+        format!("    ssh <host> docker exec -i mothtrap mothtrap mcp:start {ADMIN_HANDLE}"),
         String::new(),
         "A destructive tool returns a preview first and needs confirm: true.".to_owned(),
         String::new(),

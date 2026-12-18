@@ -228,7 +228,7 @@ async fn migrations() -> Check {
         Some(pending) => Check::warn(
             "migrations",
             format!("{pending} migrations did not run."),
-            "Run rustybar migrate --force. The doctor does not run migrations.",
+            "Run mothtrap migrate --force. The doctor does not run migrations.",
         ),
     }
 }
@@ -244,7 +244,7 @@ async fn schema_marker() -> Check {
             format!(
                 "The ingest schema migration {EXPECTED_MIGRATION} did not run. The Rust ingest does not start without it."
             ),
-            "Run rustybar migrate --force. Then restart the ingest.",
+            "Run mothtrap migrate --force. Then restart the ingest.",
         ),
         None => Check::fail(
             "schema_marker",
@@ -298,7 +298,7 @@ async fn ingest() -> Check {
                 "The ingest does not answer at {url}: {}. The SDKs cannot send events.",
                 health["error"].as_str().unwrap_or_default()
             ),
-            "Start the ingest. In the Docker image, s6 runs rustybar-ingest: read docker logs for its error. Outside Docker, run the rustybar-ingest binary or set MOTHTRAP_INGEST_HEALTH_URL.",
+            "Start the ingest. In the Docker image, the s6 service mothtrap-web runs the ingest: read docker logs for its error. Outside Docker, run mothtrap serve, or set MOTHTRAP_INGEST_HEALTH_URL.",
         );
     }
 
@@ -339,7 +339,7 @@ fn spool() -> Check {
         Check::warn(
             "spool",
             format!("The spool folder {path} does not exist."),
-            "Run rustybar doctor --fix, or set MOTHTRAP_SPOOL_DIR to the spool folder of the ingest.",
+            "Run mothtrap doctor --fix, or set MOTHTRAP_SPOOL_DIR to the spool folder of the ingest.",
         )
     } else if spool["writable"] != Value::Bool(true) {
         Check::fail(
@@ -392,7 +392,7 @@ async fn queue_heartbeat() -> Check {
                     )
                 },
             ),
-            "Start the worker: rustybar queue:work. The scheduler must also run, because it sends the heartbeat job.",
+            "Start the worker: mothtrap queue:work. The scheduler must also run, because it sends the heartbeat job.",
         ),
     }
 }
@@ -410,7 +410,7 @@ async fn scheduler_heartbeat() -> Check {
                 || "The scheduler did not run yet. The retention job does not delete old events.".to_owned(),
                 |at| format!("The scheduler last ran at {}.", iso8601(at)),
             ),
-            "Run rustybar schedule:work, or add a cron entry for rustybar schedule:run each minute.",
+            "Run mothtrap schedule:work, or add a cron entry for mothtrap schedule:run each minute.",
         ),
     }
 }
@@ -440,7 +440,7 @@ async fn alert_dispatcher() -> Check {
                 "{waiting} {} waited longer than {SIGNAL_STALE_MINUTES} minutes. The alert dispatcher does not run, so no alert goes out.",
                 if waiting == 1 { "alert signal" } else { "alert signals" }
             ),
-            "In the Docker image, the s6 service rustybar-alerts runs the dispatcher: read docker logs, and make sure that MOTHTRAP_ALERTS is not false. Outside Docker, run rustybar alerts:dispatch --loop as a service.",
+            "In the Docker image, the s6 service mothtrap-alerts runs the dispatcher: read docker logs, and make sure that MOTHTRAP_ALERTS is not false. Outside Docker, run mothtrap alerts:dispatch --loop as a service.",
         ),
     }
 }
@@ -494,7 +494,7 @@ async fn owner() -> Check {
         Check::warn(
             "owner",
             "This instance has no owner yet.",
-            "Run rustybar install --name=\"Your Name\" --email=you@example.com --json, or open the setup URL.",
+            "Run mothtrap install --name=\"Your Name\" --email=you@example.com --json, or open the setup URL.",
         )
     }
 }

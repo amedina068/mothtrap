@@ -108,7 +108,7 @@ async fn each_page_shares_the_user_and_the_workspace(app: Application) -> larave
         .cookie("sidebar_state", "false")
         .await
         .assert_inertia()
-        .equals("name", "rustybar")
+        .equals("name", "Mothtrap")
         .equals(
             "auth.user",
             json!({ "id": user.id, "name": user.name, "email": user.email, "two_factor_enabled": false }),

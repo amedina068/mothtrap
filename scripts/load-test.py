@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """The load test of the ingest.
 
-Image mode: the script starts the rustybar image with 2 CPUs and 1 GiB of
+Image mode: the script starts the Mothtrap image with 2 CPUs and 1 GiB of
 memory, on SQLite or on Postgres 17. Then it sends a sentry-laravel envelope
 from tests/fixtures through NGINX at increasing rates, with oha in a
 container.
 
 Native mode: the script sends the same envelope to a server that already
-runs on this host, for example `taskset -c 0,1 target/release/rustybar`.
+runs on this host, for example `taskset -c 0,1 target/release/mothtrap`.
 The caller seeds project 1 with the Sentry key KEY and turns the default
 rate limit off (MOTHTRAP_DEFAULT_RATE_LIMIT=0). oha runs in a container on
 the host network.
@@ -42,9 +42,9 @@ SECONDS = int(sys.argv[4 if NATIVE else 3]) if len(sys.argv) > (4 if NATIVE else
 # 0 means no rate limit in oha. LOAD_TEST_RATES changes the list, for example "250,1000,0".
 RATES = [int(rate) for rate in os.environ.get("LOAD_TEST_RATES", "250,500,1000,2000,4000,0").split(",")]
 OHA = "ghcr.io/hatoo/oha:1.17.0"
-NET = "rustybar-ingest-load"
-APP = "rustybar-ingest-load-app"
-PG = "rustybar-ingest-load-pg"
+NET = "mothtrap-ingest-load"
+APP = "mothtrap-ingest-load-app"
+PG = "mothtrap-ingest-load-pg"
 KEY = "5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
@@ -75,7 +75,7 @@ def sql(statement):
     if DRIVER == "sqlite":
         sh("docker", "exec", APP, "sqlite3", "/data/database.sqlite", statement)
     else:
-        sh("docker", "exec", PG, "psql", "-U", "postgres", "-d", "rustybar", "-c", statement)
+        sh("docker", "exec", PG, "psql", "-U", "postgres", "-d", "mothtrap", "-c", statement)
 
 
 def memory_mib():
@@ -100,7 +100,7 @@ def start():
     env = []
     if DRIVER == "pgsql":
         sh("docker", "run", "-d", "--name", PG, "--network", NET, "--cpus", "2",
-           "--memory", "1g", "-e", "POSTGRES_PASSWORD=load", "-e", "POSTGRES_DB=rustybar",
+           "--memory", "1g", "-e", "POSTGRES_PASSWORD=load", "-e", "POSTGRES_DB=mothtrap",
            "postgres:17-alpine")
         for _ in range(60):
             if ready(["docker", "exec", PG, "pg_isready", "-U", "postgres"]):
@@ -108,7 +108,7 @@ def start():
             time.sleep(1)
         time.sleep(3)
         env = ["-e", "DB_CONNECTION=pgsql", "-e", f"DB_HOST={PG}", "-e", "DB_PORT=5432",
-               "-e", "DB_DATABASE=rustybar", "-e", "DB_USERNAME=postgres",
+               "-e", "DB_DATABASE=mothtrap", "-e", "DB_USERNAME=postgres",
                "-e", "DB_PASSWORD=load"]
     # One project sends all the load, so the default rate limit is off.
     env += ["-e", "MOTHTRAP_DEFAULT_RATE_LIMIT=0"]

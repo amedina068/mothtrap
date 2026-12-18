@@ -1,4 +1,4 @@
-//! The console commands, and the schedule that the s6 service `rustybar-scheduler` runs with
+//! The console commands, and the schedule that the s6 service `mothtrap-scheduler` runs with
 //! `schedule:work`.
 
 mod alerts_dispatch;
@@ -39,11 +39,11 @@ fn schedule(schedule: &mut Schedule) {
     // and a queue worker writes the queue beat.
     schedule
         .call(scheduler_heartbeat)
-        .name("rustybar:scheduler-heartbeat")
+        .name("mothtrap:scheduler-heartbeat")
         .every_minute();
     schedule
         .job(RecordQueueHeartbeat)
-        .name("rustybar:queue-heartbeat")
+        .name("mothtrap:queue-heartbeat")
         .every_minute();
 }
 

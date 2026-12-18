@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs the mothtrap binary with the environment of the image. Use it for each
+# command in the container, for example:
+#
+#   docker exec mothtrap mothtrap setup-url
+#   docker exec mothtrap mothtrap migrate:status
+#
+# `docker exec` does not get the app key from the key file. This wrapper
+# reads the key file first (see /etc/mothtrap/env.sh).
+. /etc/mothtrap/env.sh
+
+exec /app/mothtrap "$@"

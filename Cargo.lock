@@ -2584,6 +2584,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "mothtrap"
+version = "0.4.0"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "brotli",
+ "brotli-decompressor",
+ "bytes",
+ "chrono",
+ "crc32fast",
+ "flate2",
+ "form_urlencoded",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac",
+ "http-body-util",
+ "ingest-core",
+ "laravel-rust",
+ "lettre",
+ "mimalloc",
+ "multer 3.1.0",
+ "qrcode",
+ "reqwest",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "subtle",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "multer"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3237,45 +3276,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "rustybar"
-version = "0.4.0"
-dependencies = [
- "axum",
- "base64 0.23.1",
- "brotli",
- "brotli-decompressor",
- "bytes",
- "chrono",
- "crc32fast",
- "flate2",
- "form_urlencoded",
- "futures-util",
- "getrandom 0.3.4",
- "hex",
- "hmac",
- "http-body-util",
- "ingest-core",
- "laravel-rust",
- "lettre",
- "mimalloc",
- "multer 3.1.0",
- "qrcode",
- "reqwest",
- "ruzstd",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "subtle",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
- "url",
- "uuid",
-]
 
 [[package]]
 name = "ruzstd"

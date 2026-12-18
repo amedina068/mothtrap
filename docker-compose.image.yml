@@ -30,10 +30,10 @@
 # An update from v0.2.0 keeps the data volume. The first start of the new
 # image runs the new migrations. Keep the volume: it holds the app key.
 # To show the setup URL again, run:
-#   docker compose -f docker-compose.image.yml exec web rustybar setup-url
+#   docker compose -f docker-compose.image.yml exec web mothtrap setup-url
 
 x-app: &app
-  image: ${MOTHTRAP_IMAGE:-${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}}:${MOTHTRAP_VERSION:-${RUSTYBAR_VERSION:-latest}}
+  image: ${MOTHTRAP_IMAGE:-${RUSTYBAR_IMAGE:-ghcr.io/amedina068/mothtrap}}:${MOTHTRAP_VERSION:-${RUSTYBAR_VERSION:-latest}}
   restart: unless-stopped
   # .env is optional. With no .env, the app uses SQLite in the data volume.
   env_file:
@@ -51,8 +51,8 @@ x-app: &app
     # stack expects a reverse proxy on the host, so Caddy is off by default.
     CADDY_ENABLED: ${CADDY_ENABLED:-false}
     # The container name. The app prints it in the commands that it shows,
-    # for example "docker exec -i rustybar rustybar mcp:start" of mcp:connect.
-    MOTHTRAP_CONTAINER: ${MOTHTRAP_CONTAINER:-${RUSTYBAR_CONTAINER:-rustybar}}
+    # for example "docker exec -i mothtrap mothtrap mcp:start" of mcp:connect.
+    MOTHTRAP_CONTAINER: ${MOTHTRAP_CONTAINER:-${RUSTYBAR_CONTAINER:-mothtrap}}
     # A reverse proxy on the host reaches the app from the gateway of the
     # Docker network, not from 127.0.0.1. Put that gateway in TRUSTED_PROXIES
     # in .env. Without it, the app sees one address for all clients, so the
@@ -62,7 +62,7 @@ x-app: &app
     # Then add this line to .env, with the address of the gateway:
     #   TRUSTED_PROXIES=172.18.0.1
     # Do not use TRUSTED_PROXIES=* when clients can reach the app port with
-    # no proxy. "rustybar doctor" warns about both cases.
+    # no proxy. "mothtrap doctor" warns about both cases.
   volumes:
     # The SQLite database, the app key file, the storage folder, the spool
     # of the ingest and the Caddy certificates.
@@ -71,9 +71,9 @@ x-app: &app
 services:
   web:
     <<: *app
-    # The same name as the container of install.sh, so "docker exec rustybar"
+    # The same name as the container of install.sh, so "docker exec mothtrap"
     # works for this stack too. Set MOTHTRAP_CONTAINER to use another name.
-    container_name: ${MOTHTRAP_CONTAINER:-${RUSTYBAR_CONTAINER:-rustybar}}
+    container_name: ${MOTHTRAP_CONTAINER:-${RUSTYBAR_CONTAINER:-mothtrap}}
     ports:
       # The app listens on the loopback interface of the host by default. Put a
       # reverse proxy on the host in front of it. Set APP_BIND=0.0.0.0 only if

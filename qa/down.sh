@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove a rustybar instance of the QA persona council and its data.
+# Remove a Mothtrap instance of the QA persona council and its data.
 #
 # Usage:
 #   qa/down.sh <name>    Removes the container <name> and the volume <name>-data.

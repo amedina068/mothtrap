@@ -1,7 +1,7 @@
 """The read layer of the compat suite.
 
-This module is the only code that knows where the results of rustybar are.
-Today it reads the database inside the rustybar container with the sqlite3
+This module is the only code that knows where the results of Mothtrap are.
+Today it reads the database inside the Mothtrap container with the sqlite3
 CLI, and it decodes events.payload. When /api/v1 exists, a second class with
 the same methods as DbStore can read the API, and no check must change.
 
@@ -204,15 +204,15 @@ class Project:
 def route_through_proxy(url: str, tag: str, mode: str) -> str:
     """Puts /c/<tag>/<mode> after the host of a URL, so that the SDK sends through the proxy.
 
-    http://key@rustybar:8080/7       -> http://key@rustybar:8080/c/<tag>/<mode>/7
-    http://rustybar:8080/api/1/item/ -> http://rustybar:8080/c/<tag>/<mode>/api/1/item/
+    http://key@mothtrap:8080/7       -> http://key@mothtrap:8080/c/<tag>/<mode>/7
+    http://mothtrap:8080/api/1/item/ -> http://mothtrap:8080/c/<tag>/<mode>/api/1/item/
     """
     parts = urllib.parse.urlsplit(url)
     return urllib.parse.urlunsplit(parts._replace(path=f"/c/{tag}/{mode}{parts.path}"))
 
 
 class Instance:
-    """Runs the agent CLI of the app (rustybar <command> --json) in the rustybar container."""
+    """Runs the agent CLI of the app (mothtrap <command> --json) in the Mothtrap container."""
 
     def __init__(self, artisan):
         self.artisan = artisan
@@ -239,17 +239,17 @@ class Instance:
 
 
 def docker_artisan(container: str):
-    """A CLI runner for Instance: rustybar <args> in the container, JSON on stdout."""
+    """A CLI runner for Instance: mothtrap <args> in the container, JSON on stdout."""
 
     def run(args: list[str]) -> dict[str, Any]:
         result = subprocess.run(
-            ["docker", "exec", container, "rustybar", *args], capture_output=True, text=True, timeout=120
+            ["docker", "exec", container, "mothtrap", *args], capture_output=True, text=True, timeout=120
         )
         try:
             return json.loads(result.stdout)
         except json.JSONDecodeError as error:
             raise StoreError(
-                f"rustybar {args[0]} did not write JSON (exit {result.returncode}): {(result.stdout + result.stderr)[:300]}"
+                f"mothtrap {args[0]} did not write JSON (exit {result.returncode}): {(result.stdout + result.stderr)[:300]}"
             ) from error
 
     return run
@@ -281,7 +281,7 @@ class LocalSqlite:
 
 
 class DockerSqlite:
-    """Runs SQL with the sqlite3 CLI inside the rustybar container."""
+    """Runs SQL with the sqlite3 CLI inside the Mothtrap container."""
 
     def __init__(self, container: str, database: str = "/data/database.sqlite"):
         self.container = container
@@ -303,7 +303,7 @@ class DockerSqlite:
 
 
 class DbStore:
-    """Adds keys, sets key rate limits, and reads the issues and events of rustybar."""
+    """Adds keys, sets key rate limits, and reads the issues and events of Mothtrap."""
 
     def __init__(self, sql):
         self.sql = sql

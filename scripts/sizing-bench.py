@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The sizing benchmark of the rustybar image. docs/benchmarks.md gives the
+"""The sizing benchmark of the Mothtrap image. docs/benchmarks.md gives the
 method, the commands and the results.
 
 The script starts the image in a container with a CPU and a memory limit, on
@@ -271,7 +271,7 @@ def cleanup():
 def sql(ctx, statement):
     if ctx["db"] == "sqlite":
         return sh("docker", "exec", APP, "sqlite3", "/data/database.sqlite", statement, timeout=3600)
-    return sh("docker", "exec", PG, "psql", "-U", "postgres", "-d", "rustybar", "-Atc", statement, timeout=3600)
+    return sh("docker", "exec", PG, "psql", "-U", "postgres", "-d", "mothtrap", "-Atc", statement, timeout=3600)
 
 
 def wait_up(timeout=300):
@@ -292,20 +292,20 @@ def start(args):
         sh("docker", "run", "-d", "--name", PG, "--network", NET, "--cpus", str(args.cpus),
            "--cpuset-cpus", args.pg_cpuset, "--memory", args.memory, "--memory-swap", args.memory,
            "-v", f"{PG_VOLUME}:/var/lib/postgresql/data",
-           "-e", "POSTGRES_PASSWORD=bench", "-e", "POSTGRES_DB=rustybar", "postgres:17-alpine")
+           "-e", "POSTGRES_PASSWORD=bench", "-e", "POSTGRES_DB=mothtrap", "postgres:17-alpine")
         for _ in range(60):
-            if subprocess.run(["docker", "exec", PG, "pg_isready", "-U", "postgres", "-d", "rustybar"],
+            if subprocess.run(["docker", "exec", PG, "pg_isready", "-U", "postgres", "-d", "mothtrap"],
                               capture_output=True).returncode == 0:
                 break
             time.sleep(1)
         time.sleep(3)
         env += ["-e", "DB_CONNECTION=pgsql", "-e", f"DB_HOST={PG}", "-e", "DB_PORT=5432",
-                "-e", "DB_DATABASE=rustybar", "-e", "DB_USERNAME=postgres", "-e", "DB_PASSWORD=bench"]
+                "-e", "DB_DATABASE=mothtrap", "-e", "DB_USERNAME=postgres", "-e", "DB_PASSWORD=bench"]
     sh("docker", "run", "-d", "--name", APP, "--network", NET, "--cpus", str(args.cpus),
        "--cpuset-cpus", args.app_cpuset, "--memory", args.memory, "--memory-swap", args.memory,
        "-v", f"{APP_VOLUME}:/data", *env, args.image)
     wait_up()
-    out = sh("docker", "exec", APP, "rustybar", "install", "--name=Load Test", "--email=load@example.com",
+    out = sh("docker", "exec", APP, "mothtrap", "install", "--name=Load Test", "--email=load@example.com",
              "--project=Load", "--legacy-keys", "--with-token=bench", "--json", "--no-interaction")
     data = json.loads(out)["data"]
     dsn = data["project"]["dsn"]
@@ -629,7 +629,7 @@ def data_size(ctx):
         return {"files": sizes, "page_count": int(pages[0]), "freelist_count": int(pages[1]),
                 "page_size": int(pages[2]), "journal_mode": pages[3], "auto_vacuum": int(pages[4])}
     sizes = {
-        "database": int(sql(ctx, "SELECT pg_database_size('rustybar')")),
+        "database": int(sql(ctx, "SELECT pg_database_size('mothtrap')")),
         "events_table": int(sql(ctx, "SELECT pg_total_relation_size('events')")),
         "pgdata_dir": int(sh("docker", "exec", PG, "du", "-sb", "/var/lib/postgresql/data").split()[0]),
         "wal_dir": int(sh("docker", "exec", PG, "du", "-sb", "/var/lib/postgresql/data/pg_wal").split()[0]),
@@ -668,7 +668,7 @@ def case_disk(args, ctx, sampler):
         sql(ctx, "CHECKPOINT")
     before_prune = data_size(ctx)
     t0 = time.time()
-    prune = json.loads(sh("docker", "exec", APP, "rustybar", "events:prune", "--json", "--no-interaction",
+    prune = json.loads(sh("docker", "exec", APP, "mothtrap", "events:prune", "--json", "--no-interaction",
                           timeout=3600))
     prune_s = round(time.time() - t0, 1)
     after_prune = data_size(ctx)
@@ -774,7 +774,7 @@ def main():
     parser.add_argument("--seconds", type=int, default=900, help="The length of the soak case.")
     parser.add_argument("--app-cpuset", default="0")
     parser.add_argument("--pg-cpuset", default="2,3")
-    parser.add_argument("--image", default="ghcr.io/amedina068/rustybar:0.3.4")
+    parser.add_argument("--image", default="mothtrap:local")
     parser.add_argument("--work", default=os.path.join(ROOT, "target", "sizing"))
     parser.add_argument("--out", required=True)
     parser.add_argument("--keep", action="store_true", help="Keep the containers at the end.")

@@ -7,7 +7,7 @@ description: Read and fix the errors that a self-hosted rustybar instance collec
 
 Connect: http://localhost/mcp (Streamable HTTP, Bearer token in MOTHTRAP_TOKEN).
 
-    claude mcp add --transport http rustybar http://localhost/mcp --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
+    claude mcp add --transport http mothtrap http://localhost/mcp --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 
 More: http://localhost/llms.txt
 

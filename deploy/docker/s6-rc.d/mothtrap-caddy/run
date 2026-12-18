@@ -4,13 +4,13 @@
 # on SERVER_PORT (8080). The certificates stay in /data/caddy.
 #
 # Set CADDY_ENABLED=false when a reverse proxy on the host gives HTTPS.
-. /etc/rustybar/env.sh
+. /etc/mothtrap/env.sh
 
 if [ -z "${APP_DOMAIN:-}" ] || [ "${CADDY_ENABLED:-true}" != "true" ]; then
     exec s6-pause
 fi
 
-export XDG_DATA_HOME="${rustybar_data_dir}/caddy/data" XDG_CONFIG_HOME="${rustybar_data_dir}/caddy/config"
+export XDG_DATA_HOME="${mothtrap_data_dir}/caddy/data" XDG_CONFIG_HOME="${mothtrap_data_dir}/caddy/config"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
 
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

@@ -7,12 +7,14 @@
 #   1. The old image makes the owner, a project, one issue and a Slack
 #      channel. The old image encrypts the channel config with the key file.
 #      The PHP image uses `rustybar:install` and tinker. A Rust image uses
-#      `install` and `demo`.
+#      `install` and `demo`. The images of v0.4.0 and older have the old
+#      image name (ghcr.io/amedina068/rustybar) and the old CLI name
+#      (rustybar). v0.5.0 renamed both to mothtrap.
 #   2. The new image starts on the same volume with no APP_KEY. It must run
 #      the new migrations and use the key file of the old image.
 #   3. The owner logs in with the old password. The issue list shows the old
 #      issue. The channel page reads the encrypted config of the old image.
-#      Each old project has one rustybar server key, stored as a digest, and
+#      Each old project has one server key, stored as a digest, and
 #      one browser key. The Keys page shows the server key only as a hint. A
 #      rotate of a server key shows the new key one time.
 #   4. The old DSN still works: the worker writes a new issue. The answer
@@ -21,8 +23,8 @@
 # Usage: test-upgrade.sh <new image> [old image] [host port]
 #        test-upgrade.sh --from-rust <tag> <new image> [host port]
 # Examples:
-#   test-upgrade.sh rustybar:local
-#   test-upgrade.sh --from-rust v0.3.7 ghcr.io/amedina068/rustybar:0.4.0-beta.1
+#   test-upgrade.sh mothtrap:local
+#   test-upgrade.sh --from-rust v0.4.0 mothtrap:local
 # The script needs docker, curl and python3. It removes its container and
 # its volume at the end. It never prints a key.
 set -eu
@@ -33,7 +35,9 @@ if [ "${1:-}" = "--from-rust" ]; then
     from_rust=1
     shift 2
 fi
-new_image=${1:?Give the new image name, for example rustybar:local}
+new_image=${1:?Give the new image name, for example mothtrap:local}
+# The old image and its CLI keep the name of v0.4.0 and older.
+old_cli=rustybar
 if [ -n "$from_rust" ]; then
     old_image="ghcr.io/amedina068/rustybar:${tag#v}"
     port=${2:-48161}
@@ -41,7 +45,7 @@ else
     old_image=${2:-ghcr.io/amedina068/rustybar:0.2.0}
     port=${3:-48161}
 fi
-name="rustybar-upgrade-test-$$"
+name="mothtrap-upgrade-test-$$"
 base="http://127.0.0.1:$port"
 password="upgrade-password-1"
 script_dir=$(cd "$(dirname "$0")" && pwd)
@@ -120,9 +124,9 @@ if [ -n "$from_rust" ]; then
     # ("#errors on Slack"). The checks use the first demo project.
     email=ana@example.com
     channel="#errors on Slack"
-    docker exec "$name" rustybar install --name="Up Grade" --email=upgrade@example.com \
+    docker exec "$name" "$old_cli" install --name="Up Grade" --email=upgrade@example.com \
         --organization=Upgrade --project=Backend --json --no-interaction > /dev/null
-    docker exec "$name" rustybar demo --email="$email" --password="$password" --json > /dev/null
+    docker exec "$name" "$old_cli" demo --email="$email" --password="$password" --json > /dev/null
     project=$(sql "select p.id from projects p join organizations o on o.id = p.organization_id
         where o.slug <> 'upgrade' order by p.id limit 1")
     key=$(sql "select public_key from project_keys where project_id = $project

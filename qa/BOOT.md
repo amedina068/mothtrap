@@ -1,6 +1,6 @@
-# Boot a rustybar instance for QA
+# Boot a Mothtrap instance for QA
 
-`qa/up.sh` boots one isolated rustybar instance in Docker. `qa/down.sh` removes it. The QA persona council boots one instance for each persona, so that a persona that deletes a project or locks an account does not change the run of another persona.
+`qa/up.sh` boots one isolated Mothtrap instance in Docker. `qa/down.sh` removes it. The QA persona council boots one instance for each persona, so that a persona that deletes a project or locks an account does not change the run of another persona.
 
 ## Requirements
 
@@ -24,7 +24,7 @@ If the container, the volume or the port is in use, the script stops and changes
 
 ## What the script does
 
-1. It selects the image. The default is `rustybar-qa:local`. If that image does not exist, the script builds it from this checkout.
+1. It selects the image. The default is `mothtrap-qa:local`. If that image does not exist, the script builds it from this checkout.
 2. It creates the volume and starts the container with the labels `qa.council=1` and `qa.volume=<name>-data`.
 3. It waits until `/up` answers 200.
 4. It runs `install`. This creates the instance owner Omar Outsider (`omar@example.com`) in the organization "Other Corp" with the project "Other API".
@@ -39,10 +39,10 @@ If the container, the volume or the port is in use, the script stops and changes
   "name": "qa-ux",
   "url": "http://localhost:18082",
   "login_url": "http://localhost:18082/login",
-  "image": "rustybar-qa:local",
+  "image": "mothtrap-qa:local",
   "container": "qa-ux",
   "volume": "qa-ux-data",
-  "cli": "docker exec -i qa-ux rustybar",
+  "cli": "docker exec -i qa-ux mothtrap",
   "mail_log": "docker logs qa-ux",
   "accounts": {
     "owner": {"email": "ana@example.com", "password": "<password>", "organization": "Example Inc", "role": "owner"},
@@ -65,15 +65,15 @@ The passwords are fixed test values in `qa/up.sh`. They work only on a local cou
 
 | Variable | Effect |
 | --- | --- |
-| `QA_IMAGE=<image>` | Run another image, for example `ghcr.io/amedina068/rustybar:0.1.1`. |
-| `QA_SOURCE=<checkout>` | Build the image from another checkout, for example a fix worktree. The image gets the tag `rustybar-qa:<name>`. |
+| `QA_IMAGE=<image>` | Run another image, for example `ghcr.io/amedina068/mothtrap:0.5.0`. |
+| `QA_SOURCE=<checkout>` | Build the image from another checkout, for example a fix worktree. The image gets the tag `mothtrap-qa:<name>`. |
 | `QA_EMPTY=1` | Do not seed. The instance has no user. The JSON gives `setup_url` to test the first setup page. |
 | `QA_BOOT_TIMEOUT=<seconds>` | The time to wait for `/up`. The default is 300. |
 
 To re-test a fix, boot an instance from the fix worktree:
 
 ```bash
-QA_SOURCE=~/Projects/rustybar-wt-fix-s01 qa/up.sh qa-retest-s01 18101 > instance.json
+QA_SOURCE=~/Projects/mothtrap-wt-fix-s01 qa/up.sh qa-retest-s01 18101 > instance.json
 ```
 
 ## Remove instances

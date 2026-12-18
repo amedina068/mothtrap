@@ -5,6 +5,6 @@
 #
 # On SIGTERM the server stops new connections, waits for the open requests
 # (SERVER_SHUTDOWN_TIMEOUT), and writes the spool one last time.
-. /etc/rustybar/env.sh
+. /etc/mothtrap/env.sh
 
-exec /app/rustybar
+exec /app/mothtrap

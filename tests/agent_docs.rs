@@ -44,7 +44,7 @@ async fn llms_txt_lists_every_tool_every_ability_and_the_install_line(app: Appli
     for line in [
         "install --name=\"Your Name\" --email=you@example.com --with-token=agent --json",
         "http://localhost/mcp",
-        "mcp:start rustybar-admin",
+        "mcp:start mothtrap-admin",
         "http://localhost/skill.md",
         "[API reference](http://localhost/docs/api)",
         "Only an owner can get it, it must be the only ability of the token, and it expires in 7 days or less.",
@@ -75,7 +75,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
     assert_eq!(text, fixture("golden-skill.md"));
     assert!(text.starts_with("---\nname: rustybar\ndescription: "));
     assert!(text.contains(app::mcp::ServerKind::Product.instructions()));
-    assert!(text.contains("claude mcp add --transport http rustybar http://localhost/mcp"));
+    assert!(text.contains("claude mcp add --transport http mothtrap http://localhost/mcp"));
 }
 
 #[laravel::test]

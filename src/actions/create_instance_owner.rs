@@ -46,7 +46,7 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<First
 
     // The lock future holds the whole transaction, so it goes on the heap.
     Box::pin(
-        cache::lock("rustybar:instance-setup", 30.seconds())?
+        cache::lock("mothtrap:instance-setup", 30.seconds())?
             .block(10.seconds())
             .get(async move || {
                 transaction::write(async move |_| {

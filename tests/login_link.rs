@@ -10,7 +10,7 @@ use laravel::testing::prelude::*;
 const SECRET: &str = "JBSWY3DPEHPK3PXP";
 
 const REFUSED: &str =
-    "This login link expired or was used. Run rustybar install --json on the server to get a new link.";
+    "This login link expired or was used. Run mothtrap install --json on the server to get a new link.";
 
 async fn user_with_two_factor() -> laravel::Result<User> {
     create!(User::factory() {

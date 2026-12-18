@@ -188,7 +188,7 @@ The write operations.
 
 `src/console/envelope.rs` writes the JSON shape of the agent contract: `{"ok":true,"command":"...","schema":1,"data":{},"errors":[]}`. The exit codes are `0` success, `1` failed, `2` bad input and `3` conflict.
 
-The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `rustybar list` for the full list.
+The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `mothtrap list` for the full list.
 
 ### Ingest health
 
@@ -239,7 +239,7 @@ A regression: an event for a resolved issue sets `status = unresolved` and `is_r
 
 The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
-1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`rustybar:alert-dispatcher`, 120 s) lets one dispatcher run at a time. A pass refreshes the lock each 30 s. If a refresh fails, the pass stops before the next signal.
+1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`mothtrap:alert-dispatcher`, 120 s) lets one dispatcher run at a time. A pass refreshes the lock each 30 s. If a refresh fails, the pass stops before the next signal.
 2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. The cooldown also counts an alert of an earlier signal in the same pass. A muted issue sends nothing.
 3. In one transaction, the pass queues one `SendAlertNotification` job for each channel, sets `last_fired_at` on the matched rules and sets `processed_at` on the signal. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
@@ -289,7 +289,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 
 The same file has the login, logout, password reset, email verification and two-factor routes.
 
-`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`rustybar-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
+`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`mothtrap-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
 
 ### Ingest routes (`src/routes/ingest.rs`)
 
@@ -343,7 +343,7 @@ The first-run page polls the `firstEvent` prop every 3 seconds with an Inertia p
 
 ## Self-hosted Runtime
 
-One image on `alpine:3.22` with s6-overlay. It holds one static musl binary (`/app/rustybar`), the frontend build (`/app/public`), the root view (`/app/resources/views`) and Caddy. The binary is the dashboard, the ingest, the queue worker and the scheduler. The image runs as the user `rustybar` with the uid and the gid 33, as `www-data` in the v0.2.0 image, so an old `/data` volume stays writable.
+One image on `alpine:3.22` with s6-overlay. It holds one static musl binary (`/app/mothtrap`), the frontend build (`/app/public`), the root view (`/app/resources/views`) and Caddy. The binary is the dashboard, the ingest, the queue worker and the scheduler. The image runs as the user `rustybar` with the uid and the gid 33, as `www-data` in the v0.2.0 image, so an old `/data` volume stays writable.
 
 The `Dockerfile` has three build stages: `assets` (Node, `npm run build`), `binary` (Rust with cargo-zigbuild, on the platform of the builder, for amd64 and arm64 with no QEMU) and `app` (the runtime). The dependencies of the binary build in a layer of their own.
 
@@ -351,15 +351,15 @@ The `Dockerfile` has three build stages: `assets` (Node, `npm run build`), `bina
 
 | Service | What it runs | Opt-out |
 |---------|--------------|---------|
-| `rustybar-init` (oneshot) | `deploy/docker/rustybar/init.sh`: prepares `/data`, the app key and the migrations | `MOTHTRAP_MIGRATE=false` skips the migrations |
-| `rustybar-web` | The HTTP server on `SERVER_PORT` (8080): the dashboard, the ingest routes, `/healthz`, and the ingest worker | |
-| `rustybar-queue` | `queue:work` (not for the `sync` or `null` queue) | `MOTHTRAP_QUEUE_WORKER=false` |
-| `rustybar-scheduler` | `schedule:work` | `MOTHTRAP_SCHEDULER=false` |
-| `rustybar-alerts` | `alerts:dispatch --loop` | `MOTHTRAP_ALERTS=false` |
-| `rustybar-caddy` | Caddy with automatic HTTPS, only when `APP_DOMAIN` is set | `CADDY_ENABLED=false` |
-| `rustybar-ready` | Waits for `/up`, then prints the ready line and the URL to open | |
+| `mothtrap-init` (oneshot) | `deploy/docker/mothtrap/init.sh`: prepares `/data`, the app key and the migrations | `MOTHTRAP_MIGRATE=false` skips the migrations |
+| `mothtrap-web` | The HTTP server on `SERVER_PORT` (8080): the dashboard, the ingest routes, `/healthz`, and the ingest worker | |
+| `mothtrap-queue` | `queue:work` (not for the `sync` or `null` queue) | `MOTHTRAP_QUEUE_WORKER=false` |
+| `mothtrap-scheduler` | `schedule:work` | `MOTHTRAP_SCHEDULER=false` |
+| `mothtrap-alerts` | `alerts:dispatch --loop` | `MOTHTRAP_ALERTS=false` |
+| `mothtrap-caddy` | Caddy with automatic HTTPS, only when `APP_DOMAIN` is set | `CADDY_ENABLED=false` |
+| `mothtrap-ready` | Waits for `/up`, then prints the ready line and the URL to open | |
 
-Each longrun service depends on `rustybar-init`. If the start script fails, the container stops.
+Each longrun service depends on `mothtrap-init`. If the start script fails, the container stops.
 
 ### The `/data` volume
 
@@ -372,7 +372,7 @@ Each longrun service depends on `rustybar-init`. If the start script fails, the 
 /data/caddy                 the TLS certificates
 ```
 
-### The start script (`deploy/docker/rustybar/init.sh`)
+### The start script (`deploy/docker/mothtrap/init.sh`)
 
 1. It checks that `/data` is writable and makes the folders.
 2. It waits for the database (`MOTHTRAP_DB_WAIT_SECONDS`, 300 by default) with `migrate:status`.
@@ -380,12 +380,12 @@ Each longrun service depends on `rustybar-init`. If the start script fails, the 
 4. It runs `migrate --force`.
 5. It makes a new setup token (`setup-url --rotate`).
 
-The health check passes with `waiting: rustybar runs the migrations` while the script runs.
+The health check passes with `waiting: Mothtrap runs the migrations` while the script runs.
 
 ### Variables
 
 - No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable.
-- `deploy/docker/rustybar/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/rustybar` reads it, so `docker exec rustybar rustybar <command>` has the key.
+- `deploy/docker/mothtrap/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/mothtrap` reads it, so `docker exec mothtrap mothtrap <command>` has the key.
 - The app reads the `DB_*` variables, and `DB_SEARCH_PATH` for Postgres. The ingest uses the connection of the app.
 - `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `MOTHTRAP_INGEST` and `MOTHTRAP_INGEST_HEALTH_URL` change only the ingest check of `status` and `doctor`.
 

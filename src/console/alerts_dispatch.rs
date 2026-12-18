@@ -13,7 +13,7 @@ const MAX_SLEEP: Duration = Duration::from_secs(3600);
 
 /// Match the new issue signals to the alert rules and queue the notifications.
 ///
-/// The Docker image runs it as the s6 service `rustybar-alerts` with `--loop`.
+/// The Docker image runs it as the s6 service `mothtrap-alerts` with `--loop`.
 #[command("alerts:dispatch", long_running)]
 pub async fn alerts_dispatch(
     /// Run again and again until --max-time.

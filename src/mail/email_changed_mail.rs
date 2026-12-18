@@ -18,7 +18,7 @@ impl EmailChangedMail {
             "The email address of your rustybar account changed from {} to {}.\n\n\
              If you made this change, you do not need to do anything.\n\n\
              If you did not make this change, tell the owner of this rustybar instance at once. \
-             The owner can make a new password link for your account with \"rustybar user:password\".\n",
+             The owner can make a new password link for your account with \"mothtrap user:password\".\n",
             self.old_email, self.new_email
         )
     }

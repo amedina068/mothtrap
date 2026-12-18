@@ -11,7 +11,7 @@ import { binary, servers } from './tests/e2e/servers';
  * to run without MOTHTRAP_E2E=1.
  *
  * Set E2E_BINARY to the binary to test. The default is
- * target/debug/rustybar, so run `cargo build` first.
+ * target/debug/mothtrap, so run `cargo build` first.
  *
  * Set E2E_CHROMIUM_PATH to use a system Chromium in place of the browser
  * that `npx playwright install chromium` downloads.

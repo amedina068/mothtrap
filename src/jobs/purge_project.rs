@@ -16,6 +16,8 @@ impl PurgeProject {
     pub const MAX_BATCHES: usize = 100;
 }
 
+/// The job name is stored in each queued job, so it keeps the name of v0.4.0. A job that waits in
+/// the queue during the upgrade still runs.
 #[job(name = "rustybar::purge_project", tries = 3, timeout = 5.minutes())]
 impl PurgeProject {
     pub async fn handle(self) -> laravel::Result<()> {

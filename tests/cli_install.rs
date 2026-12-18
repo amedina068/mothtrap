@@ -242,7 +242,7 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
     );
     assert_eq!(
         connect["codex"],
-        "codex mcp add rustybar --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
+        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
     );
     tools_list_answers_for(
         &app,
@@ -271,7 +271,7 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
 /// Runs the `claude mcp add` line the way Claude Code does: the URL is the argument after the
 /// server name, and the header takes the token from `MOTHTRAP_TOKEN`.
 async fn tools_list_answers_for(app: &Application, claude_line: &str, token: &str) {
-    let prefix = "claude mcp add --transport http rustybar ";
+    let prefix = "claude mcp add --transport http mothtrap ";
     let suffix = " --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\"";
     assert!(
         claude_line.starts_with(prefix) && claude_line.ends_with(suffix),
@@ -316,7 +316,7 @@ async fn install_without_a_token_and_an_empty_token_name(app: Application) -> la
         .await
         .assert_successful()
         .assert_output_contains("export MOTHTRAP_TOKEN=")
-        .assert_output_contains("claude mcp add --transport http rustybar");
+        .assert_output_contains("claude mcp add --transport http mothtrap");
 
     Ok(())
 }

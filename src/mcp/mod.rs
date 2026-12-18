@@ -1,9 +1,9 @@
-//! The two MCP servers of rustybar, as `laravel/mcp` v1.4.0 served them in the PHP app.
+//! The two MCP servers of Mothtrap, as `laravel/mcp` v1.4.0 served them in the PHP app.
 //!
-//! - The product server (`rustybar`) at `POST /mcp`. An agent reads the issues of the projects of
+//! - The product server (`mothtrap`) at `POST /mcp`. An agent reads the issues of the projects of
 //!   the token user and changes their state. Each tool needs one token ability.
-//! - The instance-admin server (`rustybar instance admin`). It runs over stdio
-//!   (`mcp:start rustybar-admin`), and at `POST /mcp/admin` only when `MCP_ADMIN_ENABLED=true`.
+//! - The instance-admin server (`mothtrap instance admin`). It runs over stdio
+//!   (`mcp:start mothtrap-admin`), and at `POST /mcp/admin` only when `MCP_ADMIN_ENABLED=true`.
 //!
 //! `protocol` is the JSON-RPC handler that both transports share. The tool definitions (names,
 //! descriptions, input schemas and annotations) are the committed output of the PHP servers in
@@ -21,8 +21,8 @@ use serde_json::Value;
 use crate::services::api_tokens::ApiToken;
 
 /// The handle of `mcp:start` for each server.
-pub const PRODUCT_HANDLE: &str = "rustybar";
-pub const ADMIN_HANDLE: &str = "rustybar-admin";
+pub const PRODUCT_HANDLE: &str = "mothtrap";
+pub const ADMIN_HANDLE: &str = "mothtrap-admin";
 
 /// The server that a request goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,13 +34,13 @@ pub enum ServerKind {
 impl ServerKind {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Product => "rustybar",
-            Self::Admin => "rustybar instance admin",
+            Self::Product => "mothtrap",
+            Self::Admin => "mothtrap instance admin",
         }
     }
 
     /// The version of the app (`APP_VERSION` of the image, or the version of the crate), so a
-    /// client sees which rustybar it talks to. Both servers have the same version.
+    /// client sees which Mothtrap instance it talks to. Both servers have the same version.
     pub fn version(self) -> String {
         crate::services::instance_status::version()
     }

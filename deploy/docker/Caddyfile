@@ -1,4 +1,4 @@
-# Automatic HTTPS for the rustybar image. The s6 service rustybar-caddy
+# Automatic HTTPS for the mothtrap image. The s6 service mothtrap-caddy
 # starts Caddy only when APP_DOMAIN is set. Caddy sends each request to the
 # app on SERVER_PORT (8080). The app trusts 127.0.0.1 as a proxy, so it reads
 # the address of the client from X-Forwarded-For.

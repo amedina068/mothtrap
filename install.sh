@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Installs rustybar on a server with Docker.
+# Installs Mothtrap on a server with Docker.
 #
-#   curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh | bash
 #
 # The script starts one container with one volume at /data. It asks for one
 # value, the domain. Press Enter for localhost.
@@ -21,17 +21,22 @@
 #   APP_DOMAIN              The domain, for example errors.example.com.
 #   MOTHTRAP_ENV_FILE       The same as --env-file.
 #   MOTHTRAP_NETWORK        The same as --network. Default: none
-#   MOTHTRAP_IMAGE          The image. Default: ghcr.io/amedina068/rustybar
+#   MOTHTRAP_IMAGE          The image. Default: ghcr.io/amedina068/mothtrap
 #   MOTHTRAP_VERSION        The image tag. Default: latest
-#   MOTHTRAP_CONTAINER      The container name. Default: rustybar
-#   MOTHTRAP_VOLUME         The volume name. Default: rustybar
+#   MOTHTRAP_CONTAINER      The container name. Default: mothtrap
+#   MOTHTRAP_VOLUME         The volume name. Default: mothtrap
 #   MOTHTRAP_HTTP_PORT      The HTTP port for localhost. Default: 8080
 #   MOTHTRAP_LOG_FILE       The log file. Default: a new file with a random
-#                           name in ${XDG_STATE_HOME:-~/.local/state}/rustybar
+#                           name in ${XDG_STATE_HOME:-~/.local/state}/mothtrap
 #   MOTHTRAP_WAIT_SECONDS   The time limit for the first start. Default: 300
 #
 # Before v0.5.0, these variables started with RUSTYBAR_. The old names work
 # until v1.0.0.
+#
+# An install of v0.4.0 or older has the container "rustybar" and the volume
+# "rustybar". When no variable names the container or the volume, the script
+# looks for them. It keeps the old volume, and it replaces the old container
+# with the container "mothtrap".
 #
 # You can run the script again. It replaces the container and keeps the volume.
 # This is also the upgrade procedure, also from v0.2.0 (the PHP image): the
@@ -47,22 +52,28 @@ set -euo pipefail
 # until v1.0.0. setting reads MOTHTRAP_<name>, then RUSTYBAR_<name>, then the
 # default. The script shows a warning for each old name that it reads.
 OLD_NAMES=()
+GIVEN=" "
 setting() {
     local new="MOTHTRAP_$1" old="RUSTYBAR_$1"
     if [ -n "${!new:-}" ]; then
         printf -v "$new" '%s' "${!new}"
+        GIVEN+="$1 "
     elif [ -n "${!old:-}" ]; then
         printf -v "$new" '%s' "${!old}"
         OLD_NAMES+=("$old")
+        GIVEN+="$1 "
     else
         printf -v "$new" '%s' "$2"
     fi
 }
 
-setting IMAGE ghcr.io/amedina068/rustybar
+# The container and the volume of an install of v0.4.0 or older.
+OLD_INSTALL_NAME=rustybar
+
+setting IMAGE ghcr.io/amedina068/mothtrap
 setting VERSION latest
-setting CONTAINER rustybar
-setting VOLUME rustybar
+setting CONTAINER mothtrap
+setting VOLUME mothtrap
 setting HTTP_PORT 8080
 setting LOG_FILE ""
 setting WAIT_SECONDS 300
@@ -78,6 +89,9 @@ STEP=0
 STEP_STARTED=0
 INSTALL_STARTED=0
 EXISTING_CONTAINER=false
+# The container that the script replaces: MOTHTRAP_CONTAINER, or the
+# container of an older install.
+OLD_CONTAINER=""
 PORTS=()
 APP_URL=""
 SETUP_URL=""
@@ -144,13 +158,13 @@ open_log() {
         fi
     fi
 
-    local dir="${XDG_STATE_HOME:-${HOME:-}/.local/state}/rustybar"
+    local dir="${XDG_STATE_HOME:-${HOME:-}/.local/state}/mothtrap"
     if [ -n "${XDG_STATE_HOME:-${HOME:-}}" ] && mkdir -p "$dir" 2>/dev/null && chmod 700 "$dir" 2>/dev/null \
         && MOTHTRAP_LOG_FILE="$(mktemp "$dir/install-XXXXXXXX" 2>/dev/null)"; then
         return
     fi
 
-    MOTHTRAP_LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/rustybar-install-XXXXXXXX")"
+    MOTHTRAP_LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/mothtrap-install-XXXXXXXX")"
 }
 
 info() {
@@ -217,7 +231,7 @@ probe() {
 
 usage() {
     cat <<'EOF'
-Installs rustybar on a server with Docker.
+Installs Mothtrap on a server with Docker.
 
 Usage: install.sh [--domain=<host>] [--non-interactive] [--network=<name>] [--dry-run]
 
@@ -235,12 +249,13 @@ Environment variables:
   APP_DOMAIN              The domain. Empty means localhost.
   MOTHTRAP_ENV_FILE       The same as --env-file.
   MOTHTRAP_NETWORK        The same as --network. Default: none
-  MOTHTRAP_IMAGE          Default: ghcr.io/amedina068/rustybar
+  MOTHTRAP_IMAGE          Default: ghcr.io/amedina068/mothtrap
   MOTHTRAP_VERSION        Default: latest
-  MOTHTRAP_CONTAINER      Default: rustybar
-  MOTHTRAP_VOLUME         Default: rustybar
+  MOTHTRAP_CONTAINER      Default: mothtrap
+  MOTHTRAP_VOLUME         Default: mothtrap, or the volume rustybar of an
+                          older install
   MOTHTRAP_HTTP_PORT      The HTTP port for localhost. Default: 8080
-  MOTHTRAP_LOG_FILE       Default: a new file in ~/.local/state/rustybar
+  MOTHTRAP_LOG_FILE       Default: a new file in ~/.local/state/mothtrap
   MOTHTRAP_WAIT_SECONDS   Default: 300
 
 The old RUSTYBAR_* names of these variables work until v1.0.0.
@@ -268,7 +283,7 @@ parse_args() {
                 ;;
             --env-file=*) MOTHTRAP_ENV_FILE="${1#*=}" ;;
             --env-file)
-                [ $# -ge 2 ] || die "The option --env-file needs a value." "Use --env-file=/root/rustybar.env"
+                [ $# -ge 2 ] || die "The option --env-file needs a value." "Use --env-file=/root/mothtrap.env"
                 MOTHTRAP_ENV_FILE="$2"
                 shift
                 ;;
@@ -310,7 +325,7 @@ normalize_domain() {
 
 ask_domain() {
     if [ "$INTERACTIVE" = true ] && [ "$DOMAIN_FROM_FLAG" = false ] && [ -z "$DOMAIN" ]; then
-        printf '\n%sDomain%s for rustybar, for example errors.example.com.\n' "$BOLD" "$RESET"
+        printf '\n%sDomain%s for Mothtrap, for example errors.example.com.\n' "$BOLD" "$RESET"
         printf 'Press Enter for localhost: '
         read -r DOMAIN </dev/tty || DOMAIN=""
     fi
@@ -414,15 +429,42 @@ port_in_use() {
 # Prints the host ports that the old container publishes. The new container
 # gets these ports, so they are not "in use".
 container_ports() {
-    probe docker port "$MOTHTRAP_CONTAINER" 2>/dev/null | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p' | sort -u || true
+    probe docker port "$OLD_CONTAINER" 2>/dev/null | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p' | sort -u || true
+}
+
+given() {
+    [[ "$GIVEN" == *" $1 "* ]]
+}
+
+# An install of v0.4.0 or older has the container and the volume "rustybar".
+# When no variable names the volume, and only the old volume exists, the
+# script keeps the old volume. When no variable names the container, and
+# only the old container exists, the script replaces the old container.
+find_old_install() {
+    if ! given VOLUME && ! probe docker volume inspect "$MOTHTRAP_VOLUME" >/dev/null 2>&1 \
+        && probe docker volume inspect "$OLD_INSTALL_NAME" >/dev/null 2>&1; then
+        MOTHTRAP_VOLUME="$OLD_INSTALL_NAME"
+        info "The volume \"$OLD_INSTALL_NAME\" of an older install exists. The script keeps it."
+    fi
+    if ! given CONTAINER && ! probe docker container inspect "$MOTHTRAP_CONTAINER" >/dev/null 2>&1 \
+        && probe docker container inspect "$OLD_INSTALL_NAME" >/dev/null 2>&1; then
+        OLD_CONTAINER="$OLD_INSTALL_NAME"
+    fi
 }
 
 check_ports() {
     step "Check the ports"
 
-    if command -v docker >/dev/null 2>&1 && probe docker container inspect "$MOTHTRAP_CONTAINER" >/dev/null 2>&1; then
-        EXISTING_CONTAINER=true
-        info "The container \"$MOTHTRAP_CONTAINER\" exists. The script replaces it. The data in the volume stays."
+    if command -v docker >/dev/null 2>&1; then
+        find_old_install
+        if probe docker container inspect "$MOTHTRAP_CONTAINER" >/dev/null 2>&1; then
+            EXISTING_CONTAINER=true
+            OLD_CONTAINER="$MOTHTRAP_CONTAINER"
+            info "The container \"$MOTHTRAP_CONTAINER\" exists. The script replaces it. The data in the volume stays."
+        elif [ -n "$OLD_CONTAINER" ]; then
+            EXISTING_CONTAINER=true
+            info "The container \"$OLD_CONTAINER\" of an older install exists. The script replaces it with \"$MOTHTRAP_CONTAINER\". The data in the volume stays."
+        fi
     fi
 
     local owned=" "
@@ -496,7 +538,7 @@ start_container() {
     step "Start the container"
 
     if [ "$EXISTING_CONTAINER" = true ]; then
-        run docker rm -f "$MOTHTRAP_CONTAINER" || die "Docker cannot remove the old container \"$MOTHTRAP_CONTAINER\"."
+        run docker rm -f "$OLD_CONTAINER" || die "Docker cannot remove the old container \"$OLD_CONTAINER\"."
     fi
 
     run docker volume create "$MOTHTRAP_VOLUME" || die "Docker cannot create the volume \"$MOTHTRAP_VOLUME\"."
@@ -564,7 +606,7 @@ read_setup_url() {
     step "Read the setup URL"
 
     if [ "$DRY_RUN" = true ]; then
-        printf '      %s$ docker exec %s rustybar setup-url%s\n' "$DIM" "$MOTHTRAP_CONTAINER" "$RESET"
+        printf '      %s$ docker exec %s mothtrap setup-url%s\n' "$DIM" "$MOTHTRAP_CONTAINER" "$RESET"
         SETUP_URL="$APP_URL/setup?token=<token>"
         step_done "Skipped in a dry run"
         return
@@ -572,7 +614,7 @@ read_setup_url() {
 
     local output
     # The setup URL goes to the terminal only, never to the log.
-    output="$(docker exec "$MOTHTRAP_CONTAINER" rustybar setup-url --no-interaction 2>/dev/null || true)"
+    output="$(docker exec "$MOTHTRAP_CONTAINER" mothtrap setup-url --no-interaction 2>/dev/null || true)"
     SETUP_URL="$(printf '%s\n' "$output" | grep -Eo 'https?://[^[:space:]"]+/setup\?token=[A-Za-z0-9]+' | head -n 1 || true)"
 
     if [ -n "$SETUP_URL" ]; then
@@ -592,7 +634,7 @@ summary() {
     if [ "$DRY_RUN" = true ]; then
         lines+=("Dry run complete. The script changed nothing.")
     else
-        lines+=("rustybar is ready. Installed in ${seconds}s.")
+        lines+=("Mothtrap is ready. Installed in ${seconds}s.")
     fi
     lines+=("")
     lines+=("App:        $APP_URL")
@@ -622,7 +664,7 @@ summary() {
     fi
     lines+=("")
     lines+=("Connect an AI agent:")
-    lines+=("  docker exec $MOTHTRAP_CONTAINER rustybar mcp:connect --client=claude")
+    lines+=("  docker exec $MOTHTRAP_CONTAINER mothtrap mcp:connect --client=claude")
 
     local width=0 line
     for line in "${lines[@]}"; do
@@ -648,9 +690,9 @@ main() {
     parse_args "$@"
     open_log
     INSTALL_STARTED=$(now_ms)
-    log "START rustybar install, dry run: $DRY_RUN"
+    log "START mothtrap install, dry run: $DRY_RUN"
 
-    printf '%srustybar installer%s\n' "$BOLD" "$RESET"
+    printf '%sMothtrap installer%s\n' "$BOLD" "$RESET"
     if [ "$DRY_RUN" = true ]; then
         printf '%sDry run: the script prints the commands and changes nothing.%s\n' "$YELLOW" "$RESET"
     fi

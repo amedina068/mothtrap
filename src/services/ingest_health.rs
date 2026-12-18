@@ -177,7 +177,7 @@ fn size(path: &Path) -> (u64, u64) {
 
 /// True when this process can create a file in the folder.
 pub fn is_writable(path: &Path) -> bool {
-    let probe = path.join(format!(".rustybar-write-check-{}", std::process::id()));
+    let probe = path.join(format!(".mothtrap-write-check-{}", std::process::id()));
 
     match std::fs::File::create(&probe) {
         Ok(_) => {

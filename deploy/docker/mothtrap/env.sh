@@ -1,5 +1,5 @@
-# The environment of each rustybar process in the image. The wrapper
-# /usr/local/bin/rustybar, the start script and each s6 service source this
+# The environment of each mothtrap process in the image. The wrapper
+# /usr/local/bin/mothtrap, the start script and each s6 service source this
 # file. It keeps the variables of the v0.2.0 image (PHP) working:
 #
 #   APP_KEY        When it is empty, the key file APP_KEY_FILE gives the key.
@@ -25,7 +25,7 @@ for mothtrap_name in DATA_DIR DB_WAIT_SECONDS MIGRATE ALERTS QUEUE_WORKER QUEUE_
 done
 unset mothtrap_name mothtrap_value
 
-rustybar_data_dir="${MOTHTRAP_DATA_DIR:-/data}"
+mothtrap_data_dir="${MOTHTRAP_DATA_DIR:-/data}"
 
 # The spool of the ingest stays in /data/spool. The image set this default
 # as an ENV line before v0.5.0. A line in the Dockerfile cannot see the old
@@ -33,7 +33,7 @@ rustybar_data_dir="${MOTHTRAP_DATA_DIR:-/data}"
 MOTHTRAP_SPOOL_DIR="${MOTHTRAP_SPOOL_DIR:-${RUSTYBAR_SPOOL_DIR:-/data/spool}}"
 export MOTHTRAP_SPOOL_DIR
 
-APP_KEY_FILE="${APP_KEY_FILE:-$rustybar_data_dir/.secrets/app_key}"
+APP_KEY_FILE="${APP_KEY_FILE:-$mothtrap_data_dir/.secrets/app_key}"
 export APP_KEY_FILE
 
 if [ -z "${APP_KEY:-}" ] && [ -r "$APP_KEY_FILE" ] && [ -s "$APP_KEY_FILE" ]; then

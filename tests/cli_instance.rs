@@ -185,7 +185,7 @@ async fn the_status_has_every_field_of_the_contract(app: Application) -> laravel
     assert_eq!(data["ingest"]["url"], ingest_health::url());
     assert_eq!(data["mcp"]["url"], "http://localhost/mcp");
     assert_eq!(data["mcp"]["enabled"], true);
-    assert_eq!(data["mcp"]["admin_stdio_command"], "rustybar mcp:start rustybar-admin");
+    assert_eq!(data["mcp"]["admin_stdio_command"], "mothtrap mcp:start mothtrap-admin");
     assert_eq!(data["mcp"]["admin_http_enabled"], false);
     assert_eq!(data["owner_exists"], true);
     assert_eq!(data["projects_count"], 1);
@@ -446,7 +446,7 @@ async fn the_alert_dispatcher_warns_when_signals_wait(app: Application) -> larav
 
     assert_eq!(dispatcher["status"], "warn");
     assert!(dispatcher["message"].as_str().unwrap().contains("1 alert signal "));
-    assert!(dispatcher["fix"].as_str().unwrap().contains("rustybar-alerts"));
+    assert!(dispatcher["fix"].as_str().unwrap().contains("mothtrap-alerts"));
     assert!(dispatcher["fix"].as_str().unwrap().contains("alerts:dispatch --loop"));
 
     Ok(())

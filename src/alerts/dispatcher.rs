@@ -41,7 +41,7 @@ pub const BATCH: usize = 500;
 pub const MAX_ATTEMPTS: i16 = 5;
 
 /// The cache lock that lets one dispatcher run at a time. It ends by itself if the process dies.
-pub const LOCK: &str = "rustybar:alert-dispatcher";
+pub const LOCK: &str = "mothtrap:alert-dispatcher";
 
 /// The seconds that the lock lives after the last refresh.
 pub const LOCK_SECONDS: i64 = 120;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the contract suite of the ingest protocol v1 against a rustybar server.
+# Runs the contract suite of the ingest protocol v1 against a Mothtrap server.
 #
 # The script clones the protocol repo at the tag of contract.lock into
 # .rustybar-protocol/. It makes an owner, a project with its keys and an API
@@ -8,13 +8,13 @@
 # the protocol repo with the reference-client driver.
 #
 # Usage:
-#   scripts/contract-suite.sh --image rustybar:ci
+#   scripts/contract-suite.sh --image mothtrap:ci
 #       Starts the image on a new volume, runs the suite, and removes the
 #       container and the volume.
-#   scripts/contract-suite.sh --container rustybar --url http://127.0.0.1:8080
+#   scripts/contract-suite.sh --container mothtrap --url http://127.0.0.1:8080
 #       Uses a running container, for example the "web" service of
 #       docker compose.
-#   scripts/contract-suite.sh --cli "target/debug/rustybar" --url http://127.0.0.1:8000
+#   scripts/contract-suite.sh --cli "target/debug/mothtrap" --url http://127.0.0.1:8000
 #       Uses a server on this machine, for example the dev server. The CLI
 #       command must use the same database as the server.
 #
@@ -74,7 +74,7 @@ show_logs() {
 }
 
 if [ -n "$image" ]; then
-    container="rustybar-contract-$$"
+    container="mothtrap-contract-$$"
     url="http://127.0.0.1:$port"
     started=$container
     docker run -d --name "$container" -p "127.0.0.1:$port:8080" -v "$container:/data" \
@@ -87,7 +87,7 @@ if [ -z "$url" ]; then
 fi
 
 if [ -n "$container" ]; then
-    run_cli() { docker exec "$container" rustybar "$@"; }
+    run_cli() { docker exec "$container" mothtrap "$@"; }
 elif [ -n "$cli" ]; then
     # The CLI command can have more than one word, so it is not quoted.
     # shellcheck disable=SC2086
@@ -127,7 +127,7 @@ fi
 cli_json() {
     local output
     if ! output=$(run_cli "$@" --json 2> /dev/null); then
-        echo "rustybar $1 failed:" >&2
+        echo "mothtrap $1 failed:" >&2
         printf '%s' "$output" | jq -c '.errors // "no JSON"' >&2 || true
         return 1
     fi

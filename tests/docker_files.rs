@@ -11,12 +11,12 @@
 use std::path::Path;
 
 const SERVICES: [&str; 6] = [
-    "rustybar-web",
-    "rustybar-queue",
-    "rustybar-scheduler",
-    "rustybar-alerts",
-    "rustybar-caddy",
-    "rustybar-ready",
+    "mothtrap-web",
+    "mothtrap-queue",
+    "mothtrap-scheduler",
+    "mothtrap-alerts",
+    "mothtrap-caddy",
+    "mothtrap-ready",
 ];
 
 fn file(path: &str) -> String {
@@ -61,14 +61,14 @@ fn the_image_sets_the_defaults_of_v0_2_0() {
 fn the_image_runs_as_the_uid_of_www_data_in_v0_2_0() {
     let dockerfile = file("Dockerfile");
 
-    assert!(dockerfile.contains("addgroup -S -g 33 rustybar"));
-    assert!(dockerfile.contains("adduser -S -D -H -u 33 -G rustybar"));
-    assert!(dockerfile.contains("USER rustybar"));
+    assert!(dockerfile.contains("addgroup -S -g 33 mothtrap"));
+    assert!(dockerfile.contains("adduser -S -D -H -u 33 -G mothtrap"));
+    assert!(dockerfile.contains("USER mothtrap"));
 }
 
 #[test]
 fn the_environment_maps_the_variables_of_v0_2_0() {
-    let env = file("deploy/docker/rustybar/env.sh");
+    let env = file("deploy/docker/mothtrap/env.sh");
 
     assert!(env.contains(r#"APP_KEY="$(tr -d '\r\n' < "$APP_KEY_FILE")""#));
     assert!(env.contains(r#"APP_URL="https://${APP_DOMAIN}""#));
@@ -83,7 +83,7 @@ fn the_environment_maps_the_variables_of_v0_2_0() {
 /// `RUSTYBAR_*` name.
 #[test]
 fn the_environment_reads_the_old_variable_names() {
-    let env = file("deploy/docker/rustybar/env.sh");
+    let env = file("deploy/docker/mothtrap/env.sh");
 
     assert!(env.contains(r#"MOTHTRAP_SPOOL_DIR="${MOTHTRAP_SPOOL_DIR:-${RUSTYBAR_SPOOL_DIR:-/data/spool}}""#));
     assert!(env.contains(
@@ -121,35 +121,35 @@ fn the_image_registers_each_service_after_the_start_script() {
 
         assert_eq!(file(&format!("{folder}/type")).trim(), "longrun", "{service}");
         assert!(exists(&format!("{folder}/run")), "{service} has no run script");
-        assert!(exists(&format!("{folder}/dependencies.d/rustybar-init")), "{service}");
+        assert!(exists(&format!("{folder}/dependencies.d/mothtrap-init")), "{service}");
         assert!(
             exists(&format!("deploy/docker/s6-rc.d/user/contents.d/{service}")),
             "{service}"
         );
         assert!(
-            file(&format!("{folder}/run")).contains(". /etc/rustybar/env.sh"),
+            file(&format!("{folder}/run")).contains(". /etc/mothtrap/env.sh"),
             "{service} does not read the environment of the image"
         );
     }
 
-    assert_eq!(file("deploy/docker/s6-rc.d/rustybar-init/type").trim(), "oneshot");
+    assert_eq!(file("deploy/docker/s6-rc.d/mothtrap-init/type").trim(), "oneshot");
     assert_eq!(
-        file("deploy/docker/s6-rc.d/rustybar-init/up").trim(),
-        "/etc/rustybar/init.sh"
+        file("deploy/docker/s6-rc.d/mothtrap-init/up").trim(),
+        "/etc/mothtrap/init.sh"
     );
-    assert!(exists("deploy/docker/s6-rc.d/user/contents.d/rustybar-init"));
+    assert!(exists("deploy/docker/s6-rc.d/user/contents.d/mothtrap-init"));
     assert!(exists(
-        "deploy/docker/s6-rc.d/rustybar-ready/dependencies.d/rustybar-web"
+        "deploy/docker/s6-rc.d/mothtrap-ready/dependencies.d/mothtrap-web"
     ));
 }
 
 #[test]
 fn each_service_has_an_opt_out_variable() {
     for (service, variable) in [
-        ("rustybar-queue", "MOTHTRAP_QUEUE_WORKER"),
-        ("rustybar-scheduler", "MOTHTRAP_SCHEDULER"),
-        ("rustybar-alerts", "MOTHTRAP_ALERTS"),
-        ("rustybar-caddy", "CADDY_ENABLED"),
+        ("mothtrap-queue", "MOTHTRAP_QUEUE_WORKER"),
+        ("mothtrap-scheduler", "MOTHTRAP_SCHEDULER"),
+        ("mothtrap-alerts", "MOTHTRAP_ALERTS"),
+        ("mothtrap-caddy", "CADDY_ENABLED"),
     ] {
         let run = file(&format!("deploy/docker/s6-rc.d/{service}/run"));
 
@@ -162,11 +162,11 @@ fn each_service_has_an_opt_out_variable() {
 fn the_services_run_the_commands_of_the_binary() {
     let run = |service: &str| file(&format!("deploy/docker/s6-rc.d/{service}/run"));
 
-    assert!(run("rustybar-web").contains("exec /app/rustybar\n"));
-    assert!(run("rustybar-queue").contains("exec /app/rustybar queue:work"));
-    assert!(run("rustybar-scheduler").contains("exec /app/rustybar schedule:work"));
-    assert!(run("rustybar-alerts").contains("exec /app/rustybar alerts:dispatch --loop"));
-    assert!(run("rustybar-ready").contains("/app/rustybar setup-url"));
+    assert!(run("mothtrap-web").contains("exec /app/mothtrap\n"));
+    assert!(run("mothtrap-queue").contains("exec /app/mothtrap queue:work"));
+    assert!(run("mothtrap-scheduler").contains("exec /app/mothtrap schedule:work"));
+    assert!(run("mothtrap-alerts").contains("exec /app/mothtrap alerts:dispatch --loop"));
+    assert!(run("mothtrap-ready").contains("/app/mothtrap setup-url"));
 }
 
 /// The commands that the services and the start script run must exist in the app.
@@ -182,14 +182,14 @@ fn the_commands_of_the_image_exist_in_the_app() {
 /// migrations.
 #[test]
 fn the_start_script_makes_a_key_only_for_an_empty_database() {
-    let init = file("deploy/docker/rustybar/init.sh");
+    let init = file("deploy/docker/mothtrap/init.sh");
 
     let refuse = init
-        .find("The database has data, but rustybar has no app key.")
+        .find("The database has data, but Mothtrap has no app key.")
         .unwrap();
     let make = init.find(r#"printf '%s\n' "$key" > "$APP_KEY_FILE.tmp""#).unwrap();
-    let migrate = init.find("/app/rustybar migrate --force --no-interaction").unwrap();
-    let rotate = init.find("/app/rustybar setup-url --rotate").unwrap();
+    let migrate = init.find("/app/mothtrap migrate --force --no-interaction").unwrap();
+    let rotate = init.find("/app/mothtrap setup-url --rotate").unwrap();
 
     assert!(refuse < make, "the script checks the database before it makes a key");
     assert!(make < migrate, "the script makes the key before the migrations");
@@ -206,7 +206,7 @@ fn the_start_script_makes_a_key_only_for_an_empty_database() {
 /// time limit of 1 second.
 #[test]
 fn the_start_script_does_not_wait_for_a_slow_dns_lookup() {
-    let init = file("deploy/docker/rustybar/init.sh");
+    let init = file("deploy/docker/mothtrap/init.sh");
 
     let lookups: Vec<&str> = init.lines().filter(|line| line.contains("getent hosts")).collect();
     assert_eq!(lookups.len(), 1, "the script has one DNS lookup");
@@ -226,9 +226,9 @@ fn the_start_script_does_not_wait_for_a_slow_dns_lookup() {
 #[test]
 fn the_health_check_reads_up_and_waits_for_the_start_script() {
     let dockerfile = file("Dockerfile");
-    let init = file("deploy/docker/rustybar/init.sh");
+    let init = file("deploy/docker/mothtrap/init.sh");
 
-    assert!(dockerfile.contains("/up && exit 0; [ -e /run/rustybar/starting ] || exit 1;"));
+    assert!(dockerfile.contains("/up && exit 0; [ -e /run/mothtrap/starting ] || exit 1;"));
     assert!(init.contains(r#"touch "$run_dir/starting""#));
     assert!(init.contains(r#"rm -f "$run_dir/starting""#));
     assert!(file("src/app.rs").contains(r#".health("/up")"#));
@@ -252,7 +252,7 @@ fn the_rust_stage_cross_compiles_with_the_minimum_toolchain() {
     assert!(dockerfile.contains("x86_64-unknown-linux-musl"));
     assert!(dockerfile.contains("aarch64-unknown-linux-musl"));
     assert!(dockerfile.contains("cargo zigbuild --release --locked"));
-    assert!(dockerfile.contains("COPY --from=binary /rustybar /app/rustybar"));
+    assert!(dockerfile.contains("COPY --from=binary /mothtrap /app/mothtrap"));
 }
 
 /// The amd64 and the arm64 builds run the Rust stage at the same time and use the same cargo
@@ -290,7 +290,7 @@ fn the_compose_files_offer_postgres_17_behind_a_profile() {
 
     assert!(
         file("docker-compose.image.yml")
-            .contains("image: ${MOTHTRAP_IMAGE:-${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}}:${MOTHTRAP_VERSION:-${RUSTYBAR_VERSION:-latest}}")
+            .contains("image: ${MOTHTRAP_IMAGE:-${RUSTYBAR_IMAGE:-ghcr.io/amedina068/mothtrap}}:${MOTHTRAP_VERSION:-${RUSTYBAR_VERSION:-latest}}")
     );
 }
 
@@ -321,9 +321,9 @@ fn old_form() -> String {
 }
 
 /// The image has no PHP. The installer, the docs and the compat suite run the commands with the
-/// `rustybar` wrapper.
+/// `mothtrap` wrapper.
 #[test]
-fn the_installer_and_the_docs_use_the_rustybar_command() {
+fn the_installer_and_the_docs_use_the_mothtrap_command() {
     for name in [
         "install.sh",
         "INSTALL.md",
@@ -347,7 +347,7 @@ fn the_installer_and_the_docs_use_the_rustybar_command() {
 /// `php` path.
 #[test]
 fn the_image_has_no_php_command() {
-    assert!(!exists("deploy/docker/rustybar/php"));
+    assert!(!exists("deploy/docker/mothtrap/php"));
     assert!(!file("Dockerfile").contains("/bin/php"));
 }
 
@@ -355,13 +355,13 @@ fn the_image_has_no_php_command() {
 /// time limit of 5 seconds, so the wait ends after `MOTHTRAP_DB_WAIT_SECONDS`.
 #[test]
 fn each_database_attempt_of_the_start_script_has_a_time_limit() {
-    let init = file("deploy/docker/rustybar/init.sh");
+    let init = file("deploy/docker/mothtrap/init.sh");
 
-    assert!(init.contains("timeout 5 /app/rustybar migrate:status --no-interaction"));
+    assert!(init.contains("timeout 5 /app/mothtrap migrate:status --no-interaction"));
     assert!(init.contains("waited=$(($(date +%s) - wait_start))"));
 }
 
-/// The product and its docs show the `rustybar <command>` form. The old form stays only in the
+/// The product and its docs show the `mothtrap <command>` form. The old form stays only in the
 /// changelog, in the INSTALL upgrade note about old MCP configs, in `sentry:test` and
 /// `rustybar:test` of a customer Laravel app, and in the upgrade test, which starts the v0.2.0 PHP
 /// image. `docs/ingest-v1.md` is a copy of the protocol repo. Its old-form commands, and the
@@ -450,7 +450,7 @@ fn the_product_shows_no_php_artisan_command() {
         }
     }
 
-    assert!(offenders.is_empty(), "use `rustybar <command>`: {offenders:?}");
+    assert!(offenders.is_empty(), "use `mothtrap <command>`: {offenders:?}");
 }
 
 /// The names of the commands before v0.3.1, without the prefix. The test builds each old name from

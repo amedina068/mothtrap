@@ -1,22 +1,22 @@
 # The SDK compat suite
 
-Until v1.0.0, rustybar accepts the official Sentry and Rollbar SDKs. A user changes only the DSN or the endpoint. This suite is the proof that these SDKs work with rustybar with no code change. The rustybar SDKs have their own contract suite in `rustybar-protocol`.
+Until v1.0.0, Mothtrap accepts the official Sentry and Rollbar SDKs. A user changes only the DSN or the endpoint. This suite is the proof that these SDKs work with Mothtrap with no code change. The Mothtrap SDKs have their own contract suite in `rustybar-protocol`.
 
-Each case is a small app with a real SDK. The app runs in its own Docker container, next to the rustybar image under test. The suite reads what rustybar stored and compares it with what the SDK sent.
+Each case is a small app with a real SDK. The app runs in its own Docker container, next to the Mothtrap image under test. The suite reads what Mothtrap stored and compares it with what the SDK sent.
 
 ## What runs
 
 ```
-case container ──HTTP──> proxy (alias "rustybar") ──> rustybar-core (the image under test)
+case container ──HTTP──> proxy (alias "mothtrap") ──> mothtrap-core (the image under test)
   (SDK + app)              writes requests.jsonl          SQLite on a new volume
                                                                   │
-harness/compat.py <── sqlite3 in rustybar-core ────────────────────┘
+harness/compat.py <── sqlite3 in mothtrap-core ────────────────────┘
 ```
 
 - `run.sh` runs the unit tests of the harness, then `harness/compat.py`.
-- `compose.yml` starts the rustybar image on a new volume and the recording proxy on the network `rustybar-compat`.
+- `compose.yml` starts the Mothtrap image on a new volume and the recording proxy on the network `mothtrap-compat`.
 - `harness/compat.py` creates the owner with `install --legacy-keys --json`. Then it creates one project for each target with `project:create --legacy-keys --json`, and one more project with a rate-limited key for the 429 check. The DSN and the Rollbar URLs come from this output. A `post_client_item` token is added for rollbar.js. It runs each case container and checks the result.
-- `harness/proxy.py` sends each request to rustybar and writes one JSON line for each request. A failed check uses this log to name the request, for example "the SDK got 404 from POST /api/2/envelope/".
+- `harness/proxy.py` sends each request to Mothtrap and writes one JSON line for each request. A failed check uses this log to name the request, for example "the SDK got 404 from POST /api/2/envelope/".
 - `harness/store.py` is the only code that reads the results. Today it reads the SQLite database in the container with `sqlite3`, and it decodes `events.payload`. When `/api/v1` exists, a second class with the same methods can read the API.
 
 ## The checks
@@ -34,16 +34,16 @@ These are the checks of section 10 of the plan. Each target gets one row in the 
 | `rate_limit` | The key has a limit of 2 events each minute. After the first `429`, the SDK sends nothing until `Retry-After` is over. |
 | `case_run` | The case container stopped with exit code 0. This row shows only on a failure. |
 
-A cell can also show `gap`. A gap is a known limit of the SDK, not of rustybar, and it does not fail the run. The case file names the limit and its evidence. For example, `sdk_ignores_retry_after` in `case.json`: the `rate_limit` check then needs only the `429` with `Retry-After` from rustybar. The report lists each gap under the table.
+A cell can also show `gap`. A gap is a known limit of the SDK, not of Mothtrap, and it does not fail the run. The case file names the limit and its evidence. For example, `sdk_ignores_retry_after` in `case.json`: the `rate_limit` check then needs only the `429` with `Retry-After` from mothtrap. The report lists each gap under the table.
 
 The `harness` row needs no SDK. It checks the install output, the public answer of `GET /healthz` through the proxy (only `{"status":"ok"}`), the full health JSON on `127.0.0.1:8080` in the container (`healthz_full`), the proxy log, and a read of the database. The app serves the ingest routes and `/healthz` in its own process. The ingest routes accept any `Host` header, and the dashboard answers 400 to a host that is not the host of `APP_URL`.
 
 `tests/ingest/compat.rs` replays the SDK requests of `tests/fixtures/raw` through the test app, for the `sdk_200`, `issue`, `stacktrace`, `context`, `pii`, `dedupe`, `rate_limit` and `harness` checks. It needs no Docker. The suite here still needs an image of the Laravel for Rust app.
 
-Some cases turn off an SDK feature that hides what rustybar does. The comment in the case file says why:
+Some cases turn off an SDK feature that hides what Mothtrap does. The comment in the case file says why:
 
-- The Dedupe integration of the Sentry JavaScript SDKs, and `ignoreDuplicateErrors` of Rollbar, drop equal errors before they leave the app. The `dedupe` check tests the grouping of rustybar, so these cases turn them off.
-- The Rollbar cases set `scrub_fields` (or `scrubFields`) to an empty list, so the `pii` check tests the scrubber of rustybar. The Sentry SDKs filter some values on the client by default. For these SDKs, the `pii` check proves that the stored event is clean.
+- The Dedupe integration of the Sentry JavaScript SDKs, and `ignoreDuplicateErrors` of Rollbar, drop equal errors before they leave the app. The `dedupe` check tests the grouping of Mothtrap, so these cases turn them off.
+- The Rollbar cases set `scrub_fields` (or `scrubFields`) to an empty list, so the `pii` check tests the scrubber of Mothtrap. The Sentry SDKs filter some values on the client by default. For these SDKs, the `pii` check proves that the stored event is clean.
 
 The browser frames have no source context, because source maps come in v0.2. The browser cases do not check it.
 
@@ -69,17 +69,17 @@ The `browser` case has a matrix: 4 SDKs, 3 browsers (Chromium, Firefox, WebKit),
 - `gzip` and `br`: the proxy compresses the body and sets `Content-Encoding`. A browser cannot set this header with no CORS preflight, so the proxy does it.
 - `textplain`: the proxy sets `Content-Type: text/plain;charset=UTF-8`, the content type of a request with no CORS preflight.
 
-The page and the rustybar URL have different origins, so each browser does the real CORS checks. The rate-limit burst runs for each SDK in Chromium with the `plain` variant.
+The page and the Mothtrap URL have different origins, so each browser does the real CORS checks. The rate-limit burst runs for each SDK in Chromium with the `plain` variant.
 
 ## Run all cases
 
 You need Docker and Python 3.11 or later. The suite installs nothing on the host.
 
-1. Build the rustybar image from this repo, or use an image that you have:
+1. Build the Mothtrap image from this repo, or use an image that you have:
 
    ```
    compat/run.sh --build
-   compat/run.sh --image ghcr.io/amedina068/rustybar:latest
+   compat/run.sh --image ghcr.io/amedina068/mothtrap:latest
    ```
 
 2. Read the table at the end of the output. The exit code is 0 when each check passes, 1 when a check fails, and 2 when the suite cannot run.
@@ -89,7 +89,7 @@ The logs and the results go to `compat/.results/<time>/`, or to the folder of `-
 - `results.md` and `results.json`: the table and each check with its message.
 - `case-<name>.log`: the output of the case container.
 - `proxy/requests.jsonl`: each request of each SDK, with the status and the start of the response.
-- `stack.log`: the log of rustybar and of the proxy.
+- `stack.log`: the log of Mothtrap and of the proxy.
 
 ## Run one case
 
@@ -104,7 +104,7 @@ compat/run.sh browser/rollbar-js/webkit/br
 
 Useful options:
 
-- `--keep`: do not stop the stack. Then open rustybar on <http://127.0.0.1:48201> and the proxy on <http://127.0.0.1:48200>.
+- `--keep`: do not stop the stack. Then open Mothtrap on <http://127.0.0.1:48201> and the proxy on <http://127.0.0.1:48200>.
 - `--capture`: save the first 5 request bodies of each target in `proxy/bodies/`. Use it to see what an SDK sent.
 - `--latest`: install the latest SDK versions, not the pinned versions.
 - `COMPAT_SKIP_UNIT=1`: do not run the unit tests of the harness first.
@@ -136,7 +136,7 @@ The environment of each case container:
 
 | Variable | Value |
 |---|---|
-| `COMPAT_SENTRY_DSN` | `project.dsn` with the proxy part: `http://<key>@rustybar:8080/c/<tag>/<mode>/<project id>` |
+| `COMPAT_SENTRY_DSN` | `project.dsn` with the proxy part: `http://<key>@mothtrap:8080/c/<tag>/<mode>/<project id>` |
 | `COMPAT_ROLLBAR_TOKEN` | A token with the scope `post_server_item` |
 | `COMPAT_ROLLBAR_CLIENT_TOKEN` | A token with the scope `post_client_item` |
 | `COMPAT_ROLLBAR_ENDPOINT` | `project.rollbar.endpoint` (`.../api/1/`), for rollbar-php, rollbar-laravel and pyrollbar |
@@ -147,7 +147,7 @@ The environment of each case container:
 | `COMPAT_BURST` | The count of errors in the burst |
 | `COMPAT_TARGETS` | JSON with all of the values above for each target. A case with a matrix reads it. |
 
-The orchestrator puts the `/c/<tag>/<mode>` part into each URL after the host. It is for the proxy. The proxy removes it before it sends the request to rustybar.
+The orchestrator puts the `/c/<tag>/<mode>` part into each URL after the host. It is for the proxy. The proxy removes it before it sends the request to Mothtrap.
 
 ## The weekly run
 

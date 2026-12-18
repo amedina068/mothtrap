@@ -43,21 +43,21 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build the rustybar image
+      - name: Build the Mothtrap image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: app
           platforms: linux/amd64
           load: true
-          tags: rustybar-compat:local
+          tags: mothtrap-compat:local
           cache-from: type=gha
 
       - name: Run the compat cases with the latest SDK versions
         id: run
         env:
           COMPAT_OUT: ${{ runner.temp }}/compat-results
-        run: compat/run.sh --latest --image rustybar-compat:local ${{ matrix.cases }}
+        run: compat/run.sh --latest --image mothtrap-compat:local ${{ matrix.cases }}
 
       - name: Write the result table to the job summary
         if: always()

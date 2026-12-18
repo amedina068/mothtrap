@@ -1,4 +1,4 @@
-"""Logs in to rustybar and checks that the pages show the data of the old image.
+"""Logs in to Mothtrap and checks that the pages show the data of the old image.
 
 Usage: upgrade-check.py <base URL> <email> <password> [--project ID] [--channel NAME]
                         [--key-projects ID,ID,...]
@@ -7,7 +7,7 @@ scripts/test-upgrade.sh runs it. It exits 1 when a check fails.
 
 - The issue list of --project shows the issue "before the upgrade".
 - The channel --channel has the encrypted Slack config of the old image.
-- Each project of --key-projects has one rustybar server key, shown only as a hint, and one
+- Each project of --key-projects has one Mothtrap server key, shown only as a hint, and one
   browser key. A rotate of the server key of the first project shows the new key one time.
   The script never prints a key.
 """
@@ -39,10 +39,12 @@ def xsrf(jar: http.cookiejar.CookieJar) -> str:
     return urllib.parse.unquote(next(c.value for c in jar if c.name == "XSRF-TOKEN"))
 
 
-def rustybar_keys(keys: list) -> tuple[list, list]:
-    rustybar = [key for key in keys if key["kind"] == "rustybar"]
-    servers = [key for key in rustybar if key["scope"] == "server"]
-    browsers = [key for key in rustybar if key["scope"] == "browser"]
+def mothtrap_keys(keys: list) -> tuple[list, list]:
+    # The stored kind of these keys keeps the name of v0.4.0.
+
+    mothtrap = [key for key in keys if key["kind"] == "rustybar"]
+    servers = [key for key in mothtrap if key["scope"] == "server"]
+    browsers = [key for key in mothtrap if key["scope"] == "browser"]
     return servers, browsers
 
 
@@ -50,7 +52,7 @@ def check_keys(opener, jar, base: str, projects: list[int]) -> bool:
     good = True
     for project in projects:
         keys = page(opener, f"{base}/projects/{project}/keys")["props"]["keys"]
-        servers, browsers = rustybar_keys(keys)
+        servers, browsers = mothtrap_keys(keys)
         if len(servers) != 1 or len(browsers) != 1:
             print(f"Project {project} has {len(servers)} server keys and {len(browsers)} browser keys, not 1 and 1.")
             good = False
@@ -68,7 +70,7 @@ def check_keys(opener, jar, base: str, projects: list[int]) -> bool:
     # A rotate shows the new server key one time.
     project = projects[0]
     keys_url = f"{base}/projects/{project}/keys"
-    server = rustybar_keys(page(opener, keys_url)["props"]["keys"])[0][0]
+    server = mothtrap_keys(page(opener, keys_url)["props"]["keys"])[0][0]
     rotate = urllib.request.Request(
         f"{keys_url}/{server['id']}/rotate",
         data=b"{}",
@@ -81,7 +83,7 @@ def check_keys(opener, jar, base: str, projects: list[int]) -> bool:
     if shown.get("id") != server["id"] or not SERVER_KEY.match(value):
         print(f"The rotate of the server key of project {project} did not show a new rbs_ key.")
         return False
-    hint = rustybar_keys(after["props"]["keys"])[0][0]["public_key"]
+    hint = mothtrap_keys(after["props"]["keys"])[0][0]["public_key"]
     if not hint.endswith(value[-4:]):
         print("The hint of the rotated server key does not end with the last 4 characters of the new key.")
         return False

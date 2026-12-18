@@ -41,7 +41,7 @@ jobs:
 
       # A registry path must be lowercase, and an owner name can have capitals.
       - name: Set the image name
-        run: echo "IMAGE=ghcr.io/${OWNER,,}/rustybar" >> "$GITHUB_ENV"
+        run: echo "IMAGE=ghcr.io/${OWNER,,}/mothtrap" >> "$GITHUB_ENV"
         env:
           OWNER: ${{ github.repository_owner }}
 

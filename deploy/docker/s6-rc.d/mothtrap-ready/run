@@ -2,34 +2,34 @@
 # Prints the ready line and the URL to open when the app answers. These two
 # lines are the last lines of the boot log:
 #
-#   ✓ rustybar is ready (2s)
+#   ✓ Mothtrap is ready (2s)
 #   → Open http://localhost:8080/setup?token=...
 #
 # While the instance has no account, the URL is the setup page. After that,
 # it is APP_URL.
-. /etc/rustybar/env.sh
+. /etc/mothtrap/env.sh
 
 tries=0
 until curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:${SERVER_PORT}/up" 2>/dev/null; do
     tries=$((tries + 1))
     if [ "$tries" -ge 600 ]; then
-        echo "❌ rustybar did not answer on http://127.0.0.1:${SERVER_PORT}/up after 5 minutes. Read the log above."
+        echo "❌ Mothtrap did not answer on http://127.0.0.1:${SERVER_PORT}/up after 5 minutes. Read the log above."
         exec s6-pause
     fi
     sleep 0.5
 done
 
-started="$(cat /run/rustybar/started-at 2>/dev/null || date +%s)"
+started="$(cat /run/mothtrap/started-at 2>/dev/null || date +%s)"
 seconds=$(( $(date +%s) - started ))
 
-setup_url="$(/app/rustybar setup-url --no-interaction 2>/dev/null)" || setup_url=""
+setup_url="$(/app/mothtrap setup-url --no-interaction 2>/dev/null)" || setup_url=""
 case "$setup_url" in
     http://* | https://*) open_url="$setup_url" ;;
     *) open_url="$APP_URL" ;;
 esac
 
 echo ""
-echo "✓ rustybar is ready (${seconds}s)"
+echo "✓ Mothtrap is ready (${seconds}s)"
 echo "→ Open ${open_url}"
 
 exec s6-pause
