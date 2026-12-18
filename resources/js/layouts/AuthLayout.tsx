@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import AppLogo from '@/components/app/AppLogo';
 import { home } from '@/routes';
 
 type AuthLayoutProps = {
@@ -31,9 +32,9 @@ export default function AuthLayout({
                 <div className="flex flex-col items-center gap-6 text-center">
                     <Link
                         href={home()}
-                        className="rounded-md text-lg font-semibold tracking-tight focus-ring outline-none"
+                        className="rounded-md focus-ring outline-none"
                     >
-                        Mothtrap
+                        <AppLogo />
                     </Link>
                     <div className="flex flex-col gap-2">
                         <h1 className="text-xl font-semibold">{title}</h1>

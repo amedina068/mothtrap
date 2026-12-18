@@ -1,4 +1,9 @@
-# Mothtrap
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/brand/mothtrap-wordmark-dark.svg">
+    <img src=".github/brand/mothtrap-wordmark.svg" alt="Mothtrap" height="48">
+  </picture>
+</h1>
 
 [![CI](https://github.com/amedina068/mothtrap/actions/workflows/ci.yml/badge.svg)](https://github.com/amedina068/mothtrap/actions/workflows/ci.yml)
 
