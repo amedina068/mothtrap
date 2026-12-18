@@ -1,0 +1,2 @@
+(function(){function e(e){if(e.total>100)throw Error(`Card declined for order ${e.id}`);return e.total}function t(t){return t.map(t=>e(t))}function n(e){return t(e).reduce((e,t)=>e+t,0)}globalThis.submitOrders=n,n([{id:7,total:250}])})();
+//# sourceMappingURL=app-3f9c2a1b.js.map

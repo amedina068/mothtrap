@@ -175,23 +175,9 @@ pub fn read_header(bytes: &[u8]) -> Result<MapHeader, &'static str> {
     })
 }
 
-/// A debug id as a lowercase UUID with hyphens. The value can have no hyphens, or an appendix
-/// after the UUID, as in the Sentry format.
+/// A debug id as a lowercase UUID with hyphens. The ingest reads the same format.
 pub fn debug_id(text: &str) -> Option<String> {
-    let hex: String = text.trim().chars().filter(|char| *char != '-').take(32).collect();
-    if hex.len() != 32 || !hex.chars().all(|char| char.is_ascii_hexdigit()) {
-        return None;
-    }
-    let hex = hex.to_ascii_lowercase();
-
-    Some(format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    ))
+    ingest_core::symbolicate::debug_id(text)
 }
 
 /// Copies the content of a map to its file. The copy goes to a temporary name in the same folder

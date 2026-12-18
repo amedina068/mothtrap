@@ -10,6 +10,10 @@ use crate::config::env_names;
 
 use crate::ingest::http::deprecation::{SUNSET_VARIABLE, parse_sunset};
 
+/// The folder of the uploaded source maps when the app sets none, relative to the base path.
+pub const DEFAULT_SOURCE_MAP_DIR: &str = "storage/app/source-maps";
+/// The default bound of the cache of parsed source maps, in MiB.
+pub const DEFAULT_SOURCE_MAP_CACHE_MB: u64 = 256;
 /// The spool folder when `MOTHTRAP_SPOOL_DIR` is not set, relative to the base path.
 pub const DEFAULT_SPOOL_DIR: &str = "storage/app/spool";
 /// The spool limit in MiB when `MOTHTRAP_SPOOL_MAX_MB` is not set.
@@ -136,6 +140,10 @@ pub struct Settings {
     /// The removal date of the Sentry and Rollbar routes (`MOTHTRAP_LEGACY_SUNSET`). The legacy
     /// routes send it in the `Sunset` header.
     pub legacy_sunset: Option<chrono::DateTime<chrono::Utc>>,
+    /// The folder of the uploaded source maps (`MOTHTRAP_SOURCE_MAP_DIR` of the app).
+    pub source_map_dir: PathBuf,
+    /// The bound of the cache of parsed source maps (`MOTHTRAP_SOURCE_MAP_CACHE_MB` of the app).
+    pub source_map_cache_bytes: u64,
 }
 
 impl Settings {
@@ -154,6 +162,8 @@ impl Settings {
             unverified_body_bytes: DEFAULT_UNVERIFIED_BODY_BYTES,
             schema_poll: DEFAULT_SCHEMA_POLL,
             legacy_sunset: None,
+            source_map_dir: PathBuf::from(DEFAULT_SOURCE_MAP_DIR),
+            source_map_cache_bytes: DEFAULT_SOURCE_MAP_CACHE_MB * 1024 * 1024,
         }
     }
 

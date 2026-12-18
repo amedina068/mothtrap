@@ -56,6 +56,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `message` | object | see note | The log message. The event has `message`, `exception`, or both. |
 | `exception` | object | see note | `{"values": [...]}`, the chain of exceptions. |
 | `stacktrace` | object | no | The stack trace of an event with no exception, for example a message with `attach_stacktrace`. |
+| `raw_stacktrace` | object | no | The minified frames of `stacktrace`, when the worker applied a source map. See "Source maps". |
 | `breadcrumbs` | array | no | The breadcrumbs, oldest first. |
 | `user` | object | no | The user of the app that sent the event. |
 | `request` | object | no | The HTTP request. |
@@ -65,6 +66,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `fingerprint` | array of strings | no | The grouping fingerprint from the SDK. `{{ default }}` keeps its meaning. |
 | `sdk` | object | no | The SDK or notifier that sent the event. |
 | `modules` | object | no | A map of package name to version. |
+| `debug_meta` | object | no | `{"images": [...]}`: the debug ids of the minified files. Each image has `type` (`sourcemap`), `code_file` (the URL of the file) and `debug_id` (a lowercase UUID). At most 100 images. The Sentry JavaScript SDKs send it. |
 | `source` | object | yes | The protocol and the route: `{"protocol": "sentry", "endpoint": "envelope" or "store"}`, `{"protocol": "rollbar", "endpoint": "item"}`, or `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it. |
 
 If an event has no message and no exception after normalization, the worker sets `message.formatted` to `<unlabeled event>`.
@@ -90,6 +92,7 @@ The values are in chain order: the oldest exception first, the exception that th
 | `module` | string | The module or the namespace of the class. |
 | `mechanism` | object | How the SDK captured the exception. |
 | `stacktrace` | object | `{"frames": [...]}`. |
+| `raw_stacktrace` | object | The minified frames of `stacktrace`, when the worker applied a source map. See "Source maps". |
 
 Each value has `type`, `value`, or both. The worker drops a value with neither.
 
@@ -114,6 +117,8 @@ The frames are oldest first. The last frame is the frame that raised the excepti
 | `vars` | object | The local variables. |
 
 The worker drops the other frame keys, for example `raw_function`, `platform`, and `instruction_addr`.
+
+The Sentry input keeps the images of `debug_meta.images` with `type = sourcemap` in `debug_meta`. It drops the other images.
 
 ### `breadcrumbs[]`
 
@@ -388,6 +393,22 @@ These rules apply now:
 - The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
 - The normalizer drops each field that the protocol does not define.
 
+## Source maps
+
+A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.md`, "Source maps"). The worker applies them after the normalization and before the PII scrubber and the grouping.
+
+- A frame gets a lookup when its `abs_path`, else its `filename`, with no query and no fragment, ends with `.js`, `.mjs`, `.cjs` or `.jsx`.
+- The map of a frame: first the map with the debug id of the `debug_meta` image whose `code_file` is the URL of the frame. Then the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
+- The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
+- A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
+- `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
+- `pre_context`, `context_line` and `post_context` come from `sourcesContent`: 5 lines on each side.
+- A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
+- A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
+- With no map, the frames do not change, and the event has no `raw_stacktrace`.
+
+The grouping reads the changed frames. An issue of minified events from before the upload does not join the issue of the new events.
+
 ## In-app frames
 
 If a frame has `in_app`, the worker keeps the value. If a frame has no `in_app`, the worker sets it with this rule. A frame is not in-app when its `abs_path`, or else its `filename`, matches one of these conditions:
@@ -478,11 +499,12 @@ A cut string ends with `...`. Its full length is the limit. The other string lim
 The HTTP handler refuses a raw event of more than 1 MiB. After normalization, the event JSON can still be larger than 1 MiB. In that case, the worker removes these items in this order. It stops when the JSON is 1 MiB or smaller.
 
 1. The `vars` of all frames.
-2. `request.data`.
-3. `extra`.
-4. All breadcrumbs except the newest 10.
-5. `pre_context` and `post_context` of all frames.
-6. All contexts except `os`, `runtime`, `browser`, `device`, and `trace`.
+2. `raw_stacktrace` of the event and of each exception.
+3. `request.data`.
+4. `extra`.
+5. All breadcrumbs except the newest 10.
+6. `pre_context` and `post_context` of all frames.
+7. All contexts except `os`, `runtime`, `browser`, `device`, and `trace`.
 
 If the JSON is still larger than 1 MiB, the worker drops the event and logs a warning.
 

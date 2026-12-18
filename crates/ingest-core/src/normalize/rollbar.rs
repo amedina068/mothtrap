@@ -111,6 +111,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
             module: None,
             mechanism: None,
             stacktrace: None,
+            raw_stacktrace: None,
         });
         crash_report = Some(raw.to_owned());
     }
@@ -176,6 +177,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
         message,
         exception: (!exceptions.is_empty()).then_some(ExceptionList { values: exceptions }),
         stacktrace: None,
+        raw_stacktrace: None,
         breadcrumbs: match body_get("telemetry") {
             Some(Value::Array(items)) => telemetry(items, &timestamp),
             _ => None,
@@ -199,6 +201,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
             })
         }),
         modules: None,
+        debug_meta: None,
         source: Source {
             protocol: Protocol::Rollbar,
             endpoint: received.endpoint,
@@ -262,6 +265,7 @@ fn trace_value(trace: &Value, root: Option<&str>) -> Option<Exception> {
             data: None,
         }),
         stacktrace: (!frames.is_empty()).then_some(Stacktrace { frames }),
+        raw_stacktrace: None,
     })
 }
 

@@ -19,9 +19,11 @@ use crate::limits::{
     MAX_URL_CHARS, MAX_USER_EMAIL_CHARS, MAX_USER_ID_CHARS,
 };
 use crate::model::{
-    Breadcrumb, Contexts, DeviceContext, Event, Exception, ExceptionList, Frame, Level, Mechanism, Message,
-    NamedContext, Protocol, Request, Sdk, SdkPackage, Source, Stacktrace, StringMap, TraceContext, User,
+    Breadcrumb, Contexts, DebugImage, DebugMeta, DeviceContext, Event, Exception, ExceptionList, Frame, Level,
+    Mechanism, Message, NamedContext, Protocol, Request, Sdk, SdkPackage, Source, Stacktrace, StringMap, TraceContext,
+    User,
 };
+use crate::symbolicate;
 use crate::time::{Time, parse_value, to_model};
 
 /// The value of `user.ip_address` that asks for the IP of the HTTP client.
@@ -62,6 +64,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
             .and_then(message),
         exception: legacy("exception", "sentry.interfaces.Exception").and_then(exceptions),
         stacktrace: legacy("stacktrace", "sentry.interfaces.Stacktrace").and_then(stacktrace),
+        raw_stacktrace: None,
         breadcrumbs: get("breadcrumbs").and_then(|value| breadcrumbs(value, &timestamp)),
         user: legacy("user", "sentry.interfaces.User").and_then(|value| user(value, received.client_ip.as_deref())),
         request: legacy("request", "sentry.interfaces.Http").and_then(request),
@@ -71,6 +74,7 @@ pub fn normalize(raw: &Value, received: &Received) -> Result<Event, NormalizeErr
         fingerprint: get("fingerprint").and_then(fingerprint),
         sdk: get("sdk").and_then(sdk),
         modules: string_map(get("modules")),
+        debug_meta: get("debug_meta").and_then(debug_meta),
         source: Source {
             protocol: Protocol::Sentry,
             endpoint: received.endpoint,
@@ -130,6 +134,7 @@ fn exception(value: &Value) -> Option<Exception> {
         module: text(map.get("module"), MAX_EXCEPTION_TYPE_CHARS),
         mechanism: map.get("mechanism").and_then(mechanism),
         stacktrace: map.get("stacktrace").and_then(stacktrace),
+        raw_stacktrace: None,
     })
 }
 
@@ -169,6 +174,29 @@ fn frame(map: &Map<String, Value>) -> Frame {
         filename,
         abs_path,
     }
+}
+
+/// The source map images of `debug_meta.images`: the type `sourcemap`, a `code_file` and a
+/// `debug_id`. The other images (native, Apple, JVM) are not in the model.
+fn debug_meta(value: &Value) -> Option<DebugMeta> {
+    let images: Vec<DebugImage> = value
+        .get("images")?
+        .as_array()?
+        .iter()
+        .filter_map(|image| {
+            let map = image.as_object()?;
+            if map.get("type").and_then(Value::as_str) != Some(symbolicate::SOURCEMAP_IMAGE) {
+                return None;
+            }
+            Some(DebugImage {
+                ty: symbolicate::SOURCEMAP_IMAGE.to_owned(),
+                code_file: text(map.get("code_file"), MAX_URL_CHARS)?,
+                debug_id: symbolicate::debug_id(map.get("debug_id")?.as_str()?)?,
+            })
+        })
+        .take(symbolicate::MAX_DEBUG_IMAGES)
+        .collect();
+    (!images.is_empty()).then_some(DebugMeta { images })
 }
 
 fn breadcrumbs(value: &Value, event_time: &Time) -> Option<Vec<Breadcrumb>> {

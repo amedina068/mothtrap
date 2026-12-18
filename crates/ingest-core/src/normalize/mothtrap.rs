@@ -120,6 +120,7 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         message: get("message").and_then(message),
         exception: get("exceptions").and_then(exceptions),
         stacktrace: get("stacktrace").and_then(stacktrace),
+        raw_stacktrace: None,
         breadcrumbs: get("breadcrumbs").and_then(|value| breadcrumbs(value, &timestamp, skew)),
         user: get("user").and_then(|value| user(value, received.client_ip.as_deref())),
         request: request_input.and_then(request),
@@ -129,6 +130,7 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         fingerprint: get("fingerprint").and_then(fingerprint),
         sdk: Some(batch_sdk(batch.sdk.as_ref())),
         modules: string_map(get("modules")),
+        debug_meta: None,
         source: Source {
             protocol: Protocol::Rustybar,
             endpoint: received.endpoint,
@@ -226,6 +228,7 @@ fn exception(value: &Value) -> Option<Exception> {
         module: text(map.get("module"), MAX_EXCEPTION_TYPE_CHARS),
         mechanism: map.get("mechanism").and_then(mechanism),
         stacktrace: map.get("frames").and_then(frames),
+        raw_stacktrace: None,
     })
 }
 

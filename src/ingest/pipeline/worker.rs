@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
+use ingest_core::symbolicate::{self, Maps, NoMaps};
 use ingest_core::{deploy, grouping, time, trim};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinError;
@@ -21,6 +22,7 @@ use crate::ingest::dead_letter::{self, DeadLetter};
 use crate::ingest::keys::Snapshot;
 use crate::ingest::metrics::Dropped;
 use crate::ingest::pipeline::spool::{Position, Reader, Record};
+use crate::ingest::source_maps::{Need, SourceMaps};
 use crate::support::event_payload;
 
 /// The version of the spool record format that the handlers write.
@@ -194,16 +196,43 @@ pub enum Prepared {
     Deploy(NewDeploy),
 }
 
-/// Normalizes, scrubs and groups one event record, or reads one deploy record. This is the CPU
-/// work of the worker. It does no I/O.
+/// One record after the parse step.
+#[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly each record is an event, so a box of the event costs one allocation for each event"
+)]
+pub enum Parsed {
+    Event(Normalized),
+    Deploy(NewDeploy),
+}
+
+/// A normalized event before the source maps, the scrubber and the grouping.
+#[derive(Debug)]
+pub struct Normalized {
+    pub project_id: i64,
+    pub received_at: DateTime<Utc>,
+    pub event: Event,
+}
+
+/// Normalizes, scrubs and groups one event record with no source map, or reads one deploy record.
+/// This is the CPU work of the worker. It does no I/O.
 pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<Prepared, DropReason> {
+    match parse(bytes, snapshot)? {
+        Parsed::Event(normalized) => finish(normalized, snapshot, &mut NoMaps).map(Prepared::Event),
+        Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
+    }
+}
+
+/// Normalizes one event record, or reads one deploy record.
+pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
     let (mut meta, raw) = split_record(bytes).ok_or(DropReason::Damaged)?;
-    let project = snapshot.project(meta.project_id).ok_or(DropReason::NoProject)?;
+    snapshot.project(meta.project_id).ok_or(DropReason::NoProject)?;
     let json: serde_json::Value =
         serde_json::from_slice(raw).map_err(|error| DropReason::Invalid(error.to_string()))?;
     let received_at = time::parse_text(&meta.received_at).ok_or(DropReason::Damaged)?;
     if meta.item == RecordItem::Deploy {
-        return new_deploy(&meta, &json, &received_at).map(Prepared::Deploy);
+        return new_deploy(&meta, &json, &received_at).map(Parsed::Deploy);
     }
     let received = Received {
         event_id: meta.event_id.clone(),
@@ -224,6 +253,25 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<Prepared, DropReason
     }
     .map_err(|error: NormalizeError| DropReason::Invalid(error.to_string()))?;
 
+    Ok(Parsed::Event(Normalized {
+        project_id: meta.project_id,
+        received_at,
+        event,
+    }))
+}
+
+/// Applies the source maps, scrubs and groups one normalized event. The maps come before the
+/// scrubber, so the source lines of a map pass the scrubber, and before the grouping, so the
+/// grouping reads the original frames.
+pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps) -> Result<NewEvent, DropReason> {
+    let Normalized {
+        project_id,
+        received_at,
+        mut event,
+    } = normalized;
+    let project = snapshot.project(project_id).ok_or(DropReason::NoProject)?;
+    symbolicate::symbolicate(&mut event, maps);
+
     // The scrubber fails closed: an event that it cannot finish is dropped, never stored raw.
     let mut event = project
         .scrubber
@@ -232,7 +280,7 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<Prepared, DropReason
     if !trim::fit(&mut event) {
         return Err(DropReason::TooLarge);
     }
-    new_event(&mut event, meta.project_id, project.grouping_version, &received_at).map(Prepared::Event)
+    new_event(&mut event, project_id, project.grouping_version, &received_at)
 }
 
 /// The row of a deploy record. The HTTP handler checked the deploy, so a deploy that breaks a rule
@@ -415,12 +463,15 @@ pub struct Worker {
     /// or that is cancelled leaves it true, and the next step rewinds the reader first.
     /// Otherwise the next ack would also acknowledge the records that no step wrote.
     unfinished: bool,
+    /// The uploaded source maps and their cache.
+    maps: Arc<SourceMaps>,
 }
 
 impl Worker {
-    pub fn new(state: AppState, reader: Reader, batch_size: usize) -> Self {
+    pub fn new(state: AppState, reader: Reader, batch_size: usize, maps: SourceMaps) -> Self {
         let dead_letter = DeadLetter::new(state.spool().dir(), dead_letter::DEFAULT_MAX_BYTES);
         Self {
+            maps: Arc::new(maps),
             state,
             reader: Arc::new(Mutex::new(reader)),
             batch_size: batch_size.max(1),
@@ -523,21 +574,60 @@ impl Worker {
 
     async fn write(&mut self, records: Vec<Record>) -> Progress {
         let snapshot = self.state.keys().snapshot();
-        let prepared = {
+        let parsed = {
             let snapshot = Arc::clone(&snapshot);
             tokio::task::spawn_blocking(move || {
-                let prepared = records
+                let parsed = records
                     .iter()
-                    .map(|record| prepare(&record.bytes, &snapshot))
+                    .map(|record| parse(&record.bytes, &snapshot))
                     .collect::<Vec<_>>();
-                (records, prepared)
+                (records, parsed)
             })
             .await
         };
-        let (records, prepared) = match prepared {
+        let (records, parsed) = match parsed {
             Ok(result) => result,
             Err(error) => return Progress::stopped(0, error),
         };
+
+        // The rows of the source maps come from the database before the CPU step, so the CPU step
+        // reads only the files of the maps.
+        let needs: Vec<Need> = parsed
+            .iter()
+            .filter_map(|result| match result {
+                Ok(Parsed::Event(normalized)) => Need::of(normalized.project_id, &normalized.event),
+                _ => None,
+            })
+            .collect();
+        if !needs.is_empty() {
+            self.maps.prefetch(&needs).await;
+        }
+        let finished = {
+            let maps = Arc::clone(&self.maps);
+            tokio::task::spawn_blocking(move || {
+                let mut batch = maps.batch();
+                let prepared = parsed
+                    .into_iter()
+                    .map(|result| match result? {
+                        Parsed::Event(normalized) => {
+                            let release = normalized.event.release.clone();
+                            let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
+                            finish(normalized, &snapshot, &mut resolver).map(Prepared::Event)
+                        }
+                        Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
+                    })
+                    .collect::<Vec<_>>();
+                (prepared, batch.into_used())
+            })
+            .await
+        };
+        let (prepared, used) = match finished {
+            Ok(result) => result,
+            Err(error) => return Progress::stopped(0, error),
+        };
+        if !used.is_empty() {
+            self.maps.touch(used, &self.state.now()).await;
+        }
 
         // The record index of each event and each deploy, and the drops of the prepare step.
         let mut indexes = Vec::with_capacity(prepared.len());

@@ -13,5 +13,6 @@ mod http;
 mod php84_closures;
 mod refused;
 mod rollbar_php;
+mod source_maps;
 mod startup;
 mod worker;

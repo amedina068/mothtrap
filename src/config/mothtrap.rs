@@ -52,6 +52,9 @@ pub struct Mothtrap {
     /// The most megabytes of source maps that one project can hold.
     #[env("MOTHTRAP_SOURCE_MAP_PROJECT_MB", default = 1024)]
     pub source_map_project_mb: u64,
+    /// The most megabytes of parsed source maps that the ingest worker keeps in memory.
+    #[env("MOTHTRAP_SOURCE_MAP_CACHE_MB", default = 256)]
+    pub source_map_cache_mb: u64,
     /// The old `RUSTYBAR_*` names that have a value. The server logs a warning for them at start,
     /// and `doctor` lists them.
     #[env(with = env_names::in_use)]

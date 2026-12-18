@@ -1,0 +1,291 @@
+//! The source maps of JavaScript frames, with the fixture bundle of `tests/fixtures/source-maps`.
+//! `stack.txt` in that folder has the stack that Node gave for the bundle.
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "the test helpers stop the test on the first failure"
+)]
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ingest_core::model::{Endpoint, Event, Frame};
+use ingest_core::normalize::{self, Received};
+use ingest_core::symbolicate::{self, Maps, NoMaps, SourceMap};
+use ingest_core::{grouping, time};
+use serde_json::{Value, json};
+
+const URL: &str = "https://shop.example.com/build/assets/app-3f9c2a1b.js";
+const DEBUG_ID: &str = "8b0f2c1d-3e4f-45a6-b7c8-d9e0f1a2b3c4";
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/source-maps")
+        .join(name)
+}
+
+fn map() -> Arc<SourceMap> {
+    let bytes = std::fs::read(fixture("dist/app-3f9c2a1b.js.map")).expect("the fixture map");
+    Arc::new(symbolicate::parse(&bytes).expect("the fixture map parses"))
+}
+
+/// The maps by name, as the worker finds them: the candidates of the URL, best first.
+struct ByName(HashMap<String, Arc<SourceMap>>);
+
+impl Maps for ByName {
+    fn map_for(&mut self, url: &str, _debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+        symbolicate::candidates(url)
+            .iter()
+            .find_map(|name| self.0.get(name).cloned())
+    }
+}
+
+/// The maps by debug id only.
+struct ByDebugId(Arc<SourceMap>);
+
+impl Maps for ByDebugId {
+    fn map_for(&mut self, _url: &str, debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+        (debug_id == Some(DEBUG_ID)).then(|| Arc::clone(&self.0))
+    }
+}
+
+/// The Sentry event of the stack of `stack.txt`, oldest frame first, on the URL of the shop.
+fn sentry_event(extra: Value) -> Event {
+    let frame = |function: Option<&str>, column: u64| {
+        let mut frame = json!({ "abs_path": URL, "filename": URL, "lineno": 1, "colno": column });
+        if let Some(function) = function {
+            frame["function"] = json!(function);
+        }
+        frame
+    };
+    let mut raw = json!({
+        "platform": "javascript",
+        "release": "shop@1.4.0",
+        "exception": { "values": [{
+            "type": "Error",
+            "value": "Card declined for order 7",
+            "stacktrace": { "frames": [
+                frame(None, 236),
+                frame(None, 213),
+                frame(Some("n"), 161),
+                frame(Some("t"), 127),
+                { "function": "Array.map", "filename": "<anonymous>", "in_app": false },
+                frame(None, 134),
+                frame(Some("e"), 48),
+            ] }
+        }] }
+    });
+    if let (Value::Object(raw), Value::Object(extra)) = (&mut raw, extra) {
+        raw.extend(extra);
+    }
+    let received = Received {
+        event_id: "f0e1d2c3-b4a5-4968-8776-655443322110".into(),
+        received_at: time::parse_text("2026-12-18 10:00:00").unwrap(),
+        client_ip: None,
+        endpoint: Endpoint::Envelope,
+    };
+    normalize::sentry::normalize(&raw, &received).unwrap()
+}
+
+fn frames(event: &Event) -> &[Frame] {
+    &event.exception.as_ref().unwrap().values[0]
+        .stacktrace
+        .as_ref()
+        .unwrap()
+        .frames
+}
+
+#[test]
+fn a_map_found_by_the_tilde_name_gives_the_original_frames() {
+    let mut event = sentry_event(json!({}));
+    let mut maps = ByName(HashMap::from([("~/build/assets/app-3f9c2a1b.js".to_owned(), map())]));
+
+    let changed = symbolicate::symbolicate(&mut event, &mut maps);
+
+    assert_eq!(
+        changed, 5,
+        "the wrapper of the bundle and the native frame have no mapping"
+    );
+    let frames = frames(&event);
+    let top = &frames[6];
+    assert_eq!(top.filename.as_deref(), Some("src/checkout.js"));
+    assert_eq!(top.abs_path.as_deref(), Some(URL), "the bundle URL stays in abs_path");
+    assert_eq!(
+        top.function.as_deref(),
+        Some("chargeCard"),
+        "the name at the call site of the caller"
+    );
+    assert_eq!(top.lineno, Some(3));
+    assert_eq!(top.module.as_deref(), Some("src/checkout.js"));
+    assert!(top.in_app);
+    assert_eq!(
+        top.context_line.as_deref(),
+        Some("        throw new Error(`Card declined for order ${order.id}`);")
+    );
+    assert_eq!(top.pre_context.as_ref().unwrap().len(), 2);
+    assert_eq!(top.post_context.as_ref().unwrap()[0], "    }");
+
+    assert_eq!(frames[3].function.as_deref(), Some("totals"));
+    assert_eq!(frames[3].filename.as_deref(), Some("src/checkout.js"));
+    assert_eq!(frames[3].lineno, Some(9));
+    assert_eq!(frames[2].function.as_deref(), Some("submitOrders"));
+    assert_eq!(frames[2].filename.as_deref(), Some("src/app.js"));
+    assert_eq!(frames[2].lineno, Some(4));
+    assert_eq!(
+        frames[4].function.as_deref(),
+        Some("Array.map"),
+        "a native frame does not change"
+    );
+    assert_eq!(frames[0].lineno, Some(1), "the wrapper of the bundle has no mapping");
+    assert_eq!(
+        frames[0].module.as_deref(),
+        Some("build/assets/app.js"),
+        "a bundle frame with no mapping gets the module of its URL with no hash"
+    );
+
+    let raw = event.exception.as_ref().unwrap().values[0]
+        .raw_stacktrace
+        .as_ref()
+        .unwrap();
+    assert_eq!(raw.frames.len(), 7);
+    assert_eq!(raw.frames[6].function.as_deref(), Some("e"));
+    assert_eq!(raw.frames[6].colno, Some(48));
+    assert_eq!(raw.frames[6].abs_path.as_deref(), Some(URL));
+    assert!(
+        raw.frames[6].context_line.is_none(),
+        "a raw frame keeps only the position"
+    );
+}
+
+#[test]
+fn a_map_found_by_the_debug_id_of_debug_meta_gives_the_same_frames() {
+    let images = json!({ "debug_meta": { "images": [
+        { "type": "sourcemap", "code_file": URL, "debug_id": DEBUG_ID.to_uppercase() },
+        { "type": "macho", "code_file": "/usr/lib/libc.dylib", "debug_id": DEBUG_ID },
+    ] } });
+    let mut event = sentry_event(images);
+    let meta = event
+        .debug_meta
+        .as_ref()
+        .expect("the model keeps the source map images");
+    assert_eq!(meta.images.len(), 1);
+    assert_eq!(meta.images[0].debug_id, DEBUG_ID);
+
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut ByDebugId(map())), 5);
+    assert_eq!(frames(&event)[6].function.as_deref(), Some("chargeCard"));
+}
+
+#[test]
+fn with_no_map_the_frames_stay_minified() {
+    let mut event = sentry_event(json!({}));
+    let before = event.clone();
+
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut NoMaps), 0);
+    assert_eq!(event, before);
+    assert!(event.exception.as_ref().unwrap().values[0].raw_stacktrace.is_none());
+}
+
+#[test]
+fn the_grouping_of_symbolicated_events_is_the_same_across_bundle_names() {
+    let mut first = sentry_event(json!({}));
+    let mut second = sentry_event(json!({}));
+    let other_url = "https://shop.example.com/build/assets/app-77aa00ff.js";
+    for frame in &mut second.exception.as_mut().unwrap().values[0]
+        .stacktrace
+        .as_mut()
+        .unwrap()
+        .frames
+    {
+        if frame.abs_path.is_some() {
+            frame.abs_path = Some(other_url.to_owned());
+            frame.filename = Some(other_url.to_owned());
+        }
+    }
+    let map = map();
+    symbolicate::symbolicate(
+        &mut first,
+        &mut ByName(HashMap::from([(
+            "~/build/assets/app-3f9c2a1b.js".to_owned(),
+            Arc::clone(&map),
+        )])),
+    );
+    symbolicate::symbolicate(
+        &mut second,
+        &mut ByName(HashMap::from([("~/build/assets/app-77aa00ff.js".to_owned(), map)])),
+    );
+
+    assert_eq!(
+        grouping::group(&first).fingerprint,
+        grouping::group(&second).fingerprint
+    );
+}
+
+#[test]
+fn a_frame_on_a_line_with_no_mapping_stays_minified() {
+    let mut event = sentry_event(json!({}));
+    for frame in &mut event.exception.as_mut().unwrap().values[0]
+        .stacktrace
+        .as_mut()
+        .unwrap()
+        .frames
+    {
+        if frame.abs_path.is_some() {
+            frame.lineno = Some(9);
+        }
+    }
+    let mut maps = ByName(HashMap::from([(URL.to_owned(), map())]));
+
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut maps), 0);
+}
+
+/// The parse of a map of about 5 MB and 100 lookups. Run it with
+/// `cargo test -p ingest-core --release --test symbolicate -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+#[expect(clippy::print_stdout, reason = "the measurement prints its numbers")]
+fn measure_a_5_mb_map() {
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    let lines: u32 = 72_000;
+    let mut source = String::new();
+    for line in 0..lines {
+        writeln!(
+            source,
+            "export function handler{line}(order) {{ return order.total * {line}; }}"
+        )
+        .unwrap();
+    }
+    let mappings = format!("AAAA{}", ";AACA".repeat(lines as usize - 1));
+    let bytes = serde_json::to_vec(&json!({
+        "version": 3, "sources": ["big.ts"], "sourcesContent": [source], "names": [], "mappings": mappings,
+    }))
+    .unwrap();
+
+    let started = Instant::now();
+    let map = Arc::new(symbolicate::parse(&bytes).unwrap());
+    let parsed = started.elapsed();
+    let started = Instant::now();
+    let images =
+        json!({ "debug_meta": { "images": [{ "type": "sourcemap", "code_file": URL, "debug_id": DEBUG_ID }] } });
+    let mut changed = 0;
+    for index in 0..100 {
+        let mut event = sentry_event(images.clone());
+        let stack = event.exception.as_mut().unwrap().values[0].stacktrace.as_mut().unwrap();
+        stack.frames = vec![stack.frames[6].clone()];
+        stack.frames[0].lineno = Some(1000 + index * 700);
+        changed += symbolicate::symbolicate(&mut event, &mut ByDebugId(Arc::clone(&map)));
+    }
+    let applied = started.elapsed();
+    assert_eq!(changed, 100);
+
+    println!(
+        "map of {} bytes: parse {} ms, 100 events {} ms",
+        bytes.len(),
+        parsed.as_millis(),
+        applied.as_millis()
+    );
+}
