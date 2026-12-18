@@ -4,11 +4,11 @@ use laravel::time::Timestamp;
 
 use crate::models::OrganizationId;
 
-/// An email, Slack, Discord or webhook channel of an organization.
+/// An email, Slack, Discord, Telegram or webhook channel of an organization.
 ///
-/// `config` holds the address, the webhook URL and the signing secret, so it is encrypted at rest
-/// with `APP_KEY`. The format is the format of the Laravel `encrypted:array` cast, so the PHP app
-/// and this app read the same rows:
+/// `config` holds the address, the webhook URL, the signing secret and the Telegram bot token, so
+/// it is encrypted at rest with `APP_KEY`. The format is the format of the Laravel
+/// `encrypted:array` cast, so the PHP app and this app read the same rows:
 ///
 /// - The plain text is the JSON object of the config, for example
 ///   `{"url":"https://hooks.example.com/x","secret":"whsec_..."}`.

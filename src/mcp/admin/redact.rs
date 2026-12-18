@@ -1,7 +1,8 @@
 //! Removes secrets from text that an instance-admin tool returns, as `RedactsSecrets` in the PHP
-//! app: bearer tokens, Sanctum token values, `base64:` keys, AWS access key ids, Sentry DSN keys,
-//! the values of `password`, `token`, `secret`, `signature` and `key` parameters, private keys,
-//! and the values of the secret settings (`APP_KEY` and the passwords of the database and mail).
+//! app: bearer tokens, Sanctum token values, `base64:` keys, AWS access key ids, Telegram bot
+//! tokens, Sentry DSN keys, the values of `password`, `token`, `secret`, `signature` and `key`
+//! parameters, private keys, and the values of the secret settings (`APP_KEY` and the passwords of
+//! the database and mail).
 
 const REDACTED: &str = "[redacted]";
 
@@ -28,6 +29,7 @@ pub fn redact(text: &str) -> String {
         20,
     );
     let text = aws_keys(&text);
+    let text = telegram_tokens(&text);
     let text = dsn_keys(&text);
     let text = parameters(&text);
     let text = private_keys(&text);
@@ -159,6 +161,50 @@ fn prefixed(text: &str, prefix: &str, allowed: impl Fn(u8) -> bool, minimum: usi
         }
 
         search = end.max(start + 1);
+    }
+
+    output.push_str(&text[copied..]);
+
+    output
+}
+
+/// A Telegram bot token: the digits of the bot ID, a colon, and 35 or more letters, digits, `_`
+/// or `-`. The digits start at a word boundary or right after `bot`, as in a Bot API URL.
+fn telegram_tokens(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut output = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut index = 0;
+
+    while index < bytes.len() {
+        let after_bot = index >= 3 && bytes[index - 3..index].eq_ignore_ascii_case(b"bot");
+        let boundary = index == 0 || !is_word(bytes[index - 1]) || after_bot;
+
+        if !boundary || !bytes[index].is_ascii_digit() {
+            index += 1;
+            continue;
+        }
+
+        let mut colon = index;
+
+        while colon < bytes.len() && bytes[colon].is_ascii_digit() {
+            colon += 1;
+        }
+
+        let mut end = colon + 1;
+
+        while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'_' | b'-')) {
+            end += 1;
+        }
+
+        if colon < bytes.len() && bytes[colon] == b':' && end - colon > 35 {
+            output.push_str(&text[copied..index]);
+            output.push_str(REDACTED);
+            copied = end;
+            index = end;
+        } else {
+            index = colon.max(index + 1);
+        }
     }
 
     output.push_str(&text[copied..]);
@@ -320,7 +366,7 @@ fn is_word(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{bearer, dsn_keys, parameters, private_keys, sanctum};
+    use super::{bearer, dsn_keys, parameters, private_keys, sanctum, telegram_tokens};
 
     #[test]
     fn each_kind_of_secret_is_removed() {
@@ -344,6 +390,29 @@ mod tests {
             private_keys("-----BEGIN KEY-----\nabc\n-----END KEY-----"),
             "-----BEGIN KEY-----[redacted]-----END KEY-----"
         );
+    }
+
+    #[test]
+    fn a_telegram_bot_token_is_removed() {
+        let token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0";
+
+        assert_eq!(
+            telegram_tokens(&format!("POST https://api.telegram.org/bot{token}/sendMessage failed")),
+            "POST https://api.telegram.org/bot[redacted]/sendMessage failed"
+        );
+        assert_eq!(
+            telegram_tokens(&format!("token {token}, again {token}")),
+            "token [redacted], again [redacted]"
+        );
+        // A time, a port or a short value is not a token.
+        for text in [
+            "at 12:30:15",
+            "localhost:8080",
+            "1:short-value",
+            "x123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0",
+        ] {
+            assert_eq!(telegram_tokens(text), text);
+        }
     }
 
     #[test]

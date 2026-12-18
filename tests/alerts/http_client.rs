@@ -162,6 +162,37 @@ fn the_debug_text_of_a_request_and_a_checked_url_hides_the_token(_app: Applicati
 
     assert!(!debug.contains("sEcReTtOkEn"), "{debug}");
     assert!(debug.contains("hooks.slack.com"), "{debug}");
+
+    // The bot token of Telegram is the first path segment, not the last.
+    let url = "https://api.telegram.org/bot123456789:sEcReTtOkEn-ABCDEFGHIJKLMNOPQRSTUVWXYZ/sendMessage";
+    let debug = format!("{:?}", request(url, None));
+
+    assert!(!debug.contains("sEcReTtOkEn"), "{debug}");
+    assert!(!debug.contains("123456789"), "{debug}");
+    assert!(debug.contains("https://api.telegram.org/bot…"), "{debug}");
+}
+
+#[laravel::test]
+async fn a_failed_post_keeps_the_start_of_the_answer_for_the_sender(_app: Application) {
+    let body = "{\"ok\":false,\"parameters\":{\"retry_after\":17}}";
+    let mut answer = format!(
+        "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    answer.extend_from_slice(body.as_bytes());
+    let (port, _) = listener(answer).await;
+    let url = format!("http://hooks.mothtrap.invalid:{port}/hook");
+
+    let failed = WebhookHttp::live()
+        .post_with_answer(request(&url, Some(pin("hooks.mothtrap.invalid", port))))
+        .await
+        .expect_err("the answer is 429");
+
+    assert_eq!(failed.failure, HttpFailure::Status(429));
+    assert_eq!(failed.answer, body);
+    // The debug text never shows the answer.
+    assert!(!format!("{failed:?}").contains("retry_after"), "{failed:?}");
 }
 
 #[laravel::test]

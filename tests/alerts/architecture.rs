@@ -56,16 +56,20 @@ fn the_url_send_checks_the_url_before_it_connects() {
     let check = url_sender
         .find("webhook_url::inspect(")
         .expect("the send checks the URL");
-    let post = url_sender.find("http.post(").expect("the send posts");
+    let post = url_sender.find("http.post_with_answer(").expect("the send posts");
 
     assert!(check < post);
+    assert_eq!(url_sender.matches("http.post").count(), 1, "url.rs posts in one place");
 
-    for file in ["slack.rs", "discord.rs", "webhook.rs", "email.rs"] {
+    for file in ["slack.rs", "discord.rs", "telegram.rs", "webhook.rs", "email.rs"] {
         let text = source(&format!("src/alerts/senders/{file}"));
 
         assert!(!text.contains("WebhookHttp"), "{file} must send through senders::url");
         assert!(!text.contains("reqwest"), "{file} must not make its own HTTP client");
     }
+
+    // The Bot API host is fixed, but the send still checks it and pins the connection.
+    assert!(source("src/alerts/senders/telegram.rs").contains("url::post_checked("));
 }
 
 #[laravel::test]
@@ -77,5 +81,5 @@ fn each_type_with_a_url_field_sends_through_the_checked_path() {
         assert_eq!(has_url, kind.uses_url(), "{}", kind.as_str());
     }
 
-    assert_eq!(senders::types(), ["email", "slack", "discord", "webhook"]);
+    assert_eq!(senders::types(), ["email", "slack", "discord", "telegram", "webhook"]);
 }

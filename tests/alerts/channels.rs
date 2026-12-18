@@ -84,7 +84,7 @@ async fn an_admin_adds_each_channel_type(app: Application) -> laravel::Result<()
         .component("channels/Index")
         .has_count("channels", 4)
         .equals("channels.1.editable.secret", json!({ "value": null, "set": true }))
-        .equals("types", json!(["email", "slack", "discord", "webhook"]))
+        .equals("types", json!(["email", "slack", "discord", "telegram", "webhook"]))
         .equals("can.manage", true);
 
     Ok(())

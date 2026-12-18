@@ -38,7 +38,8 @@ These problems are in scope:
 - The ingest: an event that Mothtrap accepts for a project without a valid key, an inactive key that Mothtrap accepts, or a Rollbar token that opens the Sentry routes.
 - PII scrubbing: a password, a token, a cookie, an `Authorization` header or a card number that Mothtrap stores after the default rules.
 - Script injection through event data: a message, a stack frame, a tag, a breadcrumb or a user field that runs script in the dashboard.
-- Server-side request forgery through webhook alerts, Slack or Discord channels.
+- Server-side request forgery through webhook alerts, Slack, Discord or Telegram channels.
+- Leaks of a Telegram bot token, a Slack or Discord webhook URL, or a webhook signing secret.
 - Leaks of API tokens, MCP tokens, setup tokens, login links or `APP_KEY`.
 - A body or an envelope that makes the ingest use memory or disk far above the documented limits.
 

@@ -3,7 +3,7 @@
 //! `tests/Feature/Alerts/AlertMessageInjectionTest.php` and `AlertMailTextTest.php`.
 
 use app::alerts::message::{AlertMessage, EventPart, IssuePart, ProjectPart, RulePart};
-use app::alerts::senders::{discord, slack};
+use app::alerts::senders::{discord, slack, telegram};
 use app::mail::alert_mail::AlertMail;
 use app::models::{IssueId, ProjectId};
 use laravel::mail;
@@ -124,6 +124,30 @@ fn discord_shows_a_hostile_title_as_plain_text() {
     assert!(title.contains("\\[click\\]\\(https://evil.example.com\\)"));
     assert!(title.contains("\\*bold\\*"));
     assert_eq!(payload["embeds"][0]["color"], 0xDC_2626);
+}
+
+#[laravel::test]
+fn telegram_shows_a_hostile_title_as_plain_text() {
+    let payload = telegram::payload(&hostile(), "-1001234567890");
+    let text = payload["text"].as_str().unwrap();
+
+    assert_eq!(payload["parse_mode"], "HTML");
+    assert_eq!(payload["link_preview_options"], json!({ "is_disabled": true }));
+    assert!(!text.contains("<b>html</b>"));
+    assert!(text.contains("&lt;b&gt;html&lt;/b&gt;"));
+    assert!(text.contains("&lt;https://evil.example.com|Open the issue&gt;"));
+    assert!(text.contains("&amp; `x`"));
+    assert!(text.contains("Culprit: <code>app/Http/`Controller` &lt;!here&gt; | [x](https://evil.example.com)</code>"));
+    assert!(text.contains("Environment: <code>&lt;!channel&gt;</code>"));
+    // The only tags are the tags of the message: the bold headline and the code of each fact.
+    let tags: Vec<&str> = text
+        .match_indices('<')
+        .map(|(index, _)| &text[index..index + 3])
+        .collect();
+    assert!(
+        tags.iter().all(|tag| ["<b>", "</b", "<co", "</c"].contains(tag)),
+        "{tags:?}"
+    );
 }
 
 #[laravel::test]

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A Telegram alert channel. Enter the token of a bot from @BotFather and a chat ID: a person, a group (a negative number) or `@channelname`. Mothtrap posts with `sendMessage` and the HTML parse mode, and escapes the event text. The message has the issue title, the project, the level, the environment, the event count and a link to the issue. The bot token is a secret: no prop, log line or MCP answer shows it, and the MCP admin tools redact it. "Send a test" works for Telegram. A 400, 401, 403 or 404 answer (for example a blocked bot or an unknown chat) is a permanent failure with a clear text on the channel. A 429 waits for `retry_after`, then the job tries again. (#211)
+
 ## [0.5.0] - 2026-12-18
 
 rustybar is now Mothtrap. The name changes in the image, the command, the env variables, the keys, the protocol headers and the SDKs. The data does not move, and the old names keep working until v1.0.0 where an app or a script uses them. The features that v0.5.0 planned (deploys, allowed origins and source maps) move to v0.6.0.

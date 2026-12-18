@@ -1,11 +1,12 @@
 //! The shared parts of the types that post JSON to the URL of the channel: Slack, Discord and the
 //! generic webhook. The URL holds a token, so it is a secret: the edit form never gets it back.
+//! Telegram builds its URL from the bot token and also posts through [`post_checked`].
 
 use serde_json::{Map, Value, json};
 
 use super::{ChannelType, ConfigInput, SendError, config_text, field};
 use crate::alerts::json;
-use crate::alerts::webhook_http::{WebhookHttp, WebhookRequest};
+use crate::alerts::webhook_http::{FailedPost, WebhookHttp, WebhookRequest};
 use crate::alerts::webhook_url;
 use crate::models::NotificationChannel;
 
@@ -45,11 +46,19 @@ pub fn target(config: &Value) -> String {
 
 /// The scheme, the host and the path with `…` for the last path segment. The token of a Slack or
 /// Discord URL is the last segment, so no part of it shows. The query is never shown.
+///
+/// The token of a Telegram Bot API URL is the first segment (`/bot<token>/sendMessage`), so the
+/// mask of that host is `https://api.telegram.org/bot…`.
 pub fn mask(url: &str) -> String {
     let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+
+    if authority.eq_ignore_ascii_case(super::telegram::API_HOST) {
+        return format!("{scheme}://{authority}/bot…");
+    }
+
     let path_and_more = &rest[authority_end..];
     let path_end = path_and_more.find(['?', '#']).unwrap_or(path_and_more.len());
     let path = path_and_more[..path_end].trim_end_matches('/');
@@ -62,9 +71,7 @@ pub fn mask(url: &str) -> String {
     format!("{scheme}://{authority}{path}")
 }
 
-/// Posts the payload to the stored URL. This is the only path to the network for a URL type. It
-/// checks the URL again, because the DNS answer can change after the save, and pins the
-/// connection to the checked addresses.
+/// Posts the payload to the stored URL. It sends through [`post_checked`].
 pub async fn send_json(
     channel_type: ChannelType,
     channel: &NotificationChannel,
@@ -84,7 +91,33 @@ pub async fn send_body(
     body: String,
     headers: impl FnOnce(&str) -> Vec<(String, String)>,
 ) -> Result<(), SendError> {
-    let url = stored_url(&channel.config);
+    post_checked(channel_type, channel, stored_url(&channel.config), body, headers)
+        .await
+        .map_err(|error| match error {
+            PostError::Send(error) => error,
+            PostError::Http(failed) => SendError::Http(failed.failure),
+        })
+}
+
+/// Why [`post_checked`] failed.
+#[derive(Debug)]
+pub enum PostError {
+    /// The send stopped before the request, for example on a URL that the SSRF check refused.
+    Send(SendError),
+    /// The destination answered with an error, or did not answer.
+    Http(FailedPost),
+}
+
+/// Posts the body to `url`. This is the only path to the network for a type that posts JSON. It
+/// checks the URL again, because the DNS answer can change after the save, and pins the
+/// connection to the checked addresses. The URL can hold a token, so no log line shows it.
+pub async fn post_checked(
+    channel_type: ChannelType,
+    channel: &NotificationChannel,
+    url: &str,
+    body: String,
+    headers: impl FnOnce(&str) -> Vec<(String, String)>,
+) -> Result<(), PostError> {
     let checked = webhook_url::inspect(channel_type, url)
         .await
         .map_err(|error| {
@@ -94,9 +127,9 @@ pub async fn send_body(
                 "The URL check of a send failed."
             );
 
-            SendError::Other("DnsError".to_owned())
+            PostError::Send(SendError::Other("DnsError".to_owned()))
         })?
-        .map_err(SendError::Refused)?;
+        .map_err(|refused| PostError::Send(SendError::Refused(refused)))?;
 
     let http = laravel::resolve::<WebhookHttp>().await.map_err(|error| {
         tracing::warn!(
@@ -105,15 +138,15 @@ pub async fn send_body(
             "The webhook client is not available."
         );
 
-        SendError::Other("ContainerError".to_owned())
+        PostError::Send(SendError::Other("ContainerError".to_owned()))
     })?;
 
-    http.post(WebhookRequest {
+    http.post_with_answer(WebhookRequest {
         url: checked.url,
         pin: checked.pin,
         headers: headers(&body),
         body,
     })
     .await
-    .map_err(SendError::Http)
+    .map_err(PostError::Http)
 }

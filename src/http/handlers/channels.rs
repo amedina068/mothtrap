@@ -88,6 +88,8 @@ pub struct StoreChannel {
     address: Option<String>,
     url: Option<String>,
     rotate_secret: Option<bool>,
+    bot_token: Option<String>,
+    chat_id: Option<String>,
 }
 
 impl ValidatesRequest for StoreChannel {
@@ -117,6 +119,8 @@ pub struct UpdateChannel {
     address: Option<String>,
     url: Option<String>,
     rotate_secret: Option<bool>,
+    bot_token: Option<String>,
+    chat_id: Option<String>,
 }
 
 impl ValidatesRequest for UpdateChannel {
@@ -152,6 +156,8 @@ pub async fn store(
         address: form.address,
         url: form.url,
         rotate_secret: form.rotate_secret.unwrap_or_default(),
+        bot_token: form.bot_token,
+        chat_id: form.chat_id,
     };
 
     let saved = create_channel(membership.organization.id, channel_type, &form.name, &input).await?;
@@ -168,6 +174,8 @@ pub async fn update(ManagedChannel { channel, .. }: ManagedChannel, request: Req
         address: form.address,
         url: form.url,
         rotate_secret: form.rotate_secret.unwrap_or_default(),
+        bot_token: form.bot_token,
+        chat_id: form.chat_id,
     };
 
     let saved = update_channel(channel, &form.name, form.is_active, &input).await?;

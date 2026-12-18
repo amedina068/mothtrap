@@ -14,4 +14,5 @@ mod injection;
 mod rules;
 mod scheduled;
 mod smtp;
+mod telegram;
 mod webhook_url;

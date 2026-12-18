@@ -1,9 +1,11 @@
 //! Sends one alert to one channel. The dispatcher queues one job for each channel, so a slow
 //! channel does not hold the others.
 
+use std::time::Duration;
+
 use laravel::queue::{Attempt, Queueable, job};
 
-use crate::alerts::deliver;
+use crate::alerts::deliver::{self, ChannelSendFailed};
 use crate::alerts::message::AlertMessage;
 use crate::models::NotificationChannel;
 
@@ -40,6 +42,16 @@ impl SendAlertNotification {
             // another try.
             Err(failure) if failure.permanent => {
                 attempt.fail(failure);
+
+                Ok(())
+            }
+            // A rate limit with a wait, such as `retry_after` of Telegram: try again after that
+            // wait, not after the fixed backoff. The release counts as one of the three tries.
+            Err(ChannelSendFailed {
+                retry_after: Some(seconds),
+                ..
+            }) => {
+                attempt.release(Duration::from_secs(seconds));
 
                 Ok(())
             }

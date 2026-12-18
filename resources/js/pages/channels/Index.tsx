@@ -98,7 +98,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                 ) : can.manage ? (
                     <EmptyState
                         title="No notification channels."
-                        description="Add an email address, a Slack or Discord webhook, or your own webhook."
+                        description="Add an email address, a Slack or Discord webhook, a Telegram bot, or your own webhook."
                         action={addButton}
                     />
                 ) : (

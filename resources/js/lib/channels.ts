@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Mail, MessageSquare, Webhook } from 'lucide-react';
+import { Mail, MessageSquare, Send, Webhook } from 'lucide-react';
 
 /** The label, the icon and the form hint of each channel type. */
 export const CHANNEL_TYPES: Record<
@@ -20,6 +20,11 @@ export const CHANNEL_TYPES: Record<
         label: 'Discord',
         icon: MessageSquare,
         hint: 'In Discord, open the channel settings, then Integrations, then Webhooks.',
+    },
+    telegram: {
+        label: 'Telegram',
+        icon: Send,
+        hint: 'Make a bot with @BotFather. Copy its token. Add the bot to the group or the channel. A group chat ID starts with a minus sign.',
     },
     webhook: {
         label: 'Webhook',

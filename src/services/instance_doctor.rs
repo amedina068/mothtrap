@@ -466,7 +466,7 @@ fn mail() -> Check {
         Some(health) => Check::warn(
             "mail",
             format!(
-                "{health} Invitations and password reset emails also do not leave this server. Slack, Discord and webhook alerts work."
+                "{health} Invitations and password reset emails also do not leave this server. Slack, Discord, Telegram and webhook alerts work."
             ),
             "Set MAIL_MAILER=smtp with MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS. Then open Channels in the app, and click \"Send a test\" on an email channel.",
         ),

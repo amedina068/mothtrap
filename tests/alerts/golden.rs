@@ -3,7 +3,7 @@
 //! made for five messages. The file is a fixed record. Change it by hand when a body changes.
 
 use app::alerts::message::AlertMessage;
-use app::alerts::senders::{discord, slack, webhook};
+use app::alerts::senders::{discord, slack, telegram, webhook};
 use app::alerts::{json, signature};
 use app::mail::alert_mail::AlertMail;
 use serde_json::Value;
@@ -107,6 +107,24 @@ fn the_webhook_body_and_signature_are_byte_identical() {
                 case["webhook_signature"].as_str()
             );
         }
+    }
+}
+
+/// The PHP app had no Telegram channel, so `golden-telegram.json` is the record of the first Rust
+/// version. It holds the body of each case of the PHP file for the chat `-1001234567890`.
+#[laravel::test]
+fn the_telegram_payload_matches_its_golden_record() {
+    let golden: Value = serde_json::from_str(include_str!("../fixtures/alerts/golden-telegram.json"))
+        .expect("the Telegram golden file is JSON");
+    let names: Vec<String> = cases().into_iter().map(|(name, _)| name).collect();
+    let telegram_names: Vec<String> = golden["cases"].as_object().expect("cases").keys().cloned().collect();
+
+    assert_eq!(telegram_names, names);
+
+    for (name, case) in cases() {
+        let body = json::encode(&telegram::payload(&message(&case), "-1001234567890")).unwrap();
+
+        assert_eq!(body, golden["cases"][&name].as_str().unwrap(), "{name}");
     }
 }
 
