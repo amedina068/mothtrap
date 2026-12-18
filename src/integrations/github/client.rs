@@ -416,6 +416,45 @@ pub async fn commits_for_path(
     call(&app.web_url, Method::GET, &url, &Auth::Token(token.to_owned()), None).await
 }
 
+/// The most commits of one page of a compare. GitHub allows no more.
+pub const COMPARE_PER_PAGE: usize = 100;
+
+/// One page of a compare of two commits.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Comparison {
+    /// `ahead`, `behind`, `diverged` or `identical`: the head compared to the base.
+    pub status: String,
+    #[serde(default)]
+    pub total_commits: usize,
+    /// The commits of the page, oldest first.
+    #[serde(default)]
+    pub commits: Vec<ListedCommit>,
+}
+
+/// `GET /repos/{owner}/{repo}/compare/{base}...{head}?per_page=100&page=`: one page of the commits
+/// that `head` has and `base` does not have, oldest first. The first page also holds the changed
+/// files. Mothtrap does not read them.
+pub async fn compare(
+    app: &GithubApp,
+    token: &str,
+    owner: &str,
+    name: &str,
+    base: &str,
+    head: &str,
+    page: usize,
+) -> Result<Comparison, GithubError> {
+    let url = format!(
+        "{}/repos/{}/{}/compare/{}...{}?per_page={COMPARE_PER_PAGE}&page={page}",
+        app.api_url,
+        segment(owner),
+        segment(name),
+        segment(base),
+        segment(head)
+    );
+
+    call(&app.web_url, Method::GET, &url, &Auth::Token(token.to_owned()), None).await
+}
+
 /// One range of a blame: the lines from `starting_line` to `ending_line` came from `commit`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]

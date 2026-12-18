@@ -44,7 +44,7 @@ pub async fn comment(project: &Project, issue_id: IssueId, actor: &User, body: &
             kind: ActivityKind::Commented,
             data: Some(json!({ "comment_id": id })),
         };
-        change_state::record(actor, vec![activity]).await?;
+        change_state::record(actor.into(), vec![activity]).await?;
 
         Ok(id)
     })

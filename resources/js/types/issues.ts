@@ -197,6 +197,28 @@ export type IssueTicket = {
     created_at: string | null;
 };
 
+/**
+ * A commit whose message names the issue in a fix reference. The message
+ * and the login come from GitHub: show them as text only.
+ */
+export type CommitReference = {
+    sha: string;
+    short_sha: string;
+    /** `owner/name`. */
+    repository: string;
+    /** The commit on GitHub. The server builds it from the repository link. */
+    url: string;
+    /** The first line of the message. */
+    message: string;
+    author_login: string | null;
+    /** `push`, `pull_request` or `deploy_scan`. */
+    source: string;
+    pull_request_number: number | null;
+    /** The release that holds the commit, from a deploy scan. */
+    release: string | null;
+    created_at: string | null;
+};
+
 /** One item of the "Create ticket" menu. */
 export type TicketProviderItem = {
     provider: string;

@@ -52,6 +52,12 @@ fn schedule(schedule: &mut Schedule) {
         .every_five_minutes()
         .without_overlapping()
         .on_one_runner();
+    schedule
+        .call(queue_deploy_scans)
+        .name("mothtrap:github-deploy-scans")
+        .every_minute()
+        .without_overlapping()
+        .on_one_runner();
 
     // The heartbeats of status and doctor. The scheduler writes its own beat,
     // and a queue worker writes the queue beat.
@@ -68,6 +74,11 @@ fn schedule(schedule: &mut Schedule) {
 /// Queues the jobs that expand the short SHA of a new release with the GitHub App.
 pub async fn queue_release_commits() -> laravel::Result<()> {
     crate::jobs::expand_release_commit::queue_recent().await.map(|_| ())
+}
+
+/// Queues the deploy scans of resolve by commit for the new deploys with a commit.
+pub async fn queue_deploy_scans() -> laravel::Result<()> {
+    crate::jobs::scan_release_commits::queue_new().await.map(|_| ())
 }
 
 /// Writes the beat of the scheduler.
