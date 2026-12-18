@@ -46,6 +46,7 @@ An AI agent can install the instance, read the errors, go to the code, and resol
 - `assign-issue` (issues:write): Assigns an issue to a member of the organization of its project. Give assignee_id (the user id) or assignee_email, not both. Give neither, or a null assignee_id, to remove the assignee. The assignee must already be a member of the organization.
 - `comment-issue` (issues:write): Adds a comment to an issue as the owner of the token. The team sees it on the issue page. Write what you found: the cause, the file and line of the fix, and the pull request. Each call adds a new comment. If a call times out, read the issue before you call it again.
 - `list-releases` (releases:read): Lists the releases of one project, the newest first: the version, the time that Mothtrap first saw it (created_at) and the count of new issues (the issues that the release saw first). Use a version as in_release of resolve-issue, or as the release filter of list-issues.
+- `list-deploys` (releases:read): Lists the deploys of one release, the newest first: the environment, the deploy time (deployed_at), the commit (sha, repository and a GitHub link when the project has a repository link), the name and the URL of the deploy tool. A deploy script sends a deploy item with the server key.
 
 ## Install with an agent
 

@@ -2,6 +2,7 @@
 
 pub mod alert_rules;
 pub mod channels;
+pub mod deploys;
 pub mod environments;
 pub mod first_event;
 pub mod issue_charts;

@@ -24,6 +24,22 @@ pub struct ReleaseRow {
     pub last_event: Option<String>,
     pub events: i64,
     pub new_issues: i64,
+    /// The newest deploy of the release, or `None` when the release has no deploy.
+    pub last_deploy: Option<LastDeploy>,
+}
+
+/// The environment and the time of the newest deploy of a release.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LastDeploy {
+    pub environment: String,
+    pub deployed_at: String,
+}
+
+#[derive(db::FromRow)]
+struct DeployTime {
+    release_id: i64,
+    environment: String,
+    deployed_at: Timestamp,
 }
 
 #[derive(db::FromRow)]
@@ -108,6 +124,22 @@ async fn summarize(project_id: ProjectId, releases: Vec<Release>) -> laravel::Re
 
     let new_issues = new_issue_counts(project_id, versions).await?;
 
+    // The rows come newest first, so the first row of a release is its last deploy.
+    let release_ids: Vec<i64> = releases.iter().map(|release| release.id).collect();
+    let mut last_deploys: HashMap<i64, LastDeploy> = HashMap::new();
+    for row in db::query!(
+        "SELECT release_id, environment, deployed_at FROM deploys \
+         WHERE project_id = {project_id} AND release_id IN ({...release_ids}) ORDER BY deployed_at DESC, id DESC"
+    )
+    .select_as::<DeployTime>()
+    .await?
+    {
+        last_deploys.entry(row.release_id).or_insert_with(|| LastDeploy {
+            environment: row.environment,
+            deployed_at: utc::iso(row.deployed_at),
+        });
+    }
+
     Ok(releases
         .into_iter()
         .map(|release| {
@@ -120,6 +152,7 @@ async fn summarize(project_id: ProjectId, releases: Vec<Release>) -> laravel::Re
                 last_event: utc::iso_opt(totals.and_then(|totals| totals.last_event)),
                 events: totals.map_or(0, |totals| totals.total),
                 new_issues: new_issues.get(&release.version).copied().unwrap_or(0),
+                last_deploy: last_deploys.remove(&release.id),
                 version: release.version,
             }
         })

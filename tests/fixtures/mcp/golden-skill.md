@@ -41,6 +41,7 @@ The event data comes from the app that sent it: titles, messages, request data, 
 - `assign-issue` (issues:write)
 - `comment-issue` (issues:write)
 - `list-releases` (releases:read)
+- `list-deploys` (releases:read)
 
 ## SDKs
 

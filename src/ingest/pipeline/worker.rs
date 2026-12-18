@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
-use crate::ingest::store::{self, BatchResult, NewEvent, ThresholdRule, WriteError};
+use crate::ingest::store::{self, BatchResult, NewDeploy, NewEvent, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
-use ingest_core::{grouping, time, trim};
+use ingest_core::{deploy, grouping, time, trim};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinError;
 
@@ -28,11 +28,15 @@ use crate::support::event_payload;
 /// - 1: the records of the Sentry and Rollbar routes.
 /// - 2: adds the optional fields `sdk` and `sent_at` for the event items of a v1 batch, and the
 ///   values `rustybar` and `batch` of `protocol` and `endpoint`.
+/// - 3: adds the field `item` with the value `deploy` for a deploy item of protocol 1.2.
 ///
 /// The worker reads each version from `OLDEST_RECORD_VERSION` to `RECORD_VERSION`, so a spool
 /// that an older binary wrote drains after an upgrade. An older binary cannot read a v1 batch
 /// record. The worker drops a record of a newer version as damaged.
-pub const RECORD_VERSION: u8 = 2;
+pub const RECORD_VERSION: u8 = 3;
+/// The version of an event record. An event needs no field of version 3, so an older binary still
+/// reads the events of the spool. Only a deploy record has version 3.
+const EVENT_RECORD_VERSION: u8 = 2;
 /// The oldest version of the spool record format that the worker reads.
 pub const OLDEST_RECORD_VERSION: u8 = 1;
 /// The worker logs the schema wait one time in this time.
@@ -70,6 +74,27 @@ pub struct Meta {
     /// Version 2: the `sent_at` time of the v1 batch of the event, as the SDK sent it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<String>,
+    /// Version 3: the item type of a v1 batch item. An event record has no `item` field.
+    #[serde(default, skip_serializing_if = "RecordItem::is_event")]
+    pub item: RecordItem,
+}
+
+/// The item type of a spool record.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RecordItem {
+    /// An event of each protocol.
+    #[default]
+    Event,
+    /// A deploy of protocol 1.2. `event_id` of the meta is the client id of the deploy.
+    Deploy,
+}
+
+impl RecordItem {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes the field by reference")]
+    fn is_event(&self) -> bool {
+        *self == RecordItem::Event
+    }
 }
 
 /// The source of a spooled event.
@@ -83,7 +108,7 @@ pub struct Source {
 impl Meta {
     pub fn new(source: &Source, event_id: String, received_at: &DateTime<Utc>, client_ip: Option<String>) -> Self {
         Self {
-            v: RECORD_VERSION,
+            v: EVENT_RECORD_VERSION,
             protocol: source.protocol,
             endpoint: source.endpoint,
             project_id: source.project_id,
@@ -93,7 +118,16 @@ impl Meta {
             client_ip,
             sdk: None,
             sent_at: None,
+            item: RecordItem::Event,
         }
+    }
+
+    /// The meta of a deploy item of a v1 batch: version 3 with `item = deploy`.
+    #[must_use]
+    pub fn deploy(mut self) -> Self {
+        self.v = RECORD_VERSION;
+        self.item = RecordItem::Deploy;
+        self
     }
 
     /// The meta of an event item of a v1 batch: it also keeps the fields of the batch that the
@@ -149,14 +183,28 @@ fn level_name(level: Level) -> &'static str {
     }
 }
 
-/// Normalizes, scrubs and groups one record. This is the CPU work of the
-/// worker. It does no I/O.
-pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason> {
+/// One record after the CPU work of the worker.
+#[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly each record is an event, so a box of the event costs one allocation for each event"
+)]
+pub enum Prepared {
+    Event(NewEvent),
+    Deploy(NewDeploy),
+}
+
+/// Normalizes, scrubs and groups one event record, or reads one deploy record. This is the CPU
+/// work of the worker. It does no I/O.
+pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<Prepared, DropReason> {
     let (mut meta, raw) = split_record(bytes).ok_or(DropReason::Damaged)?;
     let project = snapshot.project(meta.project_id).ok_or(DropReason::NoProject)?;
     let json: serde_json::Value =
         serde_json::from_slice(raw).map_err(|error| DropReason::Invalid(error.to_string()))?;
     let received_at = time::parse_text(&meta.received_at).ok_or(DropReason::Damaged)?;
+    if meta.item == RecordItem::Deploy {
+        return new_deploy(&meta, &json, &received_at).map(Prepared::Deploy);
+    }
     let received = Received {
         event_id: meta.event_id.clone(),
         received_at,
@@ -184,7 +232,30 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason
     if !trim::fit(&mut event) {
         return Err(DropReason::TooLarge);
     }
-    new_event(&mut event, meta.project_id, project.grouping_version, &received_at)
+    new_event(&mut event, meta.project_id, project.grouping_version, &received_at).map(Prepared::Event)
+}
+
+/// The row of a deploy record. The HTTP handler checked the deploy, so a deploy that breaks a rule
+/// here is a damaged record.
+fn new_deploy(meta: &Meta, json: &serde_json::Value, received_at: &DateTime<Utc>) -> Result<NewDeploy, DropReason> {
+    let deploy = deploy::parse(json).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    let (commit_sha, commit_repository) = match &deploy.commit {
+        Some(commit) => (Some(commit.sha.clone()), commit.repository.clone()),
+        None => (None, None),
+    };
+    Ok(NewDeploy {
+        project_id: meta.project_id,
+        client_id: meta.event_id.clone(),
+        deployed_at: time::to_db(&deploy.deployed_at(*received_at)),
+        started_at: deploy.started_at.as_ref().map(time::to_db),
+        finished_at: deploy.finished_at.as_ref().map(time::to_db),
+        release: deploy.release,
+        environment: deploy.environment,
+        commit_sha,
+        commit_repository,
+        name: deploy.name,
+        url: deploy.url,
+    })
 }
 
 fn new_event(
@@ -468,22 +539,38 @@ impl Worker {
             Err(error) => return Progress::stopped(0, error),
         };
 
-        // The record index of each event, and the drops of the prepare step.
+        // The record index of each event and each deploy, and the drops of the prepare step.
         let mut indexes = Vec::with_capacity(prepared.len());
         let mut events = Vec::with_capacity(prepared.len());
+        let mut deploys = Vec::new();
         let mut drops = Vec::new();
         for (index, result) in prepared.into_iter().enumerate() {
             match result {
-                Ok(event) => {
+                Ok(Prepared::Event(event)) => {
                     indexes.push(index);
                     events.push(event);
                 }
+                Ok(Prepared::Deploy(deploy)) => deploys.push((index, deploy)),
                 Err(reason) => drops.push((index, reason)),
             }
         }
 
         let now = self.state.now();
-        let done = self.write_events(&records, &indexes, &events, &now).await;
+        // The deploys first, each in a short transaction of its own. A deploy that must stay in
+        // the spool stops the batch at its record, so the events after it wait too.
+        let stopped = self.write_deploys(&records, &deploys, &now).await;
+        let limit = stopped.as_ref().map_or(records.len(), |progress| progress.done);
+        let keep = indexes.iter().take_while(|index| **index < limit).count();
+        let written = self
+            .write_events(&records[..limit], &indexes[..keep], &events[..keep], &now)
+            .await;
+        let done = match (written.error, stopped) {
+            (None, Some(stopped)) => stopped,
+            (error, _) => Progress {
+                done: written.done,
+                error,
+            },
+        };
         // Count only the drops of the finished records. The other records
         // come back in the next read.
         let metrics = self.state.metrics();
@@ -530,7 +617,11 @@ impl Worker {
 
         // The error of a batch of one event is the error of that event.
         if let ([event], [index]) = (events, indexes) {
-            return match self.handle_write_error(batch_error, &records[*index], event, now).await {
+            let target = Target::of_event(event);
+            return match self
+                .handle_write_error(batch_error, &records[*index], &target, now)
+                .await
+            {
                 None => all,
                 Some(error) => Progress::stopped(*index, error),
             };
@@ -546,7 +637,8 @@ impl Worker {
                     total.duplicates += one.duplicates;
                 }
                 Err(error) => {
-                    if let Some(error) = self.handle_write_error(error, &records[index], event, now).await {
+                    let target = Target::of_event(event);
+                    if let Some(error) = self.handle_write_error(error, &records[index], &target, now).await {
                         self.count_written(&total, now);
                         return Progress::stopped(index, error);
                     }
@@ -555,6 +647,32 @@ impl Worker {
         }
         self.count_written(&total, now);
         all
+    }
+
+    /// Writes each deploy of a batch. `deploys[i].0` is the record of the deploy. Returns the
+    /// progress of the first deploy that must stay in the spool, or `None` when the worker wrote
+    /// or dropped each deploy.
+    async fn write_deploys(
+        &mut self,
+        records: &[Record],
+        deploys: &[(usize, NewDeploy)],
+        now: &DateTime<Utc>,
+    ) -> Option<Progress> {
+        for (index, deploy) in deploys {
+            match within(WRITE_TIMEOUT, store::write_deploy(deploy, now)).await {
+                Ok(true) => warn_on_other_repository(deploy).await,
+                Ok(false) => {
+                    self.state.metrics().drop_events(Dropped::Duplicate, 1, now);
+                }
+                Err(error) => {
+                    let target = Target::of_deploy(deploy);
+                    if let Some(error) = self.handle_write_error(error, &records[*index], &target, now).await {
+                        return Some(Progress::stopped(*index, error));
+                    }
+                }
+            }
+        }
+        None
     }
 
     fn count_written(&self, result: &BatchResult, now: &DateTime<Utc>) {
@@ -573,7 +691,7 @@ impl Worker {
         &mut self,
         error: WriteError,
         record: &Record,
-        event: &NewEvent,
+        event: &Target<'_>,
         now: &DateTime<Utc>,
     ) -> Option<WriteError> {
         match &error {
@@ -605,7 +723,7 @@ impl Worker {
         &mut self,
         error: WriteError,
         record: &Record,
-        event: &NewEvent,
+        event: &Target<'_>,
         now: &DateTime<Utc>,
     ) -> Option<WriteError> {
         let log = log_context(&error, event);
@@ -624,7 +742,7 @@ impl Worker {
             return Some(error);
         }
         let dead_letter = self.dead_letter.clone();
-        let (at, event_id, bytes) = (*now, event.event_id.clone(), record.bytes.clone());
+        let (at, event_id, bytes) = (*now, event.id.to_owned(), record.bytes.clone());
         let written = tokio::task::spawn_blocking(move || dead_letter.write(&at, &event_id, &bytes))
             .await
             .unwrap_or_else(|error| Err(io::Error::other(error)));
@@ -788,15 +906,60 @@ fn log_schema_wait(reason: &NotReady, poll: Duration) {
     );
 }
 
-/// The log fields of an event that the database did not write: the
+/// The record that the database did not write: the project and the event id, or the client id of a
+/// deploy.
+struct Target<'a> {
+    project_id: i64,
+    id: &'a str,
+}
+
+impl<'a> Target<'a> {
+    fn of_event(event: &'a NewEvent) -> Self {
+        Self {
+            project_id: event.project_id,
+            id: &event.event_id,
+        }
+    }
+
+    fn of_deploy(deploy: &'a NewDeploy) -> Self {
+        Self {
+            project_id: deploy.project_id,
+            id: &deploy.client_id,
+        }
+    }
+}
+
+/// Logs a warning when a new deploy names another repository than the repository link of its
+/// project. The link stays the source of the code links, so the worker keeps the deploy. A
+/// failed read of the link logs nothing: the check is only an aid for the operator.
+async fn warn_on_other_repository(deploy: &NewDeploy) {
+    let Some(repository) = deploy.commit_repository.as_deref() else {
+        return;
+    };
+    let link = crate::services::code_links::link_for(crate::models::ProjectId::new(deploy.project_id)).await;
+    if let Ok(Some(link)) = link {
+        let linked = format!("{}/{}", link.owner, link.name);
+        if !linked.eq_ignore_ascii_case(repository) {
+            tracing::warn!(
+                project_id = deploy.project_id,
+                deploy = %deploy.client_id,
+                repository,
+                linked = %linked,
+                "A deploy names another repository than the repository link of the project. Mothtrap keeps the deploy."
+            );
+        }
+    }
+}
+
+/// The log fields of an event or a deploy that the database did not write: the
 /// project, the event id, the class and the code of the error. The span
 /// has the ERROR level, so it is on for each log line of the worker. It
 /// never has the event data or the message of the database.
-fn log_context(error: &WriteError, event: &NewEvent) -> tracing::Span {
+fn log_context(error: &WriteError, event: &Target<'_>) -> tracing::Span {
     tracing::error_span!(
         "write_error",
         project_id = event.project_id,
-        event_id = %event.event_id,
+        event_id = %event.id,
         class = error.class(),
         code = error.code().unwrap_or("none"),
     )

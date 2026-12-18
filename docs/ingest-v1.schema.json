@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json",
-  "title": "Mothtrap ingest batch, protocol 1.1",
+  "title": "Mothtrap ingest batch, protocol 1.2",
   "type": "object",
   "required": [
     "sent_at",
@@ -113,20 +113,40 @@
           "type": "object"
         }
       },
-      "if": {
-        "properties": {
-          "type": {
-            "const": "event"
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "event"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/event"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "deploy"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/deploy"
+              }
+            }
           }
         }
-      },
-      "then": {
-        "properties": {
-          "data": {
-            "$ref": "#/$defs/event"
-          }
-        }
-      }
+      ]
     },
     "event": {
       "type": "object",
@@ -538,6 +558,58 @@
         "parent_span_id": {
           "type": "string",
           "pattern": "^[0-9a-f]{16}$"
+        }
+      }
+    },
+    "deploy": {
+      "type": "object",
+      "required": [
+        "release",
+        "environment"
+      ],
+      "properties": {
+        "release": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "environment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "started_at": {
+          "$ref": "#/$defs/time"
+        },
+        "finished_at": {
+          "$ref": "#/$defs/time"
+        },
+        "commit": {
+          "type": "object",
+          "required": [
+            "sha"
+          ],
+          "properties": {
+            "sha": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{7,40}$"
+            },
+            "repository": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+              "maxLength": 200
+            }
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://",
+          "maxLength": 2048
         }
       }
     }

@@ -161,6 +161,7 @@ async fn the_tool_list_abilities_and_annotations_are_the_contract(app: Applicati
         ("assign-issue", false),
         ("comment-issue", false),
         ("list-releases", true),
+        ("list-deploys", true),
     ];
 
     assert_eq!(listed(&tools), expected.map(|(name, _)| name));
@@ -978,6 +979,57 @@ async fn list_releases_counts_the_new_issues_of_each_release(app: Application) -
     assert_eq!(list["data"][1]["new_issues"], 1);
     assert!(list["data"][1].get("released_at").is_none());
     assert_eq!(list["project"]["slug"], "shop");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn list_deploys_lists_the_deploys_of_a_release_newest_first(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    add_release(shop.project.id, "2026.12.1").await?;
+    let release = app::models::Release::query()
+        .filter(app::models::Release::version.eq("2026.12.1"))
+        .first()
+        .await?
+        .expect("the release");
+    for (environment, at) in [
+        ("staging", "2026-12-15T09:00:00Z"),
+        ("production", "2026-12-16T10:00:00Z"),
+    ] {
+        laravel::model::create!(app::models::Deploy {
+            project_id: shop.project.id,
+            release_id: release.id,
+            client_id: laravel::str::Uuid::new_v4(),
+            environment: environment.to_owned(),
+            commit_sha: Some("a1b2c3d".to_owned()),
+            deployed_at: at.parse::<laravel::time::Timestamp>().expect("a time"),
+        })
+        .await?;
+    }
+    let full = token(&shop.owner, &["*"]).await?;
+
+    let list = data(
+        &app,
+        &full,
+        "list-deploys",
+        json!({ "project": "shop", "release": "2026.12.1" }),
+    )
+    .await;
+    assert_eq!(list["project"]["slug"], "shop");
+    assert_eq!(list["data"][0]["environment"], "production");
+    assert_eq!(list["data"][0]["deployed_at"], "2026-12-16T10:00:00Z");
+    assert_eq!(list["data"][0]["commit"]["sha"], "a1b2c3d");
+    assert_eq!(list["data"][1]["environment"], "staging");
+
+    let missing = call(
+        &app,
+        &full,
+        "list-deploys",
+        json!({ "project": "shop", "release": "9.9.9" }),
+    )
+    .await;
+    assert!(missing.is_error);
+    assert!(missing.text.contains("release_not_found"), "{}", missing.text);
 
     Ok(())
 }

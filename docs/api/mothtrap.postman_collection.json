@@ -587,7 +587,62 @@
                                         }
                                     ]
                                 },
-                                "description": "Returns the releases of a project, newest first, with the first and the\nlast stored event, the count of stored events and the count of new\nissues. The list uses cursor pagination.\n\n`GET /api/v1/projects/{project}/releases` (v1.projects.releases.index)."
+                                "description": "Returns the releases of a project, newest first, with the first and the\nlast stored event, the count of stored events, the count of new\nissues and the newest deploy. The list uses cursor pagination.\n\n`GET /api/v1/projects/{project}/releases` (v1.projects.releases.index)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "List the deploys of a release",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/releases/:release/deploys",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "releases",
+                                        ":release",
+                                        "deploys"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "per_page",
+                                            "value": "25",
+                                            "description": "From 1 to 100.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "cursor",
+                                            "value": "",
+                                            "description": "The `meta.next_cursor` or `meta.prev_cursor` value of another page.",
+                                            "disabled": true
+                                        }
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project ID"
+                                        },
+                                        {
+                                            "key": "release",
+                                            "value": "1",
+                                            "description": "The release ID from the release list"
+                                        }
+                                    ]
+                                },
+                                "description": "Returns the deploys of one release, newest first. A deploy script sends\na deploy item with the server key (ingest protocol 1.2). The commit has\na GitHub link when the project has a repository link and the deploy\nnames no other repository. The list uses cursor pagination. A release of\nanother project answers 404.\n\n`GET /api/v1/projects/{project}/releases/{release}/deploys` (v1.projects.releases.deploys)."
                             },
                             "response": []
                         }
@@ -597,7 +652,7 @@
         },
         {
             "name": "Ingest v1",
-            "description": "The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.1.1`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo.\n\nA server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nA browser key can have a list of allowed origins. Then a request with no `Origin` header, or with an origin that is not in the list, gets `403 origin_not_allowed`. An SDK does not retry this answer. `docs/ingest-v1.md`, section 4, gives the rules.\n\nUntil server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.\n\nThe OpenAPI document: `{{baseUrl}}/docs/ingest-v1.json`. Set `serverKey` and `browserKey` to the keys of a project. Each send gets a new item id (`{{$guid}}`) and the time of the send.",
+            "description": "The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol`, protocol 1.2. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo. An item is an `event` (protocol 1.0) or a `deploy` (protocol 1.2). Only a server key can send a `deploy`.\n\nA server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nA browser key can have a list of allowed origins. Then a request with no `Origin` header, or with an origin that is not in the list, gets `403 origin_not_allowed`. An SDK does not retry this answer. `docs/ingest-v1.md`, section 4, gives the rules.\n\nUntil server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.\n\nThe OpenAPI document: `{{baseUrl}}/docs/ingest-v1.json`. Set `serverKey` and `browserKey` to the keys of a project. Each send gets a new item id (`{{$guid}}`) and the time of the send.",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -620,7 +675,7 @@
                             },
                             {
                                 "key": "Mothtrap-Protocol",
-                                "value": "1.1"
+                                "value": "1.2"
                             }
                         ],
                         "body": {
@@ -671,7 +726,7 @@
                             }
                         },
                         "url": {
-                            "raw": "{{baseUrl}}/api/ingest/v1/batch?key={{browserKey}}&protocol=1.0",
+                            "raw": "{{baseUrl}}/api/ingest/v1/batch?key={{browserKey}}&protocol=1.2",
                             "host": [
                                 "{{baseUrl}}"
                             ],
@@ -688,11 +743,50 @@
                                 },
                                 {
                                     "key": "protocol",
-                                    "value": "1.0"
+                                    "value": "1.2"
                                 }
                             ]
                         },
                         "description": "A browser SDK can send the browser key in the query and the body as `text/plain`. Then the browser sends no CORS preflight. A server key in the query gets `403 key_in_query`."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Send a deploy with the server key",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Mothtrap-Protocol",
+                                "value": "1.2"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"sent_at\": \"{{$isoTimestamp}}\",\n    \"sdk\": {\n        \"name\": \"mothtrap.php.laravel\",\n        \"version\": \"1.0.0\"\n    },\n    \"items\": [\n        {\n            \"type\": \"deploy\",\n            \"id\": \"{{$guid}}\",\n            \"data\": {\n                \"release\": \"shop@2.4.0\",\n                \"environment\": \"production\",\n                \"started_at\": \"2026-12-16T09:58:00Z\",\n                \"finished_at\": \"2026-12-16T10:00:00Z\",\n                \"commit\": {\n                    \"sha\": \"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\",\n                    \"repository\": \"acme/shop\"\n                },\n                \"name\": \"forge #123\",\n                \"url\": \"https://forge.example.com/deployments/123\"\n            }\n        }\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/ingest/v1/batch",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "api",
+                                "ingest",
+                                "v1",
+                                "batch"
+                            ]
+                        },
+                        "description": "A deploy script sends a `deploy` item after a release goes to an environment (protocol 1.2). Only a server key can send it: a browser key gets the item code `item_type_not_allowed`. Mothtrap writes the commit to the release, so the code links of its events use the commit."
                     },
                     "response": []
                 },
@@ -744,7 +838,7 @@
                             },
                             {
                                 "key": "Mothtrap-Protocol",
-                                "value": "1.1"
+                                "value": "1.2"
                             },
                             {
                                 "key": "Content-Encoding",
@@ -773,7 +867,7 @@
                                 "batch"
                             ]
                         },
-                        "description": "Postman cannot compress a request body. This request sends the body with no compression, and the `Content-Encoding` header is off. A body that does not decode gets `415 unsupported_encoding`.\n\nA server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is the other value. To send a gzip body, use curl:\n\n```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Rustybar-Protocol: 1.0' \\\n  --data-binary @-\n```"
+                        "description": "Postman cannot compress a request body. This request sends the body with no compression, and the `Content-Encoding` header is off. A body that does not decode gets `415 unsupported_encoding`.\n\nA server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is the other value. To send a gzip body, use curl:\n\n```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Mothtrap-Protocol: 1.2' \\\n  --data-binary @-\n```"
                     },
                     "response": []
                 }

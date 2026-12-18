@@ -39,6 +39,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **IssueHourlyCount** | The count of events of an issue in one hour, for the charts. |
 | **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
 | **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. A release can have a commit. |
+| **Deploy** | A release that went to an environment, from a `deploy` item of protocol 1.2. It can have a commit. The commit of a deploy becomes the commit of its release. |
 | **ProjectRepository** | The GitHub repository link of a project. The stack frames of the project get code links to the files on GitHub. A link can also have the GitHub id of the repository and the GitHub installation that reads it. |
 | **GithubApp** | The GitHub App of the instance on one GitHub host. The instance owner creates it from a manifest. Its private key, client secret and webhook secret are encrypted with `APP_KEY`. |
 | **GithubInstallation** | An installation of the GitHub App, linked to one organization. |
@@ -89,6 +90,11 @@ releases                      environments
 ├── project_id, version,      └── project_id, name, is_hidden
 │   released_at
 └── commit_sha, commit_source, commit_repository
+
+deploys                       (written by Rust, protocol 1.2)
+├── id, project_id (FK), release_id (FK), client_id (uuid, unique in a project)
+├── environment, commit_sha, commit_repository, name, url
+└── started_at, finished_at, deployed_at, created_at
 
 project_repositories          (one for each project at most)
 ├── id, project_id (FK, unique), provider (github), web_url (default https://github.com)
@@ -238,6 +244,7 @@ The write operations.
 | `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. The MCP `get-issue` tool accepts the short id in `issue_id`. |
 | `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
+| `queries::deploys` | The deploy rows of a release with their commit links, and `previous`: the last deploy before a release in an environment, with another commit. |
 | `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST and GraphQL calls, the SSRF guard, the webhook, the suspect commits and the tickets. "GitHub App", "Suspect commits" and "Tickets" below give the rules. |
 | `integrations::linear` | The Linear GraphQL calls, the URL parser of Linear issues and the error texts. "Tickets" below gives the rules. |
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
@@ -286,6 +293,7 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
    A browser key can have a list of allowed origins (`project_keys.allowed_origins`). The key cache keeps the parsed list with the key (`support::allowed_origins::OriginList`), so the check parses no JSON. With a list, the v1 route refuses a request with no `Origin` header or with another origin (`403 origin_not_allowed`, before the body read). The answer to an allowed origin echoes it in `Access-Control-Allow-Origin` with `Vary: Origin`. A preflight with the key in the query gets the same check in `batch::preflight`.
 2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
 3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event, the Sentry event or the Rollbar item into one event model on a blocking thread.
+   A `deploy` item of protocol 1.2 (server key only) takes another path. The handler checks it with `ingest_core::deploy::parse` and writes a spool record of version 3 with `item = deploy`. The worker writes each deploy in a short transaction of its own (`store::write_deploy`): the release and the environment when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of a deploy with a commit (`commit_source = 'deploy'`). A duplicate client id changes nothing. When the deploy names another repository than the repository link, the worker logs a warning and keeps the deploy.
 4. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
 5. The worker computes the fingerprint (see "Grouping").
 6. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
@@ -347,7 +355,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/integrations` | The GitHub App of the instance and the GitHub installations of the organization. "GitHub App" below gives the flows. |
-| `/projects/{project}/...` | The issues, an issue page, the releases, the alert rules, the keys, the settings and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
+| `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
 | `/settings/*` | Profile, security (password and two-factor) and appearance. |
 
@@ -419,7 +427,7 @@ The suspect commits, the resolve by commit and the GitHub tickets of v0.6 need t
 A new issue of a project with a linked repository gets up to 3 suspect commits: the commits that can be the cause of the issue. `.council/github-integration/PLAN.md`, section 6, gives the design.
 
 - The alert dispatcher queues `jobs::FindSuspectCommits { issue_id, event_id }` for each `new_issue` signal of a project that `linked::for_project` accepts. The job goes into the transaction of the signal, so the queue gets it after the commit. The lookup state becomes `queued`.
-- The commit C comes from the release of the event only (`services::release_commits::for_release`). The previous release P is the release with the next lower id that has another commit. With no release, no commit or no app frame with a repository path, the job saves `no_commit` or `no_frames` and calls no API.
+- The commit C comes from the release of the event only (`services::release_commits::for_release`). The previous release P is the last deploy before the deploy of C in the environment of the event, with another commit (`queries::deploys::previous`). With no such deploy, P is the release with the next lower id that has another commit. With no release, no commit or no app frame with a repository path, the job saves `no_commit` or `no_frames` and calls no API.
 - `integrations::github::suspects` takes the first 5 in-app frames of the newest exception that have a repository path. With P, it reads `GET /repos/{owner}/{repo}/commits?sha=C&path=&since=&per_page=10` for each frame: 5 points for the first frame, down to 1 (`release_diff`). For the first frame with a line, it reads the GraphQL `blame` of the file at C: 3 points for the commit of the line (`blame`). A commit from both keeps both reasons. The best 3 commits by points, then by date, stay.
 - The GraphQL address is `{api_url}/graphql` on github.com and `https://<host>/api/graphql` on GitHub Enterprise Server. The token has `contents: read` for the one repository.
 - The cache store keeps each GitHub answer for 24 hours. The key holds the repository id and the SHA-256 of the path, C and P. The cache keeps only the fields of the card, never a token, an email or a whole answer. The new issues of one release thus share the answers.

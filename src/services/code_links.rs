@@ -85,6 +85,22 @@ impl CodeLinks {
     }
 }
 
+/// `{web_url}/{owner}/{name}/commit/{sha}`, or `None` when the saved host is not HTTPS or the SHA
+/// is not 7 to 40 lowercase hex characters. The URL holds only the saved link and the hex SHA.
+pub fn commit_url(link: &ProjectRepository, sha: &str) -> Option<String> {
+    let web_url = link.web_url.trim_end_matches('/');
+
+    if !web_url.starts_with("https://") || !release_commits::is_sha(sha) {
+        return None;
+    }
+
+    Some(format!(
+        "{web_url}/{}/{}/commit/{sha}",
+        paths::encode_path(&link.owner),
+        paths::encode_path(&link.name)
+    ))
+}
+
 /// The repository link of the project, or `None`.
 pub async fn link_for(project_id: ProjectId) -> laravel::Result<Option<ProjectRepository>> {
     ProjectRepository::query()

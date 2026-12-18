@@ -1,20 +1,30 @@
 <!--
 This page is a copy. Do not change the text between the start marker and the end marker.
-Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.1.1, file protocol/PROTOCOL.md.
+Source: https://github.com/amedina068/mothtrap-protocol, commit 528a76f6 (protocol 1.2, no tag yet), file protocol/PROTOCOL.md.
 To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
 Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
 -->
 
-> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.1.1/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.1.1`. The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/528a76f6/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the commit `528a76f6` (protocol 1.2). The tag `protocol-v1.2.0` comes with server v0.6.0. The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
 
-<!-- protocol/PROTOCOL.md at protocol-v1.1.1: start -->
+<!-- protocol/PROTOCOL.md at 528a76f6: start -->
 # The Mothtrap ingest protocol, version 1
 
 Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
 
-This file describes protocol 1.1. Mothtrap server v0.5.0 is the first server with protocol 1.1.
+This file describes protocol 1.2. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2.
 
 On 2026-12-16 the owner decided that the server stops its compatibility with the Sentry and Rollbar SDKs. Mothtrap gets its own SDKs and its own ingest protocol. This file defines that protocol. `PLAN.md` in the same folder gives the SDKs, the server work, the migration and the slices.
+
+## Changes in 1.2
+
+Protocol 1.2 adds the item type `deploy` (section 12). A deploy tells the server that a release went to an environment, and which commit it holds.
+
+- Only a server key can send a deploy. A browser key gets the item code `item_type_not_allowed`.
+- Each deploy has a client id. The server keeps one deploy for each `(project_id, client id)` (section 8).
+- A deploy with a commit gives the commit of its release. The commit of an event comes from its release only: first the commit of a deploy, then a SHA in the release name. Protocol 1.2 adds no event field.
+- A server of protocol 1.1 answers `unsupported_item_type` for a deploy, with a `Mothtrap-Rate-Limits` entry with the reason `unsupported`. An SDK reads `Mothtrap-Protocol` and sends a deploy only to a server of protocol 1.2 or later (section 15).
+- The schema has the new definition `deploy` (section 11). `invalid_item` also covers a deploy that breaks a rule of section 12.
 
 ## Changes in 1.1
 
@@ -79,7 +89,7 @@ These words have one meaning in this file:
 | Word | Meaning |
 |---|---|
 | batch | One HTTP request body. It holds 1 to 100 items. |
-| item | One unit in a batch: an event, and later a deploy, a check-in or a feedback. |
+| item | One unit in a batch: an event or a deploy, and later a check-in or a feedback. |
 | event | One error or one log message that an app captured. |
 | key | A project key of kind `rustybar` (section 3). It has the scope `server` or `browser`. |
 | SDK | A client library that sends batches, for example `mothtrap/mothtrap-laravel`. |
@@ -97,7 +107,7 @@ These words have one meaning in this file:
 | Body | One JSON object, UTF-8 (section 5). |
 | `Content-Type` | `application/json`. A browser can send `text/plain;charset=UTF-8` (section 4). Other types get `415`. |
 | `Content-Encoding` | None, `gzip` or `zstd`. |
-| Protocol header | `Mothtrap-Protocol: 1.1` (the minor version that the SDK speaks). Until server v1.0.0, the server also accepts `Rustybar-Protocol`. |
+| Protocol header | `Mothtrap-Protocol: 1.2` (the minor version that the SDK speaks). Until server v1.0.0, the server also accepts `Rustybar-Protocol`. |
 | `User-Agent` | `<sdk name>/<sdk version>`, for example `mothtrap.php.laravel/1.0.0`. A browser keeps its own `User-Agent`. |
 
 The path has no project id. The key tells the server the project.
@@ -205,7 +215,7 @@ Rules:
 - `is_active`, `rate_limit_per_minute` and `last_used_at` keep their meaning.
 - The key cache (`src/ingest/keys.rs`) needs no change. It already finds a key by `public_key` and reads `kind` and `scope`.
 - The v0.4.0 data migration gives each project one `server` key and one `browser` key. `create_project` makes the same two keys for a new project.
-- A later migration adds a nullable column `allowed_origins` (a JSON list) for browser keys (PLAN.md, slice S12). Until then, a browser key accepts each origin.
+- The nullable column `allowed_origins` (a JSON list) limits a browser key to the origins of the app. Section 4, "Allowed origins", gives the rules. A server key cannot have the list. Mothtrap server v0.5.0 and older versions do not have the column, so each browser key of these servers accepts each origin.
 
 ### Key checks, in order
 
@@ -213,7 +223,7 @@ Rules:
 2. The failure limit of the client address (`FailureLimiter` of today). An address over the limit gets `429 too_many_failures`. The server reads no body.
 3. The key is present (`401 missing_key`) and has the correct form (`401 malformed_key`).
 4. The key exists, has `kind = rustybar` and is active (`403 invalid_key` or `403 key_disabled`). One text covers an unknown key, a rotated key and a key of another kind, as the Sentry route does today.
-5. The key scope fits the request: `403 key_in_query` or `403 server_key_in_browser`.
+5. The key scope fits the request: `403 key_in_query` or `403 server_key_in_browser`. A browser key with a list of allowed origins needs an `Origin` header with an allowed origin: `403 origin_not_allowed` (section 4).
 6. The spool has room for the project (`429 spool_full`). The server reads no body.
 
 Steps 2 to 6 run before the server reads the body. A refusal at step 3 or 4 adds one failure to the client address, as `refusal.rs` does today.
@@ -232,7 +242,7 @@ A browser sends a "simple" request with no preflight when all of these are true:
 - `Content-Type` is `text/plain;charset=UTF-8`.
 - The request has no `Authorization`, no `Content-Encoding` and no custom header.
 
-The browser SDK uses this form by default. The key goes into `?key=`. The protocol version goes into the query too: `?key=mtp_...&protocol=1.1`. The server reads a `text/plain` body on this route as JSON.
+The browser SDK uses this form by default. The key goes into `?key=`. The protocol version goes into the query too: `?key=mtp_...&protocol=1.2`. The server reads a `text/plain` body on this route as JSON.
 
 ### Preflight answers
 
@@ -240,7 +250,7 @@ For `OPTIONS /api/ingest/v1/batch`, the server answers `204` with these headers:
 
 | Header | Value |
 |---|---|
-| `Access-Control-Allow-Origin` | `*`. When the browser key has `allowed_origins` (later), the matching origin. |
+| `Access-Control-Allow-Origin` | `*`. When the query has a browser key with a list of allowed origins, the allowed origin of the request (see "Allowed origins"). |
 | `Access-Control-Allow-Methods` | `POST, OPTIONS` |
 | `Access-Control-Allow-Headers` | `authorization, content-type, content-encoding, mothtrap-protocol, rustybar-protocol` |
 | `Access-Control-Max-Age` | `3600` |
@@ -253,6 +263,41 @@ Each `POST` answer has these headers:
 | `Access-Control-Expose-Headers` | `retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, mothtrap-rate-limits, mothtrap-protocol, rustybar-rate-limits, rustybar-protocol, deprecation, sunset` |
 
 The server never sends `Access-Control-Allow-Credentials`. A browser SDK sends with `credentials: "omit"`.
+
+### Allowed origins
+
+A browser key is public, so each page can copy it. The owner of a project can limit a browser key to the origins of the app with the list `allowed_origins`. The code `origin_not_allowed` was in the error table of protocol 1.0, so the protocol version does not change. Mothtrap server v0.5.0 does not have the list. A later server version adds it.
+
+The rules of the list:
+
+- A null or empty list allows each origin. This is the default.
+- Each entry is an origin: `scheme://host` or `scheme://host:port`. An entry has no path, no query, no fragment and no trailing slash.
+- The scheme is `https`. The scheme `http` is valid only for the hosts `localhost` and `127.0.0.1`.
+- The server keeps each entry in lowercase and with no default port (`443` for `https`, `80` for `http`).
+- An entry can use `*.` in front of the host for the subdomains of a domain: `https://*.example.com`. The `*` matches exactly one DNS label.
+- After `*.`, a wildcard entry has at least two labels. Thus `*`, `https://*` and `https://*.com` are not valid. A wildcard entry uses `https`.
+- A list has at most 20 entries.
+- A server key cannot have a list.
+
+For example, the entry `https://*.example.com` matches `https://shop.example.com`. It does not match `https://example.com`, `https://a.b.example.com` or `http://shop.example.com`.
+
+The check of a `POST` with a browser key that has a list that is not empty:
+
+1. The request must have an `Origin` header. A request with no `Origin` gets `403 origin_not_allowed`. Thus a client that is not a browser must also send `Origin` with this key.
+2. The server compares the `Origin` value, in lowercase and with no default port, with each entry. The scheme, the host and the port must match. An origin that matches no entry gets `403 origin_not_allowed`.
+3. The answer to an allowed origin has `Access-Control-Allow-Origin` with the origin of the request, and `Vary: Origin`.
+4. The `403 origin_not_allowed` answer has `Access-Control-Allow-Origin: *`, as each other error answer. Thus a browser SDK can read the code, and does not see a network error.
+
+The check runs at step 5 of the key checks (section 3), before the server reads the body. It does not add a failure to the client address, because the key is valid.
+
+The check of a preflight:
+
+- When the query of the preflight has `key` with a browser key that has a list, the server checks the `Origin` header with the same rules. An allowed origin gets `204` with `Access-Control-Allow-Origin` set to that origin, and `Vary: Origin`. Each other origin gets `403 origin_not_allowed` with no `Access-Control-Allow-Origin`. Then the browser does not send the `POST`.
+- Each other preflight gets `Access-Control-Allow-Origin: *`. For example, a browser does not send `Authorization` in a preflight, so the server cannot know the key. The `POST` then gets the check.
+
+The default browser form (no preflight, see above) always lets the SDK read `origin_not_allowed`. When a request needs a preflight and the server refuses the origin, the browser blocks the request. Then the SDK sees a network error.
+
+A client that is not a browser can forge `Origin`. Thus the list is not a security barrier. It stops other sites that copy the key into their pages. The rate limits (section 7) stay the defense against floods.
 
 ---
 
@@ -291,7 +336,7 @@ The server never sends `Access-Control-Allow-Credentials`. A browser SDK sends w
 | `sdk.integrations` | no | The names of the active integrations. |
 | `sdk.packages` | no | The packages of the SDK, with `composer:`, `npm:` or `pypi:` in front of the name. |
 | `items` | yes | 1 to 100 items. |
-| `items[].type` | yes | `event` in protocol 1.0. Section 12 lists the later types. |
+| `items[].type` | yes | `event` in protocol 1.0, and `deploy` from protocol 1.2. Section 12 lists the types. |
 | `items[].id` | SDK must send | A lowercase UUID with hyphens. It is the idempotency key (section 8). For an event, it becomes `event_id`. If it is missing, the server makes a random UUID v4, and the item is not idempotent. |
 | `items[].data` | yes | A JSON object. Its shape depends on `type`. |
 
@@ -330,7 +375,7 @@ The server answers `202 Accepted` when the batch has a valid shape and the serve
 
 ```json
 {
-  "protocol": "1.1",
+  "protocol": "1.2",
   "project_id": 12,
   "accepted": 1,
   "rejected": 1,
@@ -382,7 +427,7 @@ Each error answer has this body:
 | `403` | `key_disabled` | `is_active` is false. | Turn off the client. Log one error. |
 | `403` | `key_in_query` | A server key in the query. | Turn off the client. Log one error. |
 | `403` | `server_key_in_browser` | A server key from a browser page. | Turn off the client. Log one error. |
-| `403` | `origin_not_allowed` | The origin is not in `allowed_origins` (later). | Turn off the client. Log one error. |
+| `403` | `origin_not_allowed` | The browser key has a list of allowed origins, and the request has no `Origin` header or an origin that is not in the list (section 4). | Turn off the client. Log one error. Do not retry. |
 | `404` | `unknown_version` | The path has a protocol version that the server does not know. A server older than v0.4.0 answers a plain `404`. | Turn off the client. Log "The Mothtrap server is older than v0.4.0". |
 | `405` | `method_not_allowed` | Not `POST` or `OPTIONS`. | Turn off the client. |
 | `408` | `body_timeout` | The body did not arrive in 30 seconds. | Retry (section 7). |
@@ -405,7 +450,7 @@ An item can get `status: "rejected"` with one of these codes. The SDK never send
 
 | `code` | Cause |
 |---|---|
-| `invalid_item` | `id` is not a UUID, or `data` is not an object. |
+| `invalid_item` | `id` is not a UUID, or `data` is not an object. For a `deploy`: a rule of section 12 is broken, for example no `release` or a `commit.sha` that is not a SHA. |
 | `unsupported_item_type` | The server does not know the `type`. The answer also has a `Mothtrap-Rate-Limits` entry with the reason `unsupported` (section 7). |
 | `item_type_not_allowed` | The key scope does not allow the type, for example a `deploy` with a browser key. |
 | `item_too_large` | The JSON of `data` is larger than 1 MiB. |
@@ -419,7 +464,7 @@ The HTTP handler checks only the shape of each item. The worker does the full no
 
 ### The limits
 
-The limits of today stay: a token bucket for each key and for each project, from `rate_limit_per_minute`, with the default of `MOTHTRAP_DEFAULT_RATE_LIMIT` (`RUSTYBAR_DEFAULT_RATE_LIMIT` until server v1.0.0). One item takes one token.
+The limits of today stay: a token bucket for each key and for each project, from `rate_limit_per_minute`, with the default of `MOTHTRAP_DEFAULT_RATE_LIMIT` (`RUSTYBAR_DEFAULT_RATE_LIMIT` until server v1.0.0). One item takes one token. A deploy takes one token, as an event does.
 
 A batch can take more tokens than the bucket has. Then the server accepts the first items that fit and refuses the rest with the item code `rate_limited`. If no item fits, the answer is `429 rate_limited`. Today a request takes all its tokens or none. The v1 handler needs this partial rule. Without it, a batch of 100 items never fits a limit of 60 events each minute.
 
@@ -432,7 +477,7 @@ Each `202`, `422` and `429` answer has these headers:
 | `RateLimit-Limit` | The limit of the tightest bucket, in items each minute. |
 | `RateLimit-Remaining` | The whole tokens that stay in that bucket. |
 | `RateLimit-Reset` | The seconds until the bucket has one token. |
-| `Mothtrap-Protocol` | The highest protocol version of the server, for example `1.1`. |
+| `Mothtrap-Protocol` | The highest protocol version of the server, for example `1.2`. |
 | `Rustybar-Protocol` | The same value as `Mothtrap-Protocol`. The server sends it until v1.0.0. |
 
 The names are the names of the early IETF draft for rate-limit headers. Many HTTP clients read them.
@@ -487,7 +532,8 @@ While a `Retry-After` or a `Mothtrap-Rate-Limits` entry is active, the SDK drops
 - Each item has a client id (`items[].id`). The SDK makes it with UUID v4 (or v7) when it captures the item. It never makes a new id for a retry.
 - For an event, the id becomes `event_id`. The table `events` has a unique key on `(project_id, event_id)`. The worker of today already drops a second event with the same id and counts it as a duplicate. The issue counters do not change.
 - The HTTP handler does not look up the id. It answers `accepted` for a duplicate, as for a new item. Thus a retry after a lost answer is safe.
-- For the later item types, the same rule applies to their own table: a deploy, a check-in and a feedback each have a unique key on `(project_id, client id)`.
+- A deploy has the same rule in its own table: `deploys` has a unique key on `(project_id, client_id)`. The server keeps the first deploy of an id and drops a second one. The release and its commit do not change for a duplicate.
+- For the later item types, the same rule applies to their own table: a check-in and a feedback each have a unique key on `(project_id, client id)`.
 
 ---
 
@@ -775,7 +821,7 @@ The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). T
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json",
-  "title": "Mothtrap ingest batch, protocol 1.1",
+  "title": "Mothtrap ingest batch, protocol 1.2",
   "type": "object",
   "required": ["sent_at", "sdk", "items"],
   "properties": {
@@ -831,8 +877,16 @@ The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). T
         "id": { "$ref": "#/$defs/uuid" },
         "data": { "type": "object" }
       },
-      "if": { "properties": { "type": { "const": "event" } } },
-      "then": { "properties": { "data": { "$ref": "#/$defs/event" } } }
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "event" } } },
+          "then": { "properties": { "data": { "$ref": "#/$defs/event" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "deploy" } } },
+          "then": { "properties": { "data": { "$ref": "#/$defs/deploy" } } }
+        }
+      ]
     },
     "event": {
       "type": "object",
@@ -995,6 +1049,26 @@ The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). T
         "span_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "parent_span_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
       }
+    },
+    "deploy": {
+      "type": "object",
+      "required": ["release", "environment"],
+      "properties": {
+        "release": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "environment": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "started_at": { "$ref": "#/$defs/time" },
+        "finished_at": { "$ref": "#/$defs/time" },
+        "commit": {
+          "type": "object",
+          "required": ["sha"],
+          "properties": {
+            "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+            "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "maxLength": 200 }
+          }
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "pattern": "^https?://", "maxLength": 2048 }
+      }
     }
   }
 }
@@ -1011,7 +1085,7 @@ All item types use the same batch, the same key and the same answers. A server t
 | Type | Protocol | Mothtrap | Keys | Purpose |
 |---|---|---|---|---|
 | `event` | 1.0 | v0.4.0 | server, browser | Errors and log messages. |
-| `deploy` | 1.2 | v0.6 | server | A release went to an environment. |
+| `deploy` | 1.2 | v0.6.0 | server | A release went to an environment. |
 | `check_in` | 1.3 | v0.6 or later | server | A cron or a scheduled task started, passed or failed. |
 | `feedback` | 1.4 | v0.6 or later | server, browser | A user wrote what happened. |
 | `log` | later | not planned | server | Log lines as a product, in the OTel log data model. |
@@ -1022,6 +1096,8 @@ Source maps are not an item type. A CI job uploads them with an API token to the
 
 ### `deploy` (protocol 1.2)
 
+A deploy script sends one `deploy` item after a release goes to an environment. `php artisan mothtrap:deploy` sends it in a Laravel app.
+
 ```json
 {
   "type": "deploy",
@@ -1031,14 +1107,39 @@ Source maps are not an item type. A CI job uploads them with an API token to the
     "environment": "production",
     "started_at": "2026-12-16T09:58:00Z",
     "finished_at": "2026-12-16T10:00:00Z",
-    "commit": { "sha": "a1b2c3d4e5f6", "repository": "owner/comicade", "branch": "main" },
-    "deployer": "forge",
+    "commit": {
+      "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "repository": "owner/comicade"
+    },
+    "name": "forge #123",
     "url": "https://forge.example.com/deployments/123"
   }
 }
 ```
 
-The server makes the `releases` row when it does not exist and sets `released_at`. A new `deploys` table keeps each deploy. The release resolve rule ("resolve in next release") then knows a release before its first event. `php artisan mothtrap:deploy` sends this item from a deploy script.
+| Field | Required | Rule |
+|---|---|---|
+| `release` | yes | The release name, 1 to 200 characters. Use the same value as the `release` of the events. |
+| `environment` | yes | The environment name, 1 to 64 characters. Use the same value as the `environment` of the events. |
+| `started_at` | no | RFC 3339 time when the deploy started. |
+| `finished_at` | no | RFC 3339 time when the deploy ended. |
+| `commit` | no | The commit of the release. If the SDK does not know the commit, it omits the object. |
+| `commit.sha` | yes, in `commit` | The commit SHA: 7 to 40 lowercase hex characters, `^[0-9a-f]{7,40}$`. Send the full 40 characters. A short SHA can match more than one commit. |
+| `commit.repository` | no | The repository as `owner/name`, `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, maximum 200 characters. Not a URL. |
+| `name` | no | A label for people, 1 to 200 characters, for example the deploy tool and its run number. |
+| `url` | no | The page of the deploy in the deploy tool. `http://` or `https://`, maximum 2,048 characters. |
+
+The server does these steps for each new deploy:
+
+1. It makes the `releases` row of the project when it does not exist. It sets `released_at` to the deploy time when the release has no `released_at`. Thus the release resolve rule ("resolve in next release") knows a release before its first event.
+2. It makes the `environments` row when it does not exist.
+3. It writes one row into the table `deploys`. The deploy time is `finished_at`, else `started_at`, else the time when the server received the batch. The server does not correct a deploy time with the clock correction of section 5.
+4. If the deploy has a `commit`, the server writes `commit.sha` and `commit.repository` to the release, with the source `deploy`. The commit of a deploy wins over a SHA in the release name. When two deploys of one release name different commits, the newer deploy wins.
+5. If the project has a repository link and `commit.repository` names another repository, the server logs a warning and keeps the deploy. The repository link stays the source of the code links.
+
+The server checks a deploy before it accepts it. A deploy with no valid `release` or `environment`, or with a `commit` that breaks a rule of the table, gets `invalid_item`. The server reads an uppercase SHA as lowercase. A `started_at`, `finished_at`, `name` or `url` that breaks its rule does not refuse the deploy. The server drops that field.
+
+The commit of an event comes from its release only. An event has no commit field. The order is: the commit of a deploy of the release, then a SHA in the release name, then nothing. Thus an app gets commit links when it sends a deploy with a commit, or when it uses the commit SHA as the release name.
 
 ### `check_in` (protocol 1.3)
 
@@ -1223,7 +1324,7 @@ A contract test sends the same exception from a Laravel test app two times: one 
 | Number | Where | Example |
 |---|---|---|
 | The major version of the protocol | The path | `/api/ingest/v1/` |
-| The minor version of the protocol | The header `Mothtrap-Protocol`, both ways | `1.0`, `1.1` |
+| The minor version of the protocol | The header `Mothtrap-Protocol`, both ways | `1.0`, `1.1`, `1.2` |
 
 The Mothtrap version (v0.5.0) and the SDK versions (1.2.3) are separate numbers. Each SDK README gives the oldest protocol minor that it needs and the oldest Mothtrap version that has it.
 
@@ -1281,7 +1382,7 @@ We read the docs and the public behavior of these SDKs. We copied no code.
 | OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
 
 The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
-<!-- protocol/PROTOCOL.md at protocol-v1.1.1: end -->
+<!-- protocol/PROTOCOL.md at 528a76f6: end -->
 
 ---
 
@@ -1289,7 +1390,7 @@ The license note of the gap report also applies here: the Sentry repos use FSL-1
 
 This section is part of the Mothtrap server repo. It is not part of the protocol copy above.
 
-The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 1.1. An older server answers `POST /api/ingest/v1/batch` with a plain `404`.
+The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 1.1, and v0.6.0 speaks protocol 1.2 with the `deploy` item. An older server answers `POST /api/ingest/v1/batch` with a plain `404`.
 
 Until v1.0.0, this server also accepts the names of protocol 1.0: the keys `rbs_` and `rbp_`, the request header `Rustybar-Protocol` and the SDK names `rustybar.*`. Each answer has `Mothtrap-Protocol` and `Rustybar-Protocol`, and `Mothtrap-Rate-Limits` and `Rustybar-Rate-Limits` with the same value. The stored values keep the names of protocol 1.0: `project_keys.kind` is `rustybar`, and `source.protocol` of a v1 event is `rustybar`. The events that this server stored before v0.5.0 keep `contexts.rustybar`.
 
@@ -1298,12 +1399,16 @@ Until v1.0.0, this server also accepts the names of protocol 1.0: the keys `rbs_
 | File | Content |
 |---|---|
 | `docs/ingest-v1.md` | This page. |
-| `docs/ingest-v1.schema.json` | The JSON Schema of a batch. It is the same as `protocol/ingest-v1.schema.json` at the tag. The `$id` is the URL of the protocol repo. |
+| `docs/ingest-v1.schema.json` | The JSON Schema of a batch. It is the same as `protocol/ingest-v1.schema.json` at the ref of the copy. The `$id` is the URL of the protocol repo. |
 | `docs/api/ingest-v1.openapi.yaml` | The OpenAPI document of the endpoint. Its request body refers to the schema file. |
 | `docs/api/ingest-v1.openapi.json` | The same document as JSON. A test keeps it the same as the YAML file. The app serves it at `/docs/ingest-v1.json`, with the URL of the instance and with the batch schema in `components.schemas`. |
-| `docs/api/mothtrap.postman_collection.json` | The Postman collection. Its folder "Ingest v1" has a batch with the server key, a batch with the browser key in the query, the CORS preflight and a note about gzip. The app serves it at `/docs/postman.json`. |
+| `docs/api/mothtrap.postman_collection.json` | The Postman collection. Its folder "Ingest v1" has a batch with the server key, a batch with the browser key in the query, a deploy with the server key, the CORS preflight and a note about gzip. The app serves it at `/docs/postman.json`. |
 | `tests/fixtures/raw/rustybar-*.json` | The golden batches of protocol 1.0, with the old SDK names. `tests/fixtures/raw/pairs-v1.json` gives the expected normalized events in `tests/fixtures/events/rustybar-*.json`. |
 | `crates/ingest-core/tests/protocol_v1.rs` | The tests of the copy, the schema limits, the golden batches and the anchors of this section. |
+
+### Deploys
+
+The worker writes each new deploy in a transaction of its own (`store::write_deploy`): the `releases` row and the `environments` row when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of the release for a deploy with a commit. A duplicate client id changes nothing. When `commit.repository` is not the repository link of the project, the worker logs a warning and keeps the deploy. A deploy record in the spool has version 3, so an older binary drops it. An event record keeps version 2.
 
 ### The limits
 
@@ -1332,7 +1437,7 @@ The schema describes what an SDK must send. For most fields, the schema limit is
 
 Section 7 gives the rules. This server applies them as follows:
 
-- Each event item takes one token from the bucket of the key and from the bucket of the project.
+- Each accepted item, an event or a deploy, takes one token from the bucket of the key and from the bucket of the project.
 - A browser key also takes one token from the bucket of the client address. A browser key is public, so each visitor of a page can copy it. The address bucket stops one client before it uses the whole limit of the key and the project.
 - An IPv6 address counts with its /64 network, as in the failure limit. A client with many networks can still get more tokens. The limits of the key and the project still apply to it.
 - The address bucket applies only to browser keys. A server key has no address limit.
@@ -1361,7 +1466,7 @@ The protocol has no reason for `too_many_failures`, `busy` and `cannot_store`, s
 
 ### Allowed origins
 
-The protocol repo documents the allowed origins of a browser key after the tag `protocol-v1.1.1` of the copy above. This server applies these rules:
+The copy above documents the allowed origins of a browser key in section 4, "Allowed origins". This server applies these rules:
 
 - An owner or an admin edits a browser key on the Keys page and writes one origin on each line. The column `project_keys.allowed_origins` keeps the list (`docs/schema.md`).
 - An entry is `https://host` or `https://host:port`. `http` is valid only for `localhost` and `127.0.0.1`. `https://*.example.com` matches exactly one label in front of `example.com`. A list has at most 20 entries.
@@ -1401,7 +1506,7 @@ Each code has an anchor on this page, for example `#invalid_key`. The `docs` URL
 | <a id="busy"></a>`busy` | `429` | Batch | `Retry-After: 1`. |
 | <a id="internal_error"></a>`internal_error` | `500` | Batch | |
 | <a id="cannot_store"></a>`cannot_store` | `503` | Batch | |
-| <a id="invalid_item"></a>`invalid_item` | `202` or `422` | Item | |
-| <a id="unsupported_item_type"></a>`unsupported_item_type` | `202` or `422` | Item | Protocol 1.1 accepts only `event`. |
-| <a id="item_type_not_allowed"></a>`item_type_not_allowed` | `202` or `422` | Item | Not used: protocol 1.1 has only the type `event`, and both scopes can send it. |
+| <a id="invalid_item"></a>`invalid_item` | `202` or `422` | Item | For a `deploy`, the path names the field that breaks a rule, for example `/items/0/data/commit/sha`. |
+| <a id="unsupported_item_type"></a>`unsupported_item_type` | `202` or `422` | Item | This server accepts `event` and `deploy`. |
+| <a id="item_type_not_allowed"></a>`item_type_not_allowed` | `202` or `422` | Item | A `deploy` with a browser key. |
 | <a id="item_too_large"></a>`item_too_large` | `202` or `422` | Item | More than 1 MiB of JSON in `data`. |

@@ -3430,7 +3430,7 @@
         "/projects/{project}/releases": {
             "get": {
                 "operationId": "v1.projects.releases.index",
-                "description": "Returns the releases of a project, newest first, with the first and the\nlast stored event, the count of stored events and the count of new\nissues. The list uses cursor pagination.",
+                "description": "Returns the releases of a project, newest first, with the first and the\nlast stored event, the count of stored events, the count of new\nissues and the newest deploy. The list uses cursor pagination.",
                 "summary": "List releases",
                 "tags": [
                     "Releases"
@@ -3505,6 +3505,25 @@
                                                     },
                                                     "new_issues": {
                                                         "type": "integer"
+                                                    },
+                                                    "last_deploy": {
+                                                        "type": [
+                                                            "object",
+                                                            "null"
+                                                        ],
+                                                        "description": "The newest deploy of the release, or null when the release has no deploy.",
+                                                        "properties": {
+                                                            "environment": {
+                                                                "type": "string"
+                                                            },
+                                                            "deployed_at": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "environment",
+                                                            "deployed_at"
+                                                        ]
                                                     }
                                                 },
                                                 "required": [
@@ -3514,7 +3533,8 @@
                                                     "first_event",
                                                     "last_event",
                                                     "events",
-                                                    "new_issues"
+                                                    "new_issues",
+                                                    "last_deploy"
                                                 ]
                                             }
                                         },
@@ -3563,6 +3583,236 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "description": "The number of seconds to wait before you send the request again.",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/projects/{project}/releases/{release}/deploys": {
+            "get": {
+                "operationId": "v1.projects.releases.deploys",
+                "description": "Returns the deploys of one release, newest first. A deploy script sends\na deploy item with the server key (ingest protocol 1.2). The commit has\na GitHub link when the project has a repository link and the deploy\nnames no other repository. The list uses cursor pagination. A release of\nanother project answers 404.",
+                "summary": "List the deploys of a release",
+                "tags": [
+                    "Releases"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project ID",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "release",
+                        "in": "path",
+                        "required": true,
+                        "description": "The release ID from the release list",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "description": "From 1 to 100.",
+                        "schema": {
+                            "type": "integer",
+                            "default": 25
+                        }
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The `meta.next_cursor` or `meta.prev_cursor` value of another page.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "client_id": {
+                                                        "type": "string",
+                                                        "description": "The id of the deploy item that the SDK sent."
+                                                    },
+                                                    "release": {
+                                                        "type": "string"
+                                                    },
+                                                    "environment": {
+                                                        "type": "string"
+                                                    },
+                                                    "deployed_at": {
+                                                        "type": "string",
+                                                        "description": "`finished_at`, else `started_at`, else the time when the server received the deploy."
+                                                    },
+                                                    "started_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "finished_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "commit": {
+                                                        "type": [
+                                                            "object",
+                                                            "null"
+                                                        ],
+                                                        "properties": {
+                                                            "sha": {
+                                                                "type": "string"
+                                                            },
+                                                            "repository": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "url": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "sha",
+                                                            "repository",
+                                                            "url"
+                                                        ]
+                                                    },
+                                                    "name": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "url": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "client_id",
+                                                    "release",
+                                                    "environment",
+                                                    "deployed_at",
+                                                    "started_at",
+                                                    "finished_at",
+                                                    "commit",
+                                                    "name",
+                                                    "url"
+                                                ]
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "properties": {
+                                                "per_page": {
+                                                    "type": "integer"
+                                                },
+                                                "total": {
+                                                    "type": "null"
+                                                },
+                                                "next_cursor": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "prev_cursor": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "from": {
+                                                    "type": "null"
+                                                },
+                                                "to": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "per_page",
+                                                "total",
+                                                "next_cursor",
+                                                "prev_cursor",
+                                                "from",
+                                                "to"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "meta"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     },
                     "429": {
                         "description": "Too many requests",

@@ -140,7 +140,7 @@ stamp=$(date +%s)
 # A second run on the same server finds the owner and creates nothing.
 cli_json install --name="Contract Owner" --email=contract-owner@example.com > /dev/null
 project=$(cli_json project:create --name="contract $stamp")
-token=$(cli_json token:create --name="contract $stamp" --abilities=issues:read --expires=1h)
+token=$(cli_json token:create --name="contract $stamp" --abilities=issues:read,releases:read --expires=1h)
 disabled=$(cli_json project:create --name="contract disabled $stamp")
 
 MOTHTRAP_CONTRACT_SERVER_KEY=$(printf '%s' "$project" | jq -r .data.project.mothtrap.server_key)

@@ -55,6 +55,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
+- **Deploys.** A deploy script sends a `deploy` item with the release, the environment and the commit. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the Mothtrap SDKs. Each project can add its own rules.
 - **Allowed origins.** A browser key can accept events only from the origins of your site (see "Limit a browser key to your site").
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
@@ -66,7 +67,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 These features are not in v0.5.0:
 
-- **v0.6:** JavaScript source maps with upload and debug IDs, and deploys (the command `mothtrap:deploy` of mothtrap-laravel).
+- **v0.6:** JavaScript source maps with upload and debug IDs.
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: resolve by commit, with the GitHub App (see "Connect GitHub").
@@ -295,6 +296,38 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
   -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Mothtrap test event"}}}]}'
 ```
 <!-- sdk-snippets:end -->
+
+### Send a deploy
+
+A deploy tells Mothtrap that a release went to an environment, and which commit it holds (ingest protocol 1.2). Send one `deploy` item from your deploy script, after the deploy ends. Only the server key can send a deploy.
+
+```bash
+curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
+  -H 'Authorization: Bearer mts_...' \
+  -H 'Content-Type: application/json' \
+  -H 'Mothtrap-Protocol: 1.2' \
+  -d '{
+    "sent_at": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'",
+    "sdk": {"name": "mothtrap.curl", "version": "1"},
+    "items": [{
+      "type": "deploy",
+      "id": "'"$(uuidgen | tr A-Z a-z)"'",
+      "data": {
+        "release": "'"$(git rev-parse HEAD)"'",
+        "environment": "production",
+        "commit": {"sha": "'"$(git rev-parse HEAD)"'", "repository": "acme/shop"}
+      }
+    }]
+  }'
+```
+
+- `release` and `environment` must be the same values as in the SDK of the app.
+- `commit.sha` is 7 to 40 lowercase hex characters. Send the full 40 characters. `commit.repository` is `owner/name`, not a URL.
+- The `id` makes the deploy idempotent. A retry with the same `id` adds no second deploy.
+- The answer is `202` with `"status": "accepted"` for the item. A browser key gets `item_type_not_allowed`.
+- Open **Releases** in the project, then the release, to see its deploys. `GET /api/v1/projects/{project}/releases/{release}/deploys` and the MCP `list-deploys` tool give the same list.
+
+In a Laravel app, the command `mothtrap:deploy` of mothtrap-laravel sends this item.
 
 ### Sentry and Rollbar SDKs
 

@@ -6,6 +6,7 @@ mod ingest_support;
 mod abuse;
 mod batch;
 mod compat;
+mod deploys;
 mod deprecation;
 mod grouping_bridge;
 mod http;

@@ -115,6 +115,10 @@ pub mod v1 {
     /// `request.query` as a string. The model keeps [`super::MAX_URL_CHARS`]
     /// for `request.query_string`, so the worker cuts a longer query.
     pub const MAX_QUERY_STRING_CHARS: usize = 8192;
+    /// `name` of a `deploy` item (protocol 1.2).
+    pub const MAX_DEPLOY_NAME_CHARS: usize = 200;
+    /// `commit.repository` of a `deploy` item: `owner/name` (protocol 1.2).
+    pub const MAX_REPOSITORY_CHARS: usize = 200;
 }
 
 /// The HTTP limits of the ingest routes. A larger request gets `413`.

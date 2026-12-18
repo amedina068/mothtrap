@@ -37,6 +37,9 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
             route
                 .get("/projects/{project}/releases", releases::index)
                 .middleware(ensure_token_ability(RELEASES_READ));
+            route
+                .get("/projects/{project}/releases/{release}/deploys", releases::deploys)
+                .middleware(ensure_token_ability(RELEASES_READ));
 
             route
                 .get("/issues/{issue}", issues::show)

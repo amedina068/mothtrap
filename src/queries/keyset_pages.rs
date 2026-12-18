@@ -5,7 +5,7 @@ use laravel::db::{self, FromRow, col};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::{Issue, IssueId, Level, OrganizationId, Project, ProjectId, Release};
+use crate::models::{Deploy, Issue, IssueId, Level, OrganizationId, Project, ProjectId, Release};
 use crate::queries::issue_search::{self, IssueFilters, Sort};
 use crate::services::page::{BadCursor, CursorPage, CursorValue, Keyset, Order};
 
@@ -78,6 +78,28 @@ pub async fn releases(
             vec![CursorValue::Integer(release.id)]
         })
         .await
+}
+
+/// The deploys of a release, newest first.
+pub async fn deploys(
+    project_id: ProjectId,
+    release_id: i64,
+    per_page: u64,
+    cursor: Option<&str>,
+) -> laravel::Result<Result<CursorPage<Deploy>, BadCursor>> {
+    let builder = db::table("deploys")
+        .select(["deploys.*"])
+        .filter(col("deploys.project_id").eq(project_id))
+        .filter(col("deploys.release_id").eq(release_id));
+
+    Keyset::new([
+        Order::time("deploys.deployed_at", "deployed_at", true),
+        Order::integer("deploys.id", "id", true),
+    ])
+    .paginate::<Deploy>(builder, per_page, cursor, |deploy| {
+        vec![CursorValue::time(deploy.deployed_at), CursorValue::Integer(deploy.id)]
+    })
+    .await
 }
 
 /// One event of an event list: the columns with no payload.

@@ -67,6 +67,26 @@ pub struct NewEvent {
     pub culprit: Option<String>,
 }
 
+/// One deploy that the worker writes (protocol 1.2). The times are in the database format.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDeploy {
+    pub project_id: i64,
+    /// The client id of the item: a lowercase UUID with hyphens.
+    pub client_id: String,
+    pub release: String,
+    pub environment: String,
+    /// 7 to 40 lowercase hex characters.
+    pub commit_sha: Option<String>,
+    /// `owner/name`.
+    pub commit_repository: Option<String>,
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+    /// `finished_at`, else `started_at`, else the time when the server received the batch.
+    pub deployed_at: String,
+}
+
 /// What one batch wrote.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchResult {
@@ -210,6 +230,116 @@ pub async fn write_batch(
     }
     .await;
     result.map_err(|error| WriteError::classify(backend(), error))
+}
+
+/// Writes one deploy in one transaction (`docs/ingest-v1.md`, section 12): the release and the
+/// environment when they are new, the `deploys` row and, for a deploy with a commit, the commit of
+/// the release. The release gets `released_at` from its first deploy. Returns false for a
+/// duplicate client id: the transaction then changes nothing.
+pub async fn write_deploy(deploy: &NewDeploy, now: &DateTime<Utc>) -> Result<bool, WriteError> {
+    let result = async {
+        let (connection, pg) = connection()?;
+        connection
+            .transaction(async |tx| write_deploy_in_transaction(tx, pg, deploy, now).await)
+            .await
+    }
+    .await;
+    result.map_err(|error| WriteError::classify(backend(), error))
+}
+
+async fn write_deploy_in_transaction(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    deploy: &NewDeploy,
+    now: &DateTime<Utc>,
+) -> laravel::Result<bool> {
+    transaction::take_write_lock(tx).await?;
+    let now_text = db_time(now);
+
+    q(
+        tx,
+        pg,
+        "INSERT INTO releases (project_id, version, created_at, updated_at) \
+         VALUES (?, ?, ?ts, ?ts) ON CONFLICT (project_id, version) DO NOTHING",
+    )
+    .bind(deploy.project_id)
+    .bind(deploy.release.as_str())
+    .bind(now_text.as_str())
+    .bind(now_text.as_str())
+    .statement()
+    .await?;
+    q(
+        tx,
+        pg,
+        "INSERT INTO environments (project_id, name, is_hidden, created_at, updated_at) \
+         VALUES (?, ?, ?, ?ts, ?ts) ON CONFLICT (project_id, name) DO NOTHING",
+    )
+    .bind(deploy.project_id)
+    .bind(deploy.environment.as_str())
+    .bind(false)
+    .bind(now_text.as_str())
+    .bind(now_text.as_str())
+    .statement()
+    .await?;
+    let release_id: i64 = q(tx, pg, "SELECT id FROM releases WHERE project_id = ? AND version = ?")
+        .bind(deploy.project_id)
+        .bind(deploy.release.as_str())
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("the release of the deploy has no row"))?
+        .try_get(0)?;
+
+    let inserted = q(
+        tx,
+        pg,
+        "INSERT INTO deploys (project_id, release_id, client_id, environment, commit_sha, commit_repository, \
+         name, url, started_at, finished_at, deployed_at, created_at) \
+         VALUES (?, ?, ?uuid, ?, ?, ?, ?, ?, ?ts, ?ts, ?ts, ?ts) \
+         ON CONFLICT (project_id, client_id) DO NOTHING RETURNING id",
+    )
+    .bind(deploy.project_id)
+    .bind(release_id)
+    .bind(deploy.client_id.as_str())
+    .bind(deploy.environment.as_str())
+    .bind(deploy.commit_sha.as_deref())
+    .bind(deploy.commit_repository.as_deref())
+    .bind(deploy.name.as_deref())
+    .bind(deploy.url.as_deref())
+    .bind(deploy.started_at.as_deref())
+    .bind(deploy.finished_at.as_deref())
+    .bind(deploy.deployed_at.as_str())
+    .bind(now_text.as_str())
+    .insert_returning()
+    .await?
+    .is_some();
+    if !inserted {
+        return Ok(false);
+    }
+
+    q(
+        tx,
+        pg,
+        "UPDATE releases SET released_at = COALESCE(released_at, ?ts), updated_at = ?ts WHERE id = ?",
+    )
+    .bind(deploy.deployed_at.as_str())
+    .bind(now_text.as_str())
+    .bind(release_id)
+    .statement()
+    .await?;
+    // The commit of a deploy wins over a SHA of the release name. The newer deploy wins.
+    if let Some(sha) = deploy.commit_sha.as_deref() {
+        q(
+            tx,
+            pg,
+            "UPDATE releases SET commit_sha = ?, commit_source = 'deploy', commit_repository = ? WHERE id = ?",
+        )
+        .bind(sha)
+        .bind(deploy.commit_repository.as_deref())
+        .bind(release_id)
+        .statement()
+        .await?;
+    }
+    Ok(true)
 }
 
 /// A query on the transaction, in the dialect of the connection.

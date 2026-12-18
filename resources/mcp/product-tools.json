@@ -383,5 +383,42 @@
             "idempotentHint": true,
             "openWorldHint": false
         }
+    },
+    {
+        "name": "list-deploys",
+        "title": "List deploys",
+        "description": "Lists the deploys of one release, the newest first: the environment, the deploy time (deployed_at), the commit (sha, repository and a GitHub link when the project has a repository link), the name and the URL of the deploy tool. A deploy script sends a deploy item with the server key.",
+        "inputSchema": {
+            "properties": {
+                "project": {
+                    "description": "The project id or slug from list-projects.",
+                    "type": "string"
+                },
+                "release": {
+                    "description": "The version of the release from list-releases.",
+                    "type": "string"
+                },
+                "per_page": {
+                    "description": "The page size, from 1 to 100. The default is 25.",
+                    "type": "integer"
+                },
+                "cursor": {
+                    "description": "The meta.next_cursor or meta.prev_cursor value of the last call. Send it to read that page.",
+                    "type": "string"
+                }
+            },
+            "type": "object",
+            "required": [
+                "project",
+                "release"
+            ]
+        },
+        "annotations": {
+            "title": "List deploys",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false
+        }
     }
 ]
