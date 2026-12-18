@@ -43,6 +43,7 @@ describe('organizationNav', () => {
             ['Projects', '/projects'],
             ['Members', '/members'],
             ['Channels', '/channels'],
+            ['Integrations', '/integrations'],
         ]);
     });
 });

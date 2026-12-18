@@ -5,10 +5,10 @@ use laravel::prelude::*;
 
 use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
-    alert_rules, channels, confirm_password, dashboard, email_verification, first_event, home, invitations,
-    issue_comments, issue_states, issues, legacy_notice, login_link, member_invitations, members, password_reset,
-    project_keys, project_repositories, project_settings, projects, releases, session, setup, two_factor,
-    two_factor_challenge,
+    alert_rules, channels, confirm_password, dashboard, email_verification, first_event, github_apps,
+    github_installations, home, integrations, invitations, issue_comments, issue_states, issues, legacy_notice,
+    login_link, member_invitations, members, password_reset, project_keys, project_repositories, project_settings,
+    projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -156,6 +156,23 @@ pub fn routes(route: &mut Router) {
                 route
                     .post("/channels/{channel}/test", channels::test)
                     .middleware(Throttle::per_minute(10).bucket("channel-test"));
+
+                // The GitHub App of the instance (the instance owner) and the GitHub installations
+                // of the organization (an owner or an admin).
+                route.get("/integrations", integrations::index);
+                route.post("/integrations/github/app", github_apps::store);
+                route.get("/integrations/github/app/create", github_apps::create);
+                route.get("/integrations/github/app/callback", github_apps::callback);
+                route.delete("/integrations/github/app/{app}", github_apps::destroy);
+                route.get(
+                    "/integrations/github/installations/create",
+                    github_installations::create,
+                );
+                route.get("/integrations/github/setup", github_installations::store);
+                route.delete(
+                    "/integrations/github/installations/{installation}",
+                    github_installations::destroy,
+                );
 
                 route.get("/projects/{project}/alerts", alert_rules::index);
                 route.post("/projects/{project}/alerts", alert_rules::store);

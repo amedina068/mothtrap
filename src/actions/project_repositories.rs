@@ -15,6 +15,15 @@ pub struct RepositoryLink {
     pub default_branch: String,
     pub source_root: Option<String>,
     pub strip_prefixes: Vec<String>,
+    /// The GitHub repository of the picker: the repository id and the installation row.
+    pub github: Option<GithubRepository>,
+}
+
+/// A repository that the picker chose and that GitHub confirmed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GithubRepository {
+    pub repository_id: i64,
+    pub installation_id: i64,
 }
 
 /// Saves the link of the project. The source root loses its slashes at the start and at the end,
@@ -32,6 +41,8 @@ pub async fn save(project_id: ProjectId, link: RepositoryLink) -> laravel::Resul
         .map(|prefix| prefix.trim().to_owned())
         .filter(|prefix| !prefix.is_empty())
         .collect();
+    let github_repository_id = link.github.map(|github| github.repository_id);
+    let github_installation_id = link.github.map(|github| github.installation_id);
     let existing = ProjectRepository::query()
         .filter(ProjectRepository::project_id.eq(project_id))
         .first()
@@ -46,6 +57,9 @@ pub async fn save(project_id: ProjectId, link: RepositoryLink) -> laravel::Resul
                 default_branch: link.default_branch,
                 source_root,
                 strip_prefixes: Json(strip_prefixes),
+                github_repository_id,
+                github_installation_id,
+                access_lost_at: None::<laravel::time::Timestamp>,
             })
             .await?;
 
@@ -61,6 +75,8 @@ pub async fn save(project_id: ProjectId, link: RepositoryLink) -> laravel::Resul
                 default_branch: link.default_branch,
                 source_root,
                 strip_prefixes: Json(strip_prefixes),
+                github_repository_id,
+                github_installation_id,
             })
             .await
         }

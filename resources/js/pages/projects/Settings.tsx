@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
 import { update } from '@/routes/projects/settings';
 import type {
+    GithubRepositories,
     PlatformOption,
     ProjectEnvironment,
     ProjectSettings,
@@ -24,6 +25,8 @@ type SettingsProps = {
     environments: ProjectEnvironment[];
     /** Deferred: undefined until the second request loads it. */
     repository?: RepositorySettings;
+    /** Deferred in its own group: the repositories of the GitHub App. */
+    github?: GithubRepositories | null;
     can: { update: boolean; delete: boolean };
 };
 
@@ -156,6 +159,7 @@ export default function Settings({
     platforms,
     environments,
     repository,
+    github,
     can,
 }: SettingsProps) {
     return (
@@ -193,6 +197,7 @@ export default function Settings({
                     <RepositoryLinkForm
                         projectId={project.id}
                         repository={repository}
+                        github={github}
                         canUpdate={can.update}
                     />
                 </Section>

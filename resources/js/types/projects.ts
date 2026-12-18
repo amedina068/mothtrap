@@ -94,6 +94,33 @@ export type RepositoryLink = {
     default_branch: string;
     source_root: string | null;
     strip_prefixes: string[];
+    /** The GitHub id of the repository, when the picker set the link. */
+    github_repository_id?: number | null;
+    github_installation_id?: number | null;
+    /** True when the GitHub installation lost the repository. */
+    access_lost?: boolean;
+};
+
+/** One repository of a GitHub installation, for the repository picker. */
+export type GithubRepository = {
+    id: number;
+    owner: string;
+    name: string;
+    full_name: string;
+    default_branch: string;
+    private: boolean;
+};
+
+/** The repositories of the GitHub installations of the organization. */
+export type GithubRepositories = {
+    installations: {
+        id: number;
+        account_login: string;
+        web_url: string;
+        repositories: GithubRepository[];
+        /** The error text when GitHub did not list the repositories. */
+        error: string | null;
+    }[];
 };
 
 /** One in-app frame of the latest event, with its code link. */

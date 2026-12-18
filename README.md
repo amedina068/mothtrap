@@ -47,6 +47,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see "Link a repository").
+- **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see "Connect GitHub").
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
@@ -64,7 +65,7 @@ These features are not in v0.5.0:
 - **v0.6:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
-  - GitHub: suspect commits and resolve by commit.
+  - GitHub: suspect commits and resolve by commit, with the GitHub App (see "Connect GitHub").
   - Ticket creation in Linear, GitHub Issues and Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
   - Notification settings for each user, and a digest email.
@@ -381,6 +382,31 @@ Link the GitHub repository of a project. Then each app frame of a stack trace op
 The link opens the commit of the release when the release name is a commit SHA, for example the default release of the Mothtrap PHP SDKs. A short SHA after the last `+` or `@` also works, for example `shop@2026.12.16+a1b2c3d`. With no commit, the link opens the default branch, and the frame shows "Branch". Then the line can be different.
 
 The link needs no GitHub token. Your browser opens the repository with your GitHub login, so a private repository works for each person who can read it.
+
+## Connect GitHub
+
+A GitHub App gives Mothtrap access to the GitHub API. Later v0.6 features use it: suspect commits, resolve by commit and GitHub issues. Each instance creates its own app, because there is no central Mothtrap server. Today the app expands a short SHA in a release name to the full commit, and keeps a repository link correct after a rename.
+
+Create the app one time, as the instance owner:
+
+1. Open **Integrations**.
+2. Select the owner of the repositories: a GitHub organization or your personal account. For an organization, type its GitHub name. You must be an owner of the organization on GitHub.
+3. Keep the app name, or type a new one. App names are unique on github.com.
+4. For GitHub Enterprise Server, type the host, for example `github.example.com`. Leave it empty for github.com. GitHub Enterprise Server is tested with fakes only.
+5. Click **Create the GitHub App**, then **Continue to GitHub**.
+6. On GitHub, click **Create GitHub App**. GitHub sends you back to Mothtrap.
+
+Install the app on the repositories, as an owner or an admin of each organization:
+
+1. Open **Integrations**. Click **Connect GitHub**.
+2. On GitHub, select the repositories and click **Install**. GitHub sends you back to Mothtrap.
+3. Open the settings of a project. In **Repository**, pick the repository in **Repository on GitHub**, then click **Save the repository link**.
+
+The app asks for these permissions: metadata (read), contents (read), issues (write) and pull requests (read). Each call uses a token that lives at most 55 minutes and covers only the repositories and the permissions of that call.
+
+Mothtrap stores the private key, the client secret and the webhook secret encrypted with `APP_KEY`. If you lose `APP_KEY`, the Integrations page asks the owner to create the app again. To rotate the key, put the old key in `APP_PREVIOUS_KEYS`.
+
+GitHub sends webhooks to `APP_URL/api/integrations/github/webhook`. If `APP_URL` is `localhost` or a private address, GitHub cannot reach the instance, and the app gets no webhook. `doctor` checks the app: the `github` check reports `key_unreadable` when Mothtrap cannot read the key, and `clock_skew` when the clock of the server is wrong.
 
 ## Install with an AI agent
 

@@ -105,6 +105,24 @@ pub async fn queue_recent() -> laravel::Result<usize> {
         .limit(500)
         .get()
         .await?;
+
+    queue(releases).await
+}
+
+/// Queues the newest 20 releases of a project that has a short SHA in the name and no stored
+/// commit. The save of a linked repository calls it.
+pub async fn queue_for_project(project_id: ProjectId) -> laravel::Result<usize> {
+    let releases = Release::query()
+        .filter(Release::project_id.eq(project_id) & Release::commit_sha.is_null())
+        .order_by(Release::id.desc())
+        .limit(20)
+        .get()
+        .await?;
+
+    queue(releases).await
+}
+
+async fn queue(releases: Vec<Release>) -> laravel::Result<usize> {
     let mut queued = 0;
 
     for release in releases {

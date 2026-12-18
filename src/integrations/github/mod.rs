@@ -1,11 +1,13 @@
 //! GitHub.
 //!
 //! - `paths` turns a stack frame into a path in the repository (the code links).
+//! - `app` has the manifest flow and the calls of the install step.
 //! - `jwt` signs the JSON Web Token of the GitHub App with `ring`.
 //! - `http` is the only network path of the GitHub calls, and `guard` is its SSRF guard.
 //! - `client` has the REST calls, and `tokens` the cache of the installation tokens.
 //! - `webhook` checks the signature of a webhook delivery and handles its event.
 
+pub mod app;
 pub mod client;
 pub mod guard;
 pub mod http;

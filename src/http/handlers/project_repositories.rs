@@ -4,10 +4,14 @@
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::project_repositories::{self, RepositoryLink};
+use crate::actions::project_repositories::{self, GithubRepository, RepositoryLink};
 use crate::http::access::ProjectManager;
 use crate::http::toast_success;
+use crate::integrations::github::client;
+use crate::integrations::github::tokens::{self, Scope};
 use crate::integrations::github::{self, DEFAULT_WEB_URL};
+use crate::jobs::expand_release_commit;
+use crate::models::{GithubApp, GithubInstallation};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -34,10 +38,27 @@ pub struct UpdateRepository {
     pub source_root: Option<String>,
     #[validate(present, max_items(10), each(required, max_length(255)))]
     pub strip_prefixes: Vec<String>,
+    /// The GitHub installation of the repository picker. With no value, the link has no
+    /// installation.
+    pub github_installation_id: Option<i64>,
+    /// The GitHub id of the repository of the picker.
+    pub github_repository_id: Option<i64>,
 }
 
 /// `PUT /projects/{project}/repository`.
-pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateRepository>) -> laravel::Result<Redirect> {
+pub async fn update(manager: ProjectManager, Valid(mut form): Valid<UpdateRepository>) -> laravel::Result<Redirect> {
+    let picked = match (form.github_installation_id, form.github_repository_id) {
+        (None, None) => None,
+        (Some(installation_id), Some(repository_id)) => {
+            let picked = picked_repository(&manager, installation_id, repository_id).await?;
+            form.owner.clone_from(&picked.owner);
+            form.name.clone_from(&picked.name);
+            form.web_url = Some(picked.web_url.clone());
+
+            Some(picked)
+        }
+        _ => invalid!(github_repository_id => "Pick a repository from the list."),
+    };
     let web_url = form
         .web_url
         .as_deref()
@@ -82,9 +103,17 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateRepository
             default_branch: form.default_branch.trim().to_owned(),
             source_root: form.source_root,
             strip_prefixes: form.strip_prefixes,
+            github: picked.as_ref().map(|picked| GithubRepository {
+                repository_id: picked.repository_id,
+                installation_id: picked.installation_id,
+            }),
         },
     )
     .await?;
+
+    if picked.is_some() {
+        expand_release_commit::queue_for_project(project.id).await?;
+    }
 
     toast_success("Repository link saved.")?;
 
@@ -98,6 +127,52 @@ pub async fn destroy(manager: ProjectManager) -> laravel::Result<Redirect> {
     toast_success("Repository link removed.")?;
 
     Ok(Redirect::back())
+}
+
+/// A repository of the picker after GitHub confirmed it.
+struct Picked {
+    repository_id: i64,
+    installation_id: i64,
+    web_url: String,
+    owner: String,
+    name: String,
+}
+
+/// Checks that the installation belongs to the organization of the project and is active, and
+/// asks GitHub for the repository with a token for that repository only. GitHub gives the owner
+/// and the name, so a typed name cannot point the link at another repository.
+async fn picked_repository(
+    manager: &ProjectManager,
+    installation_id: i64,
+    repository_id: i64,
+) -> laravel::Result<Picked> {
+    let installation = GithubInstallation::find(installation_id).await?.filter(|installation| {
+        installation.organization_id == manager.project.organization_id && installation.is_active()
+    });
+    let Some(installation) = installation else {
+        invalid!(github_repository_id => "Pick a repository of a GitHub installation of this organization.");
+    };
+    let Some(app) = GithubApp::find(installation.github_app_id).await? else {
+        invalid!(github_repository_id => "Pick a repository of a GitHub installation of this organization.");
+    };
+    let repository = tokens::with_token(&app, &installation, &Scope::metadata_read(repository_id), |token| {
+        let app = &app;
+
+        async move { client::repository(app, &token, repository_id).await }
+    })
+    .await;
+
+    match repository {
+        Ok(repository) if repository.id == repository_id => Ok(Picked {
+            repository_id,
+            installation_id: installation.id,
+            web_url: app.web_url.clone(),
+            owner: repository.owner.login,
+            name: repository.name,
+        }),
+        Ok(_) => invalid!(github_repository_id => "GitHub did not confirm the repository."),
+        Err(error) => invalid!(github_repository_id => format!("GitHub did not confirm the repository. {error}")),
+    }
 }
 
 fn has_control(text: &str) -> bool {

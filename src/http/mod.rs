@@ -10,3 +10,8 @@ use serde_json::json;
 pub fn toast_success(message: impl Into<String>) -> laravel::Result<()> {
     laravel::inertia::flash("toast", json!({ "type": "success", "message": message.into() }))
 }
+
+/// Flashes an error toast for the next page.
+pub fn toast_error(message: impl Into<String>) -> laravel::Result<()> {
+    laravel::inertia::flash("toast", json!({ "type": "error", "message": message.into() }))
+}

@@ -22,4 +22,4 @@ pub use proxy_trust::record_untrusted_forward;
 pub use session_end::{SESSION_ENDED, flash_session_end};
 pub use setup::redirect_to_setup;
 pub use trust_hosts::{TrustHosts, UntrustedHost};
-pub use web_headers::{security_headers, track_signed_in_user};
+pub use web_headers::{FormActionOrigin, security_headers, track_signed_in_user};
