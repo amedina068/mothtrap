@@ -110,7 +110,7 @@ pub async fn unlink(
             .delete()
             .await?;
         change_state::record(
-            actor,
+            actor.into(),
             vec![activity(
                 issue_id,
                 ActivityKind::TicketUnlinked,
@@ -253,7 +253,7 @@ async fn save(
             )
             .await?;
         change_state::record(
-            actor,
+            actor.into(),
             vec![activity(
                 issue_id,
                 kind,

@@ -10,6 +10,14 @@ const TICKET_NAMES: Record<string, string> = {
     linear: 'Linear issue',
 };
 
+/** "commit a1b2c3d in acme/shop" from the data of a commit row. */
+function commitText(data: Record<string, unknown>): string {
+    const sha = asText(data.short_sha) ?? 'a commit';
+    const repository = asText(data.repository);
+
+    return repository ? `commit ${sha} in ${repository}` : `commit ${sha}`;
+}
+
 /** One activity row in words. The actor goes before it. */
 export function describeActivity(item: ActivityItem): string {
     const data = item.data ?? {};
@@ -43,6 +51,12 @@ export function describeActivity(item: ActivityItem): string {
             return `linked the ticket ${asText(data.external_key) ?? ''}`.trimEnd();
         case 'ticket_unlinked':
             return `unlinked the ticket ${asText(data.external_key) ?? ''}`.trimEnd();
+        case 'resolved_by_commit':
+            return asText(data.release)
+                ? `resolved the issue in ${asText(data.release)} with ${commitText(data)}`
+                : `resolved the issue with ${commitText(data)}`;
+        case 'commit_referenced':
+            return `referenced the issue in ${commitText(data)}`;
         default:
             return item.type.replaceAll('_', ' ');
     }
