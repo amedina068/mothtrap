@@ -194,11 +194,11 @@ function ReleaseTable({
                     <TableHead className={cn(WIDE, 'w-24 text-right')}>
                         Events
                     </TableHead>
-                    <TableHead className={cn(WIDE, 'w-40')}>
-                        Last deploy
-                    </TableHead>
                     <TableHead className="w-24 text-right">
                         New issues
+                    </TableHead>
+                    <TableHead className={cn(WIDE, 'w-40')}>
+                        Last deploy
                     </TableHead>
                 </TableRow>
             </TableHeader>
@@ -242,6 +242,16 @@ function ReleaseTable({
                         >
                             {formatCount(release.events)}
                         </TableCell>
+                        <TableCell
+                            className={cn(
+                                'text-right font-mono tabular-nums',
+                                release.new_issues > 0
+                                    ? 'text-destructive'
+                                    : 'text-muted-foreground',
+                            )}
+                        >
+                            {formatCount(release.new_issues)}
+                        </TableCell>
                         <TableCell className={cn(WIDE, 'text-xs')}>
                             {release.last_deploy ? (
                                 <span className="flex flex-col">
@@ -257,16 +267,6 @@ function ReleaseTable({
                                     No deploys
                                 </span>
                             )}
-                        </TableCell>
-                        <TableCell
-                            className={cn(
-                                'text-right font-mono tabular-nums',
-                                release.new_issues > 0
-                                    ? 'text-destructive'
-                                    : 'text-muted-foreground',
-                            )}
-                        >
-                            {formatCount(release.new_issues)}
                         </TableCell>
                     </TableRow>
                 ))}

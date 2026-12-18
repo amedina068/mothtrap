@@ -89,6 +89,7 @@ test.describe('releases page', () => {
             'Last event',
             'Events',
             'New issues',
+            'Last deploy',
         ]) {
             await expect(
                 table.getByRole('columnheader', { name, exact: true }),
@@ -97,15 +98,13 @@ test.describe('releases page', () => {
         // The header row and 25 rows.
         await expect(table.getByRole('row')).toHaveCount(26);
 
-        // A version opens the issues of that release, in every state.
+        // A version opens the page of that release.
         const row = releaseRow(page, '2026.12.1');
         await expect(
             row.getByRole('link', { name: '2026.12.1', exact: true }),
         ).toHaveAttribute(
             'href',
-            new RegExp(
-                `/projects/${project.id}/issues\\?release=2026\\.12\\.1&status=all$`,
-            ),
+            new RegExp(`/projects/${project.id}/releases/\\d+$`),
         );
 
         // QA-ux-6: the event times use Time: a tab stop with the ISO time.
@@ -116,10 +115,12 @@ test.describe('releases page', () => {
             await expect(time).toHaveAttribute('tabindex', '0');
         }
 
-        // The cells: version, first event, last event, events, new issues.
+        // The cells: version, first event, last event, events, new issues,
+        // last deploy. The e2e seed has no deploys.
         const cells = row.getByRole('cell');
         await expect(cells.nth(3)).toHaveText(/^[1-9][\d,.K]*$/);
         await expect(cells.nth(4)).toHaveText(/^[1-9][\d,.K]*$/);
+        await expect(cells.nth(5)).toHaveText('No deploys');
 
         // A release with no stored events says so, and counts 0.
         const empty = releaseRow(page, '2026.12.23');
@@ -128,6 +129,36 @@ test.describe('releases page', () => {
         await expect(empty.getByRole('cell').nth(4)).toHaveText('0');
 
         await checkEveryViewport(page, 'releases-index');
+    });
+
+    test('opens the page of a release with its deploys and its issues', async ({
+        page,
+    }) => {
+        const project = checkoutWeb();
+        await logInOnce(page, fixtures().users.owner);
+        await openReleases(page, project.id);
+
+        await releaseRow(page, '2026.12.1')
+            .getByRole('link', { name: '2026.12.1', exact: true })
+            .click();
+
+        await expect(
+            page.getByRole('heading', { level: 1, name: '2026.12.1' }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('heading', { level: 2, name: 'Deploys' }),
+        ).toBeVisible();
+        await expect(page.getByText('No deploys yet.')).toBeVisible();
+        // The button opens the issues of the release, in every state.
+        await expect(
+            page.getByRole('link', { name: 'View the issues' }),
+        ).toHaveAttribute(
+            'href',
+            new RegExp(
+                `/projects/${project.id}/issues\\?release=2026\\.12\\.1&status=all$`,
+            ),
+        );
+        await checkEveryViewport(page, 'release-show');
     });
 
     test('goes to the next page and back, and shows the busy rows', async ({
