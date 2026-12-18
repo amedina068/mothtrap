@@ -6,6 +6,7 @@ import { EnvironmentList } from '@/components/projects/settings/EnvironmentList'
 import { GeneralForm } from '@/components/projects/settings/GeneralForm';
 import { GroupingVersion } from '@/components/projects/settings/GroupingVersion';
 import { PiiRules } from '@/components/projects/settings/PiiRules';
+import { RepositoryLinkForm } from '@/components/projects/settings/RepositoryLinkForm';
 import { Section } from '@/components/projects/settings/Section';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
@@ -14,12 +15,15 @@ import type {
     PlatformOption,
     ProjectEnvironment,
     ProjectSettings,
+    RepositorySettings,
 } from '@/types/projects';
 
 type SettingsProps = {
     project: ProjectSettings;
     platforms: PlatformOption[];
     environments: ProjectEnvironment[];
+    /** Deferred: undefined until the second request loads it. */
+    repository?: RepositorySettings;
     can: { update: boolean; delete: boolean };
 };
 
@@ -151,6 +155,7 @@ export default function Settings({
     project,
     platforms,
     environments,
+    repository,
     can,
 }: SettingsProps) {
     return (
@@ -179,6 +184,18 @@ export default function Settings({
                     platforms={platforms}
                     canUpdate={can.update}
                 />
+
+                <Section
+                    id="repository-heading"
+                    title="Repository"
+                    description="Link the GitHub repository of the app. Each app frame of a stack trace then opens its file and line on GitHub. Your browser opens the repository with your GitHub login, so a private repository works."
+                >
+                    <RepositoryLinkForm
+                        projectId={project.id}
+                        repository={repository}
+                        canUpdate={can.update}
+                    />
+                </Section>
 
                 <Section
                     id="environments-heading"

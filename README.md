@@ -46,6 +46,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`. Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
+- **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see "Link a repository").
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
@@ -63,7 +64,7 @@ These features are not in v0.5.0:
 - **v0.6:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
-  - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
+  - GitHub: suspect commits and resolve by commit.
   - Ticket creation in Linear, GitHub Issues and Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
   - Notification settings for each user, and a digest email.
@@ -366,6 +367,20 @@ The message shows the issue title, the project, the level, the environment, the 
 The bot token is a secret. Mothtrap stores it encrypted, and the page, the logs and the MCP tools never show it. To change the token, edit the channel and enter the new token. An empty field keeps the stored token.
 
 If Telegram refuses a message, the channel shows the cause and the fix, for example "The user blocked the bot". Mothtrap does not try again after this refusal. If Telegram limits the rate (HTTP 429), the alert waits for the time that Telegram gives, then Mothtrap tries again.
+
+## Link a repository
+
+Link the GitHub repository of a project. Then each app frame of a stack trace opens its file and line on GitHub.
+
+1. As an owner or an admin, open the project. Click **Settings**.
+2. In **Repository**, enter the owner and the name, for example `acme/shop`.
+3. If the app is in a folder of a monorepo, enter the folder in **Source root**, for example `apps/shop`.
+4. If the frames show a full server path, add the folder of the app in **Path prefixes**. For example, add `/var/www/html/` for a Docker image, or `/home/forge/shop/releases/*/` for Envoyer. A `*` matches one folder.
+5. Click **Save the repository link**. The preview shows the links of the latest event.
+
+The link opens the commit of the release when the release name is a commit SHA, for example the default release of the Mothtrap PHP SDKs. A short SHA after the last `+` or `@` also works, for example `shop@2026.12.16+a1b2c3d`. With no commit, the link opens the default branch, and the frame shows "Branch". Then the line can be different.
+
+The link needs no GitHub token. Your browser opens the repository with your GitHub login, so a private repository works for each person who can read it.
 
 ## Install with an AI agent
 

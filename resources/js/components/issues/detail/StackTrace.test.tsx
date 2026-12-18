@@ -17,6 +17,8 @@ function frame(overrides: Partial<Frame> = {}): Frame {
         context_line: null,
         post_context: [],
         vars: null,
+        source_url: null,
+        source_ref: null,
         ...overrides,
     };
 }
@@ -187,6 +189,88 @@ describe('StackTrace', () => {
         fireEvent.click(toggle);
         expect(toggle).toHaveAttribute('aria-expanded', 'false');
         expect(screen.queryByRole('figure')).not.toBeInTheDocument();
+    });
+
+    it('links an app frame to its file on GitHub', () => {
+        const url =
+            'https://github.com/acme/shop/blob/0123456789abcdef0123456789abcdef01234567/app/Services/Payments.php#L44';
+        const exception: ExceptionValue = {
+            ...twelveSystemFrames(),
+            frames: [
+                frame({
+                    filename: 'app/Services/Payments.php',
+                    function: 'charge',
+                    lineno: 44,
+                    in_app: true,
+                    source_url: url,
+                    source_ref: 'commit',
+                }),
+                frame({
+                    filename: 'app/Jobs/Sync.php',
+                    function: 'run',
+                    lineno: 9,
+                    in_app: true,
+                }),
+            ],
+        };
+        render(<StackTrace exceptions={[exception]} />);
+
+        const link = screen.getByRole('link', {
+            name: 'Open app/Services/Payments.php line 44 on GitHub',
+        });
+        expect(link).toHaveAttribute('href', url);
+        expect(link).toHaveAttribute('target', '_blank');
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(link).not.toHaveAccessibleDescription();
+        expect(screen.getAllByRole('link')).toHaveLength(1);
+    });
+
+    it('explains a branch link', () => {
+        const exception: ExceptionValue = {
+            ...twelveSystemFrames(),
+            frames: [
+                frame({
+                    filename: 'app/Jobs/Sync.php',
+                    lineno: 9,
+                    in_app: true,
+                    source_url:
+                        'https://github.com/acme/shop/blob/main/app/Jobs/Sync.php#L9',
+                    source_ref: 'branch',
+                }),
+            ],
+        };
+        render(<StackTrace exceptions={[exception]} />);
+
+        const link = screen.getByRole('link', {
+            name: 'Open app/Jobs/Sync.php line 9 on GitHub',
+        });
+        expect(link).toHaveTextContent('Branch');
+        expect(link).toHaveAccessibleDescription(
+            'This link opens the default branch, not the commit of the release. The line can be different.',
+        );
+    });
+
+    it('shows no link for a URL that is not https', () => {
+        const exception: ExceptionValue = {
+            ...twelveSystemFrames(),
+            frames: [
+                frame({
+                    filename: 'app/Jobs/Sync.php',
+                    in_app: true,
+                    source_url: 'javascript:alert(1)',
+                    source_ref: 'commit',
+                }),
+                frame({
+                    filename: 'app/Jobs/Other.php',
+                    in_app: true,
+                    source_url: 'http://github.com/acme/shop/blob/main/x.php',
+                    source_ref: 'commit',
+                }),
+            ],
+        };
+        render(<StackTrace exceptions={[exception]} />);
+
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
     it('renders frame data as text, also when it is not a string', () => {

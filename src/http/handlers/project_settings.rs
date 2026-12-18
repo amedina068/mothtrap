@@ -1,5 +1,6 @@
 //! The settings of a project: the name, the platform, the retention, the rate limit, the PII
-//! rules, the hidden environments and the delete. The grouping version is read-only.
+//! rules, the hidden environments, the repository link and the delete. The grouping version is
+//! read-only.
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -12,7 +13,9 @@ use crate::actions::update_project::{self, Settings};
 use crate::http::access::ProjectManager;
 use crate::http::handlers::projects;
 use crate::http::toast_success;
+use crate::models::ProjectId;
 use crate::queries;
+use crate::services::code_links;
 use crate::services::platforms::{self, Platform};
 use crate::services::project_access::{self, ProjectMember};
 
@@ -78,6 +81,7 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
         .filter(Value::is_array)
         .unwrap_or_else(|| json!([]));
     let manage = role >= project_access::MANAGE;
+    let project_id = project.id;
 
     Ok(inertia::render(
         "projects/Settings",
@@ -95,9 +99,31 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             }),
             platforms => platforms::options(),
             environments,
+            repository => inertia::defer(async move || repository(project_id).await),
             can => json!({ "update": manage, "delete": manage }),
         },
     ))
+}
+
+/// The repository link of the project and the preview of its code links. Both are null when the
+/// project has no link. Each member can read it: it holds no secret.
+async fn repository(project_id: ProjectId) -> laravel::Result<Value> {
+    let Some(link) = code_links::link_for(project_id).await? else {
+        return Ok(json!({ "link": null, "preview": null }));
+    };
+    let preview = code_links::preview(&link).await?;
+
+    Ok(json!({
+        "link": {
+            "web_url": link.web_url,
+            "owner": link.owner,
+            "name": link.name,
+            "default_branch": link.default_branch,
+            "source_root": link.source_root,
+            "strip_prefixes": link.strip_prefixes.0,
+        },
+        "preview": preview,
+    }))
 }
 
 /// `PATCH /projects/{project}/settings`.

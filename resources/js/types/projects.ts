@@ -85,3 +85,31 @@ export type LegacyNotice = {
     protocols: LegacyProtocolUse[];
     migrate_url: string;
 };
+
+/** The repository link of a project, from the `repository` prop. */
+export type RepositoryLink = {
+    web_url: string;
+    owner: string;
+    name: string;
+    default_branch: string;
+    source_root: string | null;
+    strip_prefixes: string[];
+};
+
+/** One in-app frame of the latest event, with its code link. */
+export type RepositoryPreviewFrame = {
+    path: string | null;
+    lineno: number | null;
+    source_url: string | null;
+    source_ref: 'commit' | 'branch' | null;
+};
+
+/** The deferred `repository` prop of the project settings page. */
+export type RepositorySettings = {
+    link: RepositoryLink | null;
+    preview: {
+        event_id: string;
+        release: string | null;
+        frames: RepositoryPreviewFrame[];
+    } | null;
+};

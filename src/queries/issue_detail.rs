@@ -21,6 +21,7 @@ use laravel::str::Uuid;
 use serde_json::{Map, Value, json};
 
 use crate::models::{Event, Issue, IssueActivity, IssueComment, IssueId, ProjectId, User, UserId};
+use crate::services::code_links::{self, CodeLinks};
 use crate::services::short_ids;
 use crate::support::{event_payload, laravel_context, utc};
 
@@ -60,12 +61,16 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
         Some(event) => Some(navigation(issue.id, event.id).await?),
         None => None,
     };
+    let links = match &event {
+        Some(event) => code_links::for_event(issue.project_id, event.release.as_deref(), &payload).await?,
+        None => None,
+    };
 
     Ok(json!({
         "issue": issue_fields(issue).await?,
         "event": event.as_ref().map(|event| event_fields(event, &payload)),
         "navigation": navigation,
-        "exceptions": exceptions(&payload),
+        "exceptions": exceptions(&payload, links.as_ref()),
         "breadcrumbs": breadcrumbs(payload.get("breadcrumbs")),
         "tags": tags(issue.id).await?,
         "user": object(payload.get("user")),
@@ -283,8 +288,9 @@ async fn navigation(issue_id: IssueId, event_id: i64) -> laravel::Result<Value> 
 
 /// The exception chain, the exception that the app raised last first. An event with no exception
 /// and with a stack trace, for example a message with `attach_stacktrace`, gives one entry with no
-/// type. Its value is the message.
-fn exceptions(payload: &Map<String, Value>) -> Vec<Value> {
+/// type. Its value is the message. Each frame gets its code link when the project has a repository
+/// link.
+fn exceptions(payload: &Map<String, Value>, links: Option<&CodeLinks>) -> Vec<Value> {
     let mut values: Vec<Value> = payload
         .get("exception")
         .and_then(|exception| exception.get("values"))
@@ -312,14 +318,15 @@ fn exceptions(payload: &Map<String, Value>) -> Vec<Value> {
                 "value": field("value"),
                 "module": field("module"),
                 "mechanism": object(value.get("mechanism")),
-                "frames": frames(value.get("stacktrace").and_then(|stacktrace| stacktrace.get("frames"))),
+                "frames": frames(value.get("stacktrace").and_then(|stacktrace| stacktrace.get("frames")), links),
             })
         })
         .collect()
 }
 
 /// The frames with the most recent call first. The payload has the oldest frame first.
-fn frames(frames: Option<&Value>) -> Vec<Value> {
+/// `source_url` and `source_ref` are null when the frame has no code link.
+fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
     let Some(frames) = frames.and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -331,6 +338,8 @@ fn frames(frames: Option<&Value>) -> Vec<Value> {
         .map(|frame| {
             let field = |key: &str| frame.get(key).cloned().unwrap_or(Value::Null);
             let lines = |key: &str| frame.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+            let in_app = truthy(frame.get("in_app"));
+            let (source_url, source_ref) = code_links::frame_fields(links, frame, in_app);
 
             json!({
                 "filename": field("filename"),
@@ -339,11 +348,13 @@ fn frames(frames: Option<&Value>) -> Vec<Value> {
                 "function": field("function"),
                 "lineno": field("lineno"),
                 "colno": field("colno"),
-                "in_app": truthy(frame.get("in_app")),
+                "in_app": in_app,
                 "pre_context": lines("pre_context"),
                 "context_line": field("context_line"),
                 "post_context": lines("post_context"),
                 "vars": object(frame.get("vars")),
+                "source_url": source_url,
+                "source_ref": source_ref,
             })
         })
         .collect()

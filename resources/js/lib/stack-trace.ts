@@ -34,6 +34,37 @@ export function sourceLabel(frame: Frame): string {
     return line ? `Source of ${file}, line ${line}` : `Source of ${file}`;
 }
 
+export type SourceLink = {
+    url: string;
+    /** The accessible name, for example "Open app/Jobs/Sync.php line 42 on GitHub". */
+    label: string;
+    /** True when the link opens the default branch, not the commit. */
+    branch: boolean;
+};
+
+/**
+ * The code link of the frame. The server builds the URL. The page shows it
+ * only when it is an `https://` URL.
+ */
+export function sourceLink(frame: Frame): SourceLink | null {
+    const url = frame.source_url;
+
+    if (typeof url !== 'string' || !url.startsWith('https://')) {
+        return null;
+    }
+
+    const path = asText(frame.filename) ?? asText(frame.abs_path) ?? 'the file';
+    const line = asText(frame.lineno);
+
+    return {
+        url,
+        label: line
+            ? `Open ${path} line ${line} on GitHub`
+            : `Open ${path} on GitHub`,
+        branch: frame.source_ref === 'branch',
+    };
+}
+
 export type SourceLine = {
     number: number | null;
     text: string;

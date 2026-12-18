@@ -1343,6 +1343,25 @@
                                                                                 "null"
                                                                             ],
                                                                             "additionalProperties": {}
+                                                                        },
+                                                                        "source_url": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ],
+                                                                            "description": "The link to the file and the line on GitHub. It is null when the project has no repository link, or when the frame has no path in the repository."
+                                                                        },
+                                                                        "source_ref": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ],
+                                                                            "enum": [
+                                                                                "commit",
+                                                                                "branch",
+                                                                                null
+                                                                            ],
+                                                                            "description": "`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null."
                                                                         }
                                                                     },
                                                                     "required": [
@@ -1356,7 +1375,9 @@
                                                                         "pre_context",
                                                                         "context_line",
                                                                         "post_context",
-                                                                        "vars"
+                                                                        "vars",
+                                                                        "source_url",
+                                                                        "source_ref"
                                                                     ]
                                                                 }
                                                             }
@@ -2831,6 +2852,25 @@
                                                                                 "null"
                                                                             ],
                                                                             "additionalProperties": {}
+                                                                        },
+                                                                        "source_url": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ],
+                                                                            "description": "The link to the file and the line on GitHub. It is null when the project has no repository link, or when the frame has no path in the repository."
+                                                                        },
+                                                                        "source_ref": {
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ],
+                                                                            "enum": [
+                                                                                "commit",
+                                                                                "branch",
+                                                                                null
+                                                                            ],
+                                                                            "description": "`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null."
                                                                         }
                                                                     },
                                                                     "required": [
@@ -2844,7 +2884,9 @@
                                                                         "pre_context",
                                                                         "context_line",
                                                                         "post_context",
-                                                                        "vars"
+                                                                        "vars",
+                                                                        "source_url",
+                                                                        "source_ref"
                                                                     ]
                                                                 }
                                                             }

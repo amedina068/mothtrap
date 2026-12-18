@@ -304,6 +304,7 @@ pub fn code_locations(frames: &[Value]) -> Vec<Value> {
                 "function",
                 "module",
                 "context_line",
+                "source_url",
             ] {
                 if let Some(value) = frame.get(key).filter(|value| !value.is_null()) {
                     location.insert(key.to_owned(), value.clone());
