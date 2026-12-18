@@ -31,6 +31,12 @@ export function describeActivity(item: ActivityItem): string {
             return `assigned the issue to ${asText(data.assignee_name) ?? 'a member'}`;
         case 'unassigned':
             return 'removed the assignee';
+        case 'ticket_created':
+            return `created the ${data.provider === 'github' ? 'GitHub issue' : 'ticket'} ${asText(data.external_key) ?? ''}`.trimEnd();
+        case 'ticket_linked':
+            return `linked the ticket ${asText(data.external_key) ?? ''}`.trimEnd();
+        case 'ticket_unlinked':
+            return `unlinked the ticket ${asText(data.external_key) ?? ''}`.trimEnd();
         default:
             return item.type.replaceAll('_', ' ');
     }

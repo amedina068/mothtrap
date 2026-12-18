@@ -129,6 +129,24 @@ describe('ActivityFeed', () => {
         ).toBe('resolved the issue in cc-1.0.2');
     });
 
+    it('describes the ticket rows', () => {
+        const data = {
+            provider: 'github',
+            external_key: 'acme/shop#57',
+            url: 'https://github.com/acme/shop/issues/57',
+        };
+
+        expect(
+            describeActivity({ ...activity[1], type: 'ticket_created', data }),
+        ).toBe('created the GitHub issue acme/shop#57');
+        expect(
+            describeActivity({ ...activity[1], type: 'ticket_linked', data }),
+        ).toBe('linked the ticket acme/shop#57');
+        expect(
+            describeActivity({ ...activity[1], type: 'ticket_unlinked', data }),
+        ).toBe('unlinked the ticket acme/shop#57');
+    });
+
     it('describes a regression of the ingest', () => {
         expect(
             describeActivity({

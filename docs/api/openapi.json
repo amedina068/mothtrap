@@ -1655,6 +1655,52 @@
                                                         "command",
                                                         "versions"
                                                     ]
+                                                },
+                                                "tickets": {
+                                                    "type": "array",
+                                                    "description": "The tickets of the issue in GitHub, oldest first. A member creates a ticket or links its URL on the issue page.",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "provider": {
+                                                                "type": "string",
+                                                                "description": "The tracker of the ticket, for example `github`."
+                                                            },
+                                                            "external_key": {
+                                                                "type": "string",
+                                                                "description": "The reference of the ticket, for example `acme/shop#57`."
+                                                            },
+                                                            "url": {
+                                                                "type": "string",
+                                                                "description": "The `https` URL of the ticket."
+                                                            },
+                                                            "title": {
+                                                                "type": "string"
+                                                            },
+                                                            "linked": {
+                                                                "type": "boolean",
+                                                                "description": "True for a ticket that a member linked by URL. False for a ticket that Mothtrap created."
+                                                            },
+                                                            "created_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "provider",
+                                                            "external_key",
+                                                            "url",
+                                                            "title",
+                                                            "linked",
+                                                            "created_at"
+                                                        ]
+                                                    }
                                                 }
                                             },
                                             "required": [
@@ -1667,7 +1713,8 @@
                                                 "user",
                                                 "request",
                                                 "contexts",
-                                                "laravel"
+                                                "laravel",
+                                                "tickets"
                                             ]
                                         }
                                     },

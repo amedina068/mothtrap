@@ -15,6 +15,7 @@ import {
 import { IssueActions } from '@/components/issues/detail/IssueActions';
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
+import { IssueTickets } from '@/components/issues/detail/IssueTickets';
 import { LaravelPanel } from '@/components/issues/detail/LaravelPanel';
 import { RequestPanel } from '@/components/issues/detail/RequestPanel';
 import { StackTrace } from '@/components/issues/detail/StackTrace';
@@ -26,7 +27,13 @@ import {
     show as issueShow,
     index as issuesIndex,
 } from '@/routes/projects/issues';
-import type { ActivityItem, IssueCounts, IssueDetail } from '@/types/issues';
+import type {
+    ActivityItem,
+    IssueCounts,
+    IssueDetail,
+    IssueTicket,
+    TicketProviders,
+} from '@/types/issues';
 import type { Member } from '@/types/members';
 import type { ProjectRef } from '@/types/projects';
 
@@ -42,6 +49,10 @@ type ShowProps = {
     members: Member[];
     /** The comments and the state changes, newest first. */
     activity: ActivityItem[];
+    /** The tickets of the issue, oldest first. */
+    tickets: IssueTicket[];
+    /** Deferred: the "Create ticket" menu and the draft of a ticket. */
+    ticketProviders?: TicketProviders;
 };
 
 // A module constant, so the poll gets the same array on each render.
@@ -56,6 +67,8 @@ export default function Show({
     can,
     members,
     activity,
+    tickets,
+    ticketProviders,
 }: ShowProps) {
     const { issue, event } = detail;
     const live = useLivePoll({ only: POLL_PROPS });
@@ -90,6 +103,13 @@ export default function Show({
                                 canUpdate={can.update}
                             />
                         }
+                    />
+                    <IssueTickets
+                        projectId={project.id}
+                        issueId={issue.id}
+                        tickets={tickets}
+                        providers={ticketProviders}
+                        canUpdate={can.update}
                     />
                     <IssueFacts
                         issue={issue}

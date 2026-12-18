@@ -6,9 +6,9 @@ use laravel::prelude::*;
 use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, email_verification, first_event, github_apps,
-    github_installations, home, integrations, invitations, issue_comments, issue_states, issues, legacy_notice,
-    login_link, member_invitations, members, password_reset, project_keys, project_repositories, project_settings,
-    projects, releases, session, setup, two_factor, two_factor_challenge,
+    github_installations, home, integrations, invitations, issue_comments, issue_states, issue_tickets, issues,
+    legacy_notice, login_link, member_invitations, members, password_reset, project_keys, project_repositories,
+    project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -141,6 +141,15 @@ pub fn routes(route: &mut Router) {
                 route.post("/projects/{project}/issues/{issue}/status", issue_states::status);
                 route.post("/projects/{project}/issues/{issue}/assignee", issue_states::assignee);
                 route.post("/projects/{project}/issues/{issue}/comments", issue_comments::store);
+                // The tickets of an issue in GitHub. A create calls GitHub, so it has a throttle.
+                route
+                    .post("/projects/{project}/issues/{issue}/tickets", issue_tickets::store)
+                    .middleware(Throttle::per_minute(10).bucket("ticket-create"));
+                route.post("/projects/{project}/issues/{issue}/tickets/link", issue_tickets::link);
+                route.delete(
+                    "/projects/{project}/issues/{issue}/tickets/{ticket}",
+                    issue_tickets::destroy,
+                );
 
                 route.get("/members", members::index);
                 route.post("/members/invitations", member_invitations::store);

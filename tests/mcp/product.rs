@@ -1014,6 +1014,36 @@ async fn a_missing_ability_is_refused_at_call_time(app: Application) -> laravel:
 }
 
 #[laravel::test]
+async fn get_issue_shows_the_tickets_as_untrusted_data(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+
+    let none = data(&app, &full, "get-issue", json!({ "issue_id": shop.issue })).await;
+    assert_eq!(none["untrusted_event_data"]["tickets"], json!([]));
+
+    create!(app::models::IssueTicket {
+        issue_id: shop.issue,
+        project_id: shop.project.id,
+        provider: "github",
+        external_id: "github.com/acme/shop#57",
+        external_key: "acme/shop#57",
+        url: "https://github.com/acme/shop/issues/57",
+        title: "Card declined",
+        linked: false,
+    })
+    .await?;
+
+    let issue = data(&app, &full, "get-issue", json!({ "issue_id": shop.issue })).await;
+    let ticket = &issue["untrusted_event_data"]["tickets"][0];
+    assert_eq!(ticket["provider"], json!("github"));
+    assert_eq!(ticket["external_key"], json!("acme/shop#57"));
+    assert_eq!(ticket["url"], json!("https://github.com/acme/shop/issues/57"));
+    assert_eq!(ticket["title"], json!("Card declined"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn get_issue_accepts_the_short_id(app: Application) -> laravel::Result<()> {
     let shop = shop().await?;
     create_event(shop.issue, fixture("laravel-queue-job")).await?;

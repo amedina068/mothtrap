@@ -4,15 +4,16 @@
 
 mod support;
 
-use app::models::{AlertRule, Environment, ProjectKey, Role};
+use app::models::{AlertRule, Environment, IssueTicket, ProjectKey, Role};
 use app::services::api_tokens::{self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ};
 use laravel::http::Method;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::{NewIssue, add_environment, create_event, create_issue, fixture, workspace};
 
 /// The routes that the sweep must find, so a change of the route prefix cannot make the sweep
 /// test nothing.
-const MIN_PROJECT_ROUTES: usize = 22;
+const MIN_PROJECT_ROUTES: usize = 25;
 
 /// The project and issue routes of the REST API that the sweep must find.
 const MIN_API_ROUTES: usize = 10;
@@ -39,6 +40,17 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
         .first()
         .await?
         .expect("the environment exists");
+    let ticket = create!(IssueTicket {
+        issue_id: issue,
+        project_id: project.id,
+        provider: "github",
+        external_id: "github.com/acme/shop#1",
+        external_key: "acme/shop#1",
+        url: "https://github.com/acme/shop/issues/1",
+        title: "acme/shop#1",
+        linked: true,
+    })
+    .await?;
     let confirmed_at = laravel::now().timestamp().as_second();
 
     let mut checked = Vec::new();
@@ -54,7 +66,8 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
             .replace("{issue}", &issue.to_string())
             .replace("{key}", &key.id.to_string())
             .replace("{environment}", &environment.id.to_string())
-            .replace("{rule}", &rule.id.to_string());
+            .replace("{rule}", &rule.id.to_string())
+            .replace("{ticket}", &ticket.id.to_string());
         assert!(
             !uri.contains('{'),
             "{uri}: the sweep has no value for a parameter of this route. Add one."

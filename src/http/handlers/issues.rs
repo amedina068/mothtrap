@@ -8,7 +8,7 @@ use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 use crate::services::project_access::ProjectMember;
-use crate::services::short_ids;
+use crate::services::{issue_tickets, short_ids};
 
 /// The partial reloads that run `fresh`, for each user and each minute. The count is in the
 /// memory of the process, so a poll writes no rate limit row to the database.
@@ -103,6 +103,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
     let counts = issue_detail::counts(&issue);
     let detail_issue = issue.clone();
     let organization_id = member.project.organization_id;
+    let (ticket_member, ticket_issue) = (member.clone(), issue.clone());
 
     Ok(inertia::render(
         "issues/Show",
@@ -116,6 +117,10 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
             activity => inertia::lazy(async move || issue_detail::activity(issue_id).await),
             can => json!({ "update": member.can_update_issues() }),
             members => inertia::lazy(async move || issue_list::members(organization_id).await),
+            tickets => inertia::lazy(async move || issue_tickets::fields(issue_id).await),
+            ticketProviders => inertia::defer(async move || issue_tickets::providers(&ticket_member, &ticket_issue).await)
+                .group("tickets")
+                .rescue(),
         },
     ))
 }

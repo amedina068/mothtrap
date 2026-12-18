@@ -48,6 +48,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see "Link a repository").
 - **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see "Connect GitHub").
+- **GitHub tickets.** Create a GitHub issue from an issue, or link the URL of a GitHub issue (see "Create a ticket").
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
@@ -66,7 +67,7 @@ These features are not in v0.5.0:
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: suspect commits and resolve by commit, with the GitHub App (see "Connect GitHub").
-  - Ticket creation in Linear, GitHub Issues and Jira.
+  - Ticket creation in Linear and Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
   - Notification settings for each user, and a digest email.
 - **After that:** a query language, tracing, logs, uptime checks, and SSO.
@@ -407,6 +408,16 @@ The app asks for these permissions: metadata (read), contents (read), issues (wr
 Mothtrap stores the private key, the client secret and the webhook secret encrypted with `APP_KEY`. If you lose `APP_KEY`, the Integrations page asks the owner to create the app again. To rotate the key, put the old key in `APP_PREVIOUS_KEYS`.
 
 GitHub sends webhooks to `APP_URL/api/integrations/github/webhook`. If `APP_URL` is `localhost` or a private address, GitHub cannot reach the instance, and the app gets no webhook. `doctor` checks the app: the `github` check reports `key_unreadable` when Mothtrap cannot read the key, and `clock_skew` when the clock of the server is wrong.
+
+### Create a ticket
+
+On the issue page, click **Create ticket**, then **GitHub issue**. Mothtrap creates the ticket in the linked repository of the project. The link must use a repository from the GitHub list of the project settings.
+
+The dialog shows the title and the body before the send, and you can change both. The body has the link to the issue, the short id, the error and the app frames. It has no user data, no request headers and no local variables. An error message can hold personal data, so read the text before you send it. The error text is in code spans, so a `@name` or a `#123` in it does not notify a person or link an issue on GitHub.
+
+Each member can create a ticket, at most 10 each minute. The issue page shows each ticket as a link, for example `acme/shop#57`. The REST API and the MCP `get-issue` tool give the tickets in the `tickets` field.
+
+To save the URL of a GitHub issue that exists, click **Link a ticket**. A link needs no GitHub App. **Unlink** removes the link in Mothtrap only. The ticket stays on GitHub.
 
 ## Install with an AI agent
 
