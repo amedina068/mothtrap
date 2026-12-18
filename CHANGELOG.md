@@ -9,10 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - A Telegram alert channel. Enter the token of a bot from @BotFather and a chat ID: a person, a group (a negative number) or `@channelname`. Mothtrap posts with `sendMessage` and the HTML parse mode, and escapes the event text. The message has the issue title, the project, the level, the environment, the event count and a link to the issue. The bot token is a secret: no prop, log line or MCP answer shows it, and the MCP admin tools redact it. "Send a test" works for Telegram. A 400, 401, 403 or 404 answer (for example a blocked bot or an unknown chat) is a permanent failure with a clear text on the channel. A 429 waits for `retry_after`, then the job tries again. (#211)
-- A short issue id: `MOTH-<issue id>`, for example `MOTH-48213`. The issue page shows it next to the level, with a copy button. Each row of the issue list shows it. The REST API and the MCP tools have the new field `short_id` in the issue JSON. The other fields do not change. The issue id is unique in the instance, so the short id needs no migration and no change to the ingest.
-- `MOTHTRAP_ISSUE_PREFIX` sets the prefix of the short id. The default is `MOTH`. Use 2 to 10 capital letters or digits that start with a letter. A value that is not valid, for example `shop-1`, stops the start of the app with an error that names the variable.
-- A search for a short id in the issue list opens the issue when it belongs to the project. A short id of another project shows no result. The `query` filter of the REST API and of the MCP `list-issues` tool also matches the short id of an issue of the project.
-- The MCP `get-issue` tool accepts the short id in `issue_id`, for example `"MOTH-48213"`, and also the issue id as before.
+- A short issue id: `MOTH-<issue id>`, for example `MOTH-48213`. The issue page shows it next to the level, with a copy button. Each row of the issue list shows it. The REST API and the MCP tools have the new field `short_id` in the issue JSON. The other fields do not change. The issue id is unique in the instance, so the short id needs no migration and no change to the ingest. (#215)
+- `MOTHTRAP_ISSUE_PREFIX` sets the prefix of the short id. The default is `MOTH`. Use 2 to 10 capital letters or digits that start with a letter. A value that is not valid, for example `shop-1`, stops the start of the app with an error that names the variable. (#215)
+- A search for a short id in the issue list opens the issue when it belongs to the project. A short id of another project shows no result. The `query` filter of the REST API and of the MCP `list-issues` tool also matches the short id of an issue of the project. (#215)
+- The MCP `get-issue` tool accepts the short id in `issue_id`, for example `"MOTH-48213"`, and also the issue id as before. (#215)
 
 ## [0.5.0] - 2026-12-18
 
