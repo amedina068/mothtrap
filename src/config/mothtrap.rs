@@ -5,8 +5,8 @@ use laravel::config::Section;
 
 use crate::config::env_names::{self, OldName};
 
-/// The settings of Mothtrap itself. Each `MOTHTRAP_*` variable also reads its old `RUSTYBAR_*`
-/// name (see `env_names`).
+/// The settings of Mothtrap itself. Each `MOTHTRAP_*` variable of v0.4.0 also reads its old
+/// `RUSTYBAR_*` name (see `env_names`). A variable that is newer than v0.5.0 has no old name.
 #[derive(Debug, Clone, Section)]
 pub struct Mothtrap {
     /// The file that holds the nonce of the setup token.
@@ -41,6 +41,10 @@ pub struct Mothtrap {
     /// app prints it in the `docker exec` commands that it shows. The default is `mothtrap`.
     #[env(with = container)]
     pub container: Option<String>,
+    /// The prefix of the short issue id, for example `MOTH` in `MOTH-48213`. A value that is not
+    /// valid stops the start of the app.
+    #[env("MOTHTRAP_ISSUE_PREFIX", default = IssuePrefix::default())]
+    pub issue_prefix: IssuePrefix,
     /// The old `RUSTYBAR_*` names that have a value. The server logs a warning for them at start,
     /// and `doctor` lists them.
     #[env(with = env_names::in_use)]
@@ -74,6 +78,44 @@ impl Mothtrap {
     }
 }
 
+/// The prefix of the short issue id: a capital letter, then 1 to 9 capital letters or digits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssuePrefix(String);
+
+impl IssuePrefix {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for IssuePrefix {
+    fn default() -> Self {
+        Self("MOTH".to_owned())
+    }
+}
+
+impl std::fmt::Display for IssuePrefix {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::str::FromStr for IssuePrefix {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let mut chars = value.chars();
+        let starts_with_letter = chars.next().is_some_and(|first| first.is_ascii_uppercase());
+        let rest_is_valid = chars.all(|char| char.is_ascii_uppercase() || char.is_ascii_digit());
+
+        if starts_with_letter && rest_is_valid && (2..=10).contains(&value.len()) {
+            Ok(Self(value.to_owned()))
+        } else {
+            Err("use 2 to 10 capital letters (A-Z) or digits that start with a letter, for example MOTH")
+        }
+    }
+}
+
 fn present(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.trim().is_empty())
 }
@@ -92,7 +134,7 @@ fn from_base_path(path: &str) -> PathBuf {
 mod tests {
     use laravel::config::Env;
 
-    use super::Mothtrap;
+    use super::{IssuePrefix, Mothtrap};
 
     #[test]
     fn the_api_rate_limit_must_not_be_zero() {
@@ -127,5 +169,29 @@ mod tests {
         assert_eq!(old, ["RUSTYBAR_INGEST", "RUSTYBAR_CONTAINER"]);
         let new = Mothtrap::from_env(&Env::from_iter([("MOTHTRAP_INGEST", "false")]));
         assert_eq!(new.old_env_names, []);
+    }
+
+    #[test]
+    fn the_issue_prefix_reads_the_env() {
+        let defaults = Env::from_iter::<[(&str, &str); 0]>([]);
+        assert_eq!(Mothtrap::from_env(&defaults).issue_prefix.as_str(), "MOTH");
+
+        for value in ["SHOP", "AB", "A1", "ABCDEFGHIJ", "S3CRET"] {
+            let env = Env::from_iter([("MOTHTRAP_ISSUE_PREFIX", value)]);
+            assert_eq!(Mothtrap::from_env(&env).issue_prefix.as_str(), value);
+            assert!(env.validate().is_ok(), "{value}");
+        }
+    }
+
+    #[test]
+    fn an_issue_prefix_that_is_not_valid_stops_the_start() {
+        for value in ["shop-1", "shop", "M", "1AB", "ABCDEFGHIJK", "MO TH", "MOTH-", "ÄB"] {
+            let env = Env::from_iter([("MOTHTRAP_ISSUE_PREFIX", value)]);
+            assert_eq!(Mothtrap::from_env(&env).issue_prefix, IssuePrefix::default());
+
+            let error = env.validate().unwrap_err().to_string();
+            assert!(error.contains("MOTHTRAP_ISSUE_PREFIX"), "{value}: {error}");
+            assert!(error.contains("for example MOTH"), "{value}: {error}");
+        }
     }
 }

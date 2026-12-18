@@ -33,7 +33,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **Team** | A group of users in an organization. A project can belong to a team. |
 | **Project** | Receives the events of one app. Its id is also the project id in the Sentry DSN. It has the grouping version, the PII rules, a rate limit and the event retention. |
 | **ProjectKey** | A Mothtrap key (`kind = rustybar`, scope `server` with the prefix `mts_` or `browser` with the prefix `mtp_`. A key of v0.4.0 keeps its prefix `rbs_` or `rbp_`. The stored kind keeps the old name), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. |
-| **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), counters and the first and last release. |
+| **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), counters and the first and last release. Its short id is the prefix of `MOTHTRAP_ISSUE_PREFIX`, a dash and the issue id, for example `MOTH-48213`. |
 | **Event** | One accepted error. The normalized payload is a compressed JSON blob. The searchable fields are columns. |
 | **EventTag** | One tag of an event, with copies of `project_id` and `issue_id` for a search with no join. |
 | **IssueHourlyCount** | The count of events of an issue in one hour, for the charts. |
@@ -182,6 +182,7 @@ The write operations.
 | `services::two_factor` | TOTP codes and recovery codes. The secret and the codes are encrypted with `APP_KEY`, in the format of v0.2.0. |
 | `services::sdk_snippets` | Reads `resources/data/sdk-snippets.json` and replaces the placeholders with the values of a project. It also makes the README block. |
 | `services::project_access` | Finds a project for the current user. A project of another organization answers 404. The web routes and the REST API use it through the extractors of `http::access`. The MCP tools call `find_by_reference` and `find_issue`. |
+| `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. The MCP `get-issue` tool accepts the short id in `issue_id`. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)
@@ -389,6 +390,7 @@ The health check passes with `waiting: Mothtrap runs the migrations` while the s
 - No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable.
 - `deploy/docker/mothtrap/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/mothtrap` reads it, so `docker exec mothtrap mothtrap <command>` has the key.
 - The app reads the `DB_*` variables, and `DB_SEARCH_PATH` for Postgres. The ingest uses the connection of the app.
+- `MOTHTRAP_ISSUE_PREFIX` sets the prefix of the short issue id. The default is `MOTH`. The value must match `^[A-Z][A-Z0-9]{1,9}$`, else the app does not start. The variable is newer than v0.5.0, so it has no old `RUSTYBAR_*` name.
 - `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `MOTHTRAP_INGEST` and `MOTHTRAP_INGEST_HEALTH_URL` change only the ingest check of `status` and `doctor`.
 
 `docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume.

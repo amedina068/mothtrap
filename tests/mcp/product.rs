@@ -1012,3 +1012,61 @@ async fn a_missing_ability_is_refused_at_call_time(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn get_issue_accepts_the_short_id(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    create_event(shop.issue, fixture("laravel-queue-job")).await?;
+    let full = token(&shop.owner, &["*"]).await?;
+
+    let by_id = data(&app, &full, "get-issue", json!({ "issue_id": shop.issue })).await;
+    assert_eq!(
+        by_id["untrusted_event_data"]["issue"]["short_id"],
+        json!(format!("MOTH-{}", shop.issue))
+    );
+
+    for reference in [
+        json!(format!("MOTH-{}", shop.issue)),
+        json!(format!("moth-{}", shop.issue)),
+        json!(shop.issue.to_string()),
+    ] {
+        let by_short_id = data(&app, &full, "get-issue", json!({ "issue_id": reference })).await;
+        assert_eq!(by_short_id, by_id, "{reference}");
+    }
+
+    let list = data(&app, &full, "list-issues", json!({ "project": "shop" })).await;
+    assert_eq!(list["data"][0]["short_id"], json!(format!("MOTH-{}", shop.issue)));
+
+    // An issue of another organization is the same as an id that does not exist.
+    let (_, other, _) = workspace(Role::Owner).await?;
+    let theirs = create_project(&other, "Theirs", None).await?;
+    let foreign = create_issue(theirs.id, NewIssue::default()).await?;
+    let result = call(
+        &app,
+        &full,
+        "get-issue",
+        json!({ "issue_id": format!("MOTH-{foreign}") }),
+    )
+    .await;
+    assert!(result.is_error);
+    assert_eq!(result.data()["error"]["code"], json!("issue_not_found"));
+
+    for bad in [
+        json!("SHOP-1"),
+        json!("MOTH-"),
+        json!("MOTH-12abc"),
+        json!("MOTH-0"),
+        json!(true),
+    ] {
+        let result = call(&app, &full, "get-issue", json!({ "issue_id": bad })).await;
+        assert!(result.is_error, "{bad}");
+        assert_eq!(result.data()["error"]["code"], json!("invalid_arguments"), "{bad}");
+        assert_eq!(
+            result.data()["error"]["message"],
+            json!("The issue_id field must be an issue id or a short id, for example MOTH-48213."),
+            "{bad}"
+        );
+    }
+
+    Ok(())
+}

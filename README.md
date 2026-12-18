@@ -47,6 +47,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
+- **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the Mothtrap SDKs. Each project can add its own rules.

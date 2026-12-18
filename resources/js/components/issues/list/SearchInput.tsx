@@ -3,6 +3,7 @@ import type { Ref } from 'react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { Input } from '@/components/ui/input';
+import { looksLikeShortId } from '@/lib/short-id';
 
 /** The wait after the last key before the search goes to the server. */
 const SEARCH_DELAY_MS = 300;
@@ -18,6 +19,11 @@ type SearchInputProps = {
     value: string | null;
     /** Sends a new search. Null removes the search. */
     onSearch: (query: string | null) => void;
+    /**
+     * Opens the issue of a short id, for example `MOTH-48213`. Enter calls
+     * it for a short id. A pause in the typing only searches.
+     */
+    onOpen?: (shortId: string) => void;
     ref?: Ref<HTMLInputElement>;
 };
 
@@ -27,7 +33,12 @@ type SearchInputProps = {
  * takes the URL value only when that value is not the last value that this
  * input sent, for example after "Clear the filters" or the Back button.
  */
-export function SearchInput({ value, onSearch, ref }: SearchInputProps) {
+export function SearchInput({
+    value,
+    onSearch,
+    onOpen,
+    ref,
+}: SearchInputProps) {
     const id = useId();
     const input = useRef<HTMLInputElement | null>(null);
     const [text, setText] = useState(value ?? '');
@@ -96,8 +107,17 @@ export function SearchInput({ value, onSearch, ref }: SearchInputProps) {
                 className="pr-11 pl-9 [&::-webkit-search-cancel-button]:hidden"
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                        event.preventDefault();
+                    if (event.key !== 'Enter') {
+                        return;
+                    }
+
+                    event.preventDefault();
+                    const query = normalize(text);
+
+                    if (onOpen && query !== null && looksLikeShortId(query)) {
+                        setSent(query);
+                        onOpen(query);
+                    } else {
                         send(text);
                     }
                 }}

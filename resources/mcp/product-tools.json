@@ -115,8 +115,11 @@
         "inputSchema": {
             "properties": {
                 "issue_id": {
-                    "description": "The id from list-issues.",
-                    "type": "integer"
+                    "description": "The id from list-issues, or the short id that the issue page shows, for example MOTH-48213.",
+                    "type": [
+                        "integer",
+                        "string"
+                    ]
                 },
                 "event_id": {
                     "description": "An event id from list-events. The default is the latest event of the issue.",

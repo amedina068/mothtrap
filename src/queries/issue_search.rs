@@ -6,7 +6,8 @@
 //!   The filters read the pair tables `issue_environments` and `issue_releases`, not the events.
 //! - `tag`: `key:value`, or a list of at most 3. The issues with at least one event that has the
 //!   tag. The key ends at the first colon. A list must match all of its tags.
-//! - `query`: text in the title or the culprit. The case does not matter.
+//! - `query`: text in the title or the culprit. The case does not matter. A short id of an issue
+//!   of the project, for example `MOTH-48213`, also matches that issue.
 //! - `sort`: `last_seen` (the default), `first_seen`, `events`, or `users`. Always descending.
 //!
 //! An empty value is no filter. A bad value is an `InvalidFilter` that names the filter.
@@ -19,6 +20,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::models::{Level, ProjectId};
+use crate::services::short_ids;
 use crate::support::like;
 
 pub const MAX_TAGS: usize = 3;
@@ -287,11 +289,15 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
 
     if let Some(text) = &filters.query {
         let pattern = like::contains(text);
+        let mut matches = db::raw!("lower(issues.title) like {pattern} escape '!'")
+            | db::raw!("lower(issues.culprit) like {pattern} escape '!'");
 
-        query = query.filter(
-            db::raw!("lower(issues.title) like {pattern} escape '!'")
-                | db::raw!("lower(issues.culprit) like {pattern} escape '!'"),
-        );
+        // The project filter above stays, so the short id of another project matches nothing.
+        if let Some(id) = short_ids::parse(text) {
+            matches |= col("issues.id").eq(id);
+        }
+
+        query = query.filter(matches);
     }
 
     query
