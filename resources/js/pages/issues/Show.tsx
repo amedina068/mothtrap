@@ -12,6 +12,7 @@ import {
     EventMessage,
     EventPanel,
 } from '@/components/issues/detail/EventPanel';
+import { FixedBy } from '@/components/issues/detail/FixedBy';
 import { IssueActions } from '@/components/issues/detail/IssueActions';
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
@@ -30,6 +31,7 @@ import {
 } from '@/routes/projects/issues';
 import type {
     ActivityItem,
+    CommitReference,
     IssueCounts,
     IssueDetail,
     IssueTicket,
@@ -57,6 +59,8 @@ type ShowProps = {
     tickets: IssueTicket[];
     /** Deferred: the "Create ticket" menu and the draft of a ticket. */
     ticketProviders?: TicketProviders;
+    /** The commits that name the issue in a fix reference, newest first. */
+    fixedBy?: CommitReference[];
 };
 
 // A module constant, so the poll gets the same array on each render.
@@ -74,6 +78,7 @@ export default function Show({
     activity,
     tickets,
     ticketProviders,
+    fixedBy = [],
 }: ShowProps) {
     const { issue, event } = detail;
     const live = useLivePoll({ only: POLL_PROPS });
@@ -136,6 +141,8 @@ export default function Show({
                     projectId={project.id}
                     issueId={issue.id}
                 />
+
+                <FixedBy commits={fixedBy} />
 
                 {event ? (
                     <>

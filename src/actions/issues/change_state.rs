@@ -11,7 +11,9 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
-use crate::models::{ActivityKind, IssueId, IssueStatus, OrganizationUser, Project, ProjectId, User, UserId};
+use crate::models::{
+    ActivityKind, CommitRef, IssueId, IssueStatus, OrganizationUser, Project, ProjectId, User, UserId,
+};
 use crate::queries::issue_list;
 use crate::services::project_access;
 use crate::support::{transaction, utc};
@@ -23,6 +25,31 @@ pub const NO_RELEASE: &str = "The issue has no release. Resolve it with no relea
 
 /// The most issues of one bulk change.
 pub const BULK_LIMIT: usize = 100;
+
+/// Who changes an issue (`.council/github-integration/PLAN.md`, section 7.5).
+#[derive(Debug, Clone, Copy)]
+pub enum Actor<'a> {
+    /// A member of the organization of the project. The action checks the role.
+    User(&'a User),
+    /// A commit of the repository link of the project. The action does not check a role: the
+    /// caller has checked the repository link. The activity row has no user and holds the commit.
+    Commit(&'a CommitRef),
+}
+
+impl<'a> From<&'a User> for Actor<'a> {
+    fn from(user: &'a User) -> Self {
+        Self::User(user)
+    }
+}
+
+impl Actor<'_> {
+    fn user_id(self) -> Option<UserId> {
+        match self {
+            Self::User(user) => Some(user.id),
+            Self::Commit(_) => None,
+        }
+    }
+}
 
 /// The state columns of an issue after a change.
 #[derive(Debug, Clone, db::FromRow)]
@@ -65,18 +92,19 @@ pub(crate) struct ActivityRow {
 }
 
 /// Applies the change to one issue of the project and returns its new state.
-pub async fn change_one(
+pub async fn change_one<'a>(
     project: &Project,
     issue_id: IssueId,
-    actor: &User,
+    actor: impl Into<Actor<'a>>,
     change: &IssueStateChange,
 ) -> laravel::Result<IssueState> {
-    authorize(project, actor).await?;
+    let actor = actor.into();
+    authorize_actor(project, actor).await?;
 
     let state = transaction::write(async |_| {
         let assignee = resolve_assignee(project, change).await?;
         let current = locked(project.id, &[issue_id]).await?.pop().or_abort(404)?;
-        let applied = apply(current, change, assignee.as_ref()).await?;
+        let applied = apply(current, change, assignee.as_ref(), actor).await?;
 
         if applied.changed {
             forget_totals_after_commit(project.id).await?;
@@ -95,13 +123,14 @@ pub async fn change_one(
 /// many issues of the project it found. Ids of another project are ignored. The rows lock in the
 /// order of their id, so two bulk changes always lock in the same order, and the activity rows go
 /// in with one insert.
-pub async fn change_many(
+pub async fn change_many<'a>(
     project: &Project,
     ids: &[IssueId],
-    actor: &User,
+    actor: impl Into<Actor<'a>>,
     change: &IssueStateChange,
 ) -> laravel::Result<usize> {
-    authorize(project, actor).await?;
+    let actor = actor.into();
+    authorize_actor(project, actor).await?;
     let mut ids = ids.to_vec();
     ids.sort_unstable();
     ids.dedup();
@@ -114,7 +143,7 @@ pub async fn change_many(
         let mut changed = false;
 
         for current in issues {
-            let applied = apply(current, change, assignee.as_ref()).await?;
+            let applied = apply(current, change, assignee.as_ref(), actor).await?;
             changed |= applied.changed;
             activity.extend(applied.activity);
         }
@@ -130,6 +159,35 @@ pub async fn change_many(
     .await?;
 
     Ok(count)
+}
+
+/// Applies the change to one locked issue of the project, inside the transaction of the caller,
+/// and returns its new state, or `None` when the change wrote nothing. It changes no assignee. The
+/// resolve by commit uses it after its own checks.
+pub(crate) async fn change_locked(
+    project_id: ProjectId,
+    current: IssueState,
+    actor: Actor<'_>,
+    change: &IssueStateChange,
+) -> laravel::Result<Option<IssueState>> {
+    let applied = apply(current, change, None, actor).await?;
+
+    if !applied.changed {
+        return Ok(None);
+    }
+
+    forget_totals_after_commit(project_id).await?;
+    record(actor, applied.activity).await?;
+
+    Ok(Some(applied.state))
+}
+
+/// A user must be a member of the organization of the project. A commit needs no role.
+async fn authorize_actor(project: &Project, actor: Actor<'_>) -> laravel::Result<()> {
+    match actor {
+        Actor::User(user) => authorize(project, user).await,
+        Actor::Commit(_) => Ok(()),
+    }
 }
 
 /// Each member of the organization of the project can change its issues. Else 403.
@@ -168,7 +226,8 @@ async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> larav
     }
 }
 
-async fn locked(project_id: ProjectId, ids: &[IssueId]) -> laravel::Result<Vec<IssueState>> {
+/// The state of the issues of the project, locked until the end of the transaction.
+pub(crate) async fn locked(project_id: ProjectId, ids: &[IssueId]) -> laravel::Result<Vec<IssueState>> {
     db::table("issues")
         .select(STATE_COLUMNS)
         .filter(col("project_id").eq(project_id))
@@ -198,6 +257,7 @@ async fn apply(
     current: IssueState,
     change: &IssueStateChange,
     assignee: Option<&Assignee>,
+    actor: Actor<'_>,
 ) -> laravel::Result<Applied> {
     if change.in_next_release && current.last_release.is_none() {
         invalid!(in_next_release => NO_RELEASE);
@@ -300,7 +360,7 @@ async fn apply(
     let mut activity = Vec::new();
 
     if let Some(status) = change.status.filter(|_| status_changed) {
-        activity.push(status_activity(&state, status));
+        activity.push(status_activity(&state, status, actor));
     }
 
     if assignee_changed {
@@ -325,7 +385,15 @@ async fn apply(
     })
 }
 
-fn status_activity(state: &IssueState, status: IssueStatus) -> ActivityRow {
+fn status_activity(state: &IssueState, status: IssueStatus, actor: Actor<'_>) -> ActivityRow {
+    if let (Actor::Commit(commit), IssueStatus::Resolved) = (actor, status) {
+        return ActivityRow {
+            issue_id: state.id,
+            kind: ActivityKind::ResolvedByCommit,
+            data: Some(commit.activity_data(state.resolved_in_release.as_deref())),
+        };
+    }
+
     let (kind, data) = match status {
         IssueStatus::Resolved => match &state.resolved_in_release {
             None => (ActivityKind::Resolved, None),
@@ -349,8 +417,8 @@ fn status_activity(state: &IssueState, status: IssueStatus) -> ActivityRow {
     }
 }
 
-/// Writes the activity rows with one insert.
-pub(crate) async fn record(actor: &User, activity: Vec<ActivityRow>) -> laravel::Result<()> {
+/// Writes the activity rows with one insert. A row of a commit has no user.
+pub(crate) async fn record(actor: Actor<'_>, activity: Vec<ActivityRow>) -> laravel::Result<()> {
     if activity.is_empty() {
         return Ok(());
     }
@@ -361,7 +429,7 @@ pub(crate) async fn record(actor: &User, activity: Vec<ActivityRow>) -> laravel:
         .map(|row| {
             Values::new()
                 .set("issue_id", row.issue_id)
-                .set("user_id", actor.id)
+                .set("user_id", actor.user_id())
                 .set("type", row.kind.as_str())
                 .set("data", row.data)
                 .set("created_at", now)

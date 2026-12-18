@@ -154,6 +154,41 @@ describe('ActivityFeed', () => {
         ).toBe('created the Linear issue ENG-42');
     });
 
+    it('describes the commit rows', () => {
+        const data = {
+            sha: '1111111111111111111111111111111111111111',
+            short_sha: '1111111',
+            repository: 'acme/shop',
+            url: 'https://github.com/acme/shop/commit/1111111111111111111111111111111111111111',
+            message: '<img src=x onerror=alert(1)>',
+        };
+
+        expect(
+            describeActivity({
+                ...activity[1],
+                user: null,
+                type: 'resolved_by_commit',
+                data: { ...data, release: 'shop@1.1' },
+            }),
+        ).toBe(
+            'resolved the issue in shop@1.1 with commit 1111111 in acme/shop',
+        );
+        expect(
+            describeActivity({
+                ...activity[1],
+                type: 'resolved_by_commit',
+                data: { ...data, release: null },
+            }),
+        ).toBe('resolved the issue with commit 1111111 in acme/shop');
+        expect(
+            describeActivity({
+                ...activity[1],
+                type: 'commit_referenced',
+                data,
+            }),
+        ).toBe('referenced the issue in commit 1111111 in acme/shop');
+    });
+
     it('describes a regression of the ingest', () => {
         expect(
             describeActivity({

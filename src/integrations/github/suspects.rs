@@ -356,17 +356,17 @@ async fn store(key: &str, value: &impl Serialize) {
 }
 
 /// The SHA in lowercase when it has 40 hex characters.
-fn full_sha(sha: &str) -> Option<String> {
+pub(crate) fn full_sha(sha: &str) -> Option<String> {
     (sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| sha.to_ascii_lowercase())
 }
 
 /// The first line of a commit message, at most 200 characters.
-fn first_line(message: &str) -> String {
+pub(crate) fn first_line(message: &str) -> String {
     cut(message.lines().next().unwrap_or_default().trim(), MAX_MESSAGE_CHARS)
 }
 
 /// The text with no control character and at most `max` characters.
-fn cut(text: &str, max: usize) -> String {
+pub(crate) fn cut(text: &str, max: usize) -> String {
     text.chars().filter(|char| !char.is_control()).take(max).collect()
 }
 

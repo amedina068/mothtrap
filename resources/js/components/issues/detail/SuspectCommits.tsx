@@ -32,7 +32,7 @@ export function reasonText(reason: SuspectReason): string {
 }
 
 /** The URL when it is an `https` URL from the server, else null. */
-function httpsUrl(value: string): string | null {
+export function httpsUrl(value: string): string | null {
     try {
         const url = new URL(value);
 

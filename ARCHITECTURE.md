@@ -45,6 +45,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **GithubApp** | The GitHub App of the instance on one GitHub host. The instance owner creates it from a manifest. Its private key, client secret and webhook secret are encrypted with `APP_KEY`. |
 | **GithubInstallation** | An installation of the GitHub App, linked to one organization. |
 | **IssueSuspectCommit** | One of up to 3 commits that can be the cause of a new issue. `FindSuspectCommits` writes them from the GitHub API. `issue_suspect_lookups` keeps the state of the last lookup of each issue. |
+| **IssueCommitReference** | A commit whose message names an issue in a fix reference, for example `Fixes MOTH-42`. The deploy scan writes it, and resolves the issue in the release of the deploy. `deploy_commit_scans` keeps the scan state of each deploy with a commit. |
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
@@ -132,6 +133,15 @@ issue_suspect_commits         (up to 3 for each issue, unique: issue_id + sha)
 
 issue_suspect_lookups         (the last lookup of each issue)
 └── issue_id (primary key, FK, cascade), status, checked_at, detail
+
+issue_commit_references       (unique: issue_id + sha)
+├── id, issue_id (FK, cascade), project_id (FK, cascade), repository, sha
+├── source (push|pull_request|deploy_scan), pull_request_number, url
+└── message (first line), author_login, release, created_at
+
+deploy_commit_scans           (one for each deploy with a commit)
+└── deploy_id (primary key, FK, cascade), project_id (FK, cascade), status,
+    commits, resolved, detail, created_at, checked_at
 ```
 
 `github_apps.credentials` is a plain text column that holds the output of `laravel::crypt::encrypt`. A lost `APP_KEY` does not stop the load of the row. `GithubApp::read_credentials` then gives an error, and `doctor` reports `key_unreadable`.
@@ -214,7 +224,7 @@ Organization ─┬─< organization_user >─ User
                            └─< Issue ─┬─< Event ─< EventTag
                                       ├─< IssueHourlyCount
                                       ├─< IssueSignal
-                                      └─< IssueComment, IssueActivity, IssueTicket
+                                      └─< IssueComment, IssueActivity, IssueTicket, IssueCommitReference
 ```
 
 Each table has a model in `src/models/`, with its factory. `OrganizationInvitation` holds the open invitations of an organization. `support::event_payload` decodes the payload blob of an event.
@@ -251,8 +261,9 @@ The write operations.
 | `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. The MCP `get-issue` tool accepts the short id in `issue_id`. |
 | `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
-| `queries::deploys` | The deploy rows of a release with their commit links, and `previous`: the last deploy before a release in an environment, with another commit. |
-| `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST and GraphQL calls, the SSRF guard, the webhook, the suspect commits and the tickets. "GitHub App", "Suspect commits" and "Tickets" below give the rules. |
+| `queries::deploys` | The deploy rows of a release with their commit links, `previous`: the last deploy before a release in an environment, with another commit, and `previous_before`: the same for one deploy. |
+| `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST and GraphQL calls, the SSRF guard, the webhook, the suspect commits, the fix references (`refs`) and the tickets. "GitHub App", "Suspect commits", "Resolve by commit" and "Tickets" below give the rules. |
+| `actions::issues::commits` | A commit with a fix reference acts on one issue of a project: the reference row, the rules of a user choice, and the state change with `Actor::Commit`. "Resolve by commit" below gives the rules. |
 | `integrations::linear` | The Linear GraphQL calls, the URL parser of Linear issues and the error texts. "Tickets" below gives the rules. |
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
 | `services::suspect_commits` | The state of the suspect commit lookup of an issue, the queue of `FindSuspectCommits`, the limit of 100 lookups for each project in each hour, and the `suspect_commits` value of the issue page, the REST API and the MCP server. |
@@ -332,7 +343,7 @@ The webhook client (`alerts::webhook_http`) is the only network path of the URL 
 
 The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
 
-The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, `issues:unmute` each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
+The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, `issues:unmute` each minute, the queue of `ExpandReleaseCommit` every 5 minutes, the queue of the deploy scans (`ScanReleaseCommits`) each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
 
 ### Grouping
 
@@ -459,6 +470,21 @@ A new issue of a project with a linked repository gets up to 3 suspect commits: 
 - The issue page has the deferred prop `suspectCommits` (group `suspects`), with `status`, `message`, `checked_at`, `commits` and `can_refresh`. It is null with no repository link, and null for a member when the link has no installation (an admin sees how to connect GitHub). The card polls a `queued` lookup every 10 s. The message and the author show as text only.
 - `POST /projects/{project}/issues/{issue}/suspects` (`handlers::issue_suspects::refresh`) queues the job again. Each member can use it, 5 times each minute.
 - `GET /api/v1/issues/{issue}` has the field `suspect_commits`. The MCP `get-issue` tool puts the same value in `untrusted_event_data.suspect_commits`, because the commit text comes from GitHub.
+
+## Resolve by commit
+
+A commit message with a fix reference, for example `Fixes MOTH-42`, resolves the issue. G5 builds path B of `.council/github-integration/PLAN.md`, section 7: the deploy scan. It needs only outbound calls, so it works behind a firewall. The webhook path (A) is a later slice.
+
+- `integrations::github::refs::parse(text, prefix, app_url)` reads the references: a keyword (`fix`, `fixes`, `fixed`, `close`, `closes`, `closed`, `resolve`, `resolves`, `resolved`, in any case), an optional `:`, then short ids or issue URLs on the host of `APP_URL`, with `,` or `and` between them. A reference with no keyword does not count. The digits end at a word boundary. One text gives at most 20 ids.
+- The ingest queues no job. The schedule runs `jobs::scan_release_commits::queue_new` each minute. It reads the deploys with a commit above the newest scanned deploy id minus 500, and writes one `deploy_commit_scans` row for each new deploy. A deploy that the server got more than 24 hours before is `skipped`, so the first scan after an upgrade resolves nothing with old commits. Each other deploy gets `queued`, and the queue gets `ScanReleaseCommits { deploy_id }` after the commit of the row. The scan state is a table of its own because the ingest writes `deploys`. Thus `EXPECTED_MIGRATION` does not change.
+- The job needs a link that `linked::for_project` accepts, and a deploy that names the repository of the link or no repository. Else it saves `no_repository` or `repository_mismatch`. P is the commit of the last deploy before the deploy in its environment, with another commit (`queries::deploys::previous_before`). With no P (the first deploy of the environment), the job saves `no_previous` and calls no API.
+- The job reads `GET /repos/{owner}/{repo}/compare/{P}...{C}?per_page=100&page=N` (`client::compare`), at most 10 pages: 1,000 commits. GitHub allows at most 100 commits on a page. The token has `contents: read` for the one repository. A status of `behind` or `diverged` is a rollback or a branch change: the job logs one line, saves `rollback` and changes nothing. `identical` gives no commit.
+- For each commit, oldest first, the job reads the references of the whole message. It keeps only the ids of issues of the project of the deploy, with one query, and applies at most 200 references. `actions::issues::commits::resolve_in_release` runs one transaction for each issue: it locks the issue row and inserts the `issue_commit_references` row (insert or ignore on `issue_id` + `sha`). When the row exists, the commit changes nothing, so a second scan of the same range, or a deploy of the same commit to another environment, resolves nothing two times.
+- A user choice wins: a muted issue, an issue resolved with no release, and an issue resolved in a fixed release keep their state. An unresolved issue, and an issue resolved "in the next release", change to "resolved in release R" with `change_state::change_locked`. R is the release of the deploy. The ingest regression rule then reopens the issue on an event of R or of a later release, and keeps it resolved on an event of an older release.
+- `actions::issues::change_state` takes an `Actor`: `Actor::User(&User)` keeps the role check, and `Actor::Commit(&CommitRef)` skips it, because the caller checked the repository link. A `&User` converts into `Actor::User`, so the dashboard, the REST API and the MCP server call it as before. The status row of a commit is `resolved_by_commit`, with `user_id = NULL` and the commit in `data` (`release`, `sha`, `short_sha`, `repository`, `url`, `message`, `author_login`, `pull_request_number`, `source`). The kind `commit_referenced` exists for the webhook path. The resolve sends no alert.
+- The commit URL comes from the link and the SHA, never from the answer of GitHub. The message is its first line, at most 200 characters, with no control character. Mothtrap keeps the GitHub login of the author, never the email.
+- A rate limit releases the job until the reset, with no failed job row. The job allows 3 failed attempts, 60 s, 300 s and 900 s apart, then saves `failed` with a safe text. A `403` gives `no_access`, a `404` or `422` gives `no_commit`, and an answer of more than 2 MiB gives `too_large`. A `done` row has the number of read commits and resolved issues.
+- The issue page has the prop `fixedBy`: the newest 20 references of the issue, with `sha`, `short_sha`, `repository`, `url`, `message`, `author_login`, `source`, `pull_request_number`, `release` and `created_at`. The card **Fixed by commits** shows them as text, and links only an `https` URL.
 
 ## Tickets
 

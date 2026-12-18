@@ -108,6 +108,8 @@ pub enum ActivityKind {
     TicketCreated,
     TicketLinked,
     TicketUnlinked,
+    ResolvedByCommit,
+    CommitReferenced,
 }
 
 impl ActivityKind {
@@ -125,6 +127,8 @@ impl ActivityKind {
             Self::TicketCreated => "ticket_created",
             Self::TicketLinked => "ticket_linked",
             Self::TicketUnlinked => "ticket_unlinked",
+            Self::ResolvedByCommit => "resolved_by_commit",
+            Self::CommitReferenced => "commit_referenced",
         }
     }
 }
@@ -184,6 +188,8 @@ mod tests {
             (ActivityKind::Assigned, "assigned"),
             (ActivityKind::Unassigned, "unassigned"),
             (ActivityKind::Commented, "commented"),
+            (ActivityKind::ResolvedByCommit, "resolved_by_commit"),
+            (ActivityKind::CommitReferenced, "commit_referenced"),
         ];
 
         for (kind, text) in kinds {

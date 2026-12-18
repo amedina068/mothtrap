@@ -102,8 +102,7 @@ pub struct PreviousDeploy {
 
 /// The last deploy before the newest deploy of the release in the environment, whose commit is
 /// not `sha`. `None` when the release has no deploy in the environment, or when no older deploy
-/// has another commit. The suspect commit job (P of section 6.2 of the GitHub plan) reads it, and
-/// the deploy scan of resolve by commit (section 7.3) can read it.
+/// has another commit. The suspect commit job (P of section 6.2 of the GitHub plan) reads it.
 pub async fn previous(
     project_id: ProjectId,
     environment: &str,
@@ -122,10 +121,17 @@ pub async fn previous(
         return Ok(None);
     };
 
+    previous_before(&current, sha).await
+}
+
+/// The last deploy before `current` in its environment, whose commit is not `sha`. `None` when no
+/// older deploy has another commit: the first deploy of the environment. The deploy scan of resolve
+/// by commit (P of section 7.3 of the GitHub plan) reads it.
+pub async fn previous_before(current: &Deploy, sha: &str) -> laravel::Result<Option<PreviousDeploy>> {
     let older: Vec<Deploy> = Deploy::query()
         .filter(
-            Deploy::project_id.eq(project_id)
-                & Deploy::environment.eq(environment)
+            Deploy::project_id.eq(current.project_id)
+                & Deploy::environment.eq(current.environment.as_str())
                 & Deploy::deployed_at.le(current.deployed_at),
         )
         .order_by(Deploy::deployed_at.desc())
