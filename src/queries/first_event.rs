@@ -117,10 +117,10 @@ pub async fn snippets(project_id: ProjectId) -> laravel::Result<Rendered> {
         .unwrap_or_else(|| CLIENT_TOKEN_PLACEHOLDER.to_owned());
 
     let values = BTreeMap::from([
-        ("RUSTYBAR_URL", connection.rustybar.url),
-        ("RUSTYBAR_SERVER_KEY", SERVER_KEY_PLACEHOLDER.to_owned()),
+        ("MOTHTRAP_URL", connection.rustybar.url),
+        ("MOTHTRAP_SERVER_KEY", SERVER_KEY_PLACEHOLDER.to_owned()),
         (
-            "RUSTYBAR_BROWSER_KEY",
+            "MOTHTRAP_BROWSER_KEY",
             connection
                 .rustybar
                 .browser_key

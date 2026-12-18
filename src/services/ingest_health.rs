@@ -1,8 +1,8 @@
 //! The health of the ingest and the size of its spool.
 //!
 //! The ingest runs in the server process of this app and answers `GET /healthz`. A command runs in
-//! another process, so it calls the health URL over HTTP. `RUSTYBAR_INGEST_HEALTH_URL` changes the
-//! URL, and `RUSTYBAR_INGEST=false` turns the check off when another container runs the ingest.
+//! another process, so it calls the health URL over HTTP. `MOTHTRAP_INGEST_HEALTH_URL` changes the
+//! URL, and `MOTHTRAP_INGEST=false` turns the check off when another container runs the ingest.
 
 use std::path::Path;
 
@@ -10,22 +10,22 @@ use laravel::http::client;
 use laravel::prelude::*;
 use serde_json::{Map, Value, json};
 
-use crate::config::rustybar::Rustybar;
+use crate::config::mothtrap::Mothtrap;
 use crate::ingest::config::IngestConfig;
 
 /// The spool is near its limit at this part of the limit.
 pub const SPOOL_WARN_RATIO: f64 = 0.8;
 
 pub fn enabled() -> bool {
-    laravel::config().section::<Rustybar>().ingest_enabled
+    laravel::config().section::<Mothtrap>().ingest_enabled
 }
 
-/// `RUSTYBAR_INGEST_HEALTH_URL`, else `/healthz` of the server of this app.
+/// `MOTHTRAP_INGEST_HEALTH_URL`, else `/healthz` of the server of this app.
 pub fn url() -> String {
     let config = laravel::config();
 
     if let Some(url) = config
-        .section::<Rustybar>()
+        .section::<Mothtrap>()
         .ingest_health_url
         .as_deref()
         .map(str::trim)

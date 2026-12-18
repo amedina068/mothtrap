@@ -37,7 +37,7 @@ export type TestEvent = {
 // token is the client_token prop.
 export type ProjectConnection = {
     rustybar: {
-        // APP_URL with no slash at the end: RUSTYBAR_URL of the SDKs.
+        // APP_URL with no slash at the end: MOTHTRAP_URL of the SDKs.
         url: string;
         // Null when the project has no active browser key.
         browser_key: string | null;

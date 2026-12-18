@@ -56,12 +56,12 @@ A project from before v0.4.0 got its server key from a migration, and nobody saw
 2. Add the values to `.env` and to the secrets of the deploy:
 
    ```dotenv
-   RUSTYBAR_URL=https://errors.example.com
-   RUSTYBAR_KEY=rbs_...
-   RUSTYBAR_SEND_USER_EMAIL=true
+   MOTHTRAP_URL=https://errors.example.com
+   MOTHTRAP_KEY=rbs_...
+   MOTHTRAP_SEND_USER_EMAIL=true
    ```
 
-   `RUSTYBAR_URL` is the base URL of the rustybar instance, with no `/api/1/`. `RUSTYBAR_SEND_USER_EMAIL=true` replaces `capture_email => true`. The default user resolver reads `Auth::user()`, so `person_fn` needs no replacement.
+   `MOTHTRAP_URL` is the base URL of the rustybar instance, with no `/api/1/`. `MOTHTRAP_SEND_USER_EMAIL=true` replaces `capture_email => true`. The default user resolver reads `Auth::user()`, so `person_fn` needs no replacement.
 
 3. In `config/logging.php`, add the channel:
 
@@ -81,7 +81,7 @@ A project from before v0.4.0 got its server key from a migration, and nobody saw
 7. Set the release in the deploy script, before `config:cache`:
 
    ```sh
-   export RUSTYBAR_RELEASE="$(git rev-parse --short HEAD)"
+   export MOTHTRAP_RELEASE="$(git rev-parse --short HEAD)"
    ```
 
    Without this variable, the SDK reads the commit from `.git/HEAD`.
@@ -98,14 +98,14 @@ The options of the `rollbar` channel and their rustybar replacements:
 
 | rollbar-laravel | rustybar-laravel |
 |---|---|
-| `access_token`, `ROLLBAR_TOKEN` | `RUSTYBAR_KEY`, the server key |
-| `endpoint`, `ROLLBAR_ENDPOINT` | `RUSTYBAR_URL`, the base URL of the instance |
-| `environment` | `RUSTYBAR_ENVIRONMENT`. The default is `APP_ENV`. |
-| `code_version` | `RUSTYBAR_RELEASE`. The default is the commit of `.git/HEAD`. |
+| `access_token`, `ROLLBAR_TOKEN` | `MOTHTRAP_KEY`, the server key |
+| `endpoint`, `ROLLBAR_ENDPOINT` | `MOTHTRAP_URL`, the base URL of the instance |
+| `environment` | `MOTHTRAP_ENVIRONMENT`. The default is `APP_ENV`. |
+| `code_version` | `MOTHTRAP_RELEASE`. The default is the commit of `.git/HEAD`. |
 | `person_fn` | No setting. The default resolver reads `Auth::user()`. For other fields, call `Rustybar::resolveUserUsing()`. |
-| `capture_email` | `RUSTYBAR_SEND_USER_EMAIL` |
-| `capture_username` | `RUSTYBAR_SEND_USER_NAME` |
-| `capture_ip` | `RUSTYBAR_SEND_USER_IP` |
+| `capture_email` | `MOTHTRAP_SEND_USER_EMAIL` |
+| `capture_username` | `MOTHTRAP_SEND_USER_NAME` |
+| `capture_ip` | `MOTHTRAP_SEND_USER_IP` |
 | `level` | `level` of the `rustybar` channel |
 | `scrub_fields` | `scrub_fields` in `config/rustybar.php` |
 | `check_ignore` | `before_send` in `config/rustybar.php` |
@@ -124,8 +124,8 @@ To publish `config/rustybar.php`, run `php artisan vendor:publish --tag=rustybar
 2. Set the URL and the server key in the environment:
 
    ```dotenv
-   RUSTYBAR_URL=https://errors.example.com
-   RUSTYBAR_KEY=rbs_...
+   MOTHTRAP_URL=https://errors.example.com
+   MOTHTRAP_KEY=rbs_...
    ```
 
 3. Replace `Rollbar::init([...])` with `Rustybar::init([...])`, as early as possible in the app:
@@ -153,10 +153,10 @@ To publish `config/rustybar.php`, run `php artisan vendor:publish --tag=rustybar
 
    | rollbar-php | rustybar-php |
    |---|---|
-   | `access_token` | `key`, or `RUSTYBAR_KEY` |
-   | `endpoint` | `url`, or `RUSTYBAR_URL` |
+   | `access_token` | `key`, or `MOTHTRAP_KEY` |
+   | `endpoint` | `url`, or `MOTHTRAP_URL` |
    | `environment` | `environment` |
-   | `code_version` | `release`, or `RUSTYBAR_RELEASE` |
+   | `code_version` | `release`, or `MOTHTRAP_RELEASE` |
    | `capture_email`, `capture_username`, `capture_ip` | `send_user_email`, `send_user_name`, `send_user_ip` |
    | `scrub_fields` | `scrub_fields` |
    | `check_ignore` | `before_send`. Return `null` to drop the event. |
@@ -166,7 +166,7 @@ To publish `config/rustybar.php`, run `php artisan vendor:publish --tag=rustybar
 
 The browser SDKs send with the browser key (`rbp_`). Never put the server key (`rbs_`) in the front end. If you do, rustybar refuses the requests and the Keys page shows a warning.
 
-The browser key is public. Each visitor of the page can read it and copy it. The ingest limits the events of each client address that sends with a browser key (`RUSTYBAR_BROWSER_RATE_LIMIT`, 100 each minute by default).
+The browser key is public. Each visitor of the page can read it and copy it. The ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
 ### A Vue app with Inertia
 
@@ -180,9 +180,9 @@ The browser key is public. Each visitor of the page can read it and copy it. The
 2. Add the values to `.env`:
 
    ```dotenv
-   VITE_RUSTYBAR_URL="${RUSTYBAR_URL}"
-   VITE_RUSTYBAR_BROWSER_KEY=rbp_...
-   VITE_RUSTYBAR_RELEASE="${RUSTYBAR_RELEASE}"
+   VITE_MOTHTRAP_URL="${MOTHTRAP_URL}"
+   VITE_MOTHTRAP_BROWSER_KEY=rbp_...
+   VITE_MOTHTRAP_RELEASE="${MOTHTRAP_RELEASE}"
    ```
 
 3. In `resources/js/app.js` (or `app.ts`), install the plugin in `setup` of `createInertiaApp`:
@@ -195,10 +195,10 @@ The browser key is public. Each visitor of the page can read it and copy it. The
    // in setup({ el, App, props, plugin }):
    const app = createApp({ render: () => h(App, props) }).use(plugin)
    app.use(createRustybar({
-     url: import.meta.env.VITE_RUSTYBAR_URL,
-     key: import.meta.env.VITE_RUSTYBAR_BROWSER_KEY,
+     url: import.meta.env.VITE_MOTHTRAP_URL,
+     key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,
      environment: import.meta.env.MODE,
-     release: import.meta.env.VITE_RUSTYBAR_RELEASE,
+     release: import.meta.env.VITE_MOTHTRAP_RELEASE,
    }))
    instrumentInertia(router, {
      user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),

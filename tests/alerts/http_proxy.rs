@@ -18,7 +18,7 @@ use tokio::net::TcpListener;
 const INNER_TEST: &str = "http_proxy::the_client_ignores_the_proxy_variables_in_the_child";
 
 /// The variable that tells the inner test that it runs in the child process.
-const CHILD_MARKER: &str = "RUSTYBAR_PROXY_TEST_CHILD";
+const CHILD_MARKER: &str = "MOTHTRAP_PROXY_TEST_CHILD";
 
 const PROXY_VARIABLES: [&str; 6] = [
     "HTTP_PROXY",

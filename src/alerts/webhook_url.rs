@@ -7,7 +7,7 @@
 //! Each URL must resolve only to public addresses. The check reads the A and AAAA records, and one
 //! blocked record blocks the host. Loopback, link-local, multicast, "this network" and the cloud
 //! metadata addresses are always blocked. The private networks (RFC 1918, CGNAT and IPv6 ULA) are
-//! blocked unless `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS` is true. An IPv6 address that holds an IPv4
+//! blocked unless `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS` is true. An IPv6 address that holds an IPv4
 //! address (mapped, compatible, NAT64, local-use NAT64 and 6to4) gets the IPv4 rules.
 //!
 //! The check runs on save and again on each send. The send connects only to the addresses that
@@ -26,7 +26,7 @@ use url::Host;
 use crate::alerts::senders::ChannelType;
 use crate::alerts::senders::url::mask;
 use crate::alerts::webhook_http::WebhookHttp;
-use crate::config::rustybar::Rustybar;
+use crate::config::mothtrap::Mothtrap;
 
 const SLACK_PREFIXES: &[&str] = &["https://hooks.slack.com/"];
 
@@ -54,7 +54,7 @@ const ALWAYS_BLOCKED: &[(&str, u8)] = &[
     ("fd00:ec2::254", 128),  // the IPv6 metadata service of AWS
 ];
 
-/// Blocked unless `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS` is true.
+/// Blocked unless `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS` is true.
 const PRIVATE: &[(&str, u8)] = &[
     ("10.0.0.0", 8),
     ("172.16.0.0", 12),
@@ -227,9 +227,9 @@ fn literal(url: Url, address: IpAddr, allow_private: bool) -> Result<CheckedUrl,
     Ok(CheckedUrl { url, pin: None })
 }
 
-/// Whether the opt-in `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS` is on.
+/// Whether the opt-in `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS` is on.
 pub fn allow_private() -> bool {
-    laravel::config().section::<Rustybar>().allow_private_webhooks
+    laravel::config().section::<Mothtrap>().allow_private_webhooks
 }
 
 fn blocked_message(allow_private: bool) -> Refused {
@@ -238,7 +238,7 @@ fn blocked_message(allow_private: bool) -> Refused {
     } else {
         Refused::new(
             "The URL must not point to a private, loopback, link-local, multicast or metadata address. To send to a \
-             private network, set RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true.",
+             private network, set MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true.",
         )
     }
 }

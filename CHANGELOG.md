@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The variables of the server start with `MOTHTRAP_`, for example `MOTHTRAP_SPOOL_DIR` and `MOTHTRAP_TOKEN`. The old `RUSTYBAR_*` names work until v1.0.0: the app reads `MOTHTRAP_X` first, then `RUSTYBAR_X`. One helper (`config::env_names`) does this fallback for each variable. When an old name has a value, the server, the queue worker and the scheduler log one warning at start. The new `doctor` check `env_names` lists each old name with its new name. The scripts of the Docker image, `install.sh` and the two compose files also read the old names. `.env.example`, `INSTALL.md`, the README and the docs use the new names. The SDK snippets use the new SDK names, for example `MOTHTRAP_URL` and `MOTHTRAP_KEY`.
+- The image sets the spool folder `/data/spool` in its start script, not in an `ENV` line, so an old `RUSTYBAR_SPOOL_DIR` still works. The folder does not change.
+
 ## [0.4.0] - 2026-12-17
 
 rustybar now has its own SDKs and its own ingest protocol. The Sentry and Rollbar SDKs still work in this version, but they are deprecated. v1.0.0 removes them, not before 2027-03-17. To move an app, read [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) or [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md).

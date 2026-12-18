@@ -222,7 +222,7 @@ jobs:
       DB_PORT: 5432
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
-      RUSTYBAR_SPOOL_DIR: /tmp/rustybar-spool
+      MOTHTRAP_SPOOL_DIR: /tmp/rustybar-spool
       SERVER_PORT: 8000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

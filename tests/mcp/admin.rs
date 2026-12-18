@@ -126,7 +126,7 @@ async fn run_doctor_returns_checks_and_a_summary_and_runs_no_fix(_app: Applicati
 fn token_url_app() -> Application {
     app::testing::configure()
         .with_env(
-            "RUSTYBAR_INGEST_HEALTH_URL",
+            "MOTHTRAP_INGEST_HEALTH_URL",
             "http://127.0.0.1:8081/healthz?key=a1b2c3d4e5f60718293a4b5c6d7e8f90",
         )
         .create()

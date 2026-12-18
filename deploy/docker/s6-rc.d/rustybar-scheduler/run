@@ -1,11 +1,11 @@
 #!/command/with-contenv sh
 # The scheduler runs the tasks of src/console/mod.rs each minute.
-# Set RUSTYBAR_SCHEDULER=false when another container runs the scheduler.
+# Set MOTHTRAP_SCHEDULER=false when another container runs the scheduler.
 # The command prints a line each minute, so its standard output goes to
 # /dev/null. Errors still go to the log.
 . /etc/rustybar/env.sh
 
-if [ "${RUSTYBAR_SCHEDULER:-true}" != "true" ]; then
+if [ "${MOTHTRAP_SCHEDULER:-true}" != "true" ]; then
     exec s6-pause
 fi
 

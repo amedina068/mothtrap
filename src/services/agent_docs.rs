@@ -19,7 +19,7 @@ pub const SDKS: [(&str, &str); 4] = [
 ];
 
 /// The env variable that holds the API token in the connect lines.
-pub const TOKEN_ENV: &str = "RUSTYBAR_TOKEN";
+pub const TOKEN_ENV: &str = "MOTHTRAP_TOKEN";
 
 const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted rustybar instance collects from the rustybar, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.";
 

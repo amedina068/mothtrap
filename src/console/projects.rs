@@ -238,7 +238,7 @@ pub async fn project_keys(
     output
         .console
         .table(["ID", "Name", "Kind", "Active", "Key", "DSN"], rows);
-    output.line(format!("  rustybar URL (RUSTYBAR_URL): {}", text(&rustybar["url"])));
+    output.line(format!("  rustybar URL (MOTHTRAP_URL): {}", text(&rustybar["url"])));
     output.line(format!(
         "  Rollbar endpoint (rollbar-php, rollbar-laravel, pyrollbar): {}",
         rollbar.endpoint

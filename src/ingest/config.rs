@@ -1,27 +1,30 @@
-//! The settings of the ingest, from the `RUSTYBAR_*` variables.
+//! The settings of the ingest, from the `MOTHTRAP_*` variables. Each variable also reads its old
+//! `RUSTYBAR_*` name (see `config::env_names`).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use laravel::config::Section;
 
+use crate::config::env_names;
+
 use crate::ingest::http::deprecation::{SUNSET_VARIABLE, parse_sunset};
 
-/// The spool folder when `RUSTYBAR_SPOOL_DIR` is not set, relative to the base path.
+/// The spool folder when `MOTHTRAP_SPOOL_DIR` is not set, relative to the base path.
 pub const DEFAULT_SPOOL_DIR: &str = "storage/app/spool";
-/// The spool limit in MiB when `RUSTYBAR_SPOOL_MAX_MB` is not set.
+/// The spool limit in MiB when `MOTHTRAP_SPOOL_MAX_MB` is not set.
 pub const DEFAULT_SPOOL_MAX_MB: u64 = 512;
 /// The events of one database transaction. SQLite has one writer, so a batch must stay short.
 pub const DEFAULT_BATCH_SIZE: usize = 500;
 /// The events that a project accepts each minute when its key and the project have no rate
-/// limit. `RUSTYBAR_DEFAULT_RATE_LIMIT` changes it.
+/// limit. `MOTHTRAP_DEFAULT_RATE_LIMIT` changes it.
 pub const DEFAULT_RATE_LIMIT: i64 = 1000;
 /// The events that one client address can send each minute with a browser key, on the v1 route.
 /// A browser key is public, so this limit comes before the limits of the key and the project.
-/// `RUSTYBAR_BROWSER_RATE_LIMIT` changes it.
+/// `MOTHTRAP_BROWSER_RATE_LIMIT` changes it.
 pub const DEFAULT_BROWSER_RATE_LIMIT: i64 = 100;
 /// The part of the spool, in percent, that one project can fill.
-/// `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT` changes it.
+/// `MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT` changes it.
 pub const DEFAULT_SPOOL_PROJECT_MAX_PERCENT: u64 = 50;
 /// The time between two schema checks while the worker waits for the schema.
 pub const DEFAULT_SCHEMA_POLL: Duration = Duration::from_secs(2);
@@ -33,36 +36,46 @@ pub const DEFAULT_BODY_TIMEOUT: Duration = Duration::from_secs(30);
 /// checked key gets 429.
 pub const DEFAULT_UNVERIFIED_BODY_BYTES: usize = 32 * 1024 * 1024;
 
-/// The raw `RUSTYBAR_*` variables of the ingest. `settings` checks them. An empty value is the
+/// The raw `MOTHTRAP_*` variables of the ingest. `settings` checks them. An empty value is the
 /// same as no value.
 #[derive(Debug, Clone, Section)]
 pub struct IngestConfig {
     /// The spool folder. Relative paths start at the base path.
-    #[env("RUSTYBAR_SPOOL_DIR")]
+    #[env(with = spool_dir)]
     pub spool_dir: Option<String>,
     /// The spool limit in MiB.
-    #[env("RUSTYBAR_SPOOL_MAX_MB")]
+    #[env(with = spool_max_mb)]
     pub spool_max_mb: Option<String>,
     /// The events of one database transaction.
-    #[env("RUSTYBAR_INGEST_BATCH")]
+    #[env(with = batch)]
     pub batch: Option<String>,
     /// The events of a project each minute when its key and the project have no limit.
-    #[env("RUSTYBAR_DEFAULT_RATE_LIMIT")]
+    #[env(with = default_rate_limit)]
     pub default_rate_limit: Option<String>,
     /// The part of the spool, in percent, that one project can fill.
-    #[env("RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT")]
+    #[env(with = spool_project_max_percent)]
     pub spool_project_max_percent: Option<String>,
     /// The events of one client address each minute with a browser key.
-    #[env("RUSTYBAR_BROWSER_RATE_LIMIT")]
+    #[env(with = browser_rate_limit)]
     pub browser_rate_limit: Option<String>,
     /// The removal date of the Sentry and Rollbar routes, for the `Sunset` header. No value means
     /// no header.
-    #[env("RUSTYBAR_LEGACY_SUNSET")]
+    #[env(with = legacy_sunset)]
     pub legacy_sunset: Option<String>,
 }
 
+env_names::readers! {
+    spool_dir => "MOTHTRAP_SPOOL_DIR",
+    spool_max_mb => "MOTHTRAP_SPOOL_MAX_MB",
+    batch => "MOTHTRAP_INGEST_BATCH",
+    default_rate_limit => "MOTHTRAP_DEFAULT_RATE_LIMIT",
+    spool_project_max_percent => "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT",
+    browser_rate_limit => "MOTHTRAP_BROWSER_RATE_LIMIT",
+    legacy_sunset => "MOTHTRAP_LEGACY_SUNSET",
+}
+
 impl IngestConfig {
-    /// Whether `RUSTYBAR_SPOOL_DIR` has a value.
+    /// Whether `MOTHTRAP_SPOOL_DIR` has a value.
     pub fn has_spool_dir(&self) -> bool {
         present(self.spool_dir.as_ref()).is_some()
     }
@@ -72,13 +85,13 @@ impl IngestConfig {
     pub fn settings(&self, base_path: &std::path::Path) -> Result<Settings, String> {
         Settings::from_lookup(|name| {
             let value = match name {
-                "RUSTYBAR_SPOOL_DIR" => &self.spool_dir,
-                "RUSTYBAR_SPOOL_MAX_MB" => &self.spool_max_mb,
-                "RUSTYBAR_INGEST_BATCH" => &self.batch,
-                "RUSTYBAR_DEFAULT_RATE_LIMIT" => &self.default_rate_limit,
-                "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT" => &self.spool_project_max_percent,
-                "RUSTYBAR_BROWSER_RATE_LIMIT" => &self.browser_rate_limit,
-                "RUSTYBAR_LEGACY_SUNSET" => &self.legacy_sunset,
+                "MOTHTRAP_SPOOL_DIR" => &self.spool_dir,
+                "MOTHTRAP_SPOOL_MAX_MB" => &self.spool_max_mb,
+                "MOTHTRAP_INGEST_BATCH" => &self.batch,
+                "MOTHTRAP_DEFAULT_RATE_LIMIT" => &self.default_rate_limit,
+                "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT" => &self.spool_project_max_percent,
+                "MOTHTRAP_BROWSER_RATE_LIMIT" => &self.browser_rate_limit,
+                "MOTHTRAP_LEGACY_SUNSET" => &self.legacy_sunset,
                 _ => return None,
             };
             value.clone()
@@ -120,7 +133,7 @@ pub struct Settings {
     /// The time between two schema checks while the worker waits for the schema. A test sets 0,
     /// so it does not wait for the next check.
     pub schema_poll: Duration,
-    /// The removal date of the Sentry and Rollbar routes (`RUSTYBAR_LEGACY_SUNSET`). The legacy
+    /// The removal date of the Sentry and Rollbar routes (`MOTHTRAP_LEGACY_SUNSET`). The legacy
     /// routes send it in the `Sunset` header.
     pub legacy_sunset: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -149,9 +162,9 @@ impl Settings {
         (self.spool_max_bytes.saturating_mul(self.spool_project_max_percent) / 100).max(1)
     }
 
-    /// Reads `RUSTYBAR_SPOOL_DIR`, `RUSTYBAR_SPOOL_MAX_MB`, `RUSTYBAR_INGEST_BATCH`,
-    /// `RUSTYBAR_DEFAULT_RATE_LIMIT`, `RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`,
-    /// `RUSTYBAR_BROWSER_RATE_LIMIT` and `RUSTYBAR_LEGACY_SUNSET`. An empty value is the same as no
+    /// Reads `MOTHTRAP_SPOOL_DIR`, `MOTHTRAP_SPOOL_MAX_MB`, `MOTHTRAP_INGEST_BATCH`,
+    /// `MOTHTRAP_DEFAULT_RATE_LIMIT`, `MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT`,
+    /// `MOTHTRAP_BROWSER_RATE_LIMIT` and `MOTHTRAP_LEGACY_SUNSET`. An empty value is the same as no
     /// value.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let var = |name: &str| {
@@ -159,45 +172,45 @@ impl Settings {
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty())
         };
-        let mut settings = Settings::new(var("RUSTYBAR_SPOOL_DIR").unwrap_or_else(|| DEFAULT_SPOOL_DIR.into()));
-        if let Some(value) = var("RUSTYBAR_SPOOL_MAX_MB") {
+        let mut settings = Settings::new(var("MOTHTRAP_SPOOL_DIR").unwrap_or_else(|| DEFAULT_SPOOL_DIR.into()));
+        if let Some(value) = var("MOTHTRAP_SPOOL_MAX_MB") {
             let mb: u64 = value.parse().ok().filter(|mb| *mb > 0).ok_or_else(|| {
                 format!(
-                    "RUSTYBAR_SPOOL_MAX_MB is \"{value}\". Use a number of MiB that is more than 0, for example 512."
+                    "MOTHTRAP_SPOOL_MAX_MB is \"{value}\". Use a number of MiB that is more than 0, for example 512."
                 )
             })?;
             settings.spool_max_bytes = mb.checked_mul(1024 * 1024).ok_or_else(|| {
                 format!(
-                    "RUSTYBAR_SPOOL_MAX_MB is \"{value}\". Use a number of MiB that is more than 0, for example 512."
+                    "MOTHTRAP_SPOOL_MAX_MB is \"{value}\". Use a number of MiB that is more than 0, for example 512."
                 )
             })?;
         }
-        if let Some(value) = var("RUSTYBAR_INGEST_BATCH") {
+        if let Some(value) = var("MOTHTRAP_INGEST_BATCH") {
             settings.batch_size = value.parse().ok().filter(|n| *n > 0).ok_or_else(|| {
-                format!("RUSTYBAR_INGEST_BATCH is \"{value}\". Use a number that is more than 0, for example 500.")
+                format!("MOTHTRAP_INGEST_BATCH is \"{value}\". Use a number that is more than 0, for example 500.")
             })?;
         }
-        if let Some(value) = var("RUSTYBAR_DEFAULT_RATE_LIMIT") {
+        if let Some(value) = var("MOTHTRAP_DEFAULT_RATE_LIMIT") {
             let limit: i64 = value.parse().ok().filter(|n| *n >= 0).ok_or_else(|| {
                 format!(
-                    "RUSTYBAR_DEFAULT_RATE_LIMIT is \"{value}\". Use the events of a project each minute, for example 1000. Use 0 for no default limit."
+                    "MOTHTRAP_DEFAULT_RATE_LIMIT is \"{value}\". Use the events of a project each minute, for example 1000. Use 0 for no default limit."
                 )
             })?;
             settings.default_rate_limit = (limit > 0).then_some(limit);
         }
-        if let Some(value) = var("RUSTYBAR_BROWSER_RATE_LIMIT") {
+        if let Some(value) = var("MOTHTRAP_BROWSER_RATE_LIMIT") {
             let limit: i64 = value.parse().ok().filter(|n| *n >= 0).ok_or_else(|| {
                 format!(
-                    "RUSTYBAR_BROWSER_RATE_LIMIT is \"{value}\". Use the events of one client address each minute, for example 100. Use 0 for no limit."
+                    "MOTHTRAP_BROWSER_RATE_LIMIT is \"{value}\". Use the events of one client address each minute, for example 100. Use 0 for no limit."
                 )
             })?;
             settings.browser_rate_limit = (limit > 0).then_some(limit);
         }
-        if let Some(value) = var("RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT") {
+        if let Some(value) = var("MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT") {
             settings.spool_project_max_percent =
                 value.parse().ok().filter(|n| (1..=100).contains(n)).ok_or_else(|| {
                     format!(
-                        "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT is \"{value}\". Use a number from 1 to 100, for example 50."
+                        "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT is \"{value}\". Use a number from 1 to 100, for example 50."
                     )
                 })?;
         }
@@ -215,8 +228,8 @@ mod tests {
     #[test]
     fn the_abuse_settings_read_the_environment() {
         let settings = Settings::from_lookup(|name| match name {
-            "RUSTYBAR_DEFAULT_RATE_LIMIT" => Some("250".into()),
-            "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT" => Some("30".into()),
+            "MOTHTRAP_DEFAULT_RATE_LIMIT" => Some("250".into()),
+            "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT" => Some("30".into()),
             _ => None,
         })
         .unwrap();
@@ -230,22 +243,22 @@ mod tests {
         assert!(defaults.decode_slots >= 2);
 
         // 0 turns the default rate limit off.
-        let off = Settings::from_lookup(|name| (name == "RUSTYBAR_DEFAULT_RATE_LIMIT").then(|| "0".into())).unwrap();
+        let off = Settings::from_lookup(|name| (name == "MOTHTRAP_DEFAULT_RATE_LIMIT").then(|| "0".into())).unwrap();
         assert_eq!(off.default_rate_limit, None);
 
         for value in ["x", "-1"] {
             assert!(
-                Settings::from_lookup(|name| (name == "RUSTYBAR_DEFAULT_RATE_LIMIT").then(|| value.into())).is_err(),
+                Settings::from_lookup(|name| (name == "MOTHTRAP_DEFAULT_RATE_LIMIT").then(|| value.into())).is_err(),
                 "{value}"
             );
-            let error = Settings::from_lookup(|name| (name == "RUSTYBAR_BROWSER_RATE_LIMIT").then(|| value.into()))
+            let error = Settings::from_lookup(|name| (name == "MOTHTRAP_BROWSER_RATE_LIMIT").then(|| value.into()))
                 .unwrap_err();
-            assert!(error.starts_with("RUSTYBAR_BROWSER_RATE_LIMIT is"), "{error}");
+            assert!(error.starts_with("MOTHTRAP_BROWSER_RATE_LIMIT is"), "{error}");
         }
 
         // The limit of a browser address: a number, and 0 turns it off.
         let browser = |value: &'static str| {
-            Settings::from_lookup(|name| (name == "RUSTYBAR_BROWSER_RATE_LIMIT").then(|| value.into()))
+            Settings::from_lookup(|name| (name == "MOTHTRAP_BROWSER_RATE_LIMIT").then(|| value.into()))
                 .unwrap()
                 .browser_rate_limit
         };
@@ -253,7 +266,7 @@ mod tests {
         assert_eq!(browser("0"), None);
         for value in ["0", "101", "x"] {
             assert!(
-                Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT").then(|| value.into()))
+                Settings::from_lookup(|name| (name == "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT").then(|| value.into()))
                     .is_err(),
                 "{value}"
             );
@@ -263,8 +276,8 @@ mod tests {
     #[test]
     fn the_settings_read_the_environment() {
         let settings = Settings::from_lookup(|name| match name {
-            "RUSTYBAR_SPOOL_DIR" => Some("/tmp/spool".into()),
-            "RUSTYBAR_SPOOL_MAX_MB" => Some("64".into()),
+            "MOTHTRAP_SPOOL_DIR" => Some("/tmp/spool".into()),
+            "MOTHTRAP_SPOOL_MAX_MB" => Some("64".into()),
             _ => None,
         })
         .unwrap();
@@ -277,14 +290,14 @@ mod tests {
         assert_eq!(defaults.spool_max_bytes, 512 * 1024 * 1024);
 
         // An empty value is no value.
-        let empty = Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_MAX_MB").then(String::new)).unwrap();
+        let empty = Settings::from_lookup(|name| (name == "MOTHTRAP_SPOOL_MAX_MB").then(String::new)).unwrap();
         assert_eq!(empty.spool_max_bytes, 512 * 1024 * 1024);
 
-        assert!(Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_MAX_MB").then(|| "x".into())).is_err());
+        assert!(Settings::from_lookup(|name| (name == "MOTHTRAP_SPOOL_MAX_MB").then(|| "x".into())).is_err());
         // The size in bytes does not fit in a u64: the same error, not a wrap or a panic.
         let huge = (u64::MAX / 1024).to_string();
-        let error = Settings::from_lookup(|name| (name == "RUSTYBAR_SPOOL_MAX_MB").then(|| huge.clone())).unwrap_err();
-        assert!(error.starts_with("RUSTYBAR_SPOOL_MAX_MB is"), "{error}");
+        let error = Settings::from_lookup(|name| (name == "MOTHTRAP_SPOOL_MAX_MB").then(|| huge.clone())).unwrap_err();
+        assert!(error.starts_with("MOTHTRAP_SPOOL_MAX_MB is"), "{error}");
     }
 
     #[test]
@@ -292,14 +305,14 @@ mod tests {
         assert_eq!(Settings::from_lookup(|_| None).unwrap().legacy_sunset, None);
 
         let settings =
-            Settings::from_lookup(|name| (name == "RUSTYBAR_LEGACY_SUNSET").then(|| "2027-04-01".into())).unwrap();
+            Settings::from_lookup(|name| (name == "MOTHTRAP_LEGACY_SUNSET").then(|| "2027-04-01".into())).unwrap();
         assert_eq!(
             settings.legacy_sunset.map(|time| time.to_rfc3339()).as_deref(),
             Some("2027-04-01T00:00:00+00:00")
         );
 
         let error =
-            Settings::from_lookup(|name| (name == "RUSTYBAR_LEGACY_SUNSET").then(|| "soon".into())).unwrap_err();
-        assert!(error.starts_with("RUSTYBAR_LEGACY_SUNSET is"), "{error}");
+            Settings::from_lookup(|name| (name == "MOTHTRAP_LEGACY_SUNSET").then(|| "soon".into())).unwrap_err();
+        assert!(error.starts_with("MOTHTRAP_LEGACY_SUNSET is"), "{error}");
     }
 }

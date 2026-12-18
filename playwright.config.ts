@@ -8,7 +8,7 @@ import { binary, servers } from './tests/e2e/servers';
  * uses (see tests/e2e/servers.ts). `rustybar e2e:seed` deletes and seeds
  * the main database first. `rustybar e2e:first-run fresh` makes the empty
  * database of the first-run journey. Both commands are hidden and refuse
- * to run without RUSTYBAR_E2E=1.
+ * to run without MOTHTRAP_E2E=1.
  *
  * Set E2E_BINARY to the binary to test. The default is
  * target/debug/rustybar, so run `cargo build` first.

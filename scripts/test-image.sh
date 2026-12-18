@@ -272,7 +272,7 @@ fi
 # period of 1 second. The health check must show "waiting" and must not
 # become unhealthy. Then the start script stops the container.
 docker run -d --name "$slow" -v "$slow:/data" \
-    -e DB_CONNECTION=pgsql -e DB_HOST=192.0.2.1 -e RUSTYBAR_DB_WAIT_SECONDS=20 \
+    -e DB_CONNECTION=pgsql -e DB_HOST=192.0.2.1 -e MOTHTRAP_DB_WAIT_SECONDS=20 \
     --health-start-period=1s --health-start-interval=1s --health-interval=2s --health-retries=3 \
     "$image" > /dev/null
 states=""

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::mcp::ADMIN_HANDLE;
 
 pub const SERVER_NAME: &str = "rustybar";
-pub const TOKEN_ENV: &str = "RUSTYBAR_TOKEN";
+pub const TOKEN_ENV: &str = "MOTHTRAP_TOKEN";
 pub const CLIENTS: [&str; 4] = ["claude", "codex", "cursor", "json"];
 
 /// The upgrade note for the MCP configs of v0.2.0. The image has no `php` command, so a config
@@ -86,15 +86,15 @@ pub fn codex_toml() -> String {
     )
 }
 
-/// The container name when `RUSTYBAR_CONTAINER` is not set, as in `install.sh`.
+/// The container name when `MOTHTRAP_CONTAINER` is not set, as in `install.sh`.
 pub const DEFAULT_CONTAINER: &str = "rustybar";
 
-/// The name of the container of this app (`RUSTYBAR_CONTAINER`), for the `docker exec`
+/// The name of the container of this app (`MOTHTRAP_CONTAINER`), for the `docker exec`
 /// commands that the app prints.
 pub fn container() -> String {
     container_from(
         laravel::config()
-            .section::<crate::config::rustybar::Rustybar>()
+            .section::<crate::config::mothtrap::Mothtrap>()
             .container
             .clone(),
     )

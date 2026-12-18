@@ -91,7 +91,7 @@ fi
 # Postgres, DB_HOST or DATABASE_URL). A host that drops the packets does not
 # answer a connection. Each attempt has a time limit of 5 seconds, so the
 # wait stops after the time limit of the setting.
-wait_seconds="${RUSTYBAR_DB_WAIT_SECONDS:-${AUTORUN_LARAVEL_MIGRATION_TIMEOUT:-300}}"
+wait_seconds="${MOTHTRAP_DB_WAIT_SECONDS:-${AUTORUN_LARAVEL_MIGRATION_TIMEOUT:-300}}"
 wait_start="$(date +%s)"
 until status="$(timeout 5 /app/rustybar migrate:status --no-interaction 2>&1)"; do
     waited=$(($(date +%s) - wait_start))
@@ -139,9 +139,9 @@ if [ -z "${APP_KEY:-}" ]; then
     echo "   The key encrypts the sessions and the notification settings."
 fi
 
-# 4. The migrations. Set RUSTYBAR_MIGRATE=false when another container runs
+# 4. The migrations. Set MOTHTRAP_MIGRATE=false when another container runs
 # them. AUTORUN_ENABLED=false of the v0.2.0 image has the same effect.
-if [ "${RUSTYBAR_MIGRATE:-${AUTORUN_ENABLED:-true}}" = "true" ]; then
+if [ "${MOTHTRAP_MIGRATE:-${AUTORUN_ENABLED:-true}}" = "true" ]; then
     if ! /app/rustybar migrate --force --no-interaction; then
         fail "The migrations failed. Read the lines above."
     fi

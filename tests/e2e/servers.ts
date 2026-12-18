@@ -74,7 +74,7 @@ function server(port: number, suffix: '' | '_first_run') {
         url,
         env: {
             ...database(suffix),
-            RUSTYBAR_E2E: '1',
+            MOTHTRAP_E2E: '1',
             APP_ENV: 'local',
             APP_DEBUG: 'false',
             APP_KEY,
@@ -90,8 +90,8 @@ function server(port: number, suffix: '' | '_first_run') {
             BCRYPT_ROUNDS: '4',
             LOG_CHANNEL: 'stderr',
             LOG_LEVEL: 'warn',
-            RUSTYBAR_SPOOL_DIR: path.resolve(`tests/e2e/.state/spool-${name}`),
-            RUSTYBAR_SETUP_NONCE_FILE: path.resolve(
+            MOTHTRAP_SPOOL_DIR: path.resolve(`tests/e2e/.state/spool-${name}`),
+            MOTHTRAP_SETUP_NONCE_FILE: path.resolve(
                 `tests/e2e/.state/setup_nonce-${name}`,
             ),
         },

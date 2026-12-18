@@ -89,7 +89,7 @@ def compose_env(run: Run) -> dict[str, str]:
     env = dict(os.environ)
     env.update(
         {
-            "RUSTYBAR_IMAGE": run.image,
+            "MOTHTRAP_IMAGE": run.image,
             "COMPAT_LOG_DIR": str(run.out / "proxy"),
             "COMPAT_UID": str(os.getuid()),
             "COMPAT_GID": str(os.getgid()),
@@ -504,7 +504,7 @@ def write_results(run: Run) -> None:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="compat/run.sh", description="Run the SDK compat suite against a rustybar image.")
     parser.add_argument("filters", nargs="*", help="case names or target prefixes, for example php-sentry or browser/sentry-vue")
-    parser.add_argument("--image", default=os.environ.get("RUSTYBAR_IMAGE", "rustybar-compat:local"), help="the rustybar image to test")
+    parser.add_argument("--image", default=os.environ.get("MOTHTRAP_IMAGE", "rustybar-compat:local"), help="the rustybar image to test")
     parser.add_argument("--build", action="store_true", help="build the rustybar image from this repo first")
     parser.add_argument("--latest", action="store_true", help="install the latest SDK versions, not the pinned versions")
     parser.add_argument("--keep", action="store_true", help="do not stop the stack at the end")

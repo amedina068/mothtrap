@@ -78,7 +78,7 @@ if [ -n "$image" ]; then
     url="http://127.0.0.1:$port"
     started=$container
     docker run -d --name "$container" -p "127.0.0.1:$port:8080" -v "$container:/data" \
-        -e APP_URL="$url" -e RUSTYBAR_API_RATE_LIMIT=100000 "$image" > /dev/null
+        -e APP_URL="$url" -e MOTHTRAP_API_RATE_LIMIT=100000 "$image" > /dev/null
 fi
 
 if [ -z "$url" ]; then

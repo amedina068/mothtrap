@@ -6,7 +6,7 @@ use crate::services::api_tokens::{ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJ
 
 /// The REST API under `/api/v1`. Each route needs an API token
 /// in the `Authorization: Bearer` header and one token ability, and the user may send
-/// `RUSTYBAR_API_RATE_LIMIT` requests a minute (default 300).
+/// `MOTHTRAP_API_RATE_LIMIT` requests a minute (default 300).
 ///
 /// The ingest routes `/api/{id}/envelope/`, `/api/{id}/store/` and `/api/1/item/` are in
 /// `routes/ingest.rs`.

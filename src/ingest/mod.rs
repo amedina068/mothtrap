@@ -126,7 +126,7 @@ pub enum StartError {
     },
     /// Another process has the lock of the spool folder.
     #[error(
-        "another process uses the spool folder {path} (stop the other rustybar server, or give each server its own RUSTYBAR_SPOOL_DIR)"
+        "another process uses the spool folder {path} (stop the other rustybar server, or give each server its own MOTHTRAP_SPOOL_DIR)"
     )]
     SpoolLocked { path: String },
 }
@@ -150,7 +150,7 @@ impl AppState {
     }
 
     /// The limit of each client address of a browser key, in events each minute
-    /// (`RUSTYBAR_BROWSER_RATE_LIMIT`). `None` means no limit.
+    /// (`MOTHTRAP_BROWSER_RATE_LIMIT`). `None` means no limit.
     pub fn browser_rate_limit(&self) -> Option<i64> {
         self.inner.browser_rate_limit
     }
@@ -283,7 +283,7 @@ impl Ingest {
         })
     }
 
-    /// The service of the container. A test app with no `RUSTYBAR_SPOOL_DIR` gets a temporary
+    /// The service of the container. A test app with no `MOTHTRAP_SPOOL_DIR` gets a temporary
     /// spool folder.
     #[expect(
         clippy::used_underscore_binding,

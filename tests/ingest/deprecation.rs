@@ -19,7 +19,7 @@ const LINK: &str = "<http://localhost/docs/migrate>; rel=\"deprecation\"";
 
 fn sunset_app() -> Application {
     app::testing::configure()
-        .with_env("RUSTYBAR_LEGACY_SUNSET", "2027-04-01")
+        .with_env("MOTHTRAP_LEGACY_SUNSET", "2027-04-01")
         .create()
 }
 

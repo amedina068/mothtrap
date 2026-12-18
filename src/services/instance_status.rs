@@ -6,7 +6,7 @@ use laravel::prelude::*;
 use laravel::time::civil;
 use serde_json::{Value, json};
 
-use crate::config::rustybar::Rustybar;
+use crate::config::mothtrap::Mothtrap;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::mcp::ADMIN_HANDLE;
 use crate::models::{Project, ProjectId, User};
@@ -58,7 +58,7 @@ pub async fn snapshot() -> Value {
             "enabled": true,
             "url": mcp_connect::url(),
             "admin_stdio_command": admin_stdio_command(),
-            "admin_http_enabled": config.section::<Rustybar>().mcp_admin_enabled,
+            "admin_http_enabled": config.section::<Mothtrap>().mcp_admin_enabled,
         },
         "owner_exists": connected && owner_exists().await.unwrap_or(false),
         "projects_count": if connected { projects_count().await.ok() } else { None },
@@ -74,7 +74,7 @@ pub async fn snapshot() -> Value {
 /// `APP_VERSION` of the image, or the version of the crate.
 pub fn version() -> String {
     laravel::config()
-        .section::<Rustybar>()
+        .section::<Mothtrap>()
         .app_version
         .clone()
         .filter(|version| !version.trim().is_empty())

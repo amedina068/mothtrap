@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use laravel::prelude::*;
 
-use crate::config::rustybar::Rustybar;
+use crate::config::mothtrap::Mothtrap;
 use crate::models::User;
 use crate::services::random;
 use crate::support::crypto;
@@ -54,7 +54,7 @@ pub fn rotate() -> laravel::Result<String> {
 }
 
 fn nonce_path() -> PathBuf {
-    laravel::config().section::<Rustybar>().setup_nonce_path()
+    laravel::config().section::<Mothtrap>().setup_nonce_path()
 }
 
 /// The current nonce. The first read makes one. When two processes make the first nonce at the

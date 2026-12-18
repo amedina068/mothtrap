@@ -205,7 +205,7 @@ async fn the_text_output_shows_the_login_link_and_the_rustybar_keys(app: Applica
         .await
         .assert_successful()
         .assert_output_contains("/login/link/")
-        .assert_output_contains("RUSTYBAR_URL: http://localhost")
+        .assert_output_contains("MOTHTRAP_URL: http://localhost")
         .assert_output_contains("rbs_")
         .assert_output_contains("rbp_")
         .assert_output_missing("@localhost/");
@@ -238,11 +238,11 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
     assert_eq!(connect["mcp_url"], "http://localhost/mcp");
     assert_eq!(
         connect["env"],
-        format!("export RUSTYBAR_TOKEN='{}'", token["value"].as_str().unwrap())
+        format!("export MOTHTRAP_TOKEN='{}'", token["value"].as_str().unwrap())
     );
     assert_eq!(
         connect["codex"],
-        "codex mcp add rustybar --url http://localhost/mcp --bearer-token-env-var RUSTYBAR_TOKEN"
+        "codex mcp add rustybar --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
     );
     tools_list_answers_for(
         &app,
@@ -269,10 +269,10 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
 }
 
 /// Runs the `claude mcp add` line the way Claude Code does: the URL is the argument after the
-/// server name, and the header takes the token from `RUSTYBAR_TOKEN`.
+/// server name, and the header takes the token from `MOTHTRAP_TOKEN`.
 async fn tools_list_answers_for(app: &Application, claude_line: &str, token: &str) {
     let prefix = "claude mcp add --transport http rustybar ";
-    let suffix = " --header \"Authorization: Bearer ${RUSTYBAR_TOKEN}\"";
+    let suffix = " --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\"";
     assert!(
         claude_line.starts_with(prefix) && claude_line.ends_with(suffix),
         "{claude_line}"
@@ -315,7 +315,7 @@ async fn install_without_a_token_and_an_empty_token_name(app: Application) -> la
     app.command_args(install(&["--with-token=agent"]))
         .await
         .assert_successful()
-        .assert_output_contains("export RUSTYBAR_TOKEN=")
+        .assert_output_contains("export MOTHTRAP_TOKEN=")
         .assert_output_contains("claude mcp add --transport http rustybar");
 
     Ok(())

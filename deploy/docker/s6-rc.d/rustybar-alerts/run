@@ -6,10 +6,10 @@
 # The command checks for new signals every 2 seconds. It stops after one
 # hour, and s6 starts a new process.
 #
-# Set RUSTYBAR_ALERTS=false when another container runs the dispatcher.
+# Set MOTHTRAP_ALERTS=false when another container runs the dispatcher.
 . /etc/rustybar/env.sh
 
-if [ "${RUSTYBAR_ALERTS:-true}" != "true" ]; then
+if [ "${MOTHTRAP_ALERTS:-true}" != "true" ]; then
     exec s6-pause
 fi
 

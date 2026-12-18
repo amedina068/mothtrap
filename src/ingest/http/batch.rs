@@ -23,7 +23,7 @@
 //! item. The worker normalizes the events later.
 //!
 //! The rate limits of section 7: one token for each event item. A browser key also takes the
-//! tokens of the client address (`RUSTYBAR_BROWSER_RATE_LIMIT`), because each person can copy a
+//! tokens of the client address (`MOTHTRAP_BROWSER_RATE_LIMIT`), because each person can copy a
 //! browser key. The take is partial: the handler accepts the first event items that fit, and
 //! refuses the others with the item code `rate_limited`. When no event fits, the answer is
 //! `429 rate_limited`.

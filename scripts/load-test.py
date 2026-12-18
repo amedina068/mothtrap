@@ -9,7 +9,7 @@ container.
 Native mode: the script sends the same envelope to a server that already
 runs on this host, for example `taskset -c 0,1 target/release/rustybar`.
 The caller seeds project 1 with the Sentry key KEY and turns the default
-rate limit off (RUSTYBAR_DEFAULT_RATE_LIMIT=0). oha runs in a container on
+rate limit off (MOTHTRAP_DEFAULT_RATE_LIMIT=0). oha runs in a container on
 the host network.
 
 For each rate, it reports the accepted requests each second, the p99
@@ -111,7 +111,7 @@ def start():
                "-e", "DB_DATABASE=rustybar", "-e", "DB_USERNAME=postgres",
                "-e", "DB_PASSWORD=load"]
     # One project sends all the load, so the default rate limit is off.
-    env += ["-e", "RUSTYBAR_DEFAULT_RATE_LIMIT=0"]
+    env += ["-e", "MOTHTRAP_DEFAULT_RATE_LIMIT=0"]
     sh("docker", "run", "-d", "--name", APP, "--network", NET, "--cpus", "2",
        "--memory", "1g", "-v", f"{APP}:/data", *env, IMAGE)
     for _ in range(300):

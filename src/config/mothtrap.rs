@@ -3,45 +3,61 @@ use std::path::{Path, PathBuf};
 
 use laravel::config::Section;
 
-/// The settings of rustybar itself.
+use crate::config::env_names::{self, OldName};
+
+/// The settings of Mothtrap itself. Each `MOTHTRAP_*` variable also reads its old `RUSTYBAR_*`
+/// name (see `env_names`).
 #[derive(Debug, Clone, Section)]
-pub struct Rustybar {
+pub struct Mothtrap {
     /// The file that holds the nonce of the setup token.
-    #[env("RUSTYBAR_SETUP_NONCE_FILE")]
+    #[env(with = setup_nonce_file)]
     pub setup_nonce_file: Option<String>,
     /// The file of the app key in the Docker image. The nonce file goes next to it.
     #[env("APP_KEY_FILE")]
     pub app_key_file: Option<String>,
     /// Lets a webhook channel send to a private network (RFC 1918, CGNAT, IPv6 ULA). Loopback,
     /// link-local and metadata addresses stay blocked.
-    #[env("RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS", default = false)]
+    #[env(with = allow_private_webhooks, default = false)]
     pub allow_private_webhooks: bool,
     /// The requests a minute of each user on the REST API. 0 is an error of the env, so the app
     /// does not start.
-    #[env("RUSTYBAR_API_RATE_LIMIT", default = NonZeroU32::new(300).expect("300 is not 0"))]
+    #[env(with = api_rate_limit, default = NonZeroU32::new(300).expect("300 is not 0"))]
     pub api_rate_limit: NonZeroU32,
     /// Serves the instance-admin MCP server over HTTP at `/mcp/admin`. The stdio server
     /// (`mcp:start rustybar-admin`) does not need it.
     #[env("MCP_ADMIN_ENABLED", default = false)]
     pub mcp_admin_enabled: bool,
     /// The ingest of this process. False when another container runs the ingest.
-    #[env("RUSTYBAR_INGEST", default = true)]
+    #[env(with = ingest_enabled, default = true)]
     pub ingest_enabled: bool,
     /// The health URL of the ingest that `status` and `doctor` call. The
     /// default is `/healthz` of the server of this app (`SERVER_HOST` and `SERVER_PORT`).
-    #[env("RUSTYBAR_INGEST_HEALTH_URL")]
+    #[env(with = ingest_health_url)]
     pub ingest_health_url: Option<String>,
     /// The version of the Docker image. The default is the version of the crate.
     #[env("APP_VERSION")]
     pub app_version: Option<String>,
     /// The name of the container of this app. `install.sh` and the compose files set it. The
     /// app prints it in the `docker exec` commands that it shows. The default is `rustybar`.
-    #[env("RUSTYBAR_CONTAINER")]
+    #[env(with = container)]
     pub container: Option<String>,
+    /// The old `RUSTYBAR_*` names that have a value. The server logs a warning for them at start,
+    /// and `doctor` lists them.
+    #[env(with = env_names::in_use)]
+    pub old_env_names: Vec<OldName>,
 }
 
-impl Rustybar {
-    /// The nonce file: `RUSTYBAR_SETUP_NONCE_FILE`, else `setup_nonce` next to `APP_KEY_FILE`,
+env_names::readers! {
+    setup_nonce_file => "MOTHTRAP_SETUP_NONCE_FILE",
+    allow_private_webhooks => "MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS",
+    api_rate_limit => "MOTHTRAP_API_RATE_LIMIT",
+    ingest_enabled => "MOTHTRAP_INGEST",
+    ingest_health_url => "MOTHTRAP_INGEST_HEALTH_URL",
+    container => "MOTHTRAP_CONTAINER",
+}
+
+impl Mothtrap {
+    /// The nonce file: `MOTHTRAP_SETUP_NONCE_FILE`, else `setup_nonce` next to `APP_KEY_FILE`,
     /// else `storage/app/private/setup_nonce`.
     pub fn setup_nonce_path(&self) -> PathBuf {
         if let Some(file) = present(self.setup_nonce_file.as_deref()) {
@@ -76,24 +92,40 @@ fn from_base_path(path: &str) -> PathBuf {
 mod tests {
     use laravel::config::Env;
 
-    use super::Rustybar;
+    use super::Mothtrap;
 
     #[test]
     fn the_api_rate_limit_must_not_be_zero() {
-        let env = Env::from_iter([("RUSTYBAR_API_RATE_LIMIT", "0")]);
-        let _ = Rustybar::from_env(&env);
+        let env = Env::from_iter([("MOTHTRAP_API_RATE_LIMIT", "0")]);
+        let _ = Mothtrap::from_env(&env);
 
         let error = env.validate().unwrap_err().to_string();
-        assert!(error.contains("RUSTYBAR_API_RATE_LIMIT"), "{error}");
+        assert!(error.contains("MOTHTRAP_API_RATE_LIMIT"), "{error}");
     }
 
     #[test]
     fn the_api_rate_limit_reads_the_env() {
-        let env = Env::from_iter([("RUSTYBAR_API_RATE_LIMIT", "120")]);
-        assert_eq!(Rustybar::from_env(&env).api_rate_limit.get(), 120);
+        let env = Env::from_iter([("MOTHTRAP_API_RATE_LIMIT", "120")]);
+        assert_eq!(Mothtrap::from_env(&env).api_rate_limit.get(), 120);
         assert!(env.validate().is_ok());
 
+        let old = Env::from_iter([("RUSTYBAR_API_RATE_LIMIT", "90")]);
+        assert_eq!(Mothtrap::from_env(&old).api_rate_limit.get(), 90);
+
         let defaults = Env::from_iter::<[(&str, &str); 0]>([]);
-        assert_eq!(Rustybar::from_env(&defaults).api_rate_limit.get(), 300);
+        assert_eq!(Mothtrap::from_env(&defaults).api_rate_limit.get(), 300);
+    }
+
+    #[test]
+    fn the_section_lists_the_old_names() {
+        let env = Env::from_iter([("RUSTYBAR_INGEST", "false"), ("RUSTYBAR_CONTAINER", "errors")]);
+        let section = Mothtrap::from_env(&env);
+
+        assert!(!section.ingest_enabled);
+        assert_eq!(section.container.as_deref(), Some("errors"));
+        let old: Vec<&str> = section.old_env_names.iter().map(|name| name.old.as_str()).collect();
+        assert_eq!(old, ["RUSTYBAR_INGEST", "RUSTYBAR_CONTAINER"]);
+        let new = Mothtrap::from_env(&Env::from_iter([("MOTHTRAP_INGEST", "false")]));
+        assert_eq!(new.old_env_names, []);
     }
 }
