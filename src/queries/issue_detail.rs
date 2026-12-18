@@ -305,7 +305,9 @@ fn exceptions(payload: &Map<String, Value>, links: Option<&CodeLinks>) -> Vec<Va
 
     if values.is_empty() && has_frames {
         let message = event_payload::formatted_message(payload).cloned();
-        values.push(json!({ "value": message, "stacktrace": stacktrace }));
+        values.push(
+            json!({ "value": message, "stacktrace": stacktrace, "raw_stacktrace": payload.get("raw_stacktrace") }),
+        );
     }
 
     values
@@ -319,9 +321,22 @@ fn exceptions(payload: &Map<String, Value>, links: Option<&CodeLinks>) -> Vec<Va
                 "module": field("module"),
                 "mechanism": object(value.get("mechanism")),
                 "frames": frames(value.get("stacktrace").and_then(|stacktrace| stacktrace.get("frames")), links),
+                "raw_frames": raw_frames(value.get("raw_stacktrace")),
             })
         })
         .collect()
+}
+
+/// The minified frames of a stack trace that the worker applied a source map to, the most recent
+/// call first, in the shape of `frames`. Null when the stack trace has no minified frames. A
+/// minified frame has no code link.
+fn raw_frames(raw_stacktrace: Option<&Value>) -> Value {
+    let frames = raw_stacktrace.and_then(|stacktrace| stacktrace.get("frames"));
+    if frames.and_then(Value::as_array).is_none_or(Vec::is_empty) {
+        return Value::Null;
+    }
+
+    Value::Array(self::frames(frames, None))
 }
 
 /// The frames with the most recent call first. The payload has the oldest frame first.

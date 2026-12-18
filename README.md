@@ -56,6 +56,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
+- **Source maps.** A CI job uploads the source maps of a JavaScript build. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
 - **Deploys.** A deploy script sends a `deploy` item with the release, the environment and the commit. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the Mothtrap SDKs. Each project can add its own rules.
 - **Allowed origins.** A browser key can accept events only from the origins of your site (see "Limit a browser key to your site").
@@ -68,7 +69,6 @@ The screenshots show the demo data of `mothtrap demo`.
 
 These features are not in v0.5.0:
 
-- **v0.6:** JavaScript source maps with upload and debug IDs.
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: resolve by commit from the `push` and `pull_request` webhooks, before the deploy.
@@ -329,6 +329,36 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
 - Open **Releases** in the project, then the release, to see its deploys. `GET /api/v1/projects/{project}/releases/{release}/deploys` and the MCP `list-deploys` tool give the same list.
 
 In a Laravel app, the command `mothtrap:deploy` of mothtrap-laravel sends this item.
+
+### Upload source maps
+
+A minified JavaScript build has stack traces like `app-3f9c2a1b.js:1:48`. Upload the source maps of each build, and Mothtrap shows the original file, line, function and source lines. The original path, for example `resources/js/pages/Checkout.vue`, also gives the code links. Mothtrap never downloads a map from the internet.
+
+1. Make the build write the maps, but do not serve them to the browsers. In `vite.config.ts`, set `build.sourcemap` to `'hidden'`.
+2. Give the browser SDK the release of the build, for example the commit SHA. The upload must use the same release.
+3. Make an API token with the `releases:write` ability for the CI job: `docker exec mothtrap mothtrap token:create --name=ci --abilities=releases:write`.
+4. After the build and before the deploy, upload the maps:
+
+```bash
+RELEASE="$(git rev-parse HEAD)"
+for map in public/build/assets/*.map; do
+  curl -sS --fail-with-body -X POST 'https://mothtrap.example.com/api/v1/projects/1/source-maps' \
+    -H "Authorization: Bearer $MOTHTRAP_API_TOKEN" \
+    -F "release=$RELEASE" \
+    -F 'url_prefix=~/build/assets/' \
+    -F "files[]=@$map"
+done
+```
+
+- The name of a map is `url_prefix` and the file name, for example `~/build/assets/app-3f9c2a1b.js.map`. `~/` matches each host, so one upload serves `https://shop.example.com/build/assets/app-3f9c2a1b.js` and the same path on staging. To match one host only, use the full URL as the prefix.
+- One request holds at most 20 files and 50 MiB. A second upload of the same name in the same release replaces the map.
+- A map with a `debugId` (the Sentry bundler plugins add it) also matches the events of the Sentry JavaScript SDKs that send `debug_meta`.
+- Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
+- The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
+- On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API and the MCP `get-issue` tool give them in `raw_frames`.
+- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). `source-maps:prune` removes each day the maps that no event used in the retention period of the project.
+
+A Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps is planned.
 
 ### Sentry and Rollbar SDKs
 
@@ -619,7 +649,7 @@ The container runs the new migrations when it starts. On a large database, they 
 
 ## Backup
 
-The `/data` volume holds all the data: the SQLite database, the event spool, the generated `APP_KEY` and the TLS certificates.
+The `/data` volume holds all the data: the SQLite database, the event spool, the uploaded source maps, the generated `APP_KEY` and the TLS certificates.
 
 ```bash
 docker stop mothtrap
@@ -650,6 +680,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
 | `project:create` | Creates a project and prints its Mothtrap URL, server key and browser key. The server key shows only here, one time. `--legacy-keys` also gives it a Sentry DSN and Rollbar tokens. `project:list` and `project:keys` show the projects and their keys. |
 | `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
+| `source-maps:prune` | Removes the source maps that no event used in the retention of their project, and the files that no map names. `--dry-run` only counts. The scheduler runs it. |
 | `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `mcp:connect` | Prints the line that connects an AI agent. |
 

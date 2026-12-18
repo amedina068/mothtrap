@@ -1026,12 +1026,20 @@ paths:
                                   - vars
                                   - source_url
                                   - source_ref
+                            raw_frames:
+                              type:
+                                - array
+                                - 'null'
+                              description: 'The minified frames, the most recent call first, when the ingest applied an uploaded source map to this exception. Each frame has the fields of `frames`, and `source_url` is null. It is null when no source map applied.'
+                              items:
+                                type: object
                           required:
                             - type
                             - value
                             - module
                             - mechanism
                             - frames
+                            - raw_frames
                       breadcrumbs:
                         type: array
                         items:
@@ -2256,12 +2264,20 @@ paths:
                                   - vars
                                   - source_url
                                   - source_ref
+                            raw_frames:
+                              type:
+                                - array
+                                - 'null'
+                              description: 'The minified frames, the most recent call first, when the ingest applied an uploaded source map to this exception. Each frame has the fields of `frames`, and `source_url` is null. It is null when no source map applied.'
+                              items:
+                                type: object
                           required:
                             - type
                             - value
                             - module
                             - mechanism
                             - frames
+                            - raw_frames
                       breadcrumbs:
                         type: array
                         items:
