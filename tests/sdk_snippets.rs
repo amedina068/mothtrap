@@ -241,3 +241,16 @@ fn the_readme_shows_the_same_snippets_as_the_data_file() {
         "The SDK snippets in README.md are not the same as resources/data/sdk-snippets.json."
     );
 }
+
+#[test]
+fn the_readme_shows_only_the_mothtrap_snippets() {
+    // The first-run page keeps the Sentry and Rollbar snippets. The README links to the migration
+    // guides for them.
+    let block = sdk_snippets::readme_block().expect("the README block renders");
+
+    assert!(block.contains("### Mothtrap SDKs"), "{block}");
+    assert!(block.contains("composer require mothtrap/mothtrap-laravel"), "{block}");
+    assert!(!block.contains("Legacy SDKs"), "{block}");
+    assert!(!block.contains("sentry/sentry-laravel"), "{block}");
+    assert!(!block.contains("rollbar/rollbar-laravel"), "{block}");
+}
