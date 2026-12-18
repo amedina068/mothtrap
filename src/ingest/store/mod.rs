@@ -58,7 +58,7 @@ pub struct NewEvent {
     /// finds the issue that v0.3.3 made with them and gives it the new fingerprint. Remove this
     /// fallback in v0.5 (`docs/event-model.md`, "PHP 8.4 closure names").
     pub legacy: Option<Legacy>,
-    /// The hashes of the other naming form of PHP frames: rollbar-php or a rustybar SDK. The
+    /// The hashes of the other naming form of PHP frames: rollbar-php or a Mothtrap SDK. The
     /// worker finds the issue of the other SDK with them during the migration window
     /// (`docs/event-model.md`, "Migration bridge").
     pub bridge: Option<Bridge>,
@@ -552,7 +552,7 @@ pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_releas
 ///
 /// 1. The fingerprint.
 /// 2. The fingerprint of v0.3.3, for a PHP 8.4 closure name.
-/// 3. The bridge fingerprint, for the move from rollbar-php to a rustybar SDK.
+/// 3. The bridge fingerprint, for the move from rollbar-php to a Mothtrap SDK.
 /// 4. The secondary hash, then the bridge secondary hash.
 ///
 /// Steps 2 and 3 run only when step 1 found no issue, so the unique key of
@@ -616,8 +616,8 @@ async fn issue_by_secondary_hash(
 }
 
 /// Finds the issue of the other SDK by the bridge fingerprint. When the event came from a
-/// rustybar SDK, the issue of rollbar-php gets the fingerprint and the secondary hash of the
-/// event, so the next rustybar event finds it in step 1. An issue that a rollbar-php event finds
+/// Mothtrap SDK, the issue of rollbar-php gets the fingerprint and the secondary hash of the
+/// event, so the next Mothtrap event finds it in step 1. An issue that a rollbar-php event finds
 /// keeps its fingerprint. The caller found no issue with the fingerprint of the event, so the
 /// unique key of `(project_id, fingerprint)` holds. The batch holds the write lock, so no other
 /// writer sees the issue between the read and the update.

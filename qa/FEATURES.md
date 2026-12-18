@@ -1,6 +1,6 @@
-# rustybar feature catalog for QA
+# Mothtrap feature catalog for QA
 
-This file lists each user-facing feature of rustybar, as a user sees it. Each feature gives the role that uses it, the location, what it must do, and numbered QA steps with the expected result.
+This file lists each user-facing feature of Mothtrap, as a user sees it. Each feature gives the role that uses it, the location, what it must do, and numbered QA steps with the expected result.
 
 The QA persona council reads this file. A persona does not read the source code. If the app does something that this file does not describe, report it. If this file describes something that the app does not do, report it.
 
@@ -24,7 +24,7 @@ Each persona gets its own instance. `instance.json` gives these facts:
 | `accounts.member` | Cleo Example, member of "Example Inc". |
 | `accounts.outsider` | Omar Outsider, owner of a second organization, "Other Corp". Omar is also the instance owner. |
 | `projects` | The id, the name, the organization and the DSN of each project. |
-| `cli` | The command prefix for the rustybar commands, for example `docker exec -i qa-technical rustybar`. |
+| `cli` | The command prefix for the Mothtrap commands, for example `docker exec -i qa-technical mothtrap`. |
 | `mail_log` | The command that shows the container log. The app writes each email to this log. No email leaves the instance. |
 | `setup_url` | Only for an empty instance. The setup URL with its token. |
 
@@ -43,10 +43,10 @@ The demo data of "Example Inc":
 
 The technical persona can read these public docs. Do not open other files of the repository.
 
-- README: `https://raw.githubusercontent.com/amedina068/rustybar/main/README.md`
-- Install guide for agents: `https://raw.githubusercontent.com/amedina068/rustybar/main/INSTALL.md`
-- OpenAPI file: `https://raw.githubusercontent.com/amedina068/rustybar/main/docs/api/openapi.yaml`
-- Ingest health: `https://raw.githubusercontent.com/amedina068/rustybar/main/docs/ingest-health.md`
+- README: `https://raw.githubusercontent.com/amedina068/mothtrap/main/README.md`
+- Install guide for agents: `https://raw.githubusercontent.com/amedina068/mothtrap/main/INSTALL.md`
+- OpenAPI file: `https://raw.githubusercontent.com/amedina068/mothtrap/main/docs/api/openapi.yaml`
+- Ingest health: `https://raw.githubusercontent.com/amedina068/mothtrap/main/docs/ingest-health.md`
 - The app also serves `<url>/llms.txt` and `<url>/skill.md`.
 
 ## The role table
@@ -88,7 +88,7 @@ Rules for every role:
 | 419 | "This page expired" |
 | 429 | "Too many requests" |
 | 500 | "The server had an error" |
-| 503 | "rustybar is not available now" |
+| 503 | "Mothtrap is not available now" |
 
 The 403, 404, 419 and 500 pages have a "Go to the dashboard" link.
 
@@ -108,12 +108,12 @@ QA steps:
 1. Open `<url>/login` on an empty instance. Expected: the app goes to `<url>/setup`.
 2. Open `<url>/setup` with no token. Expected: the title "Find the setup URL", three commands with Copy buttons, and a field "Setup token or setup URL".
 3. Paste a wrong token and click "Continue". Expected: the alert "The token in this URL is not correct. Copy the full setup URL again."
-4. Paste the full setup URL from `instance.json` and click "Continue". Expected: the title "Set up rustybar" with the fieldsets "Owner account" and "Workspace".
+4. Paste the full setup URL from `instance.json` and click "Continue". Expected: the title "Set up Mothtrap" with the fieldsets "Owner account" and "Workspace".
 5. Submit the form empty. Expected: an error next to each required field.
 6. Enter a weak password, for example `password`. Expected: an error that gives the password rules. A production instance needs 12 characters, mixed case, a number and a symbol.
 7. Fill in a name, `owner@example.com`, a strong password two times, and keep the default organization and project. Click "Create the owner account". Expected: you are logged in and you see the first-event page of "My first project".
 8. Open `<url>/setup` again. Expected: the login page with "This instance is already set up. Log in with your account."
-9. Open `<url>/register`. Expected: 404. rustybar has no public sign-up.
+9. Open `<url>/register`. Expected: 404. Mothtrap has no public sign-up.
 
 ### F-02 Log in and log out
 
@@ -298,15 +298,15 @@ QA steps:
 
 - Role: every user of the organization. Only an owner or an admin can create a Rollbar browser token.
 - Location: `<url>/projects/<id>/first-event`. The app opens it after the first setup and after a new project.
-- Must do: show the rustybar URL, the browser key, a test command, and the snippets of the rustybar SDKs with the real values of the project. Keep the Sentry and Rollbar values and snippets in sections that are closed at first. Check every 3 seconds until the first event arrives, then link to the issue.
+- Must do: show the Mothtrap URL, the browser key, a test command, and the snippets of the Mothtrap SDKs with the real values of the project. Keep the Sentry and Rollbar values and snippets in sections that are closed at first. Check every 3 seconds until the first event arrives, then link to the issue.
 
 QA steps:
 
 1. Open the first-event page of a new project. Expected: "Send the first event", the server key one time at the top, and the box "Waiting for the first event".
-2. Read "Connection details". Expected: the "rustybar URL" and the "rustybar browser key", each with a Copy button. The server key is not shown. The page says to rotate it on the keys page to get a new value.
+2. Read "Connection details". Expected: the "Mothtrap URL" and the "Mothtrap browser key", each with a Copy button. The server key is not shown. The page says to rotate it on the keys page to get a new value.
 3. Click each Copy button. Expected: the button shows "Copied", and the clipboard holds the value.
-4. Open each tab of "rustybar SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `mts_...`.
-5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "rustybar test event" and "Open the issue". You do not reload the page.
+4. Open each tab of "Mothtrap SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `mts_...`.
+5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event.
 7. Click "Show the Sentry and Rollbar values". Expected: the deprecation text, "This project has no Sentry key." with a link to the keys page, and "This project has no browser token." with "Create browser token". Click "Create browser token". Expected: "Key created." and a new Rollbar browser token on the page.
 8. As the member, do step 7. Expected: "An owner or an admin can create one." and no button.
@@ -331,11 +331,11 @@ QA steps:
 
 - Role: owner, admin.
 - Location: `<url>/members`, panels "Invite a person" and "Open invitations".
-- Must do: make a one-time invitation link that works for 7 days. rustybar shows the link one time and sends no email.
+- Must do: make a one-time invitation link that works for 7 days. Mothtrap shows the link one time and sends no email.
 
 QA steps:
 
-1. Enter `new.dev@example.com`, select "member" and click "Make a link". Expected: a box "Send this link to new.dev@example.com. It works one time, for 7 days. rustybar shows it only now." with a Copy field.
+1. Enter `new.dev@example.com`, select "member" and click "Make a link". Expected: a box "Send this link to new.dev@example.com. It works one time, for 7 days. Mothtrap shows it only now." with a Copy field.
 2. Reload the page. Expected: the link is not shown again. The invitation is in "Open invitations" with the role, the expiry and the person who made it.
 3. Invite the same email again. Expected: a new link. The old link stops working.
 4. Invite the email of a current member. Expected: "This person is already a member."
@@ -363,28 +363,28 @@ QA steps:
 
 ## Keys and ingest
 
-### F-18 Keys page: rustybar keys and legacy keys
+### F-18 Keys page: Mothtrap keys and legacy keys
 
 - Role: every user can see the page. Owner and admin manage the keys.
 - Location: `<url>/projects/<id>/keys`.
-- Must do: show the rustybar URL, the rustybar server key and the rustybar browser key of the project. Show the server key as a hint only. Show a new server key value one time, after a rotate. Warn when a browser page sent the server key. Show the Sentry DSN keys and the Rollbar tokens in the section "Legacy keys". Create, edit, rotate, disable and enable keys. A change reaches the ingest within 5 seconds.
+- Must do: show the Mothtrap URL, the Mothtrap server key and the Mothtrap browser key of the project. Show the server key as a hint only. Show a new server key value one time, after a rotate. Warn when a browser page sent the server key. Show the Sentry DSN keys and the Rollbar tokens in the section "Legacy keys". Create, edit, rotate, disable and enable keys. A change reaches the ingest within 5 seconds.
 
 QA steps:
 
-1. Open "Keys" as the owner. Expected: "Client keys" and the section "rustybar keys". The section has the "rustybar URL" with a Copy button, then the card "Server key" (scope `server`) and the card "Browser key" (scope `browser`).
-2. Read the server key card. Expected: `mts_`, 28 dots and the last 4 characters of the key. The text "rustybar shows a server key one time, when it is new. Rotate this key to see a new value." The card has no Copy button and no "Reveal" button.
+1. Open "Keys" as the owner. Expected: "Client keys" and the section "Mothtrap keys". The section has the "Mothtrap URL" with a Copy button, then the card "Server key" (scope `server`) and the card "Browser key" (scope `browser`).
+2. Read the server key card. Expected: `mts_`, 28 dots and the last 4 characters of the key. The text "Mothtrap shows a server key one time, when it is new. Rotate this key to see a new value." The card has no Copy button and no "Reveal" button.
 3. Read the browser key card. Expected: the full `mtp_` key with a Copy button, "Active", the rate limit and when the key was last used. Click Copy. Expected: the clipboard holds the key.
-4. Click "Rotate" on the server key. Expected: the dialog "Rotate the key Server key?", which says that rustybar shows the new key one time. Click "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." and the box "Copy the server key Server key now." with the full value, "Copy the server key" and "Done". Click "Done". Expected: the box goes away, and the card shows only the new hint. Reload the page. Expected: no box.
+4. Click "Rotate" on the server key. Expected: the dialog "Rotate the key Server key?", which says that Mothtrap shows the new key one time. Click "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." and the box "Copy the server key Server key now." with the full value, "Copy the server key" and "Done". Click "Done". Expected: the box goes away, and the card shows only the new hint. Reload the page. Expected: no box.
 5. After 5 seconds, send a batch to `POST /api/ingest/v1/batch` with the old server key. Expected: `403 invalid_key`. Send it with the new key. Expected: `202`.
 6. Click "Rotate" on the browser key, then "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." The card shows the new `mtp_` key in full. No one-time box shows.
 7. Click "Disable" on the browser key. Expected: "Key disabled. The ingest refuses it within 5 seconds." and "Disabled". After 5 seconds, a batch with the key gets `403 key_disabled`. Click "Enable". Expected: "Key enabled." and the key works again.
-8. Click "Edit" on a rustybar key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute."
+8. Click "Edit" on a Mothtrap key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute."
 9. Send a batch with the server key and the header `Origin: https://shop.example.com`. Expected: `403 server_key_in_browser`. Reload "Keys". Expected: the server key card has the warning "This server key was used from a browser at <time>." and "Rotate it, and use the browser key in the front end." Rotate the server key. Expected: the warning goes away.
-10. Read the section "Legacy keys". Expected: the text that the Sentry and Rollbar SDKs are deprecated and work until rustybar v1.0.0. Then the sections "Sentry DSN" with "Add a DSN key", and "Rollbar access tokens" with "Add a Rollbar token" and the two endpoint URLs. A project with no legacy keys shows "This project has no Sentry keys." and "This project has no Rollbar tokens."
+10. Read the section "Legacy keys". Expected: the text that the Sentry and Rollbar SDKs are deprecated and work until Mothtrap v1.0.0. Then the sections "Sentry DSN" with "Add a DSN key", and "Rollbar access tokens" with "Add a Rollbar token" and the two endpoint URLs. A project with no legacy keys shows "This project has no Sentry keys." and "This project has no Rollbar tokens."
 11. Click "Add a DSN key", keep the name and click "Create". Expected: "Key created." and a new DSN with a Copy button.
 12. Click "Add a Rollbar token", select the scope `post_server_item`, and click "Create". Expected: "Key created." and the box "Copy the server token <name> now" with the full token. The Rollbar server token card shows the first 4 characters, then dots.
 13. Click "Reveal" on the Rollbar server token. Expected: the password check (F-05), then the box "Copy the server token <name> now" with the full value and "Done". Only a Rollbar server token has "Reveal".
-14. As the member, open "Keys". Expected: "Only an owner or an admin can add, edit, rotate or disable a key." No add, edit, rotate, disable or reveal controls. The rustybar server key shows its hint and "Only an owner or an admin can rotate it." The Rollbar server token stays masked with "Only an owner or an admin can see this server token."
+14. As the member, open "Keys". Expected: "Only an owner or an admin can add, edit, rotate or disable a key." No add, edit, rotate, disable or reveal controls. The Mothtrap server key shows its hint and "Only an owner or an admin can rotate it." The Rollbar server token stays masked with "Only an owner or an admin can see this server token."
 
 ### F-19 Sentry SDK ingest (envelope and store)
 
@@ -442,7 +442,7 @@ QA steps:
 
 - Role: owner, admin set the rules. Every user sees the result.
 - Location: project settings, panel "Personal data (PII)", and the issue page.
-- Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, email addresses, tokens in text and token-like URL path parts before rustybar stores an event. Extra key words remove more values.
+- Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, email addresses, tokens in text and token-like URL path parts before Mothtrap stores an event. Extra key words remove more values.
 
 QA steps:
 
@@ -746,7 +746,7 @@ QA steps:
 2. Run `doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem.
 3. Run `project:list --json` and `project:keys example-demo/storefront --json`. Expected: the projects, and the DSN and tokens of Storefront.
 4. Run `project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
-5. Run `project:create --name="CLI project" --json`. Expected: a new project with its rustybar server key and browser key, and `dsn` is `null`. A second `project:keys` of the project shows only the hint of the server key. With `--legacy-keys`, the project also has a DSN.
+5. Run `project:create --name="CLI project" --json`. Expected: a new project with its Mothtrap server key and browser key, and `dsn` is `null`. A second `project:keys` of the project shows only the hint of the server key. With `--legacy-keys`, the project also has a DSN.
 6. Run `user:list --json`. Expected: the users.
 7. Run `user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output.
 8. Run `demo --json` a second time. Expected: exit code 3 and the error code `demo_exists`.
@@ -762,7 +762,7 @@ QA steps:
 QA steps:
 
 1. Open `<url>/llms.txt`. Expected: plain text with the DSN form, the Rollbar URLs, the MCP URL and the connect command, all with this instance URL.
-2. Open `<url>/skill.md`. Expected: Markdown with front matter `name: rustybar`, the connect line and the tool list.
+2. Open `<url>/skill.md`. Expected: Markdown with front matter `name: mothtrap`, the connect line and the tool list.
 3. Follow each instruction in these files. Expected: each one works.
 
 ### F-41 Health routes

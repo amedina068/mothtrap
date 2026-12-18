@@ -11,7 +11,7 @@ import {
 } from '@playwright/test';
 
 /**
- * The records that `rustybar e2e:seed` writes on top of the demo data
+ * The records that `mothtrap e2e:seed` writes on top of the demo data
  * (`src/console/demo_data.rs`).
  * Every user has the same password.
  *

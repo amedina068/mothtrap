@@ -68,7 +68,7 @@ function FindSetupUrl({
                     <code className="font-mono text-[0.8125rem] text-foreground">
                         docker exec &lt;container&gt;
                     </code>{' '}
-                    before the rustybar command.
+                    before the Mothtrap command.
                 </p>
             </div>
 
@@ -119,7 +119,7 @@ export default function Setup({
 
     return (
         <AuthLayout
-            title="Set up rustybar"
+            title="Set up Mothtrap"
             description="Create the owner account, the organization and the first project of this instance."
         >
             <Head title="Set up" />
@@ -212,7 +212,7 @@ export default function Setup({
                                 Create the instance
                             </Button>
                             <p className="text-center text-sm text-muted-foreground">
-                                Next, rustybar shows the DSN of the project and
+                                Next, Mothtrap shows the DSN of the project and
                                 the SDK snippets.
                             </p>
                         </div>

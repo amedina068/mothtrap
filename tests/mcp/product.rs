@@ -273,11 +273,11 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     // A `*` token of an owner has projects:write, so it sees the server token. The database
     // holds only the digest of the server key, so each caller gets its hint only.
     assert_eq!(list["data"][0]["rollbar"]["access_token_masked"], false);
-    assert_eq!(list["data"][0]["rustybar"]["url"], "http://localhost");
-    assert_eq!(list["data"][0]["rustybar"]["server_key"], Value::Null);
-    assert!(is_server_key_hint(&list["data"][0]["rustybar"]["server_key_hint"]));
-    assert!(is_rustybar_key(
-        list["data"][0]["rustybar"]["browser_key"].as_str().unwrap(),
+    assert_eq!(list["data"][0]["mothtrap"]["url"], "http://localhost");
+    assert_eq!(list["data"][0]["mothtrap"]["server_key"], Value::Null);
+    assert!(is_server_key_hint(&list["data"][0]["mothtrap"]["server_key_hint"]));
+    assert!(is_mothtrap_key(
+        list["data"][0]["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
     assert_eq!(list["meta"]["total"], Value::Null);
@@ -293,11 +293,11 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
             .unwrap_or_default()
             .contains('•')
     );
-    assert_eq!(list["data"][0]["rustybar"]["server_key"], Value::Null);
-    assert!(is_server_key_hint(&list["data"][0]["rustybar"]["server_key_hint"]));
+    assert_eq!(list["data"][0]["mothtrap"]["server_key"], Value::Null);
+    assert!(is_server_key_hint(&list["data"][0]["mothtrap"]["server_key_hint"]));
     assert!(!list.to_string().contains(":sha256:"), "the digest never goes out");
-    assert!(is_rustybar_key(
-        list["data"][0]["rustybar"]["browser_key"].as_str().unwrap(),
+    assert!(is_mothtrap_key(
+        list["data"][0]["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
 

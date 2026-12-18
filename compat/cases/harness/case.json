@@ -1,6 +1,6 @@
 {
   "$comment": "The harness checks run in the orchestrator (harness/compat.py, harness_checks). They need no ingest route: the install output, GET /healthz through the proxy, the proxy log, and a database read.",
   "name": "harness",
-  "sdk": "rustybar image",
+  "sdk": "Mothtrap image",
   "kind": "builtin"
 }

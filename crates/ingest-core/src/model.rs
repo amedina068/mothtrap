@@ -445,7 +445,8 @@ pub enum Protocol {
     Sentry,
     /// A Rollbar SDK.
     Rollbar,
-    /// A rustybar SDK: the ingest protocol v1 (`docs/ingest-v1.md`).
+    /// A Mothtrap SDK: the ingest protocol v1 (`docs/ingest-v1.md`). The stored value is
+    /// `rustybar`, the name of protocol 1.0, because the stored events have it.
     Rustybar,
 }
 

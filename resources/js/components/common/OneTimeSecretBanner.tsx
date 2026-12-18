@@ -50,7 +50,7 @@ export function OneTimeSecretBanner({
             }
         >
             <div className="flex flex-col gap-2">
-                <p>rustybar shows it one time. {hint}</p>
+                <p>Mothtrap shows it one time. {hint}</p>
                 <CopyField value={value} label={copyLabel} />
             </div>
         </Banner>

@@ -74,7 +74,7 @@ const browserKey: ProjectKey = {
     scope: 'browser',
 };
 
-describe('KeyList with rustybar keys', () => {
+describe('KeyList with Mothtrap keys', () => {
     function renderKeys(canManage: boolean, headingLevel?: 3 | 4) {
         render(
             <KeyList
@@ -98,7 +98,7 @@ describe('KeyList with rustybar keys', () => {
         ).toBeInTheDocument();
         expect(
             screen.getByText(
-                'rustybar shows a server key one time, when it is new. Rotate this key to see a new value.',
+                'Mothtrap shows a server key one time, when it is new. Rotate this key to see a new value.',
             ),
         ).toBeInTheDocument();
         expect(
@@ -125,7 +125,7 @@ describe('KeyList with rustybar keys', () => {
 
         expect(
             screen.getByText(
-                'rustybar shows a server key one time, when it is new. Only an owner or an admin can rotate it.',
+                'Mothtrap shows a server key one time, when it is new. Only an owner or an admin can rotate it.',
             ),
         ).toBeInTheDocument();
         expect(

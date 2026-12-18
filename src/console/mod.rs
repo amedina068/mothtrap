@@ -24,7 +24,7 @@ use laravel::schedule::{self, Schedule};
 use crate::jobs::record_queue_heartbeat::RecordQueueHeartbeat;
 use crate::services::heartbeats;
 
-/// The rustybar jobs. The database cache needs no prune job: the framework removes its expired
+/// The Mothtrap jobs. The database cache needs no prune job: the framework removes its expired
 /// rows about once an hour.
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {

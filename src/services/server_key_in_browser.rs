@@ -1,4 +1,4 @@
-//! The last `server_key_in_browser` refusal of each rustybar server key.
+//! The last `server_key_in_browser` refusal of each Mothtrap server key.
 //!
 //! A server key is a secret for the back end. When a request with a server key has an `Origin`
 //! header, the key is in a browser page, and each visitor of the page can copy it. The v1 route

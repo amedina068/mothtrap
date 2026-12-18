@@ -23,7 +23,7 @@ type Row = (
 );
 
 /// The fixtures as they are. The `rustybar-` rows are the events of the protocol v1. The event
-/// `rustybar-batch-queue-1.json` is the error of `laravel-queue-job.json`, sent by a rustybar SDK,
+/// `rustybar-batch-queue-1.json` is the error of `laravel-queue-job.json`, sent by a Mothtrap SDK,
 /// so the two rows have the same fingerprint.
 const FIXTURES: [Row; 17] = [
     (

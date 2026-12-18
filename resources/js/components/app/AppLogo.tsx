@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 
 /**
- * The rustybar mark: three bars, like the lines of a stack trace. It has
+ * The Mothtrap mark: three bars, like the lines of a stack trace. It has
  * the color of its text, so the parent sets the color.
  */
 function AppLogoMark({ className }: { className?: string }) {
@@ -28,7 +28,7 @@ export default function AppLogo({ className }: { className?: string }) {
                 <AppLogoMark className="size-6" />
             </span>
             <span className="truncate text-base font-semibold tracking-tight text-foreground">
-                rustybar
+                Mothtrap
             </span>
         </span>
     );

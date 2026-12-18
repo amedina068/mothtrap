@@ -1,4 +1,4 @@
-//! The event ingest: the route of the rustybar SDKs, and the Sentry and Rollbar routes.
+//! The event ingest: the route of the Mothtrap SDKs, and the Sentry and Rollbar routes.
 //!
 //! - `POST /api/ingest/v1/batch`: the route of the ingest protocol v1 (`http::batch`,
 //!   `docs/ingest-v1.md`).
@@ -126,7 +126,7 @@ pub enum StartError {
     },
     /// Another process has the lock of the spool folder.
     #[error(
-        "another process uses the spool folder {path} (stop the other rustybar server, or give each server its own MOTHTRAP_SPOOL_DIR)"
+        "another process uses the spool folder {path} (stop the other Mothtrap server, or give each server its own MOTHTRAP_SPOOL_DIR)"
     )]
     SpoolLocked { path: String },
 }

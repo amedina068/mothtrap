@@ -1,4 +1,4 @@
-//! The core of the rustybar ingest: the internal event model, the
+//! The core of the Mothtrap ingest: the internal event model, the
 //! normalization of the Sentry, Rollbar and protocol v1 input, the PII
 //! scrubber and the grouping. `docs/event-model.md` is the contract of the
 //! model with the dashboard. This crate does no I/O.

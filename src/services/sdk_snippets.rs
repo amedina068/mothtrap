@@ -1,4 +1,4 @@
-//! The setup snippets of the rustybar SDKs, and of the deprecated Sentry and Rollbar SDKs.
+//! The setup snippets of the Mothtrap SDKs, and of the deprecated Sentry and Rollbar SDKs.
 //!
 //! `resources/data/sdk-snippets.json` holds the text. A group has snippets, or child groups: the
 //! group `legacy` holds the Sentry group and the Rollbar group. The first-run page of a project shows it with

@@ -309,7 +309,7 @@ The fallback finds only an event with the same frames as the issue of v0.3.3. If
 
 ### Migration bridge
 
-An app that moves from rollbar-php (or rollbar-laravel) to a rustybar SDK sends the same error with two naming forms of the frames. rollbar-php names each frame with the function that its line calls. The rustybar SDKs name each frame with the function that holds its line. The fingerprint reads these names, so the two SDKs give two fingerprints for one error. `docs/ingest-v1.md`, section 14, gives the protocol rule.
+An app that moves from rollbar-php (or rollbar-laravel) to a Mothtrap SDK sends the same error with two naming forms of the frames. rollbar-php names each frame with the function that its line calls. The Mothtrap SDKs name each frame with the function that holds its line. The fingerprint reads these names, so the two SDKs give two fingerprints for one error. `docs/ingest-v1.md`, section 14, gives the protocol rule.
 
 For each PHP event (`platform` = `php`) from rollbar-php or from the v1 route, `Grouping::bridge` has the fingerprint and the secondary hash of the other naming form:
 
@@ -317,7 +317,7 @@ For each PHP event (`platform` = `php`) from rollbar-php or from the v1 route, `
 - For a rollbar-php event, each function name moves one frame toward the newer end. The oldest frame gets no function. This is the form of the v1 route and of sentry-php.
 - For a v1 message event with no exception, the bridge fingerprint is the hash of `message.formatted`. rollbar-php hashes the formatted text. The fingerprint of the v1 event reads the template first.
 
-An event with a custom `fingerprint` gets no bridge. The SDK sends the same strings in both forms. A JavaScript event gets no bridge, because rollbar.js and the browser SDK name the frames in the same form. A sentry-php event gets no bridge, because sentry-php names the frames as the rustybar SDKs do.
+An event with a custom `fingerprint` gets no bridge. The SDK sends the same strings in both forms. A JavaScript event gets no bridge, because rollbar.js and the browser SDK name the frames in the same form. A sentry-php event gets no bridge, because sentry-php names the frames as the Mothtrap SDKs do.
 
 The worker finds the issue in this order:
 
@@ -421,7 +421,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - An email address.
 6. **URLs.** In `request.url`, `breadcrumbs[].data.url`, and the `Referer` and `Origin` headers, the password of the user info becomes `[Filtered]`. A path part becomes `[Filtered]` when it looks like a token: 32 or more characters of `A-Z`, `a-z`, `0-9`, `_`, and `-`, at least one digit, three or fewer `_` and `-`, and not a UUID. Rules 4 and 5 apply to the other path parts. For example, `https://shop.example.com/reset/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8` becomes `https://shop.example.com/reset/[Filtered]`.
 
-Rules 3, 5, and 6 are the same as the rules of the scrubber of the rustybar SDKs (`Scrubber.php` of `rustybar-php`), so the SDKs and the server filter the same values. The server applies them to the events of all protocols: Sentry, Rollbar, and rustybar v1.
+Rules 3, 5, and 6 are the same as the rules of the scrubber of the Mothtrap SDKs (`Scrubber.php` of `mothtrap-php`), so the SDKs and the server filter the same values. The server applies them to the events of all protocols: Sentry, Rollbar, and Mothtrap v1.
 
 The scrubber applies rule 3 to the keys in these places, at all depths: `request.headers`, `request.data`, `request.env`, the parameters of `request.query_string`, the query parameters of `request.url`, `extra`, `contexts`, frame `vars`, breadcrumb `data`, `user.data`, `mechanism.data`, and the objects in `message.params`.
 
@@ -444,7 +444,7 @@ The key rules apply only in the places of the list above. The scrubber does not 
 
 The scrubber fails closed. If the scrubbed event does not match the model, the worker drops the event. The worker never stores the event without the PII rules.
 
-The default rules do not change `tags`, `transaction`, or the fields of `user` other than `user.data`. This is a decision: the grouping, the search, the issue filters, and `users_seen` need these values. The rustybar SDKs scrub the tags and the transaction before they send the event. The protocol (`docs/ingest-v1.md`) does not tell the server to scrub them, so the server keeps them for all protocols. A tag key such as `session` keeps its value. If an app puts a secret in a tag or in the transaction name, the app must remove it before it sends the event. The PII rules of the project (`projects.scrub_rules`) add to the default rules. The scrubber compares the project words with the same normal form of the key.
+The default rules do not change `tags`, `transaction`, or the fields of `user` other than `user.data`. This is a decision: the grouping, the search, the issue filters, and `users_seen` need these values. The Mothtrap SDKs scrub the tags and the transaction before they send the event. The protocol (`docs/ingest-v1.md`) does not tell the server to scrub them, so the server keeps them for all protocols. A tag key such as `session` keeps its value. If an app puts a secret in a tag or in the transaction name, the app must remove it before it sends the event. The PII rules of the project (`projects.scrub_rules`) add to the default rules. The scrubber compares the project words with the same normal form of the key.
 
 `tests/fixtures/events/pii-scrubbed.json` shows each rule.
 

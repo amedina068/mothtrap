@@ -2,7 +2,7 @@
 //!
 //! An instance needs setup while the users table has no rows. The setup token is the first 32 hex
 //! characters of `HMAC-SHA256("mothtrap-setup|" + nonce)` with `APP_KEY` as the key, as in the PHP
-//! app. The nonce is in a file with mode 600 (`Rustybar::setup_nonce_path`).
+//! app. The nonce is in a file with mode 600 (`Mothtrap::setup_nonce_path`).
 //! `setup-url --rotate` writes a new nonce, so each old setup URL stops working.
 
 use std::fs;
@@ -48,7 +48,7 @@ pub fn rotate() -> laravel::Result<String> {
     let temporary = write_temporary(&path, &nonce)?;
 
     fs::rename(&temporary, &path)
-        .with_context(|| format!("rustybar cannot write the setup token file {}", path.display()))?;
+        .with_context(|| format!("Mothtrap cannot write the setup token file {}", path.display()))?;
 
     Ok(nonce)
 }
@@ -71,7 +71,7 @@ fn nonce() -> laravel::Result<String> {
     let _ = fs::remove_file(&temporary);
 
     read(&path)
-        .ok_or_else(|| laravel::Error::msg(format!("rustybar cannot read the setup token file {}", path.display())))
+        .ok_or_else(|| laravel::Error::msg(format!("Mothtrap cannot read the setup token file {}", path.display())))
 }
 
 fn read(path: &Path) -> Option<String> {
@@ -85,17 +85,17 @@ fn write_temporary(path: &Path, nonce: &str) -> laravel::Result<PathBuf> {
 
     create_private_folder(folder).with_context(|| {
         format!(
-            "rustybar cannot create the folder {} for the setup token",
+            "Mothtrap cannot create the folder {} for the setup token",
             folder.display()
         )
     })?;
 
     let temporary = path.with_extension(format!("{}.tmp", random::hex(4)?));
     let mut file = private_file(&temporary)
-        .with_context(|| format!("rustybar cannot write the setup token file {}", path.display()))?;
+        .with_context(|| format!("Mothtrap cannot write the setup token file {}", path.display()))?;
 
     writeln!(file, "{nonce}")
-        .with_context(|| format!("rustybar cannot write the setup token file {}", path.display()))?;
+        .with_context(|| format!("Mothtrap cannot write the setup token file {}", path.display()))?;
 
     Ok(temporary)
 }

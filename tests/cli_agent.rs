@@ -6,7 +6,7 @@ mod cli_support;
 use app::actions::project_keys;
 use app::models::{Organization, Project, ProjectId, User};
 use app::services::{api_tokens, two_factor};
-use cli_support::{first_project, is_rustybar_key, is_server_key_hint, owner, run_json};
+use cli_support::{first_project, is_mothtrap_key, is_server_key_hint, owner, run_json};
 use laravel::hash;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -32,7 +32,7 @@ async fn mcp_connect_names_the_default_container(app: Application) -> laravel::R
 }
 
 #[laravel::test(app = named_container_app)]
-async fn mcp_connect_names_the_container_of_rustybar_container(app: Application) -> laravel::Result<()> {
+async fn mcp_connect_names_the_container_of_mothtrap_container(app: Application) -> laravel::Result<()> {
     owner().await?;
 
     let (_, json, _) = run_json(&app, &["mcp:connect", "--client=claude"]).await;
@@ -223,7 +223,7 @@ async fn user_password_has_no_password_option(app: Application) {
 }
 
 #[laravel::test]
-async fn project_create_returns_the_rustybar_keys_and_the_legacy_keys_on_request(
+async fn project_create_returns_the_mothtrap_keys_and_the_legacy_keys_on_request(
     app: Application,
 ) -> laravel::Result<()> {
     owner().await?;
@@ -232,24 +232,24 @@ async fn project_create_returns_the_rustybar_keys_and_the_legacy_keys_on_request
     // A new project gets a server key and a browser key. The legacy fields stay, with null.
     assert_eq!(code, 0);
     let project = &json["data"]["project"];
-    assert_eq!(project["rustybar"]["url"], "http://localhost");
-    assert!(is_rustybar_key(
-        project["rustybar"]["server_key"].as_str().unwrap(),
+    assert_eq!(project["mothtrap"]["url"], "http://localhost");
+    assert!(is_mothtrap_key(
+        project["mothtrap"]["server_key"].as_str().unwrap(),
         "mts_"
     ));
-    assert!(is_rustybar_key(
-        project["rustybar"]["browser_key"].as_str().unwrap(),
+    assert!(is_mothtrap_key(
+        project["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
     // The create answer has the full server key one time, and its hint.
-    let server_key = project["rustybar"]["server_key"].as_str().unwrap().to_owned();
+    let server_key = project["mothtrap"]["server_key"].as_str().unwrap().to_owned();
     assert_eq!(
-        project["rustybar"]["server_key_hint"],
+        project["mothtrap"]["server_key_hint"],
         format!("mts_{}{}", "•".repeat(28), &server_key[32..])
     );
     let slug = project["slug"].as_str().unwrap().to_owned();
     let (_, keys, raw) = run_json(&app, &["project:keys", &slug]).await;
-    assert_eq!(keys["data"]["rustybar"]["server_key"], Value::Null);
+    assert_eq!(keys["data"]["mothtrap"]["server_key"], Value::Null);
     assert!(!raw.contains(&server_key), "the CLI shows a server key one time");
     assert_eq!(project["dsn"], Value::Null);
     assert_eq!(project["rollbar"]["access_token"], Value::Null);
@@ -272,8 +272,8 @@ async fn project_create_returns_the_rustybar_keys_and_the_legacy_keys_on_request
     assert_eq!(project["slug"], "billing-api");
     assert_eq!(project["platform"], "php");
     assert_eq!(project["organization"]["slug"], "acme");
-    assert!(is_rustybar_key(
-        project["rustybar"]["server_key"].as_str().unwrap(),
+    assert!(is_mothtrap_key(
+        project["mothtrap"]["server_key"].as_str().unwrap(),
         "mts_"
     ));
     let dsn = project["dsn"].as_str().unwrap();
@@ -341,8 +341,8 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
     assert_eq!(projects.len(), 1);
     assert_eq!(projects[0]["name"], "Shop");
     assert!(projects[0].get("dsn").is_some());
-    assert_eq!(projects[0]["rustybar"]["server_key"], Value::Null);
-    assert!(is_server_key_hint(&projects[0]["rustybar"]["server_key_hint"]));
+    assert_eq!(projects[0]["mothtrap"]["server_key"], Value::Null);
+    assert!(is_server_key_hint(&projects[0]["mothtrap"]["server_key_hint"]));
     assert_eq!(projects[0]["rollbar"]["endpoint"], "http://localhost/api/1/");
     assert_eq!(projects[0]["unresolved_issues"], 0);
 
@@ -368,7 +368,7 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
             json["data"]["rollbar"],
             json!({ "endpoint": "http://localhost/api/1/", "item_url": "http://localhost/api/1/item/" })
         );
-        let rustybar_key = |scope: &str| {
+        let mothtrap_key = |scope: &str| {
             json["data"]["keys"]
                 .as_array()
                 .unwrap()
@@ -379,16 +379,16 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
         };
         // The database holds only the digest of the server key: the CLI shows its hint.
         assert_eq!(
-            json["data"]["rustybar"],
+            json["data"]["mothtrap"],
             json!({
                 "url": "http://localhost",
                 "server_key": null,
-                "server_key_hint": rustybar_key("server"),
-                "browser_key": rustybar_key("browser"),
+                "server_key_hint": mothtrap_key("server"),
+                "browser_key": mothtrap_key("browser"),
             })
         );
-        assert!(is_server_key_hint(&rustybar_key("server")));
-        assert!(is_rustybar_key(rustybar_key("browser").as_str().unwrap(), "mtp_"));
+        assert!(is_server_key_hint(&mothtrap_key("server")));
+        assert!(is_mothtrap_key(mothtrap_key("browser").as_str().unwrap(), "mtp_"));
         assert!(!json.to_string().contains(":sha256:"), "the digest never goes out");
         let sentry = json["data"]["keys"]
             .as_array()

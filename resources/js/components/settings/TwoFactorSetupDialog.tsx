@@ -272,7 +272,7 @@ export function TwoFactorSetupDialog({
                             <DialogDescription>
                                 {step === 'scan'
                                     ? 'Connect an authenticator app on your phone to your account.'
-                                    : 'Enter the code that the app shows for rustybar.'}
+                                    : 'Enter the code that the app shows for Mothtrap.'}
                             </DialogDescription>
                         </DialogHeader>
                         {step === 'scan' ? (

@@ -60,7 +60,7 @@ export function RecoveryCodesStep({
                 <p>
                     If you lose your phone, log in with one of these codes. Each
                     code works one time. Save the codes in a password manager
-                    now. rustybar does not show them again.
+                    now. Mothtrap does not show them again.
                 </p>
                 {codes ? (
                     <div className="flex items-start gap-1 rounded-md bg-muted py-2 pr-0.5 pl-3">
@@ -82,7 +82,7 @@ export function RecoveryCodesStep({
                         variant="destructive"
                         title="The recovery codes are not available now."
                     >
-                        rustybar shows the codes only right after it makes them.
+                        Mothtrap shows the codes only right after it makes them.
                         Close this window, then make new recovery codes.
                     </Banner>
                 )}

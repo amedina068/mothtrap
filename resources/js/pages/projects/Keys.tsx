@@ -118,13 +118,13 @@ export default function Keys({
         }
     };
 
-    const rustybarKeys = keys
+    const mothtrapKeys = keys
         .filter((key) => key.kind === 'rustybar')
         .sort(serverFirst);
     const sentryKeys = keys.filter((key) => key.kind === 'sentry');
     const rollbarKeys = keys.filter((key) => key.kind === 'rollbar');
-    // The flash names the key by id. A rustybar server key shows its banner
-    // in the rustybar section, and a Rollbar server token in its section.
+    // The flash names the key by id. A Mothtrap server key shows its banner
+    // in the Mothtrap section, and a Rollbar server token in its section.
     const flashedKind = keys.find((key) => key.id === serverToken?.id)?.kind;
 
     const listProps = {
@@ -165,12 +165,12 @@ export default function Keys({
         <p className="text-muted-foreground sm:text-sm">{text}</p>
     );
 
-    // The migrate command gives each project its rustybar keys.
-    const noRustybarKeys = (
+    // The migrate command gives each project its Mothtrap keys.
+    const noMothtrapKeys = (
         <EmptyState
             variant="first-run"
-            title="No rustybar keys."
-            description="The rustybar SDKs cannot send events to this project. Run the migrate command of rustybar to add the keys."
+            title="No Mothtrap keys."
+            description="The Mothtrap SDKs cannot send events to this project. Run the migrate command of Mothtrap to add the keys."
         />
     );
 
@@ -200,18 +200,18 @@ export default function Keys({
                 </div>
 
                 <Section
-                    id="rustybar-keys"
-                    title="rustybar keys"
+                    id="mothtrap-keys"
+                    title="Mothtrap keys"
                     description={
                         <p>
-                            A rustybar SDK needs the URL and a key. The server
+                            A Mothtrap SDK needs the URL and a key. The server
                             key is a secret for the back end. The browser key is
                             public and goes into the front end.
                         </p>
                     }
                 >
                     <SecretField
-                        label="rustybar URL"
+                        label="Mothtrap URL"
                         hint="MOTHTRAP_URL"
                         value={mothtrap.url}
                     />
@@ -227,10 +227,10 @@ export default function Keys({
                         />
                     )}
 
-                    {rustybarKeys.length > 0 ? (
-                        <KeyList keys={rustybarKeys} {...listProps} />
+                    {mothtrapKeys.length > 0 ? (
+                        <KeyList keys={mothtrapKeys} {...listProps} />
                     ) : (
-                        noRustybarKeys
+                        noMothtrapKeys
                     )}
                 </Section>
 
@@ -240,8 +240,8 @@ export default function Keys({
                     description={
                         <p>
                             The Sentry and Rollbar SDKs are deprecated. They
-                            work until rustybar v1.0.0. Move each app to a
-                            rustybar SDK. Then disable its legacy keys.
+                            work until Mothtrap v1.0.0. Move each app to a
+                            Mothtrap SDK. Then disable its legacy keys.
                         </p>
                     }
                 >

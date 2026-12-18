@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::actions::alert_rules::{RuleValues, create_alert_rule};
-use crate::actions::project_keys::{create_rustybar_keys, new_public_key};
+use crate::actions::project_keys::{create_mothtrap_keys, new_public_key};
 use crate::models::{
     Environment, IssueActivity, IssueComment, IssueId, KeyKind, KeyScope, KeyValue, Level, NotificationChannel,
     Organization, OrganizationId, OrganizationInvitation, OrganizationUser, Project, ProjectId, ProjectKey, Release,
@@ -436,7 +436,7 @@ async fn seed_rows(email: &str, password: &str) -> laravel::Result<Seeded> {
         organization.id,
         "webhook",
         "Incident bot",
-        json!({ "url": "https://hooks.example.com/rustybar", "secret": secret }),
+        json!({ "url": "https://hooks.example.com/mothtrap", "secret": secret }),
     )
     .await?;
 
@@ -529,7 +529,7 @@ async fn project(organization: &Organization, name: &str, platform: &str, now: i
     .await?;
 
     // The keys of a v0.4.0 project, and the legacy keys of an app that has not moved yet.
-    create_rustybar_keys(project.id).await?;
+    create_mothtrap_keys(project.id).await?;
 
     for (key_name, kind, scope, limit) in [
         ("Default", KeyKind::Sentry, None, None),

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sends the checkout request of a backend case. The request carries the three
 # secrets of the PII check: a password field, a session cookie, and an
-# Authorization header. rustybar must not store these values.
+# Authorization header. Mothtrap must not store these values.
 #
 #   send-checkout.sh <url> [count]
 set -u

@@ -2,20 +2,20 @@
     "about": "The SDK setup snippets. The first-run page of a project and the README show the same text. A group has snippets, or child groups in groups. After a change, change the README block to match. cargo test --test sdk_snippets compares them.",
     "placeholders": {
         "MOTHTRAP_URL": {
-            "description": "rustybar.url of Project::connectionDetails(): APP_URL with no slash at the end. The SDKs add the path of the ingest protocol v1.",
-            "readme": "https://rustybar.example.com"
+            "description": "mothtrap.url of Project::connectionDetails(): APP_URL with no slash at the end. The SDKs add the path of the ingest protocol v1.",
+            "readme": "https://mothtrap.example.com"
         },
-        "MOTHTRAP_SERVER_KEY": {
+        "SERVER_KEY": {
             "description": "The server key of the project. The database holds only its digest, so the page and the README show a placeholder. The Keys page shows a new server key one time.",
             "readme": "mts_..."
         },
         "MOTHTRAP_BROWSER_KEY": {
-            "description": "rustybar.browser_key of Project::connectionDetails(). A project without an active browser key gets the placeholder. The server key is never the fallback.",
+            "description": "mothtrap.browser_key of Project::connectionDetails(). A project without an active browser key gets the placeholder. The server key is never the fallback.",
             "readme": "mtp_..."
         },
         "DSN": {
             "description": "dsn of Project::connectionDetails().",
-            "readme": "https://<key>@rustybar.example.com/<project id>"
+            "readme": "https://<key>@mothtrap.example.com/<project id>"
         },
         "ROLLBAR_TOKEN": {
             "description": "rollbar.access_token of Project::connectionDetails(), with the post_server_item scope.",
@@ -27,78 +27,78 @@
         },
         "ROLLBAR_ENDPOINT": {
             "description": "rollbar.endpoint of Project::connectionDetails(). rollbar-php, rollbar-laravel and pyrollbar add item/ to it.",
-            "readme": "https://rustybar.example.com/api/1/"
+            "readme": "https://mothtrap.example.com/api/1/"
         },
         "ROLLBAR_ITEM_URL": {
             "description": "rollbar.item_url of Project::connectionDetails(). rollbar.js uses the full URL.",
-            "readme": "https://rustybar.example.com/api/1/item/"
+            "readme": "https://mothtrap.example.com/api/1/item/"
         }
     },
     "groups": [
         {
-            "id": "rustybar",
-            "label": "rustybar SDKs",
-            "summary": "Use a rustybar SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.1.x), so their options can change before 1.0.",
+            "id": "mothtrap",
+            "label": "Mothtrap SDKs",
+            "summary": "Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.2.x), so their options can change before 1.0.",
             "snippets": [
                 {
                     "id": "laravel",
                     "label": "Laravel",
-                    "package": "rustybar/rustybar-laravel",
+                    "package": "mothtrap/mothtrap-laravel",
                     "steps": [
                         {
-                            "title": "Install the SDK. Laravel finds the service provider and the Rustybar facade.",
+                            "title": "Install the SDK. Laravel finds the service provider and the Mothtrap facade.",
                             "language": "bash",
-                            "code": "composer require rustybar/rustybar-laravel"
+                            "code": "composer require mothtrap/mothtrap-laravel"
                         },
                         {
                             "title": "Add the URL and the server key to .env and to the secrets of the deploy. The Keys page shows the server key one time, when it is new or after a rotate.",
                             "language": "dotenv",
-                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{MOTHTRAP_SERVER_KEY}}"
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
                         },
                         {
-                            "title": "Add the rustybar channel to config/logging.php, and add it to the stack channel.",
+                            "title": "Add the Mothtrap channel to config/logging.php, and add it to the stack channel.",
                             "language": "php",
-                            "code": "'stack' => [\n    'driver' => 'stack',\n    'channels' => ['daily', 'rustybar'],\n],\n\n'rustybar' => [\n    'driver' => 'rustybar',\n    'level' => 'warning',\n],"
+                            "code": "'stack' => [\n    'driver' => 'stack',\n    'channels' => ['daily', 'mothtrap'],\n],\n\n'mothtrap' => [\n    'driver' => 'mothtrap',\n    'level' => 'warning',\n],"
                         },
                         {
                             "title": "Send a test exception and a test message.",
                             "language": "bash",
-                            "code": "php artisan rustybar:test"
+                            "code": "php artisan mothtrap:test"
                         }
                     ]
                 },
                 {
                     "id": "php",
                     "label": "PHP",
-                    "package": "rustybar/rustybar-php",
+                    "package": "mothtrap/mothtrap-php",
                     "steps": [
                         {
                             "title": "Install the SDK.",
                             "language": "bash",
-                            "code": "composer require rustybar/rustybar-php"
+                            "code": "composer require mothtrap/mothtrap-php"
                         },
                         {
                             "title": "Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.",
                             "language": "dotenv",
-                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{MOTHTRAP_SERVER_KEY}}"
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
                         },
                         {
                             "title": "Start the SDK as early as possible, for example in public/index.php.",
                             "language": "php",
-                            "code": "require __DIR__.'/../vendor/autoload.php';\n\nRustybar\\Rustybar::init([\n    'environment' => 'production',\n]);"
+                            "code": "require __DIR__.'/../vendor/autoload.php';\n\nMothtrap\\Mothtrap::init([\n    'environment' => 'production',\n]);"
                         }
                     ]
                 },
                 {
                     "id": "vue",
                     "label": "Vue with Inertia",
-                    "package": "@rustybar/vue",
+                    "package": "@mothtrap/vue",
                     "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
                     "steps": [
                         {
                             "title": "Install the SDK.",
                             "language": "bash",
-                            "code": "npm install @rustybar/browser @rustybar/vue"
+                            "code": "npm install @mothtrap/browser @mothtrap/vue"
                         },
                         {
                             "title": "Add the URL and the browser key to .env.",
@@ -108,30 +108,30 @@
                         {
                             "title": "In resources/js/app.js (or app.ts), install the plugin in setup of createInertiaApp. The SSR entry needs no change.",
                             "language": "javascript",
-                            "code": "import { createRustybar } from '@rustybar/vue'\nimport { instrumentInertia } from '@rustybar/vue/inertia'\nimport { router } from '@inertiajs/vue3'\n\n// in setup({ el, App, props, plugin }):\nconst app = createApp({ render: () => h(App, props) }).use(plugin)\napp.use(createRustybar({\n  url: import.meta.env.VITE_MOTHTRAP_URL,\n  key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,\n  environment: import.meta.env.MODE,\n  release: import.meta.env.VITE_MOTHTRAP_RELEASE,\n}))\ninstrumentInertia(router, {\n  user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),\n})\napp.mount(el)"
+                            "code": "import { createMothtrap } from '@mothtrap/vue'\nimport { instrumentInertia } from '@mothtrap/vue/inertia'\nimport { router } from '@inertiajs/vue3'\n\n// in setup({ el, App, props, plugin }):\nconst app = createApp({ render: () => h(App, props) }).use(plugin)\napp.use(createMothtrap({\n  url: import.meta.env.VITE_MOTHTRAP_URL,\n  key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,\n  environment: import.meta.env.MODE,\n  release: import.meta.env.VITE_MOTHTRAP_RELEASE,\n}))\ninstrumentInertia(router, {\n  user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),\n})\napp.mount(el)"
                         }
                     ]
                 },
                 {
                     "id": "browser",
                     "label": "Browser",
-                    "package": "@rustybar/browser",
+                    "package": "@mothtrap/browser",
                     "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
                     "steps": [
                         {
                             "title": "Install the SDK.",
                             "language": "bash",
-                            "code": "npm install @rustybar/browser"
+                            "code": "npm install @mothtrap/browser"
                         },
                         {
                             "title": "Start the SDK one time, before the other code of the page.",
                             "language": "javascript",
-                            "code": "import * as Rustybar from \"@rustybar/browser\";\n\nRustybar.init({\n  url: \"{{MOTHTRAP_URL}}\",\n  key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  environment: \"production\",\n  release: \"shop@2.4.0\",\n});"
+                            "code": "import * as Mothtrap from \"@mothtrap/browser\";\n\nMothtrap.init({\n  url: \"{{MOTHTRAP_URL}}\",\n  key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  environment: \"production\",\n  release: \"shop@2.4.0\",\n});"
                         },
                         {
                             "title": "With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.",
                             "language": "html",
-                            "code": "<script\n  src=\"https://unpkg.com/@rustybar/browser@0.1.0/dist/rustybar.iife.js\"\n  integrity=\"sha384-...\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Rustybar.init({\n    url: \"{{MOTHTRAP_URL}}\",\n    key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  });\n</script>"
+                            "code": "<script\n  src=\"https://unpkg.com/@mothtrap/browser@0.2.0/dist/mothtrap.iife.js\"\n  integrity=\"sha384-oSAvvrCVvh23JFibvlqkImLRLHHIM1BxZC7AUkO7N5qK2QLjxSVmyV+YQtsEXtOl\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Mothtrap.init({\n    url: \"{{MOTHTRAP_URL}}\",\n    key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  });\n</script>"
                         }
                     ]
                 }
@@ -140,12 +140,12 @@
         {
             "id": "legacy",
             "label": "Legacy SDKs",
-            "summary": "The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes their routes. Use them only for an app that did not move to a rustybar SDK yet. The page /docs/migrate links to the migration guides.",
+            "summary": "The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes their routes. Use them only for an app that did not move to a Mothtrap SDK yet. The page /docs/migrate links to the migration guides.",
             "groups": [
                 {
                     "id": "sentry",
                     "label": "Sentry SDK",
-                    "summary": "Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing else.",
+                    "summary": "Use the official Sentry SDK. Set the DSN to the Mothtrap DSN. Change nothing else.",
                     "snippets": [
                         {
                             "id": "laravel",
@@ -281,7 +281,7 @@
                 {
                     "id": "rollbar",
                     "label": "Rollbar SDK",
-                    "summary": "Use the official Rollbar SDK. Set the access token and the endpoint to the rustybar values. Change nothing else.",
+                    "summary": "Use the official Rollbar SDK. Set the access token and the endpoint to the Mothtrap values. Change nothing else.",
                     "snippets": [
                         {
                             "id": "rollbar-laravel",
@@ -383,6 +383,6 @@
         "title": "Send a test event",
         "description": "This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace mts_... with the server key of the project.",
         "language": "bash",
-        "code": "curl -sS -X POST '{{MOTHTRAP_URL}}/api/ingest/v1/batch' \\\n  -H 'Authorization: Bearer {{MOTHTRAP_SERVER_KEY}}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"sdk\":{\"name\":\"curl\",\"version\":\"1\"},\"items\":[{\"type\":\"event\",\"data\":{\"level\":\"error\",\"message\":{\"formatted\":\"rustybar test event\"}}}]}'"
+        "code": "curl -sS -X POST '{{MOTHTRAP_URL}}/api/ingest/v1/batch' \\\n  -H 'Authorization: Bearer {{SERVER_KEY}}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"sdk\":{\"name\":\"curl\",\"version\":\"1\"},\"items\":[{\"type\":\"event\",\"data\":{\"level\":\"error\",\"message\":{\"formatted\":\"Mothtrap test event\"}}}]}'"
     }
 }

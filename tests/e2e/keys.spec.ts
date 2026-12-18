@@ -24,7 +24,7 @@ function keyItem(page: Page, name: string) {
         .getByRole('main')
         .getByRole('listitem')
         .filter({
-            // A rustybar key name is an h3, and a legacy key name an h4.
+            // A Mothtrap key name is an h3, and a legacy key name an h4.
             has: page.getByRole('heading', { name, exact: true }),
         });
 }

@@ -1,6 +1,6 @@
 //! The discovery files for agents and the API reference. Ported from `AgentDocsTest` and
 //! `ApiDocsAccessTest` (php-final). `llms.txt` and `skill.md` must be the text that the PHP app
-//! rendered for the same URL. The command lines in them use the `rustybar <command>` form.
+//! rendered for the same URL. The command lines in them use the `Mothtrap <command>` form.
 
 use std::collections::BTreeSet;
 
@@ -28,7 +28,7 @@ async fn llms_txt_is_the_text_of_the_fixture(app: Application) {
 async fn llms_txt_lists_every_tool_every_ability_and_the_install_line(app: Application) {
     let text = app.get("/llms.txt").await.text();
 
-    assert!(text.starts_with("# rustybar"));
+    assert!(text.starts_with("# Mothtrap"));
 
     for server in [app::mcp::ServerKind::Product, app::mcp::ServerKind::Admin] {
         for tool in server.definitions() {
@@ -73,7 +73,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
 
     let text = response.text();
     assert_eq!(text, fixture("golden-skill.md"));
-    assert!(text.starts_with("---\nname: rustybar\ndescription: "));
+    assert!(text.starts_with("---\nname: mothtrap\ndescription: "));
     assert!(text.contains(app::mcp::ServerKind::Product.instructions()));
     assert!(text.contains("claude mcp add --transport http mothtrap http://localhost/mcp"));
 }

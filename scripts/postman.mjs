@@ -299,7 +299,7 @@ export function ingestFolder(document) {
     const body = jsonBody(
         batchBody(exampleBody(document, batch, 'POST /batch')),
     );
-    const protocol = header('Rustybar-Protocol', '1.0');
+    const protocol = header('Mothtrap-Protocol', '1.1');
 
     return {
         name: 'Ingest v1',
@@ -354,7 +354,7 @@ export function ingestFolder(document) {
                         header('Access-Control-Request-Method', 'POST'),
                         header(
                             'Access-Control-Request-Headers',
-                            'authorization, content-type, rustybar-protocol',
+                            'authorization, content-type, mothtrap-protocol',
                         ),
                     ],
                     url: url(INGEST_PREFIX, '/batch'),
@@ -408,10 +408,10 @@ export function buildCollection({
 
     return {
         info: {
-            name: ingestOnly ? 'rustybar ingest v1' : 'rustybar',
+            name: ingestOnly ? 'Mothtrap ingest v1' : 'Mothtrap',
             description: ingestOnly
-                ? 'The ingest endpoint of the rustybar protocol v1. Set `baseUrl` to the URL of the server, and set `serverKey` and `browserKey` in an environment.'
-                : `The REST API and the ingest endpoint of rustybar. \`scripts/postman.mjs\` makes this file from \`${REST_SPEC}\` and \`${INGEST_SPEC}\`. Do not change it by hand. Set \`baseUrl\` to the URL of the instance, and set the token and the keys in an environment.`,
+                ? 'The ingest endpoint of the Mothtrap protocol v1. Set `baseUrl` to the URL of the server, and set `serverKey` and `browserKey` in an environment.'
+                : `The REST API and the ingest endpoint of Mothtrap. \`scripts/postman.mjs\` makes this file from \`${REST_SPEC}\` and \`${INGEST_SPEC}\`. Do not change it by hand. Set \`baseUrl\` to the URL of the instance, and set the token and the keys in an environment.`,
             schema: SCHEMA,
         },
         item,
@@ -422,7 +422,7 @@ export function buildCollection({
 /** The environment: the same variables. Each secret value is empty. */
 export function buildEnvironment() {
     return {
-        name: 'rustybar',
+        name: 'Mothtrap',
         values: VARIABLES.map(({ key, value, secret }) => ({
             key,
             value,

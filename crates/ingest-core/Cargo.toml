@@ -1,6 +1,6 @@
 [package]
 name = "ingest-core"
-description = "The event model, the PII scrubber and the grouping of rustybar."
+description = "The event model, the PII scrubber and the grouping of Mothtrap."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

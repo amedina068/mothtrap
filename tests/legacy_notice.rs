@@ -30,7 +30,7 @@ async fn a_project_page_shows_the_notice_of_a_recent_legacy_use(app: Application
     let (user, _, project) = workspace(Role::Member).await?;
     let issues = format!("/projects/{}/issues", project.id);
 
-    // A new project has only rustybar keys: no notice.
+    // A new project has only Mothtrap keys: no notice.
     app.get(&issues)
         .acting_as(&user)
         .await
@@ -87,7 +87,7 @@ async fn a_project_page_shows_the_notice_of_a_recent_legacy_use(app: Application
 }
 
 #[laravel::test]
-async fn a_rustybar_key_gives_no_notice(app: Application) -> laravel::Result<()> {
+async fn a_mothtrap_key_gives_no_notice(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let keys = ProjectKey::query()
         .filter(ProjectKey::project_id.eq(project.id))
@@ -185,7 +185,7 @@ async fn the_projects_page_marks_each_project_with_a_legacy_use(app: Application
 async fn the_migrate_page_links_to_the_guides(app: Application) {
     let html = app.get("/docs/migrate").await.assert_ok().text();
 
-    assert!(html.contains("<h1>Move to the rustybar SDKs</h1>"), "{html}");
+    assert!(html.contains("<h1>Move to the Mothtrap SDKs</h1>"), "{html}");
     assert!(html.contains("docs/migrate/from-rollbar.md"), "{html}");
     assert!(html.contains("docs/migrate/from-sentry.md"), "{html}");
 }
@@ -193,7 +193,7 @@ async fn the_migrate_page_links_to_the_guides(app: Application) {
 #[test]
 fn each_migration_guide_link_names_a_file_of_the_repo() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let prefix = "https://github.com/amedina068/rustybar/blob/main/";
+    let prefix = "https://github.com/amedina068/mothtrap/blob/main/";
 
     for (title, url) in app::http::handlers::agent_docs::MIGRATION_GUIDES {
         let path = url

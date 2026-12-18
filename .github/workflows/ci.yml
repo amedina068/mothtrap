@@ -63,7 +63,7 @@ jobs:
       postgres:
         image: ${{ matrix.db == 'pgsql' && 'postgres:17-alpine' || '' }}
         env:
-          POSTGRES_DB: rustybar_test
+          POSTGRES_DB: mothtrap_test
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
@@ -74,7 +74,7 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
-      TEST_DATABASE_URL: ${{ matrix.db == 'pgsql' && 'postgres://postgres:postgres@127.0.0.1:5432/rustybar_test' || 'sqlite::memory:' }}
+      TEST_DATABASE_URL: ${{ matrix.db == 'pgsql' && 'postgres://postgres:postgres@127.0.0.1:5432/mothtrap_test' || 'sqlite::memory:' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

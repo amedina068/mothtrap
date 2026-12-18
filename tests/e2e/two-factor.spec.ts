@@ -35,7 +35,7 @@ test.describe('two-factor challenge', () => {
         const { secret } = user;
 
         await startChallenge(page, user);
-        await expect(page).toHaveTitle('Two-factor authentication - rustybar');
+        await expect(page).toHaveTitle('Two-factor authentication - Mothtrap');
         await checkEveryViewport(page, 'two-factor-challenge');
 
         const code = page.getByLabel('6-digit code');

@@ -12,6 +12,7 @@ export default defineConfig(
     {
         ignores: [
             'node_modules',
+            '.mothtrap-protocol',
             'public',
             'resources/js/routes/**',
             'resources/js/wayfinder/**',

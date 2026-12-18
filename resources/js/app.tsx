@@ -10,7 +10,7 @@ import { initializeTheme, resolveAppearance } from '@/lib/theme';
 
 // The product name, not APP_NAME: a build with an old `.env` must not
 // show "Laravel" in the title.
-const appName = 'rustybar';
+const appName = 'Mothtrap';
 
 // A test file is not a page. Page tests live in test/pages, and this
 // pattern keeps a test out of the build if one lands in pages.

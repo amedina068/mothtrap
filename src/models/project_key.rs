@@ -16,7 +16,8 @@ use crate::models::ProjectId;
 pub enum KeyKind {
     Sentry,
     Rollbar,
-    /// A key of the rustybar ingest protocol v1. Its scope is `server` or `browser`.
+    /// A key of the Mothtrap ingest protocol v1. Its scope is `server` or `browser`. The stored
+    /// value is `rustybar`, the name of v0.4.0, because the stored keys have it.
     Rustybar,
 }
 
@@ -27,19 +28,19 @@ impl KeyKind {
     }
 }
 
-/// The scope of a Rollbar access token or of a rustybar key. A Sentry key has no scope.
+/// The scope of a Rollbar access token or of a Mothtrap key. A Sentry key has no scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyScope {
     PostServerItem,
     PostClientItem,
-    /// A rustybar server key (`rbs_`). It is a secret for the back end.
+    /// A Mothtrap server key (`mts_`, or `rbs_` of v0.4.0). It is a secret for the back end.
     Server,
-    /// A rustybar browser key (`rbp_`). It is public and goes into the front end.
+    /// A Mothtrap browser key (`mtp_`, or `rbp_` of v0.4.0). It is public and goes into the front end.
     Browser,
 }
 
-/// A Sentry public key, a Rollbar access token or a rustybar key. The ingest writes only
+/// A Sentry public key, a Rollbar access token or a Mothtrap key. The ingest writes only
 /// `last_used_at`, and reloads its key cache when `MAX(updated_at)` changes.
 #[model]
 pub struct ProjectKey {
@@ -48,7 +49,7 @@ pub struct ProjectKey {
     pub name: String,
     pub kind: KeyKind,
     /// A server token is a secret. Never send it in a prop, except one time in a flash. For a
-    /// rustybar server key, the column holds only a digest (`project_keys::digest`). The digest
+    /// Mothtrap server key, the column holds only a digest (`project_keys::digest`). The digest
     /// never goes out either.
     #[serde(skip)]
     pub public_key: KeyValue,
@@ -128,8 +129,8 @@ impl ProjectKey {
     /// server key, they are the prefix `mts_` (or `rbs_` for a key of v0.4.0).
     const VISIBLE_CHARACTERS: usize = 4;
 
-    /// A Rollbar `post_server_item` token or a rustybar server key. It can write any event to the
-    /// project, so a page shows it masked. The DSN key, a `post_client_item` token and a rustybar
+    /// A Rollbar `post_server_item` token or a Mothtrap server key. It can write any event to the
+    /// project, so a page shows it masked. The DSN key, a `post_client_item` token and a Mothtrap
     /// browser key are public by design.
     pub fn is_server_token(&self) -> bool {
         matches!(
@@ -139,7 +140,7 @@ impl ProjectKey {
     }
 
     /// True for a Rollbar `post_server_item` token. Its full value is in the database, so an owner
-    /// or an admin can see it again after a password confirmation. A rustybar server key has only
+    /// or an admin can see it again after a password confirmation. A Mothtrap server key has only
     /// its digest in the database, so nobody can see it again: a rotate gives a new key.
     pub fn is_revealable(&self) -> bool {
         self.kind == KeyKind::Rollbar && self.scope == Some(KeyScope::PostServerItem)

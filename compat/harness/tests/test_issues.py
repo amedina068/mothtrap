@@ -10,7 +10,7 @@ def row(target, sdk, check, status, message="", scenario="*"):
 class IssuesTest(unittest.TestCase):
     def test_makes_one_issue_for_each_sdk_and_failed_check(self):
         results = {
-            "image": "rustybar:test",
+            "image": "mothtrap:test",
             "versions": {"node-sentry": {"@sentry/node": "12.0.0"}},
             "rows": [
                 row("node-sentry", "@sentry/node", "sdk_200", "fail", "the SDK got 400 from POST /api/4/envelope/"),

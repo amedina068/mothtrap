@@ -1,7 +1,7 @@
 //! The golden pairs of `tests/fixtures/raw/pairs.json`, without HTTP: each
 //! raw file goes through the normalization and the default PII rules, and
 //! the result must equal the expected event. The HTTP test of the
-//! `rustybar-ingest` crate sends the same files through the routes and the
+//! `mothtrap-ingest` crate sends the same files through the routes and the
 //! worker.
 
 use std::fs;

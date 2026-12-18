@@ -603,27 +603,27 @@ mod tests {
 
     #[test]
     fn a_missing_database_takes_the_name_from_the_url() {
-        let source = url("postgres://app:secret@db:5432/rustybar_e2e?sslmode=disable");
+        let source = url("postgres://app:secret@db:5432/mothtrap_e2e?sslmode=disable");
 
         assert_eq!(
             name_of_missing_database(Some("3D000"), &source),
-            Some("rustybar_e2e".to_owned())
+            Some("mothtrap_e2e".to_owned())
         );
     }
 
     #[test]
     fn a_missing_database_takes_the_name_from_the_typed_options() {
-        let source = Source::Postgres(PostgresOptions::new().database("rustybar_e2e"));
+        let source = Source::Postgres(PostgresOptions::new().database("mothtrap_e2e"));
 
         assert_eq!(
             name_of_missing_database(Some("3D000"), &source),
-            Some("rustybar_e2e".to_owned())
+            Some("mothtrap_e2e".to_owned())
         );
     }
 
     #[test]
     fn other_errors_give_no_name() {
-        let source = url("postgres://app:secret@db/rustybar_e2e");
+        let source = url("postgres://app:secret@db/mothtrap_e2e");
 
         assert_eq!(name_of_missing_database(Some("28P01"), &source), None);
         assert_eq!(name_of_missing_database(Some("57P03"), &source), None);

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://rustybar.dev/schemas/event-model.schema.json",
-  "title": "rustybar normalized event",
+  "$id": "https://mothtrap.dev/schemas/event-model.schema.json",
+  "title": "Mothtrap normalized event",
   "description": "The JSON that the Rust ingest writes into events.payload (gzip) and that Laravel reads. docs/event-model.md describes each field and the rules.",
   "type": "object",
   "additionalProperties": false,

@@ -114,7 +114,7 @@ async fn the_only_instance_owner_cannot_delete_the_account(app: Application) -> 
         .await
         .assert_invalid_messages(&[(
             "password",
-            "You are the only owner of this rustybar instance. Make another user an instance owner first.",
+            "You are the only owner of this Mothtrap instance. Make another user an instance owner first.",
         )]);
 
     Ok(())

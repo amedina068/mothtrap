@@ -1,5 +1,5 @@
 {
-  "name": "rustybar-compat-browser",
+  "name": "mothtrap-compat-browser",
   "private": true,
   "description": "The compat case for the browser SDKs: @sentry/browser, @sentry/vue, @sentry/react and rollbar.js, driven by Playwright.",
   "license": "MIT",

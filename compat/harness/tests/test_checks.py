@@ -54,7 +54,7 @@ class RateLimitTest(unittest.TestCase):
         records = [record(0, 200), record(1, 429, retry_after="60"), record(70, 429, retry_after="5")]
         self.assertEqual(checks.rate_limit(records).status, "pass")
 
-    def test_fails_when_rustybar_sends_no_429(self):
+    def test_fails_when_mothtrap_sends_no_429(self):
         result = checks.rate_limit([record(0, 200), record(1, 200)])
         self.assertEqual(result.status, "fail")
         self.assertIn("no 429", result.message)
@@ -75,7 +75,7 @@ class RateLimitTest(unittest.TestCase):
         self.assertEqual(result.status, "gap")
         self.assertIn("the SDK has no 429 handling", result.message)
 
-    def test_a_known_gap_still_needs_the_429_of_rustybar(self):
+    def test_a_known_gap_still_needs_the_429_of_mothtrap(self):
         result = checks.rate_limit([record(1, 200)], sdk_gap="x")
         self.assertEqual(result.status, "fail")
 

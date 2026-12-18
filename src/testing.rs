@@ -10,7 +10,7 @@ pub fn create() -> Application {
 
 /// The test app runs on an in-memory SQLite database, so `cargo test` needs no server. Set
 /// `TEST_DATABASE_URL` to run the same tests on Postgres, for example
-/// `postgres://postgres:postgres@127.0.0.1:5432/rustybar_test`.
+/// `postgres://postgres:postgres@127.0.0.1:5432/mothtrap_test`.
 pub fn configure() -> ApplicationBuilder {
     configure_without_refresh().refresh_database()
 }
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn a_url_is_kept() {
-        let url = "postgres://postgres:postgres@127.0.0.1:5432/rustybar_test";
+        let url = "postgres://postgres:postgres@127.0.0.1:5432/mothtrap_test";
 
         assert_eq!(database_url(Some(url.to_owned())), url);
     }

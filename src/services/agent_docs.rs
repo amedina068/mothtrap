@@ -8,22 +8,22 @@ use serde_json::Value;
 use crate::mcp::{ADMIN_HANDLE, ServerKind, product};
 use crate::services::api_tokens::{ADMIN_MAX_DAYS, INSTANCE_ADMIN, PRODUCT};
 
-pub const SUMMARY: &str = "A self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the official Sentry and Rollbar SDKs also work. It has a REST API, a JSON CLI and two MCP servers.";
+pub const SUMMARY: &str = "A self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the official Sentry and Rollbar SDKs also work. It has a REST API, a JSON CLI and two MCP servers.";
 
-/// The rustybar SDKs: the package and the place where it runs.
+/// The Mothtrap SDKs: the package and the place where it runs.
 pub const SDKS: [(&str, &str); 4] = [
-    ("rustybar/rustybar-laravel", "Laravel, with the server key"),
-    ("rustybar/rustybar-php", "PHP, with the server key"),
-    ("@rustybar/vue", "Vue 3 and Inertia, with the browser key"),
-    ("@rustybar/browser", "the browser, with the browser key"),
+    ("mothtrap/mothtrap-laravel", "Laravel, with the server key"),
+    ("mothtrap/mothtrap-php", "PHP, with the server key"),
+    ("@mothtrap/vue", "Vue 3 and Inertia, with the browser key"),
+    ("@mothtrap/browser", "the browser, with the browser key"),
 ];
 
 /// The env variable that holds the API token in the connect lines.
 pub const TOKEN_ENV: &str = "MOTHTRAP_TOKEN";
 
-const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted rustybar instance collects from the rustybar, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.";
+const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.";
 
-/// The rustybar commands and their descriptions, in name order.
+/// The Mothtrap commands and their descriptions, in name order.
 pub const COMMANDS: [(&str, &str); 18] = [
     (
         "alerts:dispatch",
@@ -51,14 +51,14 @@ pub const COMMANDS: [(&str, &str); 18] = [
         "Print the command or config that connects an MCP client to this instance",
     ),
     ("openapi", "Write the OpenAPI document of the REST API as YAML"),
-    ("project:create", "Create a project and print its rustybar URL and keys"),
+    ("project:create", "Create a project and print its Mothtrap URL and keys"),
     (
         "project:keys",
-        "List the rustybar keys, the Sentry keys and the Rollbar tokens of a project",
+        "List the Mothtrap keys, the Sentry keys and the Rollbar tokens of a project",
     ),
     (
         "project:list",
-        "List the projects with their rustybar keys, DSN and Rollbar token",
+        "List the projects with their Mothtrap keys, DSN and Rollbar token",
     ),
     (
         "setup-url",
@@ -113,11 +113,11 @@ pub fn llms_txt(site: &str) -> String {
     let site = site.trim_end_matches('/');
     let abilities: Vec<String> = PRODUCT.iter().map(|ability| format!("`{ability}`")).collect();
     let mut out: Vec<String> = vec![
-        "# rustybar".to_owned(),
+        "# Mothtrap".to_owned(),
         String::new(),
         format!("> {SUMMARY}"),
         String::new(),
-        "Each instance is self-hosted. Each project has a rustybar server key and browser key. A project can also have a legacy Sentry DSN and Rollbar access token.".to_owned(),
+        "Each instance is self-hosted. Each project has a Mothtrap server key and browser key. A project can also have a legacy Sentry DSN and Rollbar access token.".to_owned(),
         "An AI agent can install the instance, read the errors, go to the code, and resolve the issues.".to_owned(),
         String::new(),
         "## Send errors".to_owned(),
@@ -130,10 +130,10 @@ pub fn llms_txt(site: &str) -> String {
 
     out.extend([
         format!(
-            "- The rustybar SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (mts_) is a secret for the back end. The browser key (mtp_) is public."
+            "- The Mothtrap SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (mts_) is a secret for the back end. The browser key (mtp_) is public."
         ),
         format!(
-            "- Deprecated until v1.0.0: the Sentry and Rollbar SDKs. [Move to the rustybar SDKs]({site}/docs/migrate)."
+            "- Deprecated until v1.0.0: the Sentry and Rollbar SDKs. [Move to the Mothtrap SDKs]({site}/docs/migrate)."
         ),
         format!(
             "- Sentry SDKs: set the DSN of the project: {}/<project_id>. project:keys prints it.",
@@ -168,7 +168,7 @@ pub fn llms_txt(site: &str) -> String {
         ),
         format!("- [OpenAPI document of the REST API]({site}/docs/api.json)."),
         format!(
-            "- [OpenAPI document of the ingest protocol v1]({site}/docs/ingest-v1.json): the endpoint {site}/api/ingest/v1/batch of the rustybar SDKs. It takes the server key or the browser key of a project."
+            "- [OpenAPI document of the ingest protocol v1]({site}/docs/ingest-v1.json): the endpoint {site}/api/ingest/v1/batch of the Mothtrap SDKs. It takes the server key or the browser key of a project."
         ),
         format!(
             "- [Postman collection]({site}/docs/postman.json): the REST API and the ingest endpoint. Set the variables apiToken, serverKey and browserKey."
@@ -201,13 +201,13 @@ pub fn llms_txt(site: &str) -> String {
         .map(str::to_owned),
     );
     out.push(format!(
-        "data.project.rustybar has the URL and the keys. The server key shows only in the run that creates the owner. With --legacy-keys, data.project also has the DSN and the Rollbar token. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
+        "data.project.mothtrap has the URL and the keys. The server key shows only in the run that creates the owner. With --legacy-keys, data.project also has the DSN and the Rollbar token. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
     ));
     out.extend(
         [
             "A second run creates no second owner. It returns \"status\": \"exists\" and exits 0.",
             "",
-            "Each rustybar command accepts --json and --no-interaction. With --json, stdout is one object: {\"ok\", \"command\", \"schema\", \"data\", \"errors\"}. Exit codes: 0 success or no change, 1 failed, 2 bad input, 3 conflict.",
+            "Each Mothtrap command accepts --json and --no-interaction. With --json, stdout is one object: {\"ok\", \"command\", \"schema\", \"data\", \"errors\"}. Exit codes: 0 success or no change, 1 failed, 2 bad input, 3 conflict.",
             "",
         ]
         .map(str::to_owned),
@@ -244,11 +244,11 @@ pub fn skill_md(site: &str) -> String {
     let site = site.trim_end_matches('/');
     let mut out = vec![
         "---".to_owned(),
-        "name: rustybar".to_owned(),
+        "name: mothtrap".to_owned(),
         format!("description: {SKILL_DESCRIPTION}"),
         "---".to_owned(),
         String::new(),
-        "# rustybar".to_owned(),
+        "# Mothtrap".to_owned(),
         String::new(),
         format!(
             "Connect: {} (Streamable HTTP, Bearer token in {TOKEN_ENV}).",
@@ -277,9 +277,9 @@ pub fn skill_md(site: &str) -> String {
     }
 
     out.extend([
-        format!("- The rustybar SDKs send to {site}/api/ingest/v1/batch (the ingest protocol v1)."),
+        format!("- The Mothtrap SDKs send to {site}/api/ingest/v1/batch (the ingest protocol v1)."),
         format!(
-            "- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the rustybar SDKs]({site}/docs/migrate)."
+            "- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the Mothtrap SDKs]({site}/docs/migrate)."
         ),
         String::new(),
         "## API documents".to_owned(),

@@ -2,7 +2,7 @@
 //!
 //! `tests/fixtures/mcp/golden-transcripts.json` holds the requests and the answers of the php-final
 //! app (`laravel/mcp` v1.4.0), recorded over HTTP. The command texts in it use the
-//! `rustybar <command>` form of the Rust app. Each case here sends the same request to the
+//! `Mothtrap <command>` form of the Rust app. Each case here sends the same request to the
 //! Rust app and compares the status, the content type, the `WWW-Authenticate` header and the
 //! body byte for byte. A few cases hold keys or times of the PHP database, so they compare the
 //! shape instead.
@@ -10,7 +10,7 @@
 //! v0.4.0 added the `rustybar` object (`url`, `server_key`, `server_key_hint`, `browser_key`) to
 //! the two project cases of the transcripts. A list has no server key (null), because the database
 //! holds only its digest. The other values are zeros, because these cases compare only the shape. The project of the recording also gets the legacy keys, because a new project gets
-//! only the rustybar keys.
+//! only the Mothtrap keys.
 
 use std::sync::LazyLock;
 

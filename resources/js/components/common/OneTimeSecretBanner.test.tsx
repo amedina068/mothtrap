@@ -20,7 +20,7 @@ describe('OneTimeSecretBanner', () => {
         const [banner] = screen.getAllByRole('status');
         expect(banner).toHaveTextContent('Copy the signing secret now.');
         expect(banner).toHaveTextContent(
-            'rustybar shows it one time. To get a new secret, edit the channel.',
+            'Mothtrap shows it one time. To get a new secret, edit the channel.',
         );
         expect(banner).toHaveTextContent('whsec_example');
         expect(

@@ -370,7 +370,7 @@ fn pairs() -> Vec<Pair> {
 }
 
 /// The names of the JSON files that start with `rustybar-` in a fixture folder.
-fn rustybar_files(folder: &str) -> BTreeSet<String> {
+fn mothtrap_files(folder: &str) -> BTreeSet<String> {
     fs::read_dir(root().join("tests/fixtures").join(folder))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -384,12 +384,12 @@ fn each_golden_file_is_in_a_pair() {
     assert_eq!(pairs.len(), 6);
 
     let raw: BTreeSet<String> = pairs.iter().map(|pair| pair.raw.clone()).collect();
-    assert_eq!(raw, rustybar_files("raw"));
+    assert_eq!(raw, mothtrap_files("raw"));
     let events: BTreeSet<String> = pairs
         .iter()
         .flat_map(|pair| pair.expected.iter().map(|(name, _)| name.clone()))
         .collect();
-    assert_eq!(events, rustybar_files("events"));
+    assert_eq!(events, mothtrap_files("events"));
 
     for pair in &pairs {
         let items: Vec<&Value> = pair.batch["items"]

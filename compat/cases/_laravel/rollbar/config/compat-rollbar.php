@@ -6,7 +6,7 @@ use Rollbar\Laravel\MonologHandler;
 /*
  * The rollbar log channel of rollbar/rollbar-laravel. patch.php adds it to
  * config/logging.php. The case turns off the scrub fields of the SDK, so that
- * the PII check tests the scrubber of rustybar.
+ * the PII check tests the scrubber of Mothtrap.
  */
 return [
     'driver' => 'monolog',

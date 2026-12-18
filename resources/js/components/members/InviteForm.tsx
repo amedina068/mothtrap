@@ -23,7 +23,7 @@ type InviteFormProps = {
 };
 
 /**
- * Makes an invitation link. rustybar sends no email, so the admin copies
+ * Makes an invitation link. Mothtrap sends no email, so the admin copies
  * the link and sends it. The link comes in the flash of the response, one
  * time, and never in the page props. A new submit removes the old link
  * first, so the user cannot send the old link by mistake.

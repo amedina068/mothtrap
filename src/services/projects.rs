@@ -50,8 +50,8 @@ pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Res
     Ok(connection_with(project, &keys, masked))
 }
 
-/// The first active key of each project for each field of the connection: the rustybar server
-/// key, the rustybar browser key, the Sentry key and the `post_server_item` token.
+/// The first active key of each project for each field of the connection: the Mothtrap server
+/// key, the Mothtrap browser key, the Sentry key and the `post_server_item` token.
 struct ActiveKeys {
     server_key: HashMap<ProjectId, ProjectKey>,
     browser_key: HashMap<ProjectId, ProjectKey>,
@@ -237,7 +237,7 @@ pub async fn describe_many(
 }
 
 /// The keys of a project, oldest first. A Sentry key has its DSN. The CLI shows each key in full,
-/// except a rustybar server key: the database holds only its digest, so the CLI shows its hint.
+/// except a Mothtrap server key: the database holds only its digest, so the CLI shows its hint.
 pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
     let keys = ProjectKey::query()
         .filter(ProjectKey::project_id.eq(project.id))

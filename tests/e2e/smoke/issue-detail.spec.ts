@@ -74,7 +74,7 @@ test.describe('issue page', () => {
         const title = await page
             .getByRole('heading', { level: 1 })
             .textContent();
-        await expect(page).toHaveTitle(`${title} - rustybar`);
+        await expect(page).toHaveTitle(`${title} - Mothtrap`);
         const main = page.getByRole('main');
         await expect(main.getByText(/^Level /)).toBeAttached();
         await expect(main.getByText('Muted', { exact: true })).toBeVisible();

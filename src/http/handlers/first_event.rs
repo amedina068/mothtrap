@@ -1,4 +1,4 @@
-//! The first-run page of a project: the rustybar URL, the browser key, the SDK snippets and a
+//! The first-run page of a project: the Mothtrap URL, the browser key, the SDK snippets and a
 //! test command. The legacy values (the DSN and the Rollbar browser token) are in a section that
 //! is closed at first. The page polls the `firstEvent` prop and shows "First event received" when
 //! the first event exists.

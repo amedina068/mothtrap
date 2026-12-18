@@ -52,7 +52,7 @@ const DIGEST_MARK: &str = ":sha256:";
 /// The characters at the end of a server key that the stored value keeps as a hint.
 const HINT_CHARACTERS: usize = 4;
 
-/// A new key, and its full value. The full value shows one time. For a rustybar server key, the
+/// A new key, and its full value. The full value shows one time. For a Mothtrap server key, the
 /// database holds only the digest, so this is the only copy of the key.
 #[derive(Debug, Clone)]
 pub struct CreatedKey {
@@ -136,7 +136,7 @@ pub fn digest_hint(stored: &str) -> Option<&str> {
 }
 
 /// A new key in the format of the kind and the scope: the value to store and the value to show.
-/// A rustybar key that is not a browser key gets the format of a server key, because that format
+/// A Mothtrap key that is not a browser key gets the format of a server key, because that format
 /// is the secret one. The database stores only its digest.
 fn new_value(kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<(KeyValue, KeyValue)> {
     let shown = match (kind, scope) {
@@ -173,9 +173,9 @@ pub async fn create_key(project_id: ProjectId, key: NewKey) -> laravel::Result<C
     Ok(CreatedKey { key, value })
 }
 
-/// Gives a project one rustybar server key and one rustybar browser key, with no own rate limit.
+/// Gives a project one Mothtrap server key and one Mothtrap browser key, with no own rate limit.
 /// Returns the server key. Its full value shows one time.
-pub async fn create_rustybar_keys(project_id: ProjectId) -> laravel::Result<CreatedKey> {
+pub async fn create_mothtrap_keys(project_id: ProjectId) -> laravel::Result<CreatedKey> {
     let server = create_key(
         project_id,
         NewKey {

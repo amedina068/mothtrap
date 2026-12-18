@@ -1,9 +1,9 @@
 openapi: 3.1.2
 info:
-  title: rustybar
+  title: Mothtrap
   version: 1.0.0
   description: |-
-    The rustybar API reads the projects, issues, events and releases of one rustybar instance, and changes the state of issues. Each instance has its own URL.
+    The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.
 
     Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write` and `releases:read`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
 
@@ -16,7 +16,7 @@ info:
     Times are UTC, in the format `2026-12-11T10:00:00Z`.
 servers:
   -
-    url: 'https://rustybar.example.com/api/v1'
+    url: 'https://mothtrap.example.com/api/v1'
     description: 'This instance'
 tags:
   -
@@ -30,7 +30,7 @@ tags:
     description: 'An event is one error or message that an SDK sent. The retention job deletes old events. The issues stay.'
   -
     name: Releases
-    description: 'A release is a version of your app. rustybar adds a release when an event names a new version.'
+    description: 'A release is a version of your app. Mothtrap adds a release when an event names a new version.'
 security:
   -
     http: []

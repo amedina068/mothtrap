@@ -5,8 +5,8 @@ import { binary, servers } from './tests/e2e/servers';
 /**
  * The e2e smoke. `npm run smoke` builds the frontend, then this config
  * starts the app binary two times, each on a database that only the smoke
- * uses (see tests/e2e/servers.ts). `rustybar e2e:seed` deletes and seeds
- * the main database first. `rustybar e2e:first-run fresh` makes the empty
+ * uses (see tests/e2e/servers.ts). `mothtrap e2e:seed` deletes and seeds
+ * the main database first. `mothtrap e2e:first-run fresh` makes the empty
  * database of the first-run journey. Both commands are hidden and refuse
  * to run without MOTHTRAP_E2E=1.
  *

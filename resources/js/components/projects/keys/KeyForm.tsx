@@ -165,7 +165,7 @@ export function KeyForm({
                             name="scope"
                             id="key-scope"
                             label="Scope"
-                            hint="Use post_client_item for a browser. Use post_server_item for a server. rustybar shows a new server token one time."
+                            hint="Use post_client_item for a browser. Use post_server_item for a server. Mothtrap shows a new server token one time."
                             value={form.data.scope}
                             error={errors.scope}
                             onChange={(event) =>

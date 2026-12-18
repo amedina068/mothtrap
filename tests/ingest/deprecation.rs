@@ -157,7 +157,7 @@ async fn other_routes_have_no_deprecation_headers(laravel: Application) {
         assert_eq!(answer.header("deprecation"), None, "{uri}");
         assert_eq!(answer.header("sunset"), None, "{uri}");
     }
-    // The v1 route of the rustybar SDKs is not deprecated.
+    // The v1 route of the Mothtrap SDKs is not deprecated.
     for uri in ["/api/ingest/v1/batch", "/api/ingest/v9/batch"] {
         let answer = app.send(Request::post(uri).body(Body::empty()).unwrap()).await;
         assert!(answer.status.is_client_error(), "{uri}: {}", answer.status);
@@ -175,8 +175,8 @@ async fn other_routes_have_no_deprecation_headers(laravel: Application) {
 async fn each_legacy_key_gets_one_warning_each_day(laravel: Application) {
     let app = TestApp::new(&laravel).await;
     let warnings = || app.state.keys().legacy_warnings(app.state.now());
-    let sentry_line = "Project Shop still sends Sentry payloads with key 1. Move to the rustybar SDK before v1.0.0.";
-    let rollbar_line = "Project Shop still sends Rollbar payloads with key 2. Move to the rustybar SDK before v1.0.0.";
+    let sentry_line = "Project Shop still sends Sentry payloads with key 1. Move to the Mothtrap SDK before v1.0.0.";
+    let rollbar_line = "Project Shop still sends Rollbar payloads with key 2. Move to the Mothtrap SDK before v1.0.0.";
 
     // No use: no warning.
     assert_eq!(warnings().await.unwrap(), Vec::<String>::new());

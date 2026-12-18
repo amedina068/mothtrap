@@ -86,7 +86,7 @@ export function ActivityFeed({
                                                 {item.user ??
                                                     (item.type === 'comment'
                                                         ? 'A removed user'
-                                                        : 'rustybar')}
+                                                        : 'Mothtrap')}
                                             </span>{' '}
                                             {item.type === 'comment'
                                                 ? 'commented'

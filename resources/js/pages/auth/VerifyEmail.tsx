@@ -16,7 +16,7 @@ export default function VerifyEmail({ status }: VerifyEmailProps) {
     return (
         <AuthLayout
             title="Verify your email address"
-            description="Open the link in the email that rustybar sent to you. Then you can use rustybar."
+            description="Open the link in the email that Mothtrap sent to you. Then you can use Mothtrap."
             status={
                 status === LINK_SENT
                     ? 'We sent a new verification link to your email address.'

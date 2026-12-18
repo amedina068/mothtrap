@@ -11,7 +11,7 @@
 
 {% block message %}
 {% if bad_host %}
-    <p>You opened rustybar at <code>{{ bad_host }}</code>. This instance answers only at <code>{{ app_url }}</code>, at <code>localhost</code>, and at the hosts in <code>TRUSTED_HOSTS</code>.</p>
+    <p>You opened Mothtrap at <code>{{ bad_host }}</code>. This instance answers only at <code>{{ app_url }}</code>, at <code>localhost</code>, and at the hosts in <code>TRUSTED_HOSTS</code>.</p>
     <p>To use another address, set one of these variables on the container:</p>
     <p>For a domain name with HTTPS: <code>APP_DOMAIN=errors.example.com</code></p>
     <p>For this address in the dashboard, the DSN, and the email links: <code>APP_URL={{ bad_url }}</code></p>

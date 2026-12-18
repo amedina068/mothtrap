@@ -1,16 +1,16 @@
-//! The client keys of a project: the rustybar server and browser keys, and the legacy Sentry DSN
+//! The client keys of a project: the Mothtrap server and browser keys, and the legacy Sentry DSN
 //! keys and Rollbar access tokens. The ingest reloads the keys within 5 seconds of a change.
 //!
-//! The page always masks a rustybar server key and a `post_server_item` token, also for an owner.
+//! The page always masks a Mothtrap server key and a `post_server_item` token, also for an owner.
 //! The full value shows one time, in the `server_token` flash of the create or rotate action. A
-//! `post_server_item` token can also show one more time with Reveal. A rustybar server key cannot:
+//! `post_server_item` token can also show one more time with Reveal. A Mothtrap server key cannot:
 //! the database holds only its digest.
 //!
 //! A server key that a browser page sent has `browser_used_at`: the time of the last
 //! `server_key_in_browser` refusal of its current value (`services::server_key_in_browser`). The
 //! page tells the user to rotate the key.
 //!
-//! The form adds only legacy keys. Each project has its rustybar keys from `create_project` or
+//! The form adds only legacy keys. Each project has its Mothtrap keys from `create_project` or
 //! from the v0.4.0 migration.
 
 use laravel::inertia::{self, Page, props};
@@ -183,7 +183,7 @@ pub async fn rotate(Params(KeyParam { key }): Params<KeyParam>, manager: Project
 }
 
 /// `POST /projects/{project}/keys/{key}/reveal`: shows an existing `post_server_item` token one
-/// time, with no rotate. The route needs a recent password confirmation. A rustybar server key
+/// time, with no rotate. The route needs a recent password confirmation. A Mothtrap server key
 /// answers 404: the database holds only its digest.
 pub async fn reveal(Params(KeyParam { key }): Params<KeyParam>, manager: ProjectManager) -> laravel::Result<Redirect> {
     let key = find_key(manager.project.id, key).await?;

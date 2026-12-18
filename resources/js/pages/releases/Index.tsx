@@ -153,7 +153,7 @@ export default function Index({ project, releases }: IndexProps) {
                         Releases
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        rustybar adds a release when an event names a new
+                        Mothtrap adds a release when an event names a new
                         version. The counts include the stored events only.
                     </p>
                 </header>

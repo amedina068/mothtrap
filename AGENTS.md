@@ -1,6 +1,6 @@
-# rustybar
+# Mothtrap
 
-rustybar is a self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work. One Laravel for Rust binary is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The ingest (`src/ingest/`) receives the events of the SDKs and writes them to the database.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work. One Laravel for Rust binary is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The ingest (`src/ingest/`) receives the events of the SDKs and writes them to the database.
 
 v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the last PHP commit. To see the old behavior, run `git show php-final:<path>`.
 
@@ -15,7 +15,7 @@ v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the las
 
 - `src/app.rs`: the application configuration (`Application::configure()`), the migrations, the auth guard, the routing, the middleware and the error statuses.
 - `src/routes/web.rs`, `src/routes/api.rs`: the routes. `src/routes/ingest.rs`: the routes of the SDKs, with no session and no CSRF.
-- `src/ingest/`: the ingest. `http/` has the protocol v1 of the rustybar SDKs (`batch.rs`) and the deprecated Sentry and Rollbar protocols, `pipeline/` has the spool and the worker, `store/` has the SQL of the worker. `crates/ingest-core` has the normalization and the grouping.
+- `src/ingest/`: the ingest. `http/` has the protocol v1 of the Mothtrap SDKs (`batch.rs`) and the deprecated Sentry and Rollbar protocols, `pipeline/` has the spool and the worker, `store/` has the SQL of the worker. `crates/ingest-core` has the normalization and the grouping.
 - `src/http/handlers/`: one module for each resource. Handlers stay small.
 - `src/http/middleware/`: the middleware, with `HandleInertiaRequests` (the shared props).
 - `src/actions/`: write operations, for example `create_project` and `create_instance_owner`.

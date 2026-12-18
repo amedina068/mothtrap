@@ -29,7 +29,7 @@ let changedIssue: string | null = null;
 
 /**
  * Opens the first unresolved demo issue of Storefront as the owner. The
- * issues that `rustybar e2e:seed` adds have no release and other specs read
+ * issues that `mothtrap e2e:seed` adds have no release and other specs read
  * them, so the tests do not use them.
  */
 async function openUnresolvedIssue(page: Page): Promise<string> {

@@ -389,7 +389,7 @@ describe('members page', () => {
         const link = (address: string) => ({
             invitation: {
                 email: address,
-                url: `https://rustybar.example.com/invitations/${address}`,
+                url: `https://mothtrap.example.com/invitations/${address}`,
                 // Three days and one minute from now.
                 expires_at: new Date(
                     Date.now() + 3 * 86_400_000 + 60_000,
@@ -419,7 +419,7 @@ describe('members page', () => {
         );
         expect(
             screen.getByText(
-                'https://rustybar.example.com/invitations/una@example.com',
+                'https://mothtrap.example.com/invitations/una@example.com',
             ),
         ).toBeVisible();
 
@@ -446,13 +446,13 @@ describe('members page', () => {
             inertia.visits[0].options.onFlash?.({
                 invitation: {
                     email: 'una@example.com',
-                    url: 'https://rustybar.example.com/invitations/secret-token',
+                    url: 'https://mothtrap.example.com/invitations/secret-token',
                     expires_at: '2099-01-01T00:00:00Z',
                 },
             }),
         );
 
-        expect(screen.getByText(/rustybar shows it one time\./)).toBeVisible();
+        expect(screen.getByText(/Mothtrap shows it one time\./)).toBeVisible();
         fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
         expect(screen.queryByText(/secret-token/)).not.toBeInTheDocument();

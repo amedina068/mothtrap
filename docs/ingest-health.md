@@ -151,7 +151,7 @@ If the spool is full during the wait, the routes answer `429` with `Retry-After:
 
 An empty database has no tables. Then the key cache is empty, each key gets `403`, and the `ingest-keys` tick loads the keys again every 5 seconds. The worker also waits for the first load of the key cache. Without it, the worker does not know the projects, and it does not write or drop the events of the spool.
 
-In the Docker image, the start script runs the migrations before the services start, with no time limit. While the start script runs, the image health check passes with the output `waiting: rustybar runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' rustybar` shows the output.
+In the Docker image, the start script runs the migrations before the services start, with no time limit. While the start script runs, the image health check passes with the output `waiting: Mothtrap runs the migrations`. So a long migration does not make the container unhealthy. `docker inspect --format '{{json .State.Health}}' mothtrap` shows the output.
 
 ## The spool size lines in the log
 

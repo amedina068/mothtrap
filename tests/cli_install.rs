@@ -9,7 +9,7 @@ use app::models::{
 };
 use app::services::api_tokens::PRODUCT;
 use app::support::event_payload;
-use cli_support::{is_rustybar_key, run_json};
+use cli_support::{is_mothtrap_key, run_json};
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -63,13 +63,13 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
         json!({ "id": organization.id, "name": "Acme", "slug": "acme" })
     );
     assert_eq!(data["project"]["id"], project.id.get());
-    assert_eq!(data["project"]["rustybar"]["url"], "http://localhost");
-    assert!(is_rustybar_key(
-        data["project"]["rustybar"]["server_key"].as_str().unwrap(),
+    assert_eq!(data["project"]["mothtrap"]["url"], "http://localhost");
+    assert!(is_mothtrap_key(
+        data["project"]["mothtrap"]["server_key"].as_str().unwrap(),
         "mts_"
     ));
-    assert!(is_rustybar_key(
-        data["project"]["rustybar"]["browser_key"].as_str().unwrap(),
+    assert!(is_mothtrap_key(
+        data["project"]["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
     assert_eq!(data["project"]["dsn"], Value::Null);
@@ -77,7 +77,7 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
     assert_eq!(data["project"]["rollbar"]["item_url"], "http://localhost/api/1/item/");
     assert_eq!(data["project"]["rollbar"]["access_token"], Value::Null);
     assert!(data["project"].get("rollbar_endpoint").is_none());
-    assert!(data["next_steps"]["rustybar"].is_string());
+    assert!(data["next_steps"]["mothtrap"].is_string());
     assert!(
         data["login_url"]
             .as_str()
@@ -101,13 +101,13 @@ async fn a_second_run_returns_exists_and_creates_nothing(app: Application) -> la
     assert_eq!(code, 0);
     assert_eq!(json["data"]["status"], "exists");
     // The first run shows the server key one time. The second run has only its hint.
-    let server_key = created["data"]["project"]["rustybar"]["server_key"]
+    let server_key = created["data"]["project"]["mothtrap"]["server_key"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(json["data"]["project"]["rustybar"]["server_key"], Value::Null);
+    assert_eq!(json["data"]["project"]["mothtrap"]["server_key"], Value::Null);
     assert_eq!(
-        json["data"]["project"]["rustybar"]["server_key_hint"],
+        json["data"]["project"]["mothtrap"]["server_key_hint"],
         format!("mts_{}{}", "•".repeat(28), &server_key[32..])
     );
     assert!(!raw.contains(&server_key));
@@ -182,8 +182,8 @@ async fn legacy_keys_give_the_first_project_a_dsn_and_rollbar_tokens(app: Applic
     let dsn = project["dsn"].as_str().unwrap();
     assert!(dsn.ends_with(&format!("@localhost/{}", project["id"])), "{dsn}");
     assert_eq!(project["rollbar"]["access_token"].as_str().unwrap().len(), 32);
-    assert!(is_rustybar_key(
-        project["rustybar"]["server_key"].as_str().unwrap(),
+    assert!(is_mothtrap_key(
+        project["mothtrap"]["server_key"].as_str().unwrap(),
         "mts_"
     ));
     let keys = ProjectKey::query().get().await?;
@@ -200,7 +200,7 @@ async fn legacy_keys_give_the_first_project_a_dsn_and_rollbar_tokens(app: Applic
 }
 
 #[laravel::test]
-async fn the_text_output_shows_the_login_link_and_the_rustybar_keys(app: Application) {
+async fn the_text_output_shows_the_login_link_and_the_mothtrap_keys(app: Application) {
     app.command_args(install(&[]))
         .await
         .assert_successful()

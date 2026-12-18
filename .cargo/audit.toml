@@ -9,7 +9,7 @@ ignore = [
     # chrono is unmaintained, and no fixed version exists. Only the ingest
     # uses chrono. The app uses jiff. Read the time library note in
     # ARCHITECTURE.md, "Key Patterns & Conventions":
-    # https://github.com/amedina068/rustybar/blob/main/ARCHITECTURE.md#key-patterns--conventions
+    # https://github.com/amedina068/mothtrap/blob/main/ARCHITECTURE.md#key-patterns--conventions
     # Revisit by 2027-03-31: check for a maintained fork or a move of the
     # ingest to jiff.
     "RUSTSEC-2026-0543",

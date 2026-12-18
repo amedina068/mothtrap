@@ -1,4 +1,4 @@
-//! The SDK snippets. Ports `tests/Unit/SdkSnippetsTest.php` of the PHP app, with the rustybar group
+//! The SDK snippets. Ports `tests/Unit/SdkSnippetsTest.php` of the PHP app, with the Mothtrap group
 //! of v0.4.0 first and the Sentry and Rollbar groups under the group `legacy`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,10 +44,10 @@ fn the_data_file_has_the_sdks_of_the_plan() {
     assert_eq!(
         ids(&data.groups, ""),
         [
-            "rustybar/laravel",
-            "rustybar/php",
-            "rustybar/vue",
-            "rustybar/browser",
+            "mothtrap/laravel",
+            "mothtrap/php",
+            "mothtrap/vue",
+            "mothtrap/browser",
             "legacy/sentry/laravel",
             "legacy/sentry/php",
             "legacy/sentry/javascript",
@@ -65,10 +65,10 @@ fn the_data_file_has_the_sdks_of_the_plan() {
 }
 
 #[test]
-fn the_rustybar_group_is_first_and_the_legacy_group_has_the_deprecation_text() {
+fn the_mothtrap_group_is_first_and_the_legacy_group_has_the_deprecation_text() {
     let data = sdk_snippets::data().expect("the data file is valid");
 
-    assert_eq!(data.groups[0].id, "rustybar");
+    assert_eq!(data.groups[0].id, "mothtrap");
     assert!(data.groups[0].groups.is_empty());
     assert!(data.groups[0].summary.contains("pre-1.0"));
 
@@ -80,11 +80,11 @@ fn the_rustybar_group_is_first_and_the_legacy_group_has_the_deprecation_text() {
 }
 
 #[test]
-fn the_rustybar_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes() {
+fn the_mothtrap_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes() {
     let data = sdk_snippets::data().expect("the data file is valid");
-    let rustybar = group(&data.groups, &["rustybar"]);
+    let mothtrap = group(&data.groups, &["mothtrap"]);
     let code = |index: usize| -> String {
-        rustybar.snippets[index]
+        mothtrap.snippets[index]
             .steps
             .iter()
             .map(|step| step.code.as_str())
@@ -94,37 +94,37 @@ fn the_rustybar_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes(
 
     let laravel = code(0);
     assert!(
-        laravel.contains("composer require rustybar/rustybar-laravel"),
+        laravel.contains("composer require mothtrap/mothtrap-laravel"),
         "{laravel}"
     );
     assert!(
-        laravel.contains("MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{MOTHTRAP_SERVER_KEY}}"),
+        laravel.contains("MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"),
         "{laravel}"
     );
-    assert!(laravel.contains("'driver' => 'rustybar',"), "{laravel}");
-    assert!(laravel.contains("artisan rustybar:test"), "{laravel}");
+    assert!(laravel.contains("'driver' => 'mothtrap',"), "{laravel}");
+    assert!(laravel.contains("artisan mothtrap:test"), "{laravel}");
 
     let php = code(1);
-    assert!(php.contains("composer require rustybar/rustybar-php"), "{php}");
-    assert!(php.contains("Rustybar\\Rustybar::init(["), "{php}");
+    assert!(php.contains("composer require mothtrap/mothtrap-php"), "{php}");
+    assert!(php.contains("Mothtrap\\Mothtrap::init(["), "{php}");
 
     let vue = code(2);
-    assert!(vue.contains("npm install @rustybar/browser @rustybar/vue"), "{vue}");
+    assert!(vue.contains("npm install @mothtrap/browser @mothtrap/vue"), "{vue}");
     assert!(
         vue.contains("VITE_MOTHTRAP_BROWSER_KEY={{MOTHTRAP_BROWSER_KEY}}"),
         "{vue}"
     );
-    assert!(vue.contains("app.use(createRustybar({"), "{vue}");
+    assert!(vue.contains("app.use(createMothtrap({"), "{vue}");
     assert!(vue.contains("instrumentInertia(router, {"), "{vue}");
 
     let browser = code(3);
-    assert!(browser.contains("npm install @rustybar/browser"), "{browser}");
-    assert!(browser.contains("Rustybar.init({"), "{browser}");
-    assert!(browser.contains("dist/rustybar.iife.js"), "{browser}");
+    assert!(browser.contains("npm install @mothtrap/browser"), "{browser}");
+    assert!(browser.contains("Mothtrap.init({"), "{browser}");
+    assert!(browser.contains("dist/mothtrap.iife.js"), "{browser}");
 
     // The front-end snippets never ask for the server key.
-    assert!(!vue.contains("MOTHTRAP_SERVER_KEY"), "{vue}");
-    assert!(!browser.contains("MOTHTRAP_SERVER_KEY"), "{browser}");
+    assert!(!vue.contains("SERVER_KEY"), "{vue}");
+    assert!(!browser.contains("SERVER_KEY"), "{browser}");
 }
 
 #[test]
@@ -133,10 +133,7 @@ fn the_test_event_sends_a_v1_batch_with_the_server_key() {
     let code = &data.test_event.code;
 
     assert!(code.contains("'{{MOTHTRAP_URL}}/api/ingest/v1/batch'"), "{code}");
-    assert!(
-        code.contains("-H 'Authorization: Bearer {{MOTHTRAP_SERVER_KEY}}'"),
-        "{code}"
-    );
+    assert!(code.contains("-H 'Authorization: Bearer {{SERVER_KEY}}'"), "{code}");
     assert!(code.contains("\"items\":[{\"type\":\"event\""), "{code}");
     assert!(!code.contains("envelope"), "{code}");
 }
@@ -165,7 +162,7 @@ fn each_placeholder_in_the_snippets_is_defined() {
 fn render_replaces_each_placeholder() {
     let values = BTreeMap::from([
         ("MOTHTRAP_URL", "http://localhost:8080".to_owned()),
-        ("MOTHTRAP_SERVER_KEY", "rbs_...".to_owned()),
+        ("SERVER_KEY", "mts_...".to_owned()),
         (
             "MOTHTRAP_BROWSER_KEY",
             "rbp_0123456789abcdef0123456789abcdef".to_owned(),
@@ -183,7 +180,7 @@ fn render_replaces_each_placeholder() {
     assert!(!json.contains("{{"));
     assert_eq!(
         rendered.groups[0].snippets[0].steps[1].code,
-        "MOTHTRAP_URL=http://localhost:8080\nMOTHTRAP_KEY=rbs_..."
+        "MOTHTRAP_URL=http://localhost:8080\nMOTHTRAP_KEY=mts_..."
     );
     assert!(
         rendered.groups[0].snippets[3].steps[1]
@@ -200,13 +197,13 @@ fn render_replaces_each_placeholder() {
             .code
             .contains("'http://localhost:8080/api/ingest/v1/batch'")
     );
-    assert!(rendered.test_event.code.contains("Bearer rbs_..."));
+    assert!(rendered.test_event.code.contains("Bearer mts_..."));
 }
 
 #[test]
 fn the_rollbar_laravel_snippet_adds_the_channel_to_the_log_stack() {
     // Without this step, the rollbar channel exists but Laravel does not write to it, so no item
-    // reaches rustybar.
+    // reaches Mothtrap.
     let data = sdk_snippets::data().expect("the data file is valid");
     let rollbar = group(&data.groups, &["legacy", "rollbar"]);
     let snippet = &rollbar.snippets[0];

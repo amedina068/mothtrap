@@ -34,7 +34,7 @@ test.describe('sidebar', () => {
         await page.goto('/projects');
 
         await expect(
-            page.getByRole('link', { name: 'rustybar', exact: true }),
+            page.getByRole('link', { name: 'Mothtrap', exact: true }),
         ).toHaveAttribute('href', /\/projects$/);
 
         const nav = mainNav(page);
@@ -52,7 +52,7 @@ test.describe('sidebar', () => {
         }
 
         const favicon = await page.request.get('/favicon.svg');
-        expect(await favicon.text()).toContain('<title>rustybar</title>');
+        expect(await favicon.text()).toContain('<title>Mothtrap</title>');
     });
 
     test('collapses to icons and opens again', async ({ page }) => {

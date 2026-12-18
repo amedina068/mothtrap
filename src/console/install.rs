@@ -267,7 +267,8 @@ async fn finish(
         "login_url": login_link::create(owner).await?,
         "login_url_expires_in_minutes": login_link::MINUTES,
         "next_steps": {
-            "rustybar": "Set MOTHTRAP_URL to project.rustybar.url and MOTHTRAP_KEY to project.rustybar.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.rustybar.browser_key in the front end.",
+            "mothtrap": "Set MOTHTRAP_URL to project.mothtrap.url and MOTHTRAP_KEY to project.mothtrap.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.mothtrap.browser_key in the front end.",
+            "rustybar": "Set MOTHTRAP_URL to project.mothtrap.url and MOTHTRAP_KEY to project.mothtrap.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.mothtrap.browser_key in the front end.",
             "sentry": "Set the DSN of the Sentry SDK to project.dsn.",
             "rollbar": "Set the access token of the Rollbar SDK to project.rollbar.access_token. For rollbar-php, rollbar-laravel and pyrollbar, set the endpoint to project.rollbar.endpoint. For rollbar.js, set the endpoint to project.rollbar.item_url.",
         },
@@ -305,7 +306,7 @@ fn print_result(output: &mut Output<'_>, data: &Value) {
     if project.is_object() {
         output.line("");
         output.line(format!(
-            "  Send the errors of \"{}\" with a rustybar SDK. Use these values:",
+            "  Send the errors of \"{}\" with a Mothtrap SDK. Use these values:",
             text(&project["name"])
         ));
         output.line(format!("  MOTHTRAP_URL: {}", text(&project["mothtrap"]["url"])));

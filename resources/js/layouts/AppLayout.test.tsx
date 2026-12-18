@@ -83,7 +83,7 @@ describe('AppLayout', () => {
 });
 
 describe('SettingsLayout', () => {
-    it('shows the account pages in the rustybar shell', () => {
+    it('shows the account pages in the Mothtrap shell', () => {
         at('/settings/security');
         render(
             <SettingsLayout>
@@ -91,7 +91,7 @@ describe('SettingsLayout', () => {
             </SettingsLayout>,
         );
 
-        expect(screen.getByRole('link', { name: 'rustybar' })).toBeVisible();
+        expect(screen.getByRole('link', { name: 'Mothtrap' })).toBeVisible();
         // The page owns its h1. The layout shows "Account" as a label.
         expect(
             screen.queryByRole('heading', { name: 'Account' }),

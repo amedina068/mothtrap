@@ -1,7 +1,7 @@
 use laravel::config::Section;
 
-/// The proxies and the hosts that the app trusts, as `rustybar.trusted_proxies` and
-/// `rustybar.trusted_hosts` in the PHP app. Each variable is a comma-separated list.
+/// The proxies and the hosts that the app trusts, as `Mothtrap.trusted_proxies` and
+/// `Mothtrap.trusted_hosts` in the PHP app. Each variable is a comma-separated list.
 #[derive(Debug, Clone, Section)]
 pub struct Trust {
     /// More proxies after `127.0.0.1` and `::1`: IP addresses or networks, or `*` for all.

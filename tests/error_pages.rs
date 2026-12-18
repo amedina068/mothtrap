@@ -68,12 +68,12 @@ async fn each_status_has_its_page(app: Application) {
         (419, "This page expired"),
         (429, "Too many requests"),
         (500, "The server had an error"),
-        (503, "rustybar is not available now"),
+        (503, "Mothtrap is not available now"),
     ] {
         app.get(format!("/_test/abort/{status}"))
             .await
             .assert_status(status)
-            .assert_see(&format!("<title>{status} · {title} · rustybar</title>"))
+            .assert_see(&format!("<title>{status} · {title} · Mothtrap</title>"))
             .assert_see(&format!("<h1>{title}</h1>"))
             .assert_header("x-frame-options", "DENY");
     }

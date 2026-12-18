@@ -17,7 +17,7 @@ pub struct Event {
     pub release: Option<String>,
     pub level: Level,
     pub platform: Option<String>,
-    /// The id of a user of the monitored app, not of a rustybar user.
+    /// The id of a user of the monitored app, not of a Mothtrap user.
     pub user_id: Option<String>,
     #[serde(skip)]
     pub payload: Vec<u8>,

@@ -36,7 +36,7 @@ export default function AcceptInvitation({
     return (
         <AuthLayout
             title="Join an organization"
-            description="rustybar has no public sign-up. An admin sends the link."
+            description="Mothtrap has no public sign-up. An admin sends the link."
         >
             <Head title="Join an organization" />
 

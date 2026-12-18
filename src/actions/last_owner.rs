@@ -17,7 +17,7 @@ use crate::support::transaction;
 pub const LAST_OWNER: &str = "The organization must keep at least one owner.";
 
 pub const ONLY_INSTANCE_OWNER: &str =
-    "You are the only owner of this rustybar instance. Make another user an instance owner first.";
+    "You are the only owner of this Mothtrap instance. Make another user an instance owner first.";
 
 /// Locks the organization row, then fails on `role` when `member_id` is the last owner of the
 /// organization. Call it inside the transaction that makes the change.

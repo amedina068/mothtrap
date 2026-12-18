@@ -54,7 +54,7 @@ function KeyValue({
         );
     }
 
-    // A rustybar server key: the database holds only its digest, so the
+    // A Mothtrap server key: the database holds only its digest, so the
     // props hold its hint, and nobody can see the key again.
     if (projectKey.kind === 'rustybar') {
         return (
@@ -64,8 +64,8 @@ function KeyValue({
                 </code>
                 <p className="text-sm text-muted-foreground">
                     {canManage
-                        ? 'rustybar shows a server key one time, when it is new. Rotate this key to see a new value.'
-                        : 'rustybar shows a server key one time, when it is new. Only an owner or an admin can rotate it.'}
+                        ? 'Mothtrap shows a server key one time, when it is new. Rotate this key to see a new value.'
+                        : 'Mothtrap shows a server key one time, when it is new. Only an owner or an admin can rotate it.'}
                 </p>
             </div>
         );
@@ -80,7 +80,7 @@ function KeyValue({
                 </code>
                 <p className="text-sm text-muted-foreground">
                     {canManage
-                        ? 'Reveal shows the full server token one time. rustybar asks for your password first.'
+                        ? 'Reveal shows the full server token one time. Mothtrap asks for your password first.'
                         : 'Only an owner or an admin can see this server token.'}
                 </p>
             </div>

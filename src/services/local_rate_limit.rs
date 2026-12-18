@@ -4,7 +4,7 @@
 //! `laravel::rate_limit` and the `Throttle` middleware keep their counts in the default cache
 //! store. The image uses the database cache store, so each request wrote one or two rows. On
 //! Postgres, each commit waited behind the commits of the ingest. The framework has no setting for
-//! the store of one limit, so these limits use this store. rustybar serves HTTP from one process,
+//! the store of one limit, so these limits use this store. Mothtrap serves HTTP from one process,
 //! so the counts of that process are the counts of the instance. A restart clears the counts.
 //!
 //! The algorithm is the one of `laravel::rate_limit` (GCRA): a key holds the time at which its

@@ -60,7 +60,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
         await page.getByRole('button', { name: 'Log in' }).click();
         await expect(page.getByRole('banner')).toBeVisible();
     } else {
-        await heading(page, 'Set up rustybar');
+        await heading(page, 'Set up Mothtrap');
         await expectNoAxeViolations(page);
         await page.getByLabel('Name').fill(OWNER.name);
         await page.getByLabel('Email address').fill(OWNER.email);

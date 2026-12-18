@@ -1,5 +1,5 @@
 //! `project:create`, `project:list` and `project:keys`: the projects and
-//! the values that an SDK needs. The CLI sees the rustybar server key and the
+//! the values that an SDK needs. The CLI sees the Mothtrap server key and the
 //! Rollbar server token in full.
 
 use laravel::console::{Console, command};
@@ -10,7 +10,7 @@ use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
 use crate::models::Project;
 use crate::services::{instance_projects, project_urls, projects};
 
-/// Create a project and print its rustybar URL and keys.
+/// Create a project and print its Mothtrap URL and keys.
 #[command("project:create")]
 pub async fn project_create(
     /// The name of the project.
@@ -113,7 +113,7 @@ pub async fn project_create(
     output.ok(&json!({ "project": described }))
 }
 
-/// List the projects with their rustybar keys, DSN and Rollbar token.
+/// List the projects with their Mothtrap keys, DSN and Rollbar token.
 #[command("project:list")]
 pub async fn project_list(
     /// Show only the projects of the organization with this id or slug.
@@ -178,7 +178,7 @@ pub async fn describe_all(list: Vec<Project>) -> laravel::Result<Vec<Value>> {
     projects::describe_many(&list, |_| None).await
 }
 
-/// List the rustybar keys, the Sentry keys and the Rollbar tokens of a project.
+/// List the Mothtrap keys, the Sentry keys and the Rollbar tokens of a project.
 #[command("project:keys")]
 pub async fn project_keys(
     /// The id or slug of the project, or organization-slug/project-slug.

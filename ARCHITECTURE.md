@@ -1,10 +1,10 @@
-# rustybar Architecture
+# Mothtrap Architecture
 
 ## Overview
 
-rustybar is a self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
 
-The rustybar SDKs (`rustybar/rustybar-laravel`, `rustybar/rustybar-php`, `@rustybar/browser` and `@rustybar/vue`) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). The official Sentry and Rollbar SDKs send to their own routes. v0.4.0 deprecates these routes, and v1.0.0 removes them.
+The Mothtrap SDKs (`mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). The official Sentry and Rollbar SDKs send to their own routes. v0.4.0 deprecates these routes, and v1.0.0 removes them.
 
 One Laravel for Rust application serves the ingest routes of the SDKs, the dashboard, the API, the CLI and the MCP server. The ingest receives the events, groups them into issues and writes them to the database of the app. The app sends the alerts.
 
@@ -12,7 +12,7 @@ One Laravel for Rust application serves the ingest routes of the SDKs, the dashb
 
 - Laravel for Rust (`laravel-rust` 0.3.0, on Axum and Tokio) for the app and the ingest (`src/ingest/`). The crate `crates/ingest-core` has the event model, the normalization, the PII scrubber, the grouping and the payload codec.
 - Inertia 3, React 19, TypeScript, Vite, Tailwind CSS 4 and shadcn/ui on Radix for the dashboard. SSR is off.
-- SQLite with WAL mode by default, Postgres 17 as an option. rustybar does not support MySQL.
+- SQLite with WAL mode by default, Postgres 17 as an option. Mothtrap does not support MySQL.
 
 v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the last PHP commit.
 
@@ -166,7 +166,7 @@ Handlers in `src/http/handlers/` stay small. A handler validates the input, call
 The write operations.
 
 - `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
-- `create_project`: creates a project with a rustybar server key and a browser key, so an SDK can send at once. `--legacy-keys` also adds a Sentry key and two Rollbar tokens.
+- `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once. `--legacy-keys` also adds a Sentry key and two Rollbar tokens.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
 - `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions.
 - `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
@@ -265,7 +265,7 @@ The ingest computes the fingerprint in this order:
 
 The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. An issue that v0.3.3 stored with the old hash gets the new fingerprint at its next event. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule.
 
-rollbar-php and the rustybar SDKs name the frames of a PHP trace in two forms, so the same error has two fingerprints. For these events, the ingest also computes the hashes of the other form, and uses them to find the issue of the other SDK. `docs/event-model.md`, "Migration bridge", gives the rule.
+rollbar-php and the Mothtrap SDKs name the frames of a PHP trace in two forms, so the same error has two fingerprints. For these events, the ingest also computes the hashes of the other form, and uses them to find the issue of the other SDK. `docs/event-model.md`, "Migration bridge", gives the rule.
 
 Each project stores its `grouping_version`. A new version does not split the existing issues.
 
@@ -295,7 +295,7 @@ The same file has the login, logout, password reset, email verification and two-
 
 The route file has no session, no CSRF and no Inertia. The handlers read the body as a stream with their own limits, so the framework body limits are off. `IngestCors` gives the CORS answers.
 
-- `POST /api/ingest/v1/batch` (the rustybar SDKs, `src/ingest/http/batch.rs`)
+- `POST /api/ingest/v1/batch` (the Mothtrap SDKs, `src/ingest/http/batch.rs`)
 - `POST /api/<project id>/envelope/` and `POST /api/<project id>/store/` (Sentry, deprecated)
 - `POST /api/1/item/` (Rollbar, deprecated)
 - `GET /healthz` (the health of the database, the spool and the worker)
@@ -329,9 +329,9 @@ API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write
 
 ## SDK Snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets. The group `rustybar` comes first: Laravel, PHP, Vue with Inertia, and the browser. The group `legacy` holds the deprecated Sentry group (Laravel, PHP, JavaScript, Vue, React, Node.js and Python) and Rollbar group (Laravel, PHP, JavaScript, Node.js and Python). The file also holds the `curl` test command, which sends a v1 batch with the server key.
+`resources/data/sdk-snippets.json` holds the setup snippets. The group `mothtrap` comes first: Laravel, PHP, Vue with Inertia, and the browser. The group `legacy` holds the deprecated Sentry group (Laravel, PHP, JavaScript, Vue, React, Node.js and Python) and Rollbar group (Laravel, PHP, JavaScript, Node.js and Python). The file also holds the `curl` test command, which sends a v1 batch with the server key.
 
-- The first-run page shows the rustybar snippets, and the legacy group in a section that is closed at first.
+- The first-run page shows the Mothtrap snippets, and the legacy group in a section that is closed at first.
 
 - The first-run page shows the snippets with the values of the project through `sdk_snippets::render()`.
 - `README.md` shows the same snippets with example values between the `sdk-snippets` markers.
@@ -343,7 +343,7 @@ The first-run page polls the `firstEvent` prop every 3 seconds with an Inertia p
 
 ## Self-hosted Runtime
 
-One image on `alpine:3.22` with s6-overlay. It holds one static musl binary (`/app/mothtrap`), the frontend build (`/app/public`), the root view (`/app/resources/views`) and Caddy. The binary is the dashboard, the ingest, the queue worker and the scheduler. The image runs as the user `rustybar` with the uid and the gid 33, as `www-data` in the v0.2.0 image, so an old `/data` volume stays writable.
+One image on `alpine:3.22` with s6-overlay. It holds one static musl binary (`/app/mothtrap`), the frontend build (`/app/public`), the root view (`/app/resources/views`) and Caddy. The binary is the dashboard, the ingest, the queue worker and the scheduler. The image runs as the user `mothtrap` with the uid and the gid 33, as `www-data` in the v0.2.0 image, so an old `/data` volume stays writable.
 
 The `Dockerfile` has three build stages: `assets` (Node, `npm run build`), `binary` (Rust with cargo-zigbuild, on the platform of the builder, for amd64 and arm64 with no QEMU) and `app` (the runtime). The dependencies of the binary build in a layer of their own.
 
@@ -404,7 +404,7 @@ The health check passes with `waiting: Mothtrap runs the migrations` while the s
 - `tests/support/`: the shared setup of the feature tests. Each `workspace` function returns (User, Organization, Project). `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
 - `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary.
 - `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
-- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN. It also checks that each old project has one rustybar server key (shown only as a hint) and one browser key, that a rotated server key shows one time, and that the answer of the old DSN has the `Deprecation` header. With `--from-rust <tag>`, a Rust image of that tag writes the data with `install` and `demo`.
+- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN. It also checks that each old project has one Mothtrap server key (shown only as a hint) and one browser key, that a rotated server key shows one time, and that the answer of the old DSN has the `Deprecation` header. With `--from-rust <tag>`, a Rust image of that tag writes the data with `install` and `demo`.
 
 CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh` and `scripts/test-upgrade.sh`.
 
@@ -423,5 +423,5 @@ CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on P
   - REST API: `ApiProject`, `ApiProjectManager`, `ApiIssue` and `ApiOrganizationManager`, for the user of the token.
   - `tests/project_routes.rs` sends each project route of the web and each project and issue route of the API as a user of another organization, and expects 404.
 - The ids of the users, the organizations, the projects and the issues have their own types (`models::ids`: `UserId`, `OrganizationId`, `ProjectId`, `IssueId`). Use them in a function that takes an id, so two ids in the wrong order do not compile. Each type is an `i64` in the database, in JSON and in a route parameter. The ingest keeps plain `i64` ids.
-- Each rustybar command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.
+- Each Mothtrap command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.
 - Docs, log lines and user-facing text use Simple English (ASD-STE100).
