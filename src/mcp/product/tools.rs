@@ -21,7 +21,7 @@ use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
-use crate::services::{project_access, projects, short_ids};
+use crate::services::{issue_tickets, project_access, projects, short_ids};
 use crate::support::{event_payload, utc};
 
 /// The text of the `notice` key of get-issue and get-event.
@@ -280,6 +280,8 @@ async fn event_detail(issue: &Issue, event: Option<Event>) -> laravel::Result<Va
     if let Value::Object(detail) = detail {
         untrusted.extend(detail);
     }
+
+    untrusted.insert("tickets".into(), Value::Array(issue_tickets::fields(issue.id).await?));
 
     Ok(json!({
         "notice": UNTRUSTED_NOTICE,

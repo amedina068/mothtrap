@@ -181,3 +181,39 @@ export type ActivityItem = {
     data: Record<string, unknown> | null;
     created_at: string;
 };
+
+/** A ticket of the issue in an outside tracker, for example GitHub. */
+export type IssueTicket = {
+    id: number;
+    /** `github`. */
+    provider: string;
+    /** For example `acme/shop#57`. */
+    external_key: string;
+    /** The `https` URL of the ticket. */
+    url: string;
+    title: string;
+    /** True for a ticket that a member linked by URL. */
+    linked: boolean;
+    created_at: string | null;
+};
+
+/** One item of the "Create ticket" menu. */
+export type TicketProviderItem = {
+    provider: string;
+    /** For example "GitHub issue". */
+    label: string;
+    /** The repository, for example `acme/shop`, or null. */
+    target: string | null;
+    available: boolean;
+    /** Why the provider cannot create a ticket now. */
+    reason: string | null;
+};
+
+/** The deferred `ticketProviders` prop of the issue page. */
+export type TicketProviders = {
+    providers: TicketProviderItem[];
+    /** The text of a new ticket. */
+    draft: { title: string; body: string };
+    /** True for an owner or an admin, who can connect a provider. */
+    can_connect: boolean;
+};

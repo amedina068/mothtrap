@@ -332,6 +332,36 @@ pub async fn installation_repositories(app: &GithubApp, token: &str) -> Result<V
     Ok(repositories)
 }
 
+/// An issue that GitHub created.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CreatedIssue {
+    pub number: i64,
+    #[serde(default)]
+    pub html_url: Option<String>,
+}
+
+/// `POST /repos/{owner}/{repo}/issues`: a new issue with the title and the body.
+pub async fn create_issue(
+    app: &GithubApp,
+    token: &str,
+    owner: &str,
+    name: &str,
+    title: &str,
+    body: &str,
+) -> Result<CreatedIssue, GithubError> {
+    let url = format!("{}/repos/{}/{}/issues", app.api_url, segment(owner), segment(name));
+    let payload = serde_json::json!({ "title": title, "body": body });
+
+    call(
+        &app.web_url,
+        Method::POST,
+        &url,
+        &Auth::Token(token.to_owned()),
+        Some(&payload),
+    )
+    .await
+}
+
 /// One path segment, encoded.
 fn segment(text: &str) -> String {
     form_urlencoded::byte_serialize(text.as_bytes())

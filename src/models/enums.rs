@@ -105,6 +105,9 @@ pub enum ActivityKind {
     Assigned,
     Unassigned,
     Commented,
+    TicketCreated,
+    TicketLinked,
+    TicketUnlinked,
 }
 
 impl ActivityKind {
@@ -119,6 +122,9 @@ impl ActivityKind {
             Self::Assigned => "assigned",
             Self::Unassigned => "unassigned",
             Self::Commented => "commented",
+            Self::TicketCreated => "ticket_created",
+            Self::TicketLinked => "ticket_linked",
+            Self::TicketUnlinked => "ticket_unlinked",
         }
     }
 }

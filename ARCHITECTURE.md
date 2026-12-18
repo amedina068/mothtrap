@@ -45,6 +45,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
+| **IssueTicket** | A ticket of an issue in an outside tracker: a GitHub issue that Mothtrap created, or the URL of a ticket that a member linked. |
 
 ---
 
@@ -155,6 +156,10 @@ issue_signals
 
 issue_comments                issue_activity
 └── issue_id, user_id, body   └── issue_id, user_id, type, data, created_at
+
+issue_tickets                 (unique: issue_id, provider, external_id)
+├── id, issue_id (FK), project_id (FK), provider (github), external_id, external_key
+└── url, title, linked (bool), created_by_user_id (FK, null on delete)
 ```
 
 The app encrypts `notification_channels.config` with `APP_KEY`.
@@ -181,7 +186,7 @@ Organization ─┬─< organization_user >─ User
                            └─< Issue ─┬─< Event ─< EventTag
                                       ├─< IssueHourlyCount
                                       ├─< IssueSignal
-                                      └─< IssueComment, IssueActivity
+                                      └─< IssueComment, IssueActivity, IssueTicket
 ```
 
 Each table has a model in `src/models/`, with its factory. `OrganizationInvitation` holds the open invitations of an organization. `support::event_payload` decodes the payload blob of an event.
@@ -199,7 +204,7 @@ The write operations.
 - `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
 - `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once. `--legacy-keys` also adds a Sentry key and two Rollbar tokens.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
-- `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions.
+- `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions. `issues::tickets` creates, links and unlinks the tickets of an issue.
 - `project_repositories`: saves or removes the repository link of a project.
 - `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
 
@@ -218,6 +223,7 @@ The write operations.
 | `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
 | `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST calls, the SSRF guard and the webhook. "GitHub App" below gives the rules. |
+| `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)
@@ -388,6 +394,19 @@ The suspect commits, the resolve by commit and the GitHub tickets of v0.6 need t
 - `integrations::github::allowed_web_urls` gives `https://github.com` and the `web_url` of each GitHub App, so a repository link can use a GitHub Enterprise Server host after the owner set it.
 - `jobs::ExpandReleaseCommit` turns the short SHA of a release name into the full SHA with the API, and writes `releases.commit_sha` with `commit_source = 'release_name'`. The schedule queues it every 5 minutes for the new releases of the linked projects, one time each day for each release.
 - `doctor` has the check `github`, with the state `not_configured`, `ok`, `key_unreadable`, `clock_skew` or `unreachable`. `integrations:prune` deletes the deliveries that are older than 7 days. The schedule runs it each day.
+
+## Tickets
+
+A member creates a ticket of an issue in GitHub, or links the URL of a ticket that exists. `.council/github-integration/PLAN.md` (section 8) gives the design. Linear comes in a later slice.
+
+- The routes: `POST /projects/{project}/issues/{issue}/tickets` (create, a throttle of 10 each minute for each user), `POST .../tickets/link` and `DELETE .../tickets/{ticket}`. Each one takes `ProjectIssue`, so another organization gets 404. Each member can use them.
+- `issue_tickets.provider` names the tracker (`models::TicketProvider`). A new tracker adds a variant and needs no schema change. `external_id` is the canonical lowercase reference, for example `github.com/acme/shop#57`, so a second link of the same ticket is refused.
+- `services::issue_tickets::GithubTarget` tells whether Mothtrap can create a GitHub issue for a project: the linked repository of `linked::for_project`, a reason (for example "The GitHub App cannot write issues in `acme/shop`."), or no GitHub installation.
+- The issue page has the lazy prop `tickets` and the deferred prop `ticketProviders` (group `tickets`): the items of the "Create ticket" menu, the draft and `can_connect`. With no provider, a member sees no "Create ticket" button, and an admin sees one item that opens the Integrations page.
+- The draft has the link to the issue, the short id, the error, the culprit, the counts and the in-app frames of the latest event in a code block. It has no user data, no request headers, no local variables and no breadcrumbs. The error text goes into code spans, and a backtick or a control character becomes a space, so the text cannot close its span. The member can change the draft before the send.
+- A create calls GitHub before the write transaction (`integrations::github::tickets::create`), with a token that has `issues: write` for the linked repository only. A failed call saves nothing. Its text holds the provider and the status only, and it goes back as a validation error on `provider`.
+- A link calls no API. `tickets::parse_url` accepts only an `https` URL `<web_url>/<owner>/<repo>/issues/<n>` on a host of `allowed_web_urls()`, with no user name. An unlink removes the row only.
+- Each change writes one `issue_activity` row: `ticket_created`, `ticket_linked` or `ticket_unlinked`. `GET /api/v1/issues/{issue}` and the MCP `get-issue` tool have the field `tickets`. The MCP tool puts it in `untrusted_event_data`.
 
 ---
 

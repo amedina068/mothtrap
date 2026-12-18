@@ -40,6 +40,14 @@ impl Scope {
         }
     }
 
+    /// `issues: write` for one repository: a ticket of a Mothtrap issue.
+    pub fn issues_write(repository_id: i64) -> Self {
+        Self {
+            repository_ids: vec![repository_id],
+            permissions: vec![("issues", "write")],
+        }
+    }
+
     /// `metadata: read` for one repository: the name and the owner after a rename.
     pub fn metadata_read(repository_id: i64) -> Self {
         Self {

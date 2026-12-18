@@ -13,7 +13,7 @@ use crate::models::{Issue, IssueComment, IssueStatus, User};
 use crate::queries::issue_detail;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
-use crate::services::page;
+use crate::services::{issue_tickets, page};
 use crate::support::utc;
 
 /// `GET /api/v1/projects/{project}/issues`: the issues of a project with the filters of the
@@ -49,7 +49,10 @@ pub async fn show(ApiIssue { issue, .. }: ApiIssue, Query(query): Query<ShowQuer
         None => None,
     };
 
-    data(issue_detail::for_issue(&issue, event).await?)
+    let mut detail = issue_detail::for_issue(&issue, event).await?;
+    detail["tickets"] = Value::Array(issue_tickets::fields(issue.id).await?);
+
+    data(detail)
 }
 
 /// The fields of a state change of the API, the same as the dashboard. The route needs an API token,
