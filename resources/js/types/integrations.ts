@@ -32,3 +32,27 @@ export type GithubIntegration = {
     reachable: boolean;
     default_name: string;
 };
+
+/** A team of the Linear workspace. */
+export type LinearTeam = {
+    id: string;
+    key: string;
+    name: string;
+};
+
+/**
+ * The Linear connection of the organization. It holds no secret: the key
+ * shows as its last 4 characters only.
+ */
+export type LinearIntegration = {
+    workspace: string;
+    url_key: string;
+    /** The person who made the key. Linear shows this person as the author. */
+    viewer_name: string;
+    key_last4: string;
+    default_team_id: string | null;
+    teams: LinearTeam[];
+    /** Set when Linear refused the key, or when APP_KEY cannot read it. */
+    last_error: string | null;
+    connected_at: string | null;
+};

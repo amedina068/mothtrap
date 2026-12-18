@@ -7,8 +7,8 @@ use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, email_verification, first_event, github_apps,
     github_installations, home, integrations, invitations, issue_comments, issue_states, issue_suspects, issue_tickets,
-    issues, legacy_notice, login_link, member_invitations, members, password_reset, project_keys, project_repositories,
-    project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
+    issues, legacy_notice, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
+    project_repositories, project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -141,7 +141,8 @@ pub fn routes(route: &mut Router) {
                 route.post("/projects/{project}/issues/{issue}/status", issue_states::status);
                 route.post("/projects/{project}/issues/{issue}/assignee", issue_states::assignee);
                 route.post("/projects/{project}/issues/{issue}/comments", issue_comments::store);
-                // The tickets of an issue in GitHub. A create calls GitHub, so it has a throttle.
+                // The tickets of an issue in GitHub or Linear. A create calls the tracker, so it has
+                // a throttle.
                 route
                     .post("/projects/{project}/issues/{issue}/tickets", issue_tickets::store)
                     .middleware(Throttle::per_minute(10).bucket("ticket-create"));
@@ -185,6 +186,14 @@ pub fn routes(route: &mut Router) {
                     "/integrations/github/installations/{installation}",
                     github_installations::destroy,
                 );
+                // The Linear key of the organization (an owner or an admin). A save calls Linear.
+                route
+                    .post("/integrations/linear", linear_integration::store)
+                    .middleware(Throttle::per_minute(10).bucket("linear-key"));
+                route
+                    .patch("/integrations/linear", linear_integration::update)
+                    .middleware(Throttle::per_minute(10).bucket("linear-key"));
+                route.delete("/integrations/linear", linear_integration::destroy);
 
                 route.get("/projects/{project}/alerts", alert_rules::index);
                 route.post("/projects/{project}/alerts", alert_rules::store);

@@ -131,6 +131,33 @@ describe('IssueTickets', () => {
 });
 
 describe('CreateTicketDialog', () => {
+    it('names the Linear team of a Linear issue', () => {
+        render(
+            <CreateTicketDialog
+                projectId={2}
+                issueId={7}
+                provider={{
+                    provider: 'linear',
+                    label: 'Linear issue',
+                    target: 'Engineering (ENG)',
+                    available: true,
+                    reason: null,
+                }}
+                draft={draft}
+                onClose={() => {}}
+            />,
+        );
+
+        expect(
+            screen.getByRole('heading', { name: 'Create a Linear issue' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                /Mothtrap creates the ticket in Engineering \(ENG\)/,
+            ),
+        ).toBeInTheDocument();
+    });
+
     it('starts with the draft and names the repository', () => {
         render(
             <CreateTicketDialog

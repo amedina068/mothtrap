@@ -46,7 +46,8 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
-| **IssueTicket** | A ticket of an issue in an outside tracker: a GitHub issue that Mothtrap created, or the URL of a ticket that a member linked. |
+| **IssueTicket** | A ticket of an issue in an outside tracker: a GitHub issue or a Linear issue that Mothtrap created, or the URL of a ticket that a member linked. |
+| **OrganizationIntegration** | A tracker that an organization connected with a key: Linear in v0.6. The key is encrypted with `APP_KEY`. |
 
 ---
 
@@ -167,11 +168,15 @@ issue_comments                issue_activity
 └── issue_id, user_id, body   └── issue_id, user_id, type, data, created_at
 
 issue_tickets                 (unique: issue_id, provider, external_id)
-├── id, issue_id (FK), project_id (FK), provider (github), external_id, external_key
+├── id, issue_id (FK), project_id (FK), provider (github|linear), external_id, external_key
 └── url, title, linked (bool), created_by_user_id (FK, null on delete)
+
+organization_integrations     (unique: organization_id, provider)
+├── id, organization_id (FK), provider (linear), config (encrypted), display_name
+└── settings (JSON), last_error, created_by_user_id (FK, null on delete)
 ```
 
-The app encrypts `notification_channels.config` with `APP_KEY`.
+The app encrypts `notification_channels.config` and `organization_integrations.config` with `APP_KEY`.
 
 The schema marker is the last migration that the ingest needs (`EXPECTED_MIGRATION` in `src/ingest/store/schema.rs`). The ingest worker writes to the database only when the `migrations` table has its row. If a new migration changes a table in `docs/schema.md`, set `EXPECTED_MIGRATION` to its name. `tests/database.rs` checks that the migration exists.
 
@@ -188,6 +193,7 @@ Organization ─┬─< organization_user >─ User
               ├─< Team ─< team_user >─ User
               ├─< NotificationChannel
               ├─< GithubInstallation >── GithubApp
+              ├─< OrganizationIntegration
               └─< Project ─┬─< ProjectKey
                            ├─< Release, Environment
                            ├── ProjectRepository
@@ -215,6 +221,7 @@ The write operations.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
 - `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions. `issues::tickets` creates, links and unlinks the tickets of an issue.
 - `project_repositories`: saves or removes the repository link of a project.
+- `linear_integration`: connects Linear, saves the default team, removes the key, and records a key that Linear refused.
 - `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
 
 ### Services and queries (`src/services/`, `src/queries/`)
@@ -232,6 +239,7 @@ The write operations.
 | `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
 | `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST and GraphQL calls, the SSRF guard, the webhook, the suspect commits and the tickets. "GitHub App", "Suspect commits" and "Tickets" below give the rules. |
+| `integrations::linear` | The Linear GraphQL calls, the URL parser of Linear issues and the error texts. "Tickets" below gives the rules. |
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
 | `services::suspect_commits` | The state of the suspect commit lookup of an issue, the queue of `FindSuspectCommits`, the limit of 100 lookups for each project in each hour, and the `suspect_commits` value of the issue page, the REST API and the MCP server. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
@@ -423,7 +431,7 @@ A new issue of a project with a linked repository gets up to 3 suspect commits: 
 
 ## Tickets
 
-A member creates a ticket of an issue in GitHub, or links the URL of a ticket that exists. `.council/github-integration/PLAN.md` (section 8) gives the design. Linear comes in a later slice.
+A member creates a ticket of an issue in GitHub or Linear, or links the URL of a ticket that exists. `.council/github-integration/PLAN.md` (section 8) gives the design.
 
 - The routes: `POST /projects/{project}/issues/{issue}/tickets` (create, a throttle of 10 each minute for each user), `POST .../tickets/link` and `DELETE .../tickets/{ticket}`. Each one takes `ProjectIssue`, so another organization gets 404. Each member can use them.
 - `issue_tickets.provider` names the tracker (`models::TicketProvider`). A new tracker adds a variant and needs no schema change. `external_id` is the canonical lowercase reference, for example `github.com/acme/shop#57`, so a second link of the same ticket is refused.
@@ -433,6 +441,17 @@ A member creates a ticket of an issue in GitHub, or links the URL of a ticket th
 - A create calls GitHub before the write transaction (`integrations::github::tickets::create`), with a token that has `issues: write` for the linked repository only. A failed call saves nothing. Its text holds the provider and the status only, and it goes back as a validation error on `provider`.
 - A link calls no API. `tickets::parse_url` accepts only an `https` URL `<web_url>/<owner>/<repo>/issues/<n>` on a host of `allowed_web_urls()`, with no user name. An unlink removes the row only.
 - Each change writes one `issue_activity` row: `ticket_created`, `ticket_linked` or `ticket_unlinked`. `GET /api/v1/issues/{issue}` and the MCP `get-issue` tool have the field `tickets`. The MCP tool puts it in `untrusted_event_data`.
+
+### Linear
+
+- An organization connects Linear with one personal API key (decision 6 of the plan: no OAuth app). Linear shows the person who made the key as the author of each ticket.
+- `POST /integrations/linear` checks the key with the `viewer`, `organization` and `teams` queries, then saves it. A key that Linear refuses saves nothing. `PATCH /integrations/linear` saves the default team. An empty key keeps the stored key. The save checks the key again, so the team list is fresh and the team must be in it. `DELETE /integrations/linear` removes the row only. Each route takes `OrganizationManager`, so a member gets 403. The first two routes have a throttle of 10 each minute.
+- `organization_integrations.config` holds the key, encrypted with `APP_KEY` (`laravel::crypt`). `settings` holds the workspace URL key, the name of the person who made the key, the last 4 characters of the key, the default team and the teams. The Integrations page gets the prop `linear` with these settings, never the key.
+- `integrations::linear::http::LinearHttp` is the only network path. Tests swap it for `LinearHttp::fake()`, which answers each GraphQL operation by its `operationName`. The live client is the client of the alert webhooks: no proxy, no redirect, a 10 s limit, and a connection pinned to the public addresses of `api.linear.app`. The endpoint is fixed (`https://api.linear.app/graphql`), and the header is `Authorization: <api key>`.
+- `integrations::linear::client` maps the answers: `401` or an `AUTHENTICATION_ERROR` is a refused key, `429` or `RATELIMITED` is a rate limit, and an `issueCreate` error that names a team is an unknown team. Linear can send these errors with the status `200` or `400`, so the client reads `errors` first.
+- A create calls `issueCreate` in the default team with the draft as `description`, then `attachmentLinkURL` with the URL of the Mothtrap issue and its short id. Both calls run before the write transaction. A failed link back keeps the ticket, because the issue exists in Linear.
+- `services::issue_tickets::LinearTarget` gives the key and the team, a broken state, or no connection. A refused key (`401`) sets `last_error`. Then members see no Linear item, and admins see the item "Reconnect Linear". A save of a key that Linear accepts clears `last_error`.
+- A link calls no API. `linear::tickets::parse_url` accepts `https://linear.app/<workspace>/issue/<KEY-n>`, with an optional slug. The `external_id` is `linear.app/<workspace>/<key-n>` in lowercase.
 
 ---
 

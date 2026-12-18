@@ -1,14 +1,15 @@
-//! `GET /integrations`: the GitHub App of the instance and the GitHub installations of the
-//! organization. Each member reads the page. The instance owner creates or removes the app. An
-//! owner or an admin of the organization connects or removes an installation. No prop holds a
-//! secret.
+//! `GET /integrations`: the GitHub App of the instance, the GitHub installations of the
+//! organization and its Linear connection. Each member reads the page. The instance owner creates
+//! or removes the app. An owner or an admin of the organization connects or removes an
+//! installation and the Linear key. No prop holds a secret: the Linear key shows as its last 4
+//! characters only.
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::integrations::github::{app, jwt};
-use crate::models::{GithubApp, GithubInstallation, Role, User};
+use crate::models::{GithubApp, GithubInstallation, OrganizationIntegration, Role, User};
 use crate::services::current_organization::Membership;
 use crate::support::utc;
 
@@ -31,6 +32,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
             installation_row(installation, web_url)
         })
         .collect();
+    let linear = OrganizationIntegration::linear_for(membership.organization.id).await?;
 
     Ok(inertia::render(
         "integrations/Index",
@@ -41,6 +43,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
                 "reachable": app::github_can_reach_instance(),
                 "default_name": app::default_name(),
             }),
+            linear => linear.as_ref().map(linear_row),
             can => json!({
                 "create_app": user.is_owner,
                 "connect": membership.has_role(Role::Admin),
@@ -66,6 +69,25 @@ fn app_row(github: &GithubApp) -> Value {
         "webhook_active": github.webhook_active,
         "last_webhook_at": utc::iso_opt(github.last_webhook_at),
         "readable": readable,
+    })
+}
+
+fn linear_row(row: &OrganizationIntegration) -> Value {
+    let settings = row.linear_settings();
+    let last_error = match row.read_linear_config() {
+        Ok(_) => row.last_error.clone(),
+        Err(_) => Some("Mothtrap cannot read the stored key. Paste the key again.".to_owned()),
+    };
+
+    json!({
+        "workspace": row.display_name,
+        "url_key": settings.url_key,
+        "viewer_name": settings.viewer_name,
+        "key_last4": settings.key_last4,
+        "default_team_id": settings.default_team_id,
+        "teams": settings.teams,
+        "last_error": last_error,
+        "connected_at": utc::iso_opt(row.created_at),
     })
 }
 

@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Time } from '@/components/common/Time';
 import { CreateGithubAppForm } from '@/components/integrations/CreateGithubAppForm';
+import { LinearSection } from '@/components/integrations/LinearSection';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
@@ -20,10 +21,12 @@ import type {
     GithubAppRow,
     GithubInstallationRow,
     GithubIntegration,
+    LinearIntegration,
 } from '@/types/integrations';
 
 type IndexProps = {
     github: GithubIntegration;
+    linear: LinearIntegration | null;
     can: { create_app: boolean; connect: boolean };
 };
 
@@ -170,7 +173,7 @@ function InstallationList({
     );
 }
 
-export default function Index({ github, can }: IndexProps) {
+export default function Index({ github, linear, can }: IndexProps) {
     const heading = useRef<HTMLHeadingElement>(null);
     const appRemoval = useConfirmRemoval((app: GithubAppRow) =>
         destroyApp(app.id),
@@ -196,7 +199,8 @@ export default function Index({ github, can }: IndexProps) {
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
                         Connect GitHub to find suspect commits, resolve issues
-                        from commits and create GitHub issues.
+                        from commits and create GitHub issues. Connect Linear to
+                        create Linear issues.
                     </p>
                 </div>
 
@@ -286,6 +290,12 @@ export default function Index({ github, can }: IndexProps) {
                         )}
                     </section>
                 )}
+
+                <LinearSection
+                    linear={linear}
+                    canConnect={can.connect}
+                    fallbackFocus={heading}
+                />
             </div>
 
             <ConfirmDialog

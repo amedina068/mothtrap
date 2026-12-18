@@ -4,6 +4,12 @@ import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { asText, formatTime } from '@/lib/format';
 import type { ActivityItem } from '@/types/issues';
 
+/** The name of a ticket of each provider in the activity. */
+const TICKET_NAMES: Record<string, string> = {
+    github: 'GitHub issue',
+    linear: 'Linear issue',
+};
+
 /** One activity row in words. The actor goes before it. */
 export function describeActivity(item: ActivityItem): string {
     const data = item.data ?? {};
@@ -32,7 +38,7 @@ export function describeActivity(item: ActivityItem): string {
         case 'unassigned':
             return 'removed the assignee';
         case 'ticket_created':
-            return `created the ${data.provider === 'github' ? 'GitHub issue' : 'ticket'} ${asText(data.external_key) ?? ''}`.trimEnd();
+            return `created the ${TICKET_NAMES[String(data.provider)] ?? 'ticket'} ${asText(data.external_key) ?? ''}`.trimEnd();
         case 'ticket_linked':
             return `linked the ticket ${asText(data.external_key) ?? ''}`.trimEnd();
         case 'ticket_unlinked':

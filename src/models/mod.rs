@@ -17,6 +17,7 @@ mod issue_suspect_commit;
 mod issue_ticket;
 mod notification_channel;
 mod organization;
+mod organization_integration;
 mod organization_invitation;
 mod passkey;
 mod password_reset_token;
@@ -44,6 +45,9 @@ pub use issue_suspect_commit::{IssueSuspectCommit, SuspectReason};
 pub use issue_ticket::{IssueTicket, TicketProvider};
 pub use notification_channel::NotificationChannel;
 pub use organization::{Organization, OrganizationUser};
+pub use organization_integration::{
+    ConfigUnreadable, LINEAR, LinearConfig, LinearSettings, LinearTeam, OrganizationIntegration,
+};
 pub use organization_invitation::OrganizationInvitation;
 pub use passkey::Passkey;
 pub use password_reset_token::PasswordResetToken;
