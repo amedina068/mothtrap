@@ -278,6 +278,9 @@ Rust inserts a row for each new release that an event names, with `ON CONFLICT (
 | `project_id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `version` | `varchar` | `character varying(200)` | no | Laravel, Rust | Unique in a project. |
 | `released_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The deploy time. No code writes it yet. A later deploy API will set it. The API and the MCP tools do not send it. |
+| `commit_sha` | `varchar` | `character varying(40)` | yes | Laravel | The commit of the release: 7 to 40 lowercase hex characters. The deploy item of protocol 1.2 will write it. The code links read it before the release name. Rust does not read or write it. |
+| `commit_source` | `varchar` | `character varying(16)` | yes | Laravel | Where `commit_sha` came from: `deploy`, or `release_name` for a short SHA of the name that a GitHub job expanded. |
+| `commit_repository` | `varchar` | `character varying(200)` | yes | Laravel | The `owner/name` of the repository that the deploy named. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
 | `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | |
 
@@ -316,6 +319,6 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 
 ## Tables that only Laravel uses
 
-Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them.
+Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), `project_repositories` (the repository link of the code links, one row for each project at most), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them.
 
 Two of these tables have a foreign key that sets null on a delete of a user, with an index for that delete: `issue_comments.user_id` (`issue_comments_user_id_index`) and `organization_invitations.invited_by_user_id` (`organization_invitations_invited_by_user_id_index`).

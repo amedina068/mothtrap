@@ -38,7 +38,8 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **EventTag** | One tag of an event, with copies of `project_id` and `issue_id` for a search with no join. |
 | **IssueHourlyCount** | The count of events of an issue in one hour, for the charts. |
 | **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
-| **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. |
+| **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. A release can have a commit. |
+| **ProjectRepository** | The GitHub repository link of a project. The stack frames of the project get code links to the files on GitHub. |
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
@@ -80,8 +81,14 @@ project_keys
 └── scope, is_active, rate_limit_per_minute, last_used_at (written by Rust)
 
 releases                      environments
-└── project_id, version,      └── project_id, name, is_hidden
-    released_at
+├── project_id, version,      └── project_id, name, is_hidden
+│   released_at
+└── commit_sha, commit_source, commit_repository
+
+project_repositories          (one for each project at most)
+├── id, project_id (FK, unique), provider (github), web_url (default https://github.com)
+├── owner, name, default_branch (default main), source_root
+└── strip_prefixes (json list of text)
 ```
 
 ### Issues and events
@@ -146,6 +153,7 @@ Organization ─┬─< organization_user >─ User
               ├─< NotificationChannel
               └─< Project ─┬─< ProjectKey
                            ├─< Release, Environment
+                           ├── ProjectRepository
                            ├─< AlertRule >─< NotificationChannel
                            └─< Issue ─┬─< Event ─< EventTag
                                       ├─< IssueHourlyCount
@@ -169,6 +177,7 @@ The write operations.
 - `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once. `--legacy-keys` also adds a Sentry key and two Rollbar tokens.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
 - `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions.
+- `project_repositories`: saves or removes the repository link of a project.
 - `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
 
 ### Services and queries (`src/services/`, `src/queries/`)
@@ -183,6 +192,8 @@ The write operations.
 | `services::sdk_snippets` | Reads `resources/data/sdk-snippets.json` and replaces the placeholders with the values of a project. It also makes the README block. |
 | `services::project_access` | Finds a project for the current user. A project of another organization answers 404. The web routes and the REST API use it through the extractors of `http::access`. The MCP tools call `find_by_reference` and `find_issue`. |
 | `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. The MCP `get-issue` tool accepts the short id in `issue_id`. |
+| `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
+| `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)
@@ -286,7 +297,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `GET /login/link/{user}/{nonce}` | The one-time login link of `install` and `demo`. If the user has two-factor authentication on, it sends the user to the two-factor challenge. |
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
-| `/projects/{project}/...` | The issues, an issue page, the releases, the alert rules, the keys and the settings of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
+| `/projects/{project}/...` | The issues, an issue page, the releases, the alert rules, the keys, the settings and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
 | `/settings/*` | Profile, security (password and two-factor) and appearance. |
 
@@ -315,6 +326,19 @@ The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptI
 ### Error pages
 
 `resources/views/errors/` has the 401, 403, 404, 419, 429, 500 and 503 pages. The pages are MiniJinja views. `errors/layout.html` loads no build assets and no outside fonts. It copies the color tokens of `resources/css/app.css` into an inline `<style>`, with a dark theme. Each page says what happened and gives one next step.
+
+---
+
+## Code links
+
+A project admin saves the GitHub repository of a project on the settings page (`PUT /projects/{project}/repository`, `DELETE` removes it). Then each in-app frame gets `source_url` and `source_ref`. Both are null when there is no link. The link needs no GitHub token: the browser of the user opens the repository with the GitHub login of the user.
+
+- The commit comes from `services::release_commits`: `releases.commit_sha`, else a SHA in the release name. A name of 40 hex characters is a SHA. A short SHA has 7 to 39 lowercase hex characters with a letter. It is the whole name or the part after the last `+` or `@`. A name of digits only is not a SHA.
+- With a commit, `source_ref` is `commit`. With no commit, the link opens the default branch, and `source_ref` is `branch`. The page then shows "Branch" and a note, because the line can be different.
+- `integrations::github::paths` makes the path. A relative `filename` is the path. Else `abs_path` loses the first matching prefix of the link (a `*` matches one segment), or the project folder of the event. The source root goes in front. An absolute path, a `..` segment, a control character and a path of more than 1,024 bytes give no link. Each segment is encoded.
+- The URL holds only the saved link, a hex SHA or the encoded branch, and the encoded path. A frame cannot add a host or a scheme. The frontend never builds the URL, and it shows a link only for an `https://` URL.
+- `web_url` must be a host in `integrations::github::allowed_web_urls()`. G1 allows only `https://github.com`. The GitHub App slice adds the hosts of the GitHub Apps of the instance.
+- The settings page loads the link as the deferred prop `repository`, with a preview of the links of the latest event of the project.
 
 ---
 

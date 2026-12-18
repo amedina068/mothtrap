@@ -43,6 +43,10 @@ export type Frame = {
     context_line: string | null;
     post_context: string[];
     vars: Record<string, unknown> | null;
+    /** The link to the file on GitHub. The server builds it. Null with no link. */
+    source_url: string | null;
+    /** `commit` or `branch`: what the link opens. Null with no link. */
+    source_ref: 'commit' | 'branch' | null;
 };
 
 export type ExceptionValue = {

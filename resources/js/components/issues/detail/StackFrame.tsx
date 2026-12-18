@@ -1,7 +1,14 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, ExternalLink } from 'lucide-react';
+import { useId } from 'react';
 
 import { KeyValueTable } from '@/components/common/KeyValueTable';
 import { Badge } from '@/components/ui/badge';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import type { SourceLine } from '@/lib/stack-trace';
 import {
     frameFunction,
@@ -9,6 +16,7 @@ import {
     hasVars,
     sourceLabel,
     sourceLines,
+    sourceLink,
 } from '@/lib/stack-trace';
 import { cn } from '@/lib/utils';
 import type { Frame } from '@/types/issues';
@@ -18,6 +26,59 @@ type StackFrameProps = {
     open: boolean;
     onToggle: () => void;
 };
+
+const BRANCH_NOTE =
+    'This link opens the default branch, not the commit of the release. The line can be different.';
+
+/**
+ * The link to the file on GitHub. The frame row is a button, and a link
+ * cannot be inside a button, so the link is next to the row. A branch link
+ * shows "Branch" and a note, because its line can be different.
+ */
+function SourceLinkButton({ frame }: { frame: Frame }) {
+    const noteId = useId();
+    const link = sourceLink(frame);
+
+    if (link === null) {
+        return null;
+    }
+
+    const anchor = (
+        <a
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={link.label}
+            aria-describedby={link.branch ? noteId : undefined}
+            className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground focus-ring transition-colors hover:bg-accent hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        >
+            {link.branch && <span aria-hidden>Branch</span>}
+            <ExternalLink aria-hidden className="size-4" />
+        </a>
+    );
+
+    return (
+        <div className="relative flex shrink-0 items-start py-1.5 pr-2">
+            {link.branch && (
+                <span id={noteId} className="sr-only">
+                    {BRANCH_NOTE}
+                </span>
+            )}
+            {link.branch ? (
+                <TooltipProvider delayDuration={300}>
+                    <Tooltip>
+                        <TooltipTrigger asChild>{anchor}</TooltipTrigger>
+                        <TooltipContent className="max-w-64">
+                            {BRANCH_NOTE}
+                        </TooltipContent>
+                    </Tooltip>
+                </TooltipProvider>
+            ) : (
+                anchor
+            )}
+        </div>
+    );
+}
 
 /** The code lines of the frame. They scroll inside their own box. */
 function Source({ lines, label }: { lines: SourceLine[]; label: string }) {
@@ -103,27 +164,30 @@ export function StackFrame({ frame, open, onToggle }: StackFrameProps) {
         </>
     );
     const row = cn(
-        'flex w-full items-start gap-2 px-3 py-2 text-left',
+        'flex w-full min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left',
         !frame.in_app && 'bg-muted/40',
     );
 
     return (
         <li className="min-w-0">
-            {detail ? (
-                <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={onToggle}
-                    className={cn(
-                        row,
-                        'focus-ring-inset transition-colors hover:bg-accent pointer-coarse:min-h-11',
-                    )}
-                >
-                    {summary}
-                </button>
-            ) : (
-                <div className={row}>{summary}</div>
-            )}
+            <div className="flex min-w-0 items-stretch">
+                {detail ? (
+                    <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={onToggle}
+                        className={cn(
+                            row,
+                            'focus-ring-inset transition-colors hover:bg-accent pointer-coarse:min-h-11',
+                        )}
+                    >
+                        {summary}
+                    </button>
+                ) : (
+                    <div className={row}>{summary}</div>
+                )}
+                <SourceLinkButton frame={frame} />
+            </div>
             {detail && open && (
                 <div className="border-t border-border bg-muted/40">
                     {lines.length > 0 && (

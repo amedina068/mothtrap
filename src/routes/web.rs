@@ -7,7 +7,8 @@ use crate::http::handlers::settings::{appearance, profile, security};
 use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, email_verification, first_event, home, invitations,
     issue_comments, issue_states, issues, legacy_notice, login_link, member_invitations, members, password_reset,
-    project_keys, project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
+    project_keys, project_repositories, project_settings, projects, releases, session, setup, two_factor,
+    two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
 
@@ -128,6 +129,10 @@ pub fn routes(route: &mut Router) {
                     route.get("/settings", project_settings::edit);
                     route.patch("/settings", project_settings::update);
                     route.patch("/environments/{environment}", project_settings::environment);
+
+                    // The repository link of the code links.
+                    route.put("/repository", project_repositories::update);
+                    route.delete("/repository", project_repositories::destroy);
                 });
 
                 route.get("/projects/{project}/issues", issues::index);

@@ -26,6 +26,8 @@ function frame(overrides: Partial<Frame> = {}): Frame {
         context_line: null,
         post_context: [],
         vars: null,
+        source_url: null,
+        source_ref: null,
         ...overrides,
     };
 }
