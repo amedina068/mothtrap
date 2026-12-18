@@ -39,7 +39,9 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **IssueHourlyCount** | The count of events of an issue in one hour, for the charts. |
 | **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
 | **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. A release can have a commit. |
-| **ProjectRepository** | The GitHub repository link of a project. The stack frames of the project get code links to the files on GitHub. |
+| **ProjectRepository** | The GitHub repository link of a project. The stack frames of the project get code links to the files on GitHub. A link can also have the GitHub id of the repository and the GitHub installation that reads it. |
+| **GithubApp** | The GitHub App of the instance on one GitHub host. The instance owner creates it from a manifest. Its private key, client secret and webhook secret are encrypted with `APP_KEY`. |
+| **GithubInstallation** | An installation of the GitHub App, linked to one organization. |
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
@@ -88,8 +90,28 @@ releases                      environments
 project_repositories          (one for each project at most)
 ├── id, project_id (FK, unique), provider (github), web_url (default https://github.com)
 ├── owner, name, default_branch (default main), source_root
-└── strip_prefixes (json list of text)
+├── strip_prefixes (json list of text)
+└── github_repository_id, github_installation_id (FK, null on delete), access_lost_at
 ```
+
+### GitHub App
+
+```
+github_apps                   (one for each GitHub host)
+├── id, web_url (unique), api_url, app_id, slug, client_id, owner_login, owner_type
+├── credentials (encrypted JSON: private_key, client_secret, webhook_secret)
+└── webhook_active, last_webhook_at, last_error, created_by_user_id (FK, null on delete)
+
+github_installations          (one organization for each installation)
+├── id, github_app_id (FK), organization_id (FK), installation_id (unique with the app)
+├── account_login, account_type, repository_selection (all|selected)
+└── suspended_at, removed_at, last_error, created_by_user_id (FK, null on delete)
+
+github_webhook_deliveries     (the delivery ids of the last 7 days)
+└── delivery_id (primary key), github_app_id (FK), event, received_at, result
+```
+
+`github_apps.credentials` is a plain text column that holds the output of `laravel::crypt::encrypt`. A lost `APP_KEY` does not stop the load of the row. `GithubApp::read_credentials` then gives an error, and `doctor` reports `key_unreadable`.
 
 ### Issues and events
 
@@ -151,6 +173,7 @@ The schema marker is the last migration that the ingest needs (`EXPECTED_MIGRATI
 Organization ─┬─< organization_user >─ User
               ├─< Team ─< team_user >─ User
               ├─< NotificationChannel
+              ├─< GithubInstallation >── GithubApp
               └─< Project ─┬─< ProjectKey
                            ├─< Release, Environment
                            ├── ProjectRepository
@@ -194,13 +217,14 @@ The write operations.
 | `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. The MCP `get-issue` tool accepts the short id in `issue_id`. |
 | `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
+| `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST calls, the SSRF guard and the webhook. "GitHub App" below gives the rules. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)
 
 `src/console/envelope.rs` writes the JSON shape of the agent contract: `{"ok":true,"command":"...","schema":1,"data":{},"errors":[]}`. The exit codes are `0` success, `1` failed, `2` bad input and `3` conflict.
 
-The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `mothtrap list` for the full list.
+The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `integrations:prune`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `mothtrap list` for the full list.
 
 ### Ingest health
 
@@ -318,6 +342,10 @@ v0.4.0 deprecates the Sentry and Rollbar routes. The middleware `legacy_deprecat
 
 The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptIngest` in `src/ingest/http/except_ingest.rs`). The SDKs send the host of their DSN, and their bodies are not forms. The kernel trusts `X-Forwarded-For` from the loopback (`src/app.rs`).
 
+### Integration routes (`src/routes/integrations.rs`)
+
+The route file has no session, no CSRF and no Inertia. `POST /api/integrations/github/webhook` takes the webhook of the GitHub App. The body limit is 2 MiB.
+
 ### Health
 
 - `/up` is the framework health route. It answers after the boot.
@@ -339,6 +367,23 @@ A project admin saves the GitHub repository of a project on the settings page (`
 - The URL holds only the saved link, a hex SHA or the encoded branch, and the encoded path. A frame cannot add a host or a scheme. The frontend never builds the URL, and it shows a link only for an `https://` URL.
 - `web_url` must be a host in `integrations::github::allowed_web_urls()`. G1 allows only `https://github.com`. The GitHub App slice adds the hosts of the GitHub Apps of the instance.
 - The settings page loads the link as the deferred prop `repository`, with a preview of the links of the latest event of the project.
+
+---
+
+## GitHub App
+
+The suspect commits, the resolve by commit and the GitHub tickets of v0.6 need the GitHub API. Each instance owns a GitHub App, because there is no central Mothtrap server. `.council/github-integration/PLAN.md` (sections 3 and 4) gives the design.
+
+- `integrations::github::jwt` signs the JWT of the app with `ring` (RS256): `iss` is the client id, `iat` is now minus 60 s and `exp` is now plus 9 minutes. It reads the PKCS#1 PEM of GitHub and a PKCS#8 PEM.
+- `integrations::github::http::GithubHttp` is the only network path. It is a service, so the tests swap it for `GithubHttp::fake()`, which answers DNS and requests from tables. The live client is the client of the alert webhooks: no proxy, no redirect, a 10 s limit and a pinned connection. It reads at most 2 MiB of an answer.
+- `integrations::github::guard` is the SSRF guard. An app on github.com calls only `github.com` and `api.github.com` on public addresses. An app on a GitHub Enterprise Server calls only the host that the owner typed, over `https`. A private address is allowed for that host only. Loopback, link-local, multicast and metadata addresses stay blocked. GitHub Enterprise Server is tested with fakes only.
+- `integrations::github::client` has the REST calls. A `3xx` answer is never followed. A `403` or `429` with `x-ratelimit-remaining: 0` or `retry-after` gives the reset time. A log line holds the method, the path and the status only.
+- `integrations::github::tokens` keeps the installation tokens in the memory of the process (the `InstallationTokens` service). Each token asks for one task: the repositories and the permissions that the task needs. A token leaves the cache 5 minutes before it expires. A `401` drops the token and tries one more time. A `404` on the token call marks the installation as removed. A token never goes into the database, the cache store or a log.
+- `integrations::github::linked::for_project` gives the installation of a repository link. It needs the GitHub repository id, an active installation of the organization of the project, and no `access_lost_at`.
+- The webhook (`handlers::github_webhook`) reads the raw body, checks `X-Hub-Signature-256` in constant time before it parses the JSON, and writes one `github_webhook_deliveries` row. A second delivery with the same id does nothing. `installation` sets `removed_at` or `suspended_at`. `installation_repositories` sets or clears `access_lost_at` on the links of the installation. `repository` updates the owner and the name of a renamed link. An installation that no organization claimed gets `202`.
+- `integrations::github::allowed_web_urls` gives `https://github.com` and the `web_url` of each GitHub App, so a repository link can use a GitHub Enterprise Server host after the owner set it.
+- `jobs::ExpandReleaseCommit` turns the short SHA of a release name into the full SHA with the API, and writes `releases.commit_sha` with `commit_source = 'release_name'`. The schedule queues it every 5 minutes for the new releases of the linked projects, one time each day for each release.
+- `doctor` has the check `github`, with the state `not_configured`, `ok`, `key_unreadable`, `clock_skew` or `unreachable`. `integrations:prune` deletes the deliveries that are older than 7 days. The schedule runs it each day.
 
 ---
 

@@ -44,7 +44,7 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateRepository
         .map_or(DEFAULT_WEB_URL, |url| url.trim().trim_end_matches('/'))
         .to_owned();
 
-    if !github::allowed_web_urls().contains(&web_url) {
+    if !github::allowed_web_urls().await?.contains(&web_url) {
         invalid!(web_url => "Use https://github.com. Other GitHub hosts need a GitHub App.");
     }
 

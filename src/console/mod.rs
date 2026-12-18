@@ -8,6 +8,7 @@ mod doctor;
 pub mod e2e;
 pub mod envelope;
 mod install;
+mod integrations_prune;
 mod mcp_connect;
 mod mcp_start;
 mod openapi;
@@ -34,6 +35,17 @@ fn schedule(schedule: &mut Schedule) {
         .without_overlapping()
         .on_one_runner();
     schedule.command("issues:unmute").every_minute().without_overlapping();
+    schedule
+        .command("integrations:prune")
+        .daily_at("03:30")
+        .without_overlapping()
+        .on_one_runner();
+    schedule
+        .call(queue_release_commits)
+        .name("mothtrap:github-release-commits")
+        .every_five_minutes()
+        .without_overlapping()
+        .on_one_runner();
 
     // The heartbeats of status and doctor. The scheduler writes its own beat,
     // and a queue worker writes the queue beat.
@@ -45,6 +57,11 @@ fn schedule(schedule: &mut Schedule) {
         .job(RecordQueueHeartbeat)
         .name("mothtrap:queue-heartbeat")
         .every_minute();
+}
+
+/// Queues the jobs that expand the short SHA of a new release with the GitHub App.
+pub async fn queue_release_commits() -> laravel::Result<()> {
+    crate::jobs::expand_release_commit::queue_recent().await.map(|_| ())
 }
 
 /// Writes the beat of the scheduler.
