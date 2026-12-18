@@ -21,6 +21,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
 use crate::services::random;
+use crate::support::allowed_origins;
 
 /// The prefix of a new server key. The key is a secret for the back end.
 pub const SERVER_KEY_PREFIX: &str = "mts_";
@@ -75,6 +76,30 @@ pub struct KeyChanges {
     pub name: Sometimes<String>,
     pub is_active: Sometimes<bool>,
     pub rate_limit_per_minute: Sometimes<Option<i32>>,
+    /// The allowed origins of a browser key. `None` or an empty list allows each origin.
+    pub allowed_origins: Sometimes<Option<Vec<String>>>,
+}
+
+/// Why `update_key` refused a list of allowed origins. The text is for people.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginsError(pub String);
+
+/// Checks a list of allowed origins for the key. Returns the normalized list, or `None` for no
+/// list. Only a Mothtrap browser key can have a list (`docs/ingest-v1.md`, section 4).
+pub fn check_allowed_origins(
+    key: &ProjectKey,
+    origins: Option<&[String]>,
+) -> Result<Option<Vec<String>>, OriginsError> {
+    let list = allowed_origins::normalize_list(origins.unwrap_or_default()).map_err(OriginsError)?;
+    if list.is_empty() {
+        return Ok(None);
+    }
+    if !key.is_browser_key() {
+        return Err(OriginsError(
+            "Only a browser key can have allowed origins. A server key must not go into a browser page.".to_owned(),
+        ));
+    }
+    Ok(Some(list))
 }
 
 /// A new value of a Sentry key or a Rollbar token: 32 lowercase hex characters.
@@ -229,9 +254,21 @@ pub async fn create_legacy_keys(project_id: ProjectId) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Changes the name or the rate limit, or turns the key on or off (revoke).
+/// Changes the name, the rate limit or the allowed origins, or turns the key on or off (revoke).
+/// A list of allowed origins that `check_allowed_origins` refuses is an error.
 pub async fn update_key(key: &mut ProjectKey, changes: KeyChanges) -> laravel::Result<()> {
+    let origins = match &changes.allowed_origins {
+        Sometimes::Present(origins) => Some(
+            check_allowed_origins(key, origins.as_deref())
+                .map_err(|OriginsError(message)| laravel::Error::msg(message))?,
+        ),
+        Sometimes::Missing => None,
+    };
     let mut builder = key.update();
+
+    if let Some(origins) = origins {
+        builder = builder.allowed_origins(origins.map(|list| serde_json::json!(list)));
+    }
 
     if let Sometimes::Present(name) = changes.name {
         builder = builder.name(name.trim().to_owned());

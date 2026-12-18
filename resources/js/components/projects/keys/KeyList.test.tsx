@@ -17,6 +17,7 @@ const key: ProjectKey = {
     created_at: null,
     dsn: null,
     browser_used_at: null,
+    allowed_origins: null,
 };
 
 function renderList(canManage: boolean) {
@@ -180,6 +181,62 @@ describe('KeyList with a server key from a browser page', () => {
 
         expect(
             screen.queryByText(/used from a browser/),
+        ).not.toBeInTheDocument();
+    });
+});
+
+describe('KeyList allowed origins', () => {
+    const browserKey: ProjectKey = {
+        ...key,
+        id: 9,
+        name: 'Browser key',
+        kind: 'rustybar',
+        public_key: `mtp_${'b'.repeat(32)}`,
+        scope: 'browser',
+        allowed_origins: ['https://shop.example.com', 'https://*.example.com'],
+    };
+
+    function renderKeys(keys: ProjectKey[]) {
+        render(
+            <KeyList
+                keys={keys}
+                canManage
+                onRotate={vi.fn()}
+                onEdit={vi.fn()}
+                onToggle={vi.fn()}
+                onReveal={vi.fn()}
+                busy={() => false}
+            />,
+        );
+    }
+
+    it('lists the allowed origins of a browser key', () => {
+        renderKeys([browserKey]);
+
+        const list = screen.getByRole('list', {
+            name: 'Allowed origins of Browser key',
+        });
+        expect(list).toHaveTextContent('https://shop.example.com');
+        expect(list).toHaveTextContent('https://*.example.com');
+    });
+
+    it('warns when a browser key accepts each origin', () => {
+        renderKeys([{ ...browserKey, allowed_origins: [] }]);
+
+        expect(
+            screen.getByText(
+                'This browser key accepts events from each website.',
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it('says nothing about origins for another key', () => {
+        renderKeys([key]);
+
+        expect(
+            screen.queryByText(
+                'This browser key accepts events from each website.',
+            ),
         ).not.toBeInTheDocument();
     });
 });

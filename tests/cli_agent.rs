@@ -385,6 +385,7 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
                 "server_key": null,
                 "server_key_hint": mothtrap_key("server"),
                 "browser_key": mothtrap_key("browser"),
+                "browser_key_allowed_origins": [],
             })
         );
         assert!(is_server_key_hint(&mothtrap_key("server")));

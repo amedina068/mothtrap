@@ -199,6 +199,30 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
             .is_some_and(|key| key.len() == 36 && key.starts_with("mtp_")),
         "the browser key is public: {mothtrap}"
     );
+    // A browser key with no list accepts each origin.
+    assert_eq!(mothtrap["browser_key_allowed_origins"], json!([]), "{mothtrap}");
+
+    let mut browser = ProjectKey::query()
+        .filter(ProjectKey::project_id.eq(project.id) & ProjectKey::scope.eq(KeyScope::Browser))
+        .first()
+        .await?
+        .expect("the browser key");
+    project_keys::update_key(
+        &mut browser,
+        project_keys::KeyChanges {
+            allowed_origins: laravel::validation::Sometimes::Present(Some(vec!["https://shop.example.com".to_owned()])),
+            ..Default::default()
+        },
+    )
+    .await?;
+    app.get(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "data.connection.mothtrap.browser_key_allowed_origins",
+            json!(["https://shop.example.com"]),
+        );
 
     app.get(format!("/api/v1/projects/{}", hidden.id))
         .token(&token)

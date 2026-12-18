@@ -4,7 +4,7 @@ use laravel::testing::prelude::*;
 
 /// The ingest waits until the `migrations` table has a row for this migration
 /// (`EXPECTED_MIGRATION` in src/ingest/store/schema.rs).
-const EXPECTED_MIGRATION: &str = "2026_12_18_000100_add_commit_to_releases_table";
+const EXPECTED_MIGRATION: &str = "2026_12_18_001200_add_allowed_origins_to_project_keys_table";
 
 #[laravel::test]
 async fn the_migrations_create_the_tables_of_the_ingest(_app: Application) -> laravel::Result<()> {

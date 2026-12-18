@@ -1359,6 +1359,19 @@ The entries of `Mothtrap-Rate-Limits` (and of `Rustybar-Rate-Limits`, with the s
 
 The protocol has no reason for `too_many_failures`, `busy` and `cannot_store`, so these entries have no reason. The `unsupported` entry names at most 10 types. It names only a type that has the form `^[a-z][a-z0-9_]{0,31}$`, so that the header never holds other text of the request.
 
+### Allowed origins
+
+The protocol repo documents the allowed origins of a browser key after the tag `protocol-v1.1.1` of the copy above. This server applies these rules:
+
+- An owner or an admin edits a browser key on the Keys page and writes one origin on each line. The column `project_keys.allowed_origins` keeps the list (`docs/schema.md`).
+- An entry is `https://host` or `https://host:port`. `http` is valid only for `localhost` and `127.0.0.1`. `https://*.example.com` matches exactly one label in front of `example.com`. A list has at most 20 entries.
+- The server keeps each entry in lowercase, with no trailing slash and no default port. It drops empty and repeated entries.
+- A server key, a Sentry key and a Rollbar token cannot have a list. Null or an empty list allows each origin.
+- With a list, a `POST` with no `Origin` header or with another origin gets `403 origin_not_allowed` before the server reads the body. The refusal has `Access-Control-Allow-Origin: *` and does not count in the failure limit of the client address.
+- The answer to an allowed origin has that origin in `Access-Control-Allow-Origin`, and `Vary: Origin`.
+- A preflight with the browser key in the query gets the same check. A refused origin gets `403 origin_not_allowed` with no CORS header. A preflight with no key in the query gets `*`.
+- The key cache keeps the parsed list. A change on the Keys page reaches the ingest within 5 seconds.
+
 ### Error codes
 
 Each code has an anchor on this page, for example `#invalid_key`. The `docs` URL of an error answer points to it. The URL is the page in the server repo, for example `https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md#invalid_key`. Thus the URL works for each instance, also when the instance does not serve its docs. Section 6 gives the cause and the SDK action of each code.
@@ -1374,7 +1387,7 @@ Each code has an anchor on this page, for example `#invalid_key`. The `docs` URL
 | <a id="key_disabled"></a>`key_disabled` | `403` | Batch | |
 | <a id="key_in_query"></a>`key_in_query` | `403` | Batch | |
 | <a id="server_key_in_browser"></a>`server_key_in_browser` | `403` | Batch | |
-| <a id="origin_not_allowed"></a>`origin_not_allowed` | `403` | Batch | Not used before `allowed_origins` ships. |
+| <a id="origin_not_allowed"></a>`origin_not_allowed` | `403` | Batch and preflight | A browser key with allowed origins, and no `Origin` header or another origin. See "Allowed origins" above. |
 | <a id="unknown_version"></a>`unknown_version` | `404` | Batch | |
 | <a id="method_not_allowed"></a>`method_not_allowed` | `405` | Batch | |
 | <a id="body_timeout"></a>`body_timeout` | `408` | Batch | 30 seconds for one read of the body. |

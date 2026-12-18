@@ -56,6 +56,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the Mothtrap SDKs. Each project can add its own rules.
+- **Allowed origins.** A browser key can accept events only from the origins of your site (see "Limit a browser key to your site").
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
@@ -65,7 +66,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 These features are not in v0.5.0:
 
-- **v0.6:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
+- **v0.6:** JavaScript source maps with upload and debug IDs, and deploys (the command `mothtrap:deploy` of mothtrap-laravel).
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: resolve by commit, with the GitHub App (see "Connect GitHub").
@@ -86,6 +87,29 @@ These features are not in v0.5.0:
 The SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
 
 The server key (`mts_`) is a secret. Keep it in the back end. The browser key (`mtp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
+
+### Limit a browser key to your site
+
+Another site can copy your browser key into its own pages. To accept events only from your own site, give the browser key a list of allowed origins:
+
+1. Open the **Keys** page of the project.
+2. Click **Edit** on the browser key.
+3. In **Allowed origins**, write one origin on each line. Then click **Save the key**.
+
+An origin is the scheme, the host and the port of a page, with no path:
+
+```text
+https://shop.example.com
+https://*.example.com
+http://localhost:5173
+```
+
+- Use `https`. Only `localhost` and `127.0.0.1` can use `http`.
+- `https://*.example.com` matches each subdomain one level deep, for example `https://eu.example.com`. It does not match `https://example.com` or `https://a.b.example.com`.
+- A key can have at most 20 origins. A server key cannot have a list.
+- With an empty list, the key accepts events from each website. The Keys page warns about it.
+
+With a list, the ingest refuses a request from another origin, or a request with no `Origin` header, with `403 origin_not_allowed`. The SDK then stops sending. A change reaches the ingest within 5 seconds. A program that is not a browser can send any `Origin` header, so the list does not replace the rate limits.
 
 ### Platforms with no Mothtrap SDK
 

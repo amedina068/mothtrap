@@ -283,6 +283,7 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
 ```
 
 1. The HTTP handler reads the key. The v1 route reads `Authorization: Bearer <key>`, or the `key` query parameter for a browser key. The Sentry routes read `X-Sentry-Auth`, the `sentry_key` query parameter or the `dsn` of the envelope header. The Rollbar route reads `X-Rollbar-Access-Token`. It finds the project in a memory cache and applies the rate limit of the project and of the key. The v1 route (`POST /api/ingest/v1/batch`) also applies a limit to each client address of a browser key. It accepts the first events of a batch that fit the limits, and refuses the other events one by one.
+   A browser key can have a list of allowed origins (`project_keys.allowed_origins`). The key cache keeps the parsed list with the key (`support::allowed_origins::OriginList`), so the check parses no JSON. With a list, the v1 route refuses a request with no `Origin` header or with another origin (`403 origin_not_allowed`, before the body read). The answer to an allowed origin echoes it in `Access-Control-Allow-Origin` with `Vary: Origin`. A preflight with the key in the query gets the same check in `batch::preflight`.
 2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
 3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event, the Sentry event or the Rollbar item into one event model on a blocking thread.
 4. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
@@ -356,7 +357,7 @@ The same file has the login, logout, password reset, email verification and two-
 
 ### Ingest routes (`src/routes/ingest.rs`)
 
-The route file has no session, no CSRF and no Inertia. The handlers read the body as a stream with their own limits, so the framework body limits are off. `IngestCors` gives the CORS answers.
+The route file has no session, no CSRF and no Inertia. The handlers read the body as a stream with their own limits, so the framework body limits are off. `IngestCors` gives the CORS answers. On the v1 routes, the CORS answer is `Access-Control-Allow-Origin: *`, except for a browser key with allowed origins: the handler then sets the allowed origin, and `IngestCors` keeps it.
 
 - `POST /api/ingest/v1/batch` (the Mothtrap SDKs, `src/ingest/http/batch.rs`)
 - `POST /api/<project id>/envelope/` and `POST /api/<project id>/store/` (Sentry, deprecated)

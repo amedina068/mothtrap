@@ -57,6 +57,11 @@ export type ProjectKey = {
      * Null for each other key, and after a rotate.
      */
     browser_used_at: string | null;
+    /**
+     * The allowed origins of a Mothtrap browser key. An empty list allows each
+     * origin. Null for each other key.
+     */
+    allowed_origins: string[] | null;
 };
 
 /**

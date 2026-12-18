@@ -15,11 +15,11 @@
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::validation::Sometimes;
+use laravel::validation::{Sometimes, invalid};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::actions::project_keys::{self, KeyChanges, NewKey};
+use crate::actions::project_keys::{self, KeyChanges, NewKey, OriginsError};
 use crate::http::access::ProjectManager;
 use crate::http::toast_success;
 use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
@@ -52,6 +52,10 @@ pub struct UpdateKey {
     pub is_active: Sometimes<bool>,
     #[validate(min_value(1), max_value(1_000_000))]
     pub rate_limit_per_minute: Sometimes<Option<i32>>,
+    /// The allowed origins of a browser key. `update` checks each entry
+    /// (`project_keys::check_allowed_origins`). The middleware turns an empty entry into null, and
+    /// the check drops it.
+    pub allowed_origins: Sometimes<Option<Vec<Option<String>>>>,
 }
 
 /// The `{key}` of the route. The route parses it before the access check, so a value that is not
@@ -78,6 +82,9 @@ struct KeyRow {
     /// The time of the last `server_key_in_browser` refusal of a server key. `None` for each
     /// other key.
     browser_used_at: Option<String>,
+    /// The allowed origins of a browser key. An empty list allows each origin. `None` for each
+    /// other key.
+    allowed_origins: Option<Vec<String>>,
 }
 
 impl From<ProjectKey> for KeyRow {
@@ -86,6 +93,9 @@ impl From<ProjectKey> for KeyRow {
             public_key: key.visible_public_key(),
             masked: key.is_server_token(),
             dsn: (key.kind == KeyKind::Sentry).then(|| project_urls::dsn(&key.public_key, key.project_id)),
+            allowed_origins: key
+                .is_browser_key()
+                .then(|| key.allowed_origins_list().unwrap_or_default()),
             id: key.id,
             name: key.name,
             kind: key.kind,
@@ -150,6 +160,15 @@ pub async fn update(
     Valid(form): Valid<UpdateKey>,
 ) -> laravel::Result<Redirect> {
     let mut key = find_key(manager.project.id, key).await?;
+    let allowed_origins = match form.allowed_origins {
+        Sometimes::Present(origins) => Sometimes::Present(origins.map(|list| list.into_iter().flatten().collect())),
+        Sometimes::Missing => Sometimes::Missing,
+    };
+    if let Sometimes::Present(origins) = &allowed_origins
+        && let Err(OriginsError(message)) = project_keys::check_allowed_origins(&key, origins.as_deref())
+    {
+        invalid!(allowed_origins => message);
+    }
     let message = match form.is_active {
         Sometimes::Present(false) => "Key disabled. The ingest refuses it within 5 seconds.",
         Sometimes::Present(true) => "Key enabled.",
@@ -162,6 +181,7 @@ pub async fn update(
             name: form.name,
             is_active: form.is_active,
             rate_limit_per_minute: form.rate_limit_per_minute,
+            allowed_origins,
         },
     )
     .await?;

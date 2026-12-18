@@ -1,7 +1,11 @@
 //! The reads of the key cache, the stamp of the cached tables, and `last_used_at` of a key.
 
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use laravel::db;
+
+use crate::support::allowed_origins::OriginList;
 
 use super::{connection, db_time, sql};
 
@@ -17,6 +21,9 @@ pub struct KeyRow {
     pub scope: Option<String>,
     pub is_active: bool,
     pub rate_limit_per_minute: Option<i64>,
+    /// The parsed `allowed_origins` of a browser key. `None` when the key allows each origin.
+    /// The cache keeps the parsed list, so the check of a request parses no JSON.
+    pub allowed_origins: Option<Arc<OriginList>>,
 }
 
 /// The columns of `projects` that the ingest reads.
@@ -73,8 +80,8 @@ pub async fn load_keys() -> laravel::Result<Vec<KeyRow>> {
     let rows = connection
         .query(sql::query(
             "SELECT id, project_id, kind, public_key, scope, \
-             CAST(is_active AS INTEGER), CAST(rate_limit_per_minute AS BIGINT) \
-             FROM project_keys",
+             CAST(is_active AS INTEGER), CAST(rate_limit_per_minute AS BIGINT), \
+             CAST(allowed_origins AS TEXT) FROM project_keys",
             pg,
         ))
         .select()
@@ -89,6 +96,7 @@ pub async fn load_keys() -> laravel::Result<Vec<KeyRow>> {
                 scope: row.try_get(4)?,
                 is_active: row.try_get::<i64>(5)? != 0,
                 rate_limit_per_minute: row.try_get(6)?,
+                allowed_origins: OriginList::from_json(row.try_get::<Option<String>>(7)?.as_deref()).map(Arc::new),
             })
         })
         .collect()

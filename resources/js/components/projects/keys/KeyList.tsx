@@ -116,6 +116,54 @@ function BrowserUseWarning({ usedAt }: { usedAt: string }) {
     );
 }
 
+/**
+ * The allowed origins of a browser key. With no list, the key accepts events
+ * from each website, so the row warns.
+ */
+function AllowedOrigins({
+    projectKey,
+    origins,
+}: {
+    projectKey: ProjectKey;
+    origins: string[];
+}) {
+    if (origins.length === 0) {
+        return (
+            <Banner
+                variant="warning"
+                role="status"
+                title="This browser key accepts events from each website."
+            >
+                To accept events only from your own site, edit the key and add
+                its origins.
+            </Banner>
+        );
+    }
+
+    return (
+        <div className="flex min-w-0 flex-col gap-1">
+            <p className="text-sm text-muted-foreground">
+                Accepts events only from these origins:
+            </p>
+            <ul
+                aria-label={`Allowed origins of ${projectKey.name}`}
+                className="flex flex-wrap gap-2"
+            >
+                {origins.map((origin) => (
+                    <li key={origin}>
+                        <Badge
+                            variant="outline"
+                            className="font-mono break-all"
+                        >
+                            {origin}
+                        </Badge>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
 function KeyName({ level, children }: { level: 3 | 4; children: string }) {
     const Heading = level === 3 ? 'h3' : 'h4';
 
@@ -214,6 +262,12 @@ export function KeyList({
                     </div>
                     {key.browser_used_at && (
                         <BrowserUseWarning usedAt={key.browser_used_at} />
+                    )}
+                    {key.allowed_origins && (
+                        <AllowedOrigins
+                            projectKey={key}
+                            origins={key.allowed_origins}
+                        />
                     )}
                     <KeyValue
                         projectKey={key}
