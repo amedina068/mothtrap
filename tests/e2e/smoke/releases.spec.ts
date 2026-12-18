@@ -149,6 +149,10 @@ test.describe('releases page', () => {
             page.getByRole('heading', { level: 2, name: 'Deploys' }),
         ).toBeVisible();
         await expect(page.getByText('No deploys yet.')).toBeVisible();
+        await expect(
+            page.getByRole('heading', { level: 2, name: 'Source maps' }),
+        ).toBeVisible();
+        await expect(page.getByText('No source maps yet.')).toBeVisible();
         // The button opens the issues of the release, in every state.
         await expect(
             page.getByRole('link', { name: 'View the issues' }),

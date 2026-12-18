@@ -5,7 +5,7 @@ use laravel::db::{self, FromRow, col};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::{Deploy, Issue, IssueId, Level, OrganizationId, Project, ProjectId, Release};
+use crate::models::{Deploy, Issue, IssueId, Level, OrganizationId, Project, ProjectId, Release, SourceMap};
 use crate::queries::issue_search::{self, IssueFilters, Sort};
 use crate::services::page::{BadCursor, CursorPage, CursorValue, Keyset, Order};
 
@@ -98,6 +98,26 @@ pub async fn deploys(
     ])
     .paginate::<Deploy>(builder, per_page, cursor, |deploy| {
         vec![CursorValue::time(deploy.deployed_at), CursorValue::Integer(deploy.id)]
+    })
+    .await
+}
+
+/// The source maps of a release, by name, then id.
+pub async fn source_maps(
+    release_id: i64,
+    per_page: u64,
+    cursor: Option<&str>,
+) -> laravel::Result<Result<CursorPage<SourceMap>, BadCursor>> {
+    let builder = db::table("source_maps")
+        .select(["source_maps.*"])
+        .filter(col("source_maps.release_id").eq(release_id));
+
+    Keyset::new([
+        Order::text("source_maps.name", "name", false),
+        Order::integer("source_maps.id", "id", false),
+    ])
+    .paginate::<SourceMap>(builder, per_page, cursor, |map| {
+        vec![CursorValue::Text(map.name.clone()), CursorValue::Integer(map.id)]
     })
     .await
 }

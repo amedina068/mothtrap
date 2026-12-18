@@ -45,6 +45,13 @@ pub struct Mothtrap {
     /// valid stops the start of the app.
     #[env("MOTHTRAP_ISSUE_PREFIX", default = IssuePrefix::default())]
     pub issue_prefix: IssuePrefix,
+    /// The folder of the uploaded source maps. A relative path starts at the base path. The
+    /// default is `storage/app/source-maps`.
+    #[env("MOTHTRAP_SOURCE_MAP_DIR")]
+    pub source_map_dir: Option<String>,
+    /// The most megabytes of source maps that one project can hold.
+    #[env("MOTHTRAP_SOURCE_MAP_PROJECT_MB", default = 1024)]
+    pub source_map_project_mb: u64,
     /// The old `RUSTYBAR_*` names that have a value. The server logs a warning for them at start,
     /// and `doctor` lists them.
     #[env(with = env_names::in_use)]
@@ -75,6 +82,14 @@ impl Mothtrap {
         }
 
         from_base_path("storage/app/private/setup_nonce")
+    }
+}
+
+impl Mothtrap {
+    /// The folder of the uploaded source maps: `MOTHTRAP_SOURCE_MAP_DIR`, else
+    /// `storage/app/source-maps`.
+    pub fn source_map_path(&self) -> PathBuf {
+        from_base_path(present(self.source_map_dir.as_deref()).unwrap_or("storage/app/source-maps"))
     }
 }
 

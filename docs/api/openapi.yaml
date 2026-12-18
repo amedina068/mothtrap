@@ -5,7 +5,7 @@ info:
   description: |-
     The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.
 
-    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write` and `releases:read`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
+    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
 
     Each request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.
 
@@ -2786,12 +2786,273 @@ paths:
           $ref: '#/components/responses/AuthenticationException'
         403:
           $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/source-maps':
+    post:
+      operationId: v1.projects.source-maps.store
+      description: |-
+        Uploads the source maps of one release. A CI job sends them after the
+        build and before the deploy. The ingest worker then shows the original
+        file, line and source of each minified JavaScript frame. The request
+        is `multipart/form-data`, at most 50 MiB and 20 files. The name of
+        each map is `url_prefix` and the file name of the part, for example
+        `~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release
+        gets the new content. The upload creates the release when it does not
+        exist. Each member of the project can upload. Mothtrap never downloads
+        a map from the internet, and no route serves the content of a map.
+      summary: 'Upload source maps'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project ID'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                release:
+                  type: string
+                  maxLength: 200
+                  description: 'The release version, exactly as the SDK sends it.'
+                url_prefix:
+                  type: string
+                  maxLength: 512
+                  default: '~/'
+                  description: 'The prefix of each name: `~/` and a path, or the origin of a URL and a path. `~/` matches each host.'
+                'files[]':
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items:
+                    type: string
+                    format: binary
+                  description: 'The source maps (version 3). A map can have `debugId`.'
+              required:
+                - release
+                - 'files[]'
+            example:
+              release: 'shop@1.4.0'
+              url_prefix: '~/build/assets/'
+              'files[]': 'app-3f9c2a1b.js.map'
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      release:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          version:
+                            type: string
+                        required:
+                          - id
+                          - version
+                      files:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SourceMap'
+                    required:
+                      - release
+                      - files
+                required:
+                  - data
+        422:
+          $ref: '#/components/responses/ValidationException'
+        413:
+          description: 'The request is larger than 50 MiB, or it has more than 20 files.'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/source-maps/{source_map}':
+    delete:
+      operationId: v1.projects.source-maps.destroy
+      description: |-
+        Removes one source map. The file on disk goes too when no other map of
+        the project has the same content. A map of another project answers
+        404.
+      summary: 'Remove a source map'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project ID'
+          schema:
+            type: integer
+        -
+          name: source_map
+          in: path
+          required: true
+          description: 'The source map ID'
+          schema:
+            type: integer
+      responses:
+        204:
+          description: 'The map is removed.'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/releases/{release}/source-maps':
+    get:
+      operationId: v1.projects.releases.source-maps
+      description: |-
+        Returns the source maps of one release, by name. The list uses cursor
+        pagination. A release of another project answers 404. The content of
+        a map is never in the answer.
+      summary: 'List the source maps of a release'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project ID'
+          schema:
+            type: integer
+        -
+          name: release
+          in: path
+          required: true
+          description: 'The release ID from the release list'
+          schema:
+            type: integer
+        -
+          name: per_page
+          in: query
+          description: 'From 1 to 100.'
+          schema:
+            type: integer
+            default: 25
+        -
+          name: cursor
+          in: query
+          description: 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SourceMap'
+                  meta:
+                    type: object
+                    properties:
+                      per_page:
+                        type: integer
+                      total:
+                        type: 'null'
+                      next_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      prev_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      from:
+                        type: 'null'
+                      to:
+                        type: 'null'
+                    required:
+                      - per_page
+                      - total
+                      - next_cursor
+                      - prev_cursor
+                      - from
+                      - to
+                required:
+                  - data
+                  - meta
+        422:
+          $ref: '#/components/responses/ValidationException'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
 components:
   securitySchemes:
     http:
       type: http
       scheme: bearer
   schemas:
+    SourceMap:
+      type: object
+      description: 'One uploaded source map of a release. The content stays on the server.'
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          description: 'For example `~/build/assets/app-3f9c2a1b.js.map`.'
+        source_file:
+          type: string
+          description: 'The minified file that the map serves, for example `~/build/assets/app-3f9c2a1b.js`.'
+        debug_id:
+          type:
+            - string
+            - 'null'
+          description: 'The `debugId` of the map, as a lowercase UUID.'
+        sha256:
+          type: string
+        size:
+          type: integer
+          description: 'The size in bytes.'
+        last_used_at:
+          type:
+            - string
+            - 'null'
+          description: 'The last time that the ingest used the map.'
+        created_at:
+          type:
+            - string
+            - 'null'
+        updated_at:
+          type:
+            - string
+            - 'null'
+      required:
+        - id
+        - name
+        - source_file
+        - debug_id
+        - sha256
+        - size
+        - last_used_at
+        - created_at
+        - updated_at
     ChangeIssueStateRequest:
       type: object
       description: |-

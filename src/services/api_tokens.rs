@@ -26,9 +26,17 @@ pub const ISSUES_WRITE: &str = "issues:write";
 pub const PROJECTS_READ: &str = "projects:read";
 pub const PROJECTS_WRITE: &str = "projects:write";
 pub const RELEASES_READ: &str = "releases:read";
+pub const RELEASES_WRITE: &str = "releases:write";
 
 /// The product abilities, in the order that the CLI shows them.
-pub const PRODUCT: [&str; 5] = [ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ];
+pub const PRODUCT: [&str; 6] = [
+    ISSUES_READ,
+    ISSUES_WRITE,
+    PROJECTS_READ,
+    PROJECTS_WRITE,
+    RELEASES_READ,
+    RELEASES_WRITE,
+];
 
 pub const INSTANCE_ADMIN: &str = "instance_admin";
 pub const ADMIN_MAX_DAYS: i64 = 7;
@@ -102,6 +110,7 @@ pub fn normalize(abilities: &[String]) -> Vec<String> {
             has(ability)
                 || (**ability == ISSUES_READ && has(ISSUES_WRITE))
                 || (**ability == PROJECTS_READ && has(PROJECTS_WRITE))
+                || (**ability == RELEASES_READ && has(RELEASES_WRITE))
         })
         .map(|ability| (*ability).to_owned())
         .collect()
@@ -547,6 +556,15 @@ mod tests {
                 "releases:read"
             ])
         );
+    }
+
+    #[test]
+    fn releases_write_adds_releases_read() {
+        assert_eq!(
+            normalize(&list(&["releases:write"])),
+            list(&["releases:read", "releases:write"])
+        );
+        assert!(allows(&[], RELEASES_WRITE));
     }
 
     #[test]

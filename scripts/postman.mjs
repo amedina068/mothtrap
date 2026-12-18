@@ -131,6 +131,21 @@ function exampleBody(document, operation, label) {
         return undefined;
     }
 
+    const form = requestBody.content?.['multipart/form-data'];
+
+    if (form && !requestBody.content?.['application/json']) {
+        if (form.example === undefined) {
+            throw new Error(
+                `${label} has a request body with no example. Add "example" to its multipart/form-data content.`,
+            );
+        }
+
+        return {
+            multipart: form.example,
+            schema: resolve(document, form.schema),
+        };
+    }
+
     const media = requestBody.content?.['application/json'];
     const example =
         media?.example ?? Object.values(media?.examples ?? {})[0]?.value;
@@ -142,6 +157,26 @@ function exampleBody(document, operation, label) {
     }
 
     return example;
+}
+
+/**
+ * A `multipart/form-data` body. A field of the schema with `format: binary`
+ * items or `format: binary` is a file field with no file: the user picks the
+ * file in Postman.
+ */
+function formBody({ multipart, schema }) {
+    const properties = schema?.properties ?? {};
+    const isFile = (property) =>
+        property?.format === 'binary' || property?.items?.format === 'binary';
+
+    return {
+        mode: 'formdata',
+        formdata: Object.entries(multipart).map(([key, value]) =>
+            isFile(properties[key] ?? properties[key.replace(/\[\]$/, '')])
+                ? { key, type: 'file', src: [], description: String(value) }
+                : { key, type: 'text', value: String(value) },
+        ),
+    };
 }
 
 function jsonBody(value) {
@@ -212,7 +247,7 @@ function restRequest(document, { route, method, operation, shared }) {
     const body = exampleBody(document, operation, label);
     const headers = [header('Accept', 'application/json')];
 
-    if (body !== undefined) {
+    if (body !== undefined && body.multipart === undefined) {
         headers.push(header('Content-Type', 'application/json'));
     }
 
@@ -228,7 +263,9 @@ function restRequest(document, { route, method, operation, shared }) {
             .join('\n\n'),
     };
 
-    if (body !== undefined) {
+    if (body?.multipart !== undefined) {
+        request.body = formBody(body);
+    } else if (body !== undefined) {
         request.body = jsonBody(body);
     }
 

@@ -111,6 +111,25 @@ describe('the Postman files', () => {
         ).toThrow('POST /api/v1/projects has a request body with no example');
     });
 
+    it('sends the source map upload as a form with a file field', () => {
+        const [rest] = json(COLLECTION).item;
+        const upload = requests(rest.item).find(
+            ({ method, url }) =>
+                method === 'POST' && url.path.at(-1) === 'source-maps',
+        );
+
+        expect(upload.body.mode).toBe('formdata');
+        expect(upload.body.formdata).toContainEqual(
+            expect.objectContaining({ key: 'files[]', type: 'file' }),
+        );
+        expect(upload.body.formdata).toContainEqual(
+            expect.objectContaining({ key: 'release', type: 'text' }),
+        );
+        expect(upload.header.map(({ key }) => key)).not.toContain(
+            'Content-Type',
+        );
+    });
+
     it('can give the ingest folder alone', () => {
         const collection = buildCollection({
             rest: json(REST_SPEC),
