@@ -43,6 +43,7 @@ Read these upgrade notes before you upgrade:
 - The `docs` URL of an ingest error answer points to `https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md`. (#206)
 - The contract suite uses `amedina068/mothtrap-protocol` at `protocol-v1.1.1` and the variables `MOTHTRAP_CONTRACT_*`. `scripts/contract-suite.sh` adds a server key and a browser key with the old prefixes, so the scenario `server_legacy_key` runs. (#206)
 - The UI, the emails, the error pages, the MCP instructions, `/llms.txt`, `/skill.md`, the README and the docs use the name Mothtrap. The skill name in `/skill.md` is `mothtrap`. The SDK snippets and the migration guides use the SDKs `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue` 0.2.0, with the keys `mts_` and `mtp_`. (#207)
+- The README shows the Mothtrap SDKs first and lists the platforms that have no Mothtrap SDK yet. The Sentry and Rollbar snippets moved out of the README to the first-run page of each project. The upgrade notes from v0.2.0 to v0.4.0 moved to `docs/UPGRADING.md`. The screenshots are new. (#209)
 
 ## [0.4.0] - 2026-12-17
 
