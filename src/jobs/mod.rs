@@ -1,6 +1,7 @@
 //! The queued jobs. The queue worker of `laravel dev` runs them. The worker finds them by their
 //! `#[job]` attribute.
 
+pub mod apply_commit_references;
 pub mod expand_release_commit;
 pub mod find_suspect_commits;
 mod purge_project;

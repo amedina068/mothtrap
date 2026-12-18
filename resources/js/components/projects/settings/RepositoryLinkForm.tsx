@@ -4,6 +4,7 @@ import { ExternalLink } from 'lucide-react';
 import { Banner } from '@/components/common/Banner';
 import { Field, FieldShell } from '@/components/common/Field';
 import { SelectField } from '@/components/common/SelectField';
+import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
 import {
     NativeSelectOptGroup,
@@ -16,6 +17,7 @@ import type {
     GithubRepositories,
     RepositoryLink,
     RepositorySettings,
+    ResolveByCommitState,
 } from '@/types/projects';
 
 type RepositoryLinkFormProps = {
@@ -408,6 +410,56 @@ function Preview({
 }
 
 /**
+ * The state of the two paths of resolve by commit. The webhook resolves an
+ * issue "in the next release". The deploy scan resolves it in the release
+ * of the deploy.
+ */
+function ResolveState({ resolve }: { resolve: ResolveByCommitState }) {
+    return (
+        <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium text-foreground">
+                Resolve by commit
+            </h3>
+            <p className="text-sm text-muted-foreground">
+                A commit or a merged pull request into the default branch with
+                &quot;Fixes&quot; and the short id of an issue resolves the
+                issue.
+            </p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">Last webhook</dt>
+                <dd className="min-w-0">
+                    <Time value={resolve.last_webhook_at} fallback="Never" />
+                </dd>
+                <dt className="text-muted-foreground">
+                    Last deploy with a commit
+                </dt>
+                <dd className="min-w-0">
+                    <Time value={resolve.last_deploy_at} fallback="Never" />
+                    {resolve.last_deploy_at &&
+                        resolve.last_deploy_environment && (
+                            <span className="text-muted-foreground">
+                                {' '}
+                                in {resolve.last_deploy_environment}
+                            </span>
+                        )}
+                </dd>
+            </dl>
+            {resolve.last_deploy_detail && (
+                <p className="text-sm text-muted-foreground">
+                    {resolve.last_deploy_detail}
+                </p>
+            )}
+            {!resolve.webhook_active && (
+                <p className="text-sm text-muted-foreground">
+                    The GitHub App has no webhook delivery yet. If GitHub cannot
+                    reach this instance, resolve by commit uses deploys only.
+                </p>
+            )}
+        </div>
+    );
+}
+
+/**
  * The repository link of a project and a preview of the code links of the
  * latest event. The server builds each link. A link opens only an `https://`
  * URL.
@@ -438,6 +490,9 @@ export function RepositoryLinkForm({
                 github={github}
                 canUpdate={canUpdate}
             />
+            {repository.resolve && (
+                <ResolveState resolve={repository.resolve} />
+            )}
             {repository.preview && <Preview preview={repository.preview} />}
         </div>
     );

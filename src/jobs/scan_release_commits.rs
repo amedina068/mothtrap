@@ -26,7 +26,7 @@ use crate::integrations::github::client::{self, COMPARE_PER_PAGE, GithubError, L
 use crate::integrations::github::linked::{self, LinkedRepository};
 use crate::integrations::github::tokens::{self, Scope};
 use crate::integrations::github::{refs, suspects};
-use crate::models::{CommitRef, Deploy, IssueId, ProjectId, ProjectRepository, ReferenceSource, Release, short_sha};
+use crate::models::{CommitRef, Deploy, IssueId, ProjectRepository, ReferenceSource, Release, short_sha};
 use crate::queries::deploys;
 use crate::services::{code_links, release_commits};
 use crate::support::{transaction, utc};
@@ -277,7 +277,8 @@ async fn apply(
         return Ok(0);
     }
 
-    let project_issues = issues_of_project(deploy.project_id, &references).await?;
+    let ids: Vec<IssueId> = references.iter().map(|(id, _)| *id).collect();
+    let project_issues = commits::issues_of_project(deploy.project_id, &ids).await?;
     let mut resolved = 0;
 
     for (issue_id, commit) in references
@@ -293,29 +294,6 @@ async fn apply(
     }
 
     Ok(resolved)
-}
-
-/// The ids of the references that are issues of the project. An id of another project, or of no
-/// issue, is left out.
-async fn issues_of_project(
-    project_id: ProjectId,
-    references: &[(IssueId, CommitRef)],
-) -> laravel::Result<HashSet<IssueId>> {
-    let mut ids: Vec<IssueId> = references.iter().map(|(id, _)| *id).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let mut found = HashSet::new();
-
-    for chunk in ids.chunks(500) {
-        let rows: Vec<i64> = db::table("issues")
-            .filter(col("project_id").eq(project_id))
-            .filter(col("id").is_in(chunk.to_vec()))
-            .pluck::<i64>("id")
-            .await?;
-        found.extend(rows.into_iter().map(IssueId::new));
-    }
-
-    Ok(found)
 }
 
 /// The commit as an actor. The URL comes from the link and the SHA, never from the answer of

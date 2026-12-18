@@ -67,7 +67,7 @@ pub async fn store(request: RawRequest) -> laravel::Result<Response> {
 
     let status = match outcome {
         webhook::Outcome::Handled => StatusCode::OK,
-        webhook::Outcome::Unclaimed | webhook::Outcome::Ignored => StatusCode::ACCEPTED,
+        webhook::Outcome::Queued | webhook::Outcome::Unclaimed | webhook::Outcome::Ignored => StatusCode::ACCEPTED,
     };
 
     Ok(answer(status, outcome.as_str()))

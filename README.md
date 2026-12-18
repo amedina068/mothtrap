@@ -50,7 +50,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see "Connect GitHub").
 - **GitHub tickets.** Create a GitHub issue from an issue, or link the URL of a GitHub issue (see "Create a ticket").
 - **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see "Suspect commits").
-- **Resolve by commit.** A commit message with `Fixes MOTH-123` resolves the issue in the release of the next deploy that holds the commit (see "Resolve issues from commits").
+- **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see "Resolve issues from commits").
 - **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see "Connect Linear").
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
@@ -71,7 +71,6 @@ These features are not in v0.5.0:
 
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
-  - GitHub: resolve by commit from the `push` and `pull_request` webhooks, before the deploy.
   - Ticket creation in Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
   - Notification settings for each user, and a digest email.
@@ -512,7 +511,12 @@ Each member can click **Find suspect commits** to start a new lookup. A project 
 
 ### Resolve issues from commits
 
-Put a fix reference in a commit message. After the deploy of that commit, Mothtrap resolves the issue in the release of the deploy. An example commit message:
+Put a fix reference in a commit message, or in the title or the body of a pull request. Mothtrap resolves the issue in two ways:
+
+- **The GitHub webhook.** When the commit arrives on the default branch, the issue changes to "Resolved in the next release". This needs a public `APP_URL`.
+- **The deploy scan.** After the deploy of the commit, the issue changes to "Resolved in release R", where R is the release of the deploy. This needs only outbound calls, so it works behind a firewall.
+
+An example commit message:
 
 ```text
 Refund the order one time
@@ -523,23 +527,43 @@ Fixes MOTH-123
 - The keywords are `fix`, `fixes`, `fixed`, `close`, `closes`, `closed`, `resolve`, `resolves` and `resolved`, in any case. A `:` after the keyword is optional.
 - Put one or more short ids after the keyword, with `,` or `and` between them: `Closes: MOTH-12, MOTH-13 and MOTH-14`. The URL of an issue page on your instance also works.
 - A short id with no keyword changes nothing. `See MOTH-12` only names the issue.
-- Mothtrap reads at most 20 references from one commit.
+- Mothtrap reads at most 20 references from one commit or one pull request.
 
-Resolve by commit needs these items:
+Both ways need a picked repository in the project settings (see "Connect GitHub").
 
-1. A picked repository in the project settings (see "Connect GitHub").
-2. Deploys with a commit: `commit.sha` in the `deploy` item (see "Send a deploy").
-3. A previous deploy with a commit in the same environment. The first deploy of an environment resolves nothing.
+#### The webhook
+
+The GitHub App sends `push` and `pull_request` to Mothtrap. Mothtrap acts on these deliveries only:
+
+- A push to the default branch of the repository link. Mothtrap reads the message of each commit of the push.
+- A pull request that is merged into the default branch. Mothtrap reads the title and the body. The merge commit gives the SHA.
+
+Each issue of the project that a commit names changes to "Resolved in the next release". Events of the current release do not reopen the issue. An event of a later release reopens it. A push to another branch, and a pull request that is closed with no merge, change nothing.
+
+If the issue has no release, Mothtrap does not resolve it, because each old event then reopens it. The activity shows "referenced the issue in commit `a1b2c3d`" only.
+
+The project settings show the time of the last webhook. If GitHub cannot reach your instance, the webhook path does not work, and the deploy scan still works.
+
+#### The deploy scan
+
+The deploy scan needs these items:
+
+1. Deploys with a commit: `commit.sha` in the `deploy` item (see "Send a deploy").
+2. A previous deploy with a commit in the same environment. The first deploy of an environment resolves nothing.
 
 Each minute, Mothtrap finds the new deploys with a commit. It reads the commits between the previous deploy and the new deploy with the GitHub compare call, at most 1,000 commits. Each issue of the project that a commit names changes to "Resolved in release R", where R is the release of the deploy. The activity of the issue shows the commit, and the card **Fixed by commits** links to it. An event of R or of a later release reopens the issue. An event of an older release does not.
 
+#### What does not change
+
 Mothtrap changes no issue in these cases:
 
-- The issue belongs to another project. A deploy resolves only the issues of its own project.
-- A user resolved the issue with no release or in a fixed release, or muted the issue. A user choice wins.
+- The issue belongs to another project. A commit resolves only the issues of the projects that link to its repository.
+- A user resolved the issue with no release or in a fixed release, or muted the issue. A user choice wins. The webhook also keeps the state of an issue that a user resolved in the next release.
 - The deploy names another repository than the repository link.
 - The commit of the new deploy is not after the commit of the previous deploy. This is a rollback or a branch change.
-- The commit named the issue before. A second deploy of the same commit, for example to production after staging, writes no second activity row.
+- The commit named the issue before. A second deploy of the same commit, for example to production after staging, writes no second activity row. The push and the merged pull request of the same commit also write one row.
+
+An issue that the webhook resolved "in the next release" moves to "Resolved in release R" when the deploy scan finds the same commit. The project settings show the time of the last deploy with a commit and the result of its scan.
 
 The resolve sends no alert, as a resolve by a user sends none.
 

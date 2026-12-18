@@ -183,6 +183,15 @@ describe('ActivityFeed', () => {
         expect(
             describeActivity({
                 ...activity[1],
+                type: 'resolved_by_commit',
+                data: { ...data, release: 'shop@1.0', next_release: true },
+            }),
+        ).toBe(
+            'resolved the issue in the next release after shop@1.0 with commit 1111111 in acme/shop',
+        );
+        expect(
+            describeActivity({
+                ...activity[1],
                 type: 'commit_referenced',
                 data,
             }),
