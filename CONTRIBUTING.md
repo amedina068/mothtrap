@@ -1,8 +1,8 @@
-# Contributing to rustybar
+# Contributing to Mothtrap
 
-rustybar is a self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
 
-This guide tells you how to run rustybar on your computer, how to test a change, and which rules the code follows.
+This guide tells you how to run Mothtrap on your computer, how to test a change, and which rules the code follows.
 
 ## Stack
 
@@ -87,13 +87,13 @@ cargo test --test setup
 cargo test the_page_closes_after_the_setup
 ```
 
-Run the same tests on Postgres 17. Start Postgres in Docker on a free port, then give the URL to the tests. Each test borrows a copy of the database (`rustybar_test_1` and more), so the user must be able to create databases:
+Run the same tests on Postgres 17. Start Postgres in Docker on a free port, then give the URL to the tests. Each test borrows a copy of the database (`mothtrap_test_1` and more), so the user must be able to create databases:
 
 ```bash
-docker run -d --name rustybar-test-pg -p 55432:5432 \
-  -e POSTGRES_DB=rustybar_test -e POSTGRES_PASSWORD=postgres postgres:17-alpine
-TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/rustybar_test cargo test
-docker rm -f rustybar-test-pg
+docker run -d --name mothtrap-test-pg -p 55432:5432 \
+  -e POSTGRES_DB=mothtrap_test -e POSTGRES_PASSWORD=postgres postgres:17-alpine
+TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/mothtrap_test cargo test
+docker rm -f mothtrap-test-pg
 ```
 
 `src/testing.rs` sets the test environment. Write HTTP feature tests in `tests/`, one file for each resource. The `testing-laravel-rust-apps` skill in `.agents/skills/` gives the rules.
@@ -102,7 +102,7 @@ The ingest tests are in `tests/ingest/` (one test binary, `cargo test --test ing
 
 ## Compat tests
 
-The compat suite sends errors with the official Sentry and Rollbar SDKs to a rustybar image, and checks what rustybar stored. You need Docker and Python 3.11 or later. If you change the ingest, the event model or a route that an SDK calls, run it:
+The compat suite sends errors with the official Sentry and Rollbar SDKs to a Mothtrap image, and checks what Mothtrap stored. You need Docker and Python 3.11 or later. If you change the ingest, the event model or a route that an SDK calls, run it:
 
 ```bash
 compat/run.sh --build
@@ -110,8 +110,8 @@ compat/run.sh --list
 compat/run.sh php-sentry
 ```
 
-- `--build` builds the image `rustybar-compat:local` from this repository, then runs all cases.
-- A case name runs one case against `rustybar-compat:local`. `--image <name>` tests a different image.
+- `--build` builds the image `mothtrap-compat:local` from this repository, then runs all cases.
+- A case name runs one case against `mothtrap-compat:local`. `--image <name>` tests a different image.
 - The results go to `compat/.results/<time>/`.
 
 [compat/README.md](compat/README.md) describes the cases, the checks and the options.
@@ -211,7 +211,7 @@ npx playwright install chromium   # one time
 npm run smoke
 ```
 
-`npm run smoke` builds the frontend. Then `playwright.config.ts` starts the app binary two times, on SQLite files in `tests/e2e/.state`. Before each start, a hidden command prepares the database: `rustybar e2e:seed` seeds the demo data and the e2e records, and `rustybar e2e:first-run fresh` makes an empty database for the first-run journey. The commands refuse to run without `MOTHTRAP_E2E=1` or on a database whose name does not contain `e2e`.
+`npm run smoke` builds the frontend. Then `playwright.config.ts` starts the app binary two times, on SQLite files in `tests/e2e/.state`. Before each start, a hidden command prepares the database: `mothtrap e2e:seed` seeds the demo data and the e2e records, and `mothtrap e2e:first-run fresh` makes an empty database for the first-run journey. The commands refuse to run without `MOTHTRAP_E2E=1` or on a database whose name does not contain `e2e`.
 
 - `E2E_BINARY` is the binary to test. The default is `target/debug/mothtrap`.
 - `E2E_PORT` is the port of the main server (default 8765). The first-run server uses the next port.
@@ -240,11 +240,11 @@ The app owns every migration. The ingest never changes the schema.
 - Keep all the code in functions. The last line calls `main`, so a partial download runs nothing.
 - Before you open the pull request, run `bash install.sh --dry-run`.
 
-If you change the install steps or a rustybar command, also change `README.md` and `INSTALL.md`. `INSTALL.md` gives the steps to an AI agent, so each command and each JSON field in it must be correct.
+If you change the install steps or a Mothtrap command, also change `README.md` and `INSTALL.md`. `INSTALL.md` gives the steps to an AI agent, so each command and each JSON field in it must be correct.
 
 ## The SDK snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets of the rustybar SDKs, and of the deprecated Sentry and Rollbar SDKs in the group `legacy`. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
+`resources/data/sdk-snippets.json` holds the setup snippets of the Mothtrap SDKs, and of the deprecated Sentry and Rollbar SDKs in the group `legacy`. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
 
 ## The API documents
 
@@ -323,7 +323,7 @@ A pre-release, for example `v0.4.0-beta.1`, has other steps:
 
 1. Keep the entries in `## [Unreleased]`. Add one line at the top of the section with the pre-release and its date, and add a compare link for it.
 2. Do not change `DEPRECATED_AT`. Only the release that deprecates sets it.
-3. Tag the merge commit with an annotated tag, for example `git tag -a v0.4.0-beta.1 -m "rustybar v0.4.0-beta.1"`.
+3. Tag the merge commit with an annotated tag, for example `git tag -a v0.4.0-beta.1 -m "Mothtrap v0.4.0-beta.1"`.
 4. Create the GitHub release with `gh release create <tag> --prerelease --latest=false`.
 
 The tag push of a pre-release publishes only two image tags: the version (`0.4.0-beta.1`) and `sha-<commit>`. For a pre-release, `docker/metadata-action` gives only the version for each `type=semver` pattern, and `latest=auto` gives no `latest`. Thus `latest`, `0.4` and `0` stay on the last stable release.

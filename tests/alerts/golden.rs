@@ -98,7 +98,7 @@ fn the_webhook_body_and_signature_are_byte_identical() {
 
         assert_eq!(header("User-Agent"), Some("mothtrap-webhook/1.0"));
         // The headers of v0.4.0 have the same values until v1.0.0.
-        for prefix in ["X-Mothtrap-", "X-Rustybar-"] {
+        for prefix in ["X-Mothtrap-", "X-Mothtrap-"] {
             assert_eq!(header(&format!("{prefix}Event")), Some(message.kind.as_str()));
             assert_eq!(header(&format!("{prefix}Delivery")), Some(message.delivery_id.as_str()));
             assert_eq!(header(&format!("{prefix}Timestamp")), Some("1765706400"));

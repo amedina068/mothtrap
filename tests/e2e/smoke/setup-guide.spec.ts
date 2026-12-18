@@ -44,7 +44,7 @@ test.describe('setup guide', () => {
             }),
         ).toBeVisible();
         await expect(page).toHaveTitle(
-            `Send the first event to ${project?.name} - rustybar`,
+            `Send the first event to ${project?.name} - Mothtrap`,
         );
 
         const main = page.getByRole('main');
@@ -61,12 +61,12 @@ test.describe('setup guide', () => {
             new RegExp(`/projects/${project?.id}/issues/\\d+$`),
         );
 
-        // The rustybar values come first. The server key never shows here.
+        // The Mothtrap values come first. The server key never shows here.
         await expect(
-            main.getByRole('button', { name: 'Copy the rustybar URL' }),
+            main.getByRole('button', { name: 'Copy the Mothtrap URL' }),
         ).toBeVisible();
         await expect(
-            main.getByRole('button', { name: 'Copy the rustybar browser key' }),
+            main.getByRole('button', { name: 'Copy the Mothtrap browser key' }),
         ).toBeVisible();
         await expect(
             main.getByRole('link', { name: 'keys page' }).first(),
@@ -104,9 +104,9 @@ test.describe('setup guide', () => {
         await expect(command).toContainText('/api/ingest/v1/batch');
         await expect(command).toContainText('Bearer mts_...');
 
-        // The rustybar platforms use the tablist pattern.
+        // The Mothtrap platforms use the tablist pattern.
         const platforms = main.getByRole('tablist', {
-            name: 'rustybar SDKs platform',
+            name: 'Mothtrap SDKs platform',
         });
         const laravel = platforms.getByRole('tab', { name: 'Laravel' });
         await expect(laravel).toHaveAttribute('aria-selected', 'true');
@@ -201,7 +201,7 @@ test.describe('setup guide', () => {
                 body.props.firstEvent = {
                     issue_id: issues.systemFrames,
                     issue_url: `/projects/${storefront?.id}/issues/${issues.systemFrames}`,
-                    title: 'RuntimeException: rustybar test event',
+                    title: 'RuntimeException: Mothtrap test event',
                     received_at: new Date().toISOString(),
                 };
             }
@@ -230,7 +230,7 @@ test.describe('setup guide', () => {
         await main.getByRole('button', { name: 'Resume updates' }).click();
         await expect(status).toContainText('First event received');
         await expect(status).toContainText(
-            'RuntimeException: rustybar test event',
+            'RuntimeException: Mothtrap test event',
         );
 
         await main.getByRole('link', { name: 'Open the issue' }).click();
@@ -248,12 +248,12 @@ test.describe('setup guide', () => {
         created = await createProject(page, name, 'php');
         const id = created.id;
 
-        // A new project gets rustybar keys and no Rollbar browser token.
+        // A new project gets Mothtrap keys and no Rollbar browser token.
         await page.goto(`/projects/${id}/first-event`);
 
         const main = page.getByRole('main');
         await expect(
-            main.getByRole('button', { name: 'Copy the rustybar browser key' }),
+            main.getByRole('button', { name: 'Copy the Mothtrap browser key' }),
         ).toBeVisible();
         await main
             .getByRole('button', { name: 'Show the Sentry and Rollbar values' })

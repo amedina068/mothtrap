@@ -611,7 +611,7 @@ async fn legacy_protocols() -> Check {
             list.join(", ")
         ),
         format!(
-            "Move each app of these projects to a rustybar SDK. Read {}.",
+            "Move each app of these projects to a Mothtrap SDK. Read {}.",
             app_url::to(MIGRATE_PATH)
         ),
     );

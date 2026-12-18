@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 const SLACK_URL: &str = "https://hooks.slack.com/services/T01ABCDEFGH/B01ABCDEFGH/slack-token-123";
 const DISCORD_URL: &str = "https://discord.com/api/webhooks/1/discord-token-456";
-const WEBHOOK_URL: &str = "https://hooks.example.com/rustybar?token=hook-token-789";
+const WEBHOOK_URL: &str = "https://hooks.example.com/mothtrap?token=hook-token-789";
 const SIGNING_SECRET: &str = "whsec_signing-secret-000";
 
 async fn four_channels(organization: &app::models::Organization) -> laravel::Result<Vec<NotificationChannel>> {
@@ -54,7 +54,7 @@ async fn an_admin_adds_each_channel_type(app: Application) -> laravel::Result<()
         json!({ "type": "email", "name": "On call", "address": "Oncall@Example.com" }),
         json!({ "type": "slack", "name": "Slack", "url": "https://hooks.slack.com/services/T0/B0/x" }),
         json!({ "type": "discord", "name": "Discord", "url": "https://discord.com/api/webhooks/1/abc" }),
-        json!({ "type": "webhook", "name": "Hook", "url": "https://hooks.example.com/rustybar" }),
+        json!({ "type": "webhook", "name": "Hook", "url": "https://hooks.example.com/mothtrap" }),
     ] {
         app.post("/channels")
             .acting_as(&user)
@@ -552,7 +552,7 @@ async fn the_test_button_sends_each_type(app: Application) -> laravel::Result<()
     assert!(slack["text"].as_str().unwrap().contains("Test notification"));
 
     let discord: Value = serde_json::from_str(&sent[1].body).unwrap();
-    assert_eq!(discord["content"], "Test notification from rustybar");
+    assert_eq!(discord["content"], "Test notification from Mothtrap");
 
     let hook = &sent[2];
     assert_eq!(hook.header("X-Mothtrap-Event"), Some("test"));
@@ -716,7 +716,7 @@ async fn a_timeout_does_not_show_the_url_or_the_exception(app: Application) -> l
     ] {
         let saved = channel(&organization, kind, "On call", json!({ "url": url })).await?;
         let message = format!(
-            "{label} did not answer in 10 seconds, or rustybar could not connect to it. Check the URL, then try again."
+            "{label} did not answer in 10 seconds, or Mothtrap could not connect to it. Check the URL, then try again."
         );
 
         let response = app.post(format!("/channels/{}/test", saved.id)).acting_as(&user).await;

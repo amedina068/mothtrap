@@ -3,7 +3,7 @@
 
 mod support;
 
-use app::actions::project_keys::{create_rustybar_keys, digest};
+use app::actions::project_keys::{create_mothtrap_keys, digest};
 use app::models::{KeyKind, KeyScope, ProjectId, ProjectKey, Role};
 use app::services::password_confirmation::CONFIRMED_AT as PASSWORD_CONFIRMED_AT;
 use app::services::server_key_in_browser::{self, BrowserUse};
@@ -513,9 +513,9 @@ async fn the_debug_output_of_a_key_hides_the_value(_app: Application) -> laravel
     Ok(())
 }
 
-/// The rustybar keys of the project: the server key, its full value, and the browser key.
-async fn rustybar_keys(project_id: ProjectId) -> laravel::Result<(ProjectKey, String, ProjectKey)> {
-    let created = create_rustybar_keys(project_id).await?;
+/// The Mothtrap keys of the project: the server key, its full value, and the browser key.
+async fn mothtrap_keys(project_id: ProjectId) -> laravel::Result<(ProjectKey, String, ProjectKey)> {
+    let created = create_mothtrap_keys(project_id).await?;
     let browser = ProjectKey::query()
         .filter(
             ProjectKey::project_id.eq(project_id)
@@ -538,7 +538,7 @@ fn hint(server_key: &str) -> String {
 #[laravel::test]
 async fn the_database_holds_only_the_digest_of_a_server_key(_app: Application) -> laravel::Result<()> {
     let (_, _, project) = project_workspace(Role::Owner).await?;
-    let (server, value, browser) = rustybar_keys(project.id).await?;
+    let (server, value, browser) = mothtrap_keys(project.id).await?;
 
     assert!(value.starts_with("mts_") && value.len() == 36);
     assert_eq!(Some(server.public_key.clone()), digest(&value));
@@ -552,7 +552,7 @@ async fn the_database_holds_only_the_digest_of_a_server_key(_app: Application) -
 #[laravel::test]
 async fn the_keys_page_shows_the_hint_of_the_server_key_and_the_browser_key(app: Application) -> laravel::Result<()> {
     let (_, organization, project) = project_workspace(Role::Owner).await?;
-    let (server, value, browser) = rustybar_keys(project.id).await?;
+    let (server, value, browser) = mothtrap_keys(project.id).await?;
     key(&project, "Default", KeyKind::Sentry, None).await?;
 
     for role in [Role::Member, Role::Admin, Role::Owner] {
@@ -586,7 +586,7 @@ async fn the_keys_page_shows_the_hint_of_the_server_key_and_the_browser_key(app:
 #[laravel::test]
 async fn the_keys_page_shows_when_a_browser_page_sent_the_server_key(app: Application) -> laravel::Result<()> {
     let (admin, _, project) = project_workspace(Role::Admin).await?;
-    let (server, _, browser) = rustybar_keys(project.id).await?;
+    let (server, _, browser) = mothtrap_keys(project.id).await?;
     let keys = keys_url(project.id);
 
     app.get(&keys)
@@ -631,7 +631,7 @@ async fn the_keys_page_shows_when_a_browser_page_sent_the_server_key(app: Applic
 #[laravel::test]
 async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Application) -> laravel::Result<()> {
     let (admin, _, project) = project_workspace(Role::Admin).await?;
-    let (server, value, browser) = rustybar_keys(project.id).await?;
+    let (server, value, browser) = mothtrap_keys(project.id).await?;
     let keys = keys_url(project.id);
 
     let rotated = app
@@ -680,7 +680,7 @@ async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Applicati
 #[laravel::test]
 async fn a_server_key_has_no_reveal_and_an_admin_disables_and_limits_it(app: Application) -> laravel::Result<()> {
     let (admin, _, project) = project_workspace(Role::Admin).await?;
-    let (server, _, browser) = rustybar_keys(project.id).await?;
+    let (server, _, browser) = mothtrap_keys(project.id).await?;
     let keys = keys_url(project.id);
     let confirmed = json!({ PASSWORD_CONFIRMED_AT: laravel::now().timestamp().as_second() });
 

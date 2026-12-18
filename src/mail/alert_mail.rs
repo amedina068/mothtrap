@@ -48,7 +48,7 @@ impl AlertMail {
             let _ = write!(body, "\nOpen the issue: {url}\n");
         }
 
-        body.push_str("\nYou get this email because a rustybar alert rule sends to this address.\n");
+        body.push_str("\nYou get this email because a Mothtrap alert rule sends to this address.\n");
 
         body
     }

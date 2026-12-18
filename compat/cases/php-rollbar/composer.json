@@ -1,5 +1,5 @@
 {
-    "name": "rustybar/compat-php-rollbar",
+    "name": "mothtrap/compat-php-rollbar",
     "description": "The compat case for rollbar/rollbar (plain PHP).",
     "type": "project",
     "license": "MIT",

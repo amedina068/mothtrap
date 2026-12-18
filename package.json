@@ -1,6 +1,6 @@
 {
     "$schema": "https://www.schemastore.org/package.json",
-    "name": "rustybar",
+    "name": "mothtrap",
     "private": true,
     "license": "MIT",
     "type": "module",

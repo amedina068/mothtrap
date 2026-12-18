@@ -45,7 +45,7 @@ export function LegacySdkNotice() {
                 <div className="flex flex-col gap-1">
                     <p>
                         The Sentry and Rollbar SDKs are deprecated. v1.0.0
-                        removes them. Move each app to a rustybar SDK.
+                        removes them. Move each app to a Mothtrap SDK.
                     </p>
                     <ul className="flex flex-col gap-0.5">
                         {notice.protocols.map((use) => (

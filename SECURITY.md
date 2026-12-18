@@ -35,8 +35,8 @@ These problems are in scope:
 
 - Authentication and authorization: a user who reads or changes the issues, the events, the keys or the settings of an organization that is not theirs.
 - The setup page and the sign-up: an account that a stranger can create without the setup token or an invitation.
-- The ingest: an event that rustybar accepts for a project without a valid key, an inactive key that rustybar accepts, or a Rollbar token that opens the Sentry routes.
-- PII scrubbing: a password, a token, a cookie, an `Authorization` header or a card number that rustybar stores after the default rules.
+- The ingest: an event that Mothtrap accepts for a project without a valid key, an inactive key that Mothtrap accepts, or a Rollbar token that opens the Sentry routes.
+- PII scrubbing: a password, a token, a cookie, an `Authorization` header or a card number that Mothtrap stores after the default rules.
 - Script injection through event data: a message, a stack frame, a tag, a breadcrumb or a user field that runs script in the dashboard.
 - Server-side request forgery through webhook alerts, Slack or Discord channels.
 - Leaks of API tokens, MCP tokens, setup tokens, login links or `APP_KEY`.
@@ -46,7 +46,7 @@ These problems are not in scope:
 
 - Problems in an instance that you do not own. Test on your own instance only.
 - Denial of service from a large volume of valid requests. The rate limits of each project control this case.
-- The rustybar browser key (`mtp_`), the DSN or the Rollbar client token in a browser app. The protocols make these values public by design. The ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`).
+- The Mothtrap browser key (`mtp_`), the DSN or the Rollbar client token in a browser app. The protocols make these values public by design. The ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`).
 - Problems that need physical access or a compromised server.
 - Problems in the Sentry or Rollbar SDKs themselves. Report them to their maintainers.
 - Missing security headers without a demonstrated effect.

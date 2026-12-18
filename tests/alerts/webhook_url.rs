@@ -269,7 +269,7 @@ async fn the_connection_is_pinned_to_the_checked_address(app: Application) -> la
     let cases = [
         (
             "webhook",
-            "https://hooks.example.com/rustybar",
+            "https://hooks.example.com/mothtrap",
             "hooks.example.com:443:93.184.215.14",
         ),
         (
@@ -335,7 +335,7 @@ async fn a_dns_answer_that_changed_after_the_save_stops_the_send(app: Applicatio
     let (_, _, organization) = workspace(Role::Owner).await?;
 
     for (kind, url, host) in [
-        ("webhook", "https://hooks.example.com/rustybar", "hooks.example.com"),
+        ("webhook", "https://hooks.example.com/mothtrap", "hooks.example.com"),
         ("slack", "https://hooks.slack.com/services/T0/B0/x", "hooks.slack.com"),
         ("discord", "https://discord.com/api/webhooks/1/abc", "discord.com"),
     ] {
@@ -366,7 +366,7 @@ async fn a_failed_send_shows_the_status_code_but_never_the_response_body(app: Ap
         &organization,
         "webhook",
         "Hook",
-        json!({ "url": "https://hooks.example.com/rustybar", "secret": "whsec_test" }),
+        json!({ "url": "https://hooks.example.com/mothtrap", "secret": "whsec_test" }),
     )
     .await?;
 
@@ -394,7 +394,7 @@ async fn a_connection_error_does_not_show_the_address_or_the_port(app: Applicati
         &organization,
         "webhook",
         "Hook",
-        json!({ "url": "https://hooks.example.com/rustybar", "secret": "whsec_test" }),
+        json!({ "url": "https://hooks.example.com/mothtrap", "secret": "whsec_test" }),
     )
     .await?;
     let message = AlertMessage::test(&channel);
@@ -404,7 +404,7 @@ async fn a_connection_error_does_not_show_the_address_or_the_port(app: Applicati
     let stored = channel.last_error.clone().unwrap_or_default();
     assert_eq!(
         stored,
-        "The webhook did not answer in 10 seconds, or rustybar could not connect to it. Check the URL, then try again."
+        "The webhook did not answer in 10 seconds, or Mothtrap could not connect to it. Check the URL, then try again."
     );
     assert!(!stored.contains("93.184.215.14"));
 

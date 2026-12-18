@@ -232,6 +232,6 @@ fn legacy_protocol(kind: &str) -> Option<&'static str> {
 /// The daily warning of a Sentry or Rollbar key.
 pub fn legacy_warning(project: &str, protocol: &str, key_id: i64) -> String {
     format!(
-        "Project {project} still sends {protocol} payloads with key {key_id}. Move to the rustybar SDK before v1.0.0."
+        "Project {project} still sends {protocol} payloads with key {key_id}. Move to the Mothtrap SDK before v1.0.0."
     )
 }

@@ -2,7 +2,7 @@
 // file with `node --import ./instrument.js`.
 //
 // The Dedupe integration of the SDK drops an error that is equal to the
-// error before it. The dedupe check tests the grouping of rustybar, so the
+// error before it. The dedupe check tests the grouping of Mothtrap, so the
 // case removes this integration.
 import * as Sentry from '@sentry/node';
 

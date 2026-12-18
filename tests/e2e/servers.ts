@@ -3,8 +3,8 @@ import path from 'node:path';
 
 /**
  * The two app servers of the e2e run. `main` serves the seeded demo data
- * (`rustybar e2e:seed`). `firstRun` is a new instance with an empty
- * database, for the first-run journey (`rustybar e2e:first-run fresh`).
+ * (`mothtrap e2e:seed`). `firstRun` is a new instance with an empty
+ * database, for the first-run journey (`mothtrap e2e:first-run fresh`).
  * `main` uses E2E_PORT (default 8765), and `firstRun` uses E2E_PORT + 1.
  *
  * E2E_BINARY is the app binary. The default is target/debug/mothtrap, so
@@ -53,7 +53,7 @@ function database(suffix: '' | '_first_run'): Record<string, string> {
         };
     }
 
-    const base = process.env.E2E_DB_DATABASE ?? 'rustybar_e2e';
+    const base = process.env.E2E_DB_DATABASE ?? 'mothtrap_e2e';
 
     return {
         DB_CONNECTION: connection,

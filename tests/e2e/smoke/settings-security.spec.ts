@@ -54,7 +54,7 @@ test.describe('security settings', () => {
         const { password, users } = fixtures();
 
         await openSecurity(page, users.owner);
-        await expect(page).toHaveTitle('Security - rustybar');
+        await expect(page).toHaveTitle('Security - Mothtrap');
         await expect(page.locator('body')).not.toContainText(
             /passkey|secure area/i,
         );

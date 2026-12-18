@@ -652,9 +652,9 @@ async fn send_test_email(args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let mailer = config.mail.default.clone();
     let sent = mail::to(to.clone())
         .send(TextMail {
-            subject: "rustybar test email".to_owned(),
+            subject: "Mothtrap test email".to_owned(),
             body: format!(
-                "This is a test email from rustybar at {}. The mailer of this instance works.",
+                "This is a test email from Mothtrap at {}. The mailer of this instance works.",
                 config.app.url
             ),
         })

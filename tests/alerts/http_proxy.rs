@@ -78,9 +78,9 @@ async fn the_client_ignores_the_proxy_variables_in_the_child(_app: Application) 
 
     let result = WebhookHttp::live()
         .post(WebhookRequest {
-            url: format!("http://hooks.rustybar.invalid:{port}/hook").parse().unwrap(),
+            url: format!("http://hooks.mothtrap.invalid:{port}/hook").parse().unwrap(),
             pin: Some(Pin {
-                host: "hooks.rustybar.invalid".to_owned(),
+                host: "hooks.mothtrap.invalid".to_owned(),
                 port,
                 addresses: vec!["127.0.0.1".parse::<IpAddr>().unwrap()],
             }),

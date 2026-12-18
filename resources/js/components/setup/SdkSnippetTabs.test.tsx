@@ -15,14 +15,14 @@ function snippet(id: string, label: string, code: string): SdkSnippet {
 
 const groups: SdkGroup[] = [
     {
-        id: 'rustybar',
-        label: 'rustybar SDKs',
-        summary: 'Use a rustybar SDK.',
+        id: 'mothtrap',
+        label: 'Mothtrap SDKs',
+        summary: 'Use a Mothtrap SDK.',
         snippets: [
             snippet(
                 'laravel',
                 'Laravel',
-                'composer require rustybar/rustybar-laravel',
+                'composer require mothtrap/mothtrap-laravel',
             ),
         ],
         groups: [],
@@ -47,14 +47,14 @@ const groups: SdkGroup[] = [
 ];
 
 describe('SdkSnippets', () => {
-    it('shows the rustybar snippets and keeps the legacy group closed', () => {
+    it('shows the Mothtrap snippets and keeps the legacy group closed', () => {
         render(<SdkSnippets groups={groups} />);
 
         expect(
-            screen.getByRole('tablist', { name: 'rustybar SDKs platform' }),
+            screen.getByRole('tablist', { name: 'Mothtrap SDKs platform' }),
         ).toBeInTheDocument();
         expect(
-            screen.getByText('composer require rustybar/rustybar-laravel'),
+            screen.getByText('composer require mothtrap/mothtrap-laravel'),
         ).toBeInTheDocument();
         expect(
             screen.queryByText('composer require sentry/sentry'),

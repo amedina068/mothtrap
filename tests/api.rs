@@ -188,16 +188,16 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
         json!(true)
     );
     // The database holds only the digest of the server key, so a show has its hint only.
-    let rustybar = &body["data"]["connection"]["rustybar"];
-    assert_eq!(rustybar["url"], json!("http://localhost"));
-    assert_eq!(rustybar["server_key"], Value::Null);
-    assert!(is_server_key_hint(&rustybar["server_key_hint"]), "{rustybar}");
-    assert!(rustybar.get("server_key_masked").is_none());
+    let mothtrap = &body["data"]["connection"]["mothtrap"];
+    assert_eq!(mothtrap["url"], json!("http://localhost"));
+    assert_eq!(mothtrap["server_key"], Value::Null);
+    assert!(is_server_key_hint(&mothtrap["server_key_hint"]), "{mothtrap}");
+    assert!(mothtrap.get("server_key_masked").is_none());
     assert!(
-        rustybar["browser_key"]
+        mothtrap["browser_key"]
             .as_str()
             .is_some_and(|key| key.len() == 36 && key.starts_with("mtp_")),
-        "the browser key is public: {rustybar}"
+        "the browser key is public: {mothtrap}"
     );
 
     app.get(format!("/api/v1/projects/{}", hidden.id))
@@ -225,8 +225,8 @@ async fn an_owner_write_token_sees_the_server_token(app: Application) -> laravel
             token.len() == 32 && !token.contains('•')
         })
         // Also an owner with projects:write gets only the hint of the server key.
-        .assert_json_path("data.connection.rustybar.server_key", Value::Null)
-        .assert_json_path_where("data.connection.rustybar.server_key_hint", |hint: Value| {
+        .assert_json_path("data.connection.mothtrap.server_key", Value::Null)
+        .assert_json_path_where("data.connection.mothtrap.server_key_hint", |hint: Value| {
             is_server_key_hint(&hint)
         });
 
@@ -247,12 +247,12 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .assert_created()
         .assert_json_path("data.name", "Mobile")
         .assert_json_path("data.platform", "react")
-        .assert_json_path("data.connection.rustybar.url", "http://localhost")
-        .assert_json_path_where("data.connection.rustybar.server_key", |key: String| {
-            is_rustybar_key(&key, "mts_")
+        .assert_json_path("data.connection.mothtrap.url", "http://localhost")
+        .assert_json_path_where("data.connection.mothtrap.server_key", |key: String| {
+            is_mothtrap_key(&key, "mts_")
         })
-        .assert_json_path_where("data.connection.rustybar.browser_key", |key: String| {
-            is_rustybar_key(&key, "mtp_")
+        .assert_json_path_where("data.connection.mothtrap.browser_key", |key: String| {
+            is_mothtrap_key(&key, "mtp_")
         })
         // A new project gets no Sentry key and no Rollbar token. The fields stay, with null.
         .assert_json_path("data.connection.dsn", Value::Null)
@@ -261,7 +261,7 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
 
     // The create answer has the full server key one time. A show has its hint only.
     let created = created.json();
-    let server_key = created["data"]["connection"]["rustybar"]["server_key"]
+    let server_key = created["data"]["connection"]["mothtrap"]["server_key"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -270,9 +270,9 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .token(&token)
         .await
         .assert_ok()
-        .assert_json_path("data.connection.rustybar.server_key", Value::Null)
+        .assert_json_path("data.connection.mothtrap.server_key", Value::Null)
         .assert_json_path(
-            "data.connection.rustybar.server_key_hint",
+            "data.connection.mothtrap.server_key_hint",
             format!("mts_{}{}", "•".repeat(28), &server_key[32..]),
         )
         .text();

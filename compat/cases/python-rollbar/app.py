@@ -2,7 +2,7 @@
 Flask handler of pyrollbar sends, with the request and the person.
 
 The case turns off the scrub fields of the SDK (scrub_fields=[]), so that the
-PII check tests the scrubber of rustybar, not the scrubber of the SDK.
+PII check tests the scrubber of Mothtrap, not the scrubber of the SDK.
 """
 
 import os

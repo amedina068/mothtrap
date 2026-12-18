@@ -138,7 +138,7 @@ fn v1_exceptions(chain: &[Thrown<'_>]) -> Value {
     Value::Array(exceptions)
 }
 
-fn rustybar_php(chain: &[Thrown<'_>]) -> Grouping {
+fn mothtrap_php(chain: &[Thrown<'_>]) -> Grouping {
     group(&v1_event(&json!({
         "level": "error",
         "platform": "php",
@@ -169,10 +169,10 @@ fn bridge(grouping: &Grouping) -> &Bridge {
 }
 
 #[test]
-fn rollbar_php_and_rustybar_php_find_each_other_through_the_bridge() {
+fn rollbar_php_and_mothtrap_php_find_each_other_through_the_bridge() {
     let chain: [Thrown<'_>; 1] = [("RuntimeException", "Card declined", &CHECKOUT)];
     let old = rollbar_php(&chain);
-    let new = rustybar_php(&chain);
+    let new = mothtrap_php(&chain);
 
     // The naming forms differ, so the fingerprints differ.
     assert_ne!(old.fingerprint, new.fingerprint);
@@ -195,19 +195,19 @@ fn a_chained_exception_bridges_in_both_directions() {
         ("App\\Gateways\\GatewayError", "HTTP 402", &GATEWAY),
     ];
     let old = rollbar_php(&chain);
-    let new = rustybar_php(&chain);
+    let new = mothtrap_php(&chain);
     assert_ne!(old.fingerprint, new.fingerprint);
     assert_eq!(bridge(&new).fingerprint, old.fingerprint);
     assert_eq!(bridge(&old).fingerprint, new.fingerprint);
 }
 
 #[test]
-fn sentry_laravel_and_rustybar_php_have_one_fingerprint_with_no_bridge() {
+fn sentry_laravel_and_mothtrap_php_have_one_fingerprint_with_no_bridge() {
     let sentry = sentry_laravel("RuntimeException", "Card declined", &CHECKOUT);
-    let new = rustybar_php(&[("RuntimeException", "Card declined", &CHECKOUT)]);
+    let new = mothtrap_php(&[("RuntimeException", "Card declined", &CHECKOUT)]);
     assert_eq!(sentry.fingerprint, new.fingerprint);
     assert_eq!(sentry.secondary_hash, new.secondary_hash);
-    // sentry-php sends the names of the rustybar SDKs, so it needs no bridge.
+    // sentry-php sends the names of the Mothtrap SDKs, so it needs no bridge.
     assert!(sentry.bridge.is_none());
 }
 

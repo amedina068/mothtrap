@@ -162,7 +162,7 @@ function LegacyGroup({ group }: { group: SdkGroup }) {
 
 /**
  * The SDK snippets of the first-run page. A group with snippets (the
- * rustybar SDKs) shows its platform tabs. A group with child groups (the
+ * Mothtrap SDKs) shows its platform tabs. A group with child groups (the
  * legacy SDKs) is closed at first.
  */
 export function SdkSnippets({ groups }: { groups: SdkGroup[] }) {

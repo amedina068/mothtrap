@@ -1,6 +1,6 @@
-# rustybar Design System
+# Mothtrap Design System
 
-The rustybar dashboard is a tool for developers who read errors under pressure. It must show the facts of an error fast: what failed, where, how often, and since when.
+The Mothtrap dashboard is a tool for developers who read errors under pressure. It must show the facts of an error fast: what failed, where, how often, and since when.
 
 The dashboard uses React 19, `@inertiajs/react`, Tailwind CSS 4 and shadcn/ui (new-york style) on Radix. The icons come from `lucide-react`. The design direction is Refactoring UI: hierarchy from weight and color, tinted grays, generous spacing, soft layered shadows, few borders and one accent.
 
@@ -181,7 +181,7 @@ Use named imports from `lucide-react`, for example `import { Copy } from 'lucide
 
 ## Components
 
-The base components are the shadcn files in `resources/js/components/ui`. rustybar restyled these files:
+The base components are the shadcn files in `resources/js/components/ui`. Mothtrap restyled these files:
 
 | Component | Rules |
 |-----------|-------|

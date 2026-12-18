@@ -40,7 +40,7 @@ async fn setup() -> laravel::Result<Setup> {
         &organization,
         "webhook",
         "Hook",
-        json!({ "url": "https://hooks.example.com/rustybar", "secret": "whsec_test" }),
+        json!({ "url": "https://hooks.example.com/mothtrap", "secret": "whsec_test" }),
     )
     .await?;
 

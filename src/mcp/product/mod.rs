@@ -41,7 +41,7 @@ pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -
         return error(
             "unauthenticated",
             "This tool needs a user.",
-            "Send a rustybar API token in the Authorization: Bearer header.",
+            "Send a Mothtrap API token in the Authorization: Bearer header.",
         );
     };
 

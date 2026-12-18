@@ -23,7 +23,7 @@ import type { Workspace } from '@/types/projects';
 
 export type WorkspaceProject = Workspace['projects'][number];
 
-const LAST_PROJECT_KEY = 'rustybar:last-project';
+const LAST_PROJECT_KEY = 'mothtrap:last-project';
 
 /** The id of the main landmark of the shell. The skip link points to it. */
 export const MAIN_ID = 'main-content';

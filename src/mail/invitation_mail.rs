@@ -11,13 +11,13 @@ pub struct InvitationMail {
 
 impl InvitationMail {
     pub fn subject(&self) -> String {
-        format!("Join {} on rustybar", self.organization)
+        format!("Join {} on Mothtrap", self.organization)
     }
 
     /// The text body. The link works for `OrganizationInvitation::LIFETIME_DAYS` days.
     pub fn text(&self) -> String {
         format!(
-            "You are invited to the organization {} on rustybar.\n\nOpen this link to join. It works for {} days:\n{}\n",
+            "You are invited to the organization {} on Mothtrap.\n\nOpen this link to join. It works for {} days:\n{}\n",
             self.organization,
             OrganizationInvitation::LIFETIME_DAYS,
             self.url
@@ -42,10 +42,10 @@ mod tests {
             url: "http://localhost/invitations/abc".to_owned(),
         };
 
-        assert_eq!(mail.subject(), "Join Acme on rustybar");
+        assert_eq!(mail.subject(), "Join Acme on Mothtrap");
         assert_eq!(
             mail.text(),
-            "You are invited to the organization Acme on rustybar.\n\nOpen this link to join. It works for 7 days:\nhttp://localhost/invitations/abc\n"
+            "You are invited to the organization Acme on Mothtrap.\n\nOpen this link to join. It works for 7 days:\nhttp://localhost/invitations/abc\n"
         );
     }
 }

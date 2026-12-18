@@ -1,8 +1,8 @@
-# rustybar
+# Mothtrap
 
-[![CI](https://github.com/amedina068/rustybar/actions/workflows/ci.yml/badge.svg)](https://github.com/amedina068/rustybar/actions/workflows/ci.yml)
+[![CI](https://github.com/amedina068/mothtrap/actions/workflows/ci.yml/badge.svg)](https://github.com/amedina068/mothtrap/actions/workflows/ci.yml)
 
-A self-hosted error tracker. The rustybar SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work. You keep your errors on your own server.
+A self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work. You keep your errors on your own server.
 
 ```bash
 docker run -d --name mothtrap -p 127.0.0.1:8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap
@@ -11,7 +11,7 @@ docker logs -f mothtrap
 #   → Open http://localhost:8080/setup?token=...
 ```
 
-You need no `.env` file, no keys and no database server. The setup page creates the owner account, the organization and the first project. Then the app shows the rustybar URL and the keys of the project, the SDK snippets and a test command.
+You need no `.env` file, no keys and no database server. The setup page creates the owner account, the organization and the first project. Then the app shows the Mothtrap URL and the keys of the project, the SDK snippets and a test command.
 
 The app answers only at its own URL. The default URL is `http://localhost:8080`. If you publish another host port, or you open the app at the IP address of the server, set `APP_URL` to that address, for example `-e APP_URL=http://192.168.1.50:8080`. Without it, the app answers `400` for the IP address, and the page and the links use port 8080. For a domain name, see [Run in production](#run-in-production).
 
@@ -23,9 +23,9 @@ The app answers only at its own URL. The default URL is `http://localhost:8080`.
 
 The screenshots show the demo data of `mothtrap demo`.
 
-## What rustybar is
+## What Mothtrap is
 
-- **Its own SDKs and protocol.** The rustybar SDKs for Laravel, PHP, Vue and the browser send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
+- **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue and the browser send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
 - **Sentry and Rollbar ingest until v1.0.0.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. These routes are deprecated, removed in v1.0.0. Their answers have a `Deprecation` header, and `doctor` lists the projects that still use them (`legacy_protocols`). [Migrate](#move-from-rollbar) before v1.0.0.
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
@@ -36,23 +36,23 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ## Features
 
-- **SDKs.** `rustybar/rustybar-laravel`, `rustybar/rustybar-php`, `@rustybar/browser` and `@rustybar/vue`. Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
-- **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping. An app that moves from rollbar-laravel or rollbar-php to a rustybar SDK keeps its issues.
+- **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`. Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
+- **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping. An app that moves from rollbar-laravel or rollbar-php to a Mothtrap SDK keeps its issues.
 - **Issue pages.** The stack trace with source context, the breadcrumbs (Rollbar telemetry), the tags, the user, the request, the release and the environment.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Alerts.** Email, Slack, Discord and webhook alerts for a new issue, a regression or a threshold rule.
-- **Releases and environments.** rustybar records each release and each environment that the SDKs send.
-- **PII scrubbing.** Before rustybar stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the rustybar SDKs. Each project can add its own rules.
+- **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
+- **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the Mothtrap SDKs. Each project can add its own rules.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
-- **Retention.** rustybar removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
+- **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
-- **Agent-first.** Each rustybar command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue.
+- **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue.
 
 ### Planned
 
 These features are not in v0.4.0:
 
-- **v0.5:** JavaScript source maps with upload and debug IDs, deploys (the command `rustybar:deploy` of rustybar-laravel), and a list of allowed origins for each browser key.
+- **v0.5:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
 - **v0.6:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
@@ -65,16 +65,16 @@ These features are not in v0.4.0:
 
 | Package | Platform | Key | Source |
 |---|---|---|---|
-| `rustybar/rustybar-laravel` | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [rustybar-laravel](https://github.com/amedina068/rustybar-laravel) |
-| `rustybar/rustybar-php` | PHP 8.2 to 8.5, with no framework | Server key | [rustybar-php](https://github.com/amedina068/rustybar-php) |
-| `@rustybar/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [rustybar-js](https://github.com/amedina068/rustybar-js/tree/main/vue) |
-| `@rustybar/browser` | Browsers with `fetch` and `Promise` | Browser key | [rustybar-js](https://github.com/amedina068/rustybar-js/tree/main/browser) |
+| `mothtrap/mothtrap-laravel` | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [mothtrap-laravel](https://github.com/amedina068/mothtrap-laravel) |
+| `mothtrap/mothtrap-php` | PHP 8.2 to 8.5, with no framework | Server key | [mothtrap-php](https://github.com/amedina068/mothtrap-php) |
+| `@mothtrap/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/vue) |
+| `@mothtrap/browser` | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
 
-The SDKs are pre-1.0 (0.1.x). Their options can change before 1.0. Each SDK needs rustybar v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
+The SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
 
 The server key (`mts_`) is a secret. Keep it in the back end. The browser key (`mtp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
-Until v1.0.0, rustybar also accepts the official Sentry SDKs and Rollbar SDKs. The [SDK compat suite](compat/README.md) tests them. To move an app to a rustybar SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
+Until v1.0.0, Mothtrap also accepts the official Sentry SDKs and Rollbar SDKs. The [SDK compat suite](compat/README.md) tests them. To move an app to a Mothtrap SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 
 ## Send your first error
 
@@ -83,36 +83,36 @@ After the setup, the app opens the first-run page of your project. A new project
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
 
-### rustybar SDKs
+### Mothtrap SDKs
 
-Use a rustybar SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.1.x), so their options can change before 1.0.
+Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.2.x), so their options can change before 1.0.
 
 <details>
-<summary><b>Laravel</b> (<code>rustybar/rustybar-laravel</code>)</summary>
+<summary><b>Laravel</b> (<code>mothtrap/mothtrap-laravel</code>)</summary>
 
-1. Install the SDK. Laravel finds the service provider and the Rustybar facade.
+1. Install the SDK. Laravel finds the service provider and the Mothtrap facade.
 
    ```bash
-   composer require rustybar/rustybar-laravel
+   composer require mothtrap/mothtrap-laravel
    ```
 
 2. Add the URL and the server key to .env and to the secrets of the deploy. The Keys page shows the server key one time, when it is new or after a rotate.
 
    ```dotenv
-   MOTHTRAP_URL=https://rustybar.example.com
+   MOTHTRAP_URL=https://mothtrap.example.com
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Add the rustybar channel to config/logging.php, and add it to the stack channel.
+3. Add the Mothtrap channel to config/logging.php, and add it to the stack channel.
 
    ```php
    'stack' => [
        'driver' => 'stack',
-       'channels' => ['daily', 'rustybar'],
+       'channels' => ['daily', 'mothtrap'],
    ],
 
-   'rustybar' => [
-       'driver' => 'rustybar',
+   'mothtrap' => [
+       'driver' => 'mothtrap',
        'level' => 'warning',
    ],
    ```
@@ -120,24 +120,24 @@ Use a rustybar SDK. A back end sends with the server key (mts_). A browser sends
 4. Send a test exception and a test message.
 
    ```bash
-   php artisan rustybar:test
+   php artisan mothtrap:test
    ```
 
 </details>
 
 <details>
-<summary><b>PHP</b> (<code>rustybar/rustybar-php</code>)</summary>
+<summary><b>PHP</b> (<code>mothtrap/mothtrap-php</code>)</summary>
 
 1. Install the SDK.
 
    ```bash
-   composer require rustybar/rustybar-php
+   composer require mothtrap/mothtrap-php
    ```
 
 2. Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.
 
    ```dotenv
-   MOTHTRAP_URL=https://rustybar.example.com
+   MOTHTRAP_URL=https://mothtrap.example.com
    MOTHTRAP_KEY=mts_...
    ```
 
@@ -146,7 +146,7 @@ Use a rustybar SDK. A back end sends with the server key (mts_). A browser sends
    ```php
    require __DIR__.'/../vendor/autoload.php';
 
-   Rustybar\Rustybar::init([
+   Mothtrap\Mothtrap::init([
        'environment' => 'production',
    ]);
    ```
@@ -154,20 +154,20 @@ Use a rustybar SDK. A back end sends with the server key (mts_). A browser sends
 </details>
 
 <details>
-<summary><b>Vue with Inertia</b> (<code>@rustybar/vue</code>)</summary>
+<summary><b>Vue with Inertia</b> (<code>@mothtrap/vue</code>)</summary>
 
 The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
 
 1. Install the SDK.
 
    ```bash
-   npm install @rustybar/browser @rustybar/vue
+   npm install @mothtrap/browser @mothtrap/vue
    ```
 
 2. Add the URL and the browser key to .env.
 
    ```dotenv
-   VITE_MOTHTRAP_URL=https://rustybar.example.com
+   VITE_MOTHTRAP_URL=https://mothtrap.example.com
    VITE_MOTHTRAP_BROWSER_KEY=mtp_...
    VITE_MOTHTRAP_RELEASE="${MOTHTRAP_RELEASE}"
    ```
@@ -175,13 +175,13 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 3. In resources/js/app.js (or app.ts), install the plugin in setup of createInertiaApp. The SSR entry needs no change.
 
    ```javascript
-   import { createRustybar } from '@rustybar/vue'
-   import { instrumentInertia } from '@rustybar/vue/inertia'
+   import { createMothtrap } from '@mothtrap/vue'
+   import { instrumentInertia } from '@mothtrap/vue/inertia'
    import { router } from '@inertiajs/vue3'
 
    // in setup({ el, App, props, plugin }):
    const app = createApp({ render: () => h(App, props) }).use(plugin)
-   app.use(createRustybar({
+   app.use(createMothtrap({
      url: import.meta.env.VITE_MOTHTRAP_URL,
      key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,
      environment: import.meta.env.MODE,
@@ -196,23 +196,23 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 </details>
 
 <details>
-<summary><b>Browser</b> (<code>@rustybar/browser</code>)</summary>
+<summary><b>Browser</b> (<code>@mothtrap/browser</code>)</summary>
 
 The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
 
 1. Install the SDK.
 
    ```bash
-   npm install @rustybar/browser
+   npm install @mothtrap/browser
    ```
 
 2. Start the SDK one time, before the other code of the page.
 
    ```javascript
-   import * as Rustybar from "@rustybar/browser";
+   import * as Mothtrap from "@mothtrap/browser";
 
-   Rustybar.init({
-     url: "https://rustybar.example.com",
+   Mothtrap.init({
+     url: "https://mothtrap.example.com",
      key: "mtp_...",
      environment: "production",
      release: "shop@2.4.0",
@@ -223,13 +223,13 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 
    ```html
    <script
-     src="https://unpkg.com/@rustybar/browser@0.1.0/dist/rustybar.iife.js"
-     integrity="sha384-..."
+     src="https://unpkg.com/@mothtrap/browser@0.2.0/dist/mothtrap.iife.js"
+     integrity="sha384-oSAvvrCVvh23JFibvlqkImLRLHHIM1BxZC7AUkO7N5qK2QLjxSVmyV+YQtsEXtOl"
      crossorigin="anonymous"
    ></script>
    <script>
-     Rustybar.init({
-       url: "https://rustybar.example.com",
+     Mothtrap.init({
+       url: "https://mothtrap.example.com",
        key: "mtp_...",
      });
    </script>
@@ -239,11 +239,11 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 
 ### Legacy SDKs
 
-The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes their routes. Use them only for an app that did not move to a rustybar SDK yet. The page /docs/migrate links to the migration guides.
+The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes their routes. Use them only for an app that did not move to a Mothtrap SDK yet. The page /docs/migrate links to the migration guides.
 
 #### Sentry SDK
 
-Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing else.
+Use the official Sentry SDK. Set the DSN to the Mothtrap DSN. Change nothing else.
 
 <details>
 <summary><b>Laravel</b> (<code>sentry/sentry-laravel</code>)</summary>
@@ -257,7 +257,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
 2. Add the DSN to .env.
 
    ```dotenv
-   SENTRY_LARAVEL_DSN=https://<key>@rustybar.example.com/<project id>
+   SENTRY_LARAVEL_DSN=https://<key>@mothtrap.example.com/<project id>
    ```
 
 3. Report the exceptions in bootstrap/app.php (Laravel 11 and later).
@@ -290,7 +290,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
 2. Start the SDK as early as possible in your app.
 
    ```php
-   \Sentry\init(['dsn' => 'https://<key>@rustybar.example.com/<project id>']);
+   \Sentry\init(['dsn' => 'https://<key>@mothtrap.example.com/<project id>']);
 
    try {
        thisFunctionThrows();
@@ -316,7 +316,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
    import * as Sentry from '@sentry/browser';
 
    Sentry.init({
-       dsn: 'https://<key>@rustybar.example.com/<project id>',
+       dsn: 'https://<key>@mothtrap.example.com/<project id>',
    });
    ```
 
@@ -342,7 +342,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
 
    Sentry.init({
        app,
-       dsn: 'https://<key>@rustybar.example.com/<project id>',
+       dsn: 'https://<key>@mothtrap.example.com/<project id>',
    });
 
    app.mount('#app');
@@ -365,7 +365,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
    import * as Sentry from '@sentry/react';
 
    Sentry.init({
-       dsn: 'https://<key>@rustybar.example.com/<project id>',
+       dsn: 'https://<key>@mothtrap.example.com/<project id>',
    });
    ```
 
@@ -387,7 +387,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
    const Sentry = require('@sentry/node');
 
    Sentry.init({
-       dsn: 'https://<key>@rustybar.example.com/<project id>',
+       dsn: 'https://<key>@mothtrap.example.com/<project id>',
    });
    ```
 
@@ -408,7 +408,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
    import sentry_sdk
 
    sentry_sdk.init(
-       dsn="https://<key>@rustybar.example.com/<project id>",
+       dsn="https://<key>@mothtrap.example.com/<project id>",
    )
    ```
 
@@ -416,7 +416,7 @@ Use the official Sentry SDK. Set the DSN to the rustybar DSN. Change nothing els
 
 #### Rollbar SDK
 
-Use the official Rollbar SDK. Set the access token and the endpoint to the rustybar values. Change nothing else.
+Use the official Rollbar SDK. Set the access token and the endpoint to the Mothtrap values. Change nothing else.
 
 <details>
 <summary><b>Laravel</b> (<code>rollbar/rollbar-laravel</code>)</summary>
@@ -431,7 +431,7 @@ Use the official Rollbar SDK. Set the access token and the endpoint to the rusty
 
    ```dotenv
    ROLLBAR_TOKEN=<post_server_item token>
-   ROLLBAR_ENDPOINT=https://rustybar.example.com/api/1/
+   ROLLBAR_ENDPOINT=https://mothtrap.example.com/api/1/
    LOG_STACK=single,rollbar
    ```
 
@@ -465,7 +465,7 @@ Use the official Rollbar SDK. Set the access token and the endpoint to the rusty
    ```php
    \Rollbar\Rollbar::init([
        'access_token' => '<post_server_item token>',
-       'endpoint' => 'https://rustybar.example.com/api/1/',
+       'endpoint' => 'https://mothtrap.example.com/api/1/',
        'environment' => 'production',
    ]);
    ```
@@ -490,7 +490,7 @@ A browser shows the token to each visitor. Use a token with the post_client_item
 
    const rollbar = new Rollbar({
        accessToken: '<post_client_item token>',
-       endpoint: 'https://rustybar.example.com/api/1/item/',
+       endpoint: 'https://mothtrap.example.com/api/1/item/',
        captureUncaught: true,
        captureUnhandledRejections: true,
    });
@@ -514,7 +514,7 @@ A browser shows the token to each visitor. Use a token with the post_client_item
 
    const rollbar = new Rollbar({
        accessToken: '<post_server_item token>',
-       endpoint: 'https://rustybar.example.com/api/1/item/',
+       endpoint: 'https://mothtrap.example.com/api/1/item/',
        captureUncaught: true,
        captureUnhandledRejections: true,
    });
@@ -539,7 +539,7 @@ A browser shows the token to each visitor. Use a token with the post_client_item
    rollbar.init(
        '<post_server_item token>',
        environment='production',
-       endpoint='https://rustybar.example.com/api/1/',
+       endpoint='https://mothtrap.example.com/api/1/',
    )
    ```
 
@@ -550,27 +550,27 @@ A browser shows the token to each visitor. Use a token with the post_client_item
 This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace mts_... with the server key of the project.
 
 ```bash
-curl -sS -X POST 'https://rustybar.example.com/api/ingest/v1/batch' \
+curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
   -H 'Authorization: Bearer mts_...' \
   -H 'Content-Type: application/json' \
-  -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"rustybar test event"}}}]}'
+  -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Mothtrap test event"}}}]}'
 ```
 <!-- sdk-snippets:end -->
 
 ## Move from Rollbar
 
-Move each app from rollbar-laravel, rollbar-php or rollbar.js to a rustybar SDK before v1.0.0. [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) has the steps. The issues of a rollbar-laravel or rollbar-php app stay the same issues after the move, because of the grouping bridge (`docs/event-model.md`, "Migration bridge"). The same guide tells how to keep a Rollbar SDK until v1.0.0.
+Move each app from rollbar-laravel, rollbar-php or rollbar.js to a Mothtrap SDK before v1.0.0. [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) has the steps. The issues of a rollbar-laravel or rollbar-php app stay the same issues after the move, because of the grouping bridge (`docs/event-model.md`, "Migration bridge"). The same guide tells how to keep a Rollbar SDK until v1.0.0.
 
 ## Move from Sentry
 
-Move each app from sentry-laravel, sentry-php, @sentry/browser or @sentry/vue to a rustybar SDK before v1.0.0. [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md) has the steps and the option names side by side. The same guide tells how to keep a Sentry SDK until v1.0.0.
+Move each app from sentry-laravel, sentry-php, @sentry/browser or @sentry/vue to a Mothtrap SDK before v1.0.0. [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md) has the steps and the option names side by side. The same guide tells how to keep a Sentry SDK until v1.0.0.
 
 ## Run in production
 
 Point a DNS A record for your domain, for example `errors.example.com`, to the server. Then run the installer on the server:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh | bash
 ```
 
 The installer asks for one value, the domain. It checks Docker and the ports, starts the container, waits for the health check and shows the setup URL. Add `--dry-run` to see the commands first. Add `--help` to see all the options.
@@ -609,11 +609,11 @@ Each peak is about half of the measured limit, or less for 1 vCPU. One instance 
 
 ## Add users
 
-rustybar has no public sign-up. The setup page creates the owner. After that, `/register` answers 404, and other people join by invitation:
+Mothtrap has no public sign-up. The setup page creates the owner. After that, `/register` answers 404, and other people join by invitation:
 
 1. As an owner or an admin, open **Members**.
 2. Enter the email of the person and select the role: member or admin.
-3. Copy the invitation link. rustybar shows the link one time and does not send it by email.
+3. Copy the invitation link. Mothtrap shows the link one time and does not send it by email.
 4. Send the link to the person. The link works for 7 days.
 5. The person opens the link, sets a name and a password, and joins the organization. A person who has an account logs in and joins with one click.
 
@@ -625,14 +625,14 @@ The `invite-user` tool of the instance-admin MCP server makes the same invitatio
 
 - A password reset with the "Forgot password" link revokes each API token of the user.
 - A password change on the Security page does not revoke the API tokens. To revoke them, run `mothtrap token:list --user=<email>`, then run `mothtrap token:revoke <id>` for each token.
-- A change of the email address needs the current password. rustybar sends a notice to the old address.
+- A change of the email address needs the current password. Mothtrap sends a notice to the old address.
 
 ## Install with an AI agent
 
 Paste this prompt into Claude Code, Codex or another agent that has a shell on the server:
 
 ```text
-Read https://raw.githubusercontent.com/amedina068/rustybar/main/INSTALL.md and install rustybar on this server.
+Read https://raw.githubusercontent.com/amedina068/mothtrap/main/INSTALL.md and install Mothtrap on this server.
 ```
 
 The agent installs the app, creates the owner and makes an API token. Its last step gives you two lines that connect your agent to the MCP server of the instance. The first line exports the token. The second line reads the token from that variable, so the token is not in the command:
@@ -655,13 +655,13 @@ claude mcp add mothtrap-admin -- ssh my-server docker exec -i mothtrap mothtrap 
 
 ## Postgres
 
-The default database is SQLite in the `/data` volume, with WAL mode. The ingest writes in batches, so SQLite is enough for one server. Postgres 17 does not increase the ingest limit. Use it when you already operate Postgres, when you must back up the database while the app runs, or when the database must be on another server. [Server size](INSTALL.md#server-size) gives the measured numbers. rustybar does not support MySQL.
+The default database is SQLite in the `/data` volume, with WAL mode. The ingest writes in batches, so SQLite is enough for one server. Postgres 17 does not increase the ingest limit. Use it when you already operate Postgres, when you must back up the database while the app runs, or when the database must be on another server. [Server size](INSTALL.md#server-size) gives the measured numbers. Mothtrap does not support MySQL.
 
 The Compose file has a `postgres` profile:
 
 ```bash
-git clone https://github.com/amedina068/rustybar.git
-cd rustybar
+git clone https://github.com/amedina068/mothtrap.git
+cd mothtrap
 cat > .env <<EOF
 COMPOSE_PROFILES=postgres
 DB_CONNECTION=pgsql
@@ -732,7 +732,7 @@ docker start mothtrap
 While the container is stopped, the SDKs cannot send events.
 
 > [!CAUTION]
-> Do not lose the `/data` volume. It holds `APP_KEY`. rustybar encrypts the sessions and the notification settings with `APP_KEY`. Without it, all sessions and setup links stop working.
+> Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts the sessions and the notification settings with `APP_KEY`. Without it, all sessions and setup links stop working.
 
 With Postgres, also back up the database with `pg_dump`.
 
@@ -749,7 +749,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `setup-url` | Shows the setup URL again. |
 | `user:list` | Lists the users. |
 | `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
-| `project:create` | Creates a project and prints its rustybar URL, server key and browser key. The server key shows only here, one time. `--legacy-keys` also gives it a Sentry DSN and Rollbar tokens. `project:list` and `project:keys` show the projects and their keys. |
+| `project:create` | Creates a project and prints its Mothtrap URL, server key and browser key. The server key shows only here, one time. `--legacy-keys` also gives it a Sentry DSN and Rollbar tokens. `project:list` and `project:keys` show the projects and their keys. |
 | `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
 | `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `mcp:connect` | Prints the line that connects an AI agent. |
@@ -765,7 +765,7 @@ docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz
 
 ## API
 
-The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token with `mothtrap token:create`. The rustybar SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
+The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token with `mothtrap token:create`. The Mothtrap SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
 
 Each instance serves these documents with no login:
 
@@ -797,4 +797,4 @@ Report a security problem in private, as [SECURITY.md](SECURITY.md) describes. F
 
 ## License
 
-rustybar is free software under the [MIT License](LICENSE).
+Mothtrap is free software under the [MIT License](LICENSE).

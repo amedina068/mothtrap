@@ -2,7 +2,7 @@
 //! tests call the tools as the stdio transport does. The HTTP tests use `/mcp/admin` with
 //! `MCP_ADMIN_ENABLED=true`.
 
-use crate::cli_support::{first_project, is_rustybar_key, is_server_key_hint, owner};
+use crate::cli_support::{first_project, is_mothtrap_key, is_server_key_hint, owner};
 use app::actions::project_keys;
 use app::mail::invitation_mail::InvitationMail;
 use app::mcp::admin::tools::TextMail;
@@ -228,25 +228,25 @@ async fn list_projects_and_create_project_return_the_sdk_settings(_app: Applicat
     assert!(projects[0]["dsn"].is_string());
     assert_eq!(projects[0]["rollbar"]["item_url"], "http://localhost/api/1/item/");
     assert_eq!(projects[0]["rollbar"]["access_token"].as_str().unwrap().len(), 32);
-    assert_eq!(projects[0]["rustybar"]["url"], "http://localhost");
-    assert_eq!(projects[0]["rustybar"]["server_key"], Value::Null);
-    assert!(is_server_key_hint(&projects[0]["rustybar"]["server_key_hint"]));
-    assert!(is_rustybar_key(
-        projects[0]["rustybar"]["browser_key"].as_str().unwrap(),
+    assert_eq!(projects[0]["mothtrap"]["url"], "http://localhost");
+    assert_eq!(projects[0]["mothtrap"]["server_key"], Value::Null);
+    assert!(is_server_key_hint(&projects[0]["mothtrap"]["server_key_hint"]));
+    assert!(is_mothtrap_key(
+        projects[0]["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
 
-    // A new project gets only the rustybar keys. The create answer has the full server key one
+    // A new project gets only the Mothtrap keys. The create answer has the full server key one
     // time. The legacy fields stay, with null.
     let created = payload("create-project", json!({ "name": "Billing API", "platform": "php" })).await;
     assert_eq!(created["project"]["slug"], "billing-api");
     assert_eq!(created["project"]["platform"], "php");
-    assert!(is_rustybar_key(
-        created["project"]["rustybar"]["server_key"].as_str().unwrap(),
+    assert!(is_mothtrap_key(
+        created["project"]["mothtrap"]["server_key"].as_str().unwrap(),
         "mts_"
     ));
-    assert!(is_rustybar_key(
-        created["project"]["rustybar"]["browser_key"].as_str().unwrap(),
+    assert!(is_mothtrap_key(
+        created["project"]["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
     assert_eq!(created["project"]["dsn"], Value::Null);

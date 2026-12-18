@@ -109,7 +109,7 @@ describe('Setup with a valid token', () => {
         renderSetup({ tokenIsValid: true });
 
         expect(
-            screen.getByRole('heading', { level: 1, name: 'Set up rustybar' }),
+            screen.getByRole('heading', { level: 1, name: 'Set up Mothtrap' }),
         ).toBeInTheDocument();
 
         for (const label of [

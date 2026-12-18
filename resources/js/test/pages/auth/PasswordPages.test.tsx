@@ -147,7 +147,7 @@ describe('VerifyEmail', () => {
 });
 
 describe('ConfirmPassword', () => {
-    it('uses the app voice and the rustybar brand', () => {
+    it('uses the app voice and the Mothtrap brand', () => {
         render(<ConfirmPassword />);
 
         expect(
@@ -157,7 +157,7 @@ describe('ConfirmPassword', () => {
             }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('link', { name: 'rustybar' }),
+            screen.getByRole('link', { name: 'Mothtrap' }),
         ).toBeInTheDocument();
         expect(document.body).not.toHaveTextContent(
             /secure area of the application/i,

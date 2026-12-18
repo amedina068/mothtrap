@@ -69,9 +69,9 @@ export function PiiRules({
                         secret, session, signature, dsn and more), cookies, the
                         Authorization header and card numbers. In text, also
                         filter email addresses, Bearer tokens, JSON Web Tokens,
-                        rustybar keys, password hashes and URL passwords. In
+                        Mothtrap keys, password hashes and URL passwords. In
                         URLs, filter path parts that look like tokens. The
-                        rustybar SDKs use the same rules.
+                        Mothtrap SDKs use the same rules.
                     </p>
                 </div>
             </div>

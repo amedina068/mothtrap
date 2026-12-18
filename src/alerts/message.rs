@@ -133,7 +133,7 @@ impl AlertMessage {
     /// One line for a chat message or an email subject.
     pub fn headline(&self) -> String {
         if self.is_test() {
-            return "Test notification from rustybar".to_owned();
+            return "Test notification from Mothtrap".to_owned();
         }
 
         let project = self.project.as_ref().map_or("", |project| project.name.as_str());

@@ -1,5 +1,5 @@
 //! The grouping bridge of the migration window (`docs/ingest-v1.md`, section 14). An app moves
-//! from rollbar-laravel or sentry-laravel to rustybar-laravel. The same error must land in the
+//! from rollbar-laravel or sentry-laravel to mothtrap-laravel. The same error must land in the
 //! same issue, in both directions, with no new-issue signal.
 
 #![allow(
@@ -91,7 +91,7 @@ fn v1_frames() -> Vec<Value> {
         .collect()
 }
 
-/// A rustybar-laravel event of the checkout error.
+/// A mothtrap-laravel event of the checkout error.
 fn v1_event(fingerprint: Option<&[&str]>) -> Value {
     let mut data = json!({
         "level": "error",
@@ -190,11 +190,11 @@ async fn assert_one_issue(app: &TestApp, events: i64) {
     assert_eq!(new_issue_signals(app).await, 1);
 }
 
-/// The first rustybar-laravel event joins the rollbar-laravel issue, and the issue takes the v1
+/// The first mothtrap-laravel event joins the rollbar-laravel issue, and the issue takes the v1
 /// fingerprint. A rollbar-laravel event after that (an old server in a rolling deploy) finds the
 /// issue by the bridge in the other direction, and the issue keeps the v1 fingerprint.
 #[laravel::test]
-async fn a_rollbar_php_issue_gets_the_rustybar_php_event_of_the_same_error(laravel: Application) {
+async fn a_rollbar_php_issue_gets_the_mothtrap_php_event_of_the_same_error(laravel: Application) {
     let mut app = with_key(&laravel).await;
     send_rollbar(&app, &rollbar_item(None)).await;
     assert_eq!(app.process().await, 1);
@@ -216,10 +216,10 @@ async fn a_rollbar_php_issue_gets_the_rustybar_php_event_of_the_same_error(larav
     assert_one_issue(&app, 4).await;
 }
 
-/// The reverse order: the rustybar-laravel event makes the issue, and the rollbar-laravel event
+/// The reverse order: the mothtrap-laravel event makes the issue, and the rollbar-laravel event
 /// joins it. The issue keeps the v1 fingerprint.
 #[laravel::test]
-async fn a_rustybar_php_issue_gets_the_rollbar_php_event_of_the_same_error(laravel: Application) {
+async fn a_mothtrap_php_issue_gets_the_rollbar_php_event_of_the_same_error(laravel: Application) {
     let mut app = with_key(&laravel).await;
     send_v1(&app, v1_event(None)).await;
     assert_eq!(app.process().await, 1);
@@ -231,10 +231,10 @@ async fn a_rustybar_php_issue_gets_the_rollbar_php_event_of_the_same_error(larav
     assert_eq!(fingerprint(&app).await, new);
 }
 
-/// sentry-php names the frames as the rustybar SDKs do. The fingerprint is the same, with no
+/// sentry-php names the frames as the Mothtrap SDKs do. The fingerprint is the same, with no
 /// bridge.
 #[laravel::test]
-async fn a_sentry_laravel_issue_gets_the_rustybar_php_event_of_the_same_error(laravel: Application) {
+async fn a_sentry_laravel_issue_gets_the_mothtrap_php_event_of_the_same_error(laravel: Application) {
     let mut app = with_key(&laravel).await;
     send_sentry(&app).await;
     assert_eq!(app.process().await, 1);
@@ -246,10 +246,10 @@ async fn a_sentry_laravel_issue_gets_the_rustybar_php_event_of_the_same_error(la
     assert_eq!(fingerprint(&app).await, sentry);
 }
 
-/// rollbar-laravel hashes the formatted message. rustybar-laravel also sends the template, and the
+/// rollbar-laravel hashes the formatted message. mothtrap-laravel also sends the template, and the
 /// hash reads the template first. The bridge hash of the formatted text finds the old issue.
 #[laravel::test]
-async fn a_rollbar_php_message_issue_gets_the_rustybar_php_message(laravel: Application) {
+async fn a_rollbar_php_message_issue_gets_the_mothtrap_php_message(laravel: Application) {
     let mut app = with_key(&laravel).await;
     let item = json!({
         "access_token": ROLLBAR_SERVER,

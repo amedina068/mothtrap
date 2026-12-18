@@ -399,18 +399,18 @@ fn staging_app() -> Application {
 /// routes accept it.
 #[laravel::test(app = staging_app)]
 async fn harness_an_sdk_with_another_host_reaches_the_ingest(laravel: Application) {
-    let health = laravel.get("/healthz").header("host", "rustybar:8080").await;
+    let health = laravel.get("/healthz").header("host", "mothtrap:8080").await;
     assert_eq!(health.status(), StatusCode::OK, "{}", health.text());
 
     let key_check = laravel
         .post("/api/1/store/")
-        .header("host", "rustybar:8080")
+        .header("host", "mothtrap:8080")
         .header("content-type", "application/json")
         .body(r#"{"message":"Hello"}"#)
         .await;
     assert_eq!(key_check.status(), StatusCode::FORBIDDEN, "{}", key_check.text());
 
-    let page = laravel.get("/login").header("host", "rustybar:8080").await;
+    let page = laravel.get("/login").header("host", "mothtrap:8080").await;
     assert_eq!(page.status(), StatusCode::BAD_REQUEST);
 
     let spool = laravel

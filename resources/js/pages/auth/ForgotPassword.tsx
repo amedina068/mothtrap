@@ -15,7 +15,7 @@ export default function ForgotPassword({ status }: ForgotPasswordProps) {
     return (
         <AuthLayout
             title="Forgot password"
-            description="Enter your email address. rustybar sends you a link to reset your password."
+            description="Enter your email address. Mothtrap sends you a link to reset your password."
             status={status}
         >
             <Head title="Forgot password" />

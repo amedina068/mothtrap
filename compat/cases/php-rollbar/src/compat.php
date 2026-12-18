@@ -37,7 +37,7 @@ final class CompatSdkLogger extends AbstractLogger
 
 /**
  * The case turns off the scrub fields of the SDK, so that the PII check
- * tests the scrubber of rustybar. It turns on the code context, so that the
+ * tests the scrubber of Mothtrap. It turns on the code context, so that the
  * frames have source lines.
  */
 function compat_rollbar_config(string $token, string $endpoint, string $prefix = 'SDK-ERROR'): array

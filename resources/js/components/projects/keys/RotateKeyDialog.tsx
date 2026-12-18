@@ -32,7 +32,7 @@ function valueName(key: ProjectKey | null): string {
 function result(key: ProjectKey | null): string {
     const value = valueName(key);
     const once = key?.masked
-        ? ` rustybar shows the new ${value} one time, so copy it at once.`
+        ? ` Mothtrap shows the new ${value} one time, so copy it at once.`
         : '';
 
     return `The old ${value} stops working within 5 seconds. Each SDK that uses it needs the new ${value}.${once}`;

@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_qr_code_has_paths_only() {
-        let svg = qr_svg("otpauth://totp/rustybar:taylor%40example.com?secret=ABC").unwrap();
+        let svg = qr_svg("otpauth://totp/Mothtrap:taylor%40example.com?secret=ABC").unwrap();
 
         assert!(svg.starts_with("<svg "));
         assert!(!svg.contains("<text") && !svg.contains("<script") && !svg.contains("taylor"));

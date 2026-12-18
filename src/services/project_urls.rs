@@ -1,4 +1,4 @@
-//! The addresses that an SDK needs to send events to a project: the URL of the rustybar SDKs, the
+//! The addresses that an SDK needs to send events to a project: the URL of the Mothtrap SDKs, the
 //! Sentry DSN of a key and the two Rollbar URLs of the instance. All of them start at `APP_URL`.
 
 use serde::Serialize;
@@ -76,11 +76,11 @@ mod tests {
 
     #[test]
     fn it_reads_the_parts_of_a_url() {
-        let parts = UrlParts::parse("https://user:pass@errors.example.com:8443/rustybar/?a=1");
+        let parts = UrlParts::parse("https://user:pass@errors.example.com:8443/mothtrap/?a=1");
 
         assert_eq!(parts.scheme, "https");
         assert_eq!(parts.authority, "errors.example.com:8443");
-        assert_eq!(parts.path, "/rustybar");
+        assert_eq!(parts.path, "/mothtrap");
 
         let parts = UrlParts::parse("http://localhost");
 

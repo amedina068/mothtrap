@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The generic webhook sends `X-Mothtrap-Event`, `X-Mothtrap-Delivery`, `X-Mothtrap-Timestamp` and `X-Mothtrap-Signature`. Until v1.0.0, it also sends the `X-Rustybar-*` headers with the same values. The `User-Agent` is `mothtrap-webhook/1.0`.
 - The `docs` URL of an ingest error answer points to `https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md`.
 - The contract suite uses `amedina068/mothtrap-protocol` at `protocol-v1.1.1` and the variables `MOTHTRAP_CONTRACT_*`. `scripts/contract-suite.sh` adds a server key and a browser key with the old prefixes, so the scenario `server_legacy_key` runs.
+- The UI, the emails, the error pages, the MCP instructions, `/llms.txt`, `/skill.md`, the README and the docs use the name Mothtrap. The skill name in `/skill.md` is `mothtrap`. The SDK snippets and the migration guides use the SDKs `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue` 0.2.0, with the keys `mts_` and `mtp_`.
 
 ## [0.4.0] - 2026-12-17
 

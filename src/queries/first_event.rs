@@ -1,6 +1,6 @@
-//! The data of the first-run page of a project: the rustybar URL, the browser key, the legacy DSN
+//! The data of the first-run page of a project: the Mothtrap URL, the browser key, the legacy DSN
 //! and Rollbar browser token, the SDK snippets and the first event. The page never holds the
-//! rustybar server key or the Rollbar server token, not even masked. The server snippets show a
+//! Mothtrap server key or the Rollbar server token, not even masked. The server snippets show a
 //! placeholder, and the Keys page shows a new server key one time.
 
 use std::collections::BTreeMap;
@@ -118,7 +118,7 @@ pub async fn snippets(project_id: ProjectId) -> laravel::Result<Rendered> {
 
     let values = BTreeMap::from([
         ("MOTHTRAP_URL", connection.mothtrap.url),
-        ("MOTHTRAP_SERVER_KEY", SERVER_KEY_PLACEHOLDER.to_owned()),
+        ("SERVER_KEY", SERVER_KEY_PLACEHOLDER.to_owned()),
         (
             "MOTHTRAP_BROWSER_KEY",
             connection

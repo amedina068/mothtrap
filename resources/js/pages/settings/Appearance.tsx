@@ -14,7 +14,7 @@ export default function Appearance() {
                         Appearance settings
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Choose the theme of rustybar on this device.
+                        Choose the theme of Mothtrap on this device.
                     </p>
                 </div>
 

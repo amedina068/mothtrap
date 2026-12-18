@@ -75,6 +75,6 @@ describe('AppSidebar', () => {
             'href',
             '/projects/2/issues',
         );
-        expect(window.localStorage.getItem('rustybar:last-project')).toBe('2');
+        expect(window.localStorage.getItem('mothtrap:last-project')).toBe('2');
     });
 });

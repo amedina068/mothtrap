@@ -15,7 +15,7 @@ function keyItem(page: Page, name: string) {
         .getByRole('main')
         .getByRole('listitem')
         .filter({
-            // A rustybar key name is an h3, and a legacy key name an h4.
+            // A Mothtrap key name is an h3, and a legacy key name an h4.
             has: page.getByRole('heading', { name, exact: true }),
         });
 }
@@ -29,7 +29,7 @@ test.describe('project keys page', () => {
         await openKeys(page);
 
         await expect(page).toHaveTitle(
-            `Keys - ${fixtures().projects[0].name} - rustybar`,
+            `Keys - ${fixtures().projects[0].name} - Mothtrap`,
         );
         // QA-non-technical-6: the page explains the DSN and both scopes.
         const main = page.getByRole('main');
@@ -71,14 +71,14 @@ test.describe('project keys page', () => {
             server.getByRole('button', { name: 'Reveal Server token' }),
         ).toBeVisible();
 
-        // The rustybar keys come first. The server key shows its hint, and
+        // The Mothtrap keys come first. The server key shows its hint, and
         // the browser key is public. The Sentry and Rollbar keys are legacy
         // keys.
         await expect(
-            main.getByRole('heading', { level: 2, name: 'rustybar keys' }),
+            main.getByRole('heading', { level: 2, name: 'Mothtrap keys' }),
         ).toBeVisible();
         await expect(
-            main.getByRole('button', { name: 'Copy the rustybar URL' }),
+            main.getByRole('button', { name: 'Copy the Mothtrap URL' }),
         ).toBeVisible();
         // The database holds only the digest of the server key: the page
         // shows its hint and has no Reveal button.

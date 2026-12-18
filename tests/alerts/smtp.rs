@@ -79,7 +79,7 @@ fn settings(port: u16) -> SmtpSettings {
         username: None,
         password: None,
         implicit_tls: false,
-        ehlo_domain: Some("rustybar.test".to_owned()),
+        ehlo_domain: Some("mothtrap.test".to_owned()),
     }
 }
 
@@ -112,7 +112,7 @@ async fn the_transport_sends_a_plain_text_email(_app: Application) -> laravel::R
     SmtpTransport::new(settings(port)).send(&email).await?;
 
     let body = bodies.recv().await.unwrap();
-    assert!(body.contains("Subject: Test notification from rustybar"));
+    assert!(body.contains("Subject: Test notification from Mothtrap"));
     assert!(body.contains("To: oncall@example.com"));
     assert!(body.contains("Content-Type: text/plain"));
     assert!(body.contains("works. Real alerts will look like this."));

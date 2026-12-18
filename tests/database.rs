@@ -121,11 +121,11 @@ async fn the_default_seeder_creates_no_user(app: Application) -> laravel::Result
     Ok(())
 }
 
-/// The name of the migration that gives each project its rustybar keys.
+/// The name of the migration that gives each project its Mothtrap keys.
 const RUSTYBAR_KEYS_MIGRATION: &str = "2026_12_17_000100_add_rustybar_keys_to_projects";
 
-/// Runs the rustybar keys migration one more time.
-async fn run_rustybar_keys_migration(app: &Application) -> laravel::Result<()> {
+/// Runs the Mothtrap keys migration one more time.
+async fn run_mothtrap_keys_migration(app: &Application) -> laravel::Result<()> {
     rerun_migration(app, RUSTYBAR_KEYS_MIGRATION).await
 }
 
@@ -148,7 +148,7 @@ async fn key_forms(project_id: i64) -> laravel::Result<Vec<(String, Option<Strin
     )
 }
 
-/// A key that the rustybar keys migration added.
+/// A key that the Mothtrap keys migration added.
 #[derive(db::FromRow)]
 struct AddedKey {
     name: String,
@@ -186,7 +186,7 @@ async fn the_migration_gives_each_project_a_server_key_and_a_browser_key(app: Ap
         db::default_connection()?.query(AssertSqlSafe(sql)).statement().await?;
     }
 
-    run_rustybar_keys_migration(&app).await?;
+    run_mothtrap_keys_migration(&app).await?;
 
     let server = || ("rustybar".to_owned(), Some("server".to_owned()), "rbs_".to_owned());
     let browser = || ("rustybar".to_owned(), Some("browser".to_owned()), "rbp_".to_owned());
@@ -228,7 +228,7 @@ async fn the_migration_gives_each_project_a_server_key_and_a_browser_key(app: Ap
 
     // A second run adds nothing and keeps the values.
     let before: Vec<String> = added.into_iter().map(|key| key.value).collect();
-    run_rustybar_keys_migration(&app).await?;
+    run_mothtrap_keys_migration(&app).await?;
     assert_eq!(key_forms(1).await?, expected_shop);
     assert_eq!(key_forms(2).await?, vec![server(), browser()]);
     let after =
@@ -240,16 +240,16 @@ async fn the_migration_gives_each_project_a_server_key_and_a_browser_key(app: Ap
     Ok(())
 }
 
-/// The rustybar keys migrations add rows and change values only, so the ingest does not wait for
+/// The Mothtrap keys migrations add rows and change values only, so the ingest does not wait for
 /// them.
 #[test]
-fn the_rustybar_keys_migration_is_not_the_expected_migration_of_the_ingest() {
+fn the_mothtrap_keys_migration_is_not_the_expected_migration_of_the_ingest() {
     assert_eq!(app::ingest::store::schema::EXPECTED_MIGRATION, EXPECTED_MIGRATION);
     assert_ne!(EXPECTED_MIGRATION, RUSTYBAR_KEYS_MIGRATION);
     assert_ne!(EXPECTED_MIGRATION, HASH_SERVER_KEYS_MIGRATION);
 }
 
-/// The name of the migration that hashes the rustybar server keys in clear text.
+/// The name of the migration that hashes the Mothtrap server keys in clear text.
 const HASH_SERVER_KEYS_MIGRATION: &str = "2026_12_17_000200_hash_rustybar_server_keys";
 
 /// Each key of the project, by id: the kind, the scope and the stored value.

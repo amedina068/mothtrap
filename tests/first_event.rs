@@ -12,7 +12,7 @@ use laravel::testing::prelude::*;
 use support::{event, issue, member_of, other_project, project_workspace, utc};
 
 /// A project made by `create_project` with the legacy keys too, and its owner. The page shows the
-/// rustybar snippets first, and the Sentry and Rollbar snippets under the group `legacy`.
+/// Mothtrap snippets first, and the Sentry and Rollbar snippets under the group `legacy`.
 async fn new_project() -> laravel::Result<(User, Project, Organization)> {
     let (owner, organization, _) = project_workspace(Role::Owner).await?;
     let project = create_project(&organization, "Backend", Some("laravel")).await?;
@@ -80,7 +80,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         .equals("client_token", client.public_key.as_str())
         .equals("can.manageKeys", true)
         .has_count("snippets.groups", 2)
-        .equals("snippets.groups.0.id", "rustybar")
+        .equals("snippets.groups.0.id", "mothtrap")
         .equals(
             "snippets.groups.0.snippets.0.steps.1.code",
             "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=mts_...",
@@ -223,7 +223,7 @@ async fn a_member_cannot_create_a_browser_token(app: Application) -> laravel::Re
 #[laravel::test]
 async fn the_page_reports_the_first_event(app: Application) -> laravel::Result<()> {
     let (owner, project, _) = new_project().await?;
-    let issue_id = issue(&project, "RuntimeException: rustybar test event", None).await?;
+    let issue_id = issue(&project, "RuntimeException: Mothtrap test event", None).await?;
     let later = issue(&project, "A later issue", None).await?;
     event(&project, later, None, utc(2026, 12, 12, 9)).await?;
     event(&project, issue_id, None, utc(2026, 12, 11, 10)).await?;
@@ -233,7 +233,7 @@ async fn the_page_reports_the_first_event(app: Application) -> laravel::Result<(
         json!({
             "issue_id": issue_id,
             "issue_url": format!("http://localhost/projects/{}/issues/{issue_id}", project.id),
-            "title": "RuntimeException: rustybar test event",
+            "title": "RuntimeException: Mothtrap test event",
             "received_at": "2026-12-11T10:00:00Z",
         }),
     );
@@ -244,7 +244,7 @@ async fn the_page_reports_the_first_event(app: Application) -> laravel::Result<(
 #[laravel::test]
 async fn a_partial_reload_returns_only_the_first_event(app: Application) -> laravel::Result<()> {
     let (owner, project, _) = new_project().await?;
-    let issue_id = issue(&project, "RuntimeException: rustybar test event", None).await?;
+    let issue_id = issue(&project, "RuntimeException: Mothtrap test event", None).await?;
     event(&project, issue_id, None, utc(2026, 12, 11, 10)).await?;
 
     app.get(url(&project))
@@ -253,7 +253,7 @@ async fn a_partial_reload_returns_only_the_first_event(app: Application) -> lara
         .assert_inertia()
         .reload_only(&["firstEvent"])
         .await
-        .equals("firstEvent.title", "RuntimeException: rustybar test event")
+        .equals("firstEvent.title", "RuntimeException: Mothtrap test event")
         .missing("snippets")
         .missing("connection")
         .missing("client_token");
@@ -351,7 +351,7 @@ async fn the_first_run_page_never_holds_the_server_token(app: Application) -> la
 }
 
 #[laravel::test]
-async fn a_new_project_with_only_rustybar_keys_gets_the_rustybar_values(app: Application) -> laravel::Result<()> {
+async fn a_new_project_with_only_rustybar_keys_gets_the_mothtrap_values(app: Application) -> laravel::Result<()> {
     let (owner, organization, _) = project_workspace(Role::Owner).await?;
     let project = create_project(&organization, "Frontend", Some("javascript")).await?;
     let browser = keys(&project, KeyKind::Rustybar, Some(KeyScope::Browser))
@@ -369,7 +369,7 @@ async fn a_new_project_with_only_rustybar_keys_gets_the_rustybar_values(app: App
         .equals("connection.mothtrap.browser_key", browser.public_key.as_str())
         .equals("connection.dsn", json!(null))
         .equals("client_token", json!(null))
-        .equals("snippets.groups.0.id", "rustybar");
+        .equals("snippets.groups.0.id", "mothtrap");
     assert!(contains(
         page.prop("snippets.groups.0.snippets.3.steps.1.code"),
         &format!("key: \"{}\",", browser.public_key.as_str())

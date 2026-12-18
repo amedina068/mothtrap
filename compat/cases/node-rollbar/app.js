@@ -2,10 +2,10 @@
 // error that the Express error handler of Rollbar sends, with the request,
 // the person and one telemetry event.
 //
-// The case turns off two SDK features that hide what rustybar does:
-// ignoreDuplicateErrors (the dedupe check tests the grouping of rustybar),
+// The case turns off two SDK features that hide what Mothtrap does:
+// ignoreDuplicateErrors (the dedupe check tests the grouping of Mothtrap),
 // and scrubFields and scrubHeaders (the PII check tests the scrubber of
-// rustybar).
+// Mothtrap).
 import express from 'express';
 import Rollbar from 'rollbar';
 

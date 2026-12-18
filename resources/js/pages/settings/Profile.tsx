@@ -80,7 +80,7 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                     {mustVerifyEmail && (
                         <Banner title="Your email address is not verified.">
                             <p>
-                                Open the link in the email that rustybar sent
+                                Open the link in the email that Mothtrap sent
                                 you.{' '}
                                 <Link
                                     href={send()}
@@ -92,7 +92,7 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                             </p>
                             {status === LINK_SENT && (
                                 <p className="mt-2 font-medium">
-                                    rustybar sent a new verification link to
+                                    Mothtrap sent a new verification link to
                                     your email address.
                                 </p>
                             )}

@@ -1,7 +1,7 @@
 // rollbar.js on a plain page. The page turns off two SDK features that hide
-// what rustybar does: ignoreDuplicateErrors (the dedupe check tests the
-// grouping of rustybar), and scrubFields (the PII check tests the scrubber of
-// rustybar).
+// what Mothtrap does: ignoreDuplicateErrors (the dedupe check tests the
+// grouping of Mothtrap), and scrubFields (the PII check tests the scrubber of
+// Mothtrap).
 import Rollbar from 'rollbar';
 
 import { config, install, makeBreadcrumbs, rejectUnhandled, secretContext, sleep, throwUncaught } from './common.js';

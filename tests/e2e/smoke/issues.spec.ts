@@ -180,7 +180,7 @@ test.describe('issues list', () => {
     }) => {
         await openIssues(page);
 
-        await expect(page).toHaveTitle(/^Issues - Storefront - rustybar$/);
+        await expect(page).toHaveTitle(/^Issues - Storefront - Mothtrap$/);
         await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
 
         const tabs = statusNav(page).getByRole('link');

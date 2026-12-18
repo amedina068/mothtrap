@@ -20,7 +20,7 @@ export default function Create({ platforms }: { platforms: PlatformOption[] }) {
                 <div className="flex flex-col gap-1">
                     <h1 className="text-xl font-semibold">New project</h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        A project receives the errors of one app. rustybar makes
+                        A project receives the errors of one app. Mothtrap makes
                         a Sentry DSN and a Rollbar token for it.
                     </p>
                 </div>

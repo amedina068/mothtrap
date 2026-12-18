@@ -1,6 +1,6 @@
 // @sentry/browser on a plain page. The Dedupe integration drops an error
 // that is equal to the error before it. The dedupe check tests the grouping of
-// rustybar, so the page removes this integration.
+// Mothtrap, so the page removes this integration.
 import * as Sentry from '@sentry/browser';
 
 import { config, install, makeBreadcrumbs, rejectUnhandled, secretContext, throwUncaught } from './common.js';

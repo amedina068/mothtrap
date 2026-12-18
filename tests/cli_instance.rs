@@ -655,7 +655,7 @@ async fn doctor_lists_the_projects_with_legacy_traffic(app: Application) -> lara
     );
     assert_eq!(legacy["projects"], json!([]));
 
-    // A use 8 days ago does not count. A rustybar key never counts.
+    // A use 8 days ago does not count. A Mothtrap key never counts.
     legacy_key(shop.id, "sentry", 8 * 24).await?;
     let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "legacy_protocols")["status"], "ok");
@@ -676,7 +676,7 @@ async fn doctor_lists_the_projects_with_legacy_traffic(app: Application) -> lara
     );
     assert_eq!(
         legacy["fix"],
-        "Move each app of these projects to a rustybar SDK. Read http://localhost/docs/migrate."
+        "Move each app of these projects to a Mothtrap SDK. Read http://localhost/docs/migrate."
     );
     assert_eq!(
         legacy["projects"],
@@ -701,7 +701,7 @@ async fn doctor_lists_the_projects_with_legacy_traffic(app: Application) -> lara
         "{output}"
     );
     assert!(
-        output.contains("Fix: Move each app of these projects to a rustybar SDK."),
+        output.contains("Fix: Move each app of these projects to a Mothtrap SDK."),
         "{output}"
     );
 

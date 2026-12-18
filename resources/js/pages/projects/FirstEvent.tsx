@@ -348,7 +348,7 @@ export default function FirstEvent({
                         {title}
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Install a rustybar SDK in your app. Set the rustybar URL
+                        Install a Mothtrap SDK in your app. Set the Mothtrap URL
                         and a key of this project. This page shows the event
                         when it arrives.
                     </p>
@@ -357,7 +357,7 @@ export default function FirstEvent({
                 {serverKey && (
                     <OneTimeSecretBanner
                         title={`Copy the server key ${serverKey.name} now.`}
-                        hint="A rustybar SDK sends with it from the back end (MOTHTRAP_KEY). To get a new value, rotate the key on the keys page."
+                        hint="A Mothtrap SDK sends with it from the back end (MOTHTRAP_KEY). To get a new value, rotate the key on the keys page."
                         copyLabel="Copy the server key"
                         value={serverKey.value}
                         onDone={() => setServerKey(null)}
@@ -369,16 +369,16 @@ export default function FirstEvent({
 
                 <Section
                     title="Connection details"
-                    description="A rustybar SDK needs the URL and a key. A back end uses the server key. A browser app uses the browser key."
+                    description="A Mothtrap SDK needs the URL and a key. A back end uses the server key. A browser app uses the browser key."
                 >
                     <div className="flex flex-col gap-6">
                         <SecretField
-                            label="rustybar URL"
+                            label="Mothtrap URL"
                             hint="MOTHTRAP_URL"
                             value={connection.mothtrap.url}
                         />
                         <SecretField
-                            label="rustybar server key"
+                            label="Mothtrap server key"
                             hint="MOTHTRAP_KEY, mts_"
                             value={null}
                             missing={
@@ -400,8 +400,8 @@ export default function FirstEvent({
                             }
                         />
                         <SecretField
-                            label="rustybar browser key"
-                            hint="@rustybar/browser, @rustybar/vue, mtp_"
+                            label="Mothtrap browser key"
+                            hint="@mothtrap/browser, @mothtrap/vue, mtp_"
                             value={connection.mothtrap.browser_key}
                             missing={
                                 <p>

@@ -1,4 +1,4 @@
-# Install rustybar: instructions for an AI agent
+# Install Mothtrap: instructions for an AI agent
 
 You are an AI agent with a shell on a Linux server. Do the steps in this order. Each step gives the command, the expected result and the action for a failure.
 
@@ -55,14 +55,14 @@ Compare the values with the table in [Server size](#server-size). If the server 
 For a domain:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
   | APP_DOMAIN=errors.example.com bash -s -- --non-interactive
 ```
 
 For localhost:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
   | bash -s -- --non-interactive
 ```
 
@@ -89,7 +89,7 @@ Before v0.5.0, these variables started with `RUSTYBAR_`. The old names work unti
 For example, a second instance on port 8090:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
   | MOTHTRAP_VERSION=0.4.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
     bash -s -- --non-interactive
 ```
@@ -120,10 +120,10 @@ v0.2.0 is the last PHP image. The new image is one Rust binary. It uses the same
 
 ### Postgres mode (only if the human asks for it)
 
-The default database is SQLite. Use Postgres 17 only if the human asks for it. rustybar does not support MySQL. Do these steps instead of the installer:
+The default database is SQLite. Use Postgres 17 only if the human asks for it. Mothtrap does not support MySQL. Do these steps instead of the installer:
 
 ```bash
-git clone https://github.com/amedina068/rustybar.git
+git clone https://github.com/amedina068/mothtrap.git
 cd mothtrap
 cat > .env <<EOF
 COMPOSE_PROFILES=postgres
@@ -157,10 +157,10 @@ Read these fields from `data`:
 | `status` | `created` for a new owner. `exists` if the instance has an owner. Both exit with `0`. |
 | `login_url` | A one-time login link for the human. It works for 15 minutes. If the owner has two-factor authentication on, the link asks for the two-factor code. |
 | `app_url` | The URL of the dashboard. |
-| `project.rustybar.url` | The URL for the rustybar SDKs (`MOTHTRAP_URL`). It is the `app_url`. |
-| `project.rustybar.server_key` | The server key of the first project (`mts_...`). It is a secret for the back end of the app (`MOTHTRAP_KEY`). The command shows it one time, when it creates the owner. The database holds only its digest. If `status` is `exists`, the value is `null`: rotate the key on the Keys page to get a new one. |
-| `project.rustybar.server_key_hint` | The hint of the server key: `mts_`, dots and its last 4 characters. It is not a secret. |
-| `project.rustybar.browser_key` | The browser key of the first project (`mtp_...`). It is public and goes into the front end. |
+| `project.mothtrap.url` | The URL for the Mothtrap SDKs (`MOTHTRAP_URL`). It is the `app_url`. |
+| `project.mothtrap.server_key` | The server key of the first project (`mts_...`). It is a secret for the back end of the app (`MOTHTRAP_KEY`). The command shows it one time, when it creates the owner. The database holds only its digest. If `status` is `exists`, the value is `null`: rotate the key on the Keys page to get a new one. |
+| `project.mothtrap.server_key_hint` | The hint of the server key: `mts_`, dots and its last 4 characters. It is not a secret. |
+| `project.mothtrap.browser_key` | The browser key of the first project (`mtp_...`). It is public and goes into the front end. |
 | `project.dsn` | The Sentry DSN of the first project. It is `null`, unless you add `--legacy-keys`. |
 | `project.rollbar.endpoint` | The Rollbar endpoint for rollbar-php, rollbar-laravel and pyrollbar: `<app_url>/api/1/`. |
 | `project.rollbar.item_url` | The Rollbar endpoint for rollbar.js: `<app_url>/api/1/item/`. |
@@ -190,7 +190,7 @@ docker exec mothtrap mothtrap doctor --json --no-interaction
 
 On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. For a mail container, run the installer with `MOTHTRAP_NETWORK` set to the network of the mail container, and use its container name in `MAIL_HOST`. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
 
-The `legacy_protocols` check is `warn` when a project sent Sentry or Rollbar payloads in the last 7 days. The Sentry and Rollbar SDKs are deprecated, removed in v1.0.0. This warning does not stop the install. Tell the human to move each app to a rustybar SDK before v1.0.0.
+The `legacy_protocols` check is `warn` when a project sent Sentry or Rollbar payloads in the last 7 days. The Sentry and Rollbar SDKs are deprecated, removed in v1.0.0. This warning does not stop the install. Tell the human to move each app to a Mothtrap SDK before v1.0.0.
 
 For a short summary of the instance, run `mothtrap status --json --no-interaction`.
 
@@ -200,7 +200,7 @@ Send one test event to the first project. Use the DSN from step 4. The key is th
 
 ```bash
 id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","platform":"other","message":"rustybar test event"}\n' "$id" "$id" \
+printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","platform":"other","message":"Mothtrap test event"}\n' "$id" "$id" \
   | curl -sS 'https://errors.example.com/api/<project id>/envelope/' \
       -H 'Content-Type: application/x-sentry-envelope' \
       -H 'X-Sentry-Auth: Sentry sentry_version=7, sentry_key=<key>, sentry_client=curl/1.0' \
@@ -280,7 +280,7 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 - Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
 - A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit on the settings page of the project.
 - One client address can send 100 events each minute with a browser key (`mtp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `MOTHTRAP_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
-- If a reverse proxy on the host sends the requests to rustybar, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `mothtrap doctor` warns about this case.
+- If a reverse proxy on the host sends the requests to Mothtrap, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `mothtrap doctor` warns about this case.
 - The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
 
 ### Disk
@@ -329,7 +329,7 @@ Postgres does not increase the ingest limit. In the tests, Postgres wrote about 
 
 ### Compared with Sentry self-hosted
 
-[Sentry self-hosted](https://develop.sentry.dev/self-hosted/#required-minimum-system-resources) asks for at least 4 CPU cores, 16 GB of RAM plus 16 GB of swap, and 20 GB of free disk. rustybar runs as one container. The smallest tested size is 1 vCPU and 1 GB of RAM, with no swap. The image is 157 MB.
+[Sentry self-hosted](https://develop.sentry.dev/self-hosted/#required-minimum-system-resources) asks for at least 4 CPU cores, 16 GB of RAM plus 16 GB of swap, and 20 GB of free disk. Mothtrap runs as one container. The smallest tested size is 1 vCPU and 1 GB of RAM, with no swap. The image is 157 MB.
 
 ## Common failures
 

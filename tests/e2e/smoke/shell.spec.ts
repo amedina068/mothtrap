@@ -185,13 +185,13 @@ test.describe('shell', () => {
         ).toBeFocused();
     });
 
-    test('the page title ends with rustybar', async ({ page }) => {
+    test('the page title ends with Mothtrap', async ({ page }) => {
         await page.goto('/login');
-        await expect(page).toHaveTitle('Log in - rustybar');
+        await expect(page).toHaveTitle('Log in - Mothtrap');
 
         await logInOnce(page, fixtures().users.owner);
         await page.goto('/projects');
-        await expect(page).toHaveTitle('Projects - rustybar');
+        await expect(page).toHaveTitle('Projects - Mothtrap');
     });
 
     test('the page content starts at the same x position on every page', async ({
@@ -230,7 +230,7 @@ test.describe('shell', () => {
         await expect(page).toHaveURL(/\/settings\/profile$/);
 
         await expect(
-            page.getByRole('link', { name: 'rustybar', exact: true }),
+            page.getByRole('link', { name: 'Mothtrap', exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole('heading', { level: 1, name: 'Profile' }),

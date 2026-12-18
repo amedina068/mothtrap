@@ -1,4 +1,4 @@
-# Self-host rustybar with the published Docker image. No build is needed.
+# Self-host Mothtrap with the published Docker image. No build is needed.
 #
 # This file is the same stack as docker-compose.yml, but the containers use
 # the image from the GitHub Container Registry. When you change one file,
@@ -58,7 +58,7 @@ x-app: &app
     # in .env. Without it, the app sees one address for all clients, so the
     # login limit and the ingest limits are one limit for all clients. Find
     # the gateway (the network name is "<folder>_default"):
-    #   docker network inspect rustybar_default --format '{{(index .IPAM.Config 0).Gateway}}'
+    #   docker network inspect mothtrap_default --format '{{(index .IPAM.Config 0).Gateway}}'
     # Then add this line to .env, with the address of the gateway:
     #   TRUSTED_PROXIES=172.18.0.1
     # Do not use TRUSTED_PROXIES=* when clients can reach the app port with
@@ -95,6 +95,8 @@ services:
     profiles: ["postgres"]
     restart: unless-stopped
     environment:
+      # The database and the user keep the names of v0.4.0 and older, so an
+      # upgrade finds the data.
       POSTGRES_DB: ${DB_DATABASE:-rustybar}
       POSTGRES_USER: ${DB_USERNAME:-rustybar}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-}

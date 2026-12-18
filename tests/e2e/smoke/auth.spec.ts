@@ -130,16 +130,16 @@ test.describe('verify email page', () => {
 });
 
 test.describe('confirm password page', () => {
-    test('uses the rustybar voice, and a wrong password moves the focus to the field', async ({
+    test('uses the Mothtrap voice, and a wrong password moves the focus to the field', async ({
         page,
     }) => {
         await logInOnce(page, fixtures().users.owner);
         await page.goto('/user/confirm-password');
 
         await expectHeading(page, 'Confirm your password');
-        await expect(page).toHaveTitle('Confirm your password - rustybar');
+        await expect(page).toHaveTitle('Confirm your password - Mothtrap');
         await expect(
-            page.getByRole('link', { name: 'rustybar' }),
+            page.getByRole('link', { name: 'Mothtrap' }),
         ).toBeVisible();
         await expect(page.locator('body')).not.toContainText(
             /secure area|passkey/i,

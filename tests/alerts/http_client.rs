@@ -46,7 +46,7 @@ fn request(url: &str, pin: Option<Pin>) -> WebhookRequest {
     WebhookRequest {
         url: url.parse().unwrap(),
         pin,
-        headers: vec![("X-Rustybar-Event".to_owned(), "test".to_owned())],
+        headers: vec![("X-Mothtrap-Event".to_owned(), "test".to_owned())],
         body: "{\"type\":\"test\"}".to_owned(),
     }
 }
@@ -55,10 +55,10 @@ fn request(url: &str, pin: Option<Pin>) -> WebhookRequest {
 async fn the_pin_connects_to_the_checked_address_with_no_dns_lookup(_app: Application) {
     let (port, mut requests) = listener(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
     // The name does not resolve: only the pin can connect it.
-    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+    let url = format!("http://hooks.mothtrap.invalid:{port}/hook");
 
     let result = WebhookHttp::live()
-        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .post(request(&url, Some(pin("hooks.mothtrap.invalid", port))))
         .await;
 
     assert_eq!(result, Ok(()));
@@ -66,10 +66,10 @@ async fn the_pin_connects_to_the_checked_address_with_no_dns_lookup(_app: Applic
     assert!(sent.starts_with("POST /hook HTTP/1.1"));
     assert!(
         sent.to_ascii_lowercase()
-            .contains(&format!("host: hooks.rustybar.invalid:{port}"))
+            .contains(&format!("host: hooks.mothtrap.invalid:{port}"))
     );
     assert!(sent.to_ascii_lowercase().contains("content-type: application/json"));
-    assert!(sent.contains("x-rustybar-event: test") || sent.contains("X-Rustybar-Event: test"));
+    assert!(sent.contains("x-mothtrap-event: test") || sent.contains("X-Mothtrap-Event: test"));
     assert!(sent.ends_with("{\"type\":\"test\"}"));
 }
 
@@ -80,10 +80,10 @@ async fn a_redirect_is_not_followed(_app: Application) {
             .to_vec(),
     )
     .await;
-    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+    let url = format!("http://hooks.mothtrap.invalid:{port}/hook");
 
     let result = WebhookHttp::live()
-        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .post(request(&url, Some(pin("hooks.mothtrap.invalid", port))))
         .await;
 
     assert_eq!(result, Err(HttpFailure::Status(302)));
@@ -96,10 +96,10 @@ async fn an_error_status_and_a_big_answer_give_only_the_status(_app: Application
     let mut answer = b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 2000000\r\n\r\n".to_vec();
     answer.extend(std::iter::repeat_n(b'x', 2_000_000));
     let (port, _) = listener(answer).await;
-    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+    let url = format!("http://hooks.mothtrap.invalid:{port}/hook");
 
     let result = WebhookHttp::live()
-        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .post(request(&url, Some(pin("hooks.mothtrap.invalid", port))))
         .await;
 
     assert_eq!(result, Err(HttpFailure::Status(500)));
@@ -111,10 +111,10 @@ async fn a_closed_port_is_a_connection_failure(_app: Application) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
-    let url = format!("http://hooks.rustybar.invalid:{port}/hook");
+    let url = format!("http://hooks.mothtrap.invalid:{port}/hook");
 
     let result = WebhookHttp::live()
-        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .post(request(&url, Some(pin("hooks.mothtrap.invalid", port))))
         .await;
 
     assert_eq!(result, Err(HttpFailure::Connection));
@@ -133,7 +133,7 @@ async fn a_host_that_is_not_pinned_never_reaches_the_system_dns(_app: Applicatio
     let url = format!("http://localhost:{port}/hook");
 
     let result = WebhookHttp::live()
-        .post(request(&url, Some(pin("hooks.rustybar.invalid", port))))
+        .post(request(&url, Some(pin("hooks.mothtrap.invalid", port))))
         .await;
 
     assert_eq!(result, Err(HttpFailure::Connection));

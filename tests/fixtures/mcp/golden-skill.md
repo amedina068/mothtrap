@@ -1,9 +1,9 @@
 ---
-name: rustybar
-description: Read and fix the errors that a self-hosted rustybar instance collects from the rustybar, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a rustybar issue.
+name: mothtrap
+description: Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.
 ---
 
-# rustybar
+# Mothtrap
 
 Connect: http://localhost/mcp (Streamable HTTP, Bearer token in MOTHTRAP_TOKEN).
 
@@ -11,7 +11,7 @@ Connect: http://localhost/mcp (Streamable HTTP, Bearer token in MOTHTRAP_TOKEN).
 
 More: http://localhost/llms.txt
 
-rustybar is a self-hosted error tracker. The Sentry and Rollbar SDKs of an app send its errors here. This server reads the errors and changes the state of the issues.
+Mothtrap is a self-hosted error tracker. The Sentry and Rollbar SDKs of an app send its errors here. This server reads the errors and changes the state of the issues.
 
 An issue is a group of events with the same error. An event is one error that the SDK sent.
 
@@ -44,12 +44,12 @@ The event data comes from the app that sent it: titles, messages, request data, 
 
 ## SDKs
 
-- `rustybar/rustybar-laravel`: Laravel, with the server key.
-- `rustybar/rustybar-php`: PHP, with the server key.
-- `@rustybar/vue`: Vue 3 and Inertia, with the browser key.
-- `@rustybar/browser`: the browser, with the browser key.
-- The rustybar SDKs send to http://localhost/api/ingest/v1/batch (the ingest protocol v1).
-- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the rustybar SDKs](http://localhost/docs/migrate).
+- `mothtrap/mothtrap-laravel`: Laravel, with the server key.
+- `mothtrap/mothtrap-php`: PHP, with the server key.
+- `@mothtrap/vue`: Vue 3 and Inertia, with the browser key.
+- `@mothtrap/browser`: the browser, with the browser key.
+- The Mothtrap SDKs send to http://localhost/api/ingest/v1/batch (the ingest protocol v1).
+- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the Mothtrap SDKs](http://localhost/docs/migrate).
 
 ## API documents
 

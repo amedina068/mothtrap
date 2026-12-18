@@ -1,4 +1,4 @@
-rustybar is a self-hosted error tracker. The Sentry and Rollbar SDKs of an app send its errors here. This server reads the errors and changes the state of the issues.
+Mothtrap is a self-hosted error tracker. The Sentry and Rollbar SDKs of an app send its errors here. This server reads the errors and changes the state of the issues.
 
 An issue is a group of events with the same error. An event is one error that the SDK sent.
 

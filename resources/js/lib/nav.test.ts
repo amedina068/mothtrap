@@ -116,9 +116,9 @@ describe('the last project', () => {
     });
 
     it('ignores a value that is not a project id', () => {
-        window.localStorage.setItem('rustybar:last-project', 'abc');
+        window.localStorage.setItem('mothtrap:last-project', 'abc');
         expect(readLastProject()).toBeNull();
-        window.localStorage.setItem('rustybar:last-project', '-3');
+        window.localStorage.setItem('mothtrap:last-project', '-3');
         expect(readLastProject()).toBeNull();
     });
 });

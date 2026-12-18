@@ -221,14 +221,14 @@ class DbStoreTest(unittest.TestCase):
 class ProxyUrlTest(unittest.TestCase):
     def test_puts_the_proxy_prefix_after_the_host_of_a_dsn(self):
         self.assertEqual(
-            store.route_through_proxy("http://abc@rustybar:8080/7", "php-sentry", "plain"),
-            "http://abc@rustybar:8080/c/php-sentry/plain/7",
+            store.route_through_proxy("http://abc@mothtrap:8080/7", "php-sentry", "plain"),
+            "http://abc@mothtrap:8080/c/php-sentry/plain/7",
         )
 
     def test_keeps_the_path_of_a_rollbar_url(self):
         self.assertEqual(
-            store.route_through_proxy("http://rustybar:8080/api/1/item/", "t", "gzip"),
-            "http://rustybar:8080/c/t/gzip/api/1/item/",
+            store.route_through_proxy("http://mothtrap:8080/api/1/item/", "t", "gzip"),
+            "http://mothtrap:8080/c/t/gzip/api/1/item/",
         )
 
 
@@ -244,10 +244,10 @@ class InstanceTest(unittest.TestCase):
                     "project": {
                         "id": 9,
                         "slug": "compat-x",
-                        "dsn": "http://k@rustybar:8080/9",
+                        "dsn": "http://k@mothtrap:8080/9",
                         "rollbar": {
-                            "endpoint": "http://rustybar:8080/api/1/",
-                            "item_url": "http://rustybar:8080/api/1/item/",
+                            "endpoint": "http://mothtrap:8080/api/1/",
+                            "item_url": "http://mothtrap:8080/api/1/item/",
                             "access_token": "t" * 32,
                         },
                     }
@@ -256,9 +256,9 @@ class InstanceTest(unittest.TestCase):
 
         project = store.Instance(artisan).create_project("compat x", platform="php")
         self.assertEqual(calls[0], ["project:create", "--name=compat x", "--legacy-keys", "--platform=php", "--json"])
-        self.assertEqual((project.id, project.dsn, project.rollbar_token), (9, "http://k@rustybar:8080/9", "t" * 32))
-        self.assertEqual(project.rollbar_endpoint, "http://rustybar:8080/api/1/")
-        self.assertEqual(project.rollbar_item_url, "http://rustybar:8080/api/1/item/")
+        self.assertEqual((project.id, project.dsn, project.rollbar_token), (9, "http://k@mothtrap:8080/9", "t" * 32))
+        self.assertEqual(project.rollbar_endpoint, "http://mothtrap:8080/api/1/")
+        self.assertEqual(project.rollbar_item_url, "http://mothtrap:8080/api/1/item/")
 
     def test_a_failed_command_names_the_error(self):
         def artisan(args):

@@ -1,5 +1,5 @@
 {
-  "name": "rustybar-compat-node-rollbar",
+  "name": "mothtrap-compat-node-rollbar",
   "private": true,
   "description": "The compat case for the rollbar package (Node) with Express.",
   "license": "MIT",

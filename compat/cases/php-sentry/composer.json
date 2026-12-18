@@ -1,5 +1,5 @@
 {
-    "name": "rustybar/compat-php-sentry",
+    "name": "mothtrap/compat-php-sentry",
     "description": "The compat case for sentry/sentry (plain PHP).",
     "type": "project",
     "license": "MIT",

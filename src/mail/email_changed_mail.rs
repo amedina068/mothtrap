@@ -10,14 +10,14 @@ pub struct EmailChangedMail {
 }
 
 impl EmailChangedMail {
-    pub const SUBJECT: &str = "The email address of your rustybar account changed";
+    pub const SUBJECT: &str = "The email address of your Mothtrap account changed";
 
     /// The text body.
     pub fn text(&self) -> String {
         format!(
-            "The email address of your rustybar account changed from {} to {}.\n\n\
+            "The email address of your Mothtrap account changed from {} to {}.\n\n\
              If you made this change, you do not need to do anything.\n\n\
-             If you did not make this change, tell the owner of this rustybar instance at once. \
+             If you did not make this change, tell the owner of this Mothtrap instance at once. \
              The owner can make a new password link for your account with \"mothtrap user:password\".\n",
             self.old_email, self.new_email
         )
