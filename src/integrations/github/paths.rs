@@ -65,6 +65,12 @@ impl PathRules {
 
 /// The encoded path of the frame in the repository, or `None` when the frame gets no link.
 pub fn repository_path(frame: FrameFile<'_>, rules: &PathRules) -> Option<String> {
+    plain_path(frame, rules).map(|path| encode_path(&path))
+}
+
+/// The path of the frame in the repository, not encoded, or `None` when the frame gets no link.
+/// The GitHub API takes this form in a query parameter and in a GraphQL variable.
+pub fn plain_path(frame: FrameFile<'_>, rules: &PathRules) -> Option<String> {
     if !frame.in_app {
         return None;
     }
@@ -76,7 +82,7 @@ pub fn repository_path(frame: FrameFile<'_>, rules: &PathRules) -> Option<String
         None => path.to_owned(),
     };
 
-    is_safe(&path).then(|| encode_path(&path))
+    is_safe(&path).then_some(path)
 }
 
 /// The project folder of an event, with its last `/`: the part of `abs_path` before the relative

@@ -13,6 +13,7 @@ use crate::models::{Issue, IssueComment, IssueStatus, User};
 use crate::queries::issue_detail;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
+use crate::services::suspect_commits::{self, Viewer};
 use crate::services::{issue_tickets, page};
 use crate::support::utc;
 
@@ -51,6 +52,9 @@ pub async fn show(ApiIssue { issue, .. }: ApiIssue, Query(query): Query<ShowQuer
 
     let mut detail = issue_detail::for_issue(&issue, event).await?;
     detail["tickets"] = Value::Array(issue_tickets::fields(issue.id).await?);
+    detail["suspect_commits"] = suspect_commits::for_issue(&issue, Viewer::Token)
+        .await?
+        .unwrap_or(Value::Null);
 
     data(detail)
 }

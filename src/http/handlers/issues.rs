@@ -7,7 +7,8 @@ use crate::models::User;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
-use crate::services::project_access::ProjectMember;
+use crate::services::project_access::{self, ProjectMember};
+use crate::services::suspect_commits::{self, Viewer};
 use crate::services::{issue_tickets, short_ids};
 
 /// The partial reloads that run `fresh`, for each user and each minute. The count is in the
@@ -102,6 +103,12 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
 
     let counts = issue_detail::counts(&issue);
     let detail_issue = issue.clone();
+    let suspects_issue = issue.clone();
+    let viewer = if member.role >= project_access::MANAGE {
+        Viewer::Manager
+    } else {
+        Viewer::Member
+    };
     let organization_id = member.project.organization_id;
     let (ticket_member, ticket_issue) = (member.clone(), issue.clone());
 
@@ -115,6 +122,10 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
                 .group("chart")
                 .rescue(),
             activity => inertia::lazy(async move || issue_detail::activity(issue_id).await),
+            // `null` when the viewer sees no card. The card shows the GitHub text as text only.
+            suspectCommits => inertia::defer(async move || suspect_commits::for_issue(&suspects_issue, viewer).await)
+                .group("suspects")
+                .rescue(),
             can => json!({ "update": member.can_update_issues() }),
             members => inertia::lazy(async move || issue_list::members(organization_id).await),
             tickets => inertia::lazy(async move || issue_tickets::fields(issue_id).await),

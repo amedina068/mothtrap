@@ -6,6 +6,7 @@
 //! - `http` is the only network path of the GitHub calls, and `guard` is its SSRF guard.
 //! - `client` has the REST calls, and `tokens` the cache of the installation tokens.
 //! - `webhook` checks the signature of a webhook delivery and handles its event.
+//! - `suspects` finds the suspect commits of a new issue.
 //! - `tickets` creates and links GitHub issues as the tickets of Mothtrap issues.
 
 pub mod app;
@@ -15,6 +16,7 @@ pub mod http;
 pub mod jwt;
 pub mod linked;
 pub mod paths;
+pub mod suspects;
 pub mod tickets;
 pub mod tokens;
 pub mod webhook;

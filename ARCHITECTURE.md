@@ -42,6 +42,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **ProjectRepository** | The GitHub repository link of a project. The stack frames of the project get code links to the files on GitHub. A link can also have the GitHub id of the repository and the GitHub installation that reads it. |
 | **GithubApp** | The GitHub App of the instance on one GitHub host. The instance owner creates it from a manifest. Its private key, client secret and webhook secret are encrypted with `APP_KEY`. |
 | **GithubInstallation** | An installation of the GitHub App, linked to one organization. |
+| **IssueSuspectCommit** | One of up to 3 commits that can be the cause of a new issue. `FindSuspectCommits` writes them from the GitHub API. `issue_suspect_lookups` keeps the state of the last lookup of each issue. |
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
@@ -110,6 +111,14 @@ github_installations          (one organization for each installation)
 
 github_webhook_deliveries     (the delivery ids of the last 7 days)
 └── delivery_id (primary key), github_app_id (FK), event, received_at, result
+
+issue_suspect_commits         (up to 3 for each issue, unique: issue_id + sha)
+├── id, issue_id (FK, cascade), project_id, rank (1 to 3), sha, repository, url
+├── message (first line), author_name, author_login, committed_at
+└── file_path, line, reasons (json list), points, created_at
+
+issue_suspect_lookups         (the last lookup of each issue)
+└── issue_id (primary key, FK, cascade), status, checked_at, detail
 ```
 
 `github_apps.credentials` is a plain text column that holds the output of `laravel::crypt::encrypt`. A lost `APP_KEY` does not stop the load of the row. `GithubApp::read_credentials` then gives an error, and `doctor` reports `key_unreadable`.
@@ -222,8 +231,9 @@ The write operations.
 | `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. The MCP `get-issue` tool accepts the short id in `issue_id`. |
 | `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
-| `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST calls, the SSRF guard and the webhook. "GitHub App" below gives the rules. |
+| `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST and GraphQL calls, the SSRF guard, the webhook, the suspect commits and the tickets. "GitHub App", "Suspect commits" and "Tickets" below give the rules. |
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
+| `services::suspect_commits` | The state of the suspect commit lookup of an issue, the queue of `FindSuspectCommits`, the limit of 100 lookups for each project in each hour, and the `suspect_commits` value of the issue page, the REST API and the MCP server. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)
@@ -283,7 +293,7 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
 1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`mothtrap:alert-dispatcher`, 120 s) lets one dispatcher run at a time. A pass refreshes the lock each 30 s. If a refresh fails, the pass stops before the next signal.
 2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. The cooldown also counts an alert of an earlier signal in the same pass. A muted issue sends nothing.
-3. In one transaction, the pass queues one `SendAlertNotification` job for each channel, sets `last_fired_at` on the matched rules and sets `processed_at` on the signal. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
+3. In one transaction, the pass queues one `SendAlertNotification` job for each channel, sets `last_fired_at` on the matched rules and sets `processed_at` on the signal. A `new_issue` signal of a project with a linked repository also queues `FindSuspectCommits` in this transaction, also when no rule matches. "Suspect commits" below gives the job. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
 5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal fails the job with no other try. A permanent refusal is a 5xx reply of the mail server, or a 400, 401, 403 or 404 answer of Telegram. A Telegram 429 with `parameters.retry_after` releases the job for that wait (at most 3600 s). The release counts as a try.
 
@@ -394,6 +404,22 @@ The suspect commits, the resolve by commit and the GitHub tickets of v0.6 need t
 - `integrations::github::allowed_web_urls` gives `https://github.com` and the `web_url` of each GitHub App, so a repository link can use a GitHub Enterprise Server host after the owner set it.
 - `jobs::ExpandReleaseCommit` turns the short SHA of a release name into the full SHA with the API, and writes `releases.commit_sha` with `commit_source = 'release_name'`. The schedule queues it every 5 minutes for the new releases of the linked projects, one time each day for each release.
 - `doctor` has the check `github`, with the state `not_configured`, `ok`, `key_unreadable`, `clock_skew` or `unreachable`. `integrations:prune` deletes the deliveries that are older than 7 days. The schedule runs it each day.
+
+## Suspect commits
+
+A new issue of a project with a linked repository gets up to 3 suspect commits: the commits that can be the cause of the issue. `.council/github-integration/PLAN.md`, section 6, gives the design.
+
+- The alert dispatcher queues `jobs::FindSuspectCommits { issue_id, event_id }` for each `new_issue` signal of a project that `linked::for_project` accepts. The job goes into the transaction of the signal, so the queue gets it after the commit. The lookup state becomes `queued`.
+- The commit C comes from the release of the event only (`services::release_commits::for_release`). The previous release P is the release with the next lower id that has another commit. With no release, no commit or no app frame with a repository path, the job saves `no_commit` or `no_frames` and calls no API.
+- `integrations::github::suspects` takes the first 5 in-app frames of the newest exception that have a repository path. With P, it reads `GET /repos/{owner}/{repo}/commits?sha=C&path=&since=&per_page=10` for each frame: 5 points for the first frame, down to 1 (`release_diff`). For the first frame with a line, it reads the GraphQL `blame` of the file at C: 3 points for the commit of the line (`blame`). A commit from both keeps both reasons. The best 3 commits by points, then by date, stay.
+- The GraphQL address is `{api_url}/graphql` on github.com and `https://<host>/api/graphql` on GitHub Enterprise Server. The token has `contents: read` for the one repository.
+- The cache store keeps each GitHub answer for 24 hours. The key holds the repository id and the SHA-256 of the path, C and P. The cache keeps only the fields of the card, never a token, an email or a whole answer. The new issues of one release thus share the answers.
+- A project gets at most 100 lookups in one clock hour (a cache counter). The next lookup gets `skipped`. A released attempt does not count again.
+- A rate limit releases the job until the reset, with no failed job row. The job allows 3 failed attempts, 60 s, 300 s and 900 s apart. After the last one, the `failed` hook saves `failed` with a safe text. A `403` gives `no_access`. A `404` gives `no_access` when the installation is gone, else `no_commit`.
+- `issue_suspect_commits.url` is `{web_url}/{owner}/{name}/commit/{sha}`, from the link. The `html_url` of GitHub is never used. The message is the first line, at most 200 characters. No email of a commit author is stored.
+- The issue page has the deferred prop `suspectCommits` (group `suspects`), with `status`, `message`, `checked_at`, `commits` and `can_refresh`. It is null with no repository link, and null for a member when the link has no installation (an admin sees how to connect GitHub). The card polls a `queued` lookup every 10 s. The message and the author show as text only.
+- `POST /projects/{project}/issues/{issue}/suspects` (`handlers::issue_suspects::refresh`) queues the job again. Each member can use it, 5 times each minute.
+- `GET /api/v1/issues/{issue}` has the field `suspect_commits`. The MCP `get-issue` tool puts the same value in `untrusted_event_data.suspect_commits`, because the commit text comes from GitHub.
 
 ## Tickets
 

@@ -21,6 +21,7 @@ use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::{issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
+use crate::services::suspect_commits::{self, Viewer};
 use crate::services::{issue_tickets, project_access, projects, short_ids};
 use crate::support::{event_payload, utc};
 
@@ -249,8 +250,13 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         }
         None => issue_detail::latest_event(issue.id).await?,
     };
+    let mut detail = event_detail(&issue, event).await?;
+    // The commit messages and the author names come from GitHub, so they stay with the untrusted data.
+    detail["untrusted_event_data"]["suspect_commits"] = suspect_commits::for_issue(&issue, Viewer::Token)
+        .await?
+        .unwrap_or(Value::Null);
 
-    Ok(ok(event_detail(&issue, event).await?))
+    Ok(ok(detail))
 }
 
 /// The `issue_id` of `get-issue`: the issue id, or the short id that the issue page shows, for
