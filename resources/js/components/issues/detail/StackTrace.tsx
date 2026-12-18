@@ -9,6 +9,8 @@ import type { ExceptionValue } from '@/types/issues';
 
 type TraceState = {
     all: boolean;
+    /** True when the minified frames of a source-mapped event show. */
+    minified: boolean;
     /** The frames and groups that the user opened or closed. */
     toggled: Record<string, boolean>;
 };
@@ -21,13 +23,28 @@ const VIEWS = [
 /**
  * The exceptions of the event with their frames, the most recent call
  * first. App frames show, and each run of system frames is one button with
- * its count. "Copy the trace" copies every frame as plain text.
+ * its count. "Copy the trace" copies every frame as plain text. When the
+ * server applied a source map, the original frames show first, and a button
+ * shows the minified frames.
  */
-export function StackTrace({ exceptions }: { exceptions: ExceptionValue[] }) {
+export function StackTrace({
+    exceptions: original,
+}: {
+    exceptions: ExceptionValue[];
+}) {
     const [state, setState] = useState<TraceState>({
         all: false,
+        minified: false,
         toggled: {},
     });
+    const mapped = original.some((exception) => exception.raw_frames);
+    const exceptions =
+        mapped && state.minified
+            ? original.map((exception) => ({
+                  ...exception,
+                  frames: exception.raw_frames ?? exception.frames,
+              }))
+            : original;
     const frames = exceptions.flatMap((exception) => exception.frames);
     const mixed =
         frames.some((frame) => frame.in_app) &&
@@ -81,7 +98,25 @@ export function StackTrace({ exceptions }: { exceptions: ExceptionValue[] }) {
                                     ))}
                                 </div>
                             )}
-                            <div className="ml-auto">
+                            <div className="ml-auto flex flex-wrap items-center gap-2">
+                                {mapped && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            setState((current) => ({
+                                                ...current,
+                                                minified: !current.minified,
+                                                toggled: {},
+                                            }))
+                                        }
+                                        className="pointer-coarse:h-11"
+                                    >
+                                        {state.minified
+                                            ? 'Show original frames'
+                                            : 'Show minified frames'}
+                                    </Button>
+                                )}
                                 <CopyButton
                                     value={traceText(exceptions)}
                                     label="Copy the trace"

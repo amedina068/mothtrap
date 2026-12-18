@@ -54,7 +54,62 @@ afterEach(() => {
     Reflect.deleteProperty(navigator, 'clipboard');
 });
 
+/** A JavaScript exception that the worker mapped to its original code. */
+function symbolicated(): ExceptionValue {
+    const url = 'https://shop.example.com/build/assets/app-3f9c2a1b.js';
+
+    return {
+        type: 'Error',
+        value: 'Card declined for order 7',
+        module: null,
+        mechanism: null,
+        frames: [
+            frame({
+                filename: 'src/checkout.js',
+                abs_path: url,
+                function: 'chargeCard',
+                lineno: 3,
+                in_app: true,
+            }),
+        ],
+        raw_frames: [
+            frame({
+                filename: url,
+                abs_path: url,
+                function: 'e',
+                lineno: 1,
+                colno: 48,
+                in_app: true,
+            }),
+        ],
+    };
+}
+
 describe('StackTrace', () => {
+    it('shows the original frames, and the minified frames on request', () => {
+        render(<StackTrace exceptions={[symbolicated()]} />);
+
+        expect(screen.getByText('chargeCard')).toBeInTheDocument();
+        expect(screen.queryByText('e')).not.toBeInTheDocument();
+
+        const toggle = screen.getByRole('button', {
+            name: 'Show minified frames',
+        });
+
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAccessibleName('Show original frames');
+        expect(screen.getByText('e')).toBeInTheDocument();
+        expect(screen.queryByText('chargeCard')).not.toBeInTheDocument();
+    });
+
+    it('has no minified toggle for an event with no source map', () => {
+        render(<StackTrace exceptions={[twelveSystemFrames()]} />);
+
+        expect(
+            screen.queryByRole('button', { name: 'Show minified frames' }),
+        ).not.toBeInTheDocument();
+    });
+
     it('collapses the system frames into one button with the count', () => {
         render(<StackTrace exceptions={[twelveSystemFrames()]} />);
 

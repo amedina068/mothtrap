@@ -55,6 +55,11 @@ export type ExceptionValue = {
     module: string | null;
     mechanism: Record<string, unknown> | null;
     frames: Frame[];
+    /**
+     * The minified frames, most recent first, when the server applied an
+     * uploaded source map. Null with no source map.
+     */
+    raw_frames?: Frame[] | null;
 };
 
 export type Breadcrumb = {

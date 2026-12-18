@@ -225,6 +225,71 @@ async fn the_stack_trace_of_a_message_is_one_entry_with_no_type(app: Application
 }
 
 #[laravel::test]
+async fn a_symbolicated_event_gives_the_minified_frames_in_raw_frames(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let url = "https://shop.example.com/build/assets/app-3f9c2a1b.js";
+    let mut payload = fixture("message-only");
+    payload["platform"] = json!("javascript");
+    payload["exception"] = json!({ "values": [{
+        "type": "Error",
+        "value": "Card declined for order 7",
+        "stacktrace": { "frames": [
+            { "function": "submitOrders", "filename": "src/app.js", "abs_path": url, "lineno": 4, "colno": 18, "in_app": true },
+            { "function": "chargeCard", "filename": "src/checkout.js", "abs_path": url, "lineno": 3, "colno": 19, "in_app": true,
+              "context_line": "        throw new Error(`Card declined`);" },
+        ] },
+        "raw_stacktrace": { "frames": [
+            { "function": "n", "filename": url, "abs_path": url, "lineno": 1, "colno": 161, "in_app": true },
+            { "function": "e", "filename": url, "abs_path": url, "lineno": 1, "colno": 48, "in_app": true },
+        ] },
+    }] });
+    let (_, symbolicated) = create_event(issue, payload).await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.event.event_id", symbolicated)
+        .equals("detail.exceptions.0.frames.0.function", "chargeCard")
+        .equals("detail.exceptions.0.frames.0.filename", "src/checkout.js")
+        .has_count("detail.exceptions.0.raw_frames", 2)
+        .equals("detail.exceptions.0.raw_frames.0.function", "e")
+        .equals("detail.exceptions.0.raw_frames.0.colno", 48)
+        .equals("detail.exceptions.0.raw_frames.0.filename", url)
+        .equals("detail.exceptions.0.raw_frames.0.source_url", json!(null))
+        .equals("detail.exceptions.0.raw_frames.1.function", "n");
+
+    let token = app::services::api_tokens::create_token(&user, "agent", &["issues:read".to_owned()], None)
+        .await?
+        .expect("a valid token")
+        .plain_text;
+    app.get(format!("/api/v1/issues/{issue}"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("data.exceptions.0.raw_frames.0.colno", 48)
+        .assert_json_path("data.exceptions.0.frames.0.lineno", 3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_event_with_no_source_map_has_null_raw_frames(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    create_event(issue, fixture("laravel-queue-job")).await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.exceptions.0.raw_frames", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_issue_times_are_utc_with_a_z_and_an_issue_can_have_no_event(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let issue = create_issue(

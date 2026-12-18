@@ -485,6 +485,34 @@ async fn a_project_or_an_issue_of_another_organization_is_not_found(app: Applica
 }
 
 #[laravel::test]
+async fn get_issue_gives_the_minified_frames_of_a_symbolicated_event(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let url = "https://shop.example.com/build/assets/app-3f9c2a1b.js";
+    let mut payload = fixture("message-only");
+    payload["exception"] = json!({ "values": [{
+        "type": "Error",
+        "value": "Card declined",
+        "stacktrace": { "frames": [
+            { "function": "chargeCard", "filename": "src/checkout.js", "abs_path": url, "lineno": 3, "in_app": true },
+        ] },
+        "raw_stacktrace": { "frames": [
+            { "function": "e", "filename": url, "abs_path": url, "lineno": 1, "colno": 48, "in_app": true },
+        ] },
+    }] });
+    create_event(shop.issue, payload).await?;
+    let full = token(&shop.owner, &["*"]).await?;
+
+    let detail =
+        data(&app, &full, "get-issue", json!({ "issue_id": shop.issue })).await["untrusted_event_data"].clone();
+
+    assert_eq!(detail["code_locations"][0]["filename"], "src/checkout.js");
+    assert_eq!(detail["exceptions"][0]["raw_frames"][0]["function"], "e");
+    assert_eq!(detail["exceptions"][0]["raw_frames"][0]["colno"], 48);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn get_issue_returns_the_in_app_code_locations_first(app: Application) -> laravel::Result<()> {
     let shop = shop().await?;
     let (_, event_id) = create_event(shop.issue, fixture("laravel-queue-job")).await?;
