@@ -6,26 +6,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+rustybar is now Mothtrap. The name changes in the image, the command, the env variables, the keys, the protocol headers and the SDKs. The data does not move, and the old names keep working until v1.0.0 where an app or a script uses them. The features that v0.5.0 planned (deploys, allowed origins and source maps) move to v0.6.0.
+
+The SDKs have new names and the version 0.2.0: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`. They are not on Packagist or npm yet. The ingest speaks protocol 1.1 (`protocol-v1.1.1` of `amedina068/mothtrap-protocol`).
+
+Read these upgrade notes before you upgrade:
+
+- Back up the database before the upgrade. v0.5.0 adds no migration, but a downgrade is not tested.
+- Change the image name to `ghcr.io/amedina068/mothtrap`. The old image `ghcr.io/amedina068/rustybar` stops at v0.4.0. Keep the volume of the old install. Its default name is `rustybar`. `install.sh` finds the old container and the old volume, and it keeps the volume.
+- The command in the container is `mothtrap`. `docker exec rustybar rustybar <command>` becomes `docker exec mothtrap mothtrap <command>`. There is no alias.
+- Run `mcp:connect` again, because the MCP server names are now `mothtrap` and `mothtrap-admin`.
+- Each user logs in one more time, because the session cookie is now `mothtrap_session`.
+- Rename the `RUSTYBAR_*` variables to `MOTHTRAP_*`. The old names work until v1.0.0. The server logs a warning for each old name at start, and `doctor` lists them.
+- The keys `rbs_` and `rbp_` keep working until v1.0.0. A new key and a rotated key get `mts_` or `mtp_`.
+- An SDK of 0.1.x keeps working with v0.5.0. To move an app to an SDK of 0.2.0, change the package name and the `RUSTYBAR_*` env names of the app. The README of each SDK has the steps.
+
 ### Changed
 
-- The variables of the server start with `MOTHTRAP_`, for example `MOTHTRAP_SPOOL_DIR` and `MOTHTRAP_TOKEN`. The old `RUSTYBAR_*` names work until v1.0.0: the app reads `MOTHTRAP_X` first, then `RUSTYBAR_X`. One helper (`config::env_names`) does this fallback for each variable. When an old name has a value, the server, the queue worker and the scheduler log one warning at start. The new `doctor` check `env_names` lists each old name with its new name. The scripts of the Docker image, `install.sh` and the two compose files also read the old names. `.env.example`, `INSTALL.md`, the README and the docs use the new names. The SDK snippets use the new SDK names, for example `MOTHTRAP_URL` and `MOTHTRAP_KEY`.
-- The image sets the spool folder `/data/spool` in its start script, not in an `ENV` line, so an old `RUSTYBAR_SPOOL_DIR` still works. The folder does not change.
-- Breaking: the image is `ghcr.io/amedina068/mothtrap`. Releases from v0.5.0 go only to this name. The old image `ghcr.io/amedina068/rustybar` stops at v0.4.0. To move, change the image name and keep the volume.
-- Breaking: the binary and the command in the container are `mothtrap`, with no alias. `docker exec rustybar rustybar <command>` becomes `docker exec mothtrap mothtrap <command>`. The Cargo package is `mothtrap`. The library name stays `app`.
-- Breaking: the MCP servers are `mothtrap` and `mothtrap-admin` (`mcp:start mothtrap-admin`). Their server names are `mothtrap` and `mothtrap instance admin`. Run `mcp:connect` again and replace the old MCP config.
-- The default container name of `install.sh` and of the compose files is `mothtrap`. A new install of `install.sh` uses the volume `mothtrap`. When no variable names the container or the volume, `install.sh` looks for the container and the volume `rustybar` of an older install. It keeps the old volume, and it replaces the old container with the container `mothtrap`. The data defaults do not change: `DB_DATABASE=rustybar`, `/data`, `/data/spool` and `/data/.secrets/app_key`.
-- The image sets `APP_NAME=Mothtrap`. The session cookie is now `mothtrap_session`, and the cache prefix changes, so each user logs in one more time. The names of the cache locks and of the heartbeats start with `mothtrap:`. The queued job names keep their old names, so a job that waits in the queue during the upgrade still runs.
-- The s6 services of the image are `mothtrap-web`, `mothtrap-queue`, `mothtrap-scheduler`, `mothtrap-alerts`, `mothtrap-caddy`, `mothtrap-ready` and `mothtrap-init`. The image user is `mothtrap`, with the same uid 33.
-- The ingest speaks protocol 1.1 (`protocol-v1.1.1` of `amedina068/mothtrap-protocol`). The names change, and the old names stay valid until v1.0.0. `docs/ingest-v1.md`, the schema, the OpenAPI document and the Postman collection are the copies of the new tag.
-- A new key and a rotated key get the prefix `mts_` (server) or `mtp_` (browser). The keys `rbs_` and `rbp_` keep working, and each one keeps its prefix. The stored digest of a server key keeps the prefix of the key, so a server key of v0.4.0 still matches. The key check accepts `^(mt|rb)[sp]_[0-9a-f]{32}$`. The PII scrubber filters the four prefixes.
-- The ingest accepts the request header `Mothtrap-Protocol` or `Rustybar-Protocol`. Each answer has `Mothtrap-Protocol: 1.1` and `Rustybar-Protocol: 1.1`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits` with the same value. The CORS answers allow and expose both names. The body field `protocol` is `1.1`.
-- A new event gets the server facts in `contexts.mothtrap`. The normalizer drops a `contexts.mothtrap` and a `contexts.rustybar` that an SDK sends. A stored event keeps its `contexts.rustybar`, and the dashboard, the API and the MCP servers show it as before.
-- The stored values keep the names of protocol 1.0: `project_keys.kind` is `rustybar`, and `source.protocol` of a v1 event is `rustybar`. No JSON value changes.
-- The project JSON of the REST API, the MCP tools and the CLI (`connection`, `project:create`, `project:list`, `project:keys` and `install`) has the new object `mothtrap`, with the same fields as `rustybar`. The object `rustybar` stays until v1.0.0.
-- The generic webhook sends `X-Mothtrap-Event`, `X-Mothtrap-Delivery`, `X-Mothtrap-Timestamp` and `X-Mothtrap-Signature`. Until v1.0.0, it also sends the `X-Rustybar-*` headers with the same values. The `User-Agent` is `mothtrap-webhook/1.0`.
-- The `docs` URL of an ingest error answer points to `https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md`.
-- The contract suite uses `amedina068/mothtrap-protocol` at `protocol-v1.1.1` and the variables `MOTHTRAP_CONTRACT_*`. `scripts/contract-suite.sh` adds a server key and a browser key with the old prefixes, so the scenario `server_legacy_key` runs.
-- The UI, the emails, the error pages, the MCP instructions, `/llms.txt`, `/skill.md`, the README and the docs use the name Mothtrap. The skill name in `/skill.md` is `mothtrap`. The SDK snippets and the migration guides use the SDKs `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue` 0.2.0, with the keys `mts_` and `mtp_`.
+- The variables of the server start with `MOTHTRAP_`, for example `MOTHTRAP_SPOOL_DIR` and `MOTHTRAP_TOKEN`. The old `RUSTYBAR_*` names work until v1.0.0: the app reads `MOTHTRAP_X` first, then `RUSTYBAR_X`. One helper (`config::env_names`) does this fallback for each variable. When an old name has a value, the server, the queue worker and the scheduler log one warning at start. The new `doctor` check `env_names` lists each old name with its new name. The scripts of the Docker image, `install.sh` and the two compose files also read the old names. `.env.example`, `INSTALL.md`, the README and the docs use the new names. The SDK snippets use the new SDK names, for example `MOTHTRAP_URL` and `MOTHTRAP_KEY`. (#204)
+- The image sets the spool folder `/data/spool` in its start script, not in an `ENV` line, so an old `RUSTYBAR_SPOOL_DIR` still works. The folder does not change. (#204)
+- Breaking: the image is `ghcr.io/amedina068/mothtrap`. Releases from v0.5.0 go only to this name. The old image `ghcr.io/amedina068/rustybar` stops at v0.4.0. To move, change the image name and keep the volume. (#205)
+- Breaking: the binary and the command in the container are `mothtrap`, with no alias. `docker exec rustybar rustybar <command>` becomes `docker exec mothtrap mothtrap <command>`. The Cargo package is `mothtrap`. The library name stays `app`. (#205)
+- Breaking: the MCP servers are `mothtrap` and `mothtrap-admin` (`mcp:start mothtrap-admin`). Their server names are `mothtrap` and `mothtrap instance admin`. Run `mcp:connect` again and replace the old MCP config. (#205)
+- The default container name of `install.sh` and of the compose files is `mothtrap`. A new install of `install.sh` uses the volume `mothtrap`. When no variable names the container or the volume, `install.sh` looks for the container and the volume `rustybar` of an older install. It keeps the old volume, and it replaces the old container with the container `mothtrap`. The data defaults do not change: `DB_DATABASE=rustybar`, `/data`, `/data/spool` and `/data/.secrets/app_key`. (#205)
+- The image sets `APP_NAME=Mothtrap`. The session cookie is now `mothtrap_session`, and the cache prefix changes, so each user logs in one more time. The names of the cache locks and of the heartbeats start with `mothtrap:`. The queued job names keep their old names, so a job that waits in the queue during the upgrade still runs. (#205)
+- The s6 services of the image are `mothtrap-web`, `mothtrap-queue`, `mothtrap-scheduler`, `mothtrap-alerts`, `mothtrap-caddy`, `mothtrap-ready` and `mothtrap-init`. The image user is `mothtrap`, with the same uid 33. (#205)
+- The ingest speaks protocol 1.1 (`protocol-v1.1.1` of `amedina068/mothtrap-protocol`). The names change, and the old names stay valid until v1.0.0. `docs/ingest-v1.md`, the schema, the OpenAPI document and the Postman collection are the copies of the new tag. (#206)
+- A new key and a rotated key get the prefix `mts_` (server) or `mtp_` (browser). The keys `rbs_` and `rbp_` keep working, and each one keeps its prefix. The stored digest of a server key keeps the prefix of the key, so a server key of v0.4.0 still matches. The key check accepts `^(mt|rb)[sp]_[0-9a-f]{32}$`. The PII scrubber filters the four prefixes. (#206)
+- The ingest accepts the request header `Mothtrap-Protocol` or `Rustybar-Protocol`. Each answer has `Mothtrap-Protocol: 1.1` and `Rustybar-Protocol: 1.1`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits` with the same value. The CORS answers allow and expose both names. The body field `protocol` is `1.1`. (#206)
+- A new event gets the server facts in `contexts.mothtrap`. The normalizer drops a `contexts.mothtrap` and a `contexts.rustybar` that an SDK sends. A stored event keeps its `contexts.rustybar`, and the dashboard, the API and the MCP servers show it as before. (#206)
+- The stored values keep the names of protocol 1.0: `project_keys.kind` is `rustybar`, and `source.protocol` of a v1 event is `rustybar`. No JSON value changes. (#206)
+- The project JSON of the REST API, the MCP tools and the CLI (`connection`, `project:create`, `project:list`, `project:keys` and `install`) has the new object `mothtrap`, with the same fields as `rustybar`. The object `rustybar` stays until v1.0.0. (#206)
+- The generic webhook sends `X-Mothtrap-Event`, `X-Mothtrap-Delivery`, `X-Mothtrap-Timestamp` and `X-Mothtrap-Signature`. Until v1.0.0, it also sends the `X-Rustybar-*` headers with the same values. The `User-Agent` is `mothtrap-webhook/1.0`. (#206)
+- The `docs` URL of an ingest error answer points to `https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md`. (#206)
+- The contract suite uses `amedina068/mothtrap-protocol` at `protocol-v1.1.1` and the variables `MOTHTRAP_CONTRACT_*`. `scripts/contract-suite.sh` adds a server key and a browser key with the old prefixes, so the scenario `server_legacy_key` runs. (#206)
+- The UI, the emails, the error pages, the MCP instructions, `/llms.txt`, `/skill.md`, the README and the docs use the name Mothtrap. The skill name in `/skill.md` is `mothtrap`. The SDK snippets and the migration guides use the SDKs `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue` 0.2.0, with the keys `mts_` and `mtp_`. (#207)
 
 ## [0.4.0] - 2026-12-17
 
@@ -676,7 +693,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/rustybar/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/amedina068/mothtrap/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/amedina068/rustybar/compare/v0.3.7...v0.4.0
 [0.3.7]: https://github.com/amedina068/rustybar/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/amedina068/rustybar/compare/v0.3.5...v0.3.6
