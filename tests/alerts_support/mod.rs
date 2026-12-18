@@ -165,3 +165,18 @@ pub fn fake_http(app: &Application) -> std::sync::Arc<WebhookHttp> {
 pub fn flash(response: &laravel::testing::TestResponse) -> Value {
     response.session("inertia.flash_data").cloned().unwrap_or(Value::Null)
 }
+
+/// Asserts that an invalid form flashed its old input without the secret field and without its
+/// value. Use it after a form request with `from(..)`, so the error redirects back.
+#[track_caller]
+pub fn assert_secret_not_flashed(response: &laravel::testing::TestResponse, field: &str, secret: &str) {
+    response.assert_session_missing_input(field);
+
+    let old_input = response
+        .session("_old_input")
+        .expect("the invalid form flashes its old input");
+    assert!(
+        !old_input.to_string().contains(secret),
+        "The old input holds the value of `{field}`: {old_input}"
+    );
+}
