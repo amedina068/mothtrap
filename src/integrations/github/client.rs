@@ -111,6 +111,32 @@ pub async fn send(
     auth: &Auth,
     body: Option<&Value>,
 ) -> Result<GithubResponse, GithubError> {
+    send_accepting(app_web_url, method, url, auth, body, "application/vnd.github+json").await
+}
+
+/// One call to the OAuth routes of the web host. They answer JSON only for `application/json`.
+pub async fn call_oauth<T: DeserializeOwned>(app_web_url: &str, url: &str, body: &Value) -> Result<T, GithubError> {
+    let response = send_accepting(
+        app_web_url,
+        Method::POST,
+        url,
+        &Auth::None,
+        Some(body),
+        "application/json",
+    )
+    .await?;
+
+    serde_json::from_slice(&response.body).map_err(|_| GithubError::BadAnswer)
+}
+
+async fn send_accepting(
+    app_web_url: &str,
+    method: Method,
+    url: &str,
+    auth: &Auth,
+    body: Option<&Value>,
+    accept: &str,
+) -> Result<GithubResponse, GithubError> {
     let http = laravel::resolve::<GithubHttp>()
         .await
         .map_err(|_| GithubError::Connection)?;
@@ -119,7 +145,7 @@ pub async fn send(
         .await
         .map_err(|refused| GithubError::Refused(refused.0))?;
     let mut headers = vec![
-        ("accept".to_owned(), "application/vnd.github+json".to_owned()),
+        ("accept".to_owned(), accept.to_owned()),
         ("user-agent".to_owned(), user_agent()),
         ("x-github-api-version".to_owned(), API_VERSION.to_owned()),
     ];

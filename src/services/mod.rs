@@ -6,6 +6,7 @@ pub mod app_logs;
 pub mod app_url;
 pub mod code_links;
 pub mod current_organization;
+pub mod github_state;
 pub mod heartbeats;
 pub mod ingest_health;
 pub mod instance_doctor;

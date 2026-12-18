@@ -4,6 +4,7 @@ import {
     FolderKanban,
     KeyRound,
     Plug,
+    Puzzle,
     Radio,
     Settings2,
     Tag,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 
 import { index as channelsIndex } from '@/routes/channels';
+import { index as integrationsIndex } from '@/routes/integrations';
 import { index as membersIndex } from '@/routes/members';
 import { firstEvent, index as projectsIndex } from '@/routes/projects';
 import { index as alertsIndex } from '@/routes/projects/alerts';
@@ -48,6 +50,7 @@ export const organizationNav: NavItem[] = [
     },
     { title: 'Members', href: membersIndex().url, icon: Users },
     { title: 'Channels', href: channelsIndex().url, icon: Radio },
+    { title: 'Integrations', href: integrationsIndex().url, icon: Puzzle },
 ];
 
 /** True when `url` (the Inertia page URL) is the page of the item. */

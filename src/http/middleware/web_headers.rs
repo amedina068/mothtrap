@@ -30,6 +30,12 @@ static DEV_SERVER: FileCache<Option<String>> = FileCache::new();
 /// Length of the CSP nonce, as the nonce of `Vite::useCspNonce()` in the PHP app.
 const NONCE_LENGTH: usize = 40;
 
+/// One more origin for the `form-action` source of the CSP of one response. A handler puts it in
+/// the response extensions when its page posts a form to another site, for example the manifest
+/// form of the GitHub App.
+#[derive(Debug, Clone)]
+pub struct FormActionOrigin(pub String);
+
 /// Whether a user is signed in at the end of the request. `track_signed_in_user` sets it, because
 /// the session starts after `security_headers` runs.
 #[derive(Clone, Default)]
@@ -49,9 +55,16 @@ pub async fn security_headers(mut request: Request, next: Next) -> Response {
     let config = laravel::config();
     let public = config.app.base_path.join("public");
     let dev_server = DEV_SERVER.get(&public.join("hot"), || dev_server(&public));
-    let policy = policy(&nonce, app_origin(&config.app.url).as_deref(), dev_server.as_deref());
+    let app = app_origin(&config.app.url);
 
-    let mut response = next.run(request).await.with_headers([
+    let response = next.run(request).await;
+    let form_action = response
+        .extensions()
+        .get::<FormActionOrigin>()
+        .and_then(|origin| origin_of(&origin.0));
+    let policy = policy(&nonce, app.as_deref(), dev_server.as_deref(), form_action.as_deref());
+
+    let mut response = response.with_headers([
         ("x-frame-options", "DENY"),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "strict-origin-when-cross-origin"),
@@ -85,14 +98,16 @@ pub async fn track_signed_in_user(auth: Auth<User>, request: Request, next: Next
     response
 }
 
-/// The CSP of the PHP app. The code removes the empty and the repeated sources.
-pub fn policy(nonce: &str, app: Option<&str>, dev: Option<&str>) -> String {
+/// The CSP of the PHP app, with one more origin in `form-action` when a page posts a form to
+/// another site. The code removes the empty and the repeated sources.
+pub fn policy(nonce: &str, app: Option<&str>, dev: Option<&str>, form: Option<&str>) -> String {
     let nonce = format!("'nonce-{nonce}'");
     let dev_socket = dev.map(|dev| dev.replacen("http", "ws", 1));
-    let (app, dev, dev_socket) = (
+    let (app, dev, dev_socket, form) = (
         app.unwrap_or_default(),
         dev.unwrap_or_default(),
         dev_socket.unwrap_or_default(),
+        form.unwrap_or_default(),
     );
 
     let directives: [(&str, Vec<&str>); 10] = [
@@ -104,7 +119,7 @@ pub fn policy(nonce: &str, app: Option<&str>, dev: Option<&str>) -> String {
         ("connect-src", vec!["'self'", app, dev, &dev_socket]),
         ("object-src", vec!["'none'"]),
         ("base-uri", vec!["'self'"]),
-        ("form-action", vec!["'self'", app]),
+        ("form-action", vec!["'self'", app, form]),
         ("frame-ancestors", vec!["'none'"]),
     ];
 
@@ -159,7 +174,7 @@ mod tests {
     #[test]
     fn the_policy_is_the_policy_of_the_php_app() {
         assert_eq!(
-            policy("abc", Some("http://localhost:8000"), None),
+            policy("abc", Some("http://localhost:8000"), None, None),
             "default-src 'self'; script-src 'self' 'nonce-abc' http://localhost:8000; \
              style-src 'self' 'unsafe-inline' http://localhost:8000; \
              img-src 'self' data: blob: http://localhost:8000; font-src 'self' data: http://localhost:8000; \
@@ -170,7 +185,7 @@ mod tests {
 
     #[test]
     fn the_dev_server_and_its_socket_join_the_policy() {
-        let policy = policy("abc", Some("http://localhost:8000"), Some("http://[::1]:5173"));
+        let policy = policy("abc", Some("http://localhost:8000"), Some("http://[::1]:5173"), None);
 
         assert!(policy.contains("script-src 'self' 'nonce-abc' http://localhost:8000 http://[::1]:5173;"));
         assert!(policy.contains("connect-src 'self' http://localhost:8000 http://[::1]:5173 ws://[::1]:5173;"));
@@ -179,7 +194,10 @@ mod tests {
 
     #[test]
     fn the_policy_drops_a_missing_origin() {
-        assert!(policy("abc", None, None).starts_with("default-src 'self'; script-src 'self' 'nonce-abc'; "));
+        assert!(
+            policy("abc", None, None, Some("https://github.com")).contains("form-action 'self' https://github.com; ")
+        );
+        assert!(policy("abc", None, None, None).starts_with("default-src 'self'; script-src 'self' 'nonce-abc'; "));
     }
 
     #[test]

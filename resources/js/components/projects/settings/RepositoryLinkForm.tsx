@@ -1,19 +1,39 @@
 import { useForm } from '@inertiajs/react';
 import { ExternalLink } from 'lucide-react';
 
+import { Banner } from '@/components/common/Banner';
 import { Field, FieldShell } from '@/components/common/Field';
+import { SelectField } from '@/components/common/SelectField';
 import { Button } from '@/components/ui/button';
+import {
+    NativeSelectOptGroup,
+    NativeSelectOption,
+} from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { destroy, update } from '@/routes/projects/repository';
-import type { RepositoryLink, RepositorySettings } from '@/types/projects';
+import type {
+    GithubRepositories,
+    RepositoryLink,
+    RepositorySettings,
+} from '@/types/projects';
 
 type RepositoryLinkFormProps = {
     projectId: number;
     /** Undefined while the deferred prop loads. */
     repository: RepositorySettings | undefined;
+    /**
+     * The repositories of the GitHub installations. Null with no
+     * installation, undefined while the deferred prop loads.
+     */
+    github?: GithubRepositories | null;
     canUpdate: boolean;
 };
+
+/** The value of a picker option: the installation id and the repository id. */
+function pickKey(installationId: number, repositoryId: number): string {
+    return `${installationId}:${repositoryId}`;
+}
 
 const PREFIX_EXAMPLES = [
     ['Docker image', '/var/www/html/'],
@@ -36,18 +56,38 @@ function listError(
 function LinkForm({
     projectId,
     link,
+    github,
     canUpdate,
 }: {
     projectId: number;
     link: RepositoryLink | null;
+    github: GithubRepositories | null | undefined;
     canUpdate: boolean;
 }) {
     const form = useForm({
         repository: link ? `${link.owner}/${link.name}` : '',
+        picked:
+            link?.github_installation_id && link.github_repository_id
+                ? pickKey(
+                      link.github_installation_id,
+                      link.github_repository_id,
+                  )
+                : '',
         default_branch: link?.default_branch ?? 'main',
         source_root: link?.source_root ?? '',
         strip_prefixes: (link?.strip_prefixes ?? []).join('\n'),
     });
+    const installations = github?.installations ?? [];
+    const choices = installations.flatMap((installation) =>
+        installation.repositories.map((repository) => ({
+            key: pickKey(installation.id, repository.id),
+            repository,
+        })),
+    );
+    const picking = choices.length > 0;
+    const pickedIsListed = choices.some(
+        (choice) => choice.key === form.data.picked,
+    );
     const remove = useForm({});
     const errors: Partial<Record<string, string>> = form.errors;
     const disabled = !canUpdate;
@@ -62,10 +102,25 @@ function LinkForm({
                     const [owner = '', ...rest] = data.repository
                         .trim()
                         .split('/');
+                    // With no list (no installation, an error or a load),
+                    // the saved repository keeps its GitHub ids while its
+                    // name does not change.
+                    const keepSaved =
+                        !picking &&
+                        link !== null &&
+                        data.repository.trim() === `${link.owner}/${link.name}`;
+                    const sendIds =
+                        data.picked !== '' &&
+                        (picking ? pickedIsListed : keepSaved);
+                    const [installationId, repositoryId] = sendIds
+                        ? data.picked.split(':').map(Number)
+                        : [null, null];
 
                     return {
                         owner,
                         name: rest.join('/'),
+                        github_installation_id: installationId,
+                        github_repository_id: repositoryId,
                         default_branch: data.default_branch,
                         source_root: data.source_root,
                         strip_prefixes: data.strip_prefixes
@@ -77,20 +132,98 @@ function LinkForm({
                 form.submit(update(projectId), { preserveScroll: true });
             }}
         >
-            <Field
-                name="repository"
-                label="GitHub repository"
-                placeholder="acme/shop"
-                autoComplete="off"
-                spellCheck={false}
-                value={form.data.repository}
-                onChange={(event) =>
-                    form.setData('repository', event.target.value)
-                }
-                hint="The owner and the name, for example acme/shop."
-                error={errors.owner ?? errors.name ?? errors.web_url}
-                disabled={disabled}
-            />
+            {link?.access_lost && (
+                <Banner
+                    variant="warning"
+                    title="The GitHub installation lost access to this repository."
+                >
+                    The code links still work. To use the GitHub App for this
+                    repository, add it to the installation on GitHub, or pick
+                    another repository.
+                </Banner>
+            )}
+            {picking && (
+                <SelectField
+                    name="picked"
+                    label="Repository on GitHub"
+                    value={pickedIsListed ? form.data.picked : ''}
+                    onChange={(event) => {
+                        const choice = choices.find(
+                            (item) => item.key === event.target.value,
+                        );
+
+                        form.setData('picked', choice ? choice.key : '');
+
+                        if (choice) {
+                            form.setData(
+                                'repository',
+                                choice.repository.full_name,
+                            );
+                            form.setData(
+                                'default_branch',
+                                choice.repository.default_branch,
+                            );
+                        }
+                    }}
+                    hint="The repositories that the GitHub App can read. Pick one, or type a repository."
+                    error={errors.github_repository_id}
+                    disabled={disabled}
+                >
+                    <NativeSelectOption value="">
+                        Type a repository
+                    </NativeSelectOption>
+                    {installations.map((installation) => (
+                        <NativeSelectOptGroup
+                            key={installation.id}
+                            label={installation.account_login}
+                        >
+                            {installation.repositories.map((repository) => (
+                                <NativeSelectOption
+                                    key={repository.id}
+                                    value={pickKey(
+                                        installation.id,
+                                        repository.id,
+                                    )}
+                                >
+                                    {repository.full_name}
+                                </NativeSelectOption>
+                            ))}
+                        </NativeSelectOptGroup>
+                    ))}
+                </SelectField>
+            )}
+            {installations
+                .filter((installation) => installation.error)
+                .map((installation) => (
+                    <p
+                        key={installation.id}
+                        className="text-sm text-muted-foreground"
+                    >
+                        GitHub did not list the repositories of{' '}
+                        {installation.account_login}. {installation.error}
+                    </p>
+                ))}
+            {(!picking || !pickedIsListed) && (
+                <Field
+                    name="repository"
+                    label="GitHub repository"
+                    placeholder="acme/shop"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={form.data.repository}
+                    onChange={(event) =>
+                        form.setData('repository', event.target.value)
+                    }
+                    hint="The owner and the name, for example acme/shop."
+                    error={
+                        errors.owner ??
+                        errors.name ??
+                        errors.web_url ??
+                        errors.github_repository_id
+                    }
+                    disabled={disabled}
+                />
+            )}
             <div className="grid items-start gap-6 sm:grid-cols-2">
                 <Field
                     name="default_branch"
@@ -282,6 +415,7 @@ function Preview({
 export function RepositoryLinkForm({
     projectId,
     repository,
+    github,
     canUpdate,
 }: RepositoryLinkFormProps) {
     if (repository === undefined) {
@@ -301,6 +435,7 @@ export function RepositoryLinkForm({
                 key={JSON.stringify(repository.link)}
                 projectId={projectId}
                 link={repository.link}
+                github={github}
                 canUpdate={canUpdate}
             />
             {repository.preview && <Preview preview={repository.preview} />}
