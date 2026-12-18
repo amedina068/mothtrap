@@ -43,7 +43,7 @@ The screenshots show the demo data of `rustybar demo`.
 - **Alerts.** Email, Slack, Discord and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** rustybar records each release and each environment that the SDKs send.
 - **PII scrubbing.** Before rustybar stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the rustybar SDKs. Each project can add its own rules.
-- **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`RUSTYBAR_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
+- **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** rustybar removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
 - **Agent-first.** Each rustybar command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue.
@@ -72,7 +72,7 @@ These features are not in v0.4.0:
 
 The SDKs are pre-1.0 (0.1.x). Their options can change before 1.0. Each SDK needs rustybar v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
 
-The server key (`rbs_`) is a secret. Keep it in the back end. The browser key (`rbp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`RUSTYBAR_BROWSER_RATE_LIMIT`, 100 each minute by default).
+The server key (`rbs_`) is a secret. Keep it in the back end. The browser key (`rbp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
 Until v1.0.0, rustybar also accepts the official Sentry SDKs and Rollbar SDKs. The [SDK compat suite](compat/README.md) tests them. To move an app to a rustybar SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 
@@ -99,8 +99,8 @@ Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends
 2. Add the URL and the server key to .env and to the secrets of the deploy. The Keys page shows the server key one time, when it is new or after a rotate.
 
    ```dotenv
-   RUSTYBAR_URL=https://rustybar.example.com
-   RUSTYBAR_KEY=rbs_...
+   MOTHTRAP_URL=https://rustybar.example.com
+   MOTHTRAP_KEY=rbs_...
    ```
 
 3. Add the rustybar channel to config/logging.php, and add it to the stack channel.
@@ -137,8 +137,8 @@ Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends
 2. Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.
 
    ```dotenv
-   RUSTYBAR_URL=https://rustybar.example.com
-   RUSTYBAR_KEY=rbs_...
+   MOTHTRAP_URL=https://rustybar.example.com
+   MOTHTRAP_KEY=rbs_...
    ```
 
 3. Start the SDK as early as possible, for example in public/index.php.
@@ -167,9 +167,9 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 2. Add the URL and the browser key to .env.
 
    ```dotenv
-   VITE_RUSTYBAR_URL=https://rustybar.example.com
-   VITE_RUSTYBAR_BROWSER_KEY=rbp_...
-   VITE_RUSTYBAR_RELEASE="${RUSTYBAR_RELEASE}"
+   VITE_MOTHTRAP_URL=https://rustybar.example.com
+   VITE_MOTHTRAP_BROWSER_KEY=rbp_...
+   VITE_MOTHTRAP_RELEASE="${MOTHTRAP_RELEASE}"
    ```
 
 3. In resources/js/app.js (or app.ts), install the plugin in setup of createInertiaApp. The SSR entry needs no change.
@@ -182,10 +182,10 @@ The browser key is public. Each visitor of the page can read it. Never put the s
    // in setup({ el, App, props, plugin }):
    const app = createApp({ render: () => h(App, props) }).use(plugin)
    app.use(createRustybar({
-     url: import.meta.env.VITE_RUSTYBAR_URL,
-     key: import.meta.env.VITE_RUSTYBAR_BROWSER_KEY,
+     url: import.meta.env.VITE_MOTHTRAP_URL,
+     key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,
      environment: import.meta.env.MODE,
-     release: import.meta.env.VITE_RUSTYBAR_RELEASE,
+     release: import.meta.env.VITE_MOTHTRAP_RELEASE,
    }))
    instrumentInertia(router, {
      user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),
@@ -591,9 +591,9 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `rustybar doctor` warns when requests come from a private address that is not a trusted proxy.
 - Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `rustybar doctor` warns about `*`.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
-- The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
-- To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `RUSTYBAR_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
-- To run the queue worker in a separate container, set `RUSTYBAR_QUEUE_WORKER=false`.
+- The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
+- To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
+- To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/rustybar .`
 
@@ -638,9 +638,9 @@ Read https://raw.githubusercontent.com/amedina068/rustybar/main/INSTALL.md and i
 The agent installs the app, creates the owner and makes an API token. Its last step gives you two lines that connect your agent to the MCP server of the instance. The first line exports the token. The second line reads the token from that variable, so the token is not in the command:
 
 ```bash
-export RUSTYBAR_TOKEN='<token>'
+export MOTHTRAP_TOKEN='<token>'
 claude mcp add --transport http rustybar https://errors.example.com/mcp \
-  --header "Authorization: Bearer ${RUSTYBAR_TOKEN}"
+  --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
 To show the lines again, run `docker exec rustybar rustybar mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
@@ -696,7 +696,7 @@ To upgrade from v0.3.4, read the v0.3.5 section of [CHANGELOG.md](CHANGELOG.md).
 
 To upgrade from v0.3.5, read the v0.3.6 section of [CHANGELOG.md](CHANGELOG.md). A restart on SQLite takes a few seconds, not about 13 seconds. The REST API and the MCP servers answer faster on Postgres under ingest load. Their rate limits now count in memory, so a restart sets the counts back to zero.
 
-To upgrade from v0.3.6, read the v0.3.7 section of [CHANGELOG.md](CHANGELOG.md). v0.3.7 corrects security faults in the ingest and the PII scrubber, and faults of the spool that lost accepted events. Before the upgrade, make sure that `MAIL_PORT`, `RUSTYBAR_API_RATE_LIMIT`, `AUTH_PASSWORD_TIMEOUT` and `RUSTYBAR_SPOOL_MAX_MB` have valid values. A value that is not valid now stops the start of the app.
+To upgrade from v0.3.6, read the v0.3.7 section of [CHANGELOG.md](CHANGELOG.md). v0.3.7 corrects security faults in the ingest and the PII scrubber, and faults of the spool that lost accepted events. Before the upgrade, make sure that `MAIL_PORT`, `MOTHTRAP_API_RATE_LIMIT`, `AUTH_PASSWORD_TIMEOUT` and `MOTHTRAP_SPOOL_MAX_MB` have valid values. A value that is not valid now stops the start of the app.
 
 To upgrade from v0.3.7 or from v0.4.0-beta.1, read the v0.4.0 section of [CHANGELOG.md](CHANGELOG.md). Back up the database first, because a downgrade is not tested. The Sentry DSNs and the Rollbar tokens keep working, but they are deprecated. Each existing project gets a server key and a browser key. Rotate the server key on the Keys page to get a key that an app can use. Before a downgrade to v0.3.7, let the spool drain.
 
@@ -748,7 +748,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 
 Run a command in the container: `docker exec rustybar rustybar doctor`.
 
-The ingest has its own health route, `/healthz`. It answers `503` when the database does not answer. The container serves it on port 8080. On the host, use the port of the container: 8080 by default, or the `RUSTYBAR_HTTP_PORT` of the installer.
+The ingest has its own health route, `/healthz`. It answers `503` when the database does not answer. The container serves it on port 8080. On the host, use the port of the container: 8080 by default, or the `MOTHTRAP_HTTP_PORT` of the installer.
 
 ```bash
 curl http://localhost:8080/healthz

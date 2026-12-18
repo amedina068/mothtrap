@@ -11,7 +11,7 @@ name: rustybar-compat
 
 services:
   rustybar-core:
-    image: ${RUSTYBAR_IMAGE:-rustybar-compat:local}
+    image: ${MOTHTRAP_IMAGE:-rustybar-compat:local}
     container_name: rustybar-compat-core
     environment:
       APP_URL: http://rustybar:8080

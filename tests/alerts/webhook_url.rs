@@ -42,7 +42,7 @@ const BLOCKED: &[&str] = &[
 
 fn app_with_private_webhooks() -> Application {
     app::testing::configure()
-        .with_env("RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS", "true")
+        .with_env("MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS", "true")
         .create()
 }
 

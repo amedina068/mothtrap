@@ -3,14 +3,14 @@
 #   sync, null  no worker, because no job waits in a queue
 #   other       queue:work, for example with the database queue of the image
 #
-# Set RUSTYBAR_QUEUE_WORKER=false when another container runs the worker.
+# Set MOTHTRAP_QUEUE_WORKER=false when another container runs the worker.
 #
 # The worker writes no line for each job. The error of a failed job still
-# goes to the log. Set RUSTYBAR_QUEUE_VERBOSE=true to see a line for each job.
+# goes to the log. Set MOTHTRAP_QUEUE_VERBOSE=true to see a line for each job.
 # The worker stops after one hour, and s6 starts a new process.
 . /etc/rustybar/env.sh
 
-if [ "${RUSTYBAR_QUEUE_WORKER:-true}" != "true" ]; then
+if [ "${MOTHTRAP_QUEUE_WORKER:-true}" != "true" ]; then
     exec s6-pause
 fi
 
@@ -21,7 +21,7 @@ case "${QUEUE_CONNECTION:-sync}" in
 esac
 
 quiet="--quiet"
-[ "${RUSTYBAR_QUEUE_VERBOSE:-false}" = "true" ] && quiet=""
+[ "${MOTHTRAP_QUEUE_VERBOSE:-false}" = "true" ] && quiet=""
 
 # shellcheck disable=SC2086
 exec /app/rustybar queue:work "${QUEUE_CONNECTION}" $quiet \

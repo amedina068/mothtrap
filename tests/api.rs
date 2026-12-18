@@ -728,7 +728,7 @@ async fn the_releases(app: Application) -> laravel::Result<()> {
 
 fn limited_app() -> Application {
     app::testing::configure()
-        .with_env("RUSTYBAR_API_RATE_LIMIT", "2")
+        .with_env("MOTHTRAP_API_RATE_LIMIT", "2")
         .create()
 }
 

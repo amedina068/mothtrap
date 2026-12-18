@@ -7,7 +7,7 @@
 //!   URL to `tests/e2e/.state/first-run.json`.
 //! - `e2e:first-run event <project id>` writes the first event of a project, as the ingest does.
 //!
-//! Each command refuses to run without `RUSTYBAR_E2E=1`, and on a database whose name does not
+//! Each command refuses to run without `MOTHTRAP_E2E=1`, and on a database whose name does not
 //! contain `e2e`, so it cannot delete a development database.
 
 use std::path::PathBuf;
@@ -98,11 +98,11 @@ pub async fn first_run(
     Ok(())
 }
 
-/// Stops the command unless `RUSTYBAR_E2E=1` and the database name contains `e2e`.
+/// Stops the command unless `MOTHTRAP_E2E=1` and the database name contains `e2e`.
 async fn guard() -> laravel::Result<()> {
-    if std::env::var("RUSTYBAR_E2E").as_deref() != Ok("1") {
+    if std::env::var("MOTHTRAP_E2E").as_deref() != Ok("1") {
         return Err(laravel::Error::msg(
-            "Set RUSTYBAR_E2E=1 to use the e2e database. This command deletes every table.",
+            "Set MOTHTRAP_E2E=1 to use the e2e database. This command deletes every table.",
         ));
     }
 

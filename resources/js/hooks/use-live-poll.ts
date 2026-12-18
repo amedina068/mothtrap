@@ -10,7 +10,7 @@ import {
 declare global {
     interface Window {
         /** Test hook: the e2e suite sets a short poll interval here. */
-        __RUSTYBAR_LIVE_POLL_MS__?: number;
+        __MOTHTRAP_LIVE_POLL_MS__?: number;
     }
 }
 
@@ -47,7 +47,7 @@ function subscribeToVisibility(onChange: () => void): () => void {
 }
 
 function testInterval(): number | null {
-    const value = window.__RUSTYBAR_LIVE_POLL_MS__;
+    const value = window.__MOTHTRAP_LIVE_POLL_MS__;
 
     return typeof value === 'number' && value > 0 ? value : null;
 }

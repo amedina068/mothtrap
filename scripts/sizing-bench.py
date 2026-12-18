@@ -287,7 +287,7 @@ def wait_up(timeout=300):
 def start(args):
     cleanup()
     sh("docker", "network", "create", NET)
-    env = ["-e", "RUSTYBAR_DEFAULT_RATE_LIMIT=0"]
+    env = ["-e", "MOTHTRAP_DEFAULT_RATE_LIMIT=0"]
     if args.db == "pgsql":
         sh("docker", "run", "-d", "--name", PG, "--network", NET, "--cpus", str(args.cpus),
            "--cpuset-cpus", args.pg_cpuset, "--memory", args.memory, "--memory-swap", args.memory,

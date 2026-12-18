@@ -46,8 +46,8 @@ fn spool_app() -> Application {
         .keep();
 
     app::testing::configure()
-        .with_env("RUSTYBAR_SPOOL_DIR", folder.to_string_lossy().as_ref())
-        .with_env("RUSTYBAR_SPOOL_MAX_MB", "1")
+        .with_env("MOTHTRAP_SPOOL_DIR", folder.to_string_lossy().as_ref())
+        .with_env("MOTHTRAP_SPOOL_MAX_MB", "1")
         .create()
 }
 
@@ -73,14 +73,22 @@ fn any_proxy_app() -> Application {
     app::testing::configure().with_env("TRUSTED_PROXIES", "*").create()
 }
 
+/// An app with the names of v0.4.0: `RUSTYBAR_INGEST` and `RUSTYBAR_API_RATE_LIMIT`.
+fn old_env_names_app() -> Application {
+    app::testing::configure()
+        .with_env("RUSTYBAR_INGEST", "false")
+        .with_env("RUSTYBAR_API_RATE_LIMIT", "120")
+        .create()
+}
+
 fn ingest_off_app() -> Application {
-    app::testing::configure().with_env("RUSTYBAR_INGEST", "false").create()
+    app::testing::configure().with_env("MOTHTRAP_INGEST", "false").create()
 }
 
 fn token_url_app() -> Application {
     app::testing::configure()
         .with_env(
-            "RUSTYBAR_INGEST_HEALTH_URL",
+            "MOTHTRAP_INGEST_HEALTH_URL",
             format!("http://127.0.0.1:8081/healthz?key={TOKEN}"),
         )
         .create()
@@ -310,10 +318,12 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
             "app_debug",
             "trusted_proxies",
             "legacy_protocols",
+            "env_names",
         ]
     );
 
     for id in [
+        "env_names",
         "database",
         "migrations",
         "schema_marker",
@@ -702,6 +712,40 @@ async fn doctor_lists_the_projects_with_legacy_traffic(app: Application) -> lara
         .await?;
     let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "legacy_protocols")["status"], "ok");
+
+    Ok(())
+}
+
+#[laravel::test(app = old_env_names_app)]
+async fn doctor_lists_the_old_variable_names(app: Application) -> laravel::Result<()> {
+    let _http = healthy();
+    owner().await?;
+
+    let (code, json, _) = run_json(&app, &["doctor"]).await;
+    let names = check(&json, "env_names");
+    assert_eq!(names["status"], "warn");
+    assert_eq!(
+        names["message"],
+        "These variables have an old name: RUSTYBAR_API_RATE_LIMIT (use MOTHTRAP_API_RATE_LIMIT), RUSTYBAR_INGEST (use MOTHTRAP_INGEST). The old names work until v1.0.0. Rename them."
+    );
+    assert_eq!(
+        names["env_names"],
+        json!([
+            {"old": "RUSTYBAR_API_RATE_LIMIT", "new": "MOTHTRAP_API_RATE_LIMIT"},
+            {"old": "RUSTYBAR_INGEST", "new": "MOTHTRAP_INGEST"},
+        ])
+    );
+    assert!(check(&json, "app_key").get("env_names").is_none());
+    // The old name still works: the ingest check is off.
+    assert_eq!(check(&json, "ingest")["status"], "ok");
+    assert!(code <= 1);
+
+    let text = app.command("doctor").await;
+    let output = text.output();
+    assert!(
+        output.contains("env_names  These variables have an old name"),
+        "{output}"
+    );
 
     Ok(())
 }

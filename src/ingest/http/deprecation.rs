@@ -6,7 +6,7 @@
 //!
 //! - `Deprecation: @<unix time>` (RFC 9745), with the release time of v0.4.0.
 //! - `Link: <APP_URL/docs/migrate>; rel="deprecation"`, the page with the migration guides.
-//! - `Sunset: <HTTP date>` (RFC 8594), only when `RUSTYBAR_LEGACY_SUNSET` has a value.
+//! - `Sunset: <HTTP date>` (RFC 8594), only when `MOTHTRAP_LEGACY_SUNSET` has a value.
 
 use axum::http::HeaderValue;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -24,7 +24,7 @@ pub const DEPRECATED_AT: i64 = 1_797_543_900;
 pub const MIGRATE_PATH: &str = "/docs/migrate";
 
 /// The variable with the removal date of the legacy routes.
-pub const SUNSET_VARIABLE: &str = "RUSTYBAR_LEGACY_SUNSET";
+pub const SUNSET_VARIABLE: &str = "MOTHTRAP_LEGACY_SUNSET";
 
 /// Adds the deprecation headers to each answer of the legacy routes.
 #[middleware]
@@ -114,7 +114,7 @@ mod tests {
     fn the_sunset_refuses_other_text() {
         for text in ["", "soon", "2027-13-01", "01/04/2027"] {
             let error = parse_sunset(text).unwrap_err();
-            assert!(error.starts_with("RUSTYBAR_LEGACY_SUNSET is"), "{error}");
+            assert!(error.starts_with("MOTHTRAP_LEGACY_SUNSET is"), "{error}");
         }
     }
 

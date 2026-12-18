@@ -357,7 +357,7 @@ export default function FirstEvent({
                 {serverKey && (
                     <OneTimeSecretBanner
                         title={`Copy the server key ${serverKey.name} now.`}
-                        hint="A rustybar SDK sends with it from the back end (RUSTYBAR_KEY). To get a new value, rotate the key on the keys page."
+                        hint="A rustybar SDK sends with it from the back end (MOTHTRAP_KEY). To get a new value, rotate the key on the keys page."
                         copyLabel="Copy the server key"
                         value={serverKey.value}
                         onDone={() => setServerKey(null)}
@@ -374,12 +374,12 @@ export default function FirstEvent({
                     <div className="flex flex-col gap-6">
                         <SecretField
                             label="rustybar URL"
-                            hint="RUSTYBAR_URL"
+                            hint="MOTHTRAP_URL"
                             value={connection.rustybar.url}
                         />
                         <SecretField
                             label="rustybar server key"
-                            hint="RUSTYBAR_KEY, rbs_"
+                            hint="MOTHTRAP_KEY, rbs_"
                             value={null}
                             missing={
                                 <p>

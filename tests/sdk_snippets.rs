@@ -98,7 +98,7 @@ fn the_rustybar_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes(
         "{laravel}"
     );
     assert!(
-        laravel.contains("RUSTYBAR_URL={{RUSTYBAR_URL}}\nRUSTYBAR_KEY={{RUSTYBAR_SERVER_KEY}}"),
+        laravel.contains("MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{MOTHTRAP_SERVER_KEY}}"),
         "{laravel}"
     );
     assert!(laravel.contains("'driver' => 'rustybar',"), "{laravel}");
@@ -111,7 +111,7 @@ fn the_rustybar_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes(
     let vue = code(2);
     assert!(vue.contains("npm install @rustybar/browser @rustybar/vue"), "{vue}");
     assert!(
-        vue.contains("VITE_RUSTYBAR_BROWSER_KEY={{RUSTYBAR_BROWSER_KEY}}"),
+        vue.contains("VITE_MOTHTRAP_BROWSER_KEY={{MOTHTRAP_BROWSER_KEY}}"),
         "{vue}"
     );
     assert!(vue.contains("app.use(createRustybar({"), "{vue}");
@@ -123,8 +123,8 @@ fn the_rustybar_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes(
     assert!(browser.contains("dist/rustybar.iife.js"), "{browser}");
 
     // The front-end snippets never ask for the server key.
-    assert!(!vue.contains("RUSTYBAR_SERVER_KEY"), "{vue}");
-    assert!(!browser.contains("RUSTYBAR_SERVER_KEY"), "{browser}");
+    assert!(!vue.contains("MOTHTRAP_SERVER_KEY"), "{vue}");
+    assert!(!browser.contains("MOTHTRAP_SERVER_KEY"), "{browser}");
 }
 
 #[test]
@@ -132,9 +132,9 @@ fn the_test_event_sends_a_v1_batch_with_the_server_key() {
     let data = sdk_snippets::data().expect("the data file is valid");
     let code = &data.test_event.code;
 
-    assert!(code.contains("'{{RUSTYBAR_URL}}/api/ingest/v1/batch'"), "{code}");
+    assert!(code.contains("'{{MOTHTRAP_URL}}/api/ingest/v1/batch'"), "{code}");
     assert!(
-        code.contains("-H 'Authorization: Bearer {{RUSTYBAR_SERVER_KEY}}'"),
+        code.contains("-H 'Authorization: Bearer {{MOTHTRAP_SERVER_KEY}}'"),
         "{code}"
     );
     assert!(code.contains("\"items\":[{\"type\":\"event\""), "{code}");
@@ -164,10 +164,10 @@ fn each_placeholder_in_the_snippets_is_defined() {
 #[test]
 fn render_replaces_each_placeholder() {
     let values = BTreeMap::from([
-        ("RUSTYBAR_URL", "http://localhost:8080".to_owned()),
-        ("RUSTYBAR_SERVER_KEY", "rbs_...".to_owned()),
+        ("MOTHTRAP_URL", "http://localhost:8080".to_owned()),
+        ("MOTHTRAP_SERVER_KEY", "rbs_...".to_owned()),
         (
-            "RUSTYBAR_BROWSER_KEY",
+            "MOTHTRAP_BROWSER_KEY",
             "rbp_0123456789abcdef0123456789abcdef".to_owned(),
         ),
         ("DSN", "http://abc@localhost:8080/7".to_owned()),
@@ -183,7 +183,7 @@ fn render_replaces_each_placeholder() {
     assert!(!json.contains("{{"));
     assert_eq!(
         rendered.groups[0].snippets[0].steps[1].code,
-        "RUSTYBAR_URL=http://localhost:8080\nRUSTYBAR_KEY=rbs_..."
+        "MOTHTRAP_URL=http://localhost:8080\nMOTHTRAP_KEY=rbs_..."
     );
     assert!(
         rendered.groups[0].snippets[3].steps[1]

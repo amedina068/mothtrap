@@ -164,8 +164,8 @@ test.describe('setup guide', () => {
         await page.addInitScript(() => {
             // The test hook of hooks/use-live-poll.ts: poll every 300 ms.
             (
-                window as Window & { __RUSTYBAR_LIVE_POLL_MS__?: number }
-            ).__RUSTYBAR_LIVE_POLL_MS__ = 300;
+                window as Window & { __MOTHTRAP_LIVE_POLL_MS__?: number }
+            ).__MOTHTRAP_LIVE_POLL_MS__ = 300;
         });
         await logInOnce(page, users.owner);
         created = await createProject(page, name, 'php');

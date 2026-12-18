@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 fn named_container_app() -> Application {
     app::testing::configure()
-        .with_env("RUSTYBAR_CONTAINER", "rustybar-dogfood")
+        .with_env("MOTHTRAP_CONTAINER", "rustybar-dogfood")
         .create()
 }
 
@@ -56,7 +56,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
     assert_eq!(code, 0);
     assert_eq!(
         json["data"]["command"],
-        "claude mcp add --transport http rustybar http://localhost/mcp --header \"Authorization: Bearer ${RUSTYBAR_TOKEN}\""
+        "claude mcp add --transport http rustybar http://localhost/mcp --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\""
     );
     assert!(json["data"]["token"].is_null());
     assert!(
@@ -69,7 +69,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
     let (_, json, _) = run_json(&app, &["mcp:connect", "--client=codex"]).await;
     assert_eq!(
         json["data"]["command"],
-        "codex mcp add rustybar --url http://localhost/mcp --bearer-token-env-var RUSTYBAR_TOKEN"
+        "codex mcp add rustybar --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
     );
     assert!(
         json["data"]["config_toml"]
@@ -91,7 +91,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
     app.command("mcp:connect")
         .await
         .assert_successful()
-        .assert_output_contains("export RUSTYBAR_TOKEN=<token>")
+        .assert_output_contains("export MOTHTRAP_TOKEN=<token>")
         .assert_output_contains("claude mcp add --transport http rustybar");
 
     Ok(())
@@ -109,7 +109,7 @@ async fn mcp_connect_with_a_new_token_puts_the_token_in_the_output(app: Applicat
         json["data"]["config"]["mcpServers"]["rustybar"]["headers"]["Authorization"],
         format!("Bearer {value}")
     );
-    assert_eq!(json["data"]["env"], format!("export RUSTYBAR_TOKEN='{value}'"));
+    assert_eq!(json["data"]["env"], format!("export MOTHTRAP_TOKEN='{value}'"));
     assert_eq!(api_tokens::authenticate(value).await?.unwrap().user.id, owner.id);
 
     let (code, json, _) = run_json(&app, &["mcp:connect", "--token=old"]).await;

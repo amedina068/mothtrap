@@ -10,6 +10,8 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::config::env_names::{self as names, OldName};
+use crate::config::mothtrap::Mothtrap;
 use crate::config::trust::Trust;
 use crate::ingest::http::deprecation::MIGRATE_PATH;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
@@ -30,7 +32,7 @@ pub const SAFE_FIXES: [&str; 1] = ["spool"];
 pub const SIGNAL_STALE_MINUTES: i64 = 5;
 
 /// The ids of the checks, in order.
-pub const IDS: [&str; 17] = [
+pub const IDS: [&str; 18] = [
     "app_key",
     "database",
     "migrations",
@@ -48,6 +50,7 @@ pub const IDS: [&str; 17] = [
     "app_debug",
     "trusted_proxies",
     "legacy_protocols",
+    "env_names",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -61,6 +64,9 @@ pub struct Check {
     /// The projects of the `legacy_protocols` check. The other checks have no list.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<LegacyProject>>,
+    /// The old variable names of the `env_names` check. The other checks have no list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env_names: Option<Vec<OldName>>,
 }
 
 /// A project that sent Sentry or Rollbar payloads in the last 7 days.
@@ -83,6 +89,7 @@ impl Check {
             fix: String::new(),
             fixed: None,
             projects: None,
+            env_names: None,
         }
     }
 
@@ -94,6 +101,7 @@ impl Check {
             fix: fix.into(),
             fixed: None,
             projects: None,
+            env_names: None,
         }
     }
 
@@ -105,6 +113,7 @@ impl Check {
             fix: fix.into(),
             fixed: None,
             projects: None,
+            env_names: None,
         }
     }
 }
@@ -165,6 +174,7 @@ async fn check(id: &'static str) -> Check {
         "app_env" => app_env(),
         "trusted_proxies" => trusted_proxies().await,
         "legacy_protocols" => legacy_protocols().await,
+        "env_names" => env_names(),
         _ => app_debug(),
     }
 }
@@ -277,7 +287,7 @@ async fn ingest() -> Check {
     if health["enabled"] != Value::Bool(true) {
         return Check::ok(
             "ingest",
-            "The ingest of this container is off (RUSTYBAR_INGEST=false). Another container runs it.",
+            "The ingest of this container is off (MOTHTRAP_INGEST=false). Another container runs it.",
         );
     }
 
@@ -288,7 +298,7 @@ async fn ingest() -> Check {
                 "The ingest does not answer at {url}: {}. The SDKs cannot send events.",
                 health["error"].as_str().unwrap_or_default()
             ),
-            "Start the ingest. In the Docker image, s6 runs rustybar-ingest: read docker logs for its error. Outside Docker, run the rustybar-ingest binary or set RUSTYBAR_INGEST_HEALTH_URL.",
+            "Start the ingest. In the Docker image, s6 runs rustybar-ingest: read docker logs for its error. Outside Docker, run the rustybar-ingest binary or set MOTHTRAP_INGEST_HEALTH_URL.",
         );
     }
 
@@ -329,7 +339,7 @@ fn spool() -> Check {
         Check::warn(
             "spool",
             format!("The spool folder {path} does not exist."),
-            "Run rustybar doctor --fix, or set RUSTYBAR_SPOOL_DIR to the spool folder of the ingest.",
+            "Run rustybar doctor --fix, or set MOTHTRAP_SPOOL_DIR to the spool folder of the ingest.",
         )
     } else if spool["writable"] != Value::Bool(true) {
         Check::fail(
@@ -341,7 +351,7 @@ fn spool() -> Check {
         Check::fail(
             "spool",
             format!("The spool holds {bytes} bytes, the limit is {limit}. The ingest refuses new events with 429."),
-            "Make sure that the database answers, so that the ingest worker can empty the spool. Or set a larger RUSTYBAR_SPOOL_MAX_MB.",
+            "Make sure that the database answers, so that the ingest worker can empty the spool. Or set a larger MOTHTRAP_SPOOL_MAX_MB.",
         )
     } else if ratio >= ingest_health::SPOOL_WARN_RATIO {
         Check::warn(
@@ -430,7 +440,7 @@ async fn alert_dispatcher() -> Check {
                 "{waiting} {} waited longer than {SIGNAL_STALE_MINUTES} minutes. The alert dispatcher does not run, so no alert goes out.",
                 if waiting == 1 { "alert signal" } else { "alert signals" }
             ),
-            "In the Docker image, the s6 service rustybar-alerts runs the dispatcher: read docker logs, and make sure that RUSTYBAR_ALERTS is not false. Outside Docker, run rustybar alerts:dispatch --loop as a service.",
+            "In the Docker image, the s6 service rustybar-alerts runs the dispatcher: read docker logs, and make sure that MOTHTRAP_ALERTS is not false. Outside Docker, run rustybar alerts:dispatch --loop as a service.",
         ),
     }
 }
@@ -606,6 +616,23 @@ async fn legacy_protocols() -> Check {
         ),
     );
     check.projects = Some(projects);
+    check
+}
+
+/// The old `RUSTYBAR_*` variable names that have a value. v0.5.0 renamed them to `MOTHTRAP_*`.
+/// The old names work until v1.0.0.
+fn env_names() -> Check {
+    let old = laravel::config().section::<Mothtrap>().old_env_names.clone();
+
+    let mut check = match names::warning(&old) {
+        None => Check::ok("env_names", "Each variable has its new MOTHTRAP_ name."),
+        Some(message) => Check::warn(
+            "env_names",
+            message,
+            "Rename each variable to its new name. Then start the container again.",
+        ),
+    };
+    check.env_names = Some(old);
     check
 }
 

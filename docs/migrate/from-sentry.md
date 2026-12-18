@@ -59,8 +59,8 @@ A project from before v0.4.0 got its server key from a migration, and nobody saw
 2. Add the values to `.env` and to the secrets of the deploy:
 
    ```dotenv
-   RUSTYBAR_URL=https://errors.example.com
-   RUSTYBAR_KEY=rbs_...
+   MOTHTRAP_URL=https://errors.example.com
+   MOTHTRAP_KEY=rbs_...
    ```
 
 3. In `bootstrap/app.php`, remove `Integration::handles($exceptions);` and its `use Sentry\Laravel\Integration;` line. The rustybar package registers itself with the exception handler of Laravel.
@@ -79,7 +79,7 @@ A project from before v0.4.0 got its server key from a migration, and nobody saw
 5. Set the release in the deploy script, before `config:cache`:
 
    ```sh
-   export RUSTYBAR_RELEASE="$(git rev-parse --short HEAD)"
+   export MOTHTRAP_RELEASE="$(git rev-parse --short HEAD)"
    ```
 
 6. Replace `php artisan sentry:test` with the test of rustybar:
@@ -92,11 +92,11 @@ The environment variables:
 
 | sentry-laravel | rustybar-laravel |
 |---|---|
-| `SENTRY_LARAVEL_DSN` | `RUSTYBAR_URL` and `RUSTYBAR_KEY` |
-| `SENTRY_ENVIRONMENT` | `RUSTYBAR_ENVIRONMENT`. The default is `APP_ENV`. |
-| `SENTRY_RELEASE` | `RUSTYBAR_RELEASE`. The default is the commit of `.git/HEAD`. |
-| `SENTRY_SAMPLE_RATE` | `RUSTYBAR_SAMPLE_RATE` |
-| `SENTRY_SEND_DEFAULT_PII` | `RUSTYBAR_SEND_USER_EMAIL`, `RUSTYBAR_SEND_USER_NAME` and `RUSTYBAR_SEND_USER_IP`, one for each field |
+| `SENTRY_LARAVEL_DSN` | `MOTHTRAP_URL` and `MOTHTRAP_KEY` |
+| `SENTRY_ENVIRONMENT` | `MOTHTRAP_ENVIRONMENT`. The default is `APP_ENV`. |
+| `SENTRY_RELEASE` | `MOTHTRAP_RELEASE`. The default is the commit of `.git/HEAD`. |
+| `SENTRY_SAMPLE_RATE` | `MOTHTRAP_SAMPLE_RATE` |
+| `SENTRY_SEND_DEFAULT_PII` | `MOTHTRAP_SEND_USER_EMAIL`, `MOTHTRAP_SEND_USER_NAME` and `MOTHTRAP_SEND_USER_IP`, one for each field |
 | `SENTRY_TRACES_SAMPLE_RATE`, `SENTRY_PROFILES_SAMPLE_RATE` | None. rustybar keeps no performance data. |
 
 The breadcrumbs of `config/sentry.php` and of `config/rustybar.php`:
@@ -124,8 +124,8 @@ To publish `config/rustybar.php`, run `php artisan vendor:publish --tag=rustybar
 2. Set the URL and the server key in the environment:
 
    ```dotenv
-   RUSTYBAR_URL=https://errors.example.com
-   RUSTYBAR_KEY=rbs_...
+   MOTHTRAP_URL=https://errors.example.com
+   MOTHTRAP_KEY=rbs_...
    ```
 
 3. Replace `\Sentry\init([...])` with `Rustybar::init([...])`, as early as possible in the app:
@@ -142,7 +142,7 @@ The options:
 
 | sentry-php | rustybar-php |
 |---|---|
-| `dsn` | `url` and `key`, or `RUSTYBAR_URL` and `RUSTYBAR_KEY` |
+| `dsn` | `url` and `key`, or `MOTHTRAP_URL` and `MOTHTRAP_KEY` |
 | `environment` | `environment` |
 | `release` | `release` |
 | `server_name` | `server_name` |
@@ -174,7 +174,7 @@ The functions:
 
 The browser SDKs send with the browser key (`rbp_`). Never put the server key (`rbs_`) in the front end. If you do, rustybar refuses the requests and the Keys page shows a warning.
 
-The browser key is public. Each visitor of the page can read it and copy it. The ingest limits the events of each client address that sends with a browser key (`RUSTYBAR_BROWSER_RATE_LIMIT`, 100 each minute by default).
+The browser key is public. Each visitor of the page can read it and copy it. The ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
 1. Install the package, and remove the Sentry package:
 

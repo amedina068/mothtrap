@@ -43,7 +43,6 @@ fn the_image_sets_the_defaults_of_v0_2_0() {
         "QUEUE_CONNECTION=database",
         "CACHE_STORE=database",
         "SESSION_DRIVER=file",
-        "RUSTYBAR_SPOOL_DIR=/data/spool",
         "S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0",
         "S6_BEHAVIOUR_IF_STAGE2_FAILS=2",
     ] {
@@ -80,12 +79,38 @@ fn the_environment_maps_the_variables_of_v0_2_0() {
     assert!(env.contains(r#"DATABASE_URL="$DB_URL""#));
 }
 
+/// The spool stays in /data/spool, and each variable of the scripts also reads its old
+/// `RUSTYBAR_*` name.
+#[test]
+fn the_environment_reads_the_old_variable_names() {
+    let env = file("deploy/docker/rustybar/env.sh");
+
+    assert!(env.contains(r#"MOTHTRAP_SPOOL_DIR="${MOTHTRAP_SPOOL_DIR:-${RUSTYBAR_SPOOL_DIR:-/data/spool}}""#));
+    assert!(env.contains(
+        "for mothtrap_name in DATA_DIR DB_WAIT_SECONDS MIGRATE ALERTS QUEUE_WORKER QUEUE_VERBOSE SCHEDULER; do"
+    ));
+    for name in [
+        "DATA_DIR",
+        "DB_WAIT_SECONDS",
+        "MIGRATE",
+        "ALERTS",
+        "QUEUE_WORKER",
+        "QUEUE_VERBOSE",
+        "SCHEDULER",
+    ] {
+        assert!(
+            app::config::env_names::NAMES.contains(&format!("MOTHTRAP_{name}").as_str()),
+            "env_names::NAMES has no MOTHTRAP_{name}"
+        );
+    }
+}
+
 /// The app reads the spool folder and the key file that the image sets. The `pgsql` connection
 /// is the name of `DB_CONNECTION=pgsql` in v0.2.0.
 #[test]
 fn the_app_reads_the_names_that_the_image_sets() {
-    assert!(file("src/ingest/config.rs").contains(r#"#[env("RUSTYBAR_SPOOL_DIR")]"#));
-    assert!(file("src/config/rustybar.rs").contains(r#"#[env("APP_KEY_FILE")]"#));
+    assert!(file("src/ingest/config.rs").contains(r#"spool_dir => "MOTHTRAP_SPOOL_DIR","#));
+    assert!(file("src/config/mothtrap.rs").contains(r#"#[env("APP_KEY_FILE")]"#));
     assert!(file("src/config/database.rs").contains(r#".add_connection("pgsql", "#));
 }
 
@@ -121,9 +146,9 @@ fn the_image_registers_each_service_after_the_start_script() {
 #[test]
 fn each_service_has_an_opt_out_variable() {
     for (service, variable) in [
-        ("rustybar-queue", "RUSTYBAR_QUEUE_WORKER"),
-        ("rustybar-scheduler", "RUSTYBAR_SCHEDULER"),
-        ("rustybar-alerts", "RUSTYBAR_ALERTS"),
+        ("rustybar-queue", "MOTHTRAP_QUEUE_WORKER"),
+        ("rustybar-scheduler", "MOTHTRAP_SCHEDULER"),
+        ("rustybar-alerts", "MOTHTRAP_ALERTS"),
         ("rustybar-caddy", "CADDY_ENABLED"),
     ] {
         let run = file(&format!("deploy/docker/s6-rc.d/{service}/run"));
@@ -265,7 +290,7 @@ fn the_compose_files_offer_postgres_17_behind_a_profile() {
 
     assert!(
         file("docker-compose.image.yml")
-            .contains("image: ${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}:${RUSTYBAR_VERSION:-latest}")
+            .contains("image: ${MOTHTRAP_IMAGE:-${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}}:${MOTHTRAP_VERSION:-${RUSTYBAR_VERSION:-latest}}")
     );
 }
 
@@ -327,7 +352,7 @@ fn the_image_has_no_php_command() {
 }
 
 /// A database host that drops the packets never answers. Each attempt of the start script has a
-/// time limit of 5 seconds, so the wait ends after `RUSTYBAR_DB_WAIT_SECONDS`.
+/// time limit of 5 seconds, so the wait ends after `MOTHTRAP_DB_WAIT_SECONDS`.
 #[test]
 fn each_database_attempt_of_the_start_script_has_a_time_limit() {
     let init = file("deploy/docker/rustybar/init.sh");

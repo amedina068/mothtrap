@@ -83,7 +83,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         .equals("snippets.groups.0.id", "rustybar")
         .equals(
             "snippets.groups.0.snippets.0.steps.1.code",
-            "RUSTYBAR_URL=http://localhost\nRUSTYBAR_KEY=rbs_...",
+            "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=rbs_...",
         )
         .equals("snippets.groups.1.id", "legacy")
         .has_count("snippets.groups.1.snippets", 0)
@@ -123,7 +123,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         "endpoint='http://localhost/api/1/',"
     ));
     for (index, needle) in [
-        (2, format!("VITE_RUSTYBAR_BROWSER_KEY={}", browser.public_key.as_str())),
+        (2, format!("VITE_MOTHTRAP_BROWSER_KEY={}", browser.public_key.as_str())),
         (3, format!("key: \"{}\",", browser.public_key.as_str())),
     ] {
         assert!(

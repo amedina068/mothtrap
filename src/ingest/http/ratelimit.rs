@@ -4,10 +4,10 @@
 //! fills at `limit / 60` events each second.
 //!
 //! When the key and the project have no limit, the handlers use the default
-//! of the ingest (`RUSTYBAR_DEFAULT_RATE_LIMIT`) for the project.
+//! of the ingest (`MOTHTRAP_DEFAULT_RATE_LIMIT`) for the project.
 //!
 //! The v1 route also has a bucket for each client address that sends with a
-//! browser key (`RUSTYBAR_BROWSER_RATE_LIMIT`). A browser key is public, so
+//! browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`). A browser key is public, so
 //! each person can use it. The address bucket stops one client before it
 //! empties the buckets of the key and the project for all the other clients.
 //!

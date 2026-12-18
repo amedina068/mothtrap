@@ -390,7 +390,7 @@ fn staging_app() -> Application {
             ("QUEUE_CONNECTION", "sync"),
             ("OTEL_SDK_DISABLED", "true"),
         ])
-        .with_env("RUSTYBAR_SPOOL_DIR", spool.to_string_lossy().into_owned())
+        .with_env("MOTHTRAP_SPOOL_DIR", spool.to_string_lossy().into_owned())
         .create()
 }
 

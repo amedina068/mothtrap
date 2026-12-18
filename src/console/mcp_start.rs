@@ -3,15 +3,18 @@
 //!
 //! - `rustybar-admin` is the instance-admin server. Shell access to the server is the access
 //!   control, so it needs no token.
-//! - `rustybar` is the product server. It reads the API token from `RUSTYBAR_TOKEN`, because each
-//!   product tool acts as a user. The PHP app had no stdio product server.
+//! - `rustybar` is the product server. It reads the API token from `MOTHTRAP_TOKEN` (or the old
+//!   name `RUSTYBAR_TOKEN`), because each product tool acts as a user. The PHP app had no stdio
+//!   product server.
 
 use laravel::console::{Console, command};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+use crate::config::env_names;
 use crate::mcp::protocol::{self, Reply};
 use crate::mcp::{ADMIN_HANDLE, Caller, PRODUCT_HANDLE, ServerKind, Transport};
 use crate::services::api_tokens;
+use crate::services::mcp_connect::TOKEN_ENV;
 
 /// Start an MCP server over stdio.
 #[command("mcp:start", long_running)]
@@ -23,12 +26,12 @@ pub async fn mcp_start(
     let (server, caller) = match handle.as_str() {
         ADMIN_HANDLE => (ServerKind::Admin, Caller::stdio()),
         PRODUCT_HANDLE => {
-            let token = match std::env::var("RUSTYBAR_TOKEN") {
-                Ok(value) => api_tokens::authenticate(value.trim()).await?,
-                Err(_) => None,
+            let token = match env_names::var(TOKEN_ENV) {
+                Some(value) => api_tokens::authenticate(value.trim()).await?,
+                None => None,
             };
             let Some(token) = token.filter(api_tokens::ApiToken::is_product_token) else {
-                console.error("Set RUSTYBAR_TOKEN to an API token with a product ability.");
+                console.error(format!("Set {TOKEN_ENV} to an API token with a product ability."));
 
                 return Ok(1);
             };

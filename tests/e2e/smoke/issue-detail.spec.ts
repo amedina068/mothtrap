@@ -144,7 +144,7 @@ test.describe('issue page', () => {
         page,
     }) => {
         await page.addInitScript(() => {
-            Object.assign(window, { __RUSTYBAR_LIVE_POLL_MS__: 300 });
+            Object.assign(window, { __MOTHTRAP_LIVE_POLL_MS__: 300 });
         });
         let fail = false;
         await routePartial(page, 'counts', async (route) => {

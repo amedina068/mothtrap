@@ -13,7 +13,25 @@
 # The file sets variables only. It prints nothing, and it does not stop the
 # shell that sources it.
 
-rustybar_data_dir="${RUSTYBAR_DATA_DIR:-/data}"
+# v0.5.0 renamed the RUSTYBAR_* variables to MOTHTRAP_*. The old names work
+# until v1.0.0. When only the old name of a variable of these scripts has a
+# value, the new name gets that value. The app reads its own variables with
+# the same fallback, logs a warning for each old name, and doctor lists them.
+for mothtrap_name in DATA_DIR DB_WAIT_SECONDS MIGRATE ALERTS QUEUE_WORKER QUEUE_VERBOSE SCHEDULER; do
+    eval "mothtrap_value=\"\${MOTHTRAP_${mothtrap_name}:-\${RUSTYBAR_${mothtrap_name}:-}}\""
+    if [ -n "$mothtrap_value" ]; then
+        export "MOTHTRAP_${mothtrap_name}=$mothtrap_value"
+    fi
+done
+unset mothtrap_name mothtrap_value
+
+rustybar_data_dir="${MOTHTRAP_DATA_DIR:-/data}"
+
+# The spool of the ingest stays in /data/spool. The image set this default
+# as an ENV line before v0.5.0. A line in the Dockerfile cannot see the old
+# name, so the default is here.
+MOTHTRAP_SPOOL_DIR="${MOTHTRAP_SPOOL_DIR:-${RUSTYBAR_SPOOL_DIR:-/data/spool}}"
+export MOTHTRAP_SPOOL_DIR
 
 APP_KEY_FILE="${APP_KEY_FILE:-$rustybar_data_dir/.secrets/app_key}"
 export APP_KEY_FILE

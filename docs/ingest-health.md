@@ -78,7 +78,7 @@ The counters start at 0 when the process starts. `last_minute` counts the last 6
 | Field | Type | Meaning |
 |---|---|---|
 | `spool.bytes` | integer | The size of the spool files on the disk, in bytes. |
-| `spool.max_bytes` | integer | The spool limit (`RUSTYBAR_SPOOL_MAX_MB` × 1,048,576). The default is 512 MiB. |
+| `spool.max_bytes` | integer | The spool limit (`MOTHTRAP_SPOOL_MAX_MB` × 1,048,576). The default is 512 MiB. |
 | `spool.pending_events` | integer | The events in the spool that the worker did not write to the database. |
 | `spool.full` | boolean | True when `bytes` is equal to or more than `max_bytes`. Then the routes answer `429`. |
 | `accepted` | integer | The events that a route wrote to the spool. |
@@ -147,7 +147,7 @@ The worker writes to the database only when the `migrations` table has a row for
   `The ingest worker is waiting for the schema and the keys. It writes no event until they are ready.` The `reason` field tells why, for example `the database schema is not ready: the migrations table has no row for <name> (run the migrate command)`.
 - When the row appears, the worker writes the events of the spool to the database. The process does not restart.
 
-If the spool is full during the wait, the routes answer `429` with `Retry-After: 10`, and `rate_limited` counts each answer. The SDKs send the events again later. With events of 2 KiB, the default spool of 512 MiB holds about 260,000 events. At 1,000 events each second, that is about 4 minutes. If a migration runs longer and the SDKs send many events, set `RUSTYBAR_SPOOL_MAX_MB` higher before the upgrade.
+If the spool is full during the wait, the routes answer `429` with `Retry-After: 10`, and `rate_limited` counts each answer. The SDKs send the events again later. With events of 2 KiB, the default spool of 512 MiB holds about 260,000 events. At 1,000 events each second, that is about 4 minutes. If a migration runs longer and the SDKs send many events, set `MOTHTRAP_SPOOL_MAX_MB` higher before the upgrade.
 
 An empty database has no tables. Then the key cache is empty, each key gets `403`, and the `ingest-keys` tick loads the keys again every 5 seconds. The worker also waits for the first load of the key cache. Without it, the worker does not know the projects, and it does not write or drop the events of the spool.
 
@@ -179,10 +179,10 @@ A DSN is public, so the ingest limits the cost of each request before it trusts 
 | The items of one envelope. | 100 | `413` |
 | The body of `/store/` and of a Rollbar item, before and after decompression. | 1 MiB | `413` |
 | The decodes that run at the same time, on the blocking threads. A request waits at most 1 second for a slot. | 2 for each CPU | `429`, `Retry-After: 1` |
-| The rate limit of a project when its key and the project have no limit (`RUSTYBAR_DEFAULT_RATE_LIMIT`). `0` turns it off. | 1,000 events each minute | `429` (`::project`) |
+| The rate limit of a project when its key and the project have no limit (`MOTHTRAP_DEFAULT_RATE_LIMIT`). `0` turns it off. | 1,000 events each minute | `429` (`::project`) |
 | The requests with a key that is not valid, for each client IP address. | 60 each minute | `429` |
-| The events of one client address with a browser key on the v1 route (`RUSTYBAR_BROWSER_RATE_LIMIT`). An IPv6 address counts with its /64 network. `0` turns it off. | 100 events each minute | `429` (`::key`) |
-| The share of the spool of one project (`RUSTYBAR_SPOOL_PROJECT_MAX_PERCENT`). The other projects can still write. | 50 % | `429` (`10::project`) |
+| The events of one client address with a browser key on the v1 route (`MOTHTRAP_BROWSER_RATE_LIMIT`). An IPv6 address counts with its /64 network. `0` turns it off. | 100 events each minute | `429` (`::key`) |
+| The share of the spool of one project (`MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT`). The other projects can still write. | 50 % | `429` (`10::project`) |
 
 Before an early answer, the ingest reads the body to the end and discards it, with no decode. Then a reverse proxy in front of the app gives the status code to the SDK, not `502`.
 

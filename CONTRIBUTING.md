@@ -70,7 +70,7 @@ curl http://127.0.0.1:8000/api/1/envelope/ \
   --data-binary $'{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc"}\n{"type":"event"}\n{"message":"Hello from the first day","level":"error","platform":"php"}\n'
 ```
 
-The ingest uses the database connection of the app. It writes its spool to `RUSTYBAR_SPOOL_DIR` (`storage/app/spool` by default). A relative path starts at the project folder. The `ingest-worker` tick of the server writes the spooled events to the database every 50 ms. The key cache reloads every 5 seconds, so a new key works after at most 5 seconds.
+The ingest uses the database connection of the app. It writes its spool to `MOTHTRAP_SPOOL_DIR` (`storage/app/spool` by default). A relative path starts at the project folder. The `ingest-worker` tick of the server writes the spooled events to the database every 50 ms. The key cache reloads every 5 seconds, so a new key works after at most 5 seconds.
 
 ## Tests
 
@@ -210,7 +210,7 @@ npx playwright install chromium   # one time
 npm run smoke
 ```
 
-`npm run smoke` builds the frontend. Then `playwright.config.ts` starts the app binary two times, on SQLite files in `tests/e2e/.state`. Before each start, a hidden command prepares the database: `rustybar e2e:seed` seeds the demo data and the e2e records, and `rustybar e2e:first-run fresh` makes an empty database for the first-run journey. The commands refuse to run without `RUSTYBAR_E2E=1` or on a database whose name does not contain `e2e`.
+`npm run smoke` builds the frontend. Then `playwright.config.ts` starts the app binary two times, on SQLite files in `tests/e2e/.state`. Before each start, a hidden command prepares the database: `rustybar e2e:seed` seeds the demo data and the e2e records, and `rustybar e2e:first-run fresh` makes an empty database for the first-run journey. The commands refuse to run without `MOTHTRAP_E2E=1` or on a database whose name does not contain `e2e`.
 
 - `E2E_BINARY` is the binary to test. The default is `target/debug/rustybar`.
 - `E2E_PORT` is the port of the main server (default 8765). The first-run server uses the next port.
@@ -316,7 +316,7 @@ Do these steps in the pull request of a release:
 
 1. Move the entries of `## [Unreleased]` in `CHANGELOG.md` to a new section with the version and the date.
 2. For v0.4.0, set `DEPRECATED_AT` in `src/ingest/http/deprecation.rs` to the release time, in seconds since the Unix epoch. The `Deprecation` header of the Sentry and Rollbar routes gives this time. The v0.4.0 release set it to 2026-12-17 21:45 UTC (`1797543900`). Do not change it in a later release.
-3. Before v1.0.0, give the removal date in `RUSTYBAR_LEGACY_SUNSET` at least 60 days before the release. Then the `Sunset` header announces it.
+3. Before v1.0.0, give the removal date in `MOTHTRAP_LEGACY_SUNSET` at least 60 days before the release. Then the `Sunset` header announces it.
 
 A pre-release, for example `v0.4.0-beta.1`, has other steps:
 

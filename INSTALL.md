@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh
 - Exit code `0`: the app answers on `/up`. Go to step 4.
 - Exit code `1`: stderr has an `Error:` line and a `Fix:` line. Do the fix, then run the command again.
 - The installer writes a log with mode 600 to `~/.local/state/rustybar/` and prints its path in the `Log:` line. Read it if the `Fix:` line is not enough. The log never holds the setup URL.
-- In localhost mode, the container listens on `127.0.0.1` of the server only, on the port of `RUSTYBAR_HTTP_PORT` (default `8080`). In domain mode, it listens on the ports 80 and 443 of all interfaces. Inside the container, the app always listens on port 8080.
+- In localhost mode, the container listens on `127.0.0.1` of the server only, on the port of `MOTHTRAP_HTTP_PORT` (default `8080`). In domain mode, it listens on the ports 80 and 443 of all interfaces. Inside the container, the app always listens on port 8080.
 - To see each command before it runs, add `--dry-run`.
 
 You can run the installer again. It replaces the container and keeps the volume.
@@ -78,21 +78,23 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 
 | Variable | Default | Use |
 |---|---|---|
-| `RUSTYBAR_VERSION` | `latest` | The image tag. Set an exact version, for example `0.4.0`, so that a second run does not upgrade. |
-| `RUSTYBAR_HTTP_PORT` | `8080` | The host port in localhost mode. |
-| `RUSTYBAR_CONTAINER` | `rustybar` | The container name. In the next steps, replace `rustybar` after `docker exec` with this name. |
-| `RUSTYBAR_VOLUME` | `rustybar` | The volume of `/data`. It holds the database, the event spool and the app key. |
-| `RUSTYBAR_NETWORK` | none | A Docker network that the container joins, for example the network of a mail container or a webhook receiver. The network must exist. Each run makes a new container, so set it on each run. The option `--network=<name>` does the same. |
+| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.4.0`, so that a second run does not upgrade. |
+| `MOTHTRAP_HTTP_PORT` | `8080` | The host port in localhost mode. |
+| `MOTHTRAP_CONTAINER` | `rustybar` | The container name. In the next steps, replace `rustybar` after `docker exec` with this name. |
+| `MOTHTRAP_VOLUME` | `rustybar` | The volume of `/data`. It holds the database, the event spool and the app key. |
+| `MOTHTRAP_NETWORK` | none | A Docker network that the container joins, for example the network of a mail container or a webhook receiver. The network must exist. Each run makes a new container, so set it on each run. The option `--network=<name>` does the same. |
+
+Before v0.5.0, these variables started with `RUSTYBAR_`. The old names work until v1.0.0. The installer shows a warning for each old name.
 
 For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/rustybar/main/install.sh \
-  | RUSTYBAR_VERSION=0.4.0 RUSTYBAR_HTTP_PORT=8090 RUSTYBAR_CONTAINER=rustybar-test RUSTYBAR_VOLUME=rustybar-test \
+  | MOTHTRAP_VERSION=0.4.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=rustybar-test MOTHTRAP_VOLUME=rustybar-test \
     bash -s -- --non-interactive
 ```
 
-Use the same values each time that you run the installer for that instance. Another `RUSTYBAR_VOLUME` starts an empty instance.
+Use the same values each time that you run the installer for that instance. Another `MOTHTRAP_VOLUME` starts an empty instance.
 
 ### Upgrade from v0.2.0
 
@@ -104,7 +106,7 @@ v0.2.0 is the last PHP image. The new image is one Rust binary. It uses the same
 - In the container, run each command as `rustybar <command>`. For example: `docker exec rustybar rustybar setup-url`.
 - Breaking (v0.3.1): the commands have no `rustybar:` prefix. For example, the setup URL command is `setup-url`. An old name gets an unknown command error. The v0.3.1 section of `CHANGELOG.md` has the table of old and new names.
 - Breaking: the image has no `php` command. Change the MCP config command from `php artisan mcp:start rustybar-admin` to `rustybar mcp:start rustybar-admin`. Run `docker exec rustybar rustybar mcp:connect` to print the new config.
-- `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR` and `RUSTYBAR_INGEST_HEALTH_URL` have no effect. The app serves the ingest and `/healthz` on port 8080.
+- `RUSTYBAR_INGEST`, `RUSTYBAR_INGEST_ADDR` and `RUSTYBAR_INGEST_HEALTH_URL` of v0.2.0 have no effect. The app serves the ingest and `/healthz` on port 8080.
 
 ### Postgres mode (only if the human asks for it)
 
@@ -127,7 +129,7 @@ EOF
 - Start the stack with `docker compose up -d --build`.
 - Run `docker compose ps` every 10 seconds. Continue when the `web` service shows `healthy`.
 - If `web` is not `healthy` after 5 minutes, run `docker compose logs --tail 50 web`. Report the last error line.
-- In the next steps, replace `docker exec rustybar` with `docker compose exec -T web`. Run it in the `rustybar` folder. The stack also names the container `rustybar` (`RUSTYBAR_CONTAINER`), so `docker exec rustybar` works too.
+- In the next steps, replace `docker exec rustybar` with `docker compose exec -T web`. Run it in the `rustybar` folder. The stack also names the container `rustybar` (`MOTHTRAP_CONTAINER`), so `docker exec rustybar` works too.
 - Never run `docker compose down -v`. It deletes the database volume.
 
 ## 4. Create the owner and an API token
@@ -145,8 +147,8 @@ Read these fields from `data`:
 | `status` | `created` for a new owner. `exists` if the instance has an owner. Both exit with `0`. |
 | `login_url` | A one-time login link for the human. It works for 15 minutes. If the owner has two-factor authentication on, the link asks for the two-factor code. |
 | `app_url` | The URL of the dashboard. |
-| `project.rustybar.url` | The URL for the rustybar SDKs (`RUSTYBAR_URL`). It is the `app_url`. |
-| `project.rustybar.server_key` | The server key of the first project (`rbs_...`). It is a secret for the back end of the app (`RUSTYBAR_KEY`). The command shows it one time, when it creates the owner. The database holds only its digest. If `status` is `exists`, the value is `null`: rotate the key on the Keys page to get a new one. |
+| `project.rustybar.url` | The URL for the rustybar SDKs (`MOTHTRAP_URL`). It is the `app_url`. |
+| `project.rustybar.server_key` | The server key of the first project (`rbs_...`). It is a secret for the back end of the app (`MOTHTRAP_KEY`). The command shows it one time, when it creates the owner. The database holds only its digest. If `status` is `exists`, the value is `null`: rotate the key on the Keys page to get a new one. |
 | `project.rustybar.server_key_hint` | The hint of the server key: `rbs_`, dots and its last 4 characters. It is not a secret. |
 | `project.rustybar.browser_key` | The browser key of the first project (`rbp_...`). It is public and goes into the front end. |
 | `project.dsn` | The Sentry DSN of the first project. It is `null`, unless you add `--legacy-keys`. |
@@ -154,9 +156,9 @@ Read these fields from `data`:
 | `project.rollbar.item_url` | The Rollbar endpoint for rollbar.js: `<app_url>/api/1/item/`. |
 | `project.rollbar.access_token` | The Rollbar access token of the first project, with the `post_server_item` scope. It is `null`, unless you add `--legacy-keys`. |
 | `token.value` | The API token for the MCP server and the REST API. |
-| `connect.env` | The `export RUSTYBAR_TOKEN=...` line. It is the only line that holds the token. |
-| `connect.claude` | The `claude mcp add` command. It reads the token from `RUSTYBAR_TOKEN`. |
-| `connect.codex` | The `codex mcp add` command. It reads the token from `RUSTYBAR_TOKEN`. |
+| `connect.env` | The `export MOTHTRAP_TOKEN=...` line. It is the only line that holds the token. |
+| `connect.claude` | The `claude mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
+| `connect.codex` | The `codex mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
 
 - If `status` is `exists`, the command makes no new owner. It returns a new `login_url`. With `--with-token`, it makes a new token for the existing owner.
 - The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes them. If an app still uses one of them, add `--legacy-keys`. Then the first project also gets a Sentry key and two Rollbar tokens.
@@ -176,7 +178,7 @@ docker exec rustybar rustybar doctor --json --no-interaction
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
-On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. For a mail container, run the installer with `RUSTYBAR_NETWORK` set to the network of the mail container, and use its container name in `MAIL_HOST`. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
+On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. For a mail container, run the installer with `MOTHTRAP_NETWORK` set to the network of the mail container, and use its container name in `MAIL_HOST`. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
 
 The `legacy_protocols` check is `warn` when a project sent Sentry or Rollbar payloads in the last 7 days. The Sentry and Rollbar SDKs are deprecated, removed in v1.0.0. This warning does not stop the install. Tell the human to move each app to a rustybar SDK before v1.0.0.
 
@@ -205,12 +207,12 @@ printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","p
 Run these commands on the computer where the agent runs, not in the container. First run the `connect.env` line. Then run the `connect.claude` line. For Codex, run `connect.codex` instead of `connect.claude`.
 
 ```bash
-export RUSTYBAR_TOKEN='<token>'
+export MOTHTRAP_TOKEN='<token>'
 claude mcp add --transport http rustybar https://errors.example.com/mcp \
-  --header "Authorization: Bearer ${RUSTYBAR_TOKEN}"
+  --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-Codex reads `RUSTYBAR_TOKEN` each time that it starts. Keep the variable in the environment of Codex.
+Codex reads `MOTHTRAP_TOKEN` each time that it starts. Keep the variable in the environment of Codex.
 
 To show the command again, or to make a new token:
 
@@ -231,7 +233,7 @@ A second MCP server operates the instance: status, doctor, users, tokens, projec
 claude mcp add rustybar-admin -- ssh <host> docker exec -i rustybar rustybar mcp:start rustybar-admin
 ```
 
-`rustybar` after `docker exec -i` is the container name. The installer and the Compose files set it in `RUSTYBAR_CONTAINER` (default `rustybar`). `rustybar mcp:connect` prints this command with the name of the container.
+`rustybar` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `rustybar`). `rustybar mcp:connect` prints this command with the name of the container.
 
 A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
 
@@ -244,7 +246,7 @@ Keep the two MCP servers apart:
 
 Give the human these items:
 
-- The app URL: `https://<domain>`, or `http://localhost:<port>`. The port is `RUSTYBAR_HTTP_PORT`, `8080` by default.
+- The app URL: `https://<domain>`, or `http://localhost:<port>`. The port is `MOTHTRAP_HTTP_PORT`, `8080` by default.
 - The `login_url` from step 4. It works one time, for 15 minutes.
 - The DSN, the Rollbar endpoints and the Rollbar token of the first project.
 - The next step: "Log in. The first-run page shows the SDK snippets for your app. To add people, open Members and copy an invitation link."
@@ -267,7 +269,7 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 - The ingest keeps a burst in the spool on disk and writes it later. In the tests, a burst of 5,000 events in 10 s got no `429`. When the spool share of a project is full, the ingest answers `429` with `Retry-After`. Then the SDKs send no events until that time is over.
 - Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
 - A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit on the settings page of the project.
-- One client address can send 100 events each minute with a browser key (`rbp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `RUSTYBAR_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
+- One client address can send 100 events each minute with a browser key (`rbp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `MOTHTRAP_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
 - If a reverse proxy on the host sends the requests to rustybar, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `rustybar doctor` warns about this case.
 - The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
 
@@ -280,7 +282,7 @@ disk = bytes for each event × events in the retention period × 1.5
 ```
 
 - In the tests, one event used about 2.5 KB in SQLite and in Postgres. The test events were large (23 KB of JSON each, with stack traces of up to 70 frames), so use 3 KB if you do not know your own value.
-- The factor 1.5 is for the write-ahead log (WAL), the free space after the retention job, and the spool. The spool can use up to 512 MiB (`RUSTYBAR_SPOOL_MAX_MB`).
+- The factor 1.5 is for the write-ahead log (WAL), the free space after the retention job, and the spool. The spool can use up to 512 MiB (`MOTHTRAP_SPOOL_MAX_MB`).
 - Postgres also keeps up to 1 GB of WAL with its default settings.
 - For example, 1 million events each month with 90 days of retention: 3 KB × 3 million × 1.5 = 13.5 GB.
 

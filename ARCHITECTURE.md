@@ -192,7 +192,7 @@ The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:crea
 
 ### Ingest health
 
-`services::ingest_health` reads `/healthz` of the server over HTTP, because a command runs in another process. `status` and `doctor` show the result. `RUSTYBAR_INGEST_HEALTH_URL` changes the URL. `RUSTYBAR_INGEST=false` turns the check off.
+`services::ingest_health` reads `/healthz` of the server over HTTP, because a command runs in another process. `status` and `doctor` show the result. `MOTHTRAP_INGEST_HEALTH_URL` changes the URL. `MOTHTRAP_INGEST=false` turns the check off.
 
 ---
 
@@ -214,7 +214,7 @@ The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:crea
 ```
 SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/──> ingest handlers (src/ingest/http)
                  │                                                          │
-                 │                                                 spool on RUSTYBAR_SPOOL_DIR
+                 │                                                 spool on MOTHTRAP_SPOOL_DIR
                  │                                                          │
                  │                                       ingest-worker tick: normalize, scrub,
                  │                                       fingerprint, write in batches
@@ -247,7 +247,7 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
 The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded.
 
-The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. The HTTP request stops after 10 s, and it reads at most 64 KiB of an answer. The DNS check before the request has its own limit of 10 s, so a send can take up to 20 s. `RUSTYBAR_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
+The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. The HTTP request stops after 10 s, and it reads at most 64 KiB of an answer. The DNS check before the request has its own limit of 10 s, so a send can take up to 20 s. `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
 
 `notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the rows of v0.2.0 still decrypt. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 
@@ -300,7 +300,7 @@ The route file has no session, no CSRF and no Inertia. The handlers read the bod
 - `POST /api/1/item/` (Rollbar, deprecated)
 - `GET /healthz` (the health of the database, the spool and the worker)
 
-v0.4.0 deprecates the Sentry and Rollbar routes. The middleware `legacy_deprecation` (`src/ingest/http/deprecation.rs`) runs first on these routes. It adds `Deprecation` and `Link` to each answer, and `Sunset` when `RUSTYBAR_LEGACY_SUNSET` has a value. The `ingest-keys` tick logs one warning for each Sentry key or Rollbar token each day that a request uses it.
+v0.4.0 deprecates the Sentry and Rollbar routes. The middleware `legacy_deprecation` (`src/ingest/http/deprecation.rs`) runs first on these routes. It adds `Deprecation` and `Link` to each answer, and `Sunset` when `MOTHTRAP_LEGACY_SUNSET` has a value. The `ingest-keys` tick logs one warning for each Sentry key or Rollbar token each day that a request uses it.
 
 The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptIngest` in `src/ingest/http/except_ingest.rs`). The SDKs send the host of their DSN, and their bodies are not forms. The kernel trusts `X-Forwarded-For` from the loopback (`src/app.rs`).
 
@@ -351,11 +351,11 @@ The `Dockerfile` has three build stages: `assets` (Node, `npm run build`), `bina
 
 | Service | What it runs | Opt-out |
 |---------|--------------|---------|
-| `rustybar-init` (oneshot) | `deploy/docker/rustybar/init.sh`: prepares `/data`, the app key and the migrations | `RUSTYBAR_MIGRATE=false` skips the migrations |
+| `rustybar-init` (oneshot) | `deploy/docker/rustybar/init.sh`: prepares `/data`, the app key and the migrations | `MOTHTRAP_MIGRATE=false` skips the migrations |
 | `rustybar-web` | The HTTP server on `SERVER_PORT` (8080): the dashboard, the ingest routes, `/healthz`, and the ingest worker | |
-| `rustybar-queue` | `queue:work` (not for the `sync` or `null` queue) | `RUSTYBAR_QUEUE_WORKER=false` |
-| `rustybar-scheduler` | `schedule:work` | `RUSTYBAR_SCHEDULER=false` |
-| `rustybar-alerts` | `alerts:dispatch --loop` | `RUSTYBAR_ALERTS=false` |
+| `rustybar-queue` | `queue:work` (not for the `sync` or `null` queue) | `MOTHTRAP_QUEUE_WORKER=false` |
+| `rustybar-scheduler` | `schedule:work` | `MOTHTRAP_SCHEDULER=false` |
+| `rustybar-alerts` | `alerts:dispatch --loop` | `MOTHTRAP_ALERTS=false` |
 | `rustybar-caddy` | Caddy with automatic HTTPS, only when `APP_DOMAIN` is set | `CADDY_ENABLED=false` |
 | `rustybar-ready` | Waits for `/up`, then prints the ready line and the URL to open | |
 
@@ -375,7 +375,7 @@ Each longrun service depends on `rustybar-init`. If the start script fails, the 
 ### The start script (`deploy/docker/rustybar/init.sh`)
 
 1. It checks that `/data` is writable and makes the folders.
-2. It waits for the database (`RUSTYBAR_DB_WAIT_SECONDS`, 300 by default) with `migrate:status`.
+2. It waits for the database (`MOTHTRAP_DB_WAIT_SECONDS`, 300 by default) with `migrate:status`.
 3. With no `APP_KEY` and no key file, it makes the key file only when the database is empty. A database with data and no key stops the start.
 4. It runs `migrate --force`.
 5. It makes a new setup token (`setup-url --rotate`).
@@ -387,7 +387,7 @@ The health check passes with `waiting: rustybar runs the migrations` while the s
 - No variable is required for localhost. In production, `APP_DOMAIN` is the only required variable.
 - `deploy/docker/rustybar/env.sh` keeps the variables of v0.2.0: it reads `APP_KEY` from `APP_KEY_FILE`, derives `APP_URL` from `APP_DOMAIN` (else `http://localhost:8080`), uses `NGINX_HTTP_PORT` for `SERVER_PORT`, changes `CACHE_STORE=file` to `database`, and uses `DB_URL` for `DATABASE_URL`. The wrapper `/usr/local/bin/rustybar` reads it, so `docker exec rustybar rustybar <command>` has the key.
 - The app reads the `DB_*` variables, and `DB_SEARCH_PATH` for Postgres. The ingest uses the connection of the app.
-- `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `RUSTYBAR_INGEST` and `RUSTYBAR_INGEST_HEALTH_URL` change only the ingest check of `status` and `doctor`.
+- `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `MOTHTRAP_INGEST` and `MOTHTRAP_INGEST_HEALTH_URL` change only the ingest check of `status` and `doctor`.
 
 `docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume.
 

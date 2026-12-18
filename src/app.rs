@@ -5,7 +5,8 @@ use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
 
-use crate::config::rustybar::Rustybar;
+use crate::config::env_names;
+use crate::config::mothtrap::Mothtrap;
 use crate::http::error_pages;
 use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_to_setup, security, share_appearance};
 use crate::ingest::Ingest;
@@ -50,12 +51,18 @@ pub fn configure() -> ApplicationBuilder {
                 .every(5.seconds(), async |ingest: Inject<Ingest>| ingest.refresh_keys().await)
                 .name(crate::ingest::KEYS_TICK)
                 .when(laravel::foundation::Host::is_server);
+            // The server, the queue worker and the long-running commands log the old variable
+            // names one time, at start.
+            ticks
+                .every(1.hours(), async || warn_old_env_names())
+                .name("old-env-names")
+                .immediately();
         })
         .with_views(|views, _| {
             views.minijinja(view::register);
         })
         .with_routing(|routing, config| {
-            let settings = config.section::<Rustybar>();
+            let settings = config.section::<Mothtrap>();
             let (api_limit, mcp_admin) = (settings.api_rate_limit.get(), settings.mcp_admin_enabled);
 
             routing
@@ -106,4 +113,15 @@ fn password_rule(production: bool) -> PasswordRule {
     } else {
         PasswordRule::min(1)
     }
+}
+
+/// Logs one warning when a variable has its old `RUSTYBAR_*` name, one time in each process.
+fn warn_old_env_names() {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+
+    WARNED.call_once(|| {
+        if let Some(message) = env_names::warning(&laravel::config().section::<Mothtrap>().old_env_names) {
+            tracing::warn!("{message}");
+        }
+    });
 }

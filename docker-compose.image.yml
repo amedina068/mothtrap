@@ -22,8 +22,8 @@
 # Do not copy .env.example to .env. That file is for development. It sets
 # APP_ENV=local and APP_DEBUG=true.
 #
-# RUSTYBAR_VERSION selects the image tag. The default is "latest". Set an
-# exact version, for example RUSTYBAR_VERSION=0.1.0, so that an update
+# MOTHTRAP_VERSION selects the image tag. The default is "latest". Set an
+# exact version, for example MOTHTRAP_VERSION=0.1.0, so that an update
 # happens only when you change the value. To update, run:
 #   docker compose -f docker-compose.image.yml pull
 #   docker compose -f docker-compose.image.yml up -d
@@ -33,11 +33,11 @@
 #   docker compose -f docker-compose.image.yml exec web rustybar setup-url
 
 x-app: &app
-  image: ${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}:${RUSTYBAR_VERSION:-latest}
+  image: ${MOTHTRAP_IMAGE:-${RUSTYBAR_IMAGE:-ghcr.io/amedina068/rustybar}}:${MOTHTRAP_VERSION:-${RUSTYBAR_VERSION:-latest}}
   restart: unless-stopped
   # .env is optional. With no .env, the app uses SQLite in the data volume.
   env_file:
-    - path: ${RUSTYBAR_ENV_FILE:-.env}
+    - path: ${MOTHTRAP_ENV_FILE:-${RUSTYBAR_ENV_FILE:-.env}}
       required: false
   environment: &app-environment
     # The host name of the postgres service. It has an effect only when .env
@@ -52,7 +52,7 @@ x-app: &app
     CADDY_ENABLED: ${CADDY_ENABLED:-false}
     # The container name. The app prints it in the commands that it shows,
     # for example "docker exec -i rustybar rustybar mcp:start" of mcp:connect.
-    RUSTYBAR_CONTAINER: ${RUSTYBAR_CONTAINER:-rustybar}
+    MOTHTRAP_CONTAINER: ${MOTHTRAP_CONTAINER:-${RUSTYBAR_CONTAINER:-rustybar}}
     # A reverse proxy on the host reaches the app from the gateway of the
     # Docker network, not from 127.0.0.1. Put that gateway in TRUSTED_PROXIES
     # in .env. Without it, the app sees one address for all clients, so the
@@ -72,8 +72,8 @@ services:
   web:
     <<: *app
     # The same name as the container of install.sh, so "docker exec rustybar"
-    # works for this stack too. Set RUSTYBAR_CONTAINER to use another name.
-    container_name: ${RUSTYBAR_CONTAINER:-rustybar}
+    # works for this stack too. Set MOTHTRAP_CONTAINER to use another name.
+    container_name: ${MOTHTRAP_CONTAINER:-${RUSTYBAR_CONTAINER:-rustybar}}
     ports:
       # The app listens on the loopback interface of the host by default. Put a
       # reverse proxy on the host in front of it. Set APP_BIND=0.0.0.0 only if

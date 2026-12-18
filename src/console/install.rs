@@ -267,7 +267,7 @@ async fn finish(
         "login_url": login_link::create(owner).await?,
         "login_url_expires_in_minutes": login_link::MINUTES,
         "next_steps": {
-            "rustybar": "Set RUSTYBAR_URL to project.rustybar.url and RUSTYBAR_KEY to project.rustybar.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.rustybar.browser_key in the front end.",
+            "rustybar": "Set MOTHTRAP_URL to project.rustybar.url and MOTHTRAP_KEY to project.rustybar.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.rustybar.browser_key in the front end.",
             "sentry": "Set the DSN of the Sentry SDK to project.dsn.",
             "rollbar": "Set the access token of the Rollbar SDK to project.rollbar.access_token. For rollbar-php, rollbar-laravel and pyrollbar, set the endpoint to project.rollbar.endpoint. For rollbar.js, set the endpoint to project.rollbar.item_url.",
         },
@@ -308,10 +308,10 @@ fn print_result(output: &mut Output<'_>, data: &Value) {
             "  Send the errors of \"{}\" with a rustybar SDK. Use these values:",
             text(&project["name"])
         ));
-        output.line(format!("  RUSTYBAR_URL: {}", text(&project["rustybar"]["url"])));
+        output.line(format!("  MOTHTRAP_URL: {}", text(&project["rustybar"]["url"])));
         if project["rustybar"]["server_key"].is_string() {
             output.line(format!(
-                "  Server key (RUSTYBAR_KEY, keep it secret, it shows only now): {}",
+                "  Server key (MOTHTRAP_KEY, keep it secret, it shows only now): {}",
                 text(&project["rustybar"]["server_key"])
             ));
         } else {

@@ -10,7 +10,7 @@ use super::redact::redact;
 use super::{AUDIT_LOG, error, error_with, ok, preview, user_not_found, user_or_owner};
 use crate::actions::invitations;
 use crate::actions::update_project::{self, SettingsPatch};
-use crate::config::rustybar::Rustybar;
+use crate::config::mothtrap::Mothtrap;
 use crate::mail::invitation_mail::InvitationMail;
 use crate::mcp::args::{Args, Rule};
 use crate::mcp::{Caller, ToolOutput};
@@ -367,7 +367,7 @@ async fn get_settings() -> laravel::Result<ToolOutput> {
             "ingest_health_url": ingest_health::url(),
             "spool_path": spool_path.to_string_lossy(),
             "spool_max_mb": spool_limit / 1024 / 1024,
-            "mcp_admin_http_enabled": config.section::<Rustybar>().mcp_admin_enabled,
+            "mcp_admin_http_enabled": config.section::<Mothtrap>().mcp_admin_enabled,
         },
     })))
 }

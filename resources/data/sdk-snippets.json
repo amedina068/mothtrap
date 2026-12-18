@@ -1,15 +1,15 @@
 {
     "about": "The SDK setup snippets. The first-run page of a project and the README show the same text. A group has snippets, or child groups in groups. After a change, change the README block to match. cargo test --test sdk_snippets compares them.",
     "placeholders": {
-        "RUSTYBAR_URL": {
+        "MOTHTRAP_URL": {
             "description": "rustybar.url of Project::connectionDetails(): APP_URL with no slash at the end. The SDKs add the path of the ingest protocol v1.",
             "readme": "https://rustybar.example.com"
         },
-        "RUSTYBAR_SERVER_KEY": {
+        "MOTHTRAP_SERVER_KEY": {
             "description": "The server key of the project. The database holds only its digest, so the page and the README show a placeholder. The Keys page shows a new server key one time.",
             "readme": "rbs_..."
         },
-        "RUSTYBAR_BROWSER_KEY": {
+        "MOTHTRAP_BROWSER_KEY": {
             "description": "rustybar.browser_key of Project::connectionDetails(). A project without an active browser key gets the placeholder. The server key is never the fallback.",
             "readme": "rbp_..."
         },
@@ -53,7 +53,7 @@
                         {
                             "title": "Add the URL and the server key to .env and to the secrets of the deploy. The Keys page shows the server key one time, when it is new or after a rotate.",
                             "language": "dotenv",
-                            "code": "RUSTYBAR_URL={{RUSTYBAR_URL}}\nRUSTYBAR_KEY={{RUSTYBAR_SERVER_KEY}}"
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{MOTHTRAP_SERVER_KEY}}"
                         },
                         {
                             "title": "Add the rustybar channel to config/logging.php, and add it to the stack channel.",
@@ -80,7 +80,7 @@
                         {
                             "title": "Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.",
                             "language": "dotenv",
-                            "code": "RUSTYBAR_URL={{RUSTYBAR_URL}}\nRUSTYBAR_KEY={{RUSTYBAR_SERVER_KEY}}"
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{MOTHTRAP_SERVER_KEY}}"
                         },
                         {
                             "title": "Start the SDK as early as possible, for example in public/index.php.",
@@ -103,12 +103,12 @@
                         {
                             "title": "Add the URL and the browser key to .env.",
                             "language": "dotenv",
-                            "code": "VITE_RUSTYBAR_URL={{RUSTYBAR_URL}}\nVITE_RUSTYBAR_BROWSER_KEY={{RUSTYBAR_BROWSER_KEY}}\nVITE_RUSTYBAR_RELEASE=\"${RUSTYBAR_RELEASE}\""
+                            "code": "VITE_MOTHTRAP_URL={{MOTHTRAP_URL}}\nVITE_MOTHTRAP_BROWSER_KEY={{MOTHTRAP_BROWSER_KEY}}\nVITE_MOTHTRAP_RELEASE=\"${MOTHTRAP_RELEASE}\""
                         },
                         {
                             "title": "In resources/js/app.js (or app.ts), install the plugin in setup of createInertiaApp. The SSR entry needs no change.",
                             "language": "javascript",
-                            "code": "import { createRustybar } from '@rustybar/vue'\nimport { instrumentInertia } from '@rustybar/vue/inertia'\nimport { router } from '@inertiajs/vue3'\n\n// in setup({ el, App, props, plugin }):\nconst app = createApp({ render: () => h(App, props) }).use(plugin)\napp.use(createRustybar({\n  url: import.meta.env.VITE_RUSTYBAR_URL,\n  key: import.meta.env.VITE_RUSTYBAR_BROWSER_KEY,\n  environment: import.meta.env.MODE,\n  release: import.meta.env.VITE_RUSTYBAR_RELEASE,\n}))\ninstrumentInertia(router, {\n  user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),\n})\napp.mount(el)"
+                            "code": "import { createRustybar } from '@rustybar/vue'\nimport { instrumentInertia } from '@rustybar/vue/inertia'\nimport { router } from '@inertiajs/vue3'\n\n// in setup({ el, App, props, plugin }):\nconst app = createApp({ render: () => h(App, props) }).use(plugin)\napp.use(createRustybar({\n  url: import.meta.env.VITE_MOTHTRAP_URL,\n  key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,\n  environment: import.meta.env.MODE,\n  release: import.meta.env.VITE_MOTHTRAP_RELEASE,\n}))\ninstrumentInertia(router, {\n  user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),\n})\napp.mount(el)"
                         }
                     ]
                 },
@@ -126,12 +126,12 @@
                         {
                             "title": "Start the SDK one time, before the other code of the page.",
                             "language": "javascript",
-                            "code": "import * as Rustybar from \"@rustybar/browser\";\n\nRustybar.init({\n  url: \"{{RUSTYBAR_URL}}\",\n  key: \"{{RUSTYBAR_BROWSER_KEY}}\",\n  environment: \"production\",\n  release: \"shop@2.4.0\",\n});"
+                            "code": "import * as Rustybar from \"@rustybar/browser\";\n\nRustybar.init({\n  url: \"{{MOTHTRAP_URL}}\",\n  key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  environment: \"production\",\n  release: \"shop@2.4.0\",\n});"
                         },
                         {
                             "title": "With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.",
                             "language": "html",
-                            "code": "<script\n  src=\"https://unpkg.com/@rustybar/browser@0.1.0/dist/rustybar.iife.js\"\n  integrity=\"sha384-...\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Rustybar.init({\n    url: \"{{RUSTYBAR_URL}}\",\n    key: \"{{RUSTYBAR_BROWSER_KEY}}\",\n  });\n</script>"
+                            "code": "<script\n  src=\"https://unpkg.com/@rustybar/browser@0.1.0/dist/rustybar.iife.js\"\n  integrity=\"sha384-...\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Rustybar.init({\n    url: \"{{MOTHTRAP_URL}}\",\n    key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  });\n</script>"
                         }
                     ]
                 }
@@ -383,6 +383,6 @@
         "title": "Send a test event",
         "description": "This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace rbs_... with the server key of the project.",
         "language": "bash",
-        "code": "curl -sS -X POST '{{RUSTYBAR_URL}}/api/ingest/v1/batch' \\\n  -H 'Authorization: Bearer {{RUSTYBAR_SERVER_KEY}}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"sdk\":{\"name\":\"curl\",\"version\":\"1\"},\"items\":[{\"type\":\"event\",\"data\":{\"level\":\"error\",\"message\":{\"formatted\":\"rustybar test event\"}}}]}'"
+        "code": "curl -sS -X POST '{{MOTHTRAP_URL}}/api/ingest/v1/batch' \\\n  -H 'Authorization: Bearer {{MOTHTRAP_SERVER_KEY}}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"sdk\":{\"name\":\"curl\",\"version\":\"1\"},\"items\":[{\"type\":\"event\",\"data\":{\"level\":\"error\",\"message\":{\"formatted\":\"rustybar test event\"}}}]}'"
     }
 }

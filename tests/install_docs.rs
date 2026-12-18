@@ -20,10 +20,10 @@ fn the_feature_list_has_no_old_version_in_its_heading() {
 #[test]
 fn install_md_lists_the_variables_that_pin_an_instance() {
     for variable in [
-        "RUSTYBAR_VERSION",
-        "RUSTYBAR_HTTP_PORT",
-        "RUSTYBAR_CONTAINER",
-        "RUSTYBAR_VOLUME",
+        "MOTHTRAP_VERSION",
+        "MOTHTRAP_HTTP_PORT",
+        "MOTHTRAP_CONTAINER",
+        "MOTHTRAP_VOLUME",
     ] {
         assert!(INSTALL.contains(&format!("| `{variable}` |")), "{variable}");
     }

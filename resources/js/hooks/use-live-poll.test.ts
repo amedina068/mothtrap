@@ -67,7 +67,7 @@ beforeEach(() => {
 afterEach(() => {
     vi.useRealTimers();
     reload.mockReset();
-    delete window.__RUSTYBAR_LIVE_POLL_MS__;
+    delete window.__MOTHTRAP_LIVE_POLL_MS__;
 });
 
 describe('useLivePoll', () => {
@@ -195,7 +195,7 @@ describe('useLivePoll', () => {
     });
 
     it('uses the interval of the test hook before the option', () => {
-        window.__RUSTYBAR_LIVE_POLL_MS__ = 50;
+        window.__MOTHTRAP_LIVE_POLL_MS__ = 50;
         start({ intervalMs: 60_000 });
 
         tick(50);

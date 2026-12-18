@@ -60,8 +60,8 @@ impl Sandbox {
             .arg(script)
             .args(arguments)
             .env("PATH", path)
-            .env("RUSTYBAR_LOG_FILE", self.path("install.log"))
-            .env("RUSTYBAR_HTTP_PORT", "48360")
+            .env("MOTHTRAP_LOG_FILE", self.path("install.log"))
+            .env("MOTHTRAP_HTTP_PORT", "48360")
             .env("APP_DOMAIN", "")
             .env("NO_COLOR", "1");
         for (key, value) in env {
@@ -105,8 +105,8 @@ fn the_help_lists_the_options_and_runs_no_docker_command() {
         "--env-file=<path>",
         "--network=<name>",
         "--dry-run",
-        "RUSTYBAR_IMAGE",
-        "RUSTYBAR_NETWORK",
+        "MOTHTRAP_IMAGE",
+        "MOTHTRAP_NETWORK",
     ] {
         assert!(stdout(&output).contains(option), "{option}");
     }
@@ -123,7 +123,7 @@ fn a_dry_run_on_localhost_prints_the_docker_commands_and_changes_nothing() {
     assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
     assert!(text.contains("$ docker pull ghcr.io/amedina068/rustybar:latest"));
     assert!(text.contains(
-        "$ docker run -d --name rustybar --restart unless-stopped -p 127.0.0.1:48360:8080 -v rustybar:/data -e RUSTYBAR_CONTAINER=rustybar -e APP_URL=http://localhost:48360 ghcr.io/amedina068/rustybar:latest"
+        "$ docker run -d --name rustybar --restart unless-stopped -p 127.0.0.1:48360:8080 -v rustybar:/data -e MOTHTRAP_CONTAINER=rustybar -e APP_URL=http://localhost:48360 ghcr.io/amedina068/rustybar:latest"
     ));
     assert!(text.contains("$ docker exec rustybar rustybar setup-url"));
     assert!(text.contains("Setup URL:  http://localhost:48360/setup?token=<token>"));
@@ -153,7 +153,7 @@ fn a_dry_run_with_a_domain_publishes_the_https_ports() {
 
     assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
     assert!(text.contains(
-        "-p 80:80 -p 443:443 -p 443:443/udp -v rustybar:/data -e RUSTYBAR_CONTAINER=rustybar -e APP_DOMAIN=errors.example.com ghcr.io/amedina068/rustybar:latest"
+        "-p 80:80 -p 443:443 -p 443:443/udp -v rustybar:/data -e MOTHTRAP_CONTAINER=rustybar -e APP_DOMAIN=errors.example.com ghcr.io/amedina068/rustybar:latest"
     ));
 }
 
@@ -161,7 +161,7 @@ fn a_dry_run_with_a_domain_publishes_the_https_ports() {
 fn the_setup_url_goes_to_the_terminal_and_never_to_the_log() {
     let sandbox = Sandbox::new();
 
-    let output = sandbox.install(&["--non-interactive"], &[("RUSTYBAR_WAIT_SECONDS", "5")]);
+    let output = sandbox.install(&["--non-interactive"], &[("MOTHTRAP_WAIT_SECONDS", "5")]);
 
     assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
     assert!(stdout(&output).contains(&format!("Setup URL:  http://localhost:48360/setup?token={TOKEN}")));
@@ -185,7 +185,7 @@ fn the_container_log_in_the_install_log_has_no_setup_token() {
 
     let output = sandbox.install(
         &["--non-interactive"],
-        &[("FAKE_RUNNING", "false"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+        &[("FAKE_RUNNING", "false"), ("MOTHTRAP_WAIT_SECONDS", "5")],
     );
 
     assert_eq!(output.status.code(), Some(1));
@@ -200,7 +200,7 @@ fn an_upgrade_replaces_the_container_and_keeps_the_volume() {
 
     let output = sandbox.install(
         &["--non-interactive"],
-        &[("FAKE_EXISTING", "1"), ("RUSTYBAR_WAIT_SECONDS", "5")],
+        &[("FAKE_EXISTING", "1"), ("MOTHTRAP_WAIT_SECONDS", "5")],
     );
     let calls = sandbox.docker_calls();
 
@@ -226,7 +226,7 @@ fn a_second_run_with_an_owner_says_to_log_in() {
         &[
             ("FAKE_EXISTING", "1"),
             ("FAKE_OWNER", "1"),
-            ("RUSTYBAR_WAIT_SECONDS", "5"),
+            ("MOTHTRAP_WAIT_SECONDS", "5"),
         ],
     );
     let text = stdout(&output);
@@ -246,8 +246,8 @@ fn the_container_knows_its_name() {
     let output = sandbox.install(
         &["--non-interactive"],
         &[
-            ("RUSTYBAR_CONTAINER", "rustybar-dogfood"),
-            ("RUSTYBAR_WAIT_SECONDS", "5"),
+            ("MOTHTRAP_CONTAINER", "rustybar-dogfood"),
+            ("MOTHTRAP_WAIT_SECONDS", "5"),
         ],
     );
     let calls = sandbox.docker_calls();
@@ -257,7 +257,7 @@ fn the_container_knows_its_name() {
         calls
             .iter()
             .any(|call| call.starts_with("run -d --name rustybar-dogfood")
-                && call.contains("-e RUSTYBAR_CONTAINER=rustybar-dogfood")),
+                && call.contains("-e MOTHTRAP_CONTAINER=rustybar-dogfood")),
         "{calls:#?}"
     );
     assert!(stdout(&output).contains("docker exec rustybar-dogfood rustybar mcp:connect --client=claude"));
@@ -277,7 +277,7 @@ fn bad_input_stops_the_script_with_a_fix() {
     assert!(stderr(&domain).contains("is not a valid domain"));
 }
 
-/// Each run makes a new container. `RUSTYBAR_NETWORK` attaches each new container to the network,
+/// Each run makes a new container. `MOTHTRAP_NETWORK` attaches each new container to the network,
 /// so a second run keeps the mail server and the webhooks on the network (dogfood N3).
 #[test]
 fn each_run_attaches_the_container_to_the_network() {
@@ -287,9 +287,9 @@ fn each_run_attaches_the_container_to_the_network() {
         let output = sandbox.install(
             &["--non-interactive"],
             &[
-                ("RUSTYBAR_NETWORK", "mail-net"),
+                ("MOTHTRAP_NETWORK", "mail-net"),
                 ("FAKE_EXISTING", existing),
-                ("RUSTYBAR_WAIT_SECONDS", "5"),
+                ("MOTHTRAP_WAIT_SECONDS", "5"),
             ],
         );
         let calls = sandbox.docker_calls();
@@ -324,7 +324,7 @@ fn a_missing_or_bad_network_stops_the_script_with_a_fix() {
 
     let missing = sandbox.install(
         &["--non-interactive"],
-        &[("RUSTYBAR_NETWORK", "mail-net"), ("FAKE_NO_NETWORK", "1")],
+        &[("MOTHTRAP_NETWORK", "mail-net"), ("FAKE_NO_NETWORK", "1")],
     );
     assert_eq!(missing.status.code(), Some(1));
     assert!(stderr(&missing).contains("The Docker network mail-net does not exist."));

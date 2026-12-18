@@ -42,7 +42,7 @@ pub fn configure_without_refresh() -> ApplicationBuilder {
         ("MAIL_MAILER", "log"),
         ("OTEL_SDK_DISABLED", "true"),
         ("QUEUE_CONNECTION", "sync"),
-        ("RUSTYBAR_SETUP_NONCE_FILE", setup_nonce_file.as_str()),
+        ("MOTHTRAP_SETUP_NONCE_FILE", setup_nonce_file.as_str()),
         ("SEARCH_ENGINE", "database"),
         ("SESSION_DRIVER", "memory"),
         ("SMS_SENDER", "log"),

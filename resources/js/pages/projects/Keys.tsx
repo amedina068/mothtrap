@@ -212,7 +212,7 @@ export default function Keys({
                 >
                     <SecretField
                         label="rustybar URL"
-                        hint="RUSTYBAR_URL"
+                        hint="MOTHTRAP_URL"
                         value={rustybar.url}
                     />
 
