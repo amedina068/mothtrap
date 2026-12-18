@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/amedina068/mothtrap/actions/workflows/ci.yml/badge.svg)](https://github.com/amedina068/mothtrap/actions/workflows/ci.yml)
 
-A self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work. You keep your errors on your own server.
+Mothtrap is a self-hosted error tracker. Your apps send their errors to your own server, not to a cloud service.
+
+Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue` or `@mothtrap/browser`. Node.js, Python and React have no Mothtrap SDK yet. For them, use the Sentry SDK until v1.0.0 (see [Supported SDKs](#supported-sdks)).
 
 ```bash
 docker run -d --name mothtrap -p 127.0.0.1:8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap
@@ -17,16 +19,16 @@ The app answers only at its own URL. The default URL is `http://localhost:8080`.
 
 | The issues of a project | An issue with its stack trace |
 |---|---|
-| ![The issue list with the level, the count of events and users, and a 24-hour chart for each issue](.github/screenshots/issues.webp) | ![An issue page with the Laravel queue context and the stack trace with source context](.github/screenshots/issue.webp) |
-| **The first-run page** | **The client keys** |
-| ![The first-run page with the DSN, the Rollbar token, the endpoints and the SDK snippets](.github/screenshots/first-event.webp) | ![The Sentry DSN and the Rollbar tokens of a project](.github/screenshots/keys.webp) |
+| ![The issue list with the level, the count of events and users, and a 24-hour chart for each issue](.github/screenshots/issues.webp) | ![An issue page with the stack trace, the source context and the breadcrumbs of a Laravel queue job](.github/screenshots/issue.webp) |
+| **The first-run page** | **The Keys page** |
+| ![The first-run page with the install steps of the Mothtrap SDK for Laravel, with the URL of the project](.github/screenshots/first-event.webp) | ![The Keys page with the server key (mts_) and the browser key (mtp_) of a project](.github/screenshots/keys.webp) |
 
 The screenshots show the demo data of `mothtrap demo`.
 
 ## What Mothtrap is
 
 - **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue and the browser send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
-- **Sentry and Rollbar ingest until v1.0.0.** The official Sentry SDKs send to the Sentry routes (`/api/<project id>/envelope/` and `/store/`). The official Rollbar SDKs send to `/api/1/item/`. These routes are deprecated, removed in v1.0.0. Their answers have a `Deprecation` header, and `doctor` lists the projects that still use them (`legacy_protocols`). [Migrate](#move-from-rollbar) before v1.0.0.
+- **Sentry and Rollbar SDKs until v1.0.0.** The official Sentry and Rollbar SDKs also send to Mothtrap. Their routes are deprecated, and v1.0.0 removes them. See [Sentry and Rollbar SDKs](#sentry-and-rollbar-sdks).
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
 - **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
@@ -37,8 +39,8 @@ The screenshots show the demo data of `mothtrap demo`.
 ## Features
 
 - **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`. Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
-- **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping. An app that moves from rollbar-laravel or rollbar-php to a Mothtrap SDK keeps its issues.
-- **Issue pages.** The stack trace with source context, the breadcrumbs (Rollbar telemetry), the tags, the user, the request, the release and the environment.
+- **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
+- **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Alerts.** Email, Slack, Discord and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
@@ -50,10 +52,10 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ### Planned
 
-These features are not in v0.4.0:
+These features are not in v0.5.0:
 
-- **v0.5:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
-- **v0.6:** cron monitors (check-ins) and user feedback.
+- **v0.6:** JavaScript source maps with upload and debug IDs, deploys (the command `mothtrap:deploy` of mothtrap-laravel), and a list of allowed origins for each browser key.
+- **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: links from stack frames to the code, suspect commits, and resolve by commit.
   - Ticket creation in Linear, GitHub Issues and Jira.
@@ -74,7 +76,17 @@ The SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each SDK need
 
 The server key (`mts_`) is a secret. Keep it in the back end. The browser key (`mtp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
-Until v1.0.0, Mothtrap also accepts the official Sentry SDKs and Rollbar SDKs. The [SDK compat suite](compat/README.md) tests them. To move an app to a Mothtrap SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
+### Platforms with no Mothtrap SDK
+
+Node.js, Python and React have no Mothtrap SDK yet. For these platforms, use the official Sentry SDK or Rollbar SDK until v1.0.0. The [SDK compat suite](compat/README.md) tests these SDKs with Mothtrap:
+
+| Platform | Sentry SDK | Rollbar SDK |
+|---|---|---|
+| Node.js | `@sentry/node` | `rollbar` |
+| Python with Django or Flask | `sentry-sdk` | `rollbar` (pyrollbar) |
+| React | `@sentry/react` | `rollbar` (rollbar.js) |
+
+[Sentry and Rollbar SDKs](#sentry-and-rollbar-sdks) tells how to connect them. v1.0.0 removes the Sentry and Rollbar routes.
 
 ## Send your first error
 
@@ -237,314 +249,6 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 
 </details>
 
-### Legacy SDKs
-
-The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes their routes. Use them only for an app that did not move to a Mothtrap SDK yet. The page /docs/migrate links to the migration guides.
-
-#### Sentry SDK
-
-Use the official Sentry SDK. Set the DSN to the Mothtrap DSN. Change nothing else.
-
-<details>
-<summary><b>Laravel</b> (<code>sentry/sentry-laravel</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   composer require sentry/sentry-laravel
-   ```
-
-2. Add the DSN to .env.
-
-   ```dotenv
-   SENTRY_LARAVEL_DSN=https://<key>@mothtrap.example.com/<project id>
-   ```
-
-3. Report the exceptions in bootstrap/app.php (Laravel 11 and later).
-
-   ```php
-   use Sentry\Laravel\Integration;
-
-   ->withExceptions(function (Exceptions $exceptions): void {
-       Integration::handles($exceptions);
-   })
-   ```
-
-4. Send a test event.
-
-   ```bash
-   php artisan sentry:test
-   ```
-
-</details>
-
-<details>
-<summary><b>PHP</b> (<code>sentry/sentry</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   composer require sentry/sentry
-   ```
-
-2. Start the SDK as early as possible in your app.
-
-   ```php
-   \Sentry\init(['dsn' => 'https://<key>@mothtrap.example.com/<project id>']);
-
-   try {
-       thisFunctionThrows();
-   } catch (\Throwable $exception) {
-       \Sentry\captureException($exception);
-   }
-   ```
-
-</details>
-
-<details>
-<summary><b>JavaScript</b> (<code>@sentry/browser</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install @sentry/browser
-   ```
-
-2. Start the SDK before the other code of your page.
-
-   ```javascript
-   import * as Sentry from '@sentry/browser';
-
-   Sentry.init({
-       dsn: 'https://<key>@mothtrap.example.com/<project id>',
-   });
-   ```
-
-</details>
-
-<details>
-<summary><b>Vue</b> (<code>@sentry/vue</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install @sentry/vue
-   ```
-
-2. Start the SDK before you mount the app.
-
-   ```javascript
-   import * as Sentry from '@sentry/vue';
-   import { createApp } from 'vue';
-   import App from './App.vue';
-
-   const app = createApp(App);
-
-   Sentry.init({
-       app,
-       dsn: 'https://<key>@mothtrap.example.com/<project id>',
-   });
-
-   app.mount('#app');
-   ```
-
-</details>
-
-<details>
-<summary><b>React</b> (<code>@sentry/react</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install @sentry/react
-   ```
-
-2. Start the SDK before you render the app.
-
-   ```javascript
-   import * as Sentry from '@sentry/react';
-
-   Sentry.init({
-       dsn: 'https://<key>@mothtrap.example.com/<project id>',
-   });
-   ```
-
-</details>
-
-<details>
-<summary><b>Node.js</b> (<code>@sentry/node</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install @sentry/node
-   ```
-
-2. Put this code in instrument.js. Load instrument.js before all other modules.
-
-   ```javascript
-   // instrument.js
-   const Sentry = require('@sentry/node');
-
-   Sentry.init({
-       dsn: 'https://<key>@mothtrap.example.com/<project id>',
-   });
-   ```
-
-</details>
-
-<details>
-<summary><b>Python</b> (<code>sentry-sdk</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   pip install sentry-sdk
-   ```
-
-2. Start the SDK when your app starts. The SDK finds Django and Flask itself.
-
-   ```python
-   import sentry_sdk
-
-   sentry_sdk.init(
-       dsn="https://<key>@mothtrap.example.com/<project id>",
-   )
-   ```
-
-</details>
-
-#### Rollbar SDK
-
-Use the official Rollbar SDK. Set the access token and the endpoint to the Mothtrap values. Change nothing else.
-
-<details>
-<summary><b>Laravel</b> (<code>rollbar/rollbar-laravel</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   composer require rollbar/rollbar-laravel
-   ```
-
-2. Add the token and the endpoint to .env. The rollbar channel must be in the channels list of the stack channel. LOG_STACK=single,rollbar does this only when the stack channel in config/logging.php reads LOG_STACK, as in Laravel 11 and later. If your stack channel does not read LOG_STACK, add 'rollbar' to its channels list.
-
-   ```dotenv
-   ROLLBAR_TOKEN=<post_server_item token>
-   ROLLBAR_ENDPOINT=https://mothtrap.example.com/api/1/
-   LOG_STACK=single,rollbar
-   ```
-
-3. Add the endpoint, person_fn and code_version to the rollbar channel in config/logging.php. person_fn sends the logged-in user. code_version sends the release. Set APP_VERSION on each deploy, for example to the Git commit.
-
-   ```php
-   'rollbar' => [
-       'driver' => 'monolog',
-       'handler' => \Rollbar\Laravel\MonologHandler::class,
-       'access_token' => env('ROLLBAR_TOKEN'),
-       'endpoint' => env('ROLLBAR_ENDPOINT'),
-       'level' => 'debug',
-       'person_fn' => 'Auth::user',
-       'code_version' => env('APP_VERSION'),
-   ],
-   ```
-
-</details>
-
-<details>
-<summary><b>PHP</b> (<code>rollbar/rollbar</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   composer require rollbar/rollbar
-   ```
-
-2. Start the SDK as early as possible in your app.
-
-   ```php
-   \Rollbar\Rollbar::init([
-       'access_token' => '<post_server_item token>',
-       'endpoint' => 'https://mothtrap.example.com/api/1/',
-       'environment' => 'production',
-   ]);
-   ```
-
-</details>
-
-<details>
-<summary><b>JavaScript</b> (<code>rollbar</code>)</summary>
-
-A browser shows the token to each visitor. Use a token with the post_client_item scope.
-
-1. Install the SDK.
-
-   ```bash
-   npm install rollbar
-   ```
-
-2. Start the SDK before the other code of your page.
-
-   ```javascript
-   import Rollbar from 'rollbar';
-
-   const rollbar = new Rollbar({
-       accessToken: '<post_client_item token>',
-       endpoint: 'https://mothtrap.example.com/api/1/item/',
-       captureUncaught: true,
-       captureUnhandledRejections: true,
-   });
-   ```
-
-</details>
-
-<details>
-<summary><b>Node.js</b> (<code>rollbar</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install rollbar
-   ```
-
-2. Start the SDK when your app starts.
-
-   ```javascript
-   const Rollbar = require('rollbar');
-
-   const rollbar = new Rollbar({
-       accessToken: '<post_server_item token>',
-       endpoint: 'https://mothtrap.example.com/api/1/item/',
-       captureUncaught: true,
-       captureUnhandledRejections: true,
-   });
-   ```
-
-</details>
-
-<details>
-<summary><b>Python</b> (<code>rollbar</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   pip install rollbar
-   ```
-
-2. Start the SDK when your app starts.
-
-   ```python
-   import rollbar
-
-   rollbar.init(
-       '<post_server_item token>',
-       environment='production',
-       endpoint='https://mothtrap.example.com/api/1/',
-   )
-   ```
-
-</details>
-
 ### Send a test event
 
 This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace mts_... with the server key of the project.
@@ -556,6 +260,17 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
   -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Mothtrap test event"}}}]}'
 ```
 <!-- sdk-snippets:end -->
+
+### Sentry and Rollbar SDKs
+
+Until v1.0.0, the official Sentry and Rollbar SDKs also send to Mothtrap. A Sentry SDK sends to `/api/<project id>/envelope/` or `/store/`. A Rollbar SDK sends to `/api/1/item/`. These routes are deprecated. Their answers have a `Deprecation` header, and `doctor` lists the projects that still use them (`legacy_protocols`).
+
+1. Open the **Keys** page of the project.
+2. Under **Legacy keys**, add a Sentry DSN or Rollbar tokens.
+3. Open the first-run page of the project, and click **Show the legacy SDKs**.
+4. Follow the steps for your SDK. Set only the DSN, or the token and the endpoint.
+
+To move an app from a Sentry or Rollbar SDK to a Mothtrap SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 
 ## Move from Rollbar
 
@@ -585,9 +300,9 @@ docker run -d --name mothtrap --restart unless-stopped \
   ghcr.io/amedina068/mothtrap
 ```
 
-HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN` is the only required variable. The app derives the URL and the cookie settings from it. The DSN of each project uses the same host.
+HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN` is the only required variable. The app derives the URL and the cookie settings from it. The Mothtrap URL of each project uses the same host.
 
-- To put the app behind your own proxy, set `CADDY_ENABLED=false` and send the traffic to port 8080. The proxy must send the ingest routes (`/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`) to the same port.
+- To put the app behind your own proxy, set `CADDY_ENABLED=false` and send the traffic to port 8080. The proxy must send the ingest route `/api/ingest/v1/batch` to the same port. Until v1.0.0, this also applies to the legacy routes `/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`.
 - If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `mothtrap doctor` warns when requests come from a private address that is not a trusted proxy.
 - Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `mothtrap doctor` warns about `*`.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
@@ -682,38 +397,22 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 
 ## Upgrade
 
-To upgrade from v0.2.0, read the v0.3.0 section of [CHANGELOG.md](CHANGELOG.md) first. It gives the backup, the upgrade and the rollback steps.
-
-To upgrade from v0.3.0, read the v0.3.1 section of [CHANGELOG.md](CHANGELOG.md) first. The commands have new names, so scripts, cron lines and MCP configs that use an old name must change.
-
-To upgrade from v0.3.1, read the "Changed" list in the v0.3.2 section of [CHANGELOG.md](CHANGELOG.md) first. The Compose container has a new name, MCP tools refuse unknown arguments, and alert rules see the new level `critical`.
-
-To upgrade from v0.3.2, read the v0.3.3 section of [CHANGELOG.md](CHANGELOG.md). The upgrade changes each alert rule with the minimum level `fatal` to `critical`, so the rule fires for Rollbar `critical` events again.
-
-To upgrade from v0.3.3, read the v0.3.4 section of [CHANGELOG.md](CHANGELOG.md). A PHP 8.4 or later app no longer gets a new issue for a new vendor line or a new deploy folder. The existing issues keep their history, and the upgrade needs no data migration.
-
-To upgrade from v0.3.4, read the v0.3.5 section of [CHANGELOG.md](CHANGELOG.md). Upgrade now: v0.3.5 corrects a high severity advisory in the zstd decoder of the ingest (RUSTSEC-2026-0344). After the upgrade, run `doctor` and read the new `trusted_proxies` check. A password reset now revokes the API tokens of the user, and an email change needs the current password.
-
-To upgrade from v0.3.5, read the v0.3.6 section of [CHANGELOG.md](CHANGELOG.md). A restart on SQLite takes a few seconds, not about 13 seconds. The REST API and the MCP servers answer faster on Postgres under ingest load. Their rate limits now count in memory, so a restart sets the counts back to zero.
-
-To upgrade from v0.3.6, read the v0.3.7 section of [CHANGELOG.md](CHANGELOG.md). v0.3.7 corrects security faults in the ingest and the PII scrubber, and faults of the spool that lost accepted events. Before the upgrade, make sure that `MAIL_PORT`, `MOTHTRAP_API_RATE_LIMIT`, `AUTH_PASSWORD_TIMEOUT` and `MOTHTRAP_SPOOL_MAX_MB` have valid values. A value that is not valid now stops the start of the app.
-
-To upgrade from v0.3.7 or from v0.4.0-beta.1, read the v0.4.0 section of [CHANGELOG.md](CHANGELOG.md). Back up the database first, because a downgrade is not tested. The Sentry DSNs and the Rollbar tokens keep working, but they are deprecated. Each existing project gets a server key and a browser key. Rotate the server key on the Keys page to get a key that an app can use. Before a downgrade to v0.3.7, let the spool drain.
-
-Run the installer again. Or pull the image and start a new container with the same volume:
-
-```bash
-docker pull ghcr.io/amedina068/mothtrap
-docker rm -f mothtrap
-docker run -d --name mothtrap ...   # the same command as before
-```
-
-To upgrade from v0.4.0 or older, read the upgrade note of v0.5.0 in [CHANGELOG.md](CHANGELOG.md). v0.5.0 renamed the image to `ghcr.io/amedina068/mothtrap` and the command to `mothtrap`. Keep the volume of the old install. Its default name is `rustybar`. The installer finds the old container and the old volume. To do it yourself:
+To upgrade from v0.4.0, read the v0.5.0 section of [CHANGELOG.md](CHANGELOG.md) first. v0.5.0 renamed the image to `ghcr.io/amedina068/mothtrap` and the command to `mothtrap`. Keep the volume of the old install. Its default name is `rustybar`. The installer finds the old container and the old volume. To do it yourself:
 
 ```bash
 docker pull ghcr.io/amedina068/mothtrap
 docker rm -f rustybar
 docker run -d --name mothtrap ... -v rustybar:/data ghcr.io/amedina068/mothtrap
+```
+
+To upgrade from v0.3.7 or older, read [docs/UPGRADING.md](docs/UPGRADING.md) first. It gives the note of each older version, and each note links to its section in CHANGELOG.md.
+
+From v0.5.0, run the installer again for each upgrade. Or pull the image and start a new container with the same volume:
+
+```bash
+docker pull ghcr.io/amedina068/mothtrap
+docker rm -f mothtrap
+docker run -d --name mothtrap ...   # the same command as before
 ```
 
 The container runs the new migrations when it starts. On a large database, they can take minutes. During that time, the health check shows "waiting" and the container does not become unhealthy. If the app serves before the migrations are complete, the ingest keeps the events in its spool and logs "waiting for the schema". When the migrations are complete, it writes the events to the database.
