@@ -1,4 +1,4 @@
-//! The only network path of the Slack, Discord and generic webhook senders.
+//! The only network path of the Slack, Discord, Telegram and generic webhook senders.
 //!
 //! Each send builds its own client with these rules:
 //!
@@ -9,7 +9,8 @@
 //! - No redirects. A redirect answer is a failed send.
 //! - A 10-second limit for the HTTP request. The DNS check of the send runs before the request
 //!   and has a 10-second limit of its own, so a send can take up to 20 seconds.
-//! - The client reads at most 64 KiB of the answer and never shows it.
+//! - The client reads at most 64 KiB of the answer and never shows it. A failed send gives the
+//!   answer to the sender, which reads only known fields of it (see [`FailedPost`]).
 //!
 //! Tests swap the service for [`WebhookHttp::fake`], which answers DNS from a table and records
 //! each request instead of sending it.
@@ -73,6 +74,35 @@ pub enum HttpFailure {
     Status(u16),
     /// No answer in time, or no connection.
     Connection,
+}
+
+/// A failed send and the start of the answer. A sender can read known fields of `answer`, for
+/// example `parameters.retry_after` of the Telegram Bot API. `answer` never goes to a log, a page
+/// or a stored error, so `Debug` shows only its length.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FailedPost {
+    pub failure: HttpFailure,
+    /// At most [`MAX_ANSWER_BYTES`] of the body, as UTF-8 with lossy decoding. Empty for a
+    /// connection failure.
+    pub answer: String,
+}
+
+impl fmt::Debug for FailedPost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FailedPost")
+            .field("failure", &self.failure)
+            .field("answer_bytes", &self.answer.len())
+            .finish()
+    }
+}
+
+impl FailedPost {
+    fn connection() -> Self {
+        Self {
+            failure: HttpFailure::Connection,
+            answer: String::new(),
+        }
+    }
 }
 
 /// The webhook HTTP client, a service so that tests can swap it.
@@ -162,14 +192,22 @@ impl WebhookHttp {
 
     /// Posts the JSON body.
     pub async fn post(&self, request: WebhookRequest) -> Result<(), HttpFailure> {
+        self.post_with_answer(request).await.map_err(|failed| failed.failure)
+    }
+
+    /// Posts the JSON body. A failure keeps the start of the answer for the sender.
+    pub async fn post_with_answer(&self, request: WebhookRequest) -> Result<(), FailedPost> {
         if let Some(fake) = &self.fake {
             lock(&fake.sent).push(request);
 
             let answer = lock(&fake.answer).clone();
             return match answer {
                 FakeAnswer::Status(status, _) if (200..300).contains(&status) => Ok(()),
-                FakeAnswer::Status(status, _) => Err(HttpFailure::Status(status)),
-                FakeAnswer::ConnectionError => Err(HttpFailure::Connection),
+                FakeAnswer::Status(status, answer) => Err(FailedPost {
+                    failure: HttpFailure::Status(status),
+                    answer,
+                }),
+                FakeAnswer::ConnectionError => Err(FailedPost::connection()),
             };
         }
 
@@ -212,11 +250,11 @@ impl Resolve for PinnedResolver {
     }
 }
 
-async fn send(request: WebhookRequest) -> Result<(), HttpFailure> {
+async fn send(request: WebhookRequest) -> Result<(), FailedPost> {
     let client = client(request.pin.as_ref()).map_err(|error| {
         tracing::warn!(error = %safe_cause(error), "The webhook client could not be built.");
 
-        HttpFailure::Connection
+        FailedPost::connection()
     })?;
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -241,16 +279,19 @@ async fn send(request: WebhookRequest) -> Result<(), HttpFailure> {
             let cause = safe_cause(error);
             tracing::warn!(timeout, connect, error = %cause, "The webhook send failed.");
 
-            HttpFailure::Connection
+            FailedPost::connection()
         })?;
 
     let status = response.status();
-    let mut read = 0;
+    let mut answer = Vec::new();
 
-    // Read a small part of the answer, so the connection ends cleanly, and drop it.
-    while read < MAX_ANSWER_BYTES {
+    // Read a small part of the answer, so the connection ends cleanly. Only a failure keeps it.
+    while answer.len() < MAX_ANSWER_BYTES {
         match response.chunk().await {
-            Ok(Some(chunk)) => read += chunk.len(),
+            Ok(Some(chunk)) => {
+                let room = MAX_ANSWER_BYTES - answer.len();
+                answer.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            }
             _ => break,
         }
     }
@@ -258,7 +299,10 @@ async fn send(request: WebhookRequest) -> Result<(), HttpFailure> {
     if status.is_success() {
         Ok(())
     } else {
-        Err(HttpFailure::Status(status.as_u16()))
+        Err(FailedPost {
+            failure: HttpFailure::Status(status.as_u16()),
+            answer: String::from_utf8_lossy(&answer).into_owned(),
+        })
     }
 }
 

@@ -145,7 +145,7 @@ export default function Index({
                 ) : (
                     <EmptyState
                         title="No alert rules."
-                        description="A rule sends an email, a Slack or Discord message, or a webhook when a new issue starts or a resolved issue comes back."
+                        description="A rule sends an email, a Slack, Discord or Telegram message, or a webhook when a new issue starts or a resolved issue comes back."
                         action={can.manage && newRuleButton}
                     />
                 )}

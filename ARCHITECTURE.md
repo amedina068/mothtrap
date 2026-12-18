@@ -40,7 +40,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
 | **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. |
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
-| **NotificationChannel** | An email, Slack, Discord or webhook target of an organization. |
+| **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
 
 ---
@@ -243,13 +243,15 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. The cooldown also counts an alert of an earlier signal in the same pass. A muted issue sends nothing.
 3. In one transaction, the pass queues one `SendAlertNotification` job for each channel, sets `last_fired_at` on the matched rules and sets `processed_at` on the signal. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
-5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal of the mail server (a 5xx reply) fails the job with no other try.
+5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal fails the job with no other try. A permanent refusal is a 5xx reply of the mail server, or a 400, 401, 403 or 404 answer of Telegram. A Telegram 429 with `parameters.retry_after` releases the job for that wait (at most 3600 s). The release counts as a try.
 
-The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded.
+The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded. v0.2.0 had no Telegram channel, so `tests/fixtures/alerts/golden-telegram.json` records the first Rust body.
 
-The webhook client (`alerts::webhook_http`) is the only network path of the URL channels. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. The HTTP request stops after 10 s, and it reads at most 64 KiB of an answer. The DNS check before the request has its own limit of 10 s, so a send can take up to 20 s. `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
+The Telegram sender (`alerts::senders::telegram`) posts to `https://api.telegram.org/bot<token>/sendMessage` with the HTML parse mode and no link preview. The text escapes `&`, `<` and `>` in each event value. Each value is cut before the escape, so the text stays under 4096 characters and no cut breaks an entity. The sender reads only `description` and `parameters` of an error answer, and maps them to a fixed safe text.
 
-`notification_channels.config` holds the address, the URL and the signing secret. It uses the format of the Laravel `encrypted:array` cast, so the rows of v0.2.0 still decrypt. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
+The webhook client (`alerts::webhook_http`) is the only network path of the URL channels and of Telegram. The Telegram URL holds the bot token, so it gets the same check and the same pin, and no log line shows it. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. The HTTP request stops after 10 s, and it reads at most 64 KiB of an answer. The DNS check before the request has its own limit of 10 s, so a send can take up to 20 s. `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
+
+`notification_channels.config` holds the address, the URL, the signing secret and the Telegram bot token and chat ID. It uses the format of the Laravel `encrypted:array` cast, so the rows of v0.2.0 still decrypt. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 
 The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
 

@@ -1,13 +1,14 @@
-//! The four channel types. Each type owns its validation, its stored config, its form fields and
+//! The five channel types. Each type owns its validation, its stored config, its form fields and
 //! its send. To add a type, add a variant to [`ChannelType`] and a module here.
 //!
-//! The Slack, Discord and generic webhook types post JSON to a URL. They send only through
-//! [`url::send_json`], which checks the URL again and pins the connection (see
+//! The Slack, Discord, Telegram and generic webhook types post JSON to a URL. They send only
+//! through [`url::post_checked`], which checks the URL again and pins the connection (see
 //! `alerts::webhook_url`). A test in `tests/alerts/architecture.rs` keeps it that way.
 
 pub mod discord;
 pub mod email;
 pub mod slack;
+pub mod telegram;
 pub mod url;
 pub mod webhook;
 
@@ -31,12 +32,13 @@ pub enum ChannelType {
     Email,
     Slack,
     Discord,
+    Telegram,
     Webhook,
 }
 
 impl ChannelType {
     /// The types in the order of the buttons of the form.
-    pub const ALL: [Self; 4] = [Self::Email, Self::Slack, Self::Discord, Self::Webhook];
+    pub const ALL: [Self; 5] = [Self::Email, Self::Slack, Self::Discord, Self::Telegram, Self::Webhook];
 
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.as_str() == value)
@@ -47,13 +49,15 @@ impl ChannelType {
             Self::Email => "email",
             Self::Slack => "slack",
             Self::Discord => "discord",
+            Self::Telegram => "telegram",
             Self::Webhook => "webhook",
         }
     }
 
-    /// Whether the type posts to a URL.
+    /// Whether the form of the type has a URL field. Telegram posts to a fixed host, so its form
+    /// has no URL.
     pub fn uses_url(self) -> bool {
-        !matches!(self, Self::Email)
+        matches!(self, Self::Slack | Self::Discord | Self::Webhook)
     }
 
     /// The name of the destination in an error text.
@@ -61,6 +65,7 @@ impl ChannelType {
         match self {
             Self::Slack => "Slack",
             Self::Discord => "Discord",
+            Self::Telegram => "Telegram",
             _ => "The webhook",
         }
     }
@@ -69,6 +74,7 @@ impl ChannelType {
     pub fn fields(self) -> Value {
         match self {
             Self::Email => email::fields(),
+            Self::Telegram => telegram::fields(),
             _ => url::fields(),
         }
     }
@@ -77,6 +83,7 @@ impl ChannelType {
     pub fn target(self, config: &Value) -> String {
         match self {
             Self::Email => email::address(config).to_owned(),
+            Self::Telegram => telegram::target(config),
             _ => url::target(config),
         }
     }
@@ -85,6 +92,7 @@ impl ChannelType {
     pub fn editable(self, config: &Value) -> Value {
         match self {
             Self::Email => email::editable(config),
+            Self::Telegram => telegram::editable(config),
             Self::Webhook => webhook::editable(config),
             _ => url::editable(config),
         }
@@ -95,6 +103,7 @@ impl ChannelType {
     pub fn config(self, input: &ConfigInput, stored: Option<&Value>) -> laravel::Result<Map<String, Value>> {
         match self {
             Self::Email => Ok(email::config(input)),
+            Self::Telegram => Ok(telegram::config(input, stored)),
             Self::Webhook => webhook::config(input, stored),
             _ => Ok(url::config(input, stored)),
         }
@@ -114,6 +123,7 @@ impl ChannelType {
             Self::Email => email::send(channel, message).await,
             Self::Slack => url::send_json(self, channel, &slack::payload(message), Vec::new()).await,
             Self::Discord => url::send_json(self, channel, &discord::payload(message), Vec::new()).await,
+            Self::Telegram => telegram::send(channel, message).await,
             Self::Webhook => webhook::send(channel, message).await,
         }
     }
@@ -125,6 +135,8 @@ pub struct ConfigInput {
     pub address: Option<String>,
     pub url: Option<String>,
     pub rotate_secret: bool,
+    pub bot_token: Option<String>,
+    pub chat_id: Option<String>,
 }
 
 /// Why a send failed.
@@ -136,8 +148,30 @@ pub enum SendError {
     Http(HttpFailure),
     /// The mail server refused the email.
     Mail(MailFailure),
+    /// The Telegram Bot API refused the message, or did not answer.
+    Telegram(telegram::Failure),
     /// Any other failure, with a short name of its kind.
     Other(String),
+}
+
+impl SendError {
+    /// Whether another try cannot succeed, for example a permanent refusal of the mail server or
+    /// a Telegram bot that the user blocked.
+    pub fn is_permanent(&self) -> bool {
+        match self {
+            Self::Mail(failure) => failure.permanent,
+            Self::Telegram(failure) => failure.is_permanent(),
+            _ => false,
+        }
+    }
+
+    /// The wait in seconds that the destination asked for, for example `retry_after` of Telegram.
+    pub fn retry_after(&self) -> Option<u64> {
+        match self {
+            Self::Telegram(failure) => failure.retry_after(),
+            _ => None,
+        }
+    }
 }
 
 /// The form inputs of each type, keyed by type, in the order of the buttons.

@@ -629,7 +629,7 @@ QA steps:
 
 - Role: every user can see them. Owner and admin manage them.
 - Location: `<url>/channels`.
-- Must do: keep the places where alerts go: email, Slack, Discord and a signed webhook. Test each channel and report what really happened.
+- Must do: keep the places where alerts go: email, Slack, Discord, Telegram and a signed webhook. Test each channel and report what really happened.
 
 QA steps:
 
@@ -645,6 +645,7 @@ QA steps:
 10. Uncheck "Send alerts to this channel". Expected: the badge "Paused".
 11. Click "Delete". Expected: a dialog that says that the rules stay. Confirm. Expected: "Channel deleted."
 12. Click "Send a test" 11 times in one minute. Expected: a clear message about the limit.
+13. Add a Telegram channel. Enter the bot token `abc` and the chat ID `channel`. Expected: an error under each field. Enter a real bot token and chat ID, then click "Send a test". Expected: "Test notification delivered to <name>." and a message in the chat. Edit the channel. Expected: the bot token field is empty with "Set".
 
 ### F-34 Alert delivery
 

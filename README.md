@@ -47,7 +47,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
-- **Alerts.** Email, Slack, Discord and webhook alerts for a new issue, a regression or a threshold rule.
+- **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the Mothtrap SDKs. Each project can add its own rules.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
@@ -311,7 +311,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `mothtrap doctor` warns when requests come from a private address that is not a trusted proxy.
 - Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `mothtrap doctor` warns about `*`.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
-- The Slack, Discord and webhook channels send only to public addresses. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
+- The Slack, Discord, Telegram and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
 
@@ -346,6 +346,25 @@ The `invite-user` tool of the instance-admin MCP server makes the same invitatio
 - A password reset with the "Forgot password" link revokes each API token of the user.
 - A password change on the Security page does not revoke the API tokens. To revoke them, run `mothtrap token:list --user=<email>`, then run `mothtrap token:revoke <id>` for each token.
 - A change of the email address needs the current password. Mothtrap sends a notice to the old address.
+
+## Send alerts to Telegram
+
+A Telegram channel sends each alert to a chat with your own bot. The chat can be a person, a group or a channel.
+
+1. In Telegram, open @BotFather. Send `/newbot`. Copy the bot token, for example `123456789:ABCdef...`.
+2. Add the bot to the group or the channel. In a channel, make the bot an admin that can post messages.
+3. For a chat with one person, the person opens the bot and presses **Start**.
+4. Send a message in the chat. Then open `https://api.telegram.org/bot<token>/getUpdates`.
+5. Copy the value of `chat.id`.
+6. As an owner or an admin, open **Channels**. Click **Add a channel**. Select **Telegram**.
+7. Enter the bot token and the chat ID. A group ID is a negative number, for example `-1001234567890`. A public channel can also use `@channelname`.
+8. Click **Send a test**.
+
+The message shows the issue title, the project, the level, the environment, the release, the event count and a link to the issue. Mothtrap sends the text with the HTML parse mode, and shows the event data as plain text.
+
+The bot token is a secret. Mothtrap stores it encrypted, and the page, the logs and the MCP tools never show it. To change the token, edit the channel and enter the new token. An empty field keeps the stored token.
+
+If Telegram refuses a message, the channel shows the cause and the fix, for example "The user blocked the bot". Mothtrap does not try again after this refusal. If Telegram limits the rate (HTTP 429), the alert waits for the time that Telegram gives, then Mothtrap tries again.
 
 ## Install with an AI agent
 

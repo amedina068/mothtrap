@@ -23,6 +23,8 @@ pub struct ChannelSendFailed {
     pub message: String,
     /// Whether another try cannot succeed, for example a permanent refusal of the mail server.
     pub permanent: bool,
+    /// The wait in seconds that the destination asked for before the next try.
+    pub retry_after: Option<u64>,
 }
 
 /// Sends the message and keeps the result on the channel.
@@ -51,11 +53,16 @@ pub async fn deliver(
         Err(error) => {
             let message = safe_message(&error, &channel.channel_type);
             let stored: String = message.chars().take(MAX_ERROR_CHARS).collect();
-            let permanent = matches!(&error, SendError::Mail(failure) if failure.permanent);
+            let permanent = error.is_permanent();
+            let retry_after = error.retry_after();
 
             save_error(channel, Some(stored)).await?;
 
-            Ok(Err(ChannelSendFailed { message, permanent }))
+            Ok(Err(ChannelSendFailed {
+                message,
+                permanent,
+                retry_after,
+            }))
         }
     }
 }
@@ -99,6 +106,7 @@ pub fn safe_message(error: &SendError, channel_type: &str) -> String {
             "{destination} did not answer in 10 seconds, or Mothtrap could not connect to it. Check the URL, then try again."
         ),
         SendError::Refused(refused) => refused.to_string(),
+        SendError::Telegram(failure) => failure.message(),
         SendError::Mail(failure) => {
             let code = failure.code.map(|code| format!(" (code {code})")).unwrap_or_default();
 

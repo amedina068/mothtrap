@@ -1,5 +1,5 @@
-//! The content of one alert. The senders turn it into an email, a Slack or Discord message, or a
-//! signed webhook body. A queued job carries it, so it holds only plain values.
+//! The content of one alert. The senders turn it into an email, a Slack, Discord or Telegram
+//! message, or a signed webhook body. A queued job carries it, so it holds only plain values.
 //!
 //! The field order is the key order of the PHP array, because the generic webhook posts this
 //! struct as its JSON body, and the body must stay byte-identical to the PHP app.
