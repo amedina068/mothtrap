@@ -10,7 +10,7 @@ use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{self, BatchResult, NewEvent, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
-use ingest_core::normalize::rustybar::Batch;
+use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
 use ingest_core::{grouping, time, trim};
 use serde::{Deserialize, Serialize};
@@ -171,7 +171,7 @@ pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<NewEvent, DropReason
                 sdk: meta.sdk.take(),
                 sent_at: meta.sent_at.take(),
             };
-            normalize::rustybar::normalize(&json, &batch, &received)
+            normalize::mothtrap::normalize(&json, &batch, &received)
         }
     }
     .map_err(|error: NormalizeError| DropReason::Invalid(error.to_string()))?;

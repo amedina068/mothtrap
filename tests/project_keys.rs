@@ -530,9 +530,9 @@ async fn rustybar_keys(project_id: ProjectId) -> laravel::Result<(ProjectKey, St
     Ok((created.key, created.value.to_string(), browser))
 }
 
-/// The hint of a server key on the pages: `rbs_`, 28 dots and the last 4 characters of the key.
+/// The hint of a server key on the pages: `mts_`, 28 dots and the last 4 characters of the key.
 fn hint(server_key: &str) -> String {
-    format!("rbs_{}{}", "•".repeat(28), &server_key[32..])
+    format!("mts_{}{}", "•".repeat(28), &server_key[32..])
 }
 
 #[laravel::test]
@@ -540,11 +540,11 @@ async fn the_database_holds_only_the_digest_of_a_server_key(_app: Application) -
     let (_, _, project) = project_workspace(Role::Owner).await?;
     let (server, value, browser) = rustybar_keys(project.id).await?;
 
-    assert!(value.starts_with("rbs_") && value.len() == 36);
+    assert!(value.starts_with("mts_") && value.len() == 36);
     assert_eq!(Some(server.public_key.clone()), digest(&value));
     assert_ne!(server.public_key.as_str(), value);
     // A browser key is public, so it stays in clear text.
-    assert!(browser.public_key.starts_with("rbp_") && browser.public_key.len() == 36);
+    assert!(browser.public_key.starts_with("mtp_") && browser.public_key.len() == 36);
 
     Ok(())
 }
@@ -559,10 +559,10 @@ async fn the_keys_page_shows_the_hint_of_the_server_key_and_the_browser_key(app:
         let user = member_of(&organization, role).await?;
         let response = app.get(keys_url(project.id)).acting_as(&user).await;
 
-        // The rustybar keys sort after the Rollbar tokens and before the Sentry keys.
+        // The Mothtrap keys sort after the Rollbar tokens and before the Sentry keys.
         response
             .assert_inertia()
-            .equals("rustybar", json!({ "url": "http://localhost" }))
+            .equals("mothtrap", json!({ "url": "http://localhost" }))
             .equals("keys.0.name", "Server key")
             .equals("keys.0.kind", "rustybar")
             .equals("keys.0.scope", "server")
@@ -650,7 +650,7 @@ async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Applicati
         .as_str()
         .expect("the flash has the new key")
         .to_owned();
-    assert!(new_value.starts_with("rbs_") && new_value.len() == 36);
+    assert!(new_value.starts_with("mts_") && new_value.len() == 36);
     assert_ne!(new_value, value);
     // The database holds the digest of the new key, and the page shows its hint.
     let stored = fresh(&server).await?.public_key;
@@ -672,7 +672,7 @@ async fn a_rotated_server_key_shows_one_time_and_keeps_its_prefix(app: Applicati
         .missing_flash("server_token");
     let new_browser = fresh(&browser).await?.public_key;
     assert_ne!(new_browser, browser.public_key);
-    assert!(new_browser.starts_with("rbp_") && new_browser.len() == 36);
+    assert!(new_browser.starts_with("mtp_") && new_browser.len() == 36);
 
     Ok(())
 }

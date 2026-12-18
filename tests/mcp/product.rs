@@ -278,7 +278,7 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     assert!(is_server_key_hint(&list["data"][0]["rustybar"]["server_key_hint"]));
     assert!(is_rustybar_key(
         list["data"][0]["rustybar"]["browser_key"].as_str().unwrap(),
-        "rbp_"
+        "mtp_"
     ));
     assert_eq!(list["meta"]["total"], Value::Null);
 
@@ -298,7 +298,7 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     assert!(!list.to_string().contains(":sha256:"), "the digest never goes out");
     assert!(is_rustybar_key(
         list["data"][0]["rustybar"]["browser_key"].as_str().unwrap(),
-        "rbp_"
+        "mtp_"
     ));
 
     Ok(())

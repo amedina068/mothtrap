@@ -36,6 +36,7 @@ export type ProjectEnvironment = {
 export type ProjectKey = {
     id: number;
     name: string;
+    // The stored kind of a Mothtrap key keeps the name of v0.4.0.
     kind: 'rustybar' | 'sentry' | 'rollbar';
     /**
      * The hint of a server key (the database holds only its digest), or the

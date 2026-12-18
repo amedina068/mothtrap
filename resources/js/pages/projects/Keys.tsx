@@ -26,7 +26,7 @@ import type {
 type KeysProps = {
     project: ProjectRef;
     keys: ProjectKey[];
-    rustybar: { url: string };
+    mothtrap: { url: string };
     rollbar: { endpoint: string; item_url: string };
     scopes: string[];
     can: { manage: boolean };
@@ -87,7 +87,7 @@ function Section({
 export default function Keys({
     project,
     keys,
-    rustybar,
+    mothtrap,
     rollbar,
     scopes,
     can,
@@ -213,7 +213,7 @@ export default function Keys({
                     <SecretField
                         label="rustybar URL"
                         hint="MOTHTRAP_URL"
-                        value={rustybar.url}
+                        value={mothtrap.url}
                     />
 
                     {serverToken && flashedKind === 'rustybar' && (

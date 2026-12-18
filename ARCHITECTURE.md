@@ -32,7 +32,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **Organization** | The tenant. It owns the projects, the teams and the notification channels. Each member has the role `owner`, `admin` or `member` (pivot `organization_user`). |
 | **Team** | A group of users in an organization. A project can belong to a team. |
 | **Project** | Receives the events of one app. Its id is also the project id in the Sentry DSN. It has the grouping version, the PII rules, a rate limit and the event retention. |
-| **ProjectKey** | A rustybar key (`kind = rustybar`, scope `server` with the prefix `rbs_` or `browser` with the prefix `rbp_`), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. |
+| **ProjectKey** | A Mothtrap key (`kind = rustybar`, scope `server` with the prefix `mts_` or `browser` with the prefix `mtp_`. A key of v0.4.0 keeps its prefix `rbs_` or `rbp_`. The stored kind keeps the old name), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. |
 | **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), counters and the first and last release. |
 | **Event** | One accepted error. The normalized payload is a compressed JSON blob. The searchable fields are columns. |
 | **EventTag** | One tag of an event, with copies of `project_id` and `issue_id` for a search with no join. |

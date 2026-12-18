@@ -65,7 +65,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `fingerprint` | array of strings | no | The grouping fingerprint from the SDK. `{{ default }}` keeps its meaning. |
 | `sdk` | object | no | The SDK or notifier that sent the event. |
 | `modules` | object | no | A map of package name to version. |
-| `source` | object | yes | The protocol and the route: `{"protocol": "sentry", "endpoint": "envelope" or "store"}`, `{"protocol": "rollbar", "endpoint": "item"}`, or `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. |
+| `source` | object | yes | The protocol and the route: `{"protocol": "sentry", "endpoint": "envelope" or "store"}`, `{"protocol": "rollbar", "endpoint": "item"}`, or `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it. |
 
 If an event has no message and no exception after normalization, the worker sets `message.formatted` to `<unlabeled event>`.
 
@@ -382,8 +382,8 @@ These rules apply now:
 - `breadcrumbs` keep their order (oldest first) and the newest 100. A breadcrumb with no `type` gets `default`. A breadcrumb with no `level` gets `info`.
 - `user.id` is always a string. When `user.infer_ip` is true and `user.ip_address` is missing, `ip_address` is the client address of the HTTP request. The model does not keep `infer_ip`. Other keys of `user` are dropped. `user.data` keeps the free-form data.
 - `request.body` maps to `request.data`. `request.query` maps to `request.query_string`. An object gives form-encoded `key=value` pairs joined with `&`, and a list value gives one pair for each value (`items=12&items=15`). A string loses one leading `?`. A query string in `request.url` moves to `query_string` when `query` is missing.
-- `contexts.os`, `runtime`, `browser` and `device` get their typed fields. Each other context that is an object is a free context. The server drops the `rustybar` and the `trace` contexts of the SDK. The top-level `trace` object becomes `contexts.trace`, with only `trace_id`, `span_id` and `parent_span_id`.
-- `contexts.rustybar` holds the facts of the server: `clock_skew_seconds` and `request_body_omitted` (the `request.body_omitted` of the SDK).
+- `contexts.os`, `runtime`, `browser` and `device` get their typed fields. Each other context that is an object is a free context. The server drops the `mothtrap`, the `rustybar` and the `trace` contexts of the SDK. The top-level `trace` object becomes `contexts.trace`, with only `trace_id`, `span_id` and `parent_span_id`.
+- `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds` and `request_body_omitted` (the `request.body_omitted` of the SDK). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
 - The clock correction: when `sent_at` of the batch and `received_at` differ by more than 60 seconds, the worker moves `timestamp` and each breadcrumb `timestamp` by the difference. `clock_skew_seconds` is an integer: `received_at` minus `sent_at`, in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind. If a moved time is outside the years 0001 to 9999, the event gets `received_at`.
 - The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
 - The normalizer drops each field that the protocol does not define.
@@ -413,7 +413,7 @@ The scrubber runs after the normalization and before the worker writes the event
 4. **Card numbers.** In a string, a run of 13 to 19 digits that passes the Luhn check becomes `[Filtered]`. One space or one hyphen between two digits is part of the run.
 5. **Secrets in text.** In a string, these values become `[Filtered]`, in this order:
    - The password in the user info of a URL: `postgres://app:hunter2@db/app` becomes `postgres://app:[Filtered]@db/app`.
-   - A rustybar key: `rbs_` or `rbp_` and 32 hex characters.
+   - A Mothtrap key: `mts_`, `mtp_`, `rbs_` or `rbp_` and 32 hex characters.
    - A JSON Web Token: `eyJ…`, a dot, `eyJ…`, a dot, and the signature.
    - A token after `Bearer` with 8 or more characters and at least one digit or symbol. `Bearer authentication` stays.
    - A bcrypt hash (`$2y$10$…`) and an Argon2 hash (`$argon2id$…`).

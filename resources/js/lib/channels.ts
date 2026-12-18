@@ -24,7 +24,7 @@ export const CHANNEL_TYPES: Record<
     webhook: {
         label: 'Webhook',
         icon: Webhook,
-        hint: 'A signed JSON POST to your URL. Check the X-Rustybar-Signature header with the signing secret.',
+        hint: 'A signed JSON POST to your URL. Check the X-Mothtrap-Signature header with the signing secret.',
     },
 };
 

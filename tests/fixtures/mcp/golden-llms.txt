@@ -11,7 +11,7 @@ An AI agent can install the instance, read the errors, go to the code, and resol
 - `rustybar/rustybar-php`: PHP, with the server key.
 - `@rustybar/vue`: Vue 3 and Inertia, with the browser key.
 - `@rustybar/browser`: the browser, with the browser key.
-- The rustybar SDKs take the URL http://localhost and a key of the project. They send to the ingest protocol v1: POST http://localhost/api/ingest/v1/batch. The server key (rbs_) is a secret for the back end. The browser key (rbp_) is public.
+- The rustybar SDKs take the URL http://localhost and a key of the project. They send to the ingest protocol v1: POST http://localhost/api/ingest/v1/batch. The server key (mts_) is a secret for the back end. The browser key (mtp_) is public.
 - Deprecated until v1.0.0: the Sentry and Rollbar SDKs. [Move to the rustybar SDKs](http://localhost/docs/migrate).
 - Sentry SDKs: set the DSN of the project: http://<public_key>@localhost/<project_id>. project:keys prints it.
 - Rollbar SDKs: set the access token of the project. rollbar-php, rollbar-laravel and pyrollbar take the endpoint http://localhost/api/1/ and add item/ themselves. rollbar.js takes the full item URL http://localhost/api/1/item/.

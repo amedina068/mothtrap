@@ -16,7 +16,7 @@
 //! The scrubber ignores an item that it cannot read.
 //!
 //! The default rules have the same key words and text rules as the
-//! scrubber of the rustybar SDKs (`rustybar-php/src/Scrubber.php`). The
+//! scrubber of the Mothtrap SDKs (`mothtrap-php/src/Scrubber.php`). The
 //! text rules are in the module `text`.
 //!
 //! The scrubber fails closed. If it cannot read the scrubbed event back
@@ -1136,7 +1136,7 @@ mod tests {
     #[test]
     fn the_text_rules_apply_to_free_text() {
         let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.c2lnbmF0dXJl";
-        let key = format!("rbs_{}", "0123456789abcdef".repeat(2));
+        let key = format!("mts_{}", "0123456789abcdef".repeat(2));
         let raw = event(json!({
             "message": {"formatted": format!("Login failed: password=hunter2 key {key}")},
             "exception": {"values": [{

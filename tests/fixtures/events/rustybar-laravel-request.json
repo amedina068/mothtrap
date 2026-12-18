@@ -124,7 +124,7 @@
       "route_uri": "checkout/{order}",
       "action": "App\\Http\\Controllers\\CheckoutController@store"
     },
-    "rustybar": {
+    "mothtrap": {
       "request_body_omitted": "policy"
     }
   },

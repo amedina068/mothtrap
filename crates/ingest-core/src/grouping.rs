@@ -20,9 +20,9 @@
 //! and the worker uses them to find the issues of v0.3.3.
 //!
 //! rollbar-php names each frame with the function that its line calls. The
-//! rustybar SDKs name each frame with the function that holds its line. So
+//! Mothtrap SDKs name each frame with the function that holds its line. So
 //! the same PHP error has two fingerprints during the move from rollbar-php to
-//! a rustybar SDK. `Grouping::bridge` has the hashes of the other naming form,
+//! a Mothtrap SDK. `Grouping::bridge` has the hashes of the other naming form,
 //! and the worker uses them to find the issue of the other SDK
 //! (`docs/ingest-v1.md`, section 14).
 
@@ -64,7 +64,7 @@ pub struct Grouping {
     /// name.
     pub legacy: Option<Legacy>,
     /// The hashes of the other naming form of PHP frames, for the move from rollbar-php to a
-    /// rustybar SDK. `None` when the bridge does not apply or when the hashes are the same.
+    /// Mothtrap SDK. `None` when the bridge does not apply or when the hashes are the same.
     pub bridge: Option<Bridge>,
 }
 
@@ -92,12 +92,12 @@ pub struct Bridge {
 /// The naming form of the bridge hashes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeForm {
-    /// The event came from a rustybar SDK. The hashes read the names as rollbar-php sends them.
+    /// The event came from a Mothtrap SDK. The hashes read the names as rollbar-php sends them.
     /// The worker writes the fingerprint of the event on the issue that these hashes find.
     RollbarPhp,
-    /// The event came from rollbar-php. The hashes read the names as a rustybar SDK sends them.
+    /// The event came from rollbar-php. The hashes read the names as a Mothtrap SDK sends them.
     /// The issue that these hashes find keeps its fingerprint.
-    Rustybar,
+    Mothtrap,
 }
 
 /// How a hash reads the function name of a frame.
@@ -111,7 +111,7 @@ enum Names {
     /// rollbar-php sends it. The newest frame has no name. Each `{closure:…}` is `{closure}`.
     Called,
     /// Each frame gets the name of the next older frame, the function that holds its line, as a
-    /// rustybar SDK sends it. The oldest frame has no name. Each `{closure:…}` is `{closure}`.
+    /// Mothtrap SDK sends it. The oldest frame has no name. Each `{closure:…}` is `{closure}`.
     Holding,
 }
 
@@ -145,7 +145,7 @@ pub fn group(event: &Event) -> Grouping {
     }
 }
 
-/// The bridge hashes of a PHP event from rollbar-php or from a rustybar SDK. An event with a
+/// The bridge hashes of a PHP event from rollbar-php or from a Mothtrap SDK. An event with a
 /// fingerprint from the SDK gets none: the SDK sends the same strings in both forms.
 fn bridge(event: &Event) -> Option<Bridge> {
     if event.platform != "php" || event.fingerprint.as_ref().is_some_and(|parts| !parts.is_empty()) {
@@ -156,7 +156,7 @@ fn bridge(event: &Event) -> Option<Bridge> {
         return Some(Bridge {
             fingerprint,
             secondary_hash,
-            form: BridgeForm::Rustybar,
+            form: BridgeForm::Mothtrap,
         });
     }
     if event.source.protocol != Protocol::Rustybar {
@@ -164,7 +164,7 @@ fn bridge(event: &Event) -> Option<Bridge> {
     }
     let (fingerprint, secondary_hash) = match &event.exception {
         Some(list) if !list.values.is_empty() => default_hashes(event, Names::Called),
-        // rollbar-php hashes the formatted message. A rustybar SDK also sends the template, and
+        // rollbar-php hashes the formatted message. A Mothtrap SDK also sends the template, and
         // the hash reads the template first.
         _ => {
             let formatted = event.message.as_ref().map_or("", |m| m.formatted.as_str());

@@ -1,7 +1,7 @@
 //! The ingest protocol v1 (`docs/ingest-v1.md`): the copy of the protocol,
 //! the schema limits, the golden batches and the error code anchors.
 //!
-//! The protocol repo `amedina068/rustybar-protocol` is the source of truth.
+//! The protocol repo `amedina068/mothtrap-protocol` is the source of truth.
 //! These tests make sure that the copies in this repo did not drift, that
 //! `limits.rs` has each limit of the schema, and that each golden batch
 //! normalizes to its expected events.
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use ingest_core::grouping::group;
 use ingest_core::limits;
 use ingest_core::model::{Endpoint, Event};
-use ingest_core::normalize::rustybar::{self, Batch};
+use ingest_core::normalize::mothtrap::{self, Batch};
 use ingest_core::normalize::{self, Received};
 use ingest_core::scrub::Scrubber;
 use ingest_core::time;
@@ -29,11 +29,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
-const PROTOCOL_TAG: &str = "protocol-v1.0.4";
+const PROTOCOL_TAG: &str = "protocol-v1.1.1";
 /// The SHA-256 of `protocol/PROTOCOL.md` at `PROTOCOL_TAG`.
-const PROTOCOL_SHA256: &str = "16513383ef069dc7049b30a7a0ad0633e7a41c547e608b0488218d40cde80601";
+const PROTOCOL_SHA256: &str = "bebae57aed141978d4bc8a71c3602137386dc4009edc7aa328d979db8070d1e9";
 /// The `$id` of the schema: the URL in the protocol repo.
-const SCHEMA_ID: &str = "https://github.com/amedina068/rustybar-protocol/raw/main/protocol/ingest-v1.schema.json";
+const SCHEMA_ID: &str = "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -491,7 +491,7 @@ fn normalize_v1(batch: &Value, item: &Value, received_at: &str, client_ip: &str)
         sdk: batch.get("sdk").cloned(),
         sent_at: batch["sent_at"].as_str().map(str::to_owned),
     };
-    rustybar::normalize(&item["data"], &fields, &received).ok()
+    mothtrap::normalize(&item["data"], &fields, &received).ok()
 }
 
 #[test]

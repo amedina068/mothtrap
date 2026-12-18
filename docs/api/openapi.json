@@ -208,7 +208,7 @@
             },
             "post": {
                 "operationId": "v1.projects.store",
-                "description": "Creates a project in the organization of the token user, with a rustybar\nserver key, a rustybar browser key and a \"New issues\" alert rule. The answer\nhas the full server key in `connection.rustybar.server_key` one time. The\ndatabase holds only its digest. Only an admin or an owner can create a\nproject.",
+                "description": "Creates a project in the organization of the token user, with a Mothtrap\nserver key, a Mothtrap browser key and a \"New issues\" alert rule. The answer\nhas the full server key in `connection.mothtrap.server_key` one time. The\ndatabase holds only its digest. `connection.rustybar` has the same fields\nas `connection.mothtrap`. It stays until v1.0.0. Only an admin or an owner can create a\nproject.",
                 "summary": "Create a project",
                 "tags": [
                     "Projects"
@@ -315,7 +315,7 @@
         "/projects/{project}": {
             "get": {
                 "operationId": "v1.projects.show",
-                "description": "Returns the project with the values that an SDK needs.\n`connection.rustybar` has the URL and the browser key of the rustybar SDKs.\nThe database holds only the digest of the server key, so\n`rustybar.server_key` is null and `rustybar.server_key_hint` names the key.\nThe answer of `POST /projects` has the full server key one time. The legacy\nfields stay: the Sentry DSN, and the Rollbar server token with two URLs.\n`rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.\n`rollbar.item_url` is for rollbar.js. A project with no Sentry key or Rollbar\ntoken has null in these fields. Only an owner or an admin with a\nprojects:write token gets the server token. Other callers get a masked value,\nand `rollbar.access_token_masked` is true.",
+                "description": "Returns the project with the values that an SDK needs.\n`connection.mothtrap` has the URL and the browser key of the Mothtrap SDKs.\n`connection.rustybar` has the same fields. It stays until v1.0.0. The\ndatabase holds only the digest of the server key, so\n`mothtrap.server_key` is null and `mothtrap.server_key_hint` names the key.\nThe answer of `POST /projects` has the full server key one time. The legacy\nfields stay: the Sentry DSN, and the Rollbar server token with two URLs.\n`rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.\n`rollbar.item_url` is for rollbar.js. A project with no Sentry key or Rollbar\ntoken has null in these fields. Only an owner or an admin with a\nprojects:write token gets the server token. Other callers get a masked value,\nand `rollbar.access_token_masked` is true.",
                 "summary": "Get a project",
                 "tags": [
                     "Projects"

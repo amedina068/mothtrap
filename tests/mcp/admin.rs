@@ -233,7 +233,7 @@ async fn list_projects_and_create_project_return_the_sdk_settings(_app: Applicat
     assert!(is_server_key_hint(&projects[0]["rustybar"]["server_key_hint"]));
     assert!(is_rustybar_key(
         projects[0]["rustybar"]["browser_key"].as_str().unwrap(),
-        "rbp_"
+        "mtp_"
     ));
 
     // A new project gets only the rustybar keys. The create answer has the full server key one
@@ -243,11 +243,11 @@ async fn list_projects_and_create_project_return_the_sdk_settings(_app: Applicat
     assert_eq!(created["project"]["platform"], "php");
     assert!(is_rustybar_key(
         created["project"]["rustybar"]["server_key"].as_str().unwrap(),
-        "rbs_"
+        "mts_"
     ));
     assert!(is_rustybar_key(
         created["project"]["rustybar"]["browser_key"].as_str().unwrap(),
-        "rbp_"
+        "mtp_"
     ));
     assert_eq!(created["project"]["dsn"], Value::Null);
     assert_eq!(created["project"]["rollbar"]["access_token"], Value::Null);

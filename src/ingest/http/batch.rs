@@ -7,7 +7,7 @@
 //! 2. A client address over its failure limit gets `429 too_many_failures`.
 //! 3. The key must be present (`401 missing_key`) and have the key form (`401 malformed_key`).
 //! 4. The key must exist, have `kind = rustybar` and be active (`403 invalid_key` or
-//!    `403 key_disabled`). A server key is found by its digest (`project_keys::digest`), a browser
+//!    `403 key_disabled`). The stored kind keeps the name of protocol 1.0. A server key is found by its digest (`project_keys::digest`), a browser
 //!    key by its value.
 //! 5. The scope must fit the request: a server key in the query gets `403 key_in_query`, and a
 //!    server key with an `Origin` header gets `403 server_key_in_browser`.
@@ -32,8 +32,8 @@
 //!
 //! - Each answer after the key check has `RateLimit-Limit`, `RateLimit-Remaining` and
 //!   `RateLimit-Reset` of the tightest bucket. With no limit, it has none of them.
-//! - Each `429` and `503` has `Retry-After` and `Rustybar-Rate-Limits`.
-//! - An answer with an `unsupported_item_type` item has a `Rustybar-Rate-Limits` entry for one day
+//! - Each `429` and `503` has `Retry-After`, `Mothtrap-Rate-Limits` and `Rustybar-Rate-Limits`.
+//! - An answer with an `unsupported_item_type` item has a `Mothtrap-Rate-Limits` entry for one day
 //!   with the reason `unsupported`, so that the SDK stops sending that type.
 //!
 //! A `server_key_in_browser` refusal goes into the memory of the ingest (`server_key_use`), and
@@ -53,11 +53,11 @@ use bytes::Bytes;
 use ingest_core::limits::{MAX_EVENT_BYTES, http};
 use ingest_core::model::{Endpoint, Protocol};
 use ingest_core::normalize;
-use ingest_core::normalize::rustybar::Batch;
+use ingest_core::normalize::mothtrap::Batch;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
-use crate::actions::project_keys::{BROWSER_KEY_PREFIX, SERVER_KEY_PREFIX, digest};
+use crate::actions::project_keys::{browser_prefix, digest, server_prefix};
 use crate::ingest::http::body::{self, BodyError};
 use crate::ingest::http::ratelimit::{FAILURES_PER_MINUTE, Limits, Quota, Scope};
 use crate::ingest::http::refusal::{
@@ -72,13 +72,21 @@ use crate::ingest::{AppState, DecodeError};
 use crate::support::crypto::constant_time_eq;
 
 /// The highest protocol version of this server. Each answer of the v1 routes has it in the
-/// `Rustybar-Protocol` header.
-pub const PROTOCOL_VERSION: &str = "1.0";
+/// `Mothtrap-Protocol` header and, until v1.0.0, in the `Rustybar-Protocol` header.
+pub const PROTOCOL_VERSION: &str = "1.1";
+
+/// The protocol header: the name of protocol 1.1 first, then the name of protocol 1.0. Each answer
+/// has both until v1.0.0. A request can send either one.
+pub const PROTOCOL_HEADERS: [&str; 2] = ["mothtrap-protocol", "rustybar-protocol"];
+
+/// The rate limit header: the name of protocol 1.1 first, then the name of protocol 1.0. An answer
+/// with this header has both names, with the same value, until v1.0.0.
+pub const RATE_LIMITS_HEADERS: [&str; 2] = ["mothtrap-rate-limits", "rustybar-rate-limits"];
 
 /// The page of the protocol. The `docs` URL of an error answer is this page with the anchor of
 /// the error code, for example `#invalid_key`. The page is in the repo, so the URL does not
 /// depend on `APP_URL`.
-pub const DOCS_URL: &str = "https://github.com/amedina068/rustybar/blob/main/docs/ingest-v1.md";
+pub const DOCS_URL: &str = "https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md";
 
 /// The item type of an event. Protocol 1.0 accepts no other type.
 const EVENT_TYPE: &str = "event";
@@ -212,7 +220,7 @@ impl Code {
                 "The request has no key. Send the key in the Authorization header: Bearer <key>. A browser key can also go in the key query parameter."
             }
             Code::MalformedKey => {
-                "The key does not have the form of a rustybar key: rbs_ or rbp_ and 32 lowercase hex characters."
+                "The key does not have the form of a Mothtrap key: mts_ or mtp_ and 32 lowercase hex characters. The keys of protocol 1.0 (rbs_ and rbp_) also work."
             }
             Code::InvalidKey => {
                 "The key is not valid for this endpoint. Copy the current key from the Keys page of the project."
@@ -260,11 +268,13 @@ impl Code {
     }
 }
 
-/// Adds `Rustybar-Protocol` to an answer.
+/// Adds `Mothtrap-Protocol` and `Rustybar-Protocol` to an answer.
 fn with_protocol(mut response: Response) -> Response {
-    response
-        .headers_mut()
-        .insert("rustybar-protocol", HeaderValue::from_static(PROTOCOL_VERSION));
+    for name in PROTOCOL_HEADERS {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(PROTOCOL_VERSION));
+    }
     response
 }
 
@@ -276,10 +286,10 @@ pub fn error(code: Code) -> Response {
 /// The seconds that an SDK stops sending an item type that this server does not accept.
 pub const UNSUPPORTED_RETRY: u64 = 86_400;
 
-/// The most item types in the `unsupported` entry of `Rustybar-Rate-Limits`.
+/// The most item types in the `unsupported` entry of `Mothtrap-Rate-Limits`.
 const MAX_UNSUPPORTED_TYPES: usize = 10;
 
-/// One entry of `Rustybar-Rate-Limits`: `<seconds>:<types>:<scope>[:<reason>]`. An empty
+/// One entry of `Mothtrap-Rate-Limits`: `<seconds>:<types>:<scope>[:<reason>]`. An empty
 /// `types` means all types.
 fn limit_entry(seconds: u64, types: &str, scope: &str, reason: Option<&str>) -> String {
     match reason {
@@ -288,14 +298,15 @@ fn limit_entry(seconds: u64, types: &str, scope: &str, reason: Option<&str>) -> 
     }
 }
 
-/// Adds the entries to `Rustybar-Rate-Limits`, after the entries that the answer has.
+/// Adds the entries to `Mothtrap-Rate-Limits` and `Rustybar-Rate-Limits`, after the entries that
+/// the answer has. Both headers have the same value.
 fn with_rate_limits(mut response: Response, entries: &[String]) -> Response {
     if entries.is_empty() {
         return response;
     }
     let mut value = response
         .headers()
-        .get("rustybar-rate-limits")
+        .get(RATE_LIMITS_HEADERS[0])
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned)
         .unwrap_or_default();
@@ -306,7 +317,9 @@ fn with_rate_limits(mut response: Response, entries: &[String]) -> Response {
         value.push_str(entry);
     }
     if let Ok(value) = HeaderValue::from_str(&value) {
-        response.headers_mut().insert("rustybar-rate-limits", value);
+        for name in RATE_LIMITS_HEADERS {
+            response.headers_mut().insert(name, value.clone());
+        }
     }
     response
 }
@@ -327,7 +340,7 @@ fn with_quota(mut response: Response, quota: Option<Quota>) -> Response {
 }
 
 /// An error answer with `Retry-After` in whole seconds, and the same wait in
-/// `Rustybar-Rate-Limits` for all item types.
+/// `Mothtrap-Rate-Limits` for all item types.
 fn retry_later(code: Code, retry_after: u64, scope: &str, reason: Option<&str>) -> Response {
     let mut response = error(code);
     response
@@ -374,14 +387,13 @@ pub async fn unknown_version(state: &AppState, request: Request, client_ip: Opti
     .await
 }
 
-/// True when the text has the form of a rustybar key: `^rb[sp]_[0-9a-f]{32}$`.
+/// True when the text has the form of a key: `^(mt|rb)[sp]_[0-9a-f]{32}$`. The prefixes `rbs_`
+/// and `rbp_` of protocol 1.0 work until v1.0.0.
 fn key_form(key: &str) -> bool {
-    let Some(hex) = key
-        .strip_prefix(SERVER_KEY_PREFIX)
-        .or_else(|| key.strip_prefix(BROWSER_KEY_PREFIX))
-    else {
+    let Some(prefix) = server_prefix(key).or_else(|| browser_prefix(key)) else {
         return false;
     };
+    let hex = &key[prefix.len()..];
     hex.len() == 32 && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -427,7 +439,7 @@ fn check_key(
     if !key_form(presented) {
         return Err(bad_key(Code::MalformedKey));
     }
-    let server = presented.starts_with(SERVER_KEY_PREFIX);
+    let server = server_prefix(presented).is_some();
     // The database keeps only the digest of a server key. A browser key is public and stays in
     // clear text.
     let stored = if server {
@@ -714,7 +726,7 @@ fn type_form(ty: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-/// The `Rustybar-Rate-Limits` entry of the item types that this server does not accept: the
+/// The `Mothtrap-Rate-Limits` entry of the item types that this server does not accept: the
 /// SDK stops sending them for one day. Only a type with the form of a protocol type goes into the
 /// header, so the header never holds other text of the request.
 fn unsupported_entry(items: &[ItemResult]) -> Vec<String> {
@@ -912,8 +924,12 @@ mod tests {
 
     #[test]
     fn the_key_form() {
+        assert!(key_form("mts_0123456789abcdef0123456789abcdef"));
+        assert!(key_form("mtp_0123456789abcdef0123456789abcdef"));
         assert!(key_form("rbs_0123456789abcdef0123456789abcdef"));
         assert!(key_form("rbp_0123456789abcdef0123456789abcdef"));
+        assert!(!key_form("mts_0123456789ABCDEF0123456789abcdef"));
+        assert!(!key_form("mtx_0123456789abcdef0123456789abcdef"));
         assert!(!key_form("rbs_0123456789ABCDEF0123456789abcdef"));
         assert!(!key_form("rbx_0123456789abcdef0123456789abcdef"));
         assert!(!key_form("rbs_0123456789abcdef0123456789abcde"));
@@ -924,7 +940,7 @@ mod tests {
     fn each_code_has_a_docs_anchor_and_a_status() {
         assert_eq!(
             Code::InvalidKey.docs(),
-            "https://github.com/amedina068/rustybar/blob/main/docs/ingest-v1.md#invalid_key"
+            "https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md#invalid_key"
         );
         assert_eq!(Code::SpoolFull.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(Code::KeyInQuery.status(), StatusCode::FORBIDDEN);

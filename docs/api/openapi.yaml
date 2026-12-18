@@ -158,10 +158,11 @@ paths:
     post:
       operationId: v1.projects.store
       description: |-
-        Creates a project in the organization of the token user, with a rustybar
-        server key, a rustybar browser key and a "New issues" alert rule. The answer
-        has the full server key in `connection.rustybar.server_key` one time. The
-        database holds only its digest. Only an admin or an owner can create a
+        Creates a project in the organization of the token user, with a Mothtrap
+        server key, a Mothtrap browser key and a "New issues" alert rule. The answer
+        has the full server key in `connection.mothtrap.server_key` one time. The
+        database holds only its digest. `connection.rustybar` has the same fields
+        as `connection.mothtrap`. It stays until v1.0.0. Only an admin or an owner can create a
         project.
       summary: 'Create a project'
       tags:
@@ -236,9 +237,10 @@ paths:
       operationId: v1.projects.show
       description: |-
         Returns the project with the values that an SDK needs.
-        `connection.rustybar` has the URL and the browser key of the rustybar SDKs.
-        The database holds only the digest of the server key, so
-        `rustybar.server_key` is null and `rustybar.server_key_hint` names the key.
+        `connection.mothtrap` has the URL and the browser key of the Mothtrap SDKs.
+        `connection.rustybar` has the same fields. It stays until v1.0.0. The
+        database holds only the digest of the server key, so
+        `mothtrap.server_key` is null and `mothtrap.server_key_hint` names the key.
         The answer of `POST /projects` has the full server key one time. The legacy
         fields stay: the Sentry DSN, and the Rollbar server token with two URLs.
         `rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.

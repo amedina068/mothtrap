@@ -14,9 +14,9 @@ pub struct RollbarUrls {
     pub item_url: String,
 }
 
-/// The URL that a rustybar SDK takes (`MOTHTRAP_URL`): `APP_URL` with no slash at the end. The SDK
+/// The URL that a Mothtrap SDK takes (`MOTHTRAP_URL`): `APP_URL` with no slash at the end. The SDK
 /// adds the path of the ingest protocol v1.
-pub fn rustybar() -> String {
+pub fn mothtrap() -> String {
     app_url::root()
 }
 

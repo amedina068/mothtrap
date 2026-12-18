@@ -103,10 +103,10 @@ async fn a_new_issue_sends_to_each_channel_once_and_marks_the_signal(app: Applic
     let sent = http.sent();
     assert_eq!(sent.len(), 1);
     let body: Value = serde_json::from_str(&sent[0].body).unwrap();
-    assert_eq!(sent[0].header("X-Rustybar-Event"), Some("issue.new"));
+    assert_eq!(sent[0].header("X-Mothtrap-Event"), Some("issue.new"));
     assert!(app::alerts::signature::verify(
-        sent[0].header("X-Rustybar-Signature").unwrap(),
-        sent[0].header("X-Rustybar-Timestamp").unwrap(),
+        sent[0].header("X-Mothtrap-Signature").unwrap(),
+        sent[0].header("X-Mothtrap-Timestamp").unwrap(),
         &sent[0].body,
         "whsec_test"
     ));

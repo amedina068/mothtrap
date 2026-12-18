@@ -17,25 +17,25 @@ use crate::support::utc;
 const SERVER_TOKEN_PLACEHOLDER: &str = "<post_server_item token>";
 
 /// The database holds only the digest of a server key, so each snippet shows this placeholder.
-const SERVER_KEY_PLACEHOLDER: &str = "rbs_...";
+const SERVER_KEY_PLACEHOLDER: &str = "mts_...";
 
-const BROWSER_KEY_PLACEHOLDER: &str = "rbp_...";
+const BROWSER_KEY_PLACEHOLDER: &str = "mtp_...";
 
 const CLIENT_TOKEN_PLACEHOLDER: &str = "<post_client_item token>";
 
-/// The rustybar URL and browser key, the DSN and the Rollbar URLs. The server key and the server
+/// The Mothtrap URL and browser key, the DSN and the Rollbar URLs. The server key and the server
 /// token are not in the list.
 #[derive(Debug, Clone, Serialize)]
 pub struct Connection {
-    pub rustybar: RustybarConnection,
+    pub mothtrap: MothtrapConnection,
     pub dsn: Option<String>,
     pub rollbar: RollbarUrls,
 }
 
-/// The values of the rustybar SDKs that a page can show. `browser_key` is `None` when the project
+/// The values of the Mothtrap SDKs that a page can show. `browser_key` is `None` when the project
 /// has no active browser key.
 #[derive(Debug, Clone, Serialize)]
-pub struct RustybarConnection {
+pub struct MothtrapConnection {
     pub url: String,
     pub browser_key: Option<String>,
 }
@@ -67,8 +67,8 @@ pub async fn connection(project_id: ProjectId) -> laravel::Result<Connection> {
         .await?;
 
     Ok(Connection {
-        rustybar: RustybarConnection {
-            url: project_urls::rustybar(),
+        mothtrap: MothtrapConnection {
+            url: project_urls::mothtrap(),
             browser_key,
         },
         dsn: sentry.map(|key| project_urls::dsn(&key.public_key, project_id)),
@@ -76,7 +76,7 @@ pub async fn connection(project_id: ProjectId) -> laravel::Result<Connection> {
     })
 }
 
-/// The oldest active rustybar browser key of the project, or `None`.
+/// The oldest active Mothtrap browser key of the project, or `None`.
 pub async fn browser_key(project_id: ProjectId) -> laravel::Result<Option<String>> {
     let key = ProjectKey::query()
         .filter(
@@ -117,12 +117,12 @@ pub async fn snippets(project_id: ProjectId) -> laravel::Result<Rendered> {
         .unwrap_or_else(|| CLIENT_TOKEN_PLACEHOLDER.to_owned());
 
     let values = BTreeMap::from([
-        ("MOTHTRAP_URL", connection.rustybar.url),
+        ("MOTHTRAP_URL", connection.mothtrap.url),
         ("MOTHTRAP_SERVER_KEY", SERVER_KEY_PLACEHOLDER.to_owned()),
         (
             "MOTHTRAP_BROWSER_KEY",
             connection
-                .rustybar
+                .mothtrap
                 .browser_key
                 .unwrap_or_else(|| BROWSER_KEY_PLACEHOLDER.to_owned()),
         ),

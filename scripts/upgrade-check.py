@@ -21,9 +21,11 @@ import sys
 import urllib.parse
 import urllib.request
 
-SERVER_HINT = re.compile(r"^rbs_•{28}[0-9a-f]{4}$")
-SERVER_KEY = re.compile(r"^rbs_[0-9a-f]{32}$")
-BROWSER_KEY = re.compile(r"^rbp_[0-9a-f]{32}$")
+# The keys of the old image keep their prefixes (rbs_ and rbp_). A rotate gives a key with the
+# new prefix (mts_).
+SERVER_HINT = re.compile(r"^(mt|rb)s_•{28}[0-9a-f]{4}$")
+SERVER_KEY = re.compile(r"^mts_[0-9a-f]{32}$")
+BROWSER_KEY = re.compile(r"^(mt|rb)p_[0-9a-f]{32}$")
 
 
 def page(opener: urllib.request.OpenerDirector, request: "str | urllib.request.Request") -> dict:
@@ -61,7 +63,7 @@ def check_keys(opener, jar, base: str, projects: list[int]) -> bool:
             print(f"The Keys page of project {project} does not show the server key as a hint.")
             good = False
         if not BROWSER_KEY.match(browsers[0]["public_key"]):
-            print(f"The browser key of project {project} is not an rbp_ key.")
+            print(f"The browser key of project {project} is not a browser key.")
             good = False
 
     if not good or not projects:
@@ -81,7 +83,7 @@ def check_keys(opener, jar, base: str, projects: list[int]) -> bool:
     shown = (after.get("flash") or {}).get("server_token") or {}
     value = shown.get("value") or ""
     if shown.get("id") != server["id"] or not SERVER_KEY.match(value):
-        print(f"The rotate of the server key of project {project} did not show a new rbs_ key.")
+        print(f"The rotate of the server key of project {project} did not show a new mts_ key.")
         return False
     hint = mothtrap_keys(after["props"]["keys"])[0][0]["public_key"]
     if not hint.endswith(value[-4:]):

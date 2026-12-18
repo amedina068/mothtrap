@@ -54,7 +54,7 @@ test.describe('rotate a project key', () => {
         const item = keyItem(page, 'Browser key');
         const value = item.locator('code');
         const before = await value.textContent();
-        expect(before).toMatch(/^rbp_[0-9a-f]{32}$/);
+        expect(before).toMatch(/^mtp_[0-9a-f]{32}$/);
         const rotations: string[] = [];
         page.on('request', (request) => {
             if (
@@ -106,7 +106,7 @@ test.describe('rotate a project key', () => {
         });
         await expect(banner).toBeVisible();
         const token = await banner.locator('code').textContent();
-        expect(token).toMatch(/^rbs_[0-9a-f]{32}$/);
+        expect(token).toMatch(/^mts_[0-9a-f]{32}$/);
         // The key card still shows the masked value only.
         await expect(keyItem(page, name).locator('code')).not.toHaveText(
             token ?? '',

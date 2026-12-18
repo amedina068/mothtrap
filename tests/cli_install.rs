@@ -66,11 +66,11 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
     assert_eq!(data["project"]["rustybar"]["url"], "http://localhost");
     assert!(is_rustybar_key(
         data["project"]["rustybar"]["server_key"].as_str().unwrap(),
-        "rbs_"
+        "mts_"
     ));
     assert!(is_rustybar_key(
         data["project"]["rustybar"]["browser_key"].as_str().unwrap(),
-        "rbp_"
+        "mtp_"
     ));
     assert_eq!(data["project"]["dsn"], Value::Null);
     assert_eq!(data["project"]["rollbar"]["endpoint"], "http://localhost/api/1/");
@@ -108,7 +108,7 @@ async fn a_second_run_returns_exists_and_creates_nothing(app: Application) -> la
     assert_eq!(json["data"]["project"]["rustybar"]["server_key"], Value::Null);
     assert_eq!(
         json["data"]["project"]["rustybar"]["server_key_hint"],
-        format!("rbs_{}{}", "•".repeat(28), &server_key[32..])
+        format!("mts_{}{}", "•".repeat(28), &server_key[32..])
     );
     assert!(!raw.contains(&server_key));
     let stored = ProjectKey::query()
@@ -184,7 +184,7 @@ async fn legacy_keys_give_the_first_project_a_dsn_and_rollbar_tokens(app: Applic
     assert_eq!(project["rollbar"]["access_token"].as_str().unwrap().len(), 32);
     assert!(is_rustybar_key(
         project["rustybar"]["server_key"].as_str().unwrap(),
-        "rbs_"
+        "mts_"
     ));
     let keys = ProjectKey::query().get().await?;
     assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Sentry).count(), 1);
@@ -206,8 +206,8 @@ async fn the_text_output_shows_the_login_link_and_the_rustybar_keys(app: Applica
         .assert_successful()
         .assert_output_contains("/login/link/")
         .assert_output_contains("MOTHTRAP_URL: http://localhost")
-        .assert_output_contains("rbs_")
-        .assert_output_contains("rbp_")
+        .assert_output_contains("mts_")
+        .assert_output_contains("mtp_")
         .assert_output_missing("@localhost/");
 }
 
@@ -216,7 +216,7 @@ async fn the_text_output_shows_the_dsn_with_legacy_keys(app: Application) {
     app.command_args(install(&["--legacy-keys"]))
         .await
         .assert_successful()
-        .assert_output_contains("rbs_")
+        .assert_output_contains("mts_")
         .assert_output_contains("@localhost/");
 }
 

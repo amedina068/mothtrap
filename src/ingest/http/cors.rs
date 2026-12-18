@@ -20,9 +20,10 @@ pub const ALLOW_HEADERS: &str = "x-sentry-auth, x-requested-with, x-forwarded-fo
 /// The headers that a browser SDK can read in an answer.
 pub const EXPOSE_HEADERS: &str = "x-sentry-error, x-sentry-rate-limits, retry-after, x-rate-limit-limit, x-rate-limit-remaining, x-rate-limit-reset, x-rate-limit-remaining-seconds, deprecation, sunset, link";
 /// The headers that a browser can send to the v1 endpoint (`docs/ingest-v1.md`, section 4).
-pub const V1_ALLOW_HEADERS: &str = "authorization, content-type, content-encoding, rustybar-protocol";
+pub const V1_ALLOW_HEADERS: &str =
+    "authorization, content-type, content-encoding, mothtrap-protocol, rustybar-protocol";
 /// The headers that a browser SDK can read in an answer of the v1 endpoint.
-pub const V1_EXPOSE_HEADERS: &str = "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, rustybar-rate-limits, rustybar-protocol, deprecation, sunset";
+pub const V1_EXPOSE_HEADERS: &str = "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, mothtrap-rate-limits, mothtrap-protocol, rustybar-rate-limits, rustybar-protocol, deprecation, sunset";
 /// The path prefix of the routes of the protocol v1.
 pub const V1_PREFIX: &str = "/api/ingest/";
 

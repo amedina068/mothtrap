@@ -7,11 +7,11 @@
         },
         "MOTHTRAP_SERVER_KEY": {
             "description": "The server key of the project. The database holds only its digest, so the page and the README show a placeholder. The Keys page shows a new server key one time.",
-            "readme": "rbs_..."
+            "readme": "mts_..."
         },
         "MOTHTRAP_BROWSER_KEY": {
             "description": "rustybar.browser_key of Project::connectionDetails(). A project without an active browser key gets the placeholder. The server key is never the fallback.",
-            "readme": "rbp_..."
+            "readme": "mtp_..."
         },
         "DSN": {
             "description": "dsn of Project::connectionDetails().",
@@ -38,7 +38,7 @@
         {
             "id": "rustybar",
             "label": "rustybar SDKs",
-            "summary": "Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends with the browser key (rbp_). The SDKs are pre-1.0 (0.1.x), so their options can change before 1.0.",
+            "summary": "Use a rustybar SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.1.x), so their options can change before 1.0.",
             "snippets": [
                 {
                     "id": "laravel",
@@ -93,7 +93,7 @@
                     "id": "vue",
                     "label": "Vue with Inertia",
                     "package": "@rustybar/vue",
-                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (rbs_) in the front end.",
+                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
                     "steps": [
                         {
                             "title": "Install the SDK.",
@@ -116,7 +116,7 @@
                     "id": "browser",
                     "label": "Browser",
                     "package": "@rustybar/browser",
-                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (rbs_) in the front end.",
+                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
                     "steps": [
                         {
                             "title": "Install the SDK.",
@@ -381,7 +381,7 @@
     ],
     "test_event": {
         "title": "Send a test event",
-        "description": "This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace rbs_... with the server key of the project.",
+        "description": "This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace mts_... with the server key of the project.",
         "language": "bash",
         "code": "curl -sS -X POST '{{MOTHTRAP_URL}}/api/ingest/v1/batch' \\\n  -H 'Authorization: Bearer {{MOTHTRAP_SERVER_KEY}}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"sdk\":{\"name\":\"curl\",\"version\":\"1\"},\"items\":[{\"type\":\"event\",\"data\":{\"level\":\"error\",\"message\":{\"formatted\":\"rustybar test event\"}}}]}'"
     }

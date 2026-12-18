@@ -17,7 +17,7 @@ pub const KIND_TEST: &str = "test";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertMessage {
     /// `issue.new`, `issue.regression`, `issue.threshold` or `test`. The webhook also sends it in
-    /// the `X-Rustybar-Event` header.
+    /// the `X-Mothtrap-Event` header.
     #[serde(rename = "type")]
     pub kind: String,
     pub delivery_id: String,

@@ -87,7 +87,7 @@
                                         "projects"
                                     ]
                                 },
-                                "description": "Creates a project in the organization of the token user, with a rustybar\nserver key, a rustybar browser key and a \"New issues\" alert rule. The answer\nhas the full server key in `connection.rustybar.server_key` one time. The\ndatabase holds only its digest. Only an admin or an owner can create a\nproject.\n\n`POST /api/v1/projects` (v1.projects.store).",
+                                "description": "Creates a project in the organization of the token user, with a Mothtrap\nserver key, a Mothtrap browser key and a \"New issues\" alert rule. The answer\nhas the full server key in `connection.mothtrap.server_key` one time. The\ndatabase holds only its digest. `connection.rustybar` has the same fields\nas `connection.mothtrap`. It stays until v1.0.0. Only an admin or an owner can create a\nproject.\n\n`POST /api/v1/projects` (v1.projects.store).",
                                 "body": {
                                     "mode": "raw",
                                     "raw": "{\n    \"name\": \"Checkout API\",\n    \"platform\": \"laravel\"\n}",
@@ -129,7 +129,7 @@
                                         }
                                     ]
                                 },
-                                "description": "Returns the project with the values that an SDK needs.\n`connection.rustybar` has the URL and the browser key of the rustybar SDKs.\nThe database holds only the digest of the server key, so\n`rustybar.server_key` is null and `rustybar.server_key_hint` names the key.\nThe answer of `POST /projects` has the full server key one time. The legacy\nfields stay: the Sentry DSN, and the Rollbar server token with two URLs.\n`rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.\n`rollbar.item_url` is for rollbar.js. A project with no Sentry key or Rollbar\ntoken has null in these fields. Only an owner or an admin with a\nprojects:write token gets the server token. Other callers get a masked value,\nand `rollbar.access_token_masked` is true.\n\n`GET /api/v1/projects/{project}` (v1.projects.show)."
+                                "description": "Returns the project with the values that an SDK needs.\n`connection.mothtrap` has the URL and the browser key of the Mothtrap SDKs.\n`connection.rustybar` has the same fields. It stays until v1.0.0. The\ndatabase holds only the digest of the server key, so\n`mothtrap.server_key` is null and `mothtrap.server_key_hint` names the key.\nThe answer of `POST /projects` has the full server key one time. The legacy\nfields stay: the Sentry DSN, and the Rollbar server token with two URLs.\n`rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.\n`rollbar.item_url` is for rollbar.js. A project with no Sentry key or Rollbar\ntoken has null in these fields. Only an owner or an admin with a\nprojects:write token gets the server token. Other callers get a masked value,\nand `rollbar.access_token_masked` is true.\n\n`GET /api/v1/projects/{project}` (v1.projects.show)."
                             },
                             "response": []
                         },
@@ -597,7 +597,7 @@
         },
         {
             "name": "Ingest v1",
-            "description": "The ingest endpoint of the rustybar SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.4`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo.\n\nA server key (`rbs_...`) goes only in the `Authorization` header. A browser key (`rbp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.\n\nThe OpenAPI document: `{{baseUrl}}/docs/ingest-v1.json`. Set `serverKey` and `browserKey` to the keys of a project. Each send gets a new item id (`{{$guid}}`) and the time of the send.",
+            "description": "The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.1.1`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo.\n\nA server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nUntil server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.\n\nThe OpenAPI document: `{{baseUrl}}/docs/ingest-v1.json`. Set `serverKey` and `browserKey` to the keys of a project. Each send gets a new item id (`{{$guid}}`) and the time of the send.",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -625,7 +625,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"sent_at\": \"{{$isoTimestamp}}\",\n    \"sdk\": {\n        \"name\": \"rustybar.php.laravel\",\n        \"version\": \"1.0.0\"\n    },\n    \"items\": [\n        {\n            \"type\": \"event\",\n            \"id\": \"{{$guid}}\",\n            \"data\": {\n                \"timestamp\": \"{{$isoTimestamp}}\",\n                \"level\": \"error\",\n                \"platform\": \"php\",\n                \"environment\": \"production\",\n                \"release\": \"shop@2.4.0\",\n                \"message\": {\n                    \"formatted\": \"Payment failed for order 77\"\n                }\n            }\n        }\n    ]\n}",
+                            "raw": "{\n    \"sent_at\": \"{{$isoTimestamp}}\",\n    \"sdk\": {\n        \"name\": \"mothtrap.php.laravel\",\n        \"version\": \"1.0.0\"\n    },\n    \"items\": [\n        {\n            \"type\": \"event\",\n            \"id\": \"{{$guid}}\",\n            \"data\": {\n                \"timestamp\": \"{{$isoTimestamp}}\",\n                \"level\": \"error\",\n                \"platform\": \"php\",\n                \"environment\": \"production\",\n                \"release\": \"shop@2.4.0\",\n                \"message\": {\n                    \"formatted\": \"Payment failed for order 77\"\n                }\n            }\n        }\n    ]\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -663,7 +663,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"sent_at\": \"{{$isoTimestamp}}\",\n    \"sdk\": {\n        \"name\": \"rustybar.php.laravel\",\n        \"version\": \"1.0.0\"\n    },\n    \"items\": [\n        {\n            \"type\": \"event\",\n            \"id\": \"{{$guid}}\",\n            \"data\": {\n                \"timestamp\": \"{{$isoTimestamp}}\",\n                \"level\": \"error\",\n                \"platform\": \"php\",\n                \"environment\": \"production\",\n                \"release\": \"shop@2.4.0\",\n                \"message\": {\n                    \"formatted\": \"Payment failed for order 77\"\n                }\n            }\n        }\n    ]\n}",
+                            "raw": "{\n    \"sent_at\": \"{{$isoTimestamp}}\",\n    \"sdk\": {\n        \"name\": \"mothtrap.php.laravel\",\n        \"version\": \"1.0.0\"\n    },\n    \"items\": [\n        {\n            \"type\": \"event\",\n            \"id\": \"{{$guid}}\",\n            \"data\": {\n                \"timestamp\": \"{{$isoTimestamp}}\",\n                \"level\": \"error\",\n                \"platform\": \"php\",\n                \"environment\": \"production\",\n                \"release\": \"shop@2.4.0\",\n                \"message\": {\n                    \"formatted\": \"Payment failed for order 77\"\n                }\n            }\n        }\n    ]\n}",
                             "options": {
                                 "raw": {
                                     "language": "text"
@@ -754,7 +754,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"sent_at\": \"{{$isoTimestamp}}\",\n    \"sdk\": {\n        \"name\": \"rustybar.php.laravel\",\n        \"version\": \"1.0.0\"\n    },\n    \"items\": [\n        {\n            \"type\": \"event\",\n            \"id\": \"{{$guid}}\",\n            \"data\": {\n                \"timestamp\": \"{{$isoTimestamp}}\",\n                \"level\": \"error\",\n                \"platform\": \"php\",\n                \"environment\": \"production\",\n                \"release\": \"shop@2.4.0\",\n                \"message\": {\n                    \"formatted\": \"Payment failed for order 77\"\n                }\n            }\n        }\n    ]\n}",
+                            "raw": "{\n    \"sent_at\": \"{{$isoTimestamp}}\",\n    \"sdk\": {\n        \"name\": \"mothtrap.php.laravel\",\n        \"version\": \"1.0.0\"\n    },\n    \"items\": [\n        {\n            \"type\": \"event\",\n            \"id\": \"{{$guid}}\",\n            \"data\": {\n                \"timestamp\": \"{{$isoTimestamp}}\",\n                \"level\": \"error\",\n                \"platform\": \"php\",\n                \"environment\": \"production\",\n                \"release\": \"shop@2.4.0\",\n                \"message\": {\n                    \"formatted\": \"Payment failed for order 77\"\n                }\n            }\n        }\n    ]\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -797,13 +797,13 @@
             "key": "serverKey",
             "value": "",
             "type": "string",
-            "description": "The server key of a project (`rbs_...`). The Keys page of the project shows it one time."
+            "description": "The server key of a project (`mts_...`). The Keys page of the project shows it one time."
         },
         {
             "key": "browserKey",
             "value": "",
             "type": "string",
-            "description": "The browser key of a project (`rbp_...`). It is public. The Keys page of the project shows it."
+            "description": "The browser key of a project (`mtp_...`). It is public. The Keys page of the project shows it."
         }
     ]
 }

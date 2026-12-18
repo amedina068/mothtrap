@@ -375,11 +375,11 @@ export default function FirstEvent({
                         <SecretField
                             label="rustybar URL"
                             hint="MOTHTRAP_URL"
-                            value={connection.rustybar.url}
+                            value={connection.mothtrap.url}
                         />
                         <SecretField
                             label="rustybar server key"
-                            hint="MOTHTRAP_KEY, rbs_"
+                            hint="MOTHTRAP_KEY, mts_"
                             value={null}
                             missing={
                                 <p>
@@ -401,8 +401,8 @@ export default function FirstEvent({
                         />
                         <SecretField
                             label="rustybar browser key"
-                            hint="@rustybar/browser, @rustybar/vue, rbp_"
-                            value={connection.rustybar.browser_key}
+                            hint="@rustybar/browser, @rustybar/vue, mtp_"
+                            value={connection.mothtrap.browser_key}
                             missing={
                                 <p>
                                     This project has no active browser key. The

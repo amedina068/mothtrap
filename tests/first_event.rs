@@ -70,8 +70,8 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
 
     page.component("projects/FirstEvent")
         .equals("project", json!({ "id": project.id, "name": "Backend" }))
-        .equals("connection.rustybar.url", "http://localhost")
-        .equals("connection.rustybar.browser_key", browser.public_key.as_str())
+        .equals("connection.mothtrap.url", "http://localhost")
+        .equals("connection.mothtrap.browser_key", browser.public_key.as_str())
         .equals("connection.dsn", &dsn)
         .missing("connection.rollbar.access_token")
         .missing("connection.rollbar.access_token_masked")
@@ -83,7 +83,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
         .equals("snippets.groups.0.id", "rustybar")
         .equals(
             "snippets.groups.0.snippets.0.steps.1.code",
-            "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=rbs_...",
+            "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=mts_...",
         )
         .equals("snippets.groups.1.id", "legacy")
         .has_count("snippets.groups.1.snippets", 0)
@@ -136,7 +136,7 @@ async fn the_page_shows_the_dsn_the_browser_token_and_the_snippets(app: Applicat
     }
     let test_event = page.prop("snippets.test_event.code");
     assert!(contains(test_event, "'http://localhost/api/ingest/v1/batch'"));
-    assert!(contains(test_event, "-H 'Authorization: Bearer rbs_...'"));
+    assert!(contains(test_event, "-H 'Authorization: Bearer mts_...'"));
 
     Ok(())
 }
@@ -365,8 +365,8 @@ async fn a_new_project_with_only_rustybar_keys_gets_the_rustybar_values(app: App
         .assert_ok()
         .assert_inertia();
 
-    page.equals("connection.rustybar.url", "http://localhost")
-        .equals("connection.rustybar.browser_key", browser.public_key.as_str())
+    page.equals("connection.mothtrap.url", "http://localhost")
+        .equals("connection.mothtrap.browser_key", browser.public_key.as_str())
         .equals("connection.dsn", json!(null))
         .equals("client_token", json!(null))
         .equals("snippets.groups.0.id", "rustybar");
@@ -385,10 +385,10 @@ async fn a_project_with_no_active_browser_key_gets_a_placeholder(app: Applicatio
 
     let page = app.get(url(&project)).acting_as(&owner).await.assert_inertia();
 
-    page.equals("connection.rustybar.browser_key", json!(null));
+    page.equals("connection.mothtrap.browser_key", json!(null));
     assert!(contains(
         page.prop("snippets.groups.0.snippets.3.steps.1.code"),
-        "key: \"rbp_...\","
+        "key: \"mtp_...\","
     ));
 
     Ok(())

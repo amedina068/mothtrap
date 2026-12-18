@@ -124,8 +124,8 @@ impl<'a> From<&&'a KeyValue> for Value<'a> {
 }
 
 impl ProjectKey {
-    /// The characters at the start of a masked server token that stay visible. For a rustybar
-    /// server key, they are the prefix `rbs_`.
+    /// The characters at the start of a masked server token that stay visible. For a Mothtrap
+    /// server key, they are the prefix `mts_` (or `rbs_` for a key of v0.4.0).
     const VISIBLE_CHARACTERS: usize = 4;
 
     /// A Rollbar `post_server_item` token or a rustybar server key. It can write any event to the
@@ -146,8 +146,9 @@ impl ProjectKey {
     }
 
     /// The value that a page may show: the full key, or the first 4 characters of a server token
-    /// and a dot for each other character. A rustybar server key shows `rbs_`, 28 dots and the
-    /// last 4 characters of the key, which its digest keeps.
+    /// and a dot for each other character. A Mothtrap server key shows its prefix (`mts_`, or
+    /// `rbs_` for a key of v0.4.0), 28 dots and the last 4 characters of the key, which its digest
+    /// keeps.
     pub fn visible_public_key(&self) -> String {
         if !self.is_server_token() {
             return self.public_key.to_string();
@@ -155,8 +156,9 @@ impl ProjectKey {
 
         if self.kind == KeyKind::Rustybar {
             let hint = project_keys::digest_hint(&self.public_key).unwrap_or("••••");
+            let prefix = project_keys::server_prefix(&self.public_key).unwrap_or(project_keys::SERVER_KEY_PREFIX);
 
-            return format!("{}{}{hint}", project_keys::SERVER_KEY_PREFIX, "•".repeat(28));
+            return format!("{prefix}{}{hint}", "•".repeat(28));
         }
 
         self.public_key

@@ -1,10 +1,10 @@
 //! The normalization of the SDK input into the model of
 //! `docs/event-model.md`. `sentry` reads a Sentry event, `rollbar` reads a
-//! Rollbar item, and `rustybar` reads an event item of the protocol v1. They
+//! Rollbar item, and `mothtrap` reads an event item of the protocol v1. They
 //! use the helpers of this module, so the protocols apply the same limits.
 
+pub mod mothtrap;
 pub mod rollbar;
-pub mod rustybar;
 pub mod sentry;
 
 use std::borrow::Cow;
