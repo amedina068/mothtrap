@@ -192,7 +192,8 @@ export function SuspectCommitsSection({
     return (
         <Deferred
             data={SUSPECT_PROPS}
-            fallback={null}
+            // `<Deferred>` refuses a null fallback. The card shows nothing while it loads.
+            fallback={<></>}
             rescue={({ reloading }) => (
                 <ErrorState
                     title="The suspect commits did not load."
