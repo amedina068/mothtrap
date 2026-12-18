@@ -26,17 +26,18 @@ use serde_json::{Value, json};
 
 const URI: &str = "/api/ingest/v1/batch";
 /// The server key of project 1. The database keeps only its digest.
-const SERVER_KEY: &str = "rbs_4f1c0e9a7b2d4c6e8a0b1c2d3e4f5a6b";
+const SERVER_KEY: &str = "mts_4f1c0e9a7b2d4c6e8a0b1c2d3e4f5a6b";
 /// The browser key of project 1.
-const BROWSER_KEY: &str = "rbp_9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b";
+const BROWSER_KEY: &str = "mtp_9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b";
 /// A server key of project 1 that is not active.
-const DISABLED_SERVER_KEY: &str = "rbs_00000000000000000000000000000000";
+const DISABLED_SERVER_KEY: &str = "mts_00000000000000000000000000000000";
 /// A key with the correct form that no project has.
-const UNKNOWN_KEY: &str = "rbs_ffffffffffffffffffffffffffffffff";
+const UNKNOWN_KEY: &str = "mts_ffffffffffffffffffffffffffffffff";
 const EVENT_ID: &str = "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e";
-const DOCS: &str = "https://github.com/amedina068/rustybar/blob/main/docs/ingest-v1.md";
+const DOCS: &str = "https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md";
 
-/// Adds the rustybar keys of project 1 and loads the key cache.
+/// Adds the keys of project 1 and loads the key cache. The stored kind of a key keeps the name of
+/// v0.4.0: `rustybar`.
 async fn with_keys(laravel: &Application) -> TestApp {
     let app = TestApp::new(laravel).await;
     let at = "'2026-12-11 09:00:00'";
@@ -85,7 +86,7 @@ fn event(id: &str, message: &str) -> Value {
 fn batch_of(items: &[Value]) -> Value {
     json!({
         "sent_at": "2026-12-11T09:59:59.900Z",
-        "sdk": {"name": "rustybar.php.laravel", "version": "1.0.0"},
+        "sdk": {"name": "mothtrap.php.laravel", "version": "1.0.0"},
         "items": items,
     })
 }
@@ -125,7 +126,22 @@ fn assert_error(answer: &Answer, status: StatusCode, code: &str) {
             .as_str()
             .is_some_and(|text| !text.is_empty())
     );
-    assert_eq!(answer.header("rustybar-protocol"), Some("1.0"), "{code}");
+    assert_protocol(answer);
+}
+
+/// Each answer has `Mothtrap-Protocol`, and `Rustybar-Protocol` of v0.4.0 with the same value.
+fn assert_protocol(answer: &Answer) {
+    assert_eq!(answer.header("mothtrap-protocol"), Some("1.1"), "{}", answer.text);
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.1"), "{}", answer.text);
+}
+
+/// `Mothtrap-Rate-Limits` of an answer. `Rustybar-Rate-Limits` of v0.4.0 has the same value.
+fn rate_limits(answer: &Answer) -> Option<&str> {
+    assert_eq!(
+        answer.header("rustybar-rate-limits"),
+        answer.header("mothtrap-rate-limits")
+    );
+    answer.header("mothtrap-rate-limits")
 }
 
 fn gzip(data: &[u8]) -> Vec<u8> {
@@ -164,11 +180,11 @@ async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {
     let answer = app.send(server_post(&one_event())).await;
 
     assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
-    assert_eq!(answer.header("rustybar-protocol"), Some("1.0"));
+    assert_protocol(&answer);
     assert_eq!(
         answer.json,
         json!({
-            "protocol": "1.0",
+            "protocol": "1.1",
             "project_id": 1,
             "accepted": 1,
             "rejected": 0,
@@ -181,7 +197,7 @@ async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {
     assert_eq!(payload["source"], json!({"protocol": "rustybar", "endpoint": "batch"}));
     assert_eq!(
         payload["sdk"],
-        json!({"name": "rustybar.php.laravel", "version": "1.0.0"})
+        json!({"name": "mothtrap.php.laravel", "version": "1.0.0"})
     );
     assert_eq!(payload["release"], "shop@2.4.0");
     let exception = &payload["exception"]["values"][0];
@@ -290,7 +306,7 @@ async fn the_spool_record_has_version_2_with_the_batch_fields(laravel: Applicati
     assert_eq!(meta.project_id, 1);
     assert_eq!(
         meta.sdk,
-        Some(json!({"name": "rustybar.php.laravel", "version": "1.0.0"}))
+        Some(json!({"name": "mothtrap.php.laravel", "version": "1.0.0"}))
     );
     assert_eq!(meta.sent_at.as_deref(), Some("2026-12-11T09:59:59.900Z"));
     let line = &records[0][..records[0].iter().position(|b| *b == b'\n').unwrap()];
@@ -330,7 +346,7 @@ async fn a_browser_batch_gets_the_clock_correction_and_the_full_field_map(larave
     let id = "6e2b9d4a-8c1f-4a7e-b3d5-2f0c9e8a7b61";
     let expected: Value = serde_json::from_slice(&fixture("events/rustybar-browser-minified.json")).unwrap();
     assert_eq!(app.payload(id).await, expected);
-    assert_eq!(expected["contexts"]["rustybar"]["clock_skew_seconds"], 120);
+    assert_eq!(expected["contexts"]["mothtrap"]["clock_skew_seconds"], 120);
     // The SDK sent 10:02:59.870. The database keeps the corrected time.
     let sql = format!("SELECT CAST(occurred_at AS TEXT) FROM events WHERE CAST(event_id AS TEXT) = '{id}'");
     assert_eq!(app.text(&sql).await.as_deref(), Some("2026-12-16 10:04:59"));
@@ -466,6 +482,82 @@ async fn each_key_error_has_its_code(laravel: Application) {
         assert_eq!(answer.header("access-control-allow-origin"), Some("*"), "{name}");
     }
     assert_eq!(app.state.spool().pending(), 0);
+}
+
+/// The keys of protocol 1.0 (`rbs_` and `rbp_`), the header `Rustybar-Protocol` and an SDK name
+/// that starts with `rustybar.` keep working until v1.0.0. A server key of v0.4.0 is stored as a
+/// digest with the prefix `rbs_`.
+#[laravel::test]
+async fn the_names_of_protocol_1_0_keep_working(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let at = "'2026-12-11 09:00:00'";
+    let old_server = "rbs_aaaabbbbccccddddeeeeffff00001111";
+    let old_browser = "rbp_aaaabbbbccccddddeeeeffff00001111";
+    let stored = digest(old_server).unwrap();
+    assert!(stored.starts_with("rbs_1111:sha256:"));
+    app.exec(&format!(
+        "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES
+        (1, 'Old server', 'rustybar', '{}', 'server', true, {at}, {at}),
+        (1, 'Old browser', 'rustybar', '{old_browser}', 'browser', true, {at}, {at})",
+        stored.as_str(),
+    ))
+    .await;
+    app.reload().await;
+
+    let old_batch = |id: &str| {
+        json!({
+            "sent_at": "2026-12-11T09:59:59.900Z",
+            "sdk": {"name": "rustybar.php.laravel", "version": "0.1.0"},
+            "items": [event(id, "Card declined")],
+        })
+    };
+    let first = "1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a";
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &bearer(old_server)),
+                ("rustybar-protocol", "1.0"),
+            ],
+            serde_json::to_vec(&old_batch(first)).unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_protocol(&answer);
+
+    let second = "2b2b2b2b-2b2b-4b2b-8b2b-2b2b2b2b2b2b";
+    let answer = app
+        .send(post_with(
+            &format!("{URI}?key={old_browser}&protocol=1.0"),
+            &[
+                ("content-type", "text/plain;charset=UTF-8"),
+                ("origin", "https://shop.example.com"),
+            ],
+            serde_json::to_vec(&old_batch(second)).unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_protocol(&answer);
+
+    assert_eq!(app.process().await, 2);
+    let payload = app.payload(first).await;
+    assert_eq!(payload["sdk"]["name"], "rustybar.php.laravel");
+    assert_eq!(payload["source"], json!({"protocol": "rustybar", "endpoint": "batch"}));
+
+    // An old server key from a browser page is still a server key.
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &bearer(old_server)),
+                ("origin", "https://shop.example.com"),
+            ],
+            serde_json::to_vec(&old_batch("3c3c3c3c-3c3c-4c3c-8c3c-3c3c3c3c3c3c")).unwrap(),
+        ))
+        .await;
+    assert_error(&answer, StatusCode::FORBIDDEN, "server_key_in_browser");
 }
 
 /// A key of another kind or scope gets the same answer as an unknown key.
@@ -738,7 +830,7 @@ async fn a_batch_with_no_accepted_item_is_422(laravel: Application) {
     let answer = app.send(server_post(&body)).await;
 
     assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "no_item_accepted");
-    assert_eq!(answer.json["protocol"], "1.0");
+    assert_eq!(answer.json["protocol"], "1.1");
     assert_eq!(answer.json["accepted"], 0);
     assert_eq!(answer.json["rejected"], 1);
     assert_eq!(answer.json["items"][0]["error"]["code"], "unsupported_item_type");
@@ -793,7 +885,7 @@ async fn the_preflight_has_the_v1_header_lists(laravel: Application) {
         assert_eq!(answer.header("access-control-allow-methods"), Some("POST, OPTIONS"));
         assert_eq!(
             answer.header("access-control-allow-headers"),
-            Some("authorization, content-type, content-encoding, rustybar-protocol")
+            Some("authorization, content-type, content-encoding, mothtrap-protocol, rustybar-protocol")
         );
         assert_eq!(answer.header("access-control-max-age"), Some("3600"));
         assert!(answer.header("access-control-allow-credentials").is_none());
@@ -804,7 +896,7 @@ async fn the_preflight_has_the_v1_header_lists(laravel: Application) {
     assert_eq!(
         answer.header("access-control-expose-headers"),
         Some(
-            "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, rustybar-rate-limits, rustybar-protocol, deprecation, sunset"
+            "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, mothtrap-rate-limits, mothtrap-protocol, rustybar-rate-limits, rustybar-protocol, deprecation, sunset"
         )
     );
     assert!(answer.header("access-control-allow-credentials").is_none());
@@ -876,11 +968,8 @@ async fn a_batch_with_more_events_than_tokens_accepts_the_first_events(laravel: 
     assert_eq!(items[3]["error"]["path"], "/items/3");
     // The bucket is empty. It gets one token each 30 seconds.
     assert_eq!(quota(&answer), (Some("2"), Some("0"), Some("30")));
-    assert_eq!(answer.header("rustybar-protocol"), Some("1.0"));
-    assert_eq!(
-        answer.header("rustybar-rate-limits"),
-        Some("86400:check_in:server:unsupported")
-    );
+    assert_protocol(&answer);
+    assert_eq!(rate_limits(&answer), Some("86400:check_in:server:unsupported"));
     assert!(answer.header("retry-after").is_none());
     assert_eq!(app.process().await, 2);
     assert_eq!(
@@ -896,7 +985,7 @@ async fn a_batch_with_more_events_than_tokens_accepts_the_first_events(laravel: 
     let answer = app.send(server_post(&one_event())).await;
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
     assert_eq!(answer.header("retry-after"), Some("30"));
-    assert_eq!(answer.header("rustybar-rate-limits"), Some("30::key:rate_limited"));
+    assert_eq!(rate_limits(&answer), Some("30::key:rate_limited"));
     assert_eq!(quota(&answer), (Some("2"), Some("0"), Some("30")));
 
     // 30 seconds later, one event fits.
@@ -904,7 +993,7 @@ async fn a_batch_with_more_events_than_tokens_accepts_the_first_events(laravel: 
     let answer = app.send(server_post(&batch_of(&[event(IDS[3], "x")]))).await;
     assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
     assert_eq!(answer.json["accepted"], 1);
-    assert!(answer.header("rustybar-rate-limits").is_none());
+    assert!(rate_limits(&answer).is_none());
 }
 
 #[laravel::test]
@@ -923,7 +1012,7 @@ async fn the_project_limit_is_the_tightest_bucket(laravel: Application) {
 
     let answer = app.send(server_post(&one_event())).await;
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
-    assert_eq!(answer.header("rustybar-rate-limits"), Some("20::project:rate_limited"));
+    assert_eq!(rate_limits(&answer), Some("20::project:rate_limited"));
 }
 
 #[laravel::test]
@@ -934,7 +1023,7 @@ async fn each_answer_after_the_key_check_has_the_rate_limit_headers(laravel: App
     let answer = app.send(server_post(&one_event())).await;
     assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
     assert_eq!(quota(&answer), (Some("1000"), Some("999"), Some("0")));
-    assert!(answer.header("rustybar-rate-limits").is_none());
+    assert!(rate_limits(&answer).is_none());
 
     // 422: no token is taken. The unsupported types are in `Rustybar-Rate-Limits`.
     let body = json!({"items": [
@@ -946,10 +1035,7 @@ async fn each_answer_after_the_key_check_has_the_rate_limit_headers(laravel: App
     let answer = app.send(server_post(&body)).await;
     assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "no_item_accepted");
     assert_eq!(quota(&answer), (Some("1000"), Some("999"), Some("0")));
-    assert_eq!(
-        answer.header("rustybar-rate-limits"),
-        Some("86400:check_in;feedback:server:unsupported")
-    );
+    assert_eq!(rate_limits(&answer), Some("86400:check_in;feedback:server:unsupported"));
 
     // 400 and 415 after the key check also have the headers.
     let answer = app
@@ -1013,7 +1099,7 @@ async fn a_too_many_failures_answer_has_the_bucket_of_the_address(laravel: Appli
 
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "too_many_failures");
     assert_eq!(answer.header("retry-after"), Some("1"));
-    assert_eq!(answer.header("rustybar-rate-limits"), Some("1::key"));
+    assert_eq!(rate_limits(&answer), Some("1::key"));
     assert_eq!(quota(&answer), (Some("60"), Some("0"), Some("1")));
 }
 
@@ -1051,7 +1137,7 @@ async fn a_browser_key_has_a_limit_for_each_client_address(laravel: Application)
     for address in ["203.0.113.9", "2001:db8:5:6:ffff::2"] {
         let answer = app.send(browser_post(address, &one_event())).await;
         assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
-        assert_eq!(answer.header("rustybar-rate-limits"), Some("20::key:rate_limited"));
+        assert_eq!(rate_limits(&answer), Some("20::key:rate_limited"));
         assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
     }
 
@@ -1135,7 +1221,7 @@ async fn a_full_spool_answers_429_spool_full(laravel: Application) {
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "spool_full");
     assert_eq!(answer.header("retry-after"), Some("10"));
     // The whole spool is full: the scope is the server.
-    assert_eq!(answer.header("rustybar-rate-limits"), Some("10::server:spool_full"));
+    assert_eq!(rate_limits(&answer), Some("10::server:spool_full"));
     assert_eq!(quota(&answer), (Some("1000"), Some("999"), Some("0")));
 }
 
@@ -1153,7 +1239,7 @@ async fn a_busy_decoder_answers_429_busy(laravel: Application) {
     let answer = app.send(server_post(&one_event())).await;
     assert_error(&answer, StatusCode::TOO_MANY_REQUESTS, "busy");
     assert_eq!(answer.header("retry-after"), Some("1"));
-    assert_eq!(answer.header("rustybar-rate-limits"), Some("1::server"));
+    assert_eq!(rate_limits(&answer), Some("1::server"));
 }
 
 #[laravel::test]

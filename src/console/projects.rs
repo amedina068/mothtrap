@@ -83,14 +83,14 @@ pub async fn project_create(
 
     if !output.wants_json() {
         output.note(format!("Created the project \"{}\" in {}.", project.name, found.name));
-        output.line(format!("  rustybar URL: {}", text(&described["rustybar"]["url"])));
+        output.line(format!("  Mothtrap URL: {}", text(&described["mothtrap"]["url"])));
         output.line(format!(
-            "  rustybar server key (keep it secret, it shows only now): {}",
-            text(&described["rustybar"]["server_key"])
+            "  Mothtrap server key (keep it secret, it shows only now): {}",
+            text(&described["mothtrap"]["server_key"])
         ));
         output.line(format!(
-            "  rustybar browser key: {}",
-            text(&described["rustybar"]["browser_key"])
+            "  Mothtrap browser key: {}",
+            text(&described["mothtrap"]["browser_key"])
         ));
 
         if legacy_keys {
@@ -200,13 +200,14 @@ pub async fn project_keys(
     let keys = projects::keys(&found).await?;
     let rollbar = project_urls::rollbar();
     let connection = projects::connection(&found, None).await?;
-    let rustybar = &connection["rustybar"];
+    let mothtrap = &connection["mothtrap"];
 
     if output.wants_json() {
         return output.ok(&json!({
             "project": { "id": found.id, "name": found.name, "slug": found.slug },
             "rollbar": rollbar,
-            "rustybar": rustybar,
+            "rustybar": mothtrap,
+            "mothtrap": mothtrap,
             "keys": keys,
         }));
     }
@@ -238,7 +239,7 @@ pub async fn project_keys(
     output
         .console
         .table(["ID", "Name", "Kind", "Active", "Key", "DSN"], rows);
-    output.line(format!("  rustybar URL (MOTHTRAP_URL): {}", text(&rustybar["url"])));
+    output.line(format!("  Mothtrap URL (MOTHTRAP_URL): {}", text(&mothtrap["url"])));
     output.line(format!(
         "  Rollbar endpoint (rollbar-php, rollbar-laravel, pyrollbar): {}",
         rollbar.endpoint

@@ -2,10 +2,12 @@
 # Runs the contract suite of the ingest protocol v1 against a Mothtrap server.
 #
 # The script clones the protocol repo at the tag of contract.lock into
-# .rustybar-protocol/. It makes an owner, a project with its keys and an API
+# .mothtrap-protocol/. It makes an owner, a project with its keys and an API
 # token with the CLI of the server. It makes a second project and turns off
-# its keys, for the scenario server_key_disabled. Then it runs the runner of
-# the protocol repo with the reference-client driver.
+# its keys, for the scenario server_key_disabled. It adds two keys with the
+# prefixes of protocol 1.0 (rbs_ and rbp_), for the scenario
+# server_legacy_key. Then it runs the runner of the protocol repo with the
+# reference-client driver.
 #
 # Usage:
 #   scripts/contract-suite.sh --image mothtrap:ci
@@ -69,7 +71,7 @@ trap cleanup EXIT
 show_logs() {
     if [ -n "$container" ]; then
         echo "The last lines of the log of $container:"
-        docker logs --tail 40 "$container" 2>&1 | sed -E 's/rb([sp])_[0-9a-f]{32}/rb\1_[redacted]/g' || true
+        docker logs --tail 40 "$container" 2>&1 | sed -E 's/(mt|rb)([sp])_[0-9a-f]{32}/\1\2_[redacted]/g' || true
     fi
 }
 
@@ -112,7 +114,7 @@ done
 if [ -z "$protocol_dir" ]; then
     repo=$(jq -r .protocol_repo "$root/contract.lock")
     ref=$(jq -r .protocol_ref "$root/contract.lock")
-    protocol_dir="$root/.rustybar-protocol"
+    protocol_dir="$root/.mothtrap-protocol"
     if [ "$(git -C "$protocol_dir" describe --tags --exact-match 2> /dev/null || true)" != "$ref" ]; then
         rm -rf "$protocol_dir"
         echo "Cloning $repo at $ref ..."
@@ -141,22 +143,52 @@ project=$(cli_json project:create --name="contract $stamp")
 token=$(cli_json token:create --name="contract $stamp" --abilities=issues:read --expires=1h)
 disabled=$(cli_json project:create --name="contract disabled $stamp")
 
-RUSTYBAR_CONTRACT_SERVER_KEY=$(printf '%s' "$project" | jq -r .data.project.rustybar.server_key)
-RUSTYBAR_CONTRACT_BROWSER_KEY=$(printf '%s' "$project" | jq -r .data.project.rustybar.browser_key)
-RUSTYBAR_CONTRACT_API_TOKEN=$(printf '%s' "$token" | jq -r .data.token.value)
-export RUSTYBAR_CONTRACT_SERVER_KEY RUSTYBAR_CONTRACT_BROWSER_KEY RUSTYBAR_CONTRACT_API_TOKEN
+MOTHTRAP_CONTRACT_SERVER_KEY=$(printf '%s' "$project" | jq -r .data.project.mothtrap.server_key)
+MOTHTRAP_CONTRACT_BROWSER_KEY=$(printf '%s' "$project" | jq -r .data.project.mothtrap.browser_key)
+MOTHTRAP_CONTRACT_API_TOKEN=$(printf '%s' "$token" | jq -r .data.token.value)
+export MOTHTRAP_CONTRACT_SERVER_KEY MOTHTRAP_CONTRACT_BROWSER_KEY MOTHTRAP_CONTRACT_API_TOKEN
 
-# The CLI cannot turn off a key. With SQLite in a container, the script turns
-# off the keys of the second project in the database. The new updated_at
-# makes the key cache of the ingest load the change. With no such database,
-# the runner skips server_key_disabled.
+# 32 random lowercase hex characters.
+random_hex() {
+    od -An -N16 -tx1 /dev/urandom | tr -d ' \n'
+}
+
+# The stored value of a server key: the prefix and the last 4 characters,
+# ":sha256:" and the base64url SHA-256 of the full key, as
+# actions::project_keys::digest makes it.
+key_digest() {
+    local hash
+    hash=$(printf '%s' "$1" | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')
+    printf '%s%s:sha256:%s' "${1:0:4}" "${1: -4}" "$hash"
+}
+
+# The CLI cannot turn off a key, and it makes only keys with the new
+# prefixes. With SQLite in a container, the script changes the database:
+#
+# - It turns off the keys of the second project, for server_key_disabled.
+# - It adds a server key (rbs_) and a browser key (rbp_) of protocol 1.0 to
+#   the first project, for server_legacy_key. The database keeps only the
+#   digest of the server key.
+#
+# The SQL goes to sqlite3 on stdin, so no key is in a command argument. The
+# new updated_at makes the key cache of the ingest load the change. With no
+# such database, the runner skips these scenarios.
+project_id=$(printf '%s' "$project" | jq -r .data.project.id)
 disabled_id=$(printf '%s' "$disabled" | jq -r .data.project.id)
 if [ -n "$container" ] && docker exec "$container" sh -c 'command -v sqlite3 > /dev/null && test -f /data/database.sqlite'; then
-    docker exec "$container" sqlite3 -cmd ".timeout 5000" /data/database.sqlite \
-        "update project_keys set is_active = 0, updated_at = datetime('now', '+2 seconds') where project_id = $disabled_id;"
-    RUSTYBAR_CONTRACT_DISABLED_SERVER_KEY=$(printf '%s' "$disabled" | jq -r .data.project.rustybar.server_key)
-    RUSTYBAR_CONTRACT_DISABLED_BROWSER_KEY=$(printf '%s' "$disabled" | jq -r .data.project.rustybar.browser_key)
-    export RUSTYBAR_CONTRACT_DISABLED_SERVER_KEY RUSTYBAR_CONTRACT_DISABLED_BROWSER_KEY
+    MOTHTRAP_CONTRACT_LEGACY_SERVER_KEY="rbs_$(random_hex)"
+    MOTHTRAP_CONTRACT_LEGACY_BROWSER_KEY="rbp_$(random_hex)"
+    legacy_digest=$(key_digest "$MOTHTRAP_CONTRACT_LEGACY_SERVER_KEY")
+    printf '%s\n' \
+        "update project_keys set is_active = 0, updated_at = datetime('now', '+2 seconds') where project_id = $disabled_id;" \
+        "insert into project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) values
+            ($project_id, 'Legacy server key', 'rustybar', '$legacy_digest', 'server', 1, datetime('now'), datetime('now', '+2 seconds')),
+            ($project_id, 'Legacy browser key', 'rustybar', '$MOTHTRAP_CONTRACT_LEGACY_BROWSER_KEY', 'browser', 1, datetime('now'), datetime('now', '+2 seconds'));" \
+        | docker exec -i "$container" sqlite3 -cmd ".timeout 5000" /data/database.sqlite
+    MOTHTRAP_CONTRACT_DISABLED_SERVER_KEY=$(printf '%s' "$disabled" | jq -r .data.project.mothtrap.server_key)
+    MOTHTRAP_CONTRACT_DISABLED_BROWSER_KEY=$(printf '%s' "$disabled" | jq -r .data.project.mothtrap.browser_key)
+    export MOTHTRAP_CONTRACT_DISABLED_SERVER_KEY MOTHTRAP_CONTRACT_DISABLED_BROWSER_KEY
+    export MOTHTRAP_CONTRACT_LEGACY_SERVER_KEY MOTHTRAP_CONTRACT_LEGACY_BROWSER_KEY
     # The key cache reloads on a timer of 5 seconds.
     sleep 8
 fi

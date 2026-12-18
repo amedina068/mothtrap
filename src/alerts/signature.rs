@@ -1,14 +1,15 @@
 //! The signature of a generic webhook:
 //!
-//! `X-Rustybar-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">`
+//! `X-Mothtrap-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">`
 //!
 //! The key is the secret of the channel. The receiver computes the same value, compares it in
-//! constant time, and checks that `X-Rustybar-Timestamp` is recent.
+//! constant time, and checks that `X-Mothtrap-Timestamp` is recent. Until v1.0.0, the request
+//! also has the same value in `X-Rustybar-Signature`.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
-pub const HEADER: &str = "X-Rustybar-Signature";
+pub const HEADER: &str = "X-Mothtrap-Signature";
 
 pub fn sign(timestamp: &str, body: &str, secret: &str) -> String {
     format!(

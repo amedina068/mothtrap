@@ -1,13 +1,15 @@
-//! The writes of the client keys of a project: the rustybar keys, the Sentry DSN keys and the
+//! The writes of the client keys of a project: the Mothtrap keys, the Sentry DSN keys and the
 //! Rollbar access tokens. The ingest reloads its key cache within 5 seconds of a change, because
 //! each write changes `updated_at` or the row count.
 //!
 //! A new key has the format that the ingest expects. A Sentry key and a Rollbar token are 32
-//! lowercase hex characters (`bin2hex(random_bytes(16))` in the PHP app). A rustybar key is a
-//! prefix and 32 lowercase hex characters: `rbs_` for a server key and `rbp_` for a browser key
-//! (PROTOCOL.md, section 3).
+//! lowercase hex characters (`bin2hex(random_bytes(16))` in the PHP app). A Mothtrap key is a
+//! prefix and 32 lowercase hex characters: `mts_` for a server key and `mtp_` for a browser key
+//! (PROTOCOL.md, section 3). The keys of protocol 1.0 have the prefixes `rbs_` and `rbp_`. They
+//! keep working until v1.0.0, and each one keeps its prefix. A new key and a rotated key get the
+//! new prefix. The stored `kind` of these keys stays `rustybar`.
 //!
-//! The database stores only a digest of a rustybar server key (see `digest`). The full key shows
+//! The database stores only a digest of a Mothtrap server key (see `digest`). The full key shows
 //! one time: in the answer of the create or the rotate. A browser key, a Sentry key and a Rollbar
 //! token stay in clear text.
 
@@ -20,11 +22,23 @@ use sha2::{Digest as _, Sha256};
 use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
 use crate::services::random;
 
-/// The prefix of a rustybar server key. The key is a secret for the back end.
-pub const SERVER_KEY_PREFIX: &str = "rbs_";
+/// The prefix of a new server key. The key is a secret for the back end.
+pub const SERVER_KEY_PREFIX: &str = "mts_";
 
-/// The prefix of a rustybar browser key. The key is public and goes into the front end.
-pub const BROWSER_KEY_PREFIX: &str = "rbp_";
+/// The prefix of a new browser key. The key is public and goes into the front end.
+pub const BROWSER_KEY_PREFIX: &str = "mtp_";
+
+/// The prefix of a server key of protocol 1.0. It keeps working until v1.0.0.
+pub const OLD_SERVER_KEY_PREFIX: &str = "rbs_";
+
+/// The prefix of a browser key of protocol 1.0. It keeps working until v1.0.0.
+pub const OLD_BROWSER_KEY_PREFIX: &str = "rbp_";
+
+/// The prefixes of a server key: the new one first.
+pub const SERVER_KEY_PREFIXES: [&str; 2] = [SERVER_KEY_PREFIX, OLD_SERVER_KEY_PREFIX];
+
+/// The prefixes of a browser key: the new one first.
+pub const BROWSER_KEY_PREFIXES: [&str; 2] = [BROWSER_KEY_PREFIX, OLD_BROWSER_KEY_PREFIX];
 
 /// The name of the server key that a new project gets.
 pub const DEFAULT_SERVER_KEY: &str = "Server key";
@@ -68,26 +82,38 @@ pub fn new_public_key() -> laravel::Result<String> {
     random::hex(16)
 }
 
-/// A new rustybar server key: `rbs_` and 32 lowercase hex characters.
+/// A new server key: `mts_` and 32 lowercase hex characters.
 pub fn new_server_key() -> laravel::Result<String> {
     Ok(format!("{SERVER_KEY_PREFIX}{}", random::hex(16)?))
 }
 
-/// A new rustybar browser key: `rbp_` and 32 lowercase hex characters.
+/// A new browser key: `mtp_` and 32 lowercase hex characters.
 pub fn new_browser_key() -> laravel::Result<String> {
     Ok(format!("{BROWSER_KEY_PREFIX}{}", random::hex(16)?))
 }
 
-/// The value that the database stores for a presented rustybar server key, or `None` when the
-/// text does not have the form of a server key (`^rbs_[0-9a-f]{32}$`).
+/// The prefix of a server key (`mts_` or `rbs_`) at the start of `text`, or `None`.
+pub fn server_prefix(text: &str) -> Option<&'static str> {
+    SERVER_KEY_PREFIXES.into_iter().find(|prefix| text.starts_with(prefix))
+}
+
+/// The prefix of a browser key (`mtp_` or `rbp_`) at the start of `text`, or `None`.
+pub fn browser_prefix(text: &str) -> Option<&'static str> {
+    BROWSER_KEY_PREFIXES.into_iter().find(|prefix| text.starts_with(prefix))
+}
+
+/// The value that the database stores for a presented server key, or `None` when the text does
+/// not have the form of a server key (`^(mt|rb)s_[0-9a-f]{32}$`).
 ///
-/// The value is `rbs_<last 4 characters>:sha256:<SHA-256 of the full key, base64url>`, 59
+/// The value is `<prefix><last 4 characters>:sha256:<SHA-256 of the full key, base64url>`, 59
 /// characters. It fits `project_keys.public_key` (`varchar(64)`). The ingest finds a server key
 /// with `digest(presented)` and its key cache, which maps `public_key` to the key. A server key
 /// has 128 random bits, so it needs no slow hash and no salt. The first 8 characters are the hint
-/// that the pages show. They are not a secret.
+/// that the pages show. They are not a secret. The digest keeps the prefix of the presented key,
+/// so the stored digest of an `rbs_` key of v0.4.0 still matches.
 pub fn digest(presented: &str) -> Option<KeyValue> {
-    let hex = presented.strip_prefix(SERVER_KEY_PREFIX)?;
+    let prefix = server_prefix(presented)?;
+    let hex = &presented[prefix.len()..];
 
     if hex.len() != 32 || !hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
         return None;
@@ -96,7 +122,7 @@ pub fn digest(presented: &str) -> Option<KeyValue> {
     let hash = URL_SAFE_NO_PAD.encode(Sha256::digest(presented.as_bytes()));
     let hint = &hex[hex.len() - HINT_CHARACTERS..];
 
-    Some(KeyValue::from(format!("{SERVER_KEY_PREFIX}{hint}{DIGEST_MARK}{hash}")))
+    Some(KeyValue::from(format!("{prefix}{hint}{DIGEST_MARK}{hash}")))
 }
 
 /// The last characters of the server key that a stored digest names, or `None` for a stored value
@@ -104,8 +130,9 @@ pub fn digest(presented: &str) -> Option<KeyValue> {
 pub fn digest_hint(stored: &str) -> Option<&str> {
     let (head, _) = stored.split_once(DIGEST_MARK)?;
 
-    head.strip_prefix(SERVER_KEY_PREFIX)
-        .filter(|hint| hint.len() == HINT_CHARACTERS)
+    let prefix = server_prefix(head)?;
+
+    head.strip_prefix(prefix).filter(|hint| hint.len() == HINT_CHARACTERS)
 }
 
 /// A new key in the format of the kind and the scope: the value to store and the value to show.
@@ -238,7 +265,7 @@ mod tests {
         BROWSER_KEY_PREFIX, SERVER_KEY_PREFIX, digest, digest_hint, new_browser_key, new_public_key, new_server_key,
     };
 
-    /// The form of PROTOCOL.md, section 3: `^rb[sp]_[0-9a-f]{32}$`.
+    /// The form of PROTOCOL.md, section 3: `^(mt|rb)[sp]_[0-9a-f]{32}$`.
     fn has_form(key: &str, prefix: &str) -> bool {
         key.strip_prefix(prefix)
             .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
@@ -249,10 +276,10 @@ mod tests {
         let server = new_server_key().unwrap();
         let browser = new_browser_key().unwrap();
 
-        assert_eq!(SERVER_KEY_PREFIX, "rbs_");
-        assert_eq!(BROWSER_KEY_PREFIX, "rbp_");
-        assert!(has_form(&server, "rbs_"));
-        assert!(has_form(&browser, "rbp_"));
+        assert_eq!(SERVER_KEY_PREFIX, "mts_");
+        assert_eq!(BROWSER_KEY_PREFIX, "mtp_");
+        assert!(has_form(&server, "mts_"));
+        assert!(has_form(&browser, "mtp_"));
         assert_eq!(server.len(), 36);
         assert_ne!(new_server_key().unwrap(), server);
         assert_ne!(new_browser_key().unwrap(), browser);
@@ -274,7 +301,7 @@ mod tests {
         assert_ne!(digest(&new_server_key().unwrap()).unwrap(), stored);
         assert_eq!(stored.len(), 59);
         assert!(stored.len() <= 64, "the digest fits project_keys.public_key");
-        assert!(stored.starts_with(&format!("rbs_{}:sha256:", &key[32..])));
+        assert!(stored.starts_with(&format!("mts_{}:sha256:", &key[32..])));
         assert!(
             !stored.contains(&key[4..32]),
             "the digest holds no part of the key but the hint"
@@ -289,6 +316,19 @@ mod tests {
         let stored = digest("rbs_0123456789abcdef0123456789abcdef").unwrap();
 
         assert_eq!(stored.as_str(), format!("rbs_cdef:sha256:{}", known_hash()));
+        assert_eq!(digest_hint(&stored), Some("cdef"));
+    }
+
+    /// A server key of v0.4.0 keeps its prefix in the digest, so the stored digest still matches.
+    #[test]
+    fn a_digest_keeps_the_prefix_of_the_key() {
+        let old = digest("rbs_0123456789abcdef0123456789abcdef").unwrap();
+        let new = digest("mts_0123456789abcdef0123456789abcdef").unwrap();
+
+        assert!(old.starts_with("rbs_cdef:sha256:"));
+        assert!(new.starts_with("mts_cdef:sha256:"));
+        assert_ne!(old, new, "the hash covers the prefix");
+        assert_eq!(digest_hint(&new), Some("cdef"));
     }
 
     #[test]
@@ -296,7 +336,11 @@ mod tests {
         for text in [
             "",
             "rbs_",
+            "mts_",
             "rbp_0123456789abcdef0123456789abcdef",
+            "mtp_0123456789abcdef0123456789abcdef",
+            "mts_0123456789ABCDEF0123456789abcdef",
+            "xxs_0123456789abcdef0123456789abcdef",
             "rbs_0123456789ABCDEF0123456789abcdef",
             "rbs_0123456789abcdef0123456789abcde",
             "rbs_0123456789abcdef0123456789abcdef0",

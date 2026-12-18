@@ -25,8 +25,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const REST_SPEC = 'docs/api/openapi.json';
 export const INGEST_SPEC = 'docs/api/ingest-v1.openapi.json';
-export const COLLECTION = 'docs/api/rustybar.postman_collection.json';
-export const ENVIRONMENT = 'docs/api/rustybar.postman_environment.json';
+export const COLLECTION = 'docs/api/mothtrap.postman_collection.json';
+export const ENVIRONMENT = 'docs/api/mothtrap.postman_environment.json';
 
 /** The port of the container and of the installer (INSTALL.md). */
 export const BASE_URL = 'http://localhost:8080';
@@ -55,13 +55,13 @@ export const VARIABLES = [
         value: '',
         secret: true,
         description:
-            'The server key of a project (`rbs_...`). The Keys page of the project shows it one time.',
+            'The server key of a project (`mts_...`). The Keys page of the project shows it one time.',
     },
     {
         key: 'browserKey',
         value: '',
         description:
-            'The browser key of a project (`rbp_...`). It is public. The Keys page of the project shows it.',
+            'The browser key of a project (`mtp_...`). It is public. The Keys page of the project shows it.',
     },
 ];
 

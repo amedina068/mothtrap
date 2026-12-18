@@ -2,7 +2,7 @@
 //! `key=value` rule and the email rule (rule 5 of `docs/event-model.md`),
 //! and the token-like parts of a URL path (rule 6). The rules are the same
 //! as `VALUE_PATTERNS`, `KEY_VALUE_PATTERN`, `EMAIL_PATTERN` and
-//! `isTokenLike` of `rustybar-php/src/Scrubber.php`, so the SDKs and the
+//! `isTokenLike` of `mothtrap-php/src/Scrubber.php`, so the SDKs and the
 //! server agree.
 //!
 //! The `regex` crate has no look-around and no back-references. Two rules
@@ -34,8 +34,8 @@ fn compile(pattern: &str) -> Regex {
 /// The password in the user info of a URL: `scheme://user:password@host`.
 static USER_INFO: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\b([a-z][a-z0-9+.\-]*://[^\s/:@]*):[^\s/@]+@"));
 
-/// A rustybar key: `rbs_` or `rbp_` and 32 hex characters.
-static RUSTYBAR_KEY: LazyLock<Regex> = LazyLock::new(|| compile(r"\brb[sp]_[0-9a-f]{32}\b"));
+/// A Mothtrap key: `mts_` or `mtp_` (or `rbs_` or `rbp_` of protocol 1.0) and 32 hex characters.
+static MOTHTRAP_KEY: LazyLock<Regex> = LazyLock::new(|| compile(r"\b(?:mt|rb)[sp]_[0-9a-f]{32}\b"));
 
 /// A JSON Web Token: two base64url parts that start with `{"`, and a
 /// signature.
@@ -82,7 +82,7 @@ pub(super) fn values<'a>(text: &'a str, sensitive: &dyn Fn(&str) -> bool) -> Cow
     let text = replace(Cow::Borrowed(text), |text| {
         USER_INFO.replace_all(text, "${1}:[Filtered]@")
     });
-    let text = replace(text, |text| RUSTYBAR_KEY.replace_all(text, NoExpand(FILTERED)));
+    let text = replace(text, |text| MOTHTRAP_KEY.replace_all(text, NoExpand(FILTERED)));
     let text = replace(text, |text| JWT.replace_all(text, NoExpand(FILTERED)));
     let text = replace(text, |text| BEARER.replace_all(text, bearer));
     let text = replace(text, |text| BCRYPT.replace_all(text, NoExpand(FILTERED)));
@@ -157,6 +157,7 @@ fn uuid(part: &str) -> bool {
 fn may_have_value(text: &str) -> bool {
     text.contains(['@', '=', ':', '$'])
         || text.contains("eyJ")
+        || text.contains("mt")
         || text.contains("rb")
         || text
             .as_bytes()
@@ -290,9 +291,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rustybar_key_is_filtered() {
-        let key = format!("rbs_{}", "0123456789abcdef".repeat(2));
-        assert_eq!(scrub(&format!("key {key} is bad")), "key [Filtered] is bad");
+    fn a_mothtrap_key_is_filtered() {
+        for prefix in ["mts_", "mtp_", "rbs_", "rbp_"] {
+            let key = format!("{prefix}{}", "0123456789abcdef".repeat(2));
+            assert_eq!(scrub(&format!("key {key} is bad")), "key [Filtered] is bad", "{prefix}");
+        }
         // 31 hex characters are not a key.
         assert_eq!(
             scrub("rbs_0123456789abcdef0123456789abcde"),

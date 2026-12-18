@@ -305,8 +305,8 @@ QA steps:
 1. Open the first-event page of a new project. Expected: "Send the first event", the server key one time at the top, and the box "Waiting for the first event".
 2. Read "Connection details". Expected: the "rustybar URL" and the "rustybar browser key", each with a Copy button. The server key is not shown. The page says to rotate it on the keys page to get a new value.
 3. Click each Copy button. Expected: the button shows "Copied", and the clipboard holds the value.
-4. Open each tab of "rustybar SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `rbs_...`.
-5. Copy the command of "Send a test event". Replace `rbs_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "rustybar test event" and "Open the issue". You do not reload the page.
+4. Open each tab of "rustybar SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `mts_...`.
+5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "rustybar test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event.
 7. Click "Show the Sentry and Rollbar values". Expected: the deprecation text, "This project has no Sentry key." with a link to the keys page, and "This project has no browser token." with "Create browser token". Click "Create browser token". Expected: "Key created." and a new Rollbar browser token on the page.
 8. As the member, do step 7. Expected: "An owner or an admin can create one." and no button.
@@ -372,11 +372,11 @@ QA steps:
 QA steps:
 
 1. Open "Keys" as the owner. Expected: "Client keys" and the section "rustybar keys". The section has the "rustybar URL" with a Copy button, then the card "Server key" (scope `server`) and the card "Browser key" (scope `browser`).
-2. Read the server key card. Expected: `rbs_`, 28 dots and the last 4 characters of the key. The text "rustybar shows a server key one time, when it is new. Rotate this key to see a new value." The card has no Copy button and no "Reveal" button.
-3. Read the browser key card. Expected: the full `rbp_` key with a Copy button, "Active", the rate limit and when the key was last used. Click Copy. Expected: the clipboard holds the key.
+2. Read the server key card. Expected: `mts_`, 28 dots and the last 4 characters of the key. The text "rustybar shows a server key one time, when it is new. Rotate this key to see a new value." The card has no Copy button and no "Reveal" button.
+3. Read the browser key card. Expected: the full `mtp_` key with a Copy button, "Active", the rate limit and when the key was last used. Click Copy. Expected: the clipboard holds the key.
 4. Click "Rotate" on the server key. Expected: the dialog "Rotate the key Server key?", which says that rustybar shows the new key one time. Click "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." and the box "Copy the server key Server key now." with the full value, "Copy the server key" and "Done". Click "Done". Expected: the box goes away, and the card shows only the new hint. Reload the page. Expected: no box.
 5. After 5 seconds, send a batch to `POST /api/ingest/v1/batch` with the old server key. Expected: `403 invalid_key`. Send it with the new key. Expected: `202`.
-6. Click "Rotate" on the browser key, then "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." The card shows the new `rbp_` key in full. No one-time box shows.
+6. Click "Rotate" on the browser key, then "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." The card shows the new `mtp_` key in full. No one-time box shows.
 7. Click "Disable" on the browser key. Expected: "Key disabled. The ingest refuses it within 5 seconds." and "Disabled". After 5 seconds, a batch with the key gets `403 key_disabled`. Click "Enable". Expected: "Key enabled." and the key works again.
 8. Click "Edit" on a rustybar key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute."
 9. Send a batch with the server key and the header `Origin: https://shop.example.com`. Expected: `403 server_key_in_browser`. Reload "Keys". Expected: the server key card has the warning "This server key was used from a browser at <time>." and "Rotate it, and use the browser key in the front end." Rotate the server key. Expected: the warning goes away.

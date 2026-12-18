@@ -36,4 +36,4 @@ yarn-error.log
 /storage/logs/*.log
 
 # The checkout of the protocol repo of the contract suite (scripts/contract-suite.sh).
-/.rustybar-protocol
+/.mothtrap-protocol

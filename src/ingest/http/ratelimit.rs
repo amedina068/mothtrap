@@ -39,7 +39,7 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The scope name of `X-Sentry-Rate-Limits` and of `Rustybar-Rate-Limits`. The protocols
+    /// The scope name of `X-Sentry-Rate-Limits` and of `Mothtrap-Rate-Limits`. The protocols
     /// have no scope for a client address. The address bucket limits one client of a key, so
     /// its name is `key`.
     pub fn name(self) -> &'static str {

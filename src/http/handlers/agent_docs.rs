@@ -37,8 +37,8 @@ static BATCH_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
 
 /// The committed Postman collection. `scripts/postman.mjs` makes it from the two documents.
 static POSTMAN: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../docs/api/rustybar.postman_collection.json"))
-        .expect("docs/api/rustybar.postman_collection.json is JSON")
+    serde_json::from_str(include_str!("../../../docs/api/mothtrap.postman_collection.json"))
+        .expect("docs/api/mothtrap.postman_collection.json is JSON")
 });
 
 /// The reference of the batch schema in the ingest document, relative to `docs/api/`.

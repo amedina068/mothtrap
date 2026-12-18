@@ -11,13 +11,15 @@
 //! - The clock correction (section 5). When `sent_at` of the batch and
 //!   `received_at` differ by more than 60 seconds, the event `timestamp` and
 //!   each breadcrumb `timestamp` move by the difference. The difference in
-//!   whole seconds goes into `contexts.rustybar.clock_skew_seconds`.
+//!   whole seconds goes into `contexts.mothtrap.clock_skew_seconds`.
 //! - The module rule of JavaScript frames (section 13). A frame of a
 //!   `javascript` event with no `module` gets the path of its URL with no
 //!   content hash, so a new deploy does not make a new issue.
-//! - `contexts.rustybar` belongs to the server. The server drops the
-//!   `rustybar` context and the `trace` context of the SDK. The `trace`
-//!   context comes from the top-level `trace` object.
+//! - `contexts.mothtrap` belongs to the server. The server drops the
+//!   `mothtrap` context, the `rustybar` context of protocol 1.0 and the
+//!   `trace` context of the SDK. The `trace` context comes from the
+//!   top-level `trace` object. The events that the server stored before
+//!   v0.5.0 keep their `contexts.rustybar`.
 //!
 //! The normalizer drops each field that the protocol does not define.
 
@@ -51,11 +53,15 @@ pub const UNKNOWN_SDK: &str = "unknown";
 pub const CLOCK_TOLERANCE_SECONDS: i64 = 60;
 
 /// The context of the server facts about the event.
-pub const RUSTYBAR_CONTEXT: &str = "rustybar";
+pub const SERVER_CONTEXT: &str = "mothtrap";
+
+/// The context of the server facts in protocol 1.0. The events that the
+/// server stored before v0.5.0 have it.
+pub const OLD_SERVER_CONTEXT: &str = "rustybar";
 
 /// The contexts of the SDK that the normalizer drops. The server writes
-/// `rustybar`, and `trace` comes from the top-level `trace` object.
-const SERVER_CONTEXTS: [&str; 2] = ["trace", RUSTYBAR_CONTEXT];
+/// `mothtrap`, and `trace` comes from the top-level `trace` object.
+const SERVER_CONTEXTS: [&str; 3] = ["trace", SERVER_CONTEXT, OLD_SERVER_CONTEXT];
 
 /// The fields of the batch that each event of the batch gets. The HTTP
 /// handler writes them into the spool record of each event item.
@@ -333,7 +339,7 @@ fn user(value: &Value, client_ip: Option<&str>) -> Option<User> {
 
 /// `request`. `body` becomes `data`. A query string in `url` moves to
 /// `query_string`, and `query` wins over it. `body_omitted` goes to
-/// `contexts.rustybar`, not here.
+/// `contexts.mothtrap`, not here.
 fn request(value: &Value) -> Option<Request> {
     let map = value.as_object()?;
     let (url, url_query) = match map.get("url") {
@@ -384,14 +390,14 @@ fn query_string(value: &Value) -> Option<String> {
 }
 
 /// The contexts of the SDK, the `trace` object and the server facts
-/// (`contexts.rustybar`).
+/// (`contexts.mothtrap`).
 fn contexts(value: Option<&Value>, trace: Option<&Value>, server_facts: Object) -> Option<Contexts> {
     let empty = Map::new();
     let map = value.and_then(Value::as_object).unwrap_or(&empty);
     let mut contexts = context_map(map, &SERVER_CONTEXTS);
     contexts.trace = trace.and_then(trace_context);
     if !server_facts.is_empty() {
-        contexts.other.insert(RUSTYBAR_CONTEXT.into(), server_facts);
+        contexts.other.insert(SERVER_CONTEXT.into(), server_facts);
     }
     (!super::sentry::is_empty(&contexts)).then_some(contexts)
 }
@@ -529,7 +535,7 @@ mod tests {
 
     fn batch() -> Batch {
         Batch {
-            sdk: Some(json!({"name": "rustybar.php", "version": "1.0.0"})),
+            sdk: Some(json!({"name": "mothtrap.php", "version": "1.0.0"})),
             sent_at: Some("2026-12-16T10:00:00.250Z".into()),
         }
     }
@@ -573,7 +579,7 @@ mod tests {
         let sdk = event.sdk.unwrap();
         assert_eq!(
             (sdk.name.as_str(), sdk.version.as_deref()),
-            ("rustybar.php", Some("1.0.0"))
+            ("mothtrap.php", Some("1.0.0"))
         );
     }
 
@@ -690,8 +696,8 @@ mod tests {
         }
     }
 
-    fn rustybar_context(event: &Event) -> Option<&Object> {
-        event.contexts.as_ref()?.other.get(RUSTYBAR_CONTEXT)
+    fn server_context(event: &Event) -> Option<&Object> {
+        event.contexts.as_ref()?.other.get(SERVER_CONTEXT)
     }
 
     #[test]
@@ -710,7 +716,7 @@ mod tests {
         assert_eq!(crumbs[1].timestamp, event.timestamp);
         // The skew is an integer in whole seconds, with the fraction dropped.
         assert_eq!(
-            rustybar_context(&event),
+            server_context(&event),
             Some(&json!({"clock_skew_seconds": 120}).as_object().unwrap().clone())
         );
     }
@@ -721,7 +727,7 @@ mod tests {
         let event = normalize(&data, &sent_at("2026-12-16T10:05:01.900Z"), &received()).unwrap();
 
         assert_eq!(event.timestamp, "2026-12-16T10:00:00.000000Z");
-        assert_eq!(rustybar_context(&event).unwrap()["clock_skew_seconds"], -300);
+        assert_eq!(server_context(&event).unwrap()["clock_skew_seconds"], -300);
     }
 
     #[test]
@@ -743,7 +749,7 @@ mod tests {
         // An event with no timestamp gets received_at, which needs no correction.
         let event = normalize(&json!({}), &sent_at("2026-12-16T09:00:00Z"), &received()).unwrap();
         assert_eq!(event.timestamp, "2026-12-16T10:00:01.000000Z");
-        assert_eq!(rustybar_context(&event).unwrap()["clock_skew_seconds"], 3601);
+        assert_eq!(server_context(&event).unwrap()["clock_skew_seconds"], 3601);
     }
 
     #[test]
@@ -758,6 +764,7 @@ mod tests {
     fn the_sdk_cannot_write_the_server_contexts() {
         let data = json!({
             "contexts": {
+                "mothtrap": {"clock_skew_seconds": 9999},
                 "rustybar": {"clock_skew_seconds": 9999},
                 "trace": {"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"},
                 "os": {"name": "Linux", "kernel_version": "6.12"},
@@ -770,7 +777,8 @@ mod tests {
         let contexts = event.contexts.unwrap();
 
         assert!(contexts.trace.is_none());
-        assert!(!contexts.other.contains_key(RUSTYBAR_CONTEXT));
+        assert!(!contexts.other.contains_key(SERVER_CONTEXT));
+        assert!(!contexts.other.contains_key(OLD_SERVER_CONTEXT));
         assert!(!contexts.other.contains_key("not_an_object"));
         let os = contexts.os.unwrap();
         assert_eq!(os.name.as_deref(), Some("Linux"));
@@ -865,7 +873,7 @@ mod tests {
         assert_eq!(request.data, Some(json!({"order": 77})));
         assert_eq!(request.env.as_ref().unwrap()["REMOTE_ADDR"], "10.0.0.1");
         assert_eq!(request.cookies.as_ref().unwrap()["theme"], "dark");
-        assert_eq!(rustybar_context(&event).unwrap()["request_body_omitted"], "too_large");
+        assert_eq!(server_context(&event).unwrap()["request_body_omitted"], "too_large");
     }
 
     #[test]

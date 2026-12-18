@@ -308,21 +308,21 @@ fn print_result(output: &mut Output<'_>, data: &Value) {
             "  Send the errors of \"{}\" with a rustybar SDK. Use these values:",
             text(&project["name"])
         ));
-        output.line(format!("  MOTHTRAP_URL: {}", text(&project["rustybar"]["url"])));
-        if project["rustybar"]["server_key"].is_string() {
+        output.line(format!("  MOTHTRAP_URL: {}", text(&project["mothtrap"]["url"])));
+        if project["mothtrap"]["server_key"].is_string() {
             output.line(format!(
                 "  Server key (MOTHTRAP_KEY, keep it secret, it shows only now): {}",
-                text(&project["rustybar"]["server_key"])
+                text(&project["mothtrap"]["server_key"])
             ));
         } else {
             output.line(format!(
                 "  Server key: {}. Rotate it on the Keys page to see a new value.",
-                text(&project["rustybar"]["server_key_hint"])
+                text(&project["mothtrap"]["server_key_hint"])
             ));
         }
         output.line(format!(
             "  Browser key (for the front end): {}",
-            text(&project["rustybar"]["browser_key"])
+            text(&project["mothtrap"]["browser_key"])
         ));
     }
 

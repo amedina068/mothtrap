@@ -235,17 +235,17 @@ async fn project_create_returns_the_rustybar_keys_and_the_legacy_keys_on_request
     assert_eq!(project["rustybar"]["url"], "http://localhost");
     assert!(is_rustybar_key(
         project["rustybar"]["server_key"].as_str().unwrap(),
-        "rbs_"
+        "mts_"
     ));
     assert!(is_rustybar_key(
         project["rustybar"]["browser_key"].as_str().unwrap(),
-        "rbp_"
+        "mtp_"
     ));
     // The create answer has the full server key one time, and its hint.
     let server_key = project["rustybar"]["server_key"].as_str().unwrap().to_owned();
     assert_eq!(
         project["rustybar"]["server_key_hint"],
-        format!("rbs_{}{}", "•".repeat(28), &server_key[32..])
+        format!("mts_{}{}", "•".repeat(28), &server_key[32..])
     );
     let slug = project["slug"].as_str().unwrap().to_owned();
     let (_, keys, raw) = run_json(&app, &["project:keys", &slug]).await;
@@ -274,7 +274,7 @@ async fn project_create_returns_the_rustybar_keys_and_the_legacy_keys_on_request
     assert_eq!(project["organization"]["slug"], "acme");
     assert!(is_rustybar_key(
         project["rustybar"]["server_key"].as_str().unwrap(),
-        "rbs_"
+        "mts_"
     ));
     let dsn = project["dsn"].as_str().unwrap();
     assert!(
@@ -388,7 +388,7 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
             })
         );
         assert!(is_server_key_hint(&rustybar_key("server")));
-        assert!(is_rustybar_key(rustybar_key("browser").as_str().unwrap(), "rbp_"));
+        assert!(is_rustybar_key(rustybar_key("browser").as_str().unwrap(), "mtp_"));
         assert!(!json.to_string().contains(":sha256:"), "the digest never goes out");
         let sentry = json["data"]["keys"]
             .as_array()

@@ -6,9 +6,12 @@
 //! value and `rollbar.access_token_masked: true`. The CLI and the instance-admin server see it in
 //! full.
 //!
-//! The database holds only the digest of a rustybar server key. So `rustybar.server_key` is null
-//! in each list and show answer, and `rustybar.server_key_hint` names the key. A create answer
-//! gives the full key one time (`with_server_key`).
+//! The database holds only the digest of a server key. So `mothtrap.server_key` is null in each
+//! list and show answer, and `mothtrap.server_key_hint` names the key. A create answer gives the
+//! full key one time (`with_server_key`).
+//!
+//! The object `rustybar` has the same fields as `mothtrap`. It keeps the JSON of v0.4.0 working
+//! until v1.0.0.
 
 use std::collections::HashMap;
 
@@ -100,8 +103,8 @@ fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -
     let token = server.map(|key| key.public_key.to_string());
 
     // The database holds only the digest of the server key, so the answer has its hint only.
-    let rustybar = json!({
-        "url": project_urls::rustybar(),
+    let mothtrap = json!({
+        "url": project_urls::mothtrap(),
         "server_key": Value::Null,
         "server_key_hint": server_key.map(ProjectKey::visible_public_key),
         "browser_key": keys.browser_key.get(&project.id).map(|key| key.public_key.to_string()),
@@ -129,15 +132,22 @@ fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -
         "slug": project.slug,
         "dsn": sentry.map(|key| project_urls::dsn(&key.public_key, project.id)),
         "rollbar": rollbar,
-        "rustybar": rustybar,
+        "mothtrap": mothtrap,
+        "rustybar": mothtrap,
     })
 }
 
-/// Puts the full server key of a new project into the `rustybar` object of a `connection` or a
-/// `describe` value. Only a create answer calls it, because only a create has the full key.
+/// The names of the objects with the URL and the keys: the name of v0.5.0 and the name of v0.4.0.
+pub const CONNECTION_NAMES: [&str; 2] = ["mothtrap", "rustybar"];
+
+/// Puts the full server key of a new project into the `mothtrap` and `rustybar` objects of a
+/// `connection` or a `describe` value. Only a create answer calls it, because only a create has
+/// the full key.
 pub fn with_server_key(described: &mut Value, server_key: &KeyValue) {
-    if let Some(rustybar) = described.get_mut("rustybar") {
-        rustybar["server_key"] = json!(server_key.as_str());
+    for name in CONNECTION_NAMES {
+        if let Some(object) = described.get_mut(name) {
+            object["server_key"] = json!(server_key.as_str());
+        }
     }
 }
 

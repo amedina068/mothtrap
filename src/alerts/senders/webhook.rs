@@ -1,8 +1,10 @@
 //! The generic webhook: the full message as JSON, with an HMAC-SHA256 signature. The headers are
-//! `X-Rustybar-Event`, `X-Rustybar-Delivery`, `X-Rustybar-Timestamp` and `X-Rustybar-Signature`
-//! (see `alerts::signature`).
+//! `X-Mothtrap-Event`, `X-Mothtrap-Delivery`, `X-Mothtrap-Timestamp` and `X-Mothtrap-Signature`
+//! (see `alerts::signature`). Until v1.0.0, each request also has the same values in the headers
+//! of v0.4.0: `X-Rustybar-Event`, `X-Rustybar-Delivery`, `X-Rustybar-Timestamp` and
+//! `X-Rustybar-Signature`. Thus a receiver of v0.4.0 keeps working.
 //!
-//! The config key `secret` is the signing secret. rustybar makes it on the first save and on
+//! The config key `secret` is the signing secret. Mothtrap makes it on the first save and on
 //! `rotate_secret`. The channel page shows a new secret one time.
 
 use serde_json::{Map, Value, json};
@@ -12,7 +14,11 @@ use crate::alerts::message::AlertMessage;
 use crate::alerts::{json, signature};
 use crate::models::NotificationChannel;
 
-pub const USER_AGENT: &str = "rustybar-webhook/1.0";
+pub const USER_AGENT: &str = "mothtrap-webhook/1.0";
+
+/// The prefix of the webhook headers, and the prefix of v0.4.0 that each request also sends
+/// until v1.0.0.
+pub const HEADER_PREFIXES: [&str; 2] = ["X-Mothtrap-", "X-Rustybar-"];
 
 pub fn config(input: &ConfigInput, stored: Option<&Value>) -> laravel::Result<Map<String, Value>> {
     let mut config = url::config(input, stored);
@@ -48,14 +54,17 @@ pub fn body(message: &AlertMessage) -> serde_json::Result<String> {
 /// The headers of a body, signed at `timestamp` (Unix seconds).
 pub fn headers(message: &AlertMessage, body: &str, secret: &str, timestamp: i64) -> Vec<(String, String)> {
     let timestamp = timestamp.to_string();
+    let signature = signature::sign(&timestamp, body, secret);
+    let mut headers = vec![("User-Agent".to_owned(), USER_AGENT.to_owned())];
 
-    vec![
-        ("User-Agent".to_owned(), USER_AGENT.to_owned()),
-        ("X-Rustybar-Event".to_owned(), message.kind.clone()),
-        ("X-Rustybar-Delivery".to_owned(), message.delivery_id.clone()),
-        ("X-Rustybar-Timestamp".to_owned(), timestamp.clone()),
-        (signature::HEADER.to_owned(), signature::sign(&timestamp, body, secret)),
-    ]
+    for prefix in HEADER_PREFIXES {
+        headers.push((format!("{prefix}Event"), message.kind.clone()));
+        headers.push((format!("{prefix}Delivery"), message.delivery_id.clone()));
+        headers.push((format!("{prefix}Timestamp"), timestamp.clone()));
+        headers.push((format!("{prefix}Signature"), signature.clone()));
+    }
+
+    headers
 }
 
 pub async fn send(channel: &NotificationChannel, message: &AlertMessage) -> Result<(), SendError> {

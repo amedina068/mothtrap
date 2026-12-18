@@ -196,7 +196,7 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
     assert!(
         rustybar["browser_key"]
             .as_str()
-            .is_some_and(|key| key.len() == 36 && key.starts_with("rbp_")),
+            .is_some_and(|key| key.len() == 36 && key.starts_with("mtp_")),
         "the browser key is public: {rustybar}"
     );
 
@@ -249,10 +249,10 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .assert_json_path("data.platform", "react")
         .assert_json_path("data.connection.rustybar.url", "http://localhost")
         .assert_json_path_where("data.connection.rustybar.server_key", |key: String| {
-            is_rustybar_key(&key, "rbs_")
+            is_rustybar_key(&key, "mts_")
         })
         .assert_json_path_where("data.connection.rustybar.browser_key", |key: String| {
-            is_rustybar_key(&key, "rbp_")
+            is_rustybar_key(&key, "mtp_")
         })
         // A new project gets no Sentry key and no Rollbar token. The fields stay, with null.
         .assert_json_path("data.connection.dsn", Value::Null)
@@ -273,7 +273,7 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .assert_json_path("data.connection.rustybar.server_key", Value::Null)
         .assert_json_path(
             "data.connection.rustybar.server_key_hint",
-            format!("rbs_{}{}", "•".repeat(28), &server_key[32..]),
+            format!("mts_{}{}", "•".repeat(28), &server_key[32..]),
         )
         .text();
     assert!(!shown.contains(&server_key));
@@ -886,7 +886,7 @@ async fn no_answer_and_no_page_holds_the_digest_of_a_server_key(app: Application
         .await?
         .expect("the server key")
         .public_key;
-    assert!(stored.starts_with("rbs_"));
+    assert!(stored.starts_with("mts_"));
     let token = token(&user, &["projects:read", "projects:write"]).await;
 
     for url in [

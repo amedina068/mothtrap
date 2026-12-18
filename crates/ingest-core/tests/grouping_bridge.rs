@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use ingest_core::grouping::{Bridge, BridgeForm, Grouping, group};
 use ingest_core::model::{Endpoint, Event};
-use ingest_core::normalize::rustybar::{self, Batch};
+use ingest_core::normalize::mothtrap::{self, Batch};
 use ingest_core::normalize::{Received, rollbar, sentry};
 use ingest_core::time;
 use serde_json::{Value, json};
@@ -116,7 +116,7 @@ fn v1_event(data: &Value) -> Event {
         sdk: Some(json!({"name": "rustybar.php.laravel", "version": "0.1.0"})),
         sent_at: None,
     };
-    rustybar::normalize(data, &batch, &received(Endpoint::Batch)).unwrap()
+    mothtrap::normalize(data, &batch, &received(Endpoint::Batch)).unwrap()
 }
 
 /// The v1 `exceptions`. `chain` and each list of frames are newest first, as the protocol sends
@@ -185,7 +185,7 @@ fn rollbar_php_and_rustybar_php_find_each_other_through_the_bridge() {
     // A rollbar-php event after that finds the issue with the v1 fingerprint.
     assert_eq!(bridge(&old).fingerprint, new.fingerprint);
     assert_eq!(bridge(&old).secondary_hash, new.secondary_hash);
-    assert_eq!(bridge(&old).form, BridgeForm::Rustybar);
+    assert_eq!(bridge(&old).form, BridgeForm::Mothtrap);
 }
 
 #[test]

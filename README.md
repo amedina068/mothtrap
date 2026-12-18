@@ -36,7 +36,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ## Features
 
-- **SDKs.** `rustybar/rustybar-laravel`, `rustybar/rustybar-php`, `@rustybar/browser` and `@rustybar/vue`. Each project has a server key (`rbs_`) for the back end and a browser key (`rbp_`) for the front end.
+- **SDKs.** `rustybar/rustybar-laravel`, `rustybar/rustybar-php`, `@rustybar/browser` and `@rustybar/vue`. Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping. An app that moves from rollbar-laravel or rollbar-php to a rustybar SDK keeps its issues.
 - **Issue pages.** The stack trace with source context, the breadcrumbs (Rollbar telemetry), the tags, the user, the request, the release and the environment.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
@@ -72,20 +72,20 @@ These features are not in v0.4.0:
 
 The SDKs are pre-1.0 (0.1.x). Their options can change before 1.0. Each SDK needs rustybar v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
 
-The server key (`rbs_`) is a secret. Keep it in the back end. The browser key (`rbp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
+The server key (`mts_`) is a secret. Keep it in the back end. The browser key (`mtp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
 Until v1.0.0, rustybar also accepts the official Sentry SDKs and Rollbar SDKs. The [SDK compat suite](compat/README.md) tests them. To move an app to a rustybar SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 
 ## Send your first error
 
-After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `rbs_...`, and a rotate on the **Keys** page gives a new server key. The legacy SDKs are in a section that is closed at first. When the first event arrives, the page shows "First event received" and a link to the issue.
+After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `mts_...`, and a rotate on the **Keys** page gives a new server key. The legacy SDKs are in a section that is closed at first. When the first event arrives, the page shows "First event received" and a link to the issue.
 
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
 
 ### rustybar SDKs
 
-Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends with the browser key (rbp_). The SDKs are pre-1.0 (0.1.x), so their options can change before 1.0.
+Use a rustybar SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.1.x), so their options can change before 1.0.
 
 <details>
 <summary><b>Laravel</b> (<code>rustybar/rustybar-laravel</code>)</summary>
@@ -100,7 +100,7 @@ Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends
 
    ```dotenv
    MOTHTRAP_URL=https://rustybar.example.com
-   MOTHTRAP_KEY=rbs_...
+   MOTHTRAP_KEY=mts_...
    ```
 
 3. Add the rustybar channel to config/logging.php, and add it to the stack channel.
@@ -138,7 +138,7 @@ Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends
 
    ```dotenv
    MOTHTRAP_URL=https://rustybar.example.com
-   MOTHTRAP_KEY=rbs_...
+   MOTHTRAP_KEY=mts_...
    ```
 
 3. Start the SDK as early as possible, for example in public/index.php.
@@ -156,7 +156,7 @@ Use a rustybar SDK. A back end sends with the server key (rbs_). A browser sends
 <details>
 <summary><b>Vue with Inertia</b> (<code>@rustybar/vue</code>)</summary>
 
-The browser key is public. Each visitor of the page can read it. Never put the server key (rbs_) in the front end.
+The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
 
 1. Install the SDK.
 
@@ -168,7 +168,7 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 
    ```dotenv
    VITE_MOTHTRAP_URL=https://rustybar.example.com
-   VITE_MOTHTRAP_BROWSER_KEY=rbp_...
+   VITE_MOTHTRAP_BROWSER_KEY=mtp_...
    VITE_MOTHTRAP_RELEASE="${MOTHTRAP_RELEASE}"
    ```
 
@@ -198,7 +198,7 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 <details>
 <summary><b>Browser</b> (<code>@rustybar/browser</code>)</summary>
 
-The browser key is public. Each visitor of the page can read it. Never put the server key (rbs_) in the front end.
+The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
 
 1. Install the SDK.
 
@@ -213,7 +213,7 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 
    Rustybar.init({
      url: "https://rustybar.example.com",
-     key: "rbp_...",
+     key: "mtp_...",
      environment: "production",
      release: "shop@2.4.0",
    });
@@ -230,7 +230,7 @@ The browser key is public. Each visitor of the page can read it. Never put the s
    <script>
      Rustybar.init({
        url: "https://rustybar.example.com",
-       key: "rbp_...",
+       key: "mtp_...",
      });
    </script>
    ```
@@ -547,11 +547,11 @@ A browser shows the token to each visitor. Use a token with the post_client_item
 
 ### Send a test event
 
-This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace rbs_... with the server key of the project.
+This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace mts_... with the server key of the project.
 
 ```bash
 curl -sS -X POST 'https://rustybar.example.com/api/ingest/v1/batch' \
-  -H 'Authorization: Bearer rbs_...' \
+  -H 'Authorization: Bearer mts_...' \
   -H 'Content-Type: application/json' \
   -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"rustybar test event"}}}]}'
 ```
@@ -776,7 +776,7 @@ Each instance serves these documents with no login:
 | `/docs/ingest-v1.json` | The OpenAPI document of the ingest protocol v1. `docs/ingest-v1.md` is the full protocol. |
 | `/docs/postman.json` | A Postman collection with the REST API and the ingest endpoint. |
 
-The same files are in `docs/api/`. To use Postman, import `docs/api/rustybar.postman_collection.json` and `docs/api/rustybar.postman_environment.json`. In the environment, set `baseUrl` to the URL of your instance, and set `apiToken`, `serverKey` and `browserKey`. The files hold no key and no token.
+The same files are in `docs/api/`. To use Postman, import `docs/api/mothtrap.postman_collection.json` and `docs/api/mothtrap.postman_environment.json`. In the environment, set `baseUrl` to the URL of your instance, and set `apiToken`, `serverKey` and `browserKey`. The files hold no key and no token.
 
 ## Contributing
 

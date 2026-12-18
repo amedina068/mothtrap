@@ -398,7 +398,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=arm64
 
   # The contract suite of the ingest protocol v1, against the image of the
-  # docker job. contract.lock pins the tag of rustybar-protocol. The script
+  # docker job. contract.lock pins the tag of mothtrap-protocol. The script
   # makes the owner, the keys and an API token with the CLI of the container,
   # and gives them to the runner in environment variables. The log shows no
   # key. A failed scenario fails the job, unless contract.lock lists it in

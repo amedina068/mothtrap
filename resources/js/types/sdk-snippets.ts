@@ -36,7 +36,7 @@ export type TestEvent = {
 // key and the server token never reach this page. The Rollbar browser
 // token is the client_token prop.
 export type ProjectConnection = {
-    rustybar: {
+    mothtrap: {
         // APP_URL with no slash at the end: MOTHTRAP_URL of the SDKs.
         url: string;
         // Null when the project has no active browser key.

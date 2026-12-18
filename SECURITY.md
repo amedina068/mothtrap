@@ -46,7 +46,7 @@ These problems are not in scope:
 
 - Problems in an instance that you do not own. Test on your own instance only.
 - Denial of service from a large volume of valid requests. The rate limits of each project control this case.
-- The rustybar browser key (`rbp_`), the DSN or the Rollbar client token in a browser app. The protocols make these values public by design. The ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`).
+- The rustybar browser key (`mtp_`), the DSN or the Rollbar client token in a browser app. The protocols make these values public by design. The ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`).
 - Problems that need physical access or a compromised server.
 - Problems in the Sentry or Rollbar SDKs themselves. Report them to their maintainers.
 - Missing security headers without a demonstrated effect.

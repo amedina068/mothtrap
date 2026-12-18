@@ -183,13 +183,13 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
                 KeyKind::Rustybar,
                 Some(KeyScope::Browser),
                 "Browser key".to_owned(),
-                "rbp_".to_owned()
+                "mtp_".to_owned()
             ),
             (
                 KeyKind::Rustybar,
                 Some(KeyScope::Server),
                 "Server key".to_owned(),
-                "rbs_".to_owned()
+                "mts_".to_owned()
             ),
         ]
     );

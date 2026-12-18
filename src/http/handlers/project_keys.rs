@@ -116,7 +116,7 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
             project => json!({ "id": project.id, "name": project.name }),
             keys,
             rollbar => project_urls::rollbar(),
-            rustybar => json!({ "url": project_urls::rustybar() }),
+            mothtrap => json!({ "url": project_urls::mothtrap() }),
             scopes => [KeyScope::PostServerItem, KeyScope::PostClientItem],
             can => json!({ "manage": role >= project_access::MANAGE }),
         },

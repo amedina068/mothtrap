@@ -130,7 +130,7 @@ pub fn llms_txt(site: &str) -> String {
 
     out.extend([
         format!(
-            "- The rustybar SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (rbs_) is a secret for the back end. The browser key (rbp_) is public."
+            "- The rustybar SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (mts_) is a secret for the back end. The browser key (mtp_) is public."
         ),
         format!(
             "- Deprecated until v1.0.0: the Sentry and Rollbar SDKs. [Move to the rustybar SDKs]({site}/docs/migrate)."

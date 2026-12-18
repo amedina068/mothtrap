@@ -120,7 +120,7 @@ CI runs the compat suite each week, on each release tag and release candidate ta
 
 ## Contract suite
 
-The contract suite tests the ingest protocol v1 (`docs/ingest-v1.md`). Its runner and scenarios are in the repo [`rustybar-protocol`](https://github.com/amedina068/rustybar-protocol). `contract.lock` pins the tag. The runner sends hand-made batches to a rustybar server through a recording proxy. It checks the status, the error codes, the headers, the item results and the CORS answers. Then it reads the stored events and issues through `/api/v1`.
+The contract suite tests the ingest protocol v1 (`docs/ingest-v1.md`). Its runner and scenarios are in the repo [`mothtrap-protocol`](https://github.com/amedina068/mothtrap-protocol). `contract.lock` pins the tag. The runner sends hand-made batches to a Mothtrap server through a recording proxy. It checks the status, the error codes, the headers, the item results and the CORS answers. Then it reads the stored events and issues through `/api/v1`.
 
 CI runs the suite against the image of the Docker build (`ci.yml`, job `contract`). To run it on your machine, you need Docker or a dev server, Node, `jq` and `git`.
 
@@ -131,11 +131,11 @@ docker build --target app -t mothtrap:local .
 scripts/contract-suite.sh --image mothtrap:local
 ```
 
-Against the `docker compose` stack. The container name is `rustybar` by default:
+Against the `docker compose` stack. The container name is `mothtrap` by default:
 
 ```bash
 docker compose up -d --build
-scripts/contract-suite.sh --container rustybar --url http://127.0.0.1:8080
+scripts/contract-suite.sh --container mothtrap --url http://127.0.0.1:8080
 ```
 
 Against the dev server. The CLI must use the same database as the server:
@@ -144,12 +144,13 @@ Against the dev server. The CLI must use the same database as the server:
 scripts/contract-suite.sh --cli "cargo run --quiet --" --url http://localhost:8000
 ```
 
-- The script clones `rustybar-protocol` at the tag of `contract.lock` into `.rustybar-protocol/`. `--protocol-dir <dir>` uses a local checkout instead.
+- The script clones `mothtrap-protocol` at the tag of `contract.lock` into `.mothtrap-protocol/`. `--protocol-dir <dir>` uses a local checkout instead.
 - The script makes the owner (if the instance has none), a project, a second project with disabled keys, and an API token. It never prints a key.
-- The script can turn off a key only in a container with SQLite. With another server, the runner skips `server_key_disabled`.
+- The script changes the keys in the database only in a container with SQLite: it turns off the keys of the second project, and it adds a server key and a browser key with the prefixes of protocol 1.0 (`rbs_` and `rbp_`). With another server, the runner skips `server_key_disabled` and `server_legacy_key`.
+- The script gives the keys to the runner in the variables `MOTHTRAP_CONTRACT_*`. The runner also reads the old names `RUSTYBAR_CONTRACT_*` until v1.0.0.
 - Each option after `--` goes to the runner, for example `-- --scenario server_cors --verbose`.
 
-If a scenario fails, decide which side is wrong: the server, the scenario or the protocol text. Correct the server here, or the scenario in `rustybar-protocol`. If you cannot correct a server bug in the same pull request, open an issue. Then add the scenario and the issue URL to `known_failures` in `contract.lock`. The runner then shows the scenario as `known`, and the job does not fail. To use a new protocol tag, change `protocol_ref` in `contract.lock`.
+If a scenario fails, decide which side is wrong: the server, the scenario or the protocol text. Correct the server here, or the scenario in `mothtrap-protocol`. If you cannot correct a server bug in the same pull request, open an issue. Then add the scenario and the issue URL to `known_failures` in `contract.lock`. The runner then shows the scenario as `known`, and the job does not fail. To use a new protocol tag, change `protocol_ref` in `contract.lock`.
 
 ## Code style and checks
 
@@ -253,8 +254,8 @@ If you change the install steps or a rustybar command, also change `README.md` a
 |---|---|
 | `openapi.yaml` and `openapi.json` | `/docs/api.json` (the REST API) |
 | `ingest-v1.openapi.yaml` and `ingest-v1.openapi.json` | `/docs/ingest-v1.json` (the ingest protocol v1) |
-| `rustybar.postman_collection.json` | `/docs/postman.json` |
-| `rustybar.postman_environment.json` | Not served. Import it into Postman. |
+| `mothtrap.postman_collection.json` | `/docs/postman.json` |
+| `mothtrap.postman_environment.json` | Not served. Import it into Postman. |
 
 Each YAML file is the source. If you change a YAML file, change its JSON copy too. `cargo test --test agent_docs` fails when a JSON copy is not the same document as its YAML file.
 

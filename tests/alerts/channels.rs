@@ -555,10 +555,13 @@ async fn the_test_button_sends_each_type(app: Application) -> laravel::Result<()
     assert_eq!(discord["content"], "Test notification from rustybar");
 
     let hook = &sent[2];
+    assert_eq!(hook.header("X-Mothtrap-Event"), Some("test"));
+    // A receiver of v0.4.0 reads the old headers. They have the same values until v1.0.0.
     assert_eq!(hook.header("X-Rustybar-Event"), Some("test"));
+    assert_eq!(hook.header("X-Rustybar-Signature"), hook.header("X-Mothtrap-Signature"));
     assert!(app::alerts::signature::verify(
-        hook.header("X-Rustybar-Signature").unwrap(),
-        hook.header("X-Rustybar-Timestamp").unwrap(),
+        hook.header("X-Mothtrap-Signature").unwrap(),
+        hook.header("X-Mothtrap-Timestamp").unwrap(),
         &hook.body,
         "whsec_test"
     ));

@@ -1,20 +1,22 @@
 openapi: 3.1.2
 info:
-  title: rustybar ingest protocol v1
-  version: 1.0.0
+  title: Mothtrap ingest protocol v1
+  version: 1.1.0
   description: |-
-    The ingest endpoint of the rustybar SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/rustybar-protocol` at the tag `protocol-v1.0.4`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.
+    The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.1.1`. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.
 
     The request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo.
 
-    A server key (`rbs_...`) goes only in the `Authorization` header. A browser key (`rbp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.
+    A server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.
+
+    Until server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.
 
     Each error answer has the body `{"error": {"code", "message", "docs"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.
   license:
     name: MIT
 servers:
   -
-    url: 'https://rustybar.example.com/api/ingest/v1'
+    url: 'https://mothtrap.example.com/api/ingest/v1'
     description: 'This instance'
 security:
   -
@@ -33,20 +35,27 @@ paths:
         -
           name: key
           in: query
-          description: 'A browser key (`rbp_...`). A server key in the query gets `403 key_in_query`.'
+          description: 'A browser key (`mtp_...`). The server also accepts a browser key of protocol 1.0 (`rbp_...`) until server v1.0.0. A server key in the query gets `403 key_in_query`.'
           schema:
             type: string
-            pattern: '^rbp_[0-9a-f]{32}$'
+            pattern: '^(mt|rb)p_[0-9a-f]{32}$'
         -
           name: protocol
           in: query
-          description: 'The protocol version of a browser request with no custom header, for example `1.0`.'
+          description: 'The protocol version of a browser request with no custom header, for example `1.1`.'
+          schema:
+            type: string
+        -
+          name: Mothtrap-Protocol
+          in: header
+          description: 'The minor version of the protocol that the SDK speaks, for example `1.1`.'
           schema:
             type: string
         -
           name: Rustybar-Protocol
           in: header
-          description: 'The minor version of the protocol that the SDK speaks, for example `1.0`.'
+          deprecated: true
+          description: 'The name of the protocol header in protocol 1.0. The server accepts it until v1.0.0. An SDK of protocol 1.1 sends `Mothtrap-Protocol`.'
           schema:
             type: string
         -
@@ -67,7 +76,7 @@ paths:
             example:
               sent_at: '2026-12-16T12:45:30.900Z'
               sdk:
-                name: rustybar.php.laravel
+                name: mothtrap.php.laravel
                 version: '1.0.0'
               items:
                 -
@@ -88,6 +97,8 @@ paths:
         '202':
           description: 'The batch has a valid shape and the server accepted at least one item. `items` has one result for each item, in the order of the request.'
           headers:
+            Mothtrap-Protocol:
+              $ref: '#/components/headers/Mothtrap-Protocol'
             Rustybar-Protocol:
               $ref: '#/components/headers/Rustybar-Protocol'
             RateLimit-Limit:
@@ -100,6 +111,8 @@ paths:
               $ref: '#/components/headers/Access-Control-Allow-Origin'
             Access-Control-Expose-Headers:
               $ref: '#/components/headers/Access-Control-Expose-Headers'
+            Mothtrap-Rate-Limits:
+              $ref: '#/components/headers/Mothtrap-Rate-Limits'
             Rustybar-Rate-Limits:
               $ref: '#/components/headers/Rustybar-Rate-Limits'
           content:
@@ -107,7 +120,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BatchResult'
               example:
-                protocol: '1.0'
+                protocol: '1.1'
                 project_id: 12
                 accepted: 1
                 rejected: 1
@@ -141,6 +154,8 @@ paths:
         '422':
           description: 'The batch has a valid shape, but the server accepted no item. The code is `no_item_accepted`. `items` gives the cause for each item.'
           headers:
+            Mothtrap-Protocol:
+              $ref: '#/components/headers/Mothtrap-Protocol'
             Rustybar-Protocol:
               $ref: '#/components/headers/Rustybar-Protocol'
             RateLimit-Limit:
@@ -153,6 +168,8 @@ paths:
               $ref: '#/components/headers/Access-Control-Allow-Origin'
             Access-Control-Expose-Headers:
               $ref: '#/components/headers/Access-Control-Expose-Headers'
+            Mothtrap-Rate-Limits:
+              $ref: '#/components/headers/Mothtrap-Rate-Limits'
             Rustybar-Rate-Limits:
               $ref: '#/components/headers/Rustybar-Rate-Limits'
           content:
@@ -191,7 +208,7 @@ paths:
               schema:
                 type: string
             Access-Control-Allow-Headers:
-              description: '`authorization, content-type, content-encoding, rustybar-protocol`.'
+              description: '`authorization, content-type, content-encoding, mothtrap-protocol, rustybar-protocol`.'
               schema:
                 type: string
             Access-Control-Max-Age:
@@ -203,19 +220,19 @@ components:
     bearer:
       type: http
       scheme: bearer
-      description: 'A server key (`rbs_...`) or a browser key (`rbp_...`).'
+      description: 'A server key (`mts_...`) or a browser key (`mtp_...`). Until server v1.0.0, the server also accepts `rbs_...` and `rbp_...`.'
     browserKey:
       type: apiKey
       in: query
       name: key
-      description: 'A browser key (`rbp_...`) only.'
+      description: 'A browser key (`mtp_...`, or `rbp_...` until server v1.0.0) only.'
   headers:
     Access-Control-Allow-Origin:
       description: '`*`. Each answer of the endpoint has it.'
       schema:
         type: string
     Access-Control-Expose-Headers:
-      description: 'The headers that a browser SDK can read: `retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, rustybar-rate-limits, rustybar-protocol, deprecation, sunset`.'
+      description: 'The headers that a browser SDK can read: `retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, mothtrap-rate-limits, mothtrap-protocol, rustybar-rate-limits, rustybar-protocol, deprecation, sunset`.'
       schema:
         type: string
     RateLimit-Limit:
@@ -234,11 +251,21 @@ components:
       description: 'Whole seconds. The server never sends an HTTP date.'
       schema:
         type: integer
+    Mothtrap-Protocol:
+      description: 'The highest protocol version of the server, for example `1.1`. Each answer of the endpoint has it.'
+      schema:
+        type: string
     Rustybar-Protocol:
-      description: 'The highest protocol version of the server, for example `1.0`. Each answer of the endpoint has it.'
+      deprecated: true
+      description: 'The same value as `Mothtrap-Protocol`. The server sends it until v1.0.0. A server older than v0.5.0 sends only this name.'
       schema:
         type: string
     Rustybar-Rate-Limits:
+      deprecated: true
+      description: 'The same value as `Mothtrap-Rate-Limits`. The server sends it until v1.0.0. A server older than v0.5.0 sends only this name.'
+      schema:
+        type: string
+    Mothtrap-Rate-Limits:
       description: 'A list of `<seconds>:<types>:<scope>[:<reason>]` entries, separated by commas, for example `12::project:rate_limited`. Each `429` and `503` has it. A `202` or a `422` has it when an item got `unsupported_item_type`, with the entry `86400:<types>:server:unsupported`. Section 7 of the protocol gives the format.'
       schema:
         type: string
@@ -246,6 +273,8 @@ components:
     Error:
       description: 'The server refused the batch. `error.code` gives the cause.'
       headers:
+        Mothtrap-Protocol:
+          $ref: '#/components/headers/Mothtrap-Protocol'
         Rustybar-Protocol:
           $ref: '#/components/headers/Rustybar-Protocol'
         RateLimit-Limit:
@@ -266,14 +295,18 @@ components:
             error:
               code: invalid_key
               message: 'The key is not valid for this endpoint. Copy the current key from the Keys page of the project.'
-              docs: 'https://github.com/amedina068/rustybar/blob/main/docs/ingest-v1.md#invalid_key'
+              docs: 'https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md#invalid_key'
     RetryLater:
       description: 'The server cannot take the batch now. Send it again after `Retry-After`.'
       headers:
         Retry-After:
           $ref: '#/components/headers/Retry-After'
+        Mothtrap-Rate-Limits:
+          $ref: '#/components/headers/Mothtrap-Rate-Limits'
         Rustybar-Rate-Limits:
           $ref: '#/components/headers/Rustybar-Rate-Limits'
+        Mothtrap-Protocol:
+          $ref: '#/components/headers/Mothtrap-Protocol'
         Rustybar-Protocol:
           $ref: '#/components/headers/Rustybar-Protocol'
         RateLimit-Limit:
@@ -303,7 +336,7 @@ components:
         protocol:
           type: string
           examples:
-            - '1.0'
+            - '1.1'
         project_id:
           type: integer
         accepted:
@@ -398,6 +431,6 @@ components:
         docs:
           type: string
           format: uri
-          description: 'A link to the documentation of the code, with the code as the anchor. The rustybar server links to `docs/ingest-v1.md` in its GitHub repo, so the link does not depend on `APP_URL`.'
+          description: 'A link to the documentation of the code, with the code as the anchor. The Mothtrap server links to `docs/ingest-v1.md` in its GitHub repo, so the link does not depend on `APP_URL`.'
           examples:
-            - 'https://github.com/amedina068/rustybar/blob/main/docs/ingest-v1.md#invalid_key'
+            - 'https://github.com/amedina068/mothtrap/blob/main/docs/ingest-v1.md#invalid_key'
