@@ -24,6 +24,7 @@ pub mod keys;
 pub mod metrics;
 pub mod pipeline;
 pub mod server_key_use;
+pub mod source_maps;
 pub mod store;
 
 use std::net::IpAddr;
@@ -275,7 +276,8 @@ impl Ingest {
                 clock,
             }),
         };
-        let worker = Worker::new(state.clone(), reader, settings.batch_size);
+        let maps = source_maps::SourceMaps::new(settings.source_map_dir.clone(), settings.source_map_cache_bytes);
+        let worker = Worker::new(state.clone(), reader, settings.batch_size, maps);
         Ok(Self {
             state,
             runner: tokio::sync::Mutex::new(Runner::new(worker, settings.schema_poll)),
@@ -294,6 +296,9 @@ impl Ingest {
         let mut settings = ingest_config
             .settings(&config.app.base_path)
             .map_err(laravel::Error::msg)?;
+        let mothtrap = config.section::<crate::config::mothtrap::Mothtrap>();
+        settings.source_map_dir = mothtrap.source_map_path();
+        settings.source_map_cache_bytes = mothtrap.source_map_cache_mb.saturating_mul(1024 * 1024);
         let temp_dir = if config.app.env == laravel::config::app::Environment::Testing && !ingest_config.has_spool_dir()
         {
             let dir = tempfile::tempdir()?;

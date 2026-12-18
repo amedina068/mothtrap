@@ -37,6 +37,7 @@
       }
     },
     "stacktrace": { "$ref": "#/$defs/stacktrace" },
+    "raw_stacktrace": { "$ref": "#/$defs/stacktrace" },
     "breadcrumbs": {
       "type": "array",
       "maxItems": 100,
@@ -58,6 +59,28 @@
     },
     "sdk": { "$ref": "#/$defs/sdk" },
     "modules": { "$ref": "#/$defs/stringMap" },
+    "debug_meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["images"],
+      "properties": {
+        "images": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "code_file", "debug_id"],
+            "properties": {
+              "type": { "const": "sourcemap" },
+              "code_file": { "type": "string", "maxLength": 2048 },
+              "debug_id": { "$ref": "#/$defs/uuid" }
+            }
+          }
+        }
+      }
+    },
     "source": {
       "type": "object",
       "additionalProperties": false,
@@ -125,7 +148,8 @@
         "value": { "type": "string", "maxLength": 8192 },
         "module": { "type": "string", "maxLength": 256 },
         "mechanism": { "$ref": "#/$defs/mechanism" },
-        "stacktrace": { "$ref": "#/$defs/stacktrace" }
+        "stacktrace": { "$ref": "#/$defs/stacktrace" },
+        "raw_stacktrace": { "$ref": "#/$defs/stacktrace" }
       }
     },
     "stacktrace": {

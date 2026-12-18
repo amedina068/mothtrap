@@ -74,7 +74,8 @@ impl TestApp {
         seed(backend).await;
         let dir = Arc::new(tempfile::tempdir().expect("temp dir"));
         let clock = Arc::new(FixedClock::new(time(T0)));
-        let settings = Settings::new(dir.path().join("spool"));
+        let mut settings = Settings::new(dir.path().join("spool"));
+        settings.source_map_dir = dir.path().join("source-maps");
         Self::open(app.clone(), backend, dir, clock, settings).await
     }
 
@@ -140,6 +141,11 @@ impl TestApp {
 
     pub fn spool_dir(&self) -> PathBuf {
         self.settings.spool_dir.clone()
+    }
+
+    /// The folder of the source maps of this test ingest.
+    pub fn source_map_dir(&self) -> PathBuf {
+        self.settings.source_map_dir.clone()
     }
 
     pub fn set_time(&self, text: &str) {

@@ -301,11 +301,12 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
 2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
 3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event, the Sentry event or the Rollbar item into one event model on a blocking thread.
    A `deploy` item of protocol 1.2 (server key only) takes another path. The handler checks it with `ingest_core::deploy::parse` and writes a spool record of version 3 with `item = deploy`. The worker writes each deploy in a short transaction of its own (`store::write_deploy`): the release and the environment when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of a deploy with a commit (`commit_source = 'deploy'`). A duplicate client id changes nothing. When the deploy names another repository than the repository link, the worker logs a warning and keeps the deploy.
-4. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
-5. The worker computes the fingerprint (see "Grouping").
-6. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
-7. The worker writes an `issue_signals` row for a new issue, a regression or a threshold match.
-8. The alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
+4. The worker applies the uploaded source maps to the JavaScript frames (see "Source maps").
+5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
+6. The worker computes the fingerprint (see "Grouping").
+7. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
+8. The worker writes an `issue_signals` row for a new issue, a regression or a threshold match.
+9. The alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
 
 The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rules every 5 seconds when `MAX(updated_at)` or `COUNT(*)` changes. After such a reload, the next check reloads one more time: `updated_at` has whole seconds, so a change in the same second as the reload does not change the stamp. The ingest writes through the database layer of the app (`src/ingest/store/`), with the same connection and the same SQLite busy timeout.
 
@@ -407,6 +408,9 @@ A CI job uploads the source maps of a JavaScript build. `.council/source-maps/PL
 - The upload reads only the header of each map (`version: 3`, `mappings` or `sections`, `file`, `debugId`). The content goes to `MOTHTRAP_SOURCE_MAP_DIR` (default `storage/app/source-maps`) at `<project id>/<sha256>.map`, through a temporary file and a rename. The name of the upload is never part of a path.
 - A project holds at most `MOTHTRAP_SOURCE_MAP_PROJECT_MB` of maps (default 1,024). An upload over the limit gets `422` and stores no row.
 - `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists the maps of a release, and `DELETE /api/v1/projects/{project}/source-maps/{source_map}` removes one. No route serves the content of a map, because a map holds source code. The release page lists the maps (the prop `sourceMaps`: 200 rows at most, the count and the total size).
+- The ingest worker applies the maps (`ingest::source_maps` and `ingest_core::symbolicate`, with the crate `sourcemap` of getsentry). The parse step runs on a blocking thread. Then one async step reads the rows of each new (project, release) pair and each new debug id, and keeps them for 30 seconds. Then a second blocking step applies the maps, scrubs and groups. The HTTP path of the ingest does not change.
+- A frame finds its map by the debug id of the `debug_meta` image of its URL (the Sentry JavaScript SDKs), else by the release of the event and the URL: the full URL, then `~/` and the path (the Mothtrap browser SDK). `docs/event-model.md`, "Source maps", gives the frame rules. The original path goes into `filename` and the bundle URL stays in `abs_path`, so the code links work for JavaScript. The minified frames stay in `raw_stacktrace`.
+- The parsed maps stay in an LRU cache of `MOTHTRAP_SOURCE_MAP_CACHE_MB` (default 256). The weight of a map is 3 times its file size. A larger map is parsed for one batch only. A map that does not read or parse leaves the frames minified and logs one warning each hour. The worker writes `last_used_at` at most one time each hour for each map.
 - `source-maps:prune` removes each map whose `last_used_at`, else `created_at`, is older than the event retention of its project. Then it removes the files and the project folders that no row names, and the temporary files older than one hour. `--dry-run` removes nothing. The purge of a deleted project removes its folder.
 
 ## Code links

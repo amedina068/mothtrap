@@ -10,8 +10,14 @@ const KEEP_BREADCRUMBS: usize = 10;
 /// Removes parts of the event in the order of the document. Returns false
 /// when the event is still too large, and the worker must drop it.
 pub fn fit(event: &mut Event) -> bool {
-    let steps: [fn(&mut Event); 6] = [
+    let steps: [fn(&mut Event); 7] = [
         |e| for_each_frame(e, |f| f.vars = None),
+        |e| {
+            e.raw_stacktrace = None;
+            for value in e.exception.iter_mut().flat_map(|list| list.values.iter_mut()) {
+                value.raw_stacktrace = None;
+            }
+        },
         |e| {
             if let Some(request) = e.request.as_mut() {
                 request.data = None;

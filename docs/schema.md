@@ -271,7 +271,7 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 
 ### `releases`
 
-Rust inserts a row for each new release that an event or a deploy names, with `ON CONFLICT (project_id, version) DO NOTHING`. The order of `id` in a project is the order in which the project first saw the releases. The regression rule of `issues` uses this order.
+Rust inserts a row for each new release that an event or a deploy names, with `ON CONFLICT (project_id, version) DO NOTHING`. A source map upload of the app inserts the same row, and ignores a conflict too. The order of `id` in a project is the order in which the project first saw the releases. The regression rule of `issues` uses this order.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -304,6 +304,24 @@ Rust inserts a row for each new `deploy` item of protocol 1.2 (`docs/ingest-v1.m
 | `finished_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | |
 | `deployed_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | `finished_at`, else `started_at`, else the time when the server received the batch. The index `(project_id, environment, deployed_at)` serves the lookup of the previous deploy of an environment. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | |
+
+### `source_maps`
+
+Laravel inserts a row for each map of a source map upload (`POST /api/v1/projects/{project}/source-maps`). The content is a file in `MOTHTRAP_SOURCE_MAP_DIR`, at `<project_id>/<sha256>.map`. Rust reads the rows of a release, or the row of a debug id, to apply the maps to the JavaScript frames. Rust writes only `last_used_at`. A project delete removes the rows through the foreign keys.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `id` | `integer` | `bigint` | no | Laravel | |
+| `project_id` | `integer` | `bigint` | no | Laravel | Foreign key to `projects`, cascade on delete. The index `(project_id, debug_id)` serves the lookup by debug id. |
+| `release_id` | `integer` | `bigint` | no | Laravel | Foreign key to `releases`, cascade on delete. |
+| `name` | `varchar` | `character varying(1024)` | no | Laravel | The name of the map, for example `~/build/assets/app-3f9c2a1b.js.map`. Unique with `release_id`. |
+| `source_file` | `varchar` | `character varying(1024)` | no | Laravel | The minified file that the map serves, for example `~/build/assets/app-3f9c2a1b.js`. Rust compares it with the URL of a frame. The index `(release_id, source_file)` serves the lookup. |
+| `debug_id` | `varchar` | `character varying(36)` | yes | Laravel | A lowercase UUID with hyphens. |
+| `sha256` | `varchar` | `character varying(64)` | no | Laravel | The SHA-256 of the content, as hex: the name of the file on disk. |
+| `size` | `integer` | `bigint` | no | Laravel | The size of the content in bytes. |
+| `last_used_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The last time that the worker applied the map. Rust writes it at most one time each hour for each map. `source-maps:prune` reads it. |
+| `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
+| `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 
 ### `environments`
 

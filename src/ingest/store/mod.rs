@@ -12,6 +12,7 @@
 pub mod error;
 mod load;
 pub mod schema;
+pub mod source_maps;
 pub mod sql;
 mod thresholds;
 

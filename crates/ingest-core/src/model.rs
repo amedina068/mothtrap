@@ -65,6 +65,10 @@ pub struct Event {
     /// message with `attach_stacktrace`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stacktrace: Option<Stacktrace>,
+    /// The minified frames of `stacktrace`, when the worker applied a source map to at least one
+    /// frame. Only the position fields stay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_stacktrace: Option<Stacktrace>,
     /// The breadcrumbs, oldest first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breadcrumbs: Option<Vec<Breadcrumb>>,
@@ -92,8 +96,32 @@ pub struct Event {
     /// A map of package name to version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modules: Option<StringMap>,
+    /// The debug ids of the minified files of the event. The Sentry JavaScript SDKs send them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debug_meta: Option<DebugMeta>,
     /// The protocol and the route that received the event.
     pub source: Source,
+}
+
+/// The debug files of an event. The model keeps only the source map images.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DebugMeta {
+    /// At most 100 images.
+    pub images: Vec<DebugImage>,
+}
+
+/// One minified file and the debug id of its source map.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DebugImage {
+    /// Always `sourcemap`.
+    #[serde(rename = "type")]
+    pub ty: String,
+    /// The URL of the minified file, as the frames name it.
+    pub code_file: String,
+    /// A lowercase UUID with hyphens.
+    pub debug_id: String,
 }
 
 /// The values of `issues.level` and `events.level`.
@@ -156,6 +184,10 @@ pub struct Exception {
     /// The stack trace of this exception.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stacktrace: Option<Stacktrace>,
+    /// The minified frames of `stacktrace`, when the worker applied a source map to at least one
+    /// frame. Only the position fields stay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_stacktrace: Option<Stacktrace>,
 }
 
 /// How the SDK captured an exception.

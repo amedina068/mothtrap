@@ -17,6 +17,8 @@ export default defineConfig(
             'resources/js/routes/**',
             'resources/js/wayfinder/**',
             'resources/js/components/ui/*',
+            // A minified bundle that a rolldown build made one time, for the source map tests.
+            'tests/fixtures/source-maps/dist/**',
         ],
     },
     tseslint.configs.recommended,
