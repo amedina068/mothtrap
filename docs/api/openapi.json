@@ -1658,7 +1658,7 @@
                                                 },
                                                 "tickets": {
                                                     "type": "array",
-                                                    "description": "The tickets of the issue in GitHub, oldest first. A member creates a ticket or links its URL on the issue page.",
+                                                    "description": "The tickets of the issue in GitHub or Linear, oldest first. A member creates a ticket or links its URL on the issue page.",
                                                     "items": {
                                                         "type": "object",
                                                         "properties": {
@@ -1667,11 +1667,11 @@
                                                             },
                                                             "provider": {
                                                                 "type": "string",
-                                                                "description": "The tracker of the ticket, for example `github`."
+                                                                "description": "The tracker of the ticket: `github` or `linear`."
                                                             },
                                                             "external_key": {
                                                                 "type": "string",
-                                                                "description": "The reference of the ticket, for example `acme/shop#57`."
+                                                                "description": "The reference of the ticket, for example `acme/shop#57` or `ENG-42`."
                                                             },
                                                             "url": {
                                                                 "type": "string",

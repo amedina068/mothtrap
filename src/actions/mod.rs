@@ -10,6 +10,7 @@ pub mod github_installations;
 pub mod invitations;
 pub mod issues;
 pub mod last_owner;
+pub mod linear_integration;
 pub mod members;
 pub mod notification_channels;
 pub mod profile;

@@ -6,14 +6,15 @@
 //! payload: no user data, no request headers, no local variables and no breadcrumbs. The error
 //! text goes into code spans and the frames into a code block, so `@name` and `#123` in an error
 //! text do not notify people or link other issues on GitHub. A backtick becomes a space, so the
-//! text cannot close its code span.
+//! text cannot close its code span. Linear renders the same Markdown, so both trackers get the same
+//! draft.
 
 use serde_json::{Map, Value, json};
 
 use crate::integrations::github::linked::{self, LinkedRepository};
 use crate::models::{
-    Event, GithubInstallation, Issue, IssueId, IssueTicket, OrganizationId, Project, ProjectRepository, Role,
-    TicketProvider,
+    Event, GithubInstallation, Issue, IssueId, IssueTicket, LinearTeam, OrganizationId, OrganizationIntegration,
+    Project, ProjectRepository, Role, TicketProvider,
 };
 use crate::queries::issue_detail;
 use crate::services::project_access::ProjectMember;
@@ -27,7 +28,10 @@ pub const MAX_FRAMES: usize = 20;
 pub const MAX_SPAN_CHARS: usize = 300;
 
 /// The text when the organization has no ticket provider.
-pub const NOT_CONNECTED: &str = "Connect GitHub on the Integrations page.";
+pub const NOT_CONNECTED: &str = "Connect GitHub or Linear on the Integrations page.";
+
+/// The text of the Linear item for an admin after Linear refused the stored key.
+pub const LINEAR_REFUSED: &str = "Linear refused the key. Paste a new key on the Integrations page.";
 
 /// The `tickets` field: each ticket of the issue, oldest first.
 pub async fn fields(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
@@ -82,6 +86,58 @@ impl GithubTarget {
     }
 }
 
+/// Whether Mothtrap can create a Linear issue for the organization.
+pub enum LinearTarget {
+    /// The key and the default team.
+    Ready {
+        integration: Box<OrganizationIntegration>,
+        api_key: String,
+        team: LinearTeam,
+    },
+    /// Linear is connected, but Mothtrap cannot use it: Linear refused the key, `APP_KEY` cannot
+    /// read it, or the connection has no team. Only an admin can repair it.
+    Broken { reason: String },
+    /// The organization has no Linear connection.
+    NotConnected,
+}
+
+impl LinearTarget {
+    /// The state of Linear for the organization.
+    pub async fn for_organization(organization_id: OrganizationId) -> laravel::Result<Self> {
+        let Some(integration) = OrganizationIntegration::linear_for(organization_id).await? else {
+            return Ok(Self::NotConnected);
+        };
+
+        if integration.last_error.is_some() {
+            return Ok(Self::Broken {
+                reason: LINEAR_REFUSED.to_owned(),
+            });
+        }
+
+        let Ok(config) = integration.read_linear_config() else {
+            return Ok(Self::Broken {
+                reason: "Mothtrap cannot read the Linear key. Paste the key again on the Integrations page.".to_owned(),
+            });
+        };
+        let Some(team) = integration.linear_settings().default_team().cloned() else {
+            return Ok(Self::Broken {
+                reason: "Pick a Linear team on the Integrations page.".to_owned(),
+            });
+        };
+
+        Ok(Self::Ready {
+            integration: Box::new(integration),
+            api_key: config.api_key,
+            team,
+        })
+    }
+}
+
+/// The text of a Linear team in the menu, for example "Engineering (ENG)".
+pub fn team_label(team: &LinearTeam) -> String {
+    format!("{} ({})", team.name, team.key)
+}
+
 /// The deferred `ticketProviders` prop of the issue page: the items of the "Create ticket" menu,
 /// the draft of the dialog, and whether the user can connect a provider.
 pub async fn providers(member: &ProjectMember, issue: &Issue) -> laravel::Result<Value> {
@@ -106,10 +162,32 @@ pub async fn providers(member: &ProjectMember, issue: &Issue) -> laravel::Result
         GithubTarget::NotConnected => {}
     }
 
+    let linear = TicketProvider::Linear;
+    let can_connect = member.role >= Role::Admin;
+
+    match LinearTarget::for_organization(member.project.organization_id).await? {
+        LinearTarget::Ready { team, .. } => items.push(json!({
+            "provider": linear.as_str(),
+            "label": linear.label(),
+            "target": team_label(&team),
+            "available": true,
+            "reason": null,
+        })),
+        // A member cannot repair the connection, so a member sees no Linear item.
+        LinearTarget::Broken { reason } if can_connect => items.push(json!({
+            "provider": linear.as_str(),
+            "label": "Reconnect Linear",
+            "target": null,
+            "available": false,
+            "reason": reason,
+        })),
+        LinearTarget::Broken { .. } | LinearTarget::NotConnected => {}
+    }
+
     Ok(json!({
         "providers": items,
         "draft": draft(issue).await?,
-        "can_connect": member.role >= Role::Admin,
+        "can_connect": can_connect,
     }))
 }
 

@@ -8,6 +8,7 @@ import type {
     GithubAppRow,
     GithubInstallationRow,
     GithubIntegration,
+    LinearIntegration,
 } from '@/types/integrations';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
@@ -51,6 +52,20 @@ function github(overrides: Partial<GithubIntegration> = {}): GithubIntegration {
     };
 }
 
+const linear: LinearIntegration = {
+    workspace: 'Acme Inc',
+    url_key: 'acme',
+    viewer_name: 'Ana Ruiz',
+    key_last4: 'wxyz',
+    default_team_id: 'team-eng',
+    teams: [
+        { id: 'team-eng', key: 'ENG', name: 'Engineering' },
+        { id: 'team-ops', key: 'OPS', name: 'Operations' },
+    ],
+    last_error: null,
+    connected_at: '2026-12-18T10:00:00Z',
+};
+
 beforeAll(() => {
     globalThis.ResizeObserver ??= class {
         observe() {}
@@ -67,6 +82,7 @@ describe('the Integrations page', () => {
     it('gives the instance owner the form that creates the app', () => {
         render(
             <Index
+                linear={null}
                 github={github()}
                 can={{ create_app: true, connect: true }}
             />,
@@ -86,6 +102,7 @@ describe('the Integrations page', () => {
     it('tells an admin who is not the owner to ask the owner', () => {
         render(
             <Index
+                linear={null}
                 github={github()}
                 can={{ create_app: false, connect: true }}
             />,
@@ -104,6 +121,7 @@ describe('the Integrations page', () => {
     it('warns when GitHub cannot reach the instance', () => {
         render(
             <Index
+                linear={null}
                 github={github({ reachable: false })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -120,6 +138,7 @@ describe('the Integrations page', () => {
     it('shows the app, the connect link and the installations', () => {
         render(
             <Index
+                linear={null}
                 github={github({ apps: [app], installations: [installation] })}
                 can={{ create_app: false, connect: true }}
             />,
@@ -147,6 +166,7 @@ describe('the Integrations page', () => {
     it('asks the owner to create an app again when the key is unreadable', () => {
         render(
             <Index
+                linear={null}
                 github={github({ apps: [{ ...app, readable: false }] })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -168,6 +188,7 @@ describe('the Integrations page', () => {
     it('gives a member no action', () => {
         render(
             <Index
+                linear={null}
                 github={github({ apps: [app] })}
                 can={{ create_app: false, connect: false }}
             />,
@@ -181,5 +202,109 @@ describe('the Integrations page', () => {
         expect(
             screen.queryByRole('link', { name: 'Connect GitHub' }),
         ).toBeNull();
+    });
+});
+
+describe('the Linear section', () => {
+    it('gives an admin the key form when Linear is not connected', () => {
+        render(
+            <Index
+                github={github()}
+                linear={null}
+                can={{ create_app: false, connect: true }}
+            />,
+        );
+
+        expect(screen.getByLabelText('Linear API key')).toHaveAttribute(
+            'type',
+            'password',
+        );
+        expect(
+            screen.getByRole('button', { name: 'Connect Linear' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(/Linear shows the person who made the key/),
+        ).toBeInTheDocument();
+    });
+
+    it('tells a member to ask an admin', () => {
+        render(
+            <Index
+                github={github()}
+                linear={null}
+                can={{ create_app: false, connect: false }}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Ask an admin of the organization to connect Linear.',
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByLabelText('Linear API key')).toBeNull();
+    });
+
+    it('shows the workspace, the last 4 characters and the team picker to an admin', () => {
+        render(
+            <Index
+                github={github()}
+                linear={linear}
+                can={{ create_app: false, connect: true }}
+            />,
+        );
+
+        expect(screen.getByText('Acme Inc')).toBeInTheDocument();
+        expect(screen.getByText('wxyz')).toBeInTheDocument();
+        expect(screen.getByText(/Ana Ruiz as the author/)).toBeInTheDocument();
+        expect(screen.getByLabelText('Team of new tickets')).toHaveValue(
+            'team-eng',
+        );
+        expect(
+            screen.getByLabelText('New Linear API key (optional)'),
+        ).toHaveValue('');
+        expect(
+            screen.getByRole('button', { name: 'Save Linear settings' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Remove Linear' }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows the state to a member with no form', () => {
+        render(
+            <Index
+                github={github()}
+                linear={linear}
+                can={{ create_app: false, connect: false }}
+            />,
+        );
+
+        expect(
+            screen.getByText('New tickets go to Engineering (ENG).'),
+        ).toBeInTheDocument();
+        expect(screen.queryByLabelText('Team of new tickets')).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Remove Linear' }),
+        ).toBeNull();
+    });
+
+    it('asks an admin to reconnect after Linear refused the key', () => {
+        render(
+            <Index
+                github={github()}
+                linear={{
+                    ...linear,
+                    last_error: 'Linear refused the key (401).',
+                }}
+                can={{ create_app: false, connect: true }}
+            />,
+        );
+
+        expect(screen.getByText('Reconnect Linear')).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Linear refused the key (401). Paste a new key, then save.',
+            ),
+        ).toBeInTheDocument();
     });
 });

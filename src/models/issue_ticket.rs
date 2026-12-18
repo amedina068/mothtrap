@@ -58,6 +58,7 @@ impl IssueTicket {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TicketProvider {
     Github,
+    Linear,
 }
 
 impl TicketProvider {
@@ -65,6 +66,7 @@ impl TicketProvider {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Github => "github",
+            Self::Linear => "linear",
         }
     }
 
@@ -72,6 +74,7 @@ impl TicketProvider {
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "github" => Some(Self::Github),
+            "linear" => Some(Self::Linear),
             _ => None,
         }
     }
@@ -80,6 +83,7 @@ impl TicketProvider {
     pub fn label(self) -> &'static str {
         match self {
             Self::Github => "GitHub issue",
+            Self::Linear => "Linear issue",
         }
     }
 }

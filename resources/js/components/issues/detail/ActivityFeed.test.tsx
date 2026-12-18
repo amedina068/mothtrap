@@ -145,6 +145,13 @@ describe('ActivityFeed', () => {
         expect(
             describeActivity({ ...activity[1], type: 'ticket_unlinked', data }),
         ).toBe('unlinked the ticket acme/shop#57');
+        expect(
+            describeActivity({
+                ...activity[1],
+                type: 'ticket_created',
+                data: { ...data, provider: 'linear', external_key: 'ENG-42' },
+            }),
+        ).toBe('created the Linear issue ENG-42');
     });
 
     it('describes a regression of the ingest', () => {

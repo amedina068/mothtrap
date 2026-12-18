@@ -153,7 +153,8 @@ export function IssueTickets({
                         {items.length === 0 && (
                             <DropdownMenuItem asChild>
                                 <Link href={integrationsIndex()}>
-                                    Connect GitHub on the Integrations page.
+                                    Connect GitHub or Linear on the Integrations
+                                    page.
                                 </Link>
                             </DropdownMenuItem>
                         )}

@@ -50,6 +50,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see "Connect GitHub").
 - **GitHub tickets.** Create a GitHub issue from an issue, or link the URL of a GitHub issue (see "Create a ticket").
 - **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see "Suspect commits").
+- **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see "Connect Linear").
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
@@ -68,7 +69,7 @@ These features are not in v0.5.0:
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - GitHub: resolve by commit, with the GitHub App (see "Connect GitHub").
-  - Ticket creation in Linear and Jira.
+  - Ticket creation in Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
   - Notification settings for each user, and a digest email.
 - **After that:** a query language, tracing, logs, uptime checks, and SSO.
@@ -430,6 +431,25 @@ The dialog shows the title and the body before the send, and you can change both
 Each member can create a ticket, at most 10 each minute. The issue page shows each ticket as a link, for example `acme/shop#57`. The REST API and the MCP `get-issue` tool give the tickets in the `tickets` field.
 
 To save the URL of a GitHub issue that exists, click **Link a ticket**. A link needs no GitHub App. **Unlink** removes the link in Mothtrap only. The ticket stays on GitHub.
+
+## Connect Linear
+
+Mothtrap creates Linear issues with one Linear API key for each organization. Linear shows the person who made the key as the author of each ticket. If that person leaves the Linear workspace, the tickets stop. Then an admin pastes a new key.
+
+Connect Linear, as an owner or an admin of the organization:
+
+1. In Linear, open **Settings**, then **Security and access**. Make a personal API key.
+2. In Mothtrap, open **Integrations**. Paste the key in **Linear API key**.
+3. Click **Connect Linear**. Mothtrap checks the key with Linear. If Linear refuses the key, Mothtrap saves nothing.
+4. In **Team of new tickets**, pick the team. Click **Save Linear settings**.
+
+The page shows the workspace name and the last 4 characters of the key. Mothtrap stores the key encrypted with `APP_KEY`. No page, log line or API answer shows the key. To change the key, paste a new key and save. An empty key field keeps the stored key.
+
+To create a ticket, click **Create ticket** on the issue page, then **Linear issue**. The dialog shows the same text as for GitHub. Mothtrap creates the issue in the team, then adds a link back to the Mothtrap issue. The issue page shows the ticket as a link, for example `ENG-42`.
+
+If Linear refuses the key later, an admin sees **Reconnect Linear** in the **Create ticket** menu and on the Integrations page. Members do not see the Linear item until an admin saves a key that Linear accepts.
+
+**Link a ticket** also accepts a Linear URL, for example `https://linear.app/acme/issue/ENG-42`. A link calls no Linear API, so it works with no key.
 
 ## Install with an AI agent
 

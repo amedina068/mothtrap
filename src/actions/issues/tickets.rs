@@ -10,15 +10,21 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::json;
 
+use crate::actions::linear_integration;
 use crate::integrations::github::{self, tickets};
+use crate::integrations::linear::{self, client::LinearError};
 use crate::models::{ActivityKind, IssueId, IssueTicket, Project, TicketProvider, User};
-use crate::services::issue_tickets::{GithubTarget, NOT_CONNECTED};
+use crate::services::issue_tickets::{GithubTarget, LinearTarget, NOT_CONNECTED};
+use crate::services::{app_url, short_ids};
 use crate::support::{transaction, utc};
 
 use super::change_state::{self, ActivityRow};
 
 pub const ALREADY_LINKED: &str = "This ticket is already linked to the issue.";
-pub const BAD_URL: &str = "Paste the URL of a GitHub issue, for example https://github.com/acme/shop/issues/57.";
+pub const BAD_URL: &str =
+    "Paste the URL of a GitHub issue or a Linear issue, for example https://github.com/acme/shop/issues/57.";
+
+pub const LINEAR_BROKEN: &str = "Linear is not ready. Ask an admin to reconnect Linear on the Integrations page.";
 
 /// A ticket before it is saved.
 struct NewTicket {
@@ -44,6 +50,7 @@ pub async fn create(
 
     let ticket = match provider {
         TicketProvider::Github => create_github(project, issue_id, title, body).await?,
+        TicketProvider::Linear => create_linear(project, issue_id, title, body).await?,
     };
 
     save(project, issue_id, actor, ticket, ActivityKind::TicketCreated).await
@@ -53,16 +60,26 @@ pub async fn create(
 pub async fn link(project: &Project, issue_id: IssueId, actor: &User, url: &str) -> laravel::Result<IssueTicket> {
     change_state::authorize(project, actor).await?;
 
-    let Some(issue) = tickets::parse_url(url, &github::allowed_web_urls().await?) else {
+    let ticket = if let Some(issue) = linear::tickets::parse_url(url) {
+        NewTicket {
+            provider: TicketProvider::Linear,
+            external_id: issue.external_id(),
+            external_key: issue.external_key(),
+            url: issue.url(),
+            title: issue.external_key(),
+            linked: true,
+        }
+    } else if let Some(issue) = tickets::parse_url(url, &github::allowed_web_urls().await?) {
+        NewTicket {
+            provider: TicketProvider::Github,
+            external_id: issue.external_id(),
+            external_key: issue.external_key(),
+            url: issue.url(),
+            title: issue.external_key(),
+            linked: true,
+        }
+    } else {
         invalid!(url => BAD_URL);
-    };
-    let ticket = NewTicket {
-        provider: TicketProvider::Github,
-        external_id: issue.external_id(),
-        external_key: issue.external_key(),
-        url: issue.url(),
-        title: issue.external_key(),
-        linked: true,
     };
 
     save(project, issue_id, actor, ticket, ActivityKind::TicketLinked).await
@@ -132,6 +149,55 @@ async fn create_github(project: &Project, issue_id: IssueId, title: &str, body: 
             invalid!(provider => tickets::error_text(&error, &repository))
         }
     }
+}
+
+/// Creates the issue in the default team, then adds the link back to the Mothtrap issue. A failed
+/// link back keeps the ticket, because the issue exists in Linear.
+async fn create_linear(project: &Project, issue_id: IssueId, title: &str, body: &str) -> laravel::Result<NewTicket> {
+    let (mut integration, api_key, team) = match LinearTarget::for_organization(project.organization_id).await? {
+        LinearTarget::Ready {
+            integration,
+            api_key,
+            team,
+        } => (integration, api_key, team),
+        LinearTarget::Broken { .. } => invalid!(provider => LINEAR_BROKEN),
+        LinearTarget::NotConnected => invalid!(provider => NOT_CONNECTED),
+    };
+
+    let created = match linear::client::create_issue(&api_key, &team.id, title, body).await {
+        Ok(created) => created,
+        Err(error) => {
+            tracing::info!(provider = "linear", project = %project.id, issue = %issue_id, error = ?error, "The ticket was not created.");
+
+            if error == LinearError::Unauthorized {
+                linear_integration::mark_refused(&mut integration).await?;
+            }
+
+            invalid!(provider => linear::tickets::error_text(&error, &team.key));
+        }
+    };
+
+    let back_url = app_url::to(&format!("/projects/{}/issues/{issue_id}", project.id));
+
+    if let Err(error) = linear::client::link_url(&api_key, &created.id, &back_url, &short_ids::format(issue_id)).await {
+        tracing::info!(provider = "linear", project = %project.id, issue = %issue_id, error = ?error, "The link back to Mothtrap was not added.");
+    }
+
+    let url_key = integration.linear_settings().url_key;
+    let Some(issue) = linear::tickets::parse_url(&created.url)
+        .or_else(|| linear::tickets::IssueRef::from_identifier(&url_key, &created.identifier))
+    else {
+        invalid!(provider => linear::tickets::error_text(&LinearError::BadAnswer, &team.key));
+    };
+
+    Ok(NewTicket {
+        provider: TicketProvider::Linear,
+        external_id: issue.external_id(),
+        external_key: issue.external_key(),
+        url: issue.url(),
+        title: title.to_owned(),
+        linked: false,
+    })
 }
 
 async fn is_linked(issue_id: IssueId, ticket: &NewTicket) -> laravel::Result<bool> {

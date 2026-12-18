@@ -96,8 +96,8 @@ pub fn configure() -> ApplicationBuilder {
             errors.status::<TokenMismatch>(419);
             // An invalid form flashes its fields to the session as old input. The framework
             // never flashes the password fields. These fields are secrets too: the password
-            // reset token, the setup token and the two-factor codes.
-            errors.dont_flash(["token", "code", "recovery_code"]);
+            // reset token, the setup token, the two-factor codes and the Linear API key.
+            errors.dont_flash(["token", "code", "recovery_code", "api_key"]);
             error_pages::configure(errors);
         })
 }
