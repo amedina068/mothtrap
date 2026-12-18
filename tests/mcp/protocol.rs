@@ -10,7 +10,8 @@
 //! v0.4.0 added the `rustybar` object (`url`, `server_key`, `server_key_hint`, `browser_key`) to
 //! the two project cases of the transcripts. A list has no server key (null), because the database
 //! holds only its digest. The other values are zeros, because these cases compare only the shape. The project of the recording also gets the legacy keys, because a new project gets
-//! only the Mothtrap keys.
+//! only the Mothtrap keys. The objects also have `browser_key_allowed_origins`, an empty list for
+//! a browser key with no allowed origins.
 
 use std::sync::LazyLock;
 

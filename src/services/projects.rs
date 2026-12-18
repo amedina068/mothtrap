@@ -108,6 +108,11 @@ fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -
         "server_key": Value::Null,
         "server_key_hint": server_key.map(ProjectKey::visible_public_key),
         "browser_key": keys.browser_key.get(&project.id).map(|key| key.public_key.to_string()),
+        "browser_key_allowed_origins": keys
+            .browser_key
+            .get(&project.id)
+            .and_then(ProjectKey::allowed_origins_list)
+            .unwrap_or_default(),
     });
 
     let mut rollbar = json!({

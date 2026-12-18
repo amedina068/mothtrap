@@ -78,6 +78,7 @@ A Mothtrap key (`kind = rustybar`), a Sentry public key (`kind = sentry`) or a R
 | `scope` | `varchar` | `character varying(32)` | yes | Laravel | Rust reads it. For a Rollbar token: `post_server_item` or `post_client_item`. For a Mothtrap key: `server` or `browser`. Null for a Sentry key. |
 | `is_active` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. Rust refuses a key that is not active, with `403`. |
 | `rate_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. Null means no key limit. |
+| `allowed_origins` | `text` | `json` | yes | Laravel | Rust reads it into the key cache. Only for a Mothtrap browser key: a JSON array of origins, for example `["https://shop.example.com","https://*.example.com"]`. Each entry is lowercase, with no path, no trailing slash and no default port. `*.` matches exactly one DNS label. At most 20 entries. Null allows each origin. With a list, Rust refuses a request with no `Origin` header or with another origin (`403 origin_not_allowed`), and echoes an allowed origin in `Access-Control-Allow-Origin`. Rust reads a value that is not a valid list as a list that allows no origin. |
 | `last_used_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | Rust writes it at most one time each minute for each key. Rust must not change `updated_at` when it writes this column. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | Rust reads it to reload the cache. |

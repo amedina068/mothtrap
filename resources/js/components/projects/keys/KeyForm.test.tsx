@@ -71,6 +71,19 @@ const key: ProjectKey = {
     created_at: '2026-12-11T10:00:00Z',
     dsn: 'http://ffff@localhost/7',
     browser_used_at: null,
+    allowed_origins: null,
+};
+
+const browserKey: ProjectKey = {
+    ...key,
+    id: 5,
+    name: 'Browser key',
+    kind: 'rustybar',
+    public_key: `mtp_${'b'.repeat(32)}`,
+    scope: 'browser',
+    rate_limit_per_minute: null,
+    dsn: null,
+    allowed_origins: ['https://shop.example.com'],
 };
 
 const scopes = ['post_server_item', 'post_client_item'];
@@ -182,6 +195,68 @@ describe('KeyForm', () => {
                 data: { name: 'Web app', rate_limit_per_minute: null },
             },
         ]);
+    });
+
+    it('edits the allowed origins of a browser key, one origin on each line', () => {
+        renderForm({ mode: 'edit', key: browserKey });
+
+        const field = screen.getByLabelText('Allowed origins');
+        expect(field).toHaveValue('https://shop.example.com');
+        expect(field).toHaveAccessibleDescription(
+            expect.stringContaining('https://*.example.com'),
+        );
+
+        fireEvent.change(field, {
+            target: {
+                value: ' https://shop.example.com \n\nhttps://*.example.com, http://localhost:5173\n',
+            },
+        });
+        submit('Save the key');
+
+        expect(inertia.sent[0]?.data).toEqual({
+            name: 'Browser key',
+            rate_limit_per_minute: null,
+            allowed_origins: [
+                'https://shop.example.com',
+                'https://*.example.com',
+                'http://localhost:5173',
+            ],
+        });
+    });
+
+    it('sends an empty list when the allowed origins are empty', () => {
+        renderForm({ mode: 'edit', key: browserKey });
+
+        fireEvent.change(screen.getByLabelText('Allowed origins'), {
+            target: { value: '  ' },
+        });
+        submit('Save the key');
+
+        expect(inertia.sent[0]?.data.allowed_origins).toEqual([]);
+    });
+
+    it('shows the allowed origins field only for a browser key', () => {
+        renderForm({ mode: 'edit', key });
+
+        expect(
+            screen.queryByLabelText('Allowed origins'),
+        ).not.toBeInTheDocument();
+        submit('Save the key');
+        expect(inertia.sent[0]?.data).not.toHaveProperty('allowed_origins');
+    });
+
+    it('shows the error of the allowed origins on the field', () => {
+        inertia.errors = {
+            allowed_origins: 'The origin example.com is not valid.',
+        };
+
+        renderForm({ mode: 'edit', key: browserKey });
+
+        const field = screen.getByLabelText('Allowed origins');
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(field).toHaveAccessibleDescription(
+            expect.stringContaining('The origin example.com is not valid.'),
+        );
     });
 
     it('shows the field errors of the server on their inputs', () => {

@@ -57,6 +57,9 @@ pub struct ProjectKey {
     #[default]
     pub is_active: bool,
     pub rate_limit_per_minute: Option<i32>,
+    /// The allowed origins of a browser key: a JSON list of origins. Null allows each origin.
+    /// `project_keys::update_key` stores only a checked list (`support::allowed_origins`).
+    pub allowed_origins: Option<serde_json::Value>,
     pub last_used_at: Option<Timestamp>,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
@@ -137,6 +140,19 @@ impl ProjectKey {
             (self.kind, self.scope),
             (KeyKind::Rollbar, Some(KeyScope::PostServerItem)) | (KeyKind::Rustybar, Some(KeyScope::Server))
         )
+    }
+
+    /// True for a Mothtrap browser key. Only this key can have a list of allowed origins.
+    pub fn is_browser_key(&self) -> bool {
+        self.kind == KeyKind::Rustybar && self.scope == Some(KeyScope::Browser)
+    }
+
+    /// The stored allowed origins, or `None` when the key allows each origin.
+    pub fn allowed_origins_list(&self) -> Option<Vec<String>> {
+        self.allowed_origins
+            .as_ref()
+            .and_then(|value| serde_json::from_value::<Vec<String>>(value.clone()).ok())
+            .filter(|list| !list.is_empty())
     }
 
     /// True for a Rollbar `post_server_item` token. Its full value is in the database, so an owner

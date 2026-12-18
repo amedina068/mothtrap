@@ -1,7 +1,7 @@
 import { useForm } from '@inertiajs/react';
 import { useRef } from 'react';
 
-import { Field } from '@/components/common/Field';
+import { Field, FieldShell } from '@/components/common/Field';
 import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
 import { SelectField } from '@/components/common/SelectField';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useSaveFailure } from '@/hooks/use-request-failure';
 import { store, update } from '@/routes/projects/keys';
@@ -39,6 +40,17 @@ const SCOPE_LABELS: Record<string, string> = {
     post_client_item: 'post_client_item (browser)',
     post_server_item: 'post_server_item (server)',
 };
+
+/**
+ * The allowed origins of the text field: one origin on each line. A comma
+ * also ends an origin. An empty list allows each origin.
+ */
+export function originList(text: string): string[] {
+    return text
+        .split(/[\n,]/)
+        .map((origin) => origin.trim())
+        .filter((origin) => origin !== '');
+}
 
 /** An empty limit is no limit. */
 function limitValue(limit: string): number | null {
@@ -68,6 +80,9 @@ export function KeyForm({
 }: KeyFormProps) {
     const editing = target.mode === 'edit' ? target.key : null;
     const kind = target.mode === 'edit' ? target.key.kind : target.kind;
+    // Only a Mothtrap browser key can have allowed origins.
+    const browserKey =
+        editing?.kind === 'rustybar' && editing.scope === 'browser';
     const form = useForm({
         name:
             editing?.name ??
@@ -76,6 +91,7 @@ export function KeyForm({
             ? 'post_client_item'
             : (scopes[0] ?? ''),
         rate_limit_per_minute: editing?.rate_limit_per_minute?.toString() ?? '',
+        allowed_origins: (editing?.allowed_origins ?? []).join('\n'),
     });
     const { failure, clear, handlers } = useSaveFailure();
     const returnFocus = useRef<Element | null>(null);
@@ -83,18 +99,26 @@ export function KeyForm({
 
     function save(): void {
         clear();
-        form.transform(({ name, scope, rate_limit_per_minute }) =>
-            editing
-                ? {
-                      name,
-                      rate_limit_per_minute: limitValue(rate_limit_per_minute),
-                  }
-                : {
-                      name,
-                      kind,
-                      scope: kind === 'rollbar' ? scope : null,
-                      rate_limit_per_minute: limitValue(rate_limit_per_minute),
-                  },
+        form.transform(
+            ({ name, scope, rate_limit_per_minute, allowed_origins }) =>
+                editing
+                    ? {
+                          name,
+                          rate_limit_per_minute: limitValue(
+                              rate_limit_per_minute,
+                          ),
+                          ...(browserKey
+                              ? { allowed_origins: originList(allowed_origins) }
+                              : {}),
+                      }
+                    : {
+                          name,
+                          kind,
+                          scope: kind === 'rollbar' ? scope : null,
+                          rate_limit_per_minute: limitValue(
+                              rate_limit_per_minute,
+                          ),
+                      },
         );
         form.submit(
             editing
@@ -198,6 +222,44 @@ export function KeyForm({
                             )
                         }
                     />
+                    {browserKey && (
+                        <FieldShell
+                            id="key-origins"
+                            label="Allowed origins"
+                            hint={
+                                <>
+                                    Write one origin on each line, for example{' '}
+                                    <code>https://shop.example.com</code> or{' '}
+                                    <code>https://*.example.com</code> for each
+                                    subdomain. Use https. Only localhost and
+                                    127.0.0.1 can use http. Leave it empty to
+                                    accept events from each website. At most 20
+                                    origins.
+                                </>
+                            }
+                            error={errors.allowed_origins}
+                        >
+                            {(control) => (
+                                <Textarea
+                                    {...control}
+                                    name="allowed_origins"
+                                    rows={4}
+                                    spellCheck={false}
+                                    autoCapitalize="off"
+                                    autoCorrect="off"
+                                    placeholder="https://shop.example.com"
+                                    className="font-mono"
+                                    value={form.data.allowed_origins}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'allowed_origins',
+                                            event.target.value,
+                                        )
+                                    }
+                                />
+                            )}
+                        </FieldShell>
+                    )}
                     <DialogFooter>
                         <Button
                             type="button"

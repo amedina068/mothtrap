@@ -914,6 +914,182 @@ async fn the_preflight_has_the_v1_header_lists(laravel: Application) {
     );
 }
 
+// ---- The allowed origins of a browser key ----
+
+/// Sets the allowed origins of the browser key (a JSON text, or `NULL`) and loads the key cache.
+async fn limit_origins(app: &TestApp, origins: &str) {
+    app.exec(&format!(
+        "UPDATE project_keys SET allowed_origins = {origins}, updated_at = '2026-12-11 09:30:00' \
+         WHERE public_key = '{BROWSER_KEY}'"
+    ))
+    .await;
+    app.reload().await;
+}
+
+/// A simple browser request with the browser key in the query, from the origin (or with no
+/// `Origin` header).
+fn browser_from(origin: Option<&str>, id: &str) -> Request<Body> {
+    let mut headers = vec![("content-type", "text/plain;charset=UTF-8")];
+    if let Some(origin) = origin {
+        headers.push(("origin", origin));
+    }
+    post_with(
+        &format!("{URI}?key={BROWSER_KEY}&protocol=1.1"),
+        &headers,
+        serde_json::to_vec(&batch_of(&[event(id, "Card declined")])).unwrap(),
+    )
+}
+
+fn preflight(uri: &str, origin: &str) -> Request<Body> {
+    Request::options(uri)
+        .header("origin", origin)
+        .header("access-control-request-method", "POST")
+        .header("access-control-request-headers", "content-encoding")
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[laravel::test]
+async fn a_browser_key_with_an_empty_list_accepts_each_origin(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    limit_origins(&app, "'[]'").await;
+
+    let answer = app.send(browser_from(Some("https://any.example"), EVENT_ID)).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
+    assert!(answer.header("vary").is_none());
+    let answer = app
+        .send(browser_from(None, "11111111-1111-4111-8111-111111111111"))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(app.process().await, 2);
+}
+
+#[laravel::test]
+async fn a_browser_key_with_allowed_origins_accepts_only_these_origins(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    limit_origins(
+        &app,
+        r#"'["https://shop.example.com", "https://*.example.org", "http://localhost:5173"]'"#,
+    )
+    .await;
+
+    let allowed = [
+        ("https://shop.example.com", "11111111-1111-4111-8111-111111111111"),
+        ("https://shop.example.com:443", "22222222-2222-4222-8222-222222222222"),
+        ("https://eu.example.org", "33333333-3333-4333-8333-333333333333"),
+        ("http://localhost:5173", "44444444-4444-4444-8444-444444444444"),
+    ];
+    for (origin, id) in allowed {
+        let answer = app.send(browser_from(Some(origin), id)).await;
+        assert_eq!(answer.status, StatusCode::ACCEPTED, "{origin}: {}", answer.text);
+        assert_eq!(answer.header("access-control-allow-origin"), Some(origin), "{origin}");
+        assert_eq!(answer.header("vary"), Some("Origin"), "{origin}");
+        assert!(answer.header("access-control-expose-headers").is_some(), "{origin}");
+    }
+
+    let refused = [
+        Some("https://other.example.com"),
+        Some("https://shop.example.com:8443"),
+        Some("http://shop.example.com"),
+        Some("https://example.org"),
+        Some("https://a.b.example.org"),
+        Some("http://localhost:3000"),
+        Some("null"),
+        None,
+    ];
+    for origin in refused {
+        let answer = app
+            .send(browser_from(origin, "55555555-5555-4555-8555-555555555555"))
+            .await;
+        assert_error(&answer, StatusCode::FORBIDDEN, "origin_not_allowed");
+        // The refusal keeps "*", so that a browser SDK can read the code.
+        assert_eq!(answer.header("access-control-allow-origin"), Some("*"), "{origin:?}");
+    }
+
+    // The browser key in the header gets the same check.
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("origin", "https://other.example.com"),
+                ("authorization", &bearer(BROWSER_KEY)),
+            ],
+            serde_json::to_vec(&one_event()).unwrap(),
+        ))
+        .await;
+    assert_error(&answer, StatusCode::FORBIDDEN, "origin_not_allowed");
+
+    // Only the allowed origins wrote events.
+    assert_eq!(app.process().await, 4);
+
+    // The server key has no list, so its check does not change.
+    let answer = app.send(server_post(&one_event())).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
+}
+
+#[laravel::test]
+async fn a_refused_origin_does_not_count_as_a_failure(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    limit_origins(&app, r#"'["https://shop.example.com"]'"#).await;
+    let address = "203.0.113.72";
+    for _ in 0..61 {
+        let answer = app
+            .send(post_with(
+                &format!("{URI}?key={BROWSER_KEY}"),
+                &[
+                    ("content-type", "text/plain"),
+                    ("origin", "https://other.example.com"),
+                    ("x-forwarded-for", address),
+                ],
+                "{}",
+            ))
+            .await;
+        assert_error(&answer, StatusCode::FORBIDDEN, "origin_not_allowed");
+    }
+}
+
+#[laravel::test]
+async fn the_preflight_echoes_only_an_allowed_origin(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    limit_origins(&app, r#"'["https://shop.example.com"]'"#).await;
+    let with_key = format!("{URI}?key={BROWSER_KEY}&protocol=1.1");
+
+    let answer = app.send(preflight(&with_key, "https://shop.example.com")).await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT, "{}", answer.text);
+    assert_eq!(
+        answer.header("access-control-allow-origin"),
+        Some("https://shop.example.com")
+    );
+    assert_eq!(answer.header("vary"), Some("Origin"));
+    assert_eq!(answer.header("access-control-allow-methods"), Some("POST, OPTIONS"));
+    assert_eq!(
+        answer.header("access-control-allow-headers"),
+        Some("authorization, content-type, content-encoding, mothtrap-protocol, rustybar-protocol")
+    );
+    assert_eq!(answer.header("access-control-max-age"), Some("3600"));
+
+    let answer = app.send(preflight(&with_key, "https://other.example.com")).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.text);
+    assert_eq!(answer.json["error"]["code"], "origin_not_allowed");
+    assert!(answer.header("access-control-allow-origin").is_none());
+
+    // With no key in the query, the server cannot know the key. The POST gets the check.
+    let answer = app.send(preflight(URI, "https://other.example.com")).await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT);
+    assert_eq!(answer.header("access-control-allow-origin"), Some("*"));
+
+    // A browser key with no list, or an unknown key, keeps "*".
+    limit_origins(&app, "NULL").await;
+    for uri in [with_key.clone(), format!("{URI}?key={UNKNOWN_KEY}")] {
+        let answer = app.send(preflight(&uri, "https://other.example.com")).await;
+        assert_eq!(answer.status, StatusCode::NO_CONTENT, "{uri}");
+        assert_eq!(answer.header("access-control-allow-origin"), Some("*"), "{uri}");
+    }
+}
+
 // ---- The limits ----
 
 /// Sets the rate limit of the active server key.

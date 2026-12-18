@@ -241,6 +241,8 @@ paths:
         `connection.rustybar` has the same fields. It stays until v1.0.0. The
         database holds only the digest of the server key, so
         `mothtrap.server_key` is null and `mothtrap.server_key_hint` names the key.
+        `mothtrap.browser_key_allowed_origins` lists the allowed origins of the
+        browser key. An empty list means that the key accepts each origin.
         The answer of `POST /projects` has the full server key one time. The legacy
         fields stay: the Sentry DSN, and the Rollbar server token with two URLs.
         `rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.

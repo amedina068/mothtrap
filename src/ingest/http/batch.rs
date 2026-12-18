@@ -10,7 +10,10 @@
 //!    `403 key_disabled`). The stored kind keeps the name of protocol 1.0. A server key is found by its digest (`project_keys::digest`), a browser
 //!    key by its value.
 //! 5. The scope must fit the request: a server key in the query gets `403 key_in_query`, and a
-//!    server key with an `Origin` header gets `403 server_key_in_browser`.
+//!    server key with an `Origin` header gets `403 server_key_in_browser`. A browser key with a
+//!    list of allowed origins needs an `Origin` header with an allowed origin, else
+//!    `403 origin_not_allowed`. The answer to an allowed origin has that origin in
+//!    `Access-Control-Allow-Origin` and `Vary: Origin`.
 //! 6. The spool must have room for the project (`429 spool_full`), and the key and the project
 //!    must have a token in their rate limits (`429 rate_limited`).
 //!
@@ -36,6 +39,10 @@
 //! - An answer with an `unsupported_item_type` item has a `Mothtrap-Rate-Limits` entry for one day
 //!   with the reason `unsupported`, so that the SDK stops sending that type.
 //!
+//! A preflight (`OPTIONS`) with a browser key in the query comes to `preflight`: when the key has a
+//! list of allowed origins, only an allowed origin gets the CORS headers. Each other preflight gets
+//! the fixed answer of `cors.rs`.
+//!
 //! A `server_key_in_browser` refusal goes into the memory of the ingest (`server_key_use`), and
 //! the Keys page shows it.
 
@@ -45,7 +52,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::header::{AUTHORIZATION, ORIGIN};
+use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, ORIGIN, VARY};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -59,6 +66,7 @@ use serde_json::{Value, json};
 
 use crate::actions::project_keys::{browser_prefix, digest, server_prefix};
 use crate::ingest::http::body::{self, BodyError};
+use crate::ingest::http::cors;
 use crate::ingest::http::ratelimit::{FAILURES_PER_MINUTE, Limits, Quota, Scope};
 use crate::ingest::http::refusal::{
     Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, full_unread, rate_limited,
@@ -109,6 +117,7 @@ pub enum Code {
     KeyDisabled,
     KeyInQuery,
     ServerKeyInBrowser,
+    OriginNotAllowed,
     UnknownVersion,
     MethodNotAllowed,
     BodyTimeout,
@@ -129,7 +138,7 @@ pub enum Code {
 
 impl Code {
     /// Each code of the server, for the test of the `docs` anchors.
-    pub const ALL: [Code; 25] = [
+    pub const ALL: [Code; 26] = [
         Code::InvalidJson,
         Code::InvalidBatch,
         Code::TooManyItems,
@@ -139,6 +148,7 @@ impl Code {
         Code::KeyDisabled,
         Code::KeyInQuery,
         Code::ServerKeyInBrowser,
+        Code::OriginNotAllowed,
         Code::UnknownVersion,
         Code::MethodNotAllowed,
         Code::BodyTimeout,
@@ -169,6 +179,7 @@ impl Code {
             Code::KeyDisabled => "key_disabled",
             Code::KeyInQuery => "key_in_query",
             Code::ServerKeyInBrowser => "server_key_in_browser",
+            Code::OriginNotAllowed => "origin_not_allowed",
             Code::UnknownVersion => "unknown_version",
             Code::MethodNotAllowed => "method_not_allowed",
             Code::BodyTimeout => "body_timeout",
@@ -193,7 +204,11 @@ impl Code {
         match self {
             Code::InvalidJson | Code::InvalidBatch | Code::TooManyItems => StatusCode::BAD_REQUEST,
             Code::MissingKey | Code::MalformedKey => StatusCode::UNAUTHORIZED,
-            Code::InvalidKey | Code::KeyDisabled | Code::KeyInQuery | Code::ServerKeyInBrowser => StatusCode::FORBIDDEN,
+            Code::InvalidKey
+            | Code::KeyDisabled
+            | Code::KeyInQuery
+            | Code::ServerKeyInBrowser
+            | Code::OriginNotAllowed => StatusCode::FORBIDDEN,
             Code::UnknownVersion => StatusCode::NOT_FOUND,
             Code::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Code::BodyTimeout => StatusCode::REQUEST_TIMEOUT,
@@ -231,6 +246,9 @@ impl Code {
             }
             Code::ServerKeyInBrowser => {
                 "A server key must not go into a browser page. Use the browser key of the project, and rotate the server key."
+            }
+            Code::OriginNotAllowed => {
+                "The origin of the request is not in the allowed origins of this browser key. Add the origin to the key on the Keys page of the project."
             }
             Code::UnknownVersion => "This server does not know this version of the ingest protocol.",
             Code::MethodNotAllowed => "Send the batch with POST.",
@@ -470,7 +488,72 @@ fn check_key(
         state.server_key_use().record(key.id, &key.public_key, state.now());
         return Err(Refusal::Other(error(Code::ServerKeyInBrowser)));
     }
+    if !server && allowed_origin(key, headers).is_err() {
+        return Err(Refusal::Other(error(Code::OriginNotAllowed)));
+    }
     Ok(key.clone())
+}
+
+/// The origin check of a browser key. `Ok(None)` when the key has no list of allowed origins.
+/// `Ok(Some(origin))` when the `Origin` header has an allowed origin: the answer echoes it.
+/// `Err(())` when the header is missing or has another origin.
+fn allowed_origin(key: &KeyRow, headers: &HeaderMap) -> Result<Option<HeaderValue>, ()> {
+    let Some(list) = &key.allowed_origins else {
+        return Ok(None);
+    };
+    let origin = headers.get(ORIGIN).ok_or(())?;
+    let text = origin.to_str().map_err(|_| ())?;
+    if list.allows(text) {
+        Ok(Some(origin.clone()))
+    } else {
+        Err(())
+    }
+}
+
+/// Puts the allowed origin of the request into `Access-Control-Allow-Origin`, with
+/// `Vary: Origin`. The CORS middleware keeps this value and adds `*` to each other answer.
+fn with_allowed_origin(mut response: Response, origin: Option<HeaderValue>) -> Response {
+    if let Some(origin) = origin {
+        let headers = response.headers_mut();
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.append(VARY, HeaderValue::from_static("Origin"));
+    }
+    response
+}
+
+/// The active browser key of the `key` query parameter, when it has a list of allowed origins.
+fn listed_browser_key<'a>(snapshot: &'a Snapshot, uri: &axum::http::Uri) -> Option<&'a KeyRow> {
+    let presented = query_key(uri).filter(|key| key_form(key) && browser_prefix(key).is_some())?;
+    snapshot
+        .keys
+        .get(&presented)
+        .filter(|key| constant_time_eq(key.public_key.as_bytes(), presented.as_bytes()))
+        .filter(|key| {
+            key.kind == "rustybar"
+                && key.scope.as_deref() == Some("browser")
+                && key.is_active
+                && key.allowed_origins.is_some()
+        })
+}
+
+/// `OPTIONS /api/ingest/v1/batch` with a key in the query. When the query has an active browser key
+/// with a list of allowed origins, only an allowed origin gets the CORS headers, and each other
+/// origin gets `403 origin_not_allowed` with no `Access-Control-Allow-Origin`. Each other preflight
+/// gets the fixed answer with `*`. A browser does not send `Authorization` in a preflight, so a key
+/// in the header cannot change the answer.
+pub fn preflight(state: &AppState, parts: &Parts) -> Response {
+    let snapshot = state.keys().snapshot();
+    let allow = match listed_browser_key(&snapshot, &parts.uri) {
+        None => HeaderValue::from_static("*"),
+        Some(key) => match allowed_origin(key, &parts.headers) {
+            Ok(Some(origin)) => origin,
+            Ok(None) => HeaderValue::from_static("*"),
+            Err(()) => return error(Code::OriginNotAllowed),
+        },
+    };
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    cors::preflight_headers(response.headers_mut(), allow);
+    response
 }
 
 /// The rate limits of a key: the limit of the key, the limit of its project and, for a browser
@@ -778,6 +861,9 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
     let (parts, body) = request.into_parts();
     let limit = http::MAX_ENVELOPE_BYTES;
 
+    if parts.method == Method::OPTIONS {
+        return preflight(state, &parts);
+    }
     if parts.method != Method::POST {
         let refusal = Refusal::Other(error(Code::MethodNotAllowed));
         return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
@@ -793,10 +879,12 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
         Ok(key) => key,
         Err(refusal) => return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await,
     };
+    let echo = allowed_origin(&key, &parts.headers).ok().flatten();
     let limits = limits(state, &snapshot, &key, client_ip.as_deref());
     let response = after_key_check(state, &parts, body, &key, &limits, client_ip.as_deref()).await;
     // Each answer after the key check has the state of the tightest bucket.
-    with_quota(response, state.limiter().quota(&limits, state.now()))
+    let response = with_quota(response, state.limiter().quota(&limits, state.now()));
+    with_allowed_origin(response, echo)
 }
 
 /// The steps after the key check: the spool and the rate limits, the body, the items and the
@@ -962,6 +1050,7 @@ mod tests {
                 | Code::KeyDisabled
                 | Code::KeyInQuery
                 | Code::ServerKeyInBrowser
+                | Code::OriginNotAllowed
                 | Code::UnknownVersion
                 | Code::MethodNotAllowed
                 | Code::BodyTimeout

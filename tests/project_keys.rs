@@ -740,3 +740,212 @@ async fn the_form_adds_only_a_sentry_key_or_a_rollbar_token(app: Application) ->
 
     Ok(())
 }
+
+// ---- The allowed origins of a browser key ----
+
+/// The stored list of allowed origins of a key, or `None`.
+async fn stored_origins(key: &ProjectKey) -> laravel::Result<Option<Vec<String>>> {
+    Ok(fresh(key).await?.allowed_origins_list())
+}
+
+#[laravel::test]
+async fn a_browser_key_saves_its_allowed_origins(app: Application) -> laravel::Result<()> {
+    let (admin, _, project) = project_workspace(Role::Admin).await?;
+    let (_, _, browser) = mothtrap_keys(project.id).await?;
+    let keys = keys_url(project.id);
+    let key_url = format!("{keys}/{}", browser.id);
+
+    app.patch(&key_url)
+        .acting_as(&admin)
+        .from(&keys)
+        .json(json!({
+            "allowed_origins": [
+                " HTTPS://App.Example.com/ ",
+                "https://*.example.com",
+                "http://localhost:5173",
+                "https://app.example.com:443",
+                "",
+            ]
+        }))
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect_to(&keys)
+        .assert_session_missing("errors");
+
+    // Lowercase, no trailing slash, no default port, no empty entry and no duplicate.
+    let saved = vec![
+        "https://app.example.com".to_owned(),
+        "https://*.example.com".to_owned(),
+        "http://localhost:5173".to_owned(),
+    ];
+    assert_eq!(stored_origins(&browser).await?, Some(saved.clone()));
+    assert_eq!(
+        fresh(&browser).await?.public_key,
+        browser.public_key,
+        "the key keeps its value"
+    );
+
+    // The keys come oldest first: the server key, then the browser key.
+    app.get(&keys)
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("keys.1.id", browser.id)
+        .equals("keys.1.allowed_origins", json!(saved))
+        .equals("keys.0.allowed_origins", json!(null));
+
+    // An empty list clears the list, and so does null.
+    for clear in [json!([]), json!(null)] {
+        app.patch(&key_url)
+            .acting_as(&admin)
+            .json(json!({ "allowed_origins": ["https://app.example.com"] }))
+            .header("x-inertia", "true")
+            .await
+            .assert_redirect();
+        app.patch(&key_url)
+            .acting_as(&admin)
+            .json(json!({ "allowed_origins": clear }))
+            .header("x-inertia", "true")
+            .await
+            .assert_redirect()
+            .assert_session_missing("errors");
+        assert_eq!(stored_origins(&browser).await?, None, "{clear}");
+    }
+
+    // A change of the name keeps the list.
+    app.patch(&key_url)
+        .acting_as(&admin)
+        .json(json!({ "allowed_origins": ["https://app.example.com"] }))
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect();
+    app.patch(&key_url)
+        .acting_as(&admin)
+        .json(json!({ "name": "Shop front end" }))
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect();
+    assert_eq!(
+        stored_origins(&browser).await?,
+        Some(vec!["https://app.example.com".to_owned()])
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_a_browser_key_can_have_allowed_origins(app: Application) -> laravel::Result<()> {
+    let (owner, _, project) = project_workspace(Role::Owner).await?;
+    let (server, _, _) = mothtrap_keys(project.id).await?;
+    let sentry = key(&project, "Default", KeyKind::Sentry, None).await?;
+    let rollbar = key(&project, "Token", KeyKind::Rollbar, Some(KeyScope::PostClientItem)).await?;
+    let keys = keys_url(project.id);
+
+    for other in [&server, &sentry, &rollbar] {
+        app.patch(format!("{keys}/{}", other.id))
+            .acting_as(&owner)
+            .from(&keys)
+            .json(json!({ "allowed_origins": ["https://app.example.com"] }))
+            .header("x-inertia", "true")
+            .await
+            .assert_invalid(&["allowed_origins"]);
+        assert_eq!(stored_origins(other).await?, None);
+    }
+
+    // An empty list changes nothing, so a server key accepts it.
+    app.patch(format!("{keys}/{}", server.id))
+        .acting_as(&owner)
+        .json(json!({ "allowed_origins": [] }))
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect()
+        .assert_session_missing("errors");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn bad_allowed_origins_are_refused(app: Application) -> laravel::Result<()> {
+    let (owner, _, project) = project_workspace(Role::Owner).await?;
+    let (_, _, browser) = mothtrap_keys(project.id).await?;
+    let keys = keys_url(project.id);
+    let key_url = format!("{keys}/{}", browser.id);
+
+    let bad = [
+        "example.com",
+        "ftp://example.com",
+        "http://example.com",
+        "https://example.com/path",
+        "https://example.com/?a=1",
+        "https://example.com#top",
+        "https://user@example.com",
+        "https://example.com:0",
+        "https://example.com:99999",
+        "https://exa mple.com",
+        "https://-example.com",
+        "https://bücher.example",
+        "https://[::1]",
+        "*",
+        "https://*",
+        "https://*.com",
+        "https://*.*.example.com",
+        "https://shop.*.example.com",
+        "http://*.localhost",
+        "null",
+    ];
+    for entry in bad {
+        app.patch(&key_url)
+            .acting_as(&owner)
+            .from(&keys)
+            .json(json!({ "allowed_origins": [entry] }))
+            .header("x-inertia", "true")
+            .await
+            .assert_invalid(&["allowed_origins"]);
+    }
+
+    // At most 20 entries.
+    let many: Vec<String> = (0..21).map(|n| format!("https://app{n}.example.com")).collect();
+    app.patch(&key_url)
+        .acting_as(&owner)
+        .from(&keys)
+        .json(json!({ "allowed_origins": many }))
+        .header("x-inertia", "true")
+        .await
+        .assert_invalid(&["allowed_origins"]);
+
+    assert_eq!(stored_origins(&browser).await?, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn allowed_origins_on_a_key_of_another_organization_answer_404(app: Application) -> laravel::Result<()> {
+    let (owner, _, _) = project_workspace(Role::Owner).await?;
+    let foreign = other_project().await?;
+    let (_, _, browser) = mothtrap_keys(foreign.id).await?;
+
+    app.patch(format!("{}/{}", keys_url(foreign.id), browser.id))
+        .acting_as(&owner)
+        .json(json!({ "allowed_origins": ["https://evil.example"] }))
+        .await
+        .assert_not_found();
+    assert_eq!(stored_origins(&browser).await?, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_member_cannot_change_the_allowed_origins(app: Application) -> laravel::Result<()> {
+    let (member, _, project) = project_workspace(Role::Member).await?;
+    let (_, _, browser) = mothtrap_keys(project.id).await?;
+
+    app.patch(format!("{}/{}", keys_url(project.id), browser.id))
+        .acting_as(&member)
+        .json(json!({ "allowed_origins": ["https://app.example.com"] }))
+        .await
+        .assert_forbidden();
+    assert_eq!(stored_origins(&browser).await?, None);
+
+    Ok(())
+}
