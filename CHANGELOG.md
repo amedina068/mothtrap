@@ -36,6 +36,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Link a ticket** accepts the URL of a Linear issue, for example `https://linear.app/acme/issue/ENG-42`, with an optional slug. It calls no API.
 - The new table `organization_integrations` keeps the Linear key of each organization, encrypted with `APP_KEY`, and its settings. No prop, log line or MCP answer shows the key. The ingest does not read the table. The new routes are `POST`, `PATCH` and `DELETE /integrations/linear`, for an owner or an admin only.
 
+### Security
+
+- A channel form that failed validation stored its secret in the session as old input. The secret was the Telegram bot token, or the webhook URL of a Slack, Discord or webhook channel. The `sessions` table kept it as plain text until the next request. Now the app never stores the `bot_token` and `url` fields as old input. The app also does not store the `url` field of the **Link a ticket** form. The pages do not read old input, so the forms do not change.
+
 ## [0.5.0] - 2026-12-18
 
 rustybar is now Mothtrap. The name changes in the image, the command, the env variables, the keys, the protocol headers and the SDKs. The data does not move, and the old names keep working until v1.0.0 where an app or a script uses them. The features that v0.5.0 planned (deploys, allowed origins and source maps) move to v0.6.0.

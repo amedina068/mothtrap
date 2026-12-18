@@ -2,7 +2,8 @@
 //! `tests/Feature/Alerts/ChannelsAndRulesTest.php`, `ChannelSecretsTest.php` and
 //! `ChannelTestResultTest.php`.
 
-use crate::alerts_support::{channel, fake_http, flash, other_organization, workspace};
+use crate::alerts_support::{assert_secret_not_flashed, channel, fake_http, flash, other_organization, workspace};
+use app::alerts::senders;
 use app::alerts::webhook_http::FakeAnswer;
 use app::mail::alert_mail::AlertMail;
 use app::models::{NotificationChannel, Role};
@@ -368,6 +369,77 @@ async fn the_edit_form_gets_a_set_flag_for_each_secret(app: Application) -> lara
         );
 
     Ok(())
+}
+
+#[laravel::test]
+async fn an_invalid_form_does_not_flash_a_secret_field(app: Application) -> laravel::Result<()> {
+    fake_http(&app);
+    let (user, _, _) = workspace(Role::Owner).await?;
+    let fields = senders::all_fields();
+    let mut checked = Vec::new();
+
+    for (kind, inputs) in fields.as_object().expect("the fields of each type") {
+        for input in inputs.as_array().expect("the inputs of a type") {
+            if input["secret"] != true {
+                continue;
+            }
+
+            let field = input["name"].as_str().expect("the name of the input");
+            let secret = secret_value(kind, field);
+            // The empty name fails, so the form redirects back with its old input.
+            let response = app
+                .post("/channels")
+                .acting_as(&user)
+                .from("/channels")
+                .form([("type", kind.as_str()), ("name", ""), (field, secret)])
+                .await;
+
+            response
+                .assert_invalid(&["name"])
+                .assert_session_has_input("type", kind);
+            assert_secret_not_flashed(&response, field, secret);
+            checked.push(format!("{kind}.{field}"));
+        }
+    }
+
+    assert_eq!(
+        checked,
+        ["slack.url", "discord.url", "telegram.bot_token", "webhook.url"]
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_invalid_update_does_not_flash_the_new_url(app: Application) -> laravel::Result<()> {
+    fake_http(&app);
+    let (user, _, organization) = workspace(Role::Owner).await?;
+    let channels = four_channels(&organization).await?;
+
+    for (saved, url) in channels[1..].iter().zip([SLACK_URL, DISCORD_URL, WEBHOOK_URL]) {
+        let response = app
+            .patch(format!("/channels/{}", saved.id))
+            .acting_as(&user)
+            .from("/channels")
+            .form([("name", ""), ("url", url)])
+            .await;
+
+        response.assert_invalid(&["name"]);
+        assert_secret_not_flashed(&response, "url", url);
+    }
+
+    Ok(())
+}
+
+/// A valid value for each secret input, so only the empty name fails.
+fn secret_value(kind: &str, field: &str) -> &'static str {
+    match (kind, field) {
+        ("slack", "url") => SLACK_URL,
+        ("discord", "url") => DISCORD_URL,
+        ("webhook", "url") => WEBHOOK_URL,
+        ("telegram", "bot_token") => "123456789:telegram-secret-token-ABCDEFGHIJKLMNOP",
+        _ => "secret-value-of-a-new-input",
+    }
 }
 
 #[laravel::test]

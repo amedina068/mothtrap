@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crate::alerts_support::{channel, fake_http, flash, workspace};
+use crate::alerts_support::{assert_secret_not_flashed, channel, fake_http, flash, workspace};
 use app::alerts::message::{AlertMessage, EventPart, IssuePart, ProjectPart, RulePart};
 use app::alerts::senders::telegram;
 use app::alerts::webhook_http::FakeAnswer;
@@ -149,6 +149,41 @@ async fn a_member_page_holds_no_bot_token(app: Application) -> laravel::Result<(
         .equals("channels.0.target", CHAT)
         .equals("channels.0.editable", json!(null));
     assert!(!response.text().contains("telegram-secret-token"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_invalid_form_does_not_flash_the_bot_token(app: Application) -> laravel::Result<()> {
+    fake_http(&app);
+    let (user, _, organization) = workspace(Role::Owner).await?;
+
+    let response = app
+        .post("/channels")
+        .acting_as(&user)
+        .from("/channels")
+        .form([
+            ("type", "telegram"),
+            ("name", "T"),
+            ("bot_token", TOKEN),
+            ("chat_id", "channel"),
+        ])
+        .await;
+    response
+        .assert_invalid(&["chat_id"])
+        .assert_session_has_input("chat_id", "channel");
+    assert_secret_not_flashed(&response, "bot_token", TOKEN);
+
+    let saved = telegram_channel(&organization, "On call").await?;
+    let new_token = "987654321:another-secret-token-ABCDEFGHIJKLMNOP";
+    let response = app
+        .patch(format!("/channels/{}", saved.id))
+        .acting_as(&user)
+        .from("/channels")
+        .form([("name", "On call"), ("bot_token", new_token), ("chat_id", "12a")])
+        .await;
+    response.assert_invalid(&["chat_id"]);
+    assert_secret_not_flashed(&response, "bot_token", new_token);
 
     Ok(())
 }
