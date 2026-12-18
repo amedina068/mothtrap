@@ -78,7 +78,7 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 
 | Variable | Default | Use |
 |---|---|---|
-| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.4.0`, so that a second run does not upgrade. |
+| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.5.0`, so that a second run does not upgrade. |
 | `MOTHTRAP_HTTP_PORT` | `8080` | The host port in localhost mode. |
 | `MOTHTRAP_CONTAINER` | `mothtrap` | The container name. In the next steps, replace `mothtrap` after `docker exec` with this name. |
 | `MOTHTRAP_VOLUME` | `mothtrap` | The volume of `/data`. It holds the database, the event spool and the app key. When only the volume `rustybar` of an install of v0.4.0 or older exists, the installer keeps it. |
@@ -90,7 +90,7 @@ For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
-  | MOTHTRAP_VERSION=0.4.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
+  | MOTHTRAP_VERSION=0.5.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
     bash -s -- --non-interactive
 ```
 

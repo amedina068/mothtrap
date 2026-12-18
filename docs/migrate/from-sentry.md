@@ -217,7 +217,7 @@ The options:
 
 The functions `captureException`, `captureMessage`, `addBreadcrumb`, `setUser`, `setTag`, `setTags`, `setContext`, `setExtra`, `flush` and `close` have the same names.
 
-Mothtrap does not read source maps yet. A minified stack trace stays minified. The upload of source maps is planned for v0.5.
+Mothtrap does not read source maps yet. A minified stack trace stays minified. The upload of source maps is planned for v0.6.
 
 ## Vue: from @sentry/vue
 
