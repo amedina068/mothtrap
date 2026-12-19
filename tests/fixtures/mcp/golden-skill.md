@@ -9,6 +9,8 @@ Connect: http://localhost/mcp (Streamable HTTP, Bearer token in MOTHTRAP_TOKEN).
 
     claude mcp add --transport http mothtrap http://localhost/mcp --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 
+Get a token: a person opens http://localhost/settings/tokens in the dashboard. The page shows the value one time.
+
 More: http://localhost/llms.txt
 
 Mothtrap is a self-hosted error tracker. The Sentry and Rollbar SDKs of an app send its errors here. This server reads the errors and changes the state of the issues.

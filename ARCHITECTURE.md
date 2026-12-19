@@ -376,7 +376,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `/integrations` | The GitHub App of the instance and the GitHub installations of the organization. "GitHub App" below gives the flows. |
 | `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
-| `/settings/*` | Profile, security (password and two-factor) and appearance. |
+| `/settings/*` | Profile, security (password and two-factor), API tokens and appearance. The token page shows a new token one time. |
 
 The same file has the login, logout, password reset, email verification and two-factor routes.
 

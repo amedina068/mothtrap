@@ -306,6 +306,8 @@ docker exec mothtrap mothtrap mcp:connect --client=claude --token=new --json
 
 `--client` also accepts `codex`, `cursor` and `json`.
 
+A person can also make a token in the dashboard, with no shell. The page is **Account**, then **API tokens** (`<app_url>/settings/tokens`). It shows the token one time.
+
 To test the connection, call the `list-issues` tool. After step 6, the list has the test event.
 
 ### The instance-admin MCP server

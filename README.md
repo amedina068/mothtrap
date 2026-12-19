@@ -356,7 +356,7 @@ A minified JavaScript build has stack traces like `app-3f9c2a1b.js:1:48`. Upload
 
 1. Make the build write the maps, but do not serve them to the browsers. In `vite.config.ts`, set `build.sourcemap` to `'hidden'`.
 2. Give the browser SDK the release of the build, for example the commit SHA. The upload must use the same release.
-3. Make an API token with the `releases:write` ability for the CI job: `docker exec mothtrap mothtrap token:create --name=ci --abilities=releases:write`.
+3. Make an API token with the `releases:write` ability for the CI job. Use the **API tokens** page (see [Get an API token](#get-an-api-token)), or run `docker exec mothtrap mothtrap token:create --name=ci --abilities=releases:write`.
 4. After the build and before the deploy, upload the maps:
 
 ```bash
@@ -678,7 +678,7 @@ The `invite-user` tool of the instance-admin MCP server makes the same invitatio
 ### If an account is stolen
 
 - A password reset with the "Forgot password" link revokes each API token of the user.
-- A password change on the Security page does not revoke the API tokens. To revoke them, run `mothtrap token:list --user=<email>`, then run `mothtrap token:revoke <id>` for each token.
+- A password change on the Security page does not revoke the API tokens. To revoke them, open **Account**, then **API tokens**, and click **Revoke token** for each token. On the server, you can also run `mothtrap token:list --user=<email>`, then `mothtrap token:revoke <id>` for each token.
 - A change of the email address needs the current password. Mothtrap sends a notice to the old address.
 
 ## Send alerts to Telegram
@@ -843,7 +843,21 @@ docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz
 
 ## API
 
-The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token with `mothtrap token:create`. The Mothtrap SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
+The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token on the **API tokens** page of the dashboard, or with `mothtrap token:create` on the server. The Mothtrap SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
+
+### Get an API token
+
+Each user can make API tokens in the dashboard. A token opens the REST API, the MCP server and the Mothtrap CLI. It sees only the projects of the organizations of its user.
+
+1. Open **Account**, then **API tokens** (`/settings/tokens`). If you did not enter your password in the last 3 hours, Mothtrap asks for it.
+2. Enter a name, for example `laptop` or `github-actions`.
+3. Select the abilities. A write ability also gives its read ability.
+4. Select the expiry. The default is 90 days.
+5. Click **Create token**. Copy the token now. The page shows it one time.
+
+To use the token with the Mothtrap CLI, set `MOTHTRAP_TOKEN`, or give the token to `mothtrap auth login --with-token`. To stop a token, click **Revoke token**.
+
+The page makes only product tokens. To make an `instance_admin` token, run `mothtrap token:create --abilities=instance_admin` in the container.
 
 To test a token, send `GET /api/v1/me`. A token with any product ability gets the user, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server version. The answer never holds the token value. Each answer of `/api/v1` has the header `Mothtrap-Version` with the server version, errors included.
 

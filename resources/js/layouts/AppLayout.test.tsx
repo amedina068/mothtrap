@@ -101,6 +101,7 @@ describe('SettingsLayout', () => {
         for (const [name, href] of [
             ['Profile', '/settings/profile'],
             ['Security', '/settings/security'],
+            ['API tokens', '/settings/tokens'],
             ['Appearance', '/settings/appearance'],
         ]) {
             expect(within(nav).getByRole('link', { name })).toHaveAttribute(

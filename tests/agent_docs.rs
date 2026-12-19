@@ -46,6 +46,7 @@ async fn llms_txt_lists_every_tool_every_ability_and_the_install_line(app: Appli
         "http://localhost/mcp",
         "mcp:start mothtrap-admin",
         "http://localhost/skill.md",
+        "http://localhost/settings/tokens",
         "[API reference](http://localhost/docs/api)",
         "Only an owner can get it, it must be the only ability of the token, and it expires in 7 days or less.",
         "Each call adds a new comment.",

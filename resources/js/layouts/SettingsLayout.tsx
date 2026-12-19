@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Palette, ShieldCheck, UserRound } from 'lucide-react';
+import { KeyRound, Palette, ShieldCheck, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import AppLayout from '@/layouts/AppLayout';
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { edit as appearanceEdit } from '@/routes/appearance';
 import { edit as profileEdit } from '@/routes/profile';
 import { edit as securityEdit } from '@/routes/security';
+import { index as tokensIndex } from '@/routes/tokens';
 import type { NavItem } from '@/types/navigation';
 
 /**
@@ -17,6 +18,7 @@ import type { NavItem } from '@/types/navigation';
 const accountNav: NavItem[] = [
     { title: 'Profile', href: profileEdit().url, icon: UserRound },
     { title: 'Security', href: securityEdit().url, icon: ShieldCheck },
+    { title: 'API tokens', href: tokensIndex().url, icon: KeyRound },
     { title: 'Appearance', href: appearanceEdit().url, icon: Palette },
 ];
 
