@@ -81,6 +81,19 @@ fn the_readme_proxy_configs_are_the_output_of_the_installer() {
     }
 }
 
+/// `mothtrap install` gives no DSN by default, so the test event of INSTALL.md uses the ingest
+/// protocol v1 with the server key, as the README does.
+#[test]
+fn install_md_sends_the_test_event_with_the_v1_batch() {
+    let step = section(INSTALL, "## 6. Send a test event");
+    let readme = section(README, "### Send a test event");
+
+    assert!(!step.contains("/envelope/"), "{step}");
+    assert!(!step.contains("X-Sentry-Auth"), "{step}");
+    let command = fenced(step, "bash").replace("https://errors.example.com", "https://mothtrap.example.com");
+    assert_eq!(command, fenced(readme, "bash"));
+}
+
 #[test]
 fn install_md_tells_the_agent_to_use_the_proxy_mode() {
     assert!(INSTALL.contains("| `MOTHTRAP_PROXY` |"));

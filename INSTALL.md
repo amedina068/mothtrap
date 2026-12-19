@@ -270,21 +270,20 @@ For a short summary of the instance, run `mothtrap status --json --no-interactio
 
 ## 6. Send a test event
 
-Send one test event to the first project. Use the DSN from step 4. The key is the part before `@`. The project id is the last part of the path.
+Send one test event to the first project with the ingest protocol v1. Use `project.mothtrap.url` and `project.mothtrap.server_key` from step 4. Replace `mts_...` with the server key.
 
 ```bash
-id=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-printf '{"event_id":"%s"}\n{"type":"event"}\n{"event_id":"%s","level":"error","platform":"other","message":"Mothtrap test event"}\n' "$id" "$id" \
-  | curl -sS 'https://errors.example.com/api/<project id>/envelope/' \
-      -H 'Content-Type: application/x-sentry-envelope' \
-      -H 'X-Sentry-Auth: Sentry sentry_version=7, sentry_key=<key>, sentry_client=curl/1.0' \
-      --data-binary @-
+curl -sS -X POST 'https://errors.example.com/api/ingest/v1/batch' \
+  -H 'Authorization: Bearer mts_...' \
+  -H 'Content-Type: application/json' \
+  -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Mothtrap test event"}}}]}'
 ```
 
-- The answer is `200` with a JSON object that has an `id`.
-- If the answer is `403`, the key is not correct. Copy the DSN again from step 4.
+- The answer is `202` with a JSON object that has `"accepted":1` and `project_id`.
+- If the answer is `401` or `403`, the key is not correct. Use the server key of step 4. A new key works after about 10 seconds, because the ingest reads the keys again every 5 seconds.
+- If `server_key` is `null` (the instance had an owner), rotate the server key on the **Keys** page of the project.
 - If the answer is `429`, wait for the seconds in the `Retry-After` header. Then send again.
-- After 5 seconds, the event shows on the first-run page of the project: `<app_url>/projects/<project id>/first-event`.
+- After 5 seconds, the event shows on the first-run page of the project: `<app_url>/projects/<project_id>/first-event`.
 
 ## 7. Connect the MCP server
 
@@ -333,7 +332,7 @@ Give the human these items:
 - The app URL: `https://<domain>`, or `http://localhost:<port>`. The port is `MOTHTRAP_HTTP_PORT`, `8080` by default.
 - In proxy mode: the web server, the path of the config file and the port of the container on `127.0.0.1`.
 - The `login_url` from step 4. It works one time, for 15 minutes.
-- The DSN, the Rollbar endpoints and the Rollbar token of the first project.
+- The Mothtrap URL, the server key and the browser key of the first project. If you used `--legacy-keys`, also the DSN, the Rollbar endpoints and the Rollbar token.
 - The next step: "Log in. The first-run page shows the SDK snippets for your app. To add people, open Members and copy an invitation link."
 - The `connect.env` and `connect.claude` lines, if the human runs the agent on another computer.
 - The results of step 5 that are not `ok`.
