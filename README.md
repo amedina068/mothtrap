@@ -425,15 +425,188 @@ docker run -d --name mothtrap --restart unless-stopped \
 
 HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN` is the only required variable. The app derives the URL and the cookie settings from it. The Mothtrap URL of each project uses the same host.
 
-- To put the app behind your own proxy, set `CADDY_ENABLED=false` and send the traffic to port 8080. The proxy must send the ingest route `/api/ingest/v1/batch` to the same port. Until v1.0.0, this also applies to the legacy routes `/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`.
-- If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `mothtrap doctor` warns when requests come from a private address that is not a trusted proxy.
-- Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `mothtrap doctor` warns about `*`.
+- If nginx, Apache or Caddy already uses ports 80 and 443, read [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy). The same section tells how to set `TRUSTED_PROXIES` for your own proxy.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord, Telegram and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/mothtrap .`
+
+### Behind nginx, Apache or Caddy
+
+If nginx, Apache or Caddy already uses ports 80 and 443 on the server, run Mothtrap behind it. The other sites of the server do not change.
+
+1. Point a DNS A record for the domain to the server.
+2. Run the installer with the domain and the name of the web server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
+  | bash -s -- --domain=errors.example.com --proxy=nginx
+```
+
+3. Install the config of the web server with the commands that the installer prints. The sections below show the same config and commands for port 8080.
+4. Open the setup URL and create the owner account.
+5. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
+
+Use `--proxy=apache` or `--proxy=caddy` for the other web servers. `--proxy=auto` finds the web server. If you give a domain with no `--proxy`, and port 80 or 443 is in use, the installer finds the web server and asks to use this mode. With `--non-interactive`, it uses this mode with no question when it finds nginx, Apache or Caddy. For another process on port 80 or 443, it stops and tells you to add `--proxy`.
+
+In this mode, the installer does these steps:
+
+- It starts the container on `127.0.0.1:8080`. If port 8080 is in use, it uses the next free port and prints it. `MOTHTRAP_HTTP_PORT` sets the first port to try.
+- It sets `APP_URL=https://errors.example.com`. The bundled Caddy stays off.
+- It sets `TRUSTED_PROXIES` to the gateway of the Docker network, for example `172.17.0.1`. The web server reaches the container from this address. Without it, the login limit and the other IP limits see the web server, not the client. With `--network`, the installer also adds the gateway of that network.
+- It writes the config of the web server to `./mothtrap-<server>.conf`. If the current folder is not writable, it writes the file to the home folder.
+- It prints the commands that install the config. It does not change the web server.
+
+An `APP_URL` or a `TRUSTED_PROXIES` in the file of `--env-file` wins over the value of the installer. `TRUSTED_PROXIES` accepts a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`. Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client.
+
+Each config sends all the paths to the app: the dashboard, the API, the MCP server, the ingest route `/api/ingest/v1/batch`, the GitHub webhook and, until v1.0.0, the legacy routes `/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`.
+
+A request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, comes from the gateway with no `X-Forwarded-For`. After such a request, the `trusted_proxies` check of `doctor` shows a warning about the gateway address for one day.
+
+#### nginx
+
+```nginx
+# Mothtrap behind nginx. The README of Mothtrap has the install steps.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name errors.example.com;
+
+    # The source map upload of Mothtrap accepts up to 50 MiB.
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+```
+
+On Debian and Ubuntu:
+
+```bash
+sudo install -m 644 mothtrap-nginx.conf /etc/nginx/sites-available/mothtrap.conf
+sudo ln -sf /etc/nginx/sites-available/mothtrap.conf /etc/nginx/sites-enabled/mothtrap.conf
+```
+
+On RHEL, Rocky Linux, AlmaLinux and Fedora:
+
+```bash
+sudo install -m 644 mothtrap-nginx.conf /etc/nginx/conf.d/mothtrap.conf
+sudo setsebool -P httpd_can_network_connect 1
+```
+
+If `/etc/nginx/sites-enabled` does not exist, for example with the packages of nginx.org, use the `conf.d` path. Then test the config, reload nginx and get the TLS certificate:
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+sudo certbot --nginx -d errors.example.com
+```
+
+- certbot adds the TLS lines to the server block and a redirect from http to https.
+- The default body limit of nginx is 1 MB. Without `client_max_body_size 50m`, the SDKs get `413`. An ingest batch can have 20 MiB, and a source map upload 50 MiB.
+- `X-Forwarded-Proto $scheme` tells the app that the client uses https. The app then makes https links.
+
+#### Apache
+
+```apache
+# Mothtrap behind Apache. The README of Mothtrap has the install steps.
+# The config needs the modules proxy, proxy_http and headers.
+<VirtualHost *:80>
+    ServerName errors.example.com
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout 300
+    ProxyPass / http://127.0.0.1:8080/
+    ProxyPassReverse / http://127.0.0.1:8080/
+    RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+
+    # The source map upload of Mothtrap accepts up to 50 MiB.
+    LimitRequestBody 52428800
+</VirtualHost>
+```
+
+On Debian and Ubuntu:
+
+```bash
+sudo install -m 644 mothtrap-apache.conf /etc/apache2/sites-available/mothtrap.conf
+sudo a2enmod proxy proxy_http headers
+sudo a2ensite mothtrap
+sudo apache2ctl configtest
+sudo systemctl reload apache2
+```
+
+On RHEL, Rocky Linux, AlmaLinux and Fedora:
+
+```bash
+sudo install -m 644 mothtrap-apache.conf /etc/httpd/conf.d/mothtrap.conf
+sudo setsebool -P httpd_can_network_connect 1
+sudo apachectl configtest
+sudo systemctl reload httpd
+```
+
+Then get the TLS certificate:
+
+```bash
+sudo certbot --apache -d errors.example.com
+```
+
+- certbot copies the virtual host to a TLS virtual host. There, `expr=%{REQUEST_SCHEME}` sends `X-Forwarded-Proto: https`.
+- Apache sends `X-Forwarded-For` and `X-Forwarded-Host` by itself.
+
+#### Caddy
+
+```caddy
+# Mothtrap behind Caddy. The README of Mothtrap has the install steps.
+# Caddy gets the TLS certificate of the domain.
+errors.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+These commands put the config in `/etc/caddy/sites/` and add one `import` line to `/etc/caddy/Caddyfile`:
+
+```bash
+sudo mkdir -p /etc/caddy/sites
+sudo install -m 644 mothtrap-caddy.conf /etc/caddy/sites/mothtrap.caddy
+grep -qxF 'import /etc/caddy/sites/*.caddy' /etc/caddy/Caddyfile || printf '\nimport /etc/caddy/sites/*.caddy\n' | sudo tee -a /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+```
+
+Caddy gets the TLS certificate on the first request. It sends the `X-Forwarded-*` headers by itself and has no body limit.
+
+#### With Docker Compose
+
+`docker-compose.image.yml` also runs behind a web server on the host. Its container listens on `127.0.0.1:8080`, and the bundled Caddy is off.
+
+1. Put `docker-compose.image.yml` in an empty folder with the name `mothtrap`.
+2. In the same folder, write a `.env` file with these lines:
+
+```bash
+APP_URL=https://errors.example.com
+APP_PORT=8080
+```
+
+3. Start the stack: `docker compose -f docker-compose.image.yml up -d`.
+4. Find the gateway of the Compose network. The name of the network is `<folder>_default`:
+
+```bash
+docker network inspect mothtrap_default --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+5. Add the gateway to `.env`, for example `TRUSTED_PROXIES=172.18.0.1`.
+6. Start the stack again: `docker compose -f docker-compose.image.yml up -d`.
+7. Install the config of your web server from the sections above. If `APP_PORT` is not `8080`, change the port in the config.
 
 ## Server size
 

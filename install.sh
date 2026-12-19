@@ -14,6 +14,8 @@
 #                           for example the MAIL_* or the Postgres settings.
 #   --network=<name>        Attach the container to this Docker network, for
 #                           example the network of the mail server.
+#   --proxy=<server>        Run behind the web server of the host: nginx,
+#                           apache, caddy or auto. It needs a domain.
 #   --dry-run               Print each docker command. Change nothing.
 #   --help                  Show this help.
 #
@@ -21,6 +23,7 @@
 #   APP_DOMAIN              The domain, for example errors.example.com.
 #   MOTHTRAP_ENV_FILE       The same as --env-file.
 #   MOTHTRAP_NETWORK        The same as --network. Default: none
+#   MOTHTRAP_PROXY          The same as --proxy. Default: none
 #   MOTHTRAP_IMAGE          The image. Default: ghcr.io/amedina068/mothtrap
 #   MOTHTRAP_VERSION        The image tag. Default: latest
 #   MOTHTRAP_CONTAINER      The container name. Default: mothtrap
@@ -37,6 +40,13 @@
 # "rustybar". When no variable names the container or the volume, the script
 # looks for them. It keeps the old volume, and it replaces the old container
 # with the container "mothtrap".
+#
+# When nginx, Apache or Caddy holds port 80 or 443, the script can install
+# Mothtrap behind that web server (proxy mode). The container then listens on
+# 127.0.0.1 only, and the script writes a config for the web server to
+# ./mothtrap-<server>.conf ($HOME when the current folder is not writable).
+# It prints the commands that install the config. It does not change the web
+# server itself.
 #
 # You can run the script again. It replaces the container and keeps the volume.
 # This is also the upgrade procedure, also from v0.2.0 (the PHP image): the
@@ -95,6 +105,13 @@ OLD_CONTAINER=""
 PORTS=()
 APP_URL=""
 SETUP_URL=""
+# Proxy mode: nginx, apache, caddy, or auto until the script finds the server.
+PROXY="${MOTHTRAP_PROXY:-}"
+PROXY_FILE=""
+TRUSTED_PROXIES=""
+# true when the env file sets APP_URL. Then the script passes no -e APP_URL,
+# because -e wins over --env-file.
+APP_URL_FROM_FILE=false
 
 # ---------------------------------------------------------------------------
 # Output
@@ -233,7 +250,7 @@ usage() {
     cat <<'EOF'
 Installs Mothtrap on a server with Docker.
 
-Usage: install.sh [--domain=<host>] [--non-interactive] [--network=<name>] [--dry-run]
+Usage: install.sh [--domain=<host>] [--non-interactive] [--network=<name>] [--proxy=<server>] [--dry-run]
 
 Options:
   --domain=<host>         Use this domain. The script does not ask.
@@ -242,6 +259,12 @@ Options:
                           for example the MAIL_* or the Postgres settings.
   --network=<name>        Attach the container to this Docker network on each
                           run, for example the network of the mail server.
+  --proxy=<server>        Run behind the web server of the host: nginx, apache,
+                          caddy or auto. It needs a domain. The container
+                          listens on 127.0.0.1, and the script writes the
+                          config of the web server to ./mothtrap-<server>.conf.
+                          When port 80 or 443 is in use, the script finds the
+                          web server and proposes this mode.
   --dry-run               Print each docker command. Change nothing.
   --help                  Show this help.
 
@@ -249,12 +272,14 @@ Environment variables:
   APP_DOMAIN              The domain. Empty means localhost.
   MOTHTRAP_ENV_FILE       The same as --env-file.
   MOTHTRAP_NETWORK        The same as --network. Default: none
+  MOTHTRAP_PROXY          The same as --proxy. Default: none
   MOTHTRAP_IMAGE          Default: ghcr.io/amedina068/mothtrap
   MOTHTRAP_VERSION        Default: latest
   MOTHTRAP_CONTAINER      Default: mothtrap
   MOTHTRAP_VOLUME         Default: mothtrap, or the volume rustybar of an
                           older install
-  MOTHTRAP_HTTP_PORT      The HTTP port for localhost. Default: 8080
+  MOTHTRAP_HTTP_PORT      The HTTP port for localhost and proxy mode.
+                          Default: 8080, or the next free port
   MOTHTRAP_LOG_FILE       Default: a new file in ~/.local/state/mothtrap
   MOTHTRAP_WAIT_SECONDS   Default: 300
 
@@ -293,6 +318,12 @@ parse_args() {
                 MOTHTRAP_NETWORK="$2"
                 shift
                 ;;
+            --proxy=*) PROXY="${1#*=}" ;;
+            --proxy)
+                [ $# -ge 2 ] || die "The option --proxy needs a value." "Use --proxy=nginx, --proxy=apache, --proxy=caddy or --proxy=auto."
+                PROXY="$2"
+                shift
+                ;;
             -h | --help)
                 usage
                 exit 0
@@ -306,6 +337,12 @@ parse_args() {
     if [ -n "$MOTHTRAP_NETWORK" ] && ! printf '%s' "$MOTHTRAP_NETWORK" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]*$'; then
         die "\"$MOTHTRAP_NETWORK\" is not a valid Docker network name." "Use the name that docker network ls shows, for example mail-net."
     fi
+
+    PROXY="$(printf '%s' "$PROXY" | tr '[:upper:]' '[:lower:]')"
+    case "$PROXY" in
+        "" | nginx | apache | caddy | auto) ;;
+        *) die "\"$PROXY\" is not a valid value for --proxy." "Use --proxy=nginx, --proxy=apache, --proxy=caddy or --proxy=auto." ;;
+    esac
 
     # With curl | bash, stdin is the script. The script reads the answer from
     # the terminal. If there is no terminal, it asks nothing.
@@ -473,24 +510,31 @@ check_ports() {
     fi
 
     if [ "$DOMAIN" = "localhost" ]; then
-        local port="$MOTHTRAP_HTTP_PORT" last=$((MOTHTRAP_HTTP_PORT + 20))
-        while [ "$port" -le "$last" ]; do
-            if [[ "$owned" == *" $port "* ]] || ! port_in_use "$port"; then
-                break
-            fi
-            port=$((port + 1))
-        done
-        if [ "$port" -gt "$last" ]; then
-            check_failed "The ports $MOTHTRAP_HTTP_PORT to $last are in use." "Set MOTHTRAP_HTTP_PORT to a free port."
-            port="$MOTHTRAP_HTTP_PORT"
-        elif [ "$port" != "$MOTHTRAP_HTTP_PORT" ]; then
-            warn "Port $MOTHTRAP_HTTP_PORT is in use. The script uses port $port."
-        fi
-        MOTHTRAP_HTTP_PORT="$port"
-        # Localhost mode listens on the loopback interface of the host only.
-        PORTS=("127.0.0.1:$MOTHTRAP_HTTP_PORT:8080")
+        pick_port "$owned"
         APP_URL="http://localhost:$MOTHTRAP_HTTP_PORT"
+        app_url_from_env_file
         step_done "Port $MOTHTRAP_HTTP_PORT is free"
+        return
+    fi
+
+    if [ -z "$PROXY" ]; then
+        detect_proxy "$owned"
+    fi
+
+    if [ -n "$PROXY" ]; then
+        if [ "$PROXY" = "auto" ]; then
+            resolve_auto_proxy "$owned"
+        fi
+        pick_port "$owned"
+        # The port never changes the URL: the web server answers on 443.
+        APP_URL="https://$DOMAIN"
+        app_url_from_env_file
+        find_trusted_proxies
+        if [ -n "$(env_file_value APP_DOMAIN)" ]; then
+            warn "The env file sets APP_DOMAIN. Then the image also starts its own Caddy. Remove APP_DOMAIN from the env file."
+        fi
+        check_dns
+        step_done "Port $MOTHTRAP_HTTP_PORT is free. Mothtrap runs behind $(server_label "$PROXY")"
         return
     fi
 
@@ -505,6 +549,202 @@ check_ports() {
 
     check_dns
     step_done "Ports 80 and 443 are free"
+}
+
+# Finds the first free port from MOTHTRAP_HTTP_PORT up, in 20 steps. A port of
+# the old container is free, because the new container gets it. The container
+# listens on the loopback interface of the host only.
+pick_port() {
+    local owned="$1" port="$MOTHTRAP_HTTP_PORT" last=$((MOTHTRAP_HTTP_PORT + 20))
+    while [ "$port" -le "$last" ]; do
+        if [[ "$owned" == *" $port "* ]] || ! port_in_use "$port"; then
+            break
+        fi
+        port=$((port + 1))
+    done
+    if [ "$port" -gt "$last" ]; then
+        check_failed "The ports $MOTHTRAP_HTTP_PORT to $last are in use." "Set MOTHTRAP_HTTP_PORT to a free port."
+        port="$MOTHTRAP_HTTP_PORT"
+    elif [ "$port" != "$MOTHTRAP_HTTP_PORT" ]; then
+        warn "Port $MOTHTRAP_HTTP_PORT is in use. The script uses port $port."
+    fi
+    MOTHTRAP_HTTP_PORT="$port"
+    PORTS=("127.0.0.1:$MOTHTRAP_HTTP_PORT:8080")
+}
+
+# Prints the value of one variable of the env file, or nothing. Docker reads
+# the file with no quotes and with no expansion, and it removes the spaces at
+# the start of a line. The last line for a name wins.
+env_file_value() {
+    if [ -z "$MOTHTRAP_ENV_FILE" ] || [ ! -r "$MOTHTRAP_ENV_FILE" ]; then
+        return 0
+    fi
+    sed -n "s/^[[:space:]]*$1=//p" "$MOTHTRAP_ENV_FILE" | tail -n 1 | tr -d '\r'
+}
+
+# An APP_URL in the env file wins over the default URL of the mode.
+app_url_from_env_file() {
+    local value
+    value="$(env_file_value APP_URL)"
+    if [ -n "$value" ]; then
+        APP_URL="${value%/}"
+        APP_URL_FROM_FILE=true
+        info "APP_URL: $APP_URL (from $MOTHTRAP_ENV_FILE)"
+    fi
+}
+
+server_label() {
+    case "$1" in
+        apache) echo "Apache" ;;
+        caddy) echo "Caddy" ;;
+        *) echo "nginx" ;;
+    esac
+}
+
+# Prints nginx, apache or caddy for the name of a web server process.
+server_kind() {
+    case "$1" in
+        nginx | openresty) echo "nginx" ;;
+        apache2 | httpd) echo "apache" ;;
+        caddy) echo "caddy" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Prints the kind of the web server that runs on the host, or nothing when no
+# web server runs, or when web servers of two kinds run.
+running_web_server() {
+    command -v pgrep >/dev/null 2>&1 || return 0
+    local found="" name kind
+    for name in nginx openresty apache2 httpd caddy; do
+        if pgrep -x "$name" >/dev/null 2>&1; then
+            kind="$(server_kind "$name")"
+            if [ -n "$found" ] && [ "$found" != "$kind" ]; then
+                return 0
+            fi
+            found="$kind"
+        fi
+    done
+    printf '%s' "$found"
+}
+
+# Prints the kind of the web server on a port, "other" for another process,
+# or nothing. ss shows the process only to root. Without it, the script looks
+# for the process names.
+port_owner() {
+    local name=""
+    if command -v ss >/dev/null 2>&1; then
+        name="$(ss -ltnpH "sport = :$1" 2>/dev/null | grep -o 'users:(("[^"]*"' | head -n 1 | sed 's/^users:(("//; s/"$//' || true)"
+    fi
+    if [ -n "$name" ]; then
+        server_kind "$name" || echo "other"
+        return 0
+    fi
+    running_web_server
+}
+
+# Domain mode with a web server on port 80 or 443: in a terminal, the script
+# asks to install behind that web server. With no terminal, it switches to
+# proxy mode for nginx, Apache or Caddy, and stops for another process.
+detect_proxy() {
+    local owned="$1" port owner answer
+    for port in 80 443; do
+        if [[ "$owned" == *" $port "* ]] || ! port_in_use "$port"; then
+            continue
+        fi
+        owner="$(port_owner "$port")"
+        if [ "$owner" = "other" ]; then
+            owner=""
+        fi
+
+        if [ "$INTERACTIVE" = true ]; then
+            if [ -n "$owner" ]; then
+                printf '\n      Port %s is in use by %s. Install Mothtrap behind %s? [Y/n] ' "$port" "$(server_label "$owner")" "$(server_label "$owner")"
+            else
+                printf '\n      Port %s is in use. Install Mothtrap behind the web server on this port? [Y/n] ' "$port"
+            fi
+            read -r answer </dev/tty || answer=""
+            log "ASK proxy mode, answer: $answer"
+            case "$answer" in
+                [Nn]*)
+                    check_failed "Port $port is in use. Automatic HTTPS needs ports 80 and 443." "Stop the web server on this port, for example: sudo systemctl stop nginx"
+                    return
+                    ;;
+            esac
+            if [ -z "$owner" ]; then
+                owner="nginx"
+                warn "The script cannot find the web server. It writes a config for nginx."
+            fi
+            PROXY="$owner"
+            return
+        fi
+
+        if [ -n "$owner" ]; then
+            warn "Port $port is in use by $(server_label "$owner"). The script installs Mothtrap behind $(server_label "$owner")."
+            PROXY="$owner"
+            return
+        fi
+        check_failed "Port $port is in use. Automatic HTTPS needs ports 80 and 443." "Run the script again with --proxy=nginx, --proxy=apache or --proxy=caddy. Or stop the web server on this port."
+        return
+    done
+}
+
+# --proxy=auto: the web server on port 80 or 443, or the web server that runs.
+resolve_auto_proxy() {
+    local owned="$1" port owner busy=false
+    for port in 80 443; do
+        if [[ "$owned" == *" $port "* ]] || ! port_in_use "$port"; then
+            continue
+        fi
+        busy=true
+        owner="$(port_owner "$port")"
+        if [ -n "$owner" ] && [ "$owner" != "other" ]; then
+            PROXY="$owner"
+            info "Web server: $(server_label "$PROXY") on port $port"
+            return
+        fi
+    done
+
+    owner="$(running_web_server)"
+    if [ -n "$owner" ]; then
+        PROXY="$owner"
+        info "Web server: $(server_label "$PROXY")"
+    elif [ "$busy" = true ]; then
+        PROXY="nginx"
+        warn "The script cannot find the web server on port 80 or 443. It writes a config for nginx."
+    else
+        die "The script found no nginx, Apache or Caddy on this server." "Use --proxy=nginx, --proxy=apache or --proxy=caddy."
+    fi
+}
+
+# The web server on the host reaches the container from the gateway of the
+# Docker network, not from 127.0.0.1. The app trusts X-Forwarded-For only
+# from the loopback and from TRUSTED_PROXIES. The script never uses "*".
+find_trusted_proxies() {
+    if [ -n "$(env_file_value TRUSTED_PROXIES)" ]; then
+        info "TRUSTED_PROXIES: from $MOTHTRAP_ENV_FILE"
+        return
+    fi
+
+    local networks=(bridge) network gateways gateway
+    if [ -n "$MOTHTRAP_NETWORK" ]; then
+        networks+=("$MOTHTRAP_NETWORK")
+    fi
+    for network in "${networks[@]}"; do
+        read -r -a gateways <<<"$(probe docker network inspect --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' "$network" 2>/dev/null || true)"
+        for gateway in ${gateways[@]+"${gateways[@]}"}; do
+            case ",$TRUSTED_PROXIES," in
+                *",$gateway,"*) ;;
+                *) TRUSTED_PROXIES="${TRUSTED_PROXIES:+$TRUSTED_PROXIES,}$gateway" ;;
+            esac
+        done
+    done
+
+    if [ -n "$TRUSTED_PROXIES" ]; then
+        info "TRUSTED_PROXIES: $TRUSTED_PROXIES (the gateway of the Docker network)"
+    else
+        warn "The script cannot read the gateway of the Docker network. Set TRUSTED_PROXIES in the env file, for example TRUSTED_PROXIES=172.17.0.1."
+    fi
 }
 
 # Shows a warning when DNS has no record for the domain.
@@ -558,9 +798,18 @@ start_container() {
     if [ -n "$MOTHTRAP_ENV_FILE" ]; then
         args+=(--env-file "$MOTHTRAP_ENV_FILE")
     fi
+    # -e wins over --env-file, so an APP_URL of the env file gets no -e.
     if [ "$DOMAIN" = "localhost" ]; then
-        if [ "$MOTHTRAP_HTTP_PORT" != "8080" ]; then
+        if [ "$MOTHTRAP_HTTP_PORT" != "8080" ] && [ "$APP_URL_FROM_FILE" = false ]; then
             args+=(-e "APP_URL=$APP_URL")
+        fi
+    elif [ -n "$PROXY" ]; then
+        # No APP_DOMAIN: the bundled Caddy stays off.
+        if [ "$APP_URL_FROM_FILE" = false ]; then
+            args+=(-e "APP_URL=$APP_URL")
+        fi
+        if [ -n "$TRUSTED_PROXIES" ]; then
+            args+=(-e "TRUSTED_PROXIES=$TRUSTED_PROXIES")
         fi
     else
         args+=(-e "APP_DOMAIN=$DOMAIN")
@@ -627,6 +876,146 @@ read_setup_url() {
     fi
 }
 
+# Prints the config of the web server. The README has the same text for
+# errors.example.com and port 8080, and tests/install_docs.rs compares them.
+proxy_config() {
+    local port="$MOTHTRAP_HTTP_PORT" domain="$DOMAIN"
+    case "$PROXY" in
+        nginx)
+            cat <<EOF
+# Mothtrap behind nginx. The README of Mothtrap has the install steps.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $domain;
+
+    # The source map upload of Mothtrap accepts up to 50 MiB.
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://127.0.0.1:$port;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+EOF
+            ;;
+        apache)
+            cat <<EOF
+# Mothtrap behind Apache. The README of Mothtrap has the install steps.
+# The config needs the modules proxy, proxy_http and headers.
+<VirtualHost *:80>
+    ServerName $domain
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout 300
+    ProxyPass / http://127.0.0.1:$port/
+    ProxyPassReverse / http://127.0.0.1:$port/
+    RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+
+    # The source map upload of Mothtrap accepts up to 50 MiB.
+    LimitRequestBody 52428800
+</VirtualHost>
+EOF
+            ;;
+        caddy)
+            cat <<EOF
+# Mothtrap behind Caddy. The README of Mothtrap has the install steps.
+# Caddy gets the TLS certificate of the domain.
+$domain {
+    reverse_proxy 127.0.0.1:$port
+}
+EOF
+            ;;
+    esac
+}
+
+# Prints the commands that install the config of the web server. They add one
+# site and change no other site.
+proxy_commands() {
+    local file="$PROXY_FILE" label
+    label="$(server_label "$PROXY")"
+    printf 'Install the %s config. It adds one site and changes no other site.\n' "$label"
+    case "$PROXY" in
+        nginx)
+            cat <<EOF
+On Debian and Ubuntu:
+  sudo install -m 644 $file /etc/nginx/sites-available/mothtrap.conf
+  sudo ln -sf /etc/nginx/sites-available/mothtrap.conf /etc/nginx/sites-enabled/mothtrap.conf
+On RHEL, Rocky Linux, AlmaLinux and Fedora:
+  sudo install -m 644 $file /etc/nginx/conf.d/mothtrap.conf
+  sudo setsebool -P httpd_can_network_connect 1
+Then test the config, reload nginx and get the TLS certificate:
+  sudo nginx -t
+  sudo systemctl reload nginx
+  sudo certbot --nginx -d $DOMAIN
+EOF
+            ;;
+        apache)
+            cat <<EOF
+On Debian and Ubuntu:
+  sudo install -m 644 $file /etc/apache2/sites-available/mothtrap.conf
+  sudo a2enmod proxy proxy_http headers
+  sudo a2ensite mothtrap
+  sudo apache2ctl configtest
+  sudo systemctl reload apache2
+On RHEL, Rocky Linux, AlmaLinux and Fedora:
+  sudo install -m 644 $file /etc/httpd/conf.d/mothtrap.conf
+  sudo setsebool -P httpd_can_network_connect 1
+  sudo apachectl configtest
+  sudo systemctl reload httpd
+Then get the TLS certificate:
+  sudo certbot --apache -d $DOMAIN
+EOF
+            ;;
+        caddy)
+            cat <<EOF
+  sudo mkdir -p /etc/caddy/sites
+  sudo install -m 644 $file /etc/caddy/sites/mothtrap.caddy
+  grep -qxF 'import /etc/caddy/sites/*.caddy' /etc/caddy/Caddyfile || printf '\nimport /etc/caddy/sites/*.caddy\n' | sudo tee -a /etc/caddy/Caddyfile
+  sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  sudo systemctl reload caddy
+Caddy gets the TLS certificate on the first request.
+EOF
+            ;;
+    esac
+    cat <<EOF
+Then check the proxy:
+  docker exec $MOTHTRAP_CONTAINER mothtrap doctor
+EOF
+}
+
+# Writes the config of the web server to ./mothtrap-<server>.conf, or to the
+# home folder when the current folder is not writable. A dry run prints it.
+write_proxy_config() {
+    [ -n "$PROXY" ] || return 0
+
+    local name="mothtrap-$PROXY.conf" dir="$PWD"
+    if [ ! -w "$dir" ] && [ -n "${HOME:-}" ]; then
+        dir="$HOME"
+    fi
+    PROXY_FILE="$dir/$name"
+
+    printf '\n'
+    if [ "$DRY_RUN" = true ]; then
+        info "Without --dry-run, the script writes the $(server_label "$PROXY") config to $PROXY_FILE:"
+        proxy_config | sed 's/^/        /'
+        return
+    fi
+
+    if [ -L "$PROXY_FILE" ]; then
+        die "The file $PROXY_FILE is a symbolic link." "Remove the link. Then run the script again."
+    fi
+    proxy_config >"$PROXY_FILE" || die "The script cannot write $PROXY_FILE." "Run the script in a folder that you can write to."
+    log "WROTE $PROXY_FILE"
+    info "The $(server_label "$PROXY") config is in $PROXY_FILE."
+}
+
 summary() {
     local seconds=$((($(now_ms) - INSTALL_STARTED) / 1000))
     local lines=()
@@ -642,6 +1031,12 @@ summary() {
         lines+=("Setup URL:  $SETUP_URL")
     else
         lines+=("Log in:     $APP_URL/login")
+    fi
+    if [ -n "$PROXY" ]; then
+        lines+=("Proxy:      $(server_label "$PROXY") to 127.0.0.1:$MOTHTRAP_HTTP_PORT")
+        lines+=("Config:     $PROXY_FILE")
+        lines+=("")
+        lines+=("Install the $(server_label "$PROXY") config with the commands below.")
     fi
     lines+=("")
     lines+=("Back up the /data volume (\"$MOTHTRAP_VOLUME\").")
@@ -680,6 +1075,11 @@ summary() {
         printf '│  %-*s  │\n' "$width" "$line"
     done
     printf '└%s┘\n' "$border"
+    if [ -n "$PROXY" ]; then
+        printf '\n'
+        proxy_commands
+        printf '\n'
+    fi
     printf '%sInstall log: %s%s\n\n' "$DIM" "$MOTHTRAP_LOG_FILE" "$RESET"
 }
 
@@ -704,6 +1104,9 @@ main() {
 
     ask_domain
     log "DOMAIN $DOMAIN"
+    if [ -n "$PROXY" ] && [ "$DOMAIN" = "localhost" ]; then
+        die "The option --proxy needs a domain." "Add --domain=errors.example.com, or set APP_DOMAIN."
+    fi
 
     check_system
     check_ports
@@ -711,6 +1114,7 @@ main() {
     start_container
     wait_until_ready
     read_setup_url
+    write_proxy_config
     summary
     log "DONE"
 }

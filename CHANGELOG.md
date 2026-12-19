@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `install.sh --proxy=<nginx|apache|caddy|auto>` installs Mothtrap behind the web server of the host. The container listens on `127.0.0.1:<port>` (8080, or the next free port). The installer sets `APP_URL=https://<domain>` and `TRUSTED_PROXIES` to the gateway of the Docker network, and keeps the bundled Caddy off. It writes the config of the web server to `./mothtrap-<server>.conf` and prints the commands that install it, test it, reload the server and get the certificate. It does not change the web server. `MOTHTRAP_PROXY` does the same.
+- With a domain, if nginx, Apache or Caddy holds port 80 or 443, the installer asks to install behind it. With no terminal, it switches to proxy mode and prints a warning line. For another process, it stops and names `--proxy`.
+- README, "Behind nginx, Apache or Caddy": the three configs, the install commands for Debian and RHEL, the TLS step, the doctor check and the Compose stack behind a web server. INSTALL.md tells the agent to find the web server and to install the config with the approval of the human.
+- `scripts/test-proxies.sh <image>` runs the image behind real nginx, Apache and Caddy containers. CI runs it in the Docker job.
+
+### Fixed
+
+- `install.sh`: an `APP_URL` in the file of `--env-file` now wins in localhost mode with a port that is not 8080. Before, `-e APP_URL=http://localhost:<port>` replaced it.
+
 ## [0.6.0] - 2026-12-18
 
 Mothtrap v0.6.0 connects issues to code. It adds the GitHub App (code links, suspect commits, GitHub tickets and resolve by commit), Linear tickets, deploys (ingest protocol 1.2), source maps for JavaScript, allowed origins for a browser key, short issue ids and a Telegram alert channel.

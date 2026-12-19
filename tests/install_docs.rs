@@ -1,8 +1,93 @@
 //! The facts of README.md and INSTALL.md that the dogfood of 2026-12-15 found wrong or missing
 //! (D1 to D5). The SDK snippets have their own test in `tests/sdk_snippets.rs`.
 
+mod install_support;
+
+use install_support::{Sandbox, stderr, stdout};
+
 const README: &str = include_str!("../README.md");
 const INSTALL: &str = include_str!("../INSTALL.md");
+
+/// The text of the section from `heading` to the next heading of the same level or higher.
+fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+    let level = heading.split(' ').next().unwrap_or_default();
+    let rest = text
+        .split(&format!("\n{heading}\n"))
+        .nth(1)
+        .unwrap_or_else(|| panic!("the section {heading} exists"));
+    let mut end = rest.len();
+    for marker in (2..=level.len()).map(|count| format!("\n{} ", "#".repeat(count))) {
+        if let Some(position) = rest.find(&marker) {
+            end = end.min(position);
+        }
+    }
+
+    &rest[..end]
+}
+
+/// The first fenced block with the info string `lang`.
+fn fenced<'a>(text: &'a str, lang: &str) -> &'a str {
+    let open = format!("```{lang}\n");
+    let start = text.find(&open).unwrap_or_else(|| panic!("a {lang} block exists")) + open.len();
+    let end = text[start..].find("```").expect("the block ends") + start;
+
+    &text[start..end]
+}
+
+/// The README shows the config and the commands of `install.sh --proxy` for errors.example.com
+/// and port 8080. The test runs the installer with the fake docker and compares the text.
+#[test]
+fn the_readme_proxy_configs_are_the_output_of_the_installer() {
+    let proxies = section(README, "### Behind nginx, Apache or Caddy");
+
+    for (proxy, heading, lang, file) in [
+        ("nginx", "#### nginx", "nginx", "mothtrap-nginx.conf"),
+        ("apache", "#### Apache", "apache", "mothtrap-apache.conf"),
+        ("caddy", "#### Caddy", "caddy", "mothtrap-caddy.conf"),
+    ] {
+        let sandbox = Sandbox::new();
+        let output = sandbox.install(
+            &[
+                "--non-interactive",
+                "--domain=errors.example.com",
+                &format!("--proxy={proxy}"),
+            ],
+            &[("MOTHTRAP_HTTP_PORT", "8080"), ("MOTHTRAP_WAIT_SECONDS", "5")],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+
+        let docs = section(proxies, heading);
+        let config = sandbox.file(file).expect("the installer wrote the config");
+        assert_eq!(
+            fenced(docs, lang),
+            config,
+            "The {proxy} config in README.md is not the output of install.sh."
+        );
+
+        let folder = sandbox.path("").display().to_string();
+        let commands: Vec<String> = stdout(&output)
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("sudo ") || line.starts_with("grep "))
+            .map(|line| line.replace(&folder, ""))
+            .collect();
+        assert!(commands.len() >= 3, "{proxy}: {commands:#?}");
+        for command in commands {
+            assert!(
+                docs.contains(&format!("\n{command}\n")),
+                "README.md has no {proxy} command \"{command}\" of install.sh."
+            );
+        }
+    }
+}
+
+#[test]
+fn install_md_tells_the_agent_to_use_the_proxy_mode() {
+    assert!(INSTALL.contains("| `MOTHTRAP_PROXY` |"));
+    assert!(INSTALL.contains("--proxy=nginx"));
+    assert!(INSTALL.contains("ss -ltnp"));
+    assert!(INSTALL.contains("(README.md#behind-nginx-apache-or-caddy)"));
+}
 
 #[test]
 fn the_health_check_uses_the_port_of_the_container() {

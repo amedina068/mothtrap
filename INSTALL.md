@@ -40,6 +40,17 @@ docker info --format '{{.ServerVersion}}'
 - If `docker info` prints `permission denied`, run the next commands with `sudo`.
 - If `docker info` cannot connect to the daemon, run `sudo systemctl start docker`.
 
+If the domain is not `localhost`, find the process on ports 80 and 443:
+
+```bash
+sudo ss -ltnp '( sport = :80 or sport = :443 )'
+```
+
+- If the output is empty, use domain mode in step 3.
+- If the output shows `nginx`, `apache2`, `httpd` or `caddy`, the server already has a web server. Use proxy mode in step 3 with that server. Tell the human. Do not stop the web server.
+- If the output shows another process, for example `docker-proxy`, `haproxy` or `traefik`, stop. Ask the human which proxy sends the traffic, and if that proxy can send it to `127.0.0.1:<port>`.
+- If `sudo` is not available, run `ss -ltn` and `pgrep -a 'nginx|apache2|httpd|caddy'`. The installer also finds the web server in step 3.
+
 Then read the size of the server:
 
 ```bash
@@ -66,11 +77,19 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
   | bash -s -- --non-interactive
 ```
 
-- Exit code `0`: the app answers on `/up`. Go to step 4.
+For a domain on a server with nginx, Apache or Caddy (proxy mode). Use `--proxy=apache` or `--proxy=caddy` for the server of step 2:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
+  | APP_DOMAIN=errors.example.com bash -s -- --non-interactive --proxy=nginx
+```
+
+- Exit code `0`: the app answers on `/up`. Go to step 4. In proxy mode, first do [Install the proxy config](#install-the-proxy-config).
 - Exit code `1`: stderr has an `Error:` line and a `Fix:` line. Do the fix, then run the command again.
 - The installer writes a log with mode 600 to `~/.local/state/mothtrap/` and prints its path in the `Log:` line. Read it if the `Fix:` line is not enough. The log never holds the setup URL.
-- In localhost mode, the container listens on `127.0.0.1` of the server only, on the port of `MOTHTRAP_HTTP_PORT` (default `8080`). In domain mode, it listens on the ports 80 and 443 of all interfaces. Inside the container, the app always listens on port 8080.
-- To see each command before it runs, add `--dry-run`.
+- In localhost mode and in proxy mode, the container listens on `127.0.0.1` of the server only, on the port of `MOTHTRAP_HTTP_PORT` (default `8080`). If that port is in use, the installer takes the next free port and prints it. In domain mode, it listens on the ports 80 and 443 of all interfaces. Inside the container, the app always listens on port 8080.
+- In domain mode with no `--proxy`, if port 80 or 443 is in use by nginx, Apache or Caddy, the installer switches to proxy mode and prints a warning line.
+- To see each command before it runs, add `--dry-run`. In proxy mode, the dry run also prints the proxy config.
 
 You can run the installer again. It replaces the container and keeps the volume.
 
@@ -79,7 +98,8 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 | Variable | Default | Use |
 |---|---|---|
 | `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.6.0`, so that a second run does not upgrade. |
-| `MOTHTRAP_HTTP_PORT` | `8080` | The host port in localhost mode. |
+| `MOTHTRAP_HTTP_PORT` | `8080` | The first host port to try in localhost mode and in proxy mode. |
+| `MOTHTRAP_PROXY` | none | Proxy mode: `nginx`, `apache`, `caddy` or `auto`. It needs a domain. The option `--proxy=<server>` does the same. |
 | `MOTHTRAP_CONTAINER` | `mothtrap` | The container name. In the next steps, replace `mothtrap` after `docker exec` with this name. |
 | `MOTHTRAP_VOLUME` | `mothtrap` | The volume of `/data`. It holds the database, the event spool and the app key. When only the volume `rustybar` of an install of v0.4.0 or older exists, the installer keeps it. |
 | `MOTHTRAP_NETWORK` | none | A Docker network that the container joins, for example the network of a mail container or a webhook receiver. The network must exist. Each run makes a new container, so set it on each run. The option `--network=<name>` does the same. |
@@ -95,6 +115,21 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
 ```
 
 Use the same values each time that you run the installer for that instance. Another `MOTHTRAP_VOLUME` starts an empty instance.
+
+### Install the proxy config
+
+In proxy mode, the installer sets `APP_URL=https://<domain>` and `TRUSTED_PROXIES` (the gateway of the Docker network). It writes the config of the web server to `./mothtrap-<server>.conf`, or to the home folder if the current folder is not writable. Its last lines are the commands that install the config. [README.md, "Behind nginx, Apache or Caddy"](README.md#behind-nginx-apache-or-caddy) has the same configs and commands.
+
+1. Show the human the config file and the commands of the installer.
+2. Ask the human for approval. The commands add one site to the web server and reload it. They change no other site.
+3. After the approval, run the commands one at a time, in the order of the installer. Use the commands for the system of the server: Debian and Ubuntu, or RHEL, Rocky Linux, AlmaLinux and Fedora.
+4. If the config test fails (`nginx -t`, `apache2ctl configtest`, `apachectl configtest` or `caddy validate`), stop. Do not reload the web server. Remove the file that you copied, and tell the human the error.
+5. For nginx and Apache, `certbot` gets the TLS certificate. It needs the DNS record of step 1 and port 80 open in the firewall. If `certbot` is not installed, ask the human for approval to install it, for example `sudo apt install certbot python3-certbot-nginx`. Caddy gets the certificate by itself.
+6. Run `curl -sS -o /dev/null -w '%{http_code}' https://errors.example.com/up`. It must print `200`.
+
+- If the answer is `502`, the web server cannot reach the container. Make sure that the port in the config is the port of the installer. On RHEL, run `sudo setsebool -P httpd_can_network_connect 1`.
+- If the answer is `400` with `This address is not set up`, the web server does not send the `Host` header of the domain. Use the config of the installer with no change.
+- Do not use `curl http://127.0.0.1:<port>` for this check. A request from the server itself makes the `trusted_proxies` check of step 5 warn for one day.
 
 ### App variables
 
@@ -114,7 +149,7 @@ A change of `MOTHTRAP_ISSUE_PREFIX` changes the short id of each issue. Commit m
 
 GitHub sends the webhook of the GitHub App to `APP_URL/api/integrations/github/webhook`. Only the webhook needs a public URL. Code links, suspect commits, tickets and the deploy scan need only outbound `https` calls to GitHub.
 
-- Use domain mode (`APP_DOMAIN`), so that `APP_URL` is a public `https` address.
+- Use domain mode (`APP_DOMAIN`) or proxy mode (`--proxy`), so that `APP_URL` is a public `https` address.
 - If `APP_URL` is `localhost` or a private address, the GitHub App gets no webhook. Then resolve by commit uses deploys only.
 - If a firewall is in front of the server, allow `POST` requests from the GitHub `hooks` addresses (`https://api.github.com/meta`) to `/api/integrations/github/webhook`.
 - If you change `APP_URL` after the owner created the GitHub App, set the new webhook URL in the settings of the app on GitHub, and select **Active**.
@@ -282,6 +317,7 @@ Keep the two MCP servers apart:
 Give the human these items:
 
 - The app URL: `https://<domain>`, or `http://localhost:<port>`. The port is `MOTHTRAP_HTTP_PORT`, `8080` by default.
+- In proxy mode: the web server, the path of the config file and the port of the container on `127.0.0.1`.
 - The `login_url` from step 4. It works one time, for 15 minutes.
 - The DSN, the Rollbar endpoints and the Rollbar token of the first project.
 - The next step: "Log in. The first-run page shows the SDK snippets for your app. To add people, open Members and copy an invitation link."
@@ -360,11 +396,13 @@ Postgres does not increase the ingest limit. In the tests, Postgres wrote about 
 
 | Symptom | Action |
 |---|---|
-| `Port 80 is in use` or `Port 443 is in use` | Find the process with `sudo ss -ltnp`. Ask the human before you stop it. |
+| `Port 80 is in use` or `Port 443 is in use` | Find the process with `sudo ss -ltnp`. If it is nginx, Apache or Caddy, run the installer again with `--proxy=<server>`. For another process, ask the human. Ask the human before you stop it. |
+| The web server answers `413` to an upload | The config of the web server has a body limit of less than 50 MiB. Use the config of the installer. |
+| The web server answers `502` | The container stopped, or the port in the config is not the port of the container. Run `docker port mothtrap`. On RHEL, run `sudo setsebool -P httpd_can_network_connect 1`. |
 | `The container stopped.` | Run `docker logs --tail 50 mothtrap`. Report the last error line. |
 | The browser shows `Error 400` and `This address is not set up` | The app does not know the address in the browser. For a domain, set `APP_DOMAIN`. For the IP address of the server, set `APP_URL=http://<ip>:<port>`. To accept one more address, set `TRUSTED_HOSTS`. Then start the container again with the same volume. |
 | The browser cannot open the domain | Run `getent hosts <domain>`. It must return the IP address of the server. If not, the DNS record is missing. |
-| No HTTPS certificate | Make sure that ports 80 and 443 are open in the firewall. Caddy needs both. |
+| No HTTPS certificate | Make sure that ports 80 and 443 are open in the firewall. Caddy and certbot need both. |
 | The SDK gets `403` | The DSN or the token is not correct, or the key is not active. Copy the values from the first-run page again. |
 | The ingest does not answer | Run `docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz`. Then run `docker exec mothtrap mothtrap doctor --json`. |
 | The setup URL is lost | Run `docker exec mothtrap mothtrap setup-url --json`. |

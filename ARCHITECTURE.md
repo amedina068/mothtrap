@@ -595,7 +595,7 @@ The health check passes with `waiting: Mothtrap runs the migrations` while the s
 - `MOTHTRAP_ISSUE_PREFIX` sets the prefix of the short issue id. The default is `MOTH`. The value must match `^[A-Z][A-Z0-9]{1,9}$`, else the app does not start. The variable is newer than v0.5.0, so it has no old `RUSTYBAR_*` name.
 - `RUSTYBAR_INGEST_ADDR`, `LARAVEL_STORAGE_PATH`, `RUSTYBAR_PREPARE_ON_START` and `INERTIA_SSR_ENABLED` of v0.2.0 have no effect. The app always serves the ingest. `MOTHTRAP_INGEST` and `MOTHTRAP_INGEST_HEALTH_URL` change only the ingest check of `status` and `doctor`.
 
-`docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume.
+`docker-compose.yml` builds the same image. Its `postgres` profile adds Postgres 17. `docker-compose.image.yml` uses the published image. `install.sh` starts the container on a server, with `--domain`, `--non-interactive`, `--env-file` and `--dry-run`. An upgrade from v0.2.0 keeps the volume. With `--proxy=<server>`, or when nginx, Apache or Caddy holds port 80 or 443, the container listens on `127.0.0.1`, and the installer writes the config of that web server (`proxy_config`).
 
 ---
 
@@ -605,14 +605,15 @@ The health check passes with `waiting: Mothtrap runs the migrations` while the s
 - `tests/setup.rs`, `tests/cli_install.rs` and `tests/cli_*.rs`: the setup page, the install command and the other commands.
 - `tests/database.rs`: the migrations and the schema marker of the ingest.
 - `tests/docker_files.rs`: the defaults, the start script, the s6 services and the compose files of the image.
-- `tests/install_script.rs`: `install.sh` against a fake `docker` command.
+- `tests/install_script.rs`: `install.sh` against a fake `docker`, `ss` and `pgrep` (`tests/install_support`). `tests/install_docs.rs` compares the proxy configs of the README with the output of `install.sh`.
 - `tests/ingest/`, `tests/alerts/` and `tests/mcp/`: one test binary each, so the build links fewer binaries. `tests/ingest/` has the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app.
 - `tests/support/`: the shared setup of the feature tests. Each `workspace` function returns (User, Organization, Project). `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
 - `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary. `e2e:seed` also writes the GitHub rows of the Storefront project (`console::e2e_github`): an app whose key does not parse, so no page calls GitHub, and an issue with suspect commits, commit references and tickets.
 - `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
+- `scripts/test-proxies.sh <image>`: runs the image behind nginx, Apache and Caddy containers on the host network, with the configs of `install.sh`. It checks TLS, the forwarded client address, an ingest batch and a source map upload of 30 MB.
 - `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN. It also checks that each old project has one Mothtrap server key (shown only as a hint) and one browser key, that a rotated server key shows one time, and that the answer of the old DSN has the `Deprecation` header. With `--from-rust <tag>`, a Rust image of that tag writes the data with `install` and `demo`.
 
-CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh` and `scripts/test-upgrade.sh`.
+CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh`, `scripts/test-proxies.sh` and `scripts/test-upgrade.sh`.
 
 ---
 
