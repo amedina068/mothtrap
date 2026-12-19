@@ -28,8 +28,8 @@
 #     untrusted client, so all its requests share one count.
 #   - An ingest batch with the server key is accepted.
 #   - A source map upload of 30 MB gets 201, not 413.
-#   - A body over 50 MiB gets 413 from nginx and Apache, and from the app
-#     behind Caddy.
+#   - A body over 50 MiB gets 413 from nginx and Apache. Behind Caddy, it
+#     gets 413 from the app, or 502 when the app answers first.
 #   - The redirect of / goes to https://errors.example.com/login. Thus the
 #     app read X-Forwarded-Proto.
 # At the end, `mothtrap doctor` must show the check trusted_proxies as ok.
@@ -345,8 +345,13 @@ for proxy in nginx apache caddy; do
     code=$(through "$proxy" -o "$work/answer" -w '%{http_code}' -H 'Expect:' -X POST \
         "$base/api/v1/projects/$project_id/source-maps" -H "Authorization: Bearer $api_token" \
         -H 'Content-Type: application/octet-stream' --data-binary @"$work/body-55mb")
+    # Caddy has no body limit. The app answers 413 before it reads the body
+    # and closes the connection. If Caddy is still sending the body, Caddy
+    # answers 502. The README documents both answers.
     if [ "$code" = "413" ]; then
         pass "$proxy: a body of 55 MB gets 413"
+    elif [ "$proxy" = "caddy" ] && [ "$code" = "502" ]; then
+        pass "$proxy: a body of 55 MB gets 502 (the app answered 413 before Caddy sent the whole body)"
     else
         fail "$proxy: a body of 55 MB got $code, expected 413"
         head -c 300 "$work/answer"

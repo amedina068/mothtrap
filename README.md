@@ -620,7 +620,7 @@ sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 ```
 
-Caddy gets the TLS certificate on the first request. It sends the `X-Forwarded-*` headers by itself and has no body limit.
+Caddy gets the TLS certificate on the first request. It sends the `X-Forwarded-*` headers by itself and has no body limit. For a body over 50 MiB, Mothtrap answers `413` before it reads the body. If Caddy is still sending the body, the client gets `502`.
 
 - The commands are for the Caddy package that reads `/etc/caddy/Caddyfile`. If you configure Caddy with JSON or with the admin API, add the site there.
 - If `caddy validate` fails, do not reload Caddy. Remove `/etc/caddy/sites/mothtrap.caddy`, and correct the error.
