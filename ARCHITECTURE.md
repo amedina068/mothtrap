@@ -397,7 +397,7 @@ The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptI
 
 ### Integration routes (`src/routes/integrations.rs`)
 
-The route file has no session, no CSRF and no Inertia. `POST /api/integrations/github/webhook` takes the webhook of the GitHub App. The body limit is 2 MiB.
+The route file has no session, no CSRF and no Inertia. `POST /api/integrations/github/webhook` takes the webhook of the GitHub App. The body limit is 2 MiB. One client address can send 600 requests each minute. The count stays in the memory of the process (`services::local_rate_limit`), so a delivery writes no rate limit row.
 
 ### Health
 
@@ -608,7 +608,7 @@ The health check passes with `waiting: Mothtrap runs the migrations` while the s
 - `tests/install_script.rs`: `install.sh` against a fake `docker` command.
 - `tests/ingest/`, `tests/alerts/` and `tests/mcp/`: one test binary each, so the build links fewer binaries. `tests/ingest/` has the ingest routes, the worker, the abuse limits, the refused events and the schema wait, through the test app.
 - `tests/support/`: the shared setup of the feature tests. Each `workspace` function returns (User, Organization, Project). `crates/ingest-core` has the tests of the normalization, the scrubber and the grouping.
-- `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary.
+- `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary. `e2e:seed` also writes the GitHub rows of the Storefront project (`console::e2e_github`): an app whose key does not parse, so no page calls GitHub, and an issue with suspect commits, commit references and tickets.
 - `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
 - `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN. It also checks that each old project has one Mothtrap server key (shown only as a hint) and one browser key, that a rotated server key shows one time, and that the answer of the old DSN has the `Deprecation` header. With `--from-rust <tag>`, a Rust image of that tag writes the data with `install` and `demo`.
 

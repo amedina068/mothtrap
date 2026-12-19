@@ -23,7 +23,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::console::demo_data;
+use crate::console::{demo_data, e2e_github};
 use crate::models::{Issue, IssueId, IssueStatus, Organization, OrganizationUser, Project, ProjectId, Role, User};
 use crate::services::{instance_setup, login_link, two_factor};
 use crate::support::{event_payload, utc};
@@ -261,6 +261,7 @@ struct Fixtures {
     users: Users,
     projects: Vec<ProjectRow>,
     issues: Issues,
+    github: e2e_github::GithubFixtures,
 }
 
 /// The records that the demo does not have, as `tests/e2e/seed.php` added them.
@@ -400,6 +401,8 @@ async fn e2e_records(organization: &Organization, owner: &User) -> laravel::Resu
             .await?;
     }
 
+    let github = e2e_github::seed(organization, owner, &storefront).await?;
+
     let muted = Issue::query()
         .filter(Issue::project_id.eq(storefront.id) & Issue::status.eq(IssueStatus::Muted))
         .order_by(Issue::id)
@@ -435,6 +438,7 @@ async fn e2e_records(organization: &Organization, owner: &User) -> laravel::Resu
             javascript_url,
             system_frames,
         },
+        github,
     })
 }
 
@@ -505,19 +509,29 @@ pub async fn reset_token(user: &User) -> laravel::Result<String> {
     Ok(token)
 }
 
-/// The HMAC-SHA256 of `message` with `key`, in lowercase hex.
-/// An issue with one event in the project, as the ingest writes them. It writes no filter pair,
-/// as `tests/e2e/seed.php` did.
+/// An issue with one PHP event of release `2026.12.1` in the project, as the ingest writes them. It
+/// writes no filter pair, as `tests/e2e/seed.php` did.
 async fn issue_with_event(project: &Project, title: &str, extra: Value) -> laravel::Result<IssueId> {
+    issue_with_event_on(project, title, "php", "2026.12.1", extra).await
+}
+
+/// An issue with one event of the platform and the release in the project.
+pub(crate) async fn issue_with_event_on(
+    project: &Project,
+    title: &str,
+    platform: &str,
+    release: &str,
+    extra: Value,
+) -> laravel::Result<IssueId> {
     let now = utc::now();
     let event_id = laravel::str::uuid();
     let mut payload = json!({
         "event_id": event_id.to_string(),
         "timestamp": format!("{}.000000Z", now.strftime("%Y-%m-%dT%H:%M:%S")),
-        "platform": "php",
+        "platform": platform,
         "level": "error",
         "environment": "production",
-        "release": "2026.12.1",
+        "release": release,
     });
 
     if let (Some(payload), Value::Object(extra)) = (payload.as_object_mut(), extra) {
@@ -533,14 +547,14 @@ async fn issue_with_event(project: &Project, title: &str, extra: Value) -> larav
                 title: title,
                 culprit: "e2e",
                 level: "error",
-                platform: "php",
+                platform: platform,
                 status: "unresolved",
                 first_seen: now,
                 last_seen: now,
                 times_seen: 1,
                 users_seen: 0,
-                first_release: "2026.12.1",
-                last_release: "2026.12.1",
+                first_release: release,
+                last_release: release,
                 created_at: now,
                 updated_at: now,
             },
@@ -556,9 +570,9 @@ async fn issue_with_event(project: &Project, title: &str, extra: Value) -> larav
             received_at: now,
             occurred_at: now,
             environment: "production",
-            release: "2026.12.1",
+            release: release,
             level: "error",
-            platform: "php",
+            platform: platform,
             user_id: None::<String>,
             payload: event_payload::encode(&payload),
             payload_size: event_payload::json(&payload).len() as i64,

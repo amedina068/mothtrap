@@ -39,7 +39,9 @@ describe('FixedBy', () => {
         );
         expect(screen.getByText('Fix the refund')).toBeInTheDocument();
         expect(
-            screen.getByText('@ada · acme/shop · Release shop@1.1'),
+            screen.getByText(
+                'Deploy scan · @ada · acme/shop · Release shop@1.1',
+            ),
         ).toBeInTheDocument();
     });
 
@@ -56,6 +58,33 @@ describe('FixedBy', () => {
             screen.getByText('<img src=x onerror=alert(1)>'),
         ).toBeInTheDocument();
         expect(container.querySelector('img')).toBeNull();
+    });
+
+    it('names the source of each commit', () => {
+        render(
+            <FixedBy
+                commits={[
+                    reference({
+                        sha: 'a'.repeat(40),
+                        source: 'push',
+                        author_login: null,
+                        release: null,
+                    }),
+                    reference({
+                        sha: 'b'.repeat(40),
+                        source: 'pull_request',
+                        pull_request_number: 57,
+                        author_login: null,
+                        release: null,
+                    }),
+                ]}
+            />,
+        );
+
+        expect(screen.getByText('Push · acme/shop')).toBeInTheDocument();
+        expect(
+            screen.getByText('Pull request #57 · acme/shop'),
+        ).toBeInTheDocument();
     });
 
     it('shows a URL that is not https as no link', () => {

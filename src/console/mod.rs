@@ -6,6 +6,7 @@ mod demo;
 mod demo_data;
 mod doctor;
 pub mod e2e;
+mod e2e_github;
 pub mod envelope;
 mod install;
 mod integrations_prune;

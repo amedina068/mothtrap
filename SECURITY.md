@@ -29,6 +29,48 @@ Do not put real events, real stack traces, real DSNs or real API tokens in the r
 
 One person maintains this project, so answers are not immediate. The maintainer reads each report and replies in the advisory. If the report is correct, the maintainer prepares a fix in the private advisory and publishes a release. Then the advisory becomes public. The advisory gives you credit, unless you ask to stay anonymous.
 
+## Secrets and integrations
+
+This section describes how Mothtrap keeps the secrets of the integrations of v0.6. [docs/integrations/github.md](docs/integrations/github.md) and [docs/integrations/linear.md](docs/integrations/linear.md) give the setup.
+
+### Stored secrets
+
+| Secret | Where | Who sets it |
+|---|---|---|
+| The private key, the client secret and the webhook secret of the GitHub App | `github_apps.credentials` | GitHub, in the manifest flow of the instance owner |
+| The Linear API key | `organization_integrations.config` | An owner or an admin of the organization |
+| The Telegram bot token | `notification_channels.config` | An owner or an admin of the organization |
+
+- Each value is encrypted with `APP_KEY`: AES-256-CBC with a random IV and an HMAC-SHA256. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
+- No prop, log line, error text, REST answer or MCP answer holds a secret. The Integrations page shows only the workspace name and the last 4 characters of the Linear key.
+- A form that fails validation does not store a secret in the session as old input.
+- If `APP_KEY` is lost, Mothtrap cannot read the secrets. The owner creates the GitHub App again, and an admin pastes the Linear key again.
+- The GitHub installation tokens stay in the memory of the process for at most 55 minutes. Each token covers one task: the repositories and the permissions of that task. They never go into the database, the cache or a log.
+- The user token of the install step is used for one call, then discarded.
+
+### The GitHub webhook
+
+- Mothtrap checks `X-Hub-Signature-256` (an HMAC-SHA256 of the raw body with the webhook secret) in constant time, before it parses the JSON. A missing or wrong signature gets `401`.
+- A body larger than 2 MiB gets `413`. One client address can send at most 600 requests each minute.
+- `github_webhook_deliveries` keeps each delivery id for 7 days. GitHub signs no timestamp, so this table is the replay guard. A second delivery with the same id does nothing.
+- A commit changes only the issues of a project whose repository link has the installation, the GitHub id of the repository and the default branch of the delivery. A commit in one repository never changes an issue of a project that links to another repository.
+- The job `ApplyCommitReferences` holds only the parsed commits: the SHA, the first line of the message, the GitHub login, the pull request number and the issue ids. It holds no webhook body and no secret.
+- An installation that no Mothtrap organization claimed gets `202` and no other action.
+
+### Outbound calls
+
+- Each GitHub call goes through an SSRF guard. An app on github.com calls only `github.com` and `api.github.com`, on public addresses.
+- For a GitHub Enterprise Server, Mothtrap calls only the host that the instance owner typed. A private address is allowed for that host only. Loopback, link-local, multicast and cloud metadata addresses are always blocked.
+- The guard resolves the host one time, and the request connects only to the checked addresses. Mothtrap follows no redirect, and each URL must use `https`.
+- The Linear endpoint is fixed: `https://api.linear.app/graphql`.
+
+### Source maps
+
+- Mothtrap never downloads a source map or a script from the internet. A CI upload with an API token that has the `releases:write` ability is the only source.
+- No route serves the content of a map. The REST API lists the name, the size and the debug id only.
+- The maps are files in `MOTHTRAP_SOURCE_MAP_DIR`, named by their SHA-256. The name of an upload is never part of a path on disk.
+- Only the members of the project can see the source lines that a map gives to a stack trace.
+
 ## Scope
 
 These problems are in scope:
@@ -38,8 +80,11 @@ These problems are in scope:
 - The ingest: an event that Mothtrap accepts for a project without a valid key, an inactive key that Mothtrap accepts, or a Rollbar token that opens the Sentry routes.
 - PII scrubbing: a password, a token, a cookie, an `Authorization` header or a card number that Mothtrap stores after the default rules.
 - Script injection through event data: a message, a stack frame, a tag, a breadcrumb or a user field that runs script in the dashboard.
-- Server-side request forgery through webhook alerts, Slack, Discord or Telegram channels.
+- Server-side request forgery through webhook alerts, Slack, Discord or Telegram channels, or through the GitHub and Linear calls.
 - Leaks of a Telegram bot token, a Slack or Discord webhook URL, or a webhook signing secret.
+- Leaks of the GitHub App credentials, a GitHub installation token or the Linear API key.
+- A GitHub webhook delivery that Mothtrap accepts without a valid signature, or a commit that changes an issue of a project that links to another repository.
+- A route that serves the content of an uploaded source map, or a source map that Mothtrap downloads from the internet.
 - Leaks of API tokens, MCP tokens, setup tokens, login links or `APP_KEY`.
 - A body or an envelope that makes the ingest use memory or disk far above the documented limits.
 

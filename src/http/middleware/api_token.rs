@@ -104,7 +104,8 @@ pub async fn ensure_token_ability(request: Request, next: Next, ability: &'stati
 
 /// The rate limit of a token route, keyed by the user of the token, as `throttle:api` and
 /// `throttle:120,1` in the PHP app. Each bucket has its own counter. Each answer has the
-/// `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers, as from `Throttle`.
+/// `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers, as from `Throttle`. A request with no
+/// token, for example a delivery of the GitHub webhook, counts by its client address.
 #[middleware]
 pub async fn throttle_token(
     limits: Inject<LocalRateLimits>,

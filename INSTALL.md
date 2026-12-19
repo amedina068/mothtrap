@@ -96,6 +96,31 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
 
 Use the same values each time that you run the installer for that instance. Another `MOTHTRAP_VOLUME` starts an empty instance.
 
+### App variables
+
+The app reads these variables. To set one, put it in the file of the installer option `--env-file`, or in `.env` of the Compose stack. Then run the installer again, or start the stack again.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MOTHTRAP_ISSUE_PREFIX` | `MOTH` | The prefix of the short issue id, for example `MOTH-48213`. Use 2 to 10 capital letters or digits that start with a letter. A value that is not valid stops the start of the app. |
+| `MOTHTRAP_SOURCE_MAP_DIR` | `storage/app/source-maps` | The folder of the uploaded source maps. A relative path starts at the app folder. In the Docker image, this folder is in the `/data` volume. |
+| `MOTHTRAP_SOURCE_MAP_PROJECT_MB` | `1024` | The most megabytes of source maps that one project can hold. An upload over the limit gets `422`. |
+| `MOTHTRAP_SOURCE_MAP_CACHE_MB` | `256` | The most megabytes of parsed source maps that the ingest worker keeps in memory. A parsed map uses about 3 times its file size. |
+| `MOTHTRAP_BROWSER_RATE_LIMIT` | `100` | The events of one client address each minute with a browser key. `0` turns the limit off. |
+
+A change of `MOTHTRAP_ISSUE_PREFIX` changes the short id of each issue. Commit messages with the old prefix then resolve nothing.
+
+### A public URL for the GitHub webhook
+
+GitHub sends the webhook of the GitHub App to `APP_URL/api/integrations/github/webhook`. Only the webhook needs a public URL. Code links, suspect commits, tickets and the deploy scan need only outbound `https` calls to GitHub.
+
+- Use domain mode (`APP_DOMAIN`), so that `APP_URL` is a public `https` address.
+- If `APP_URL` is `localhost` or a private address, the GitHub App gets no webhook. Then resolve by commit uses deploys only.
+- If a firewall is in front of the server, allow `POST` requests from the GitHub `hooks` addresses (`https://api.github.com/meta`) to `/api/integrations/github/webhook`.
+- If you change `APP_URL` after the owner created the GitHub App, set the new webhook URL in the settings of the app on GitHub, and select **Active**.
+
+[docs/integrations/github.md](docs/integrations/github.md) has the setup of the GitHub App.
+
 ### Upgrade from v0.4.0 or older
 
 v0.5.0 renamed rustybar to Mothtrap. The image is now `ghcr.io/amedina068/mothtrap`, and the command in the container is `mothtrap`. The data does not move.
