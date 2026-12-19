@@ -287,7 +287,7 @@ Rust inserts a row for each new release that an event or a deploy names, with `O
 
 ### `deploys`
 
-Rust inserts a row for each new `deploy` item of protocol 1.2 (`docs/ingest-v1.md`, section 12), with `ON CONFLICT (project_id, client_id) DO NOTHING`. One transaction writes the deploy, its release and its environment when they are new, and the commit of the release. A project delete removes the rows through the foreign keys.
+Rust inserts a row for each new `deploy` item of protocol 1.2 (`docs/ingest-v1.md`, section 12), with `ON CONFLICT (project_id, client_id) DO NOTHING`. One transaction writes the deploy, its release and its environment when they are new, and the commit of the release. The REST route `POST /api/v1/projects/{project}/releases/{version}/deploys` writes the same rows with the same function (`store::write_deploy`), with no spool. A project delete removes the rows through the foreign keys.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|

@@ -40,7 +40,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
 | **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. A release can have a commit. |
 | **SourceMap** | One source map of a release that a CI job uploaded through `/api/v1`. The content is a file on disk. |
-| **Deploy** | A release that went to an environment, from a `deploy` item of protocol 1.2. It can have a commit. The commit of a deploy becomes the commit of its release. |
+| **Deploy** | A release that went to an environment, from a `deploy` item of protocol 1.2 or from the REST deploy route. It can have a commit. The commit of a deploy becomes the commit of its release. |
 | **ProjectRepository** | The GitHub repository link of a project. The stack frames of the project get code links to the files on GitHub. A link can also have the GitHub id of the repository and the GitHub installation that reads it. |
 | **GithubApp** | The GitHub App of the instance on one GitHub host. The instance owner creates it from a manifest. Its private key, client secret and webhook secret are encrypted with `APP_KEY`. |
 | **GithubInstallation** | An installation of the GitHub App, linked to one organization. |
@@ -263,6 +263,7 @@ The write operations.
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
 | `queries::deploys` | The deploy rows of a release with their commit links, `previous`: the last deploy before a release in an environment, with another commit, and `previous_before`: the same for one deploy. |
 | `integrations::github` | The GitHub App: the JWT, the installation tokens, the REST and GraphQL calls, the SSRF guard, the webhook, the suspect commits, the fix references (`refs`) and the tickets. "GitHub App", "Suspect commits", "Resolve by commit" and "Tickets" below give the rules. |
+| `actions::deploys` | The deploy of the REST API: the rules of `ingest_core::deploy::parse_strict`, then the write of the ingest (`store::write_deploy`). A replay with the same `id` writes nothing. |
 | `actions::issues::commits` | A commit with a fix reference acts on one issue of a project: the reference row, the rules of a user choice, and the state change with `Actor::Commit`. "Resolve by commit" below gives the rules. |
 | `integrations::linear` | The Linear GraphQL calls, the URL parser of Linear issues and the error texts. "Tickets" below gives the rules. |
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
@@ -312,6 +313,7 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
 2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
 3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event, the Sentry event or the Rollbar item into one event model on a blocking thread.
    A `deploy` item of protocol 1.2 (server key only) takes another path. The handler checks it with `ingest_core::deploy::parse` and writes a spool record of version 3 with `item = deploy`. The worker writes each deploy in a short transaction of its own (`store::write_deploy`): the release and the environment when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of a deploy with a commit (`commit_source = 'deploy'`). A duplicate client id changes nothing. When the deploy names another repository than the repository link, the worker logs a warning and keeps the deploy.
+   The REST route `POST /api/v1/projects/{project}/releases/{version}/deploys` (`releases:write`) takes the same path with no spool. `actions::deploys::record` checks the body with `ingest_core::deploy::parse_strict`, which also refuses an optional field that breaks its rule. Then it makes the row with `NewDeploy::new`, writes it with `store::write_deploy` and calls the same warning. The `id` of the body is the client id, so a replay writes nothing and answers 200. The router has one name for each path segment, so the route reads the version from the `{release}` segment of the `GET` deploy list.
 4. The worker applies the uploaded source maps to the JavaScript frames (see "Source maps").
 5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
 6. The worker computes the fingerprint (see "Grouping").
@@ -380,7 +382,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 
 The same file has the login, logout, password reset, email verification and two-factor routes.
 
-`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. The first middleware of the group, `add_version_header`, adds `Mothtrap-Version` to each answer, errors included. `GET /api/v1/me` takes any product ability and returns the user, the organizations, the token and the server version. `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`mothtrap-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
+`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. The first middleware of the group, `add_version_header`, adds `Mothtrap-Version` to each answer, errors included. `GET /api/v1/me` takes any product ability and returns the user, the organizations, the token and the server version. `POST /api/v1/projects/{project}/releases/{version}/deploys` records a deploy (see "The Event Pipeline"). `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`mothtrap-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
 
 ### Ingest routes (`src/routes/ingest.rs`)
 

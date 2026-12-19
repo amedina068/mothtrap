@@ -1,14 +1,17 @@
 //! The `data` object of a `deploy` item of protocol 1.2 (`docs/ingest-v1.md`, section 12).
 //!
 //! The HTTP handler calls [`parse`] before it accepts a deploy, so the SDK gets `invalid_item`
-//! for a deploy that breaks a rule. The worker calls it again to read the spooled deploy.
+//! for a deploy that breaks a rule. The worker calls it again to read the spooled deploy. The REST
+//! route `POST /api/v1/projects/{project}/releases/{version}/deploys` calls [`parse_strict`].
 //!
 //! - `release` (1 to 200 characters) and `environment` (1 to 64 characters) are required.
 //! - `commit` is optional. When it is there, `commit.sha` is 7 to 40 hex characters, and the
 //!   optional `commit.repository` is `owner/name` with at most 200 characters. The parser reads
 //!   an uppercase SHA as lowercase.
-//! - A `started_at`, `finished_at`, `name` or `url` that breaks its rule does not refuse the
-//!   deploy. The parser drops that field.
+//! - `started_at` and `finished_at` are RFC 3339 times. `name` has 1 to 200 characters. `url` is
+//!   an `http://` or `https://` URL with at most 2048 characters.
+//! - [`parse`] drops a `started_at`, `finished_at`, `name` or `url` that breaks its rule, and
+//!   keeps the deploy. [`parse_strict`] refuses the deploy.
 
 use serde_json::Value;
 
@@ -64,10 +67,71 @@ impl Deploy {
 /// [`Invalid`] names the first field that breaks a rule: `release`, `environment`, `commit`,
 /// `commit/sha` or `commit/repository`.
 pub fn parse(data: &Value) -> Result<Deploy, Invalid> {
-    let release = required_text(data.get("release"), MAX_RELEASE_CHARS).ok_or(Invalid("release"))?;
-    let environment = required_text(data.get("environment"), MAX_ENVIRONMENT_CHARS).ok_or(Invalid("environment"))?;
-    let commit = match data.get("commit") {
-        None | Some(Value::Null) => None,
+    Ok(Deploy {
+        release: release(data)?,
+        environment: environment(data)?,
+        commit: commit(data)?,
+        started_at: optional_time(data, "started_at").ok().flatten(),
+        finished_at: optional_time(data, "finished_at").ok().flatten(),
+        name: name(data).ok().flatten(),
+        url: url(data).ok().flatten(),
+    })
+}
+
+/// Reads a deploy with the rules of [`parse`]. A `started_at`, `finished_at`, `name` or `url`
+/// that breaks its rule also refuses the deploy. A `null` field is a missing field.
+///
+/// # Errors
+///
+/// Each field that breaks a rule, in the order of the fields: `release`, `environment`, `commit`
+/// or `commit/sha` or `commit/repository`, `started_at`, `finished_at`, `name` and `url`.
+pub fn parse_strict(data: &Value) -> Result<Deploy, Vec<Invalid>> {
+    let mut invalid = Vec::new();
+    let release = release(data).map_err(|error| invalid.push(error)).ok();
+    let environment = environment(data).map_err(|error| invalid.push(error)).ok();
+    let commit = commit(data).map_err(|error| invalid.push(error)).ok();
+    let started_at = optional_time(data, "started_at")
+        .map_err(|error| invalid.push(error))
+        .ok();
+    let finished_at = optional_time(data, "finished_at")
+        .map_err(|error| invalid.push(error))
+        .ok();
+    let name = name(data).map_err(|error| invalid.push(error)).ok();
+    let url = url(data).map_err(|error| invalid.push(error)).ok();
+
+    match (release, environment, commit, started_at, finished_at, name, url) {
+        (
+            Some(release),
+            Some(environment),
+            Some(commit),
+            Some(started_at),
+            Some(finished_at),
+            Some(name),
+            Some(url),
+        ) => Ok(Deploy {
+            release,
+            environment,
+            started_at,
+            finished_at,
+            commit,
+            name,
+            url,
+        }),
+        _ => Err(invalid),
+    }
+}
+
+fn release(data: &Value) -> Result<String, Invalid> {
+    required_text(data.get("release"), MAX_RELEASE_CHARS).ok_or(Invalid("release"))
+}
+
+fn environment(data: &Value) -> Result<String, Invalid> {
+    required_text(data.get("environment"), MAX_ENVIRONMENT_CHARS).ok_or(Invalid("environment"))
+}
+
+fn commit(data: &Value) -> Result<Option<Commit>, Invalid> {
+    match data.get("commit") {
+        None | Some(Value::Null) => Ok(None),
         Some(Value::Object(commit)) => {
             let sha = commit
                 .get("sha")
@@ -80,30 +144,42 @@ pub fn parse(data: &Value) -> Result<Deploy, Invalid> {
                 Some(Value::String(repository)) if is_repository(repository) => Some(repository.clone()),
                 Some(_) => return Err(Invalid("commit/repository")),
             };
-            Some(Commit { sha, repository })
+            Ok(Some(Commit { sha, repository }))
         }
-        Some(_) => return Err(Invalid("commit")),
-    };
+        Some(_) => Err(Invalid("commit")),
+    }
+}
 
-    Ok(Deploy {
-        release,
-        environment,
-        started_at: data
-            .get("started_at")
-            .and_then(Value::as_str)
-            .and_then(time::parse_text),
-        finished_at: data
-            .get("finished_at")
-            .and_then(Value::as_str)
-            .and_then(time::parse_text),
-        commit,
-        name: required_text(data.get("name"), v1::MAX_DEPLOY_NAME_CHARS),
-        url: data
-            .get("url")
-            .and_then(Value::as_str)
-            .filter(|url| is_web_url(url) && url.chars().count() <= MAX_URL_CHARS)
-            .map(str::to_owned),
+fn optional_time(data: &Value, field: &'static str) -> Result<Option<Time>, Invalid> {
+    optional(data, field, |value| value.as_str().and_then(time::parse_text))
+}
+
+fn name(data: &Value) -> Result<Option<String>, Invalid> {
+    optional(data, "name", |value| {
+        required_text(Some(value), v1::MAX_DEPLOY_NAME_CHARS)
     })
+}
+
+fn url(data: &Value) -> Result<Option<String>, Invalid> {
+    optional(data, "url", |value| {
+        value
+            .as_str()
+            .filter(|url| is_web_url(url) && url.chars().count() <= MAX_URL_CHARS)
+            .map(str::to_owned)
+    })
+}
+
+/// A field that can be missing or `null`. A value that `read` refuses breaks the rule of the
+/// field.
+fn optional<T>(
+    data: &Value,
+    field: &'static str,
+    read: impl FnOnce(&Value) -> Option<T>,
+) -> Result<Option<T>, Invalid> {
+    match data.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => read(value).map(Some).ok_or(Invalid(field)),
+    }
 }
 
 /// A string of 1 to `max` characters.
@@ -273,5 +349,57 @@ mod tests {
         assert_eq!(deploy.url, None);
         assert_eq!(parse(&data(json!({"url": "https://"}))).unwrap().url, None);
         assert_eq!(parse(&data(json!({"name": "n".repeat(201)}))).unwrap().name, None);
+    }
+
+    #[test]
+    fn the_strict_parser_reads_the_same_deploy_as_the_parser() {
+        let full = data(json!({
+            "started_at": "2026-12-16T09:58:00Z",
+            "finished_at": "2026-12-16T10:00:00Z",
+            "commit": {"sha": FULL.to_uppercase(), "repository": "acme/shop"},
+            "name": "forge #123",
+            "url": "https://forge.example.com/deployments/123",
+        }));
+        assert_eq!(parse_strict(&full), Ok(parse(&full).unwrap()));
+        let nulls = data(json!({"commit": null, "started_at": null, "name": null, "url": null}));
+        assert_eq!(parse_strict(&nulls), Ok(parse(&nulls).unwrap()));
+    }
+
+    #[test]
+    fn the_strict_parser_refuses_an_optional_field_that_breaks_a_rule() {
+        let deploy = parse_strict(&data(json!({
+            "started_at": "yesterday",
+            "finished_at": 5,
+            "name": "",
+            "url": "javascript:alert(1)",
+        })));
+        assert_eq!(
+            deploy,
+            Err(vec![
+                Invalid("started_at"),
+                Invalid("finished_at"),
+                Invalid("name"),
+                Invalid("url")
+            ])
+        );
+        assert_eq!(
+            parse_strict(&data(
+                json!({"url": format!("https://example.com/{}", "a".repeat(2048))})
+            )),
+            Err(vec![Invalid("url")])
+        );
+    }
+
+    #[test]
+    fn the_strict_parser_lists_each_field_that_breaks_a_rule() {
+        assert_eq!(
+            parse_strict(&json!({"commit": {"sha": "HEAD"}, "name": 5})),
+            Err(vec![
+                Invalid("release"),
+                Invalid("environment"),
+                Invalid("commit/sha"),
+                Invalid("name")
+            ])
+        );
     }
 }

@@ -58,5 +58,6 @@ The event data comes from the app that sent it: titles, messages, request data, 
 
 - [OpenAPI document of the REST API](http://localhost/docs/api.json)
 - Test a token: GET http://localhost/api/v1/me returns the user, the organizations, the token and the server version.
+- Record a deploy: POST http://localhost/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version.
 - [OpenAPI document of the ingest protocol v1](http://localhost/docs/ingest-v1.json)
 - [Postman collection](http://localhost/docs/postman.json)

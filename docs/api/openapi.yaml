@@ -35,7 +35,7 @@ tags:
     description: 'An event is one error or message that an SDK sent. The retention job deletes old events. The issues stay.'
   -
     name: Releases
-    description: 'A release is a version of your app. Mothtrap adds a release when an event names a new version.'
+    description: 'A release is a version of your app. Mothtrap adds a release when an event, a source map upload or a deploy names a new version.'
 security:
   -
     http: []
@@ -2784,11 +2784,12 @@ paths:
     get:
       operationId: v1.projects.releases.deploys
       description: |-
-        Returns the deploys of one release, newest first. A deploy script sends
-        a deploy item with the server key (ingest protocol 1.2). The commit has
-        a GitHub link when the project has a repository link and the deploy
-        names no other repository. The list uses cursor pagination. A release of
-        another project answers 404.
+        Returns the deploys of one release, newest first. A deploy script records
+        a deploy with `POST` on this path and an API token, or with a deploy item
+        and the server key (ingest protocol 1.2). The commit has a GitHub link
+        when the project has a repository link and the deploy names no other
+        repository. The list uses cursor pagination. A release of another project
+        answers 404.
       summary: 'List the deploys of a release'
       tags:
         - Releases
@@ -2920,6 +2921,139 @@ paths:
                 required:
                   - data
                   - meta
+        422:
+          $ref: '#/components/responses/ValidationException'
+        429:
+          description: 'Too many requests'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    description: 'Error overview.'
+                required:
+                  - message
+          headers:
+            Retry-After:
+              description: 'The number of seconds to wait before you send the request again.'
+              schema:
+                type: integer
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+    post:
+      operationId: v1.projects.releases.deploys.store
+      description: |-
+        Records a deploy of a release to an environment. For this method, the
+        `release` segment of the path is the release version, not the release
+        ID. URL-encode the version: `shop@1.0.0+build/7` is
+        `shop%401.0.0%2Bbuild%2F7`. If the project has no release with this
+        version, the request creates it.
+
+        The deploy has the rules and the effects of a deploy item of the ingest
+        protocol 1.2. The release gets the commit and the time of its first
+        deploy. With a GitHub repository link, resolve by commit reads the
+        commits between this deploy and the previous deploy of the environment.
+
+        Send `id` (a UUID) to make the request safe to repeat. A second request
+        with the same `id` writes nothing and answers 200 with the stored
+        deploy. Without `id`, each request records a new deploy. A field that
+        breaks a rule answers 422, and nothing is written.
+      summary: 'Record a deploy of a release'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project ID'
+          schema:
+            type: integer
+        -
+          name: release
+          in: path
+          required: true
+          description: 'The release version, URL-encoded. 1 to 200 characters.'
+          example: 'shop%402.4.0'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: 'The id of the deploy. A request with the id of a stored deploy writes nothing.'
+                environment:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                commit:
+                  type: object
+                  properties:
+                    sha:
+                      type: string
+                      pattern: '^[0-9a-fA-F]{7,40}$'
+                      description: 'The commit of the release. Mothtrap stores it in lowercase.'
+                    repository:
+                      type: string
+                      pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+                      maxLength: 200
+                      description: 'The GitHub repository as `owner/name`.'
+                  required:
+                    - sha
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 'A label for people, for example the job number of the deploy tool.'
+                url:
+                  type: string
+                  maxLength: 2048
+                  description: 'An `http://` or `https://` URL of the deploy tool.'
+                started_at:
+                  type: string
+                  format: date-time
+                finished_at:
+                  type: string
+                  format: date-time
+              required:
+                - environment
+            example:
+              id: '5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f'
+              environment: production
+              commit:
+                sha: a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+                repository: acme/shop
+              name: 'forge #123'
+              url: 'https://forge.example.com/deployments/123'
+              started_at: '2026-12-11T09:58:00Z'
+              finished_at: '2026-12-11T09:59:30Z'
+      responses:
+        201:
+          description: 'The new deploy.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployResponse'
+        200:
+          description: 'A replay: the project already has a deploy with this `id`. Nothing changed.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployResponse'
         422:
           $ref: '#/components/responses/ValidationException'
         429:
@@ -3212,6 +3346,72 @@ components:
         - last_used_at
         - created_at
         - updated_at
+    DeployResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            id:
+              type: integer
+            client_id:
+              type: string
+              description: 'The `id` of the request, or a new UUID.'
+            release:
+              type: string
+            environment:
+              type: string
+            deployed_at:
+              type: string
+              description: '`finished_at`, else `started_at`, else the time when the server received the deploy.'
+            started_at:
+              type:
+                - string
+                - 'null'
+            finished_at:
+              type:
+                - string
+                - 'null'
+            commit:
+              type:
+                - object
+                - 'null'
+              properties:
+                sha:
+                  type: string
+                repository:
+                  type:
+                    - string
+                    - 'null'
+                url:
+                  type:
+                    - string
+                    - 'null'
+              required:
+                - sha
+                - repository
+                - url
+            name:
+              type:
+                - string
+                - 'null'
+            url:
+              type:
+                - string
+                - 'null'
+          required:
+            - id
+            - client_id
+            - release
+            - environment
+            - deployed_at
+            - started_at
+            - finished_at
+            - commit
+            - name
+            - url
+      required:
+        - data
     ChangeIssueStateRequest:
       type: object
       description: |-

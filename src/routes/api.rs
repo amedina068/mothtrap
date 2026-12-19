@@ -2,7 +2,7 @@ use laravel::prelude::*;
 
 use laravel::http::middleware::LimitUploads;
 
-use crate::http::handlers::api::{events, issues, me, projects, releases, source_maps};
+use crate::http::handlers::api::{deploys, events, issues, me, projects, releases, source_maps};
 use crate::http::middleware::{
     add_version_header, authenticate_token, ensure_product_ability, ensure_token_ability, throttle_token,
 };
@@ -54,6 +54,10 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
             route
                 .get("/projects/{project}/releases/{release}/deploys", releases::deploys)
                 .middleware(ensure_token_ability(RELEASES_READ));
+            // The router has one name for each segment: for this route, `{release}` is the version.
+            route
+                .post("/projects/{project}/releases/{release}/deploys", deploys::store)
+                .middleware(ensure_token_ability(RELEASES_WRITE));
             route
                 .get("/projects/{project}/releases/{release}/source-maps", source_maps::index)
                 .middleware(ensure_token_ability(RELEASES_READ));
