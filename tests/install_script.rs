@@ -1,6 +1,6 @@
-//! Runs `install.sh` against a fake `docker` command. The fake command records each call, so the
-//! tests prove that a dry run changes nothing. The image has no PHP, so the script runs the
-//! commands of the app with the `mothtrap` wrapper.
+//! Runs `install.sh` against a fake `docker` command (`tests/install_support`). The fake command
+//! records each call, so the tests prove that a dry run changes nothing. The image has no PHP, so
+//! the script runs the commands of the app with the `mothtrap` wrapper.
 
 #![allow(
     clippy::unwrap_used,
@@ -8,93 +8,11 @@
     reason = "a test stops on the first failure"
 )]
 
+mod install_support;
+
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 
-const TOKEN: &str = "0123456789abcdef0123456789abcdef";
-
-/// The fake docker answers the read-only calls of the script. With `FAKE_EXISTING=1` the container
-/// exists, as in an upgrade. With `FAKE_OLD_INSTALL=1` only the container and the volume `rustybar`
-/// of v0.4.0 exist. With `FAKE_OWNER=1` an owner exists, so `setup-url` prints no URL.
-/// With `FAKE_NO_NETWORK=1` no Docker network exists.
-const FAKE_DOCKER: &str = r#"#!/usr/bin/env bash
-echo "$*" >> "$(dirname "$0")/../docker-calls"
-case "$*" in
-    "info --format {{.ServerVersion}}") echo "27.3.1" ;;
-    "compose version --short") echo "2.29.7" ;;
-    "container inspect rustybar") [ "${FAKE_EXISTING:-0}" = "1" ] || [ "${FAKE_OLD_INSTALL:-0}" = "1" ] || exit 1 ;;
-    "container inspect "*) [ "${FAKE_EXISTING:-0}" = "1" ] || exit 1 ;;
-    "volume inspect rustybar") [ "${FAKE_OLD_INSTALL:-0}" = "1" ] || exit 1 ;;
-    "volume inspect "*) [ "${FAKE_OLD_INSTALL:-0}" != "1" ] ;;
-    "image inspect "*) exit 1 ;;
-    "network inspect "*) [ "${FAKE_NO_NETWORK:-0}" != "1" ] ;;
-    "inspect -f {{.State.Running}} "*) echo "${FAKE_RUNNING:-true}" ;;
-    "exec "*"mothtrap setup-url"*) [ "${FAKE_OWNER:-0}" = "1" ] || echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
-    "logs "*) echo "→ Open http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
-    *) exit 0 ;;
-esac
-"#;
-
-struct Sandbox {
-    dir: tempfile::TempDir,
-}
-
-impl Sandbox {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        let docker = bin.join("docker");
-        std::fs::write(&docker, FAKE_DOCKER).unwrap();
-        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-        Self { dir }
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name)
-    }
-
-    fn install(&self, arguments: &[&str], env: &[(&str, &str)]) -> Output {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("install.sh");
-        let path = format!("{}:{}", self.path("bin").display(), std::env::var("PATH").unwrap());
-        let mut command = Command::new("bash");
-        command
-            .arg(script)
-            .args(arguments)
-            .env("PATH", path)
-            .env("MOTHTRAP_LOG_FILE", self.path("install.log"))
-            .env("MOTHTRAP_HTTP_PORT", "48360")
-            .env("APP_DOMAIN", "")
-            .env("NO_COLOR", "1");
-        for (key, value) in env {
-            command.env(key, value);
-        }
-
-        command.output().unwrap()
-    }
-
-    fn docker_calls(&self) -> Vec<String> {
-        std::fs::read_to_string(self.path("docker-calls"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect()
-    }
-
-    fn log(&self) -> String {
-        std::fs::read_to_string(self.path("install.log")).unwrap_or_default()
-    }
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
+use install_support::{Sandbox, TOKEN, stderr, stdout};
 
 #[test]
 fn the_help_lists_the_options_and_runs_no_docker_command() {
@@ -108,9 +26,11 @@ fn the_help_lists_the_options_and_runs_no_docker_command() {
         "--non-interactive",
         "--env-file=<path>",
         "--network=<name>",
+        "--proxy=<server>",
         "--dry-run",
         "MOTHTRAP_IMAGE",
         "MOTHTRAP_NETWORK",
+        "MOTHTRAP_PROXY",
     ] {
         assert!(stdout(&output).contains(option), "{option}");
     }
@@ -391,4 +311,505 @@ fn a_missing_or_bad_network_stops_the_script_with_a_fix() {
     let bad = sandbox.install(&["--network=mail net"], &[]);
     assert_eq!(bad.status.code(), Some(1));
     assert!(stderr(&bad).contains("is not a valid Docker network name"));
+}
+
+const DOMAIN: &str = "--domain=errors.example.com";
+
+/// The `docker run` call of the install.
+fn run_call(calls: &[String]) -> String {
+    calls
+        .iter()
+        .find(|call| call.starts_with("run -d "))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Behind a web server on the host, the container listens on the loopback only. The bundled Caddy
+/// stays off (no `APP_DOMAIN`), the URL is the https URL of the domain, and the app trusts the
+/// forwarded headers of the gateway of the Docker network.
+#[test]
+fn a_proxy_install_listens_on_the_loopback_with_the_https_url() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(&["--dry-run", DOMAIN, "--proxy=nginx"], &[]);
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(
+        text.contains(
+            "$ docker run -d --name mothtrap --restart unless-stopped -p 127.0.0.1:48360:8080 -v mothtrap:/data -e MOTHTRAP_CONTAINER=mothtrap -e APP_URL=https://errors.example.com -e TRUSTED_PROXIES=172.17.0.1 ghcr.io/amedina068/mothtrap:latest"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("APP_DOMAIN="), "{text}");
+    assert!(!text.contains("-p 80:80"), "{text}");
+    assert!(
+        text.contains("Setup URL:  https://errors.example.com/setup?token=<token>"),
+        "{text}"
+    );
+    for call in sandbox.docker_calls() {
+        assert!(
+            [
+                "info ",
+                "compose version",
+                "container inspect ",
+                "volume inspect ",
+                "image inspect ",
+                "network inspect "
+            ]
+            .iter()
+            .any(|read| call.starts_with(read)),
+            "the dry run called docker {call}"
+        );
+    }
+}
+
+#[test]
+fn a_proxy_install_takes_the_next_free_port() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN, "--proxy=caddy"],
+        &[("FAKE_PORTS_IN_USE", "80 443 48360")],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(
+        text.contains("Port 48360 is in use. The script uses port 48361."),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "-p 127.0.0.1:48361:8080 -v mothtrap:/data -e MOTHTRAP_CONTAINER=mothtrap -e APP_URL=https://errors.example.com "
+        ),
+        "{text}"
+    );
+    assert!(text.contains("reverse_proxy 127.0.0.1:48361"), "{text}");
+}
+
+/// The variable `MOTHTRAP_PROXY` is the same as the option. With `MOTHTRAP_NETWORK`, the container
+/// is only on that network, so the published port reaches it from the gateway of that network,
+/// and the app trusts only that gateway.
+#[test]
+fn the_proxy_variable_trusts_the_gateway_of_the_network_of_the_container() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN],
+        &[("MOTHTRAP_PROXY", "apache"), ("MOTHTRAP_NETWORK", "mail-net")],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("-e TRUSTED_PROXIES=172.20.0.1 "), "{text}");
+    assert!(
+        !sandbox
+            .docker_calls()
+            .iter()
+            .any(|call| call.starts_with("network inspect --format") && call.ends_with(" bridge")),
+        "{:#?}",
+        sandbox.docker_calls()
+    );
+    assert!(text.contains("ProxyPass / http://127.0.0.1:48360/"), "{text}");
+}
+
+/// An upgrade keeps the port of the old container, so the config of the web server stays right.
+/// The default port 8080 is free, but the old container listens on 48371.
+#[test]
+fn an_upgrade_keeps_the_port_of_the_old_container() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN, "--proxy=nginx"],
+        &[
+            ("MOTHTRAP_HTTP_PORT", ""),
+            ("FAKE_EXISTING", "1"),
+            ("FAKE_PORT_LINES", "8080/tcp -> 127.0.0.1:48371"),
+        ],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("-p 127.0.0.1:48371:8080"), "{text}");
+    assert!(text.contains("proxy_pass http://127.0.0.1:48371;"), "{text}");
+    assert!(!text.contains("The port changed"), "{text}");
+}
+
+/// When the port of the old container changes, the script says that the config of the web server
+/// must change too.
+#[test]
+fn a_new_port_on_an_upgrade_tells_to_change_the_web_server_config() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN, "--proxy=nginx"],
+        &[
+            ("FAKE_EXISTING", "1"),
+            ("FAKE_PORT_LINES", "8080/tcp -> 127.0.0.1:48371"),
+        ],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("-p 127.0.0.1:48360:8080"), "{text}");
+    assert!(
+        text.contains("The port changed from 48371 to 48360. Install the new nginx config, and reload nginx."),
+        "{text}"
+    );
+}
+
+/// `TRUSTED_PROXIES=*` or a network of all addresses in the env file lets each client forge its
+/// address.
+#[test]
+fn a_star_in_the_trusted_proxies_of_the_env_file_shows_a_warning() {
+    for value in ["*", "172.17.0.1,0.0.0.0/0", "::/0"] {
+        let sandbox = Sandbox::new();
+        std::fs::write(sandbox.path("mothtrap.env"), format!("TRUSTED_PROXIES={value}\n")).unwrap();
+        let env_file = format!("--env-file={}", sandbox.path("mothtrap.env").display());
+
+        let output = sandbox.install(&["--dry-run", DOMAIN, "--proxy=caddy", &env_file], &[]);
+        let text = stdout(&output);
+
+        assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+        assert!(
+            text.contains("TRUSTED_PROXIES in the env file trusts each address."),
+            "{value}: {text}"
+        );
+    }
+}
+
+/// With no terminal, `docker-proxy` on port 80 is a container. `pgrep -x nginx` also finds nginx
+/// in a container, so `--proxy=auto` does not use it.
+#[test]
+fn the_auto_proxy_does_not_guess_for_a_container_on_port_80() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN, "--proxy=auto"],
+        &[
+            ("FAKE_PORTS_IN_USE", "80 443"),
+            ("FAKE_PORT_OWNER", "docker-proxy"),
+            ("FAKE_PROCESSES", "nginx"),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(stderr(&output).contains("docker-proxy"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("--proxy=nginx"), "{}", stderr(&output));
+}
+
+/// When `ss` shows no process (not root), the script looks for the process names. An nginx in a
+/// container does not count.
+#[test]
+fn an_nginx_in_a_container_is_not_the_web_server_of_the_host() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir_all(sandbox.path("proc/4242")).unwrap();
+    std::fs::write(
+        sandbox.path("proc/4242/cgroup"),
+        "0::/system.slice/docker-0123456789abcdef.scope\n",
+    )
+    .unwrap();
+
+    let output = sandbox.install(
+        &["--non-interactive"],
+        &[
+            ("APP_DOMAIN", "errors.example.com"),
+            ("FAKE_PORTS_IN_USE", "80"),
+            ("FAKE_PROCESSES", "nginx"),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(stderr(&output).contains("Port 80 is in use."), "{}", stderr(&output));
+    assert!(!sandbox.docker_calls().iter().any(|call| call.starts_with("run ")));
+}
+
+/// The script checks the folder of the config before it removes the old container.
+#[test]
+fn a_folder_that_is_not_writable_stops_the_script_before_any_change() {
+    let sandbox = Sandbox::new();
+    let locked = sandbox.path("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(locked.join("probe"), "").is_ok() {
+        // root can write to each folder, so the test has nothing to prove.
+        return;
+    }
+
+    let output = sandbox.install_from(
+        &locked,
+        &["--non-interactive", DOMAIN, "--proxy=nginx"],
+        &[("HOME", locked.to_str().unwrap()), ("FAKE_EXISTING", "1")],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(
+        stderr(&output).contains("cannot write the nginx config"),
+        "{}",
+        stderr(&output)
+    );
+    let calls = sandbox.docker_calls();
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.starts_with("rm ") || call.starts_with("run ")),
+        "{calls:#?}"
+    );
+}
+
+/// The printed commands quote the path of the config, so a folder with a space works.
+#[test]
+fn the_commands_quote_the_path_of_the_config() {
+    let sandbox = Sandbox::new();
+    let folder = sandbox.path("my folder");
+    std::fs::create_dir(&folder).unwrap();
+
+    let output = sandbox.install_from(
+        &folder,
+        &["--non-interactive", DOMAIN, "--proxy=caddy"],
+        &[("MOTHTRAP_WAIT_SECONDS", "5")],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    let quoted = format!(
+        "{}/my\\ folder/mothtrap-caddy.conf",
+        sandbox.path("").display().to_string().trim_end_matches('/')
+    );
+    assert!(
+        text.contains(&format!("sudo install -m 644 {quoted} /etc/caddy/sites/mothtrap.caddy")),
+        "{text}"
+    );
+}
+
+/// `-e` wins over `--env-file` in docker, so the script passes no `-e APP_URL` when the env file
+/// sets `APP_URL`.
+#[test]
+fn the_app_url_of_the_env_file_wins_on_localhost() {
+    let sandbox = Sandbox::new();
+    std::fs::write(
+        sandbox.path("mothtrap.env"),
+        "MAIL_HOST=mail\nAPP_URL=http://192.168.1.50:48360\n",
+    )
+    .unwrap();
+    let env_file = format!("--env-file={}", sandbox.path("mothtrap.env").display());
+
+    let output = sandbox.install(&["--dry-run", "--non-interactive", &env_file], &[]);
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("-p 127.0.0.1:48360:8080"), "{text}");
+    assert!(!text.contains("-e APP_URL="), "{text}");
+    assert!(text.contains("App:        http://192.168.1.50:48360"), "{text}");
+}
+
+#[test]
+fn the_app_url_and_the_proxies_of_the_env_file_win_behind_a_proxy() {
+    let sandbox = Sandbox::new();
+    std::fs::write(
+        sandbox.path("mothtrap.env"),
+        "APP_URL=https://errors.example.com\n  TRUSTED_PROXIES=10.0.0.5\n",
+    )
+    .unwrap();
+    let env_file = format!("--env-file={}", sandbox.path("mothtrap.env").display());
+
+    let output = sandbox.install(&["--dry-run", DOMAIN, "--proxy=nginx", &env_file], &[]);
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("-p 127.0.0.1:48360:8080"), "{text}");
+    assert!(!text.contains("-e APP_URL="), "{text}");
+    assert!(!text.contains("-e TRUSTED_PROXIES="), "{text}");
+}
+
+/// With no terminal, a web server on port 80 switches the install to proxy mode. The script finds
+/// the server with `ss -p`, or with the process names when `ss` shows no process.
+#[test]
+fn a_web_server_on_port_80_switches_to_proxy_mode_without_a_terminal() {
+    for (owner, processes, server, line) in [
+        ("nginx", "", "nginx", "proxy_pass http://127.0.0.1:48360;"),
+        ("", "apache2", "Apache", "ProxyPass / http://127.0.0.1:48360/"),
+        ("caddy", "", "Caddy", "reverse_proxy 127.0.0.1:48360"),
+    ] {
+        let sandbox = Sandbox::new();
+
+        let output = sandbox.install(
+            &["--dry-run", "--non-interactive"],
+            &[
+                ("APP_DOMAIN", "errors.example.com"),
+                ("FAKE_PORTS_IN_USE", "80 443"),
+                ("FAKE_PORT_OWNER", owner),
+                ("FAKE_PROCESSES", processes),
+            ],
+        );
+        let text = stdout(&output);
+
+        assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+        assert!(
+            text.contains(&format!(
+                "Port 80 is in use by {server}. The script installs Mothtrap behind {server}."
+            )),
+            "{text}"
+        );
+        assert!(text.contains("-p 127.0.0.1:48360:8080"), "{text}");
+        assert!(text.contains("-e APP_URL=https://errors.example.com"), "{text}");
+        assert!(text.contains(line), "{text}");
+    }
+}
+
+/// An unknown process on port 80 does not switch the mode with no terminal: the script stops and
+/// names the option.
+#[test]
+fn an_unknown_process_on_port_80_stops_the_script_with_a_fix() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--non-interactive"],
+        &[
+            ("APP_DOMAIN", "errors.example.com"),
+            ("FAKE_PORTS_IN_USE", "80"),
+            ("FAKE_PORT_OWNER", "docker-proxy"),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(stderr(&output).contains("Port 80 is in use."), "{}", stderr(&output));
+    assert!(stderr(&output).contains("--proxy=nginx"), "{}", stderr(&output));
+    assert!(!sandbox.docker_calls().iter().any(|call| call.starts_with("run ")));
+}
+
+/// The install writes the config of the web server into the current folder and prints the
+/// commands that install it.
+#[test]
+fn a_proxy_install_writes_the_config_and_prints_the_commands() {
+    for (proxy, file, lines, commands) in [
+        (
+            "nginx",
+            "mothtrap-nginx.conf",
+            &[
+                "server_name errors.example.com;",
+                "client_max_body_size 50m;",
+                "proxy_pass http://127.0.0.1:48360;",
+                "proxy_set_header Host $host;",
+                "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+                "proxy_set_header X-Forwarded-Proto $scheme;",
+            ][..],
+            &[
+                "/etc/nginx/sites-available/mothtrap.conf",
+                "/etc/nginx/conf.d/mothtrap.conf",
+                "sudo nginx -t",
+                "sudo systemctl reload nginx",
+                "sudo certbot --nginx -d errors.example.com",
+            ][..],
+        ),
+        (
+            "apache",
+            "mothtrap-apache.conf",
+            &[
+                "ServerName errors.example.com",
+                "ProxyPreserveHost On",
+                // certbot --apache answers the challenge from a file, so this path stays local.
+                "ProxyPass /.well-known/acme-challenge/ !\n    ProxyPass / http://127.0.0.1:48360/",
+                "RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}",
+                "LimitRequestBody 52428800",
+                "<If \"%{HTTP:Content-Length} -gt 52428800\">\n        Redirect 413\n    </If>",
+            ][..],
+            &[
+                "sudo a2enmod proxy proxy_http headers",
+                "sudo a2ensite mothtrap",
+                "sudo apache2ctl configtest",
+                // a2enmod enables new modules, and a2enmod says to restart.
+                "sudo systemctl restart apache2",
+                "/etc/httpd/conf.d/mothtrap.conf",
+                "sudo certbot --apache -d errors.example.com",
+            ][..],
+        ),
+        (
+            "caddy",
+            "mothtrap-caddy.conf",
+            &["errors.example.com {", "reverse_proxy 127.0.0.1:48360"][..],
+            &[
+                "/etc/caddy/sites/mothtrap.caddy",
+                "sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile",
+                "sudo systemctl reload caddy",
+            ][..],
+        ),
+    ] {
+        let sandbox = Sandbox::new();
+
+        let output = sandbox.install(
+            &["--non-interactive", DOMAIN, &format!("--proxy={proxy}")],
+            &[("MOTHTRAP_WAIT_SECONDS", "5")],
+        );
+        let text = stdout(&output);
+
+        assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+        let config = sandbox.file(file).unwrap_or_else(|| panic!("{file} exists\n{text}"));
+        for line in lines {
+            assert!(config.contains(line), "{proxy}: {line}\n{config}");
+        }
+        assert!(text.contains(&sandbox.path(file).display().to_string()), "{text}");
+        for command in commands {
+            assert!(text.contains(command), "{proxy}: {command}\n{text}");
+        }
+        assert!(text.contains("docker exec mothtrap mothtrap doctor"), "{text}");
+        assert!(!run_call(&sandbox.docker_calls()).contains("APP_DOMAIN"));
+    }
+}
+
+#[test]
+fn a_dry_run_prints_the_proxy_config_and_writes_no_file() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(&["--dry-run", DOMAIN, "--proxy=nginx"], &[]);
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("proxy_pass http://127.0.0.1:48360;"), "{text}");
+    assert!(text.contains("Dry run complete. The script changed nothing."), "{text}");
+    assert!(sandbox.file("mothtrap-nginx.conf").is_none());
+}
+
+#[test]
+fn a_bad_proxy_value_or_no_domain_stops_the_script_with_a_fix() {
+    let sandbox = Sandbox::new();
+
+    let bad = sandbox.install(&["--dry-run", DOMAIN, "--proxy=iis"], &[]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(
+        stderr(&bad).contains("\"iis\" is not a valid value for --proxy."),
+        "{}",
+        stderr(&bad)
+    );
+    assert!(stderr(&bad).contains("Fix:   Use --proxy=nginx, --proxy=apache, --proxy=caddy or --proxy=auto."));
+
+    let no_domain = sandbox.install(&["--dry-run", "--non-interactive", "--proxy=nginx"], &[]);
+    assert_eq!(no_domain.status.code(), Some(1));
+    assert!(
+        stderr(&no_domain).contains("The option --proxy needs a domain."),
+        "{}",
+        stderr(&no_domain)
+    );
+    assert_eq!(sandbox.docker_calls(), [] as [String; 0]);
+}
+
+/// `--proxy=auto` uses the web server that runs on the host, and stops when it finds none.
+#[test]
+fn the_auto_proxy_finds_the_running_web_server_or_stops() {
+    let sandbox = Sandbox::new();
+
+    let found = sandbox.install(&["--dry-run", DOMAIN, "--proxy=auto"], &[("FAKE_PROCESSES", "caddy")]);
+    let text = stdout(&found);
+    assert_eq!(found.status.code(), Some(0), "{text}{}", stderr(&found));
+    assert!(text.contains("Web server: Caddy"), "{text}");
+    assert!(text.contains("reverse_proxy 127.0.0.1:48360"), "{text}");
+
+    let none = sandbox.install(&["--dry-run", DOMAIN, "--proxy=auto"], &[]);
+    assert_eq!(none.status.code(), Some(1), "{}", stdout(&none));
+    assert!(
+        stderr(&none).contains("The script found no nginx, Apache or Caddy on this server."),
+        "{}",
+        stderr(&none)
+    );
 }

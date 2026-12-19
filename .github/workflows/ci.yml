@@ -367,6 +367,12 @@ jobs:
       - name: Test the image
         run: scripts/test-image.sh mothtrap:ci
 
+      # The image behind real nginx, Apache and Caddy containers, with the
+      # configs of install.sh --proxy: TLS, the forwarded client address,
+      # an ingest batch and a source map upload of 30 MB.
+      - name: Test the image behind nginx, Apache and Caddy
+        run: scripts/test-proxies.sh mothtrap:ci
+
       # The v0.2.0 image (PHP) writes the data. The new image starts on the
       # same volume, reads the key file and the encrypted settings, and
       # accepts the old DSN.

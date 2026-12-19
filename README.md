@@ -127,7 +127,7 @@ Node.js, Python and React have no Mothtrap SDK yet. For these platforms, use the
 
 ## Send your first error
 
-After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `mts_...`, and a rotate on the **Keys** page gives a new server key. The legacy SDKs are in a section that is closed at first. When the first event arrives, the page shows "First event received" and a link to the issue.
+After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `mts_...`, and a rotate on the **Keys** page gives a new server key. The legacy SDKs are in a section that is closed at first. When the first event arrives, the page shows "First event received" and a link to the issue. A new key works after about 10 seconds: the ingest reads the keys again every 5 seconds, and it answers `403` for the key before that.
 
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
@@ -326,7 +326,7 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
 - `commit.sha` is 7 to 40 lowercase hex characters. Send the full 40 characters. `commit.repository` is `owner/name`, not a URL.
 - The `id` makes the deploy idempotent. A retry with the same `id` adds no second deploy.
 - The answer is `202` with `"status": "accepted"` for the item. A browser key gets `item_type_not_allowed`.
-- Open **Releases** in the project, then the release, to see its deploys. `GET /api/v1/projects/{project}/releases/{release}/deploys` and the MCP `list-deploys` tool give the same list.
+- Open **Releases** in the project, then the release, to see its deploys. `GET /api/v1/projects/{project}/releases/{release}/deploys` and the MCP `list-deploys` tool give the same list. `{release}` is the numeric id of the release, not its version.
 
 In a Laravel app, the command `mothtrap:deploy` of mothtrap-laravel sends this item. Add it to the deploy script, after the migrations and after `config:cache`:
 
@@ -374,6 +374,7 @@ done
 
 - The name of a map is `url_prefix` and the file name, for example `~/build/assets/app-3f9c2a1b.js.map`. `~/` matches each host, so one upload serves `https://shop.example.com/build/assets/app-3f9c2a1b.js` and the same path on staging. To match one host only, use the full URL as the prefix.
 - One request holds at most 20 files and 50 MiB. A second upload of the same name in the same release replaces the map.
+- A `413` with an HTML body comes from the web server in front of Mothtrap, not from Mothtrap. Mothtrap answers `413` with JSON. Set the body limit of the web server to 50 MiB, as in [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy).
 - A map with a `debugId` (the Sentry bundler plugins add it) also matches the events of the Sentry JavaScript SDKs that send `debug_meta`.
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
@@ -425,15 +426,230 @@ docker run -d --name mothtrap --restart unless-stopped \
 
 HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN` is the only required variable. The app derives the URL and the cookie settings from it. The Mothtrap URL of each project uses the same host.
 
-- To put the app behind your own proxy, set `CADDY_ENABLED=false` and send the traffic to port 8080. The proxy must send the ingest route `/api/ingest/v1/batch` to the same port. Until v1.0.0, this also applies to the legacy routes `/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`.
-- If your proxy is not in the container, set `TRUSTED_PROXIES` to its address, for example `TRUSTED_PROXIES=172.17.0.1`. You can give a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`, the address of the bundled Caddy. Without this setting, the login limit and the other IP limits see the proxy, not the client. A proxy on the host reaches a Compose stack from the gateway of the Docker network. `mothtrap doctor` warns when requests come from a private address that is not a trusted proxy.
-- Do not set `TRUSTED_PROXIES=*` when clients can reach the app port with no proxy. With `*`, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. `mothtrap doctor` warns about `*`.
+- If nginx, Apache or Caddy already uses ports 80 and 443, read [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy). The same section tells how to set `TRUSTED_PROXIES` for your own proxy.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord, Telegram and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
 - To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/mothtrap .`
+
+### Behind nginx, Apache or Caddy
+
+If nginx, Apache or Caddy already uses ports 80 and 443 on the server, run Mothtrap behind it. The other sites of the server do not change.
+
+1. Point a DNS A record for the domain to the server.
+2. Open ports 80 and 443 to the internet. certbot and Caddy need port 80 to get the certificate.
+3. Run the installer with the domain and the name of the web server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
+  | bash -s -- --domain=errors.example.com --proxy=nginx
+```
+
+4. Install the config of the web server with the commands that the installer prints. The sections below show the same config and commands for port 8080.
+5. Get the TLS certificate. For nginx and Apache, run the `certbot` command of the installer. Caddy gets the certificate by itself.
+6. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
+7. Open the setup URL over https and create the owner account.
+
+Mothtrap needs https. The session cookie is `Secure`, so a login over http does not stay. Do step 5 before step 7.
+
+Use `--proxy=apache` or `--proxy=caddy` for the other web servers. `--proxy=auto` finds the web server. An explicit `--proxy=<server>` or `MOTHTRAP_PROXY` always wins over the detection. If you give a domain with no `--proxy`, and port 80 or 443 is in use, the installer finds the process on the port:
+
+- For nginx, Apache or Caddy, it asks to use this mode. With `--non-interactive`, it uses this mode with no question and prints a warning line.
+- For another process, for example `docker-proxy`, `haproxy` or `traefik`, it asks for the name of the web server. Press Enter to stop. With `--non-interactive`, it stops and tells you to add `--proxy`.
+
+In this mode, the installer does these steps:
+
+- It starts the container on `127.0.0.1:8080`. If port 8080 is in use, it uses the next free port and prints it. `MOTHTRAP_HTTP_PORT` sets the first port to try. An upgrade keeps the port of the old container. If the port changes, the installer says so, and you must install the new config.
+- It sets `APP_URL=https://errors.example.com`. The bundled Caddy stays off.
+- It sets `TRUSTED_PROXIES` to the gateway of the Docker network, for example `172.17.0.1`. The web server reaches the container from this address. Without it, the login limit and the other IP limits see the web server, not the client. With `--network`, the container is only on that network, so the installer uses the gateway of that network.
+- It writes the config of the web server to `./mothtrap-<server>.conf`. If the current folder is not writable, it writes the file to the home folder. It checks the folder before it changes anything.
+- It prints the commands that install the config. It does not change the web server.
+
+An `APP_URL` or a `TRUSTED_PROXIES` in the file of `--env-file` wins over the value of the installer. `TRUSTED_PROXIES` accepts a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`. Do not set `TRUSTED_PROXIES=*`, `0.0.0.0/0` or `::/0` when clients can reach the app port with no proxy. With such a value, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. The installer shows a warning for these values.
+
+Each config sends all the paths to the app: the dashboard, the API, the MCP server, the ingest route `/api/ingest/v1/batch`, the GitHub webhook and, until v1.0.0, the legacy routes `/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`.
+
+With v0.6.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Run `doctor` before such a request.
+
+The certificate step needs these items:
+
+- The DNS A record points to the server, and port 80 is open to the internet.
+- `server_name` (nginx) or `ServerName` (Apache) is the domain. The config of the installer sets it.
+- The certbot plugin of the web server. On Debian and Ubuntu, install `certbot` and `python3-certbot-nginx` or `python3-certbot-apache`. On RHEL, install them from EPEL. Apache on RHEL also needs `mod_ssl`.
+- If certbot cannot find the server block, run `sudo nginx -T` or `sudo apache2ctl -S`. Make sure that the Mothtrap site is in the output.
+
+If a CDN or another proxy is in front of the web server, for example Cloudflare, the web server must trust the addresses of that proxy. Otherwise the IP limits see the CDN, not the client. In Caddy, set `trusted_proxies` in the `servers` block of the global options. In nginx, use `set_real_ip_from` and `real_ip_header`. In Apache, use `mod_remoteip`.
+
+If something does not work:
+
+- The web server answers `502`: the container stopped, or the port in the config is not the port of the container. Run `docker ps` and `docker port mothtrap`. On RHEL, run `sudo setsebool -P httpd_can_network_connect 1`.
+- The web server answers `413` with an HTML page: the body limit of the web server stopped the request, not Mothtrap. Mothtrap answers `413` with JSON. Use the config of the installer.
+- The app answers `400` with `This address is not set up`: the web server does not send the `Host` header of the domain. Use the config of the installer with no change.
+
+#### nginx
+
+```nginx
+# Mothtrap behind nginx. The README of Mothtrap has the install steps.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name errors.example.com;
+
+    # The source map upload of Mothtrap accepts up to 50 MiB.
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+```
+
+On Debian and Ubuntu:
+
+```bash
+sudo install -m 644 mothtrap-nginx.conf /etc/nginx/sites-available/mothtrap.conf
+sudo ln -sf /etc/nginx/sites-available/mothtrap.conf /etc/nginx/sites-enabled/mothtrap.conf
+```
+
+On RHEL, Rocky Linux, AlmaLinux and Fedora:
+
+```bash
+sudo install -m 644 mothtrap-nginx.conf /etc/nginx/conf.d/mothtrap.conf
+sudo setsebool -P httpd_can_network_connect 1
+```
+
+If `/etc/nginx/sites-enabled` does not exist, for example with the packages of nginx.org, use the `conf.d` path. Then test the config, reload nginx and get the TLS certificate:
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+sudo certbot --nginx -d errors.example.com
+```
+
+- certbot adds the TLS lines to the server block and a redirect from http to https.
+- The default body limit of nginx is 1 MB. Without `client_max_body_size 50m`, the SDKs get `413`. An ingest batch can have 20 MiB, and a source map upload 50 MiB. The app limit is for each request, so the same limit in nginx is correct.
+- `X-Forwarded-Proto $scheme` tells the app that the client uses https. The app then makes https links.
+- The server block is for the domain only. Another host name that reaches this block gets `400` from the app. Keep the `default_server` of your own sites.
+- If IPv6 is off in the kernel, `nginx -t` fails on `listen [::]:80;`. Remove that line.
+
+#### Apache
+
+```apache
+# Mothtrap behind Apache. The README of Mothtrap has the install steps.
+# The config needs the modules proxy, proxy_http, headers and alias.
+<VirtualHost *:80>
+    ServerName errors.example.com
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout 300
+    # certbot --apache answers its challenge from a file on this server.
+    ProxyPass /.well-known/acme-challenge/ !
+    ProxyPass / http://127.0.0.1:8080/
+    ProxyPassReverse / http://127.0.0.1:8080/
+    RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+
+    # The source map upload of Mothtrap accepts up to 50 MiB. Apache sends
+    # the body to the app before LimitRequestBody stops it, so the If block
+    # answers 413 for a larger Content-Length.
+    LimitRequestBody 52428800
+    <If "%{HTTP:Content-Length} -gt 52428800">
+        Redirect 413
+    </If>
+</VirtualHost>
+```
+
+On Debian and Ubuntu:
+
+```bash
+sudo install -m 644 mothtrap-apache.conf /etc/apache2/sites-available/mothtrap.conf
+sudo a2enmod proxy proxy_http headers
+sudo a2ensite mothtrap
+sudo apache2ctl configtest
+sudo systemctl restart apache2
+```
+
+`a2enmod` enables new modules, and a restart loads them. The restart stops the open connections of the other sites for about one second. On RHEL, the modules are on by default, so a reload is enough.
+
+On RHEL, Rocky Linux, AlmaLinux and Fedora:
+
+```bash
+sudo install -m 644 mothtrap-apache.conf /etc/httpd/conf.d/mothtrap.conf
+sudo setsebool -P httpd_can_network_connect 1
+sudo apachectl configtest
+sudo systemctl reload httpd
+```
+
+Then get the TLS certificate:
+
+```bash
+sudo certbot --apache -d errors.example.com
+```
+
+- certbot copies the virtual host to a TLS virtual host. There, `expr=%{REQUEST_SCHEME}` sends `X-Forwarded-Proto: https`.
+- Apache sends `X-Forwarded-For` and `X-Forwarded-Host` by itself.
+- A body over 50 MiB with a `Content-Length` header gets `413` from Apache. Apache answers `502` when the app refuses a large body before it reads all of it, for example a chunked body over 50 MiB or a large upload with a wrong token. The app answers first and closes the connection, and Apache cannot send the rest of the body.
+- If the domain shows another site, run `sudo apache2ctl -S` and look at the order of the virtual hosts.
+- On RHEL, if the web server answers `502`, read `/var/log/httpd/error_log`. `Permission denied` means that SELinux blocks the connection. Run the `setsebool` command above.
+
+#### Caddy
+
+```caddy
+# Mothtrap behind Caddy. The README of Mothtrap has the install steps.
+# Caddy gets the TLS certificate of the domain.
+errors.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+These commands put the config in `/etc/caddy/sites/` and add one `import` line to `/etc/caddy/Caddyfile`:
+
+```bash
+sudo mkdir -p /etc/caddy/sites
+sudo install -m 644 mothtrap-caddy.conf /etc/caddy/sites/mothtrap.caddy
+grep -qxF 'import /etc/caddy/sites/*.caddy' /etc/caddy/Caddyfile || printf '\nimport /etc/caddy/sites/*.caddy\n' | sudo tee -a /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+```
+
+Caddy gets the TLS certificate on the first request. It sends the `X-Forwarded-*` headers by itself and has no body limit. For a body over 50 MiB, Mothtrap answers `413` before it reads the body. If Caddy is still sending the body, the client gets `502`.
+
+- The commands are for the Caddy package that reads `/etc/caddy/Caddyfile`. If you configure Caddy with JSON or with the admin API, add the site there.
+- If `caddy validate` fails, do not reload Caddy. Remove `/etc/caddy/sites/mothtrap.caddy`, and correct the error.
+- If the domain is already a site in the Caddyfile, `caddy validate` fails with `ambiguous site definition`. Then add `reverse_proxy 127.0.0.1:8080` to that site, and do not import the file.
+- If the Caddyfile already imports a folder, put the file in that folder and skip the `import` line. The `import` line must be outside each block.
+- A custom `http_port` or `https_port` in the global options stops the automatic certificate. Keep ports 80 and 443.
+
+#### With Docker Compose
+
+`docker-compose.image.yml` also runs behind a web server on the host. Its container listens on `127.0.0.1:8080`, and the bundled Caddy is off.
+
+1. Put `docker-compose.image.yml` in an empty folder with the name `mothtrap`.
+2. In the same folder, write a `.env` file with these lines:
+
+```bash
+APP_URL=https://errors.example.com
+APP_PORT=8080
+```
+
+3. Start the stack: `docker compose -f docker-compose.image.yml up -d`.
+4. Find the gateway of the Compose network. The name of the network is `<folder>_default`:
+
+```bash
+docker network inspect mothtrap_default --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+5. Add the gateway to `.env`, for example `TRUSTED_PROXIES=172.18.0.1`.
+6. Start the stack again: `docker compose -f docker-compose.image.yml up -d`.
+7. Install the config of your web server from the sections above. If `APP_PORT` is not `8080`, change the port in the config.
 
 ## Server size
 
