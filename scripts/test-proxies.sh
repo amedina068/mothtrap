@@ -8,9 +8,12 @@
 # TRUSTED_PROXIES=<gateway of the Docker bridge network>. Then it starts the
 # three proxies as containers on the host network, as a web server on the
 # host. Each proxy uses the config of install.sh (the function proxy_config).
-# The script changes only the listen port of each proxy. For nginx and
-# Apache, it adds a TLS listener with a self-signed certificate, as certbot
-# does. It gives Caddy a local certificate authority.
+# The script changes only the listen port of each proxy, and adds TLS:
+#   - nginx and Apache get a TLS listener with a self-signed certificate. The
+#     script writes these TLS lines by hand, in the place where certbot puts
+#     its lines. They are not the output of certbot.
+#   - Caddy gets `local_certs`, a local certificate authority, in place of a
+#     public certificate.
 #
 # The checks, through each proxy over https (and /up over http):
 #   - /up and /healthz answer 200. The login page answers 200 for the domain.
@@ -18,11 +21,15 @@
 #     client. The TCP peer of the app is the Docker gateway, so the app took
 #     the client address 127.0.0.1 from X-Forwarded-For. A direct request to
 #     the app port shows only the status.
+#   - A client on the address of the host (not on the loopback) gets only the status of
+#     /healthz, also with a forged "X-Forwarded-For: 127.0.0.1".
 #   - The IP limit of the GitHub webhook counts each forwarded client address
 #     on its own (nginx and Apache). Caddy replaces the X-Forwarded-For of an
 #     untrusted client, so all its requests share one count.
 #   - An ingest batch with the server key is accepted.
 #   - A source map upload of 30 MB gets 201, not 413.
+#   - A body over 50 MiB gets 413 from nginx and Apache, and from the app
+#     behind Caddy.
 #   - The redirect of / goes to https://errors.example.com/login. Thus the
 #     app read X-Forwarded-Proto.
 # At the end, `mothtrap doctor` must show the check trusted_proxies as ok.
@@ -144,6 +151,8 @@ batch = {
 with open(os.path.join(work, "batch.json"), "w") as f:
     json.dump(batch, f)
 PYTHON
+# A body over the limit of 50 MiB (52,428,800 bytes) of the app.
+head -c 55000000 /dev/zero >"$work/body-55mb"
 
 # A self-signed certificate for nginx and Apache, in place of certbot.
 mkdir "$work/certs"
@@ -153,7 +162,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$domain" \
 chmod 644 "$work/certs/key.pem"
 
 # nginx: the installer config on a high port, in place of the default site.
-# certbot --nginx adds the TLS lines to the same server block.
+# certbot --nginx adds its TLS lines to the same server block. The script
+# writes similar lines by hand. They are not the output of certbot.
 installer_config nginx | sed -e "s/listen 80;/listen $nginx_port;/" \
     -e "s/listen \[::\]:80;/listen [::]:$nginx_port;\n    listen $nginx_tls_port ssl;\n    ssl_certificate \/certs\/cert.pem;\n    ssl_certificate_key \/certs\/key.pem;/" \
     >"$work/nginx.conf"
@@ -163,7 +173,8 @@ docker run -d --name "$prefix-nginx" --network host -v "$work/certs:/certs:ro" \
 # Apache: the httpd.conf of the image with the modules of the installer
 # commands (proxy, proxy_http and headers) and of certbot (ssl), the listen
 # ports, and the installer config. certbot --apache copies the virtual host
-# to a TLS virtual host, as the second copy here.
+# to a TLS virtual host. The second copy here is a TLS virtual host that the
+# script makes by hand. It is not the output of certbot.
 docker run --rm httpd:2.4-alpine cat /usr/local/apache2/conf/httpd.conf \
     | sed -e "s/^Listen 80$/Listen $apache_port\nListen $apache_tls_port/" \
         -e 's/^#\(LoadModule proxy_module \)/\1/' \
@@ -182,8 +193,9 @@ docker run -d --name "$prefix-apache" --network host -v "$work/certs:/certs:ro" 
     -v "$work/httpd.conf:/usr/local/apache2/conf/httpd.conf:ro" \
     -v "$work/apache.conf:/usr/local/apache2/conf/extra/mothtrap.conf:ro" httpd:2.4-alpine >/dev/null
 
-# Caddy: global options for the ports and a local certificate authority, then
-# the installer config with no change.
+# Caddy: global options for the ports and `local_certs` (a local certificate
+# authority in place of a public certificate), then the installer config with
+# no change.
 {
     printf '{\n\tadmin off\n\thttp_port %s\n\thttps_port %s\n\tlocal_certs\n\tskip_install_trust\n}\n\n' \
         "$caddy_http_port" "$caddy_https_port"
@@ -206,6 +218,30 @@ through() {
     local proxy="$1"
     shift
     curl -sS -k --resolve "$domain:$(tls_port "$proxy"):127.0.0.1" -H "Host: $domain" "$@"
+}
+
+# A client that is not on the loopback: curl sends from the address of the
+# host on its own network, and the proxies listen on all the interfaces of
+# the host. A firewall often blocks a container that calls a port of the
+# host, so the client is not a container.
+host_address=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
+from_outside() {
+    local proxy="$1"
+    shift
+    curl -sS -k -m 20 --interface "$host_address" \
+        --resolve "$domain:$(tls_port "$proxy"):$host_address" -H "Host: $domain" "$@"
+}
+
+# The webhook counts of three requests: two from the client $2 and one from
+# the client $3, as X-Forwarded-For.
+webhook_counts() {
+    local proxy="$1" client counts=""
+    for client in "$2" "$2" "$3"; do
+        through "$proxy" -o /dev/null -D "$work/headers" -X POST "$base/api/integrations/github/webhook" \
+            -H "X-Forwarded-For: $client" -H 'Content-Type: application/json' -d '{}' >/dev/null
+        counts+="$(header "$work/headers" x-ratelimit-remaining) "
+    done
+    echo "$counts"
 }
 
 # The value of a header in the file of curl -D.
@@ -249,6 +285,21 @@ for proxy in nginx apache caddy; do
         *) fail "$proxy: /healthz showed $health, so the app did not trust the forwarded client" ;;
     esac
 
+    # A client that is not on the loopback gets only the status, also when it
+    # forges its address.
+    if [ -z "$host_address" ]; then
+        fail "$proxy: the host has no address outside the loopback for the client check"
+    fi
+    for forged in "" "127.0.0.1"; do
+        [ -n "$host_address" ] || break
+        health=$(from_outside "$proxy" ${forged:+-H "X-Forwarded-For: $forged"} "$base/healthz" 2>&1 || true)
+        if [ "$health" = '{"status":"ok"}' ]; then
+            pass "$proxy: the client $host_address gets only the status of /healthz${forged:+ (forged X-Forwarded-For: $forged)}"
+        else
+            fail "$proxy: the client $host_address got \"$health\" from /healthz${forged:+ (forged X-Forwarded-For: $forged)}"
+        fi
+    done
+
     code=$(through "$proxy" -o "$work/login.html" -w '%{http_code}' "$base/login")
     if [ "$code" = "200" ]; then
         pass "$proxy: the login page answers 200 for $domain"
@@ -291,30 +342,50 @@ for proxy in nginx apache caddy; do
         echo
     fi
 
+    code=$(through "$proxy" -o "$work/answer" -w '%{http_code}' -H 'Expect:' -X POST \
+        "$base/api/v1/projects/$project_id/source-maps" -H "Authorization: Bearer $api_token" \
+        -H 'Content-Type: application/octet-stream' --data-binary @"$work/body-55mb")
+    if [ "$code" = "413" ]; then
+        pass "$proxy: a body of 55 MB gets 413"
+    else
+        fail "$proxy: a body of 55 MB got $code, expected 413"
+        head -c 300 "$work/answer"
+        echo
+    fi
+
     # The GitHub webhook counts the requests of each client address. nginx
     # and Apache add the address of the client (127.0.0.1, a trusted
     # address) after the X-Forwarded-For of the request, so the app takes the
-    # address that the request gives.
-    remaining=()
-    for client in 203.0.113.7 203.0.113.7 203.0.113.8; do
-        through "$proxy" -o /dev/null -D "$work/headers" -X POST "$base/api/integrations/github/webhook" \
-            -H "X-Forwarded-For: $client" -H 'Content-Type: application/json' -d '{}' >/dev/null
-        remaining+=("$(header "$work/headers" x-ratelimit-remaining)")
-    done
-    first=${remaining[0]} second=${remaining[1]} other=${remaining[2]}
-    if [ -z "$first" ] || [ -z "$second" ] || [ -z "$other" ]; then
-        fail "$proxy: a webhook answer has no X-RateLimit-Remaining header ($first, $second, $other)"
-    elif [ "$proxy" = "caddy" ]; then
-        if [ "$other" = $((second - 1)) ] && [ "$second" = $((first - 1)) ]; then
-            pass "$proxy: Caddy replaces the X-Forwarded-For of the client, so the requests share one count ($first, $second, $other)"
-        else
-            fail "$proxy: the webhook counts are $first, $second, $other"
+    # address that the request gives. Each proxy and each attempt uses its
+    # own client addresses. A second attempt covers a new minute of the limit
+    # between two requests.
+    case "$proxy" in
+        nginx) net=10 ;;
+        apache) net=20 ;;
+        *) net=30 ;;
+    esac
+    result=""
+    for attempt in 1 2; do
+        read -r first second other < <(webhook_counts "$proxy" "203.0.113.$((net + attempt))" "203.0.113.$((net + attempt + 5))")
+        counts="$first, $second, $other"
+        if [ -z "$first" ] || [ -z "$second" ] || [ -z "$other" ]; then
+            result="fail: a webhook answer has no X-RateLimit-Remaining header ($counts)"
+            break
+        elif [ "$proxy" = "caddy" ]; then
+            if [ "$other" = $((second - 1)) ] && [ "$second" = $((first - 1)) ]; then
+                result="pass: Caddy replaces the X-Forwarded-For of the client, so the requests share one count ($counts)"
+                break
+            fi
+        elif [ "$second" = $((first - 1)) ] && [ "$other" -gt "$second" ]; then
+            result="pass: the webhook limit counts each forwarded client address on its own ($counts)"
+            break
         fi
-    elif [ "$second" = $((first - 1)) ] && [ "$other" -gt "$second" ]; then
-        pass "$proxy: the webhook limit counts each forwarded client address on its own ($first, $second, $other)"
-    else
-        fail "$proxy: the webhook counts are $first, $second, $other"
-    fi
+        result="fail: the webhook counts are $counts"
+    done
+    case "$result" in
+        pass:*) pass "$proxy: ${result#pass: }" ;;
+        *) fail "$proxy: ${result#fail: }" ;;
+    esac
 done
 
 doctor=$(docker exec "$app" mothtrap doctor --json --no-interaction || true)
@@ -331,8 +402,8 @@ fi
 
 # A direct request to the app port comes from the Docker gateway with no
 # X-Forwarded-For, so /healthz shows only the status. This check comes after
-# the doctor check, because the app records this request as a request from an
-# untrusted private address.
+# the doctor check, because the v0.6.0 image records this request as a
+# request from an untrusted private address.
 direct=$(curl -sS "http://127.0.0.1:$app_port/healthz")
 if [ "$direct" = '{"status":"ok"}' ]; then
     pass "direct: /healthz shows only the status to the Docker gateway"

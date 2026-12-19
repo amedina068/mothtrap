@@ -73,6 +73,14 @@ fn any_proxy_app() -> Application {
     app::testing::configure().with_env("TRUSTED_PROXIES", "*").create()
 }
 
+/// An app behind a web server on the host, as `install.sh --proxy` starts it: one gateway address
+/// and one network.
+fn host_proxy_app() -> Application {
+    app::testing::configure()
+        .with_env("TRUSTED_PROXIES", "172.17.0.1,172.18.0.0/16")
+        .create()
+}
+
 /// An app with the names of v0.4.0: `RUSTYBAR_INGEST` and `RUSTYBAR_API_RATE_LIMIT`.
 fn old_env_names_app() -> Application {
     app::testing::configure()
@@ -591,6 +599,29 @@ async fn doctor_warns_about_requests_from_an_untrusted_private_address(app: Appl
     app.travel(25.hours());
     let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "trusted_proxies")["status"], "ok");
+}
+
+/// A request from a trusted proxy with no X-Forwarded-For, for example `curl` on the host to the
+/// published port, is not a request from an untrusted address. The address and the network of
+/// `TRUSTED_PROXIES` both count.
+#[laravel::test(app = host_proxy_app)]
+async fn doctor_does_not_warn_about_a_trusted_proxy_with_no_forwarded_client(app: Application) {
+    let _http = healthy();
+
+    for peer in [[172, 17, 0, 1], [172, 18, 0, 77]] {
+        app.get("/login").with_ip(peer).await;
+    }
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    let proxies = check(&json, "trusted_proxies");
+    assert_eq!(proxies["status"], "ok", "{proxies}");
+
+    // Another private address is still an untrusted sender.
+    app.get("/login").with_ip([172, 19, 0, 5]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    let proxies = check(&json, "trusted_proxies");
+    assert_eq!(proxies["status"], "warn", "{proxies}");
+    assert!(proxies["message"].as_str().unwrap().contains("172.19.0.5"), "{proxies}");
 }
 
 #[laravel::test(app = any_proxy_app)]

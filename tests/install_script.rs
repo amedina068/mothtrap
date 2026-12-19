@@ -10,6 +10,8 @@
 
 mod install_support;
 
+use std::os::unix::fs::PermissionsExt;
+
 use install_support::{Sandbox, TOKEN, stderr, stdout};
 
 #[test]
@@ -386,10 +388,11 @@ fn a_proxy_install_takes_the_next_free_port() {
     assert!(text.contains("reverse_proxy 127.0.0.1:48361"), "{text}");
 }
 
-/// The variable `MOTHTRAP_PROXY` is the same as the option. With `MOTHTRAP_NETWORK`, the app also
-/// trusts the gateway of that network.
+/// The variable `MOTHTRAP_PROXY` is the same as the option. With `MOTHTRAP_NETWORK`, the container
+/// is only on that network, so the published port reaches it from the gateway of that network,
+/// and the app trusts only that gateway.
 #[test]
-fn the_proxy_variable_also_trusts_the_gateway_of_the_network() {
+fn the_proxy_variable_trusts_the_gateway_of_the_network_of_the_container() {
     let sandbox = Sandbox::new();
 
     let output = sandbox.install(
@@ -399,8 +402,185 @@ fn the_proxy_variable_also_trusts_the_gateway_of_the_network() {
     let text = stdout(&output);
 
     assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
-    assert!(text.contains("-e TRUSTED_PROXIES=172.17.0.1,172.20.0.1 "), "{text}");
+    assert!(text.contains("-e TRUSTED_PROXIES=172.20.0.1 "), "{text}");
+    assert!(
+        !sandbox
+            .docker_calls()
+            .iter()
+            .any(|call| call.starts_with("network inspect --format") && call.ends_with(" bridge")),
+        "{:#?}",
+        sandbox.docker_calls()
+    );
     assert!(text.contains("ProxyPass / http://127.0.0.1:48360/"), "{text}");
+}
+
+/// An upgrade keeps the port of the old container, so the config of the web server stays right.
+/// The default port 8080 is free, but the old container listens on 48371.
+#[test]
+fn an_upgrade_keeps_the_port_of_the_old_container() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN, "--proxy=nginx"],
+        &[
+            ("MOTHTRAP_HTTP_PORT", ""),
+            ("FAKE_EXISTING", "1"),
+            ("FAKE_PORT_LINES", "8080/tcp -> 127.0.0.1:48371"),
+        ],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("-p 127.0.0.1:48371:8080"), "{text}");
+    assert!(text.contains("proxy_pass http://127.0.0.1:48371;"), "{text}");
+    assert!(!text.contains("The port changed"), "{text}");
+}
+
+/// When the port of the old container changes, the script says that the config of the web server
+/// must change too.
+#[test]
+fn a_new_port_on_an_upgrade_tells_to_change_the_web_server_config() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN, "--proxy=nginx"],
+        &[
+            ("FAKE_EXISTING", "1"),
+            ("FAKE_PORT_LINES", "8080/tcp -> 127.0.0.1:48371"),
+        ],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    assert!(text.contains("-p 127.0.0.1:48360:8080"), "{text}");
+    assert!(
+        text.contains("The port changed from 48371 to 48360. Install the new nginx config, and reload nginx."),
+        "{text}"
+    );
+}
+
+/// `TRUSTED_PROXIES=*` or a network of all addresses in the env file lets each client forge its
+/// address.
+#[test]
+fn a_star_in_the_trusted_proxies_of_the_env_file_shows_a_warning() {
+    for value in ["*", "172.17.0.1,0.0.0.0/0", "::/0"] {
+        let sandbox = Sandbox::new();
+        std::fs::write(sandbox.path("mothtrap.env"), format!("TRUSTED_PROXIES={value}\n")).unwrap();
+        let env_file = format!("--env-file={}", sandbox.path("mothtrap.env").display());
+
+        let output = sandbox.install(&["--dry-run", DOMAIN, "--proxy=caddy", &env_file], &[]);
+        let text = stdout(&output);
+
+        assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+        assert!(
+            text.contains("TRUSTED_PROXIES in the env file trusts each address."),
+            "{value}: {text}"
+        );
+    }
+}
+
+/// With no terminal, `docker-proxy` on port 80 is a container. `pgrep -x nginx` also finds nginx
+/// in a container, so `--proxy=auto` does not use it.
+#[test]
+fn the_auto_proxy_does_not_guess_for_a_container_on_port_80() {
+    let sandbox = Sandbox::new();
+
+    let output = sandbox.install(
+        &["--dry-run", DOMAIN, "--proxy=auto"],
+        &[
+            ("FAKE_PORTS_IN_USE", "80 443"),
+            ("FAKE_PORT_OWNER", "docker-proxy"),
+            ("FAKE_PROCESSES", "nginx"),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(stderr(&output).contains("docker-proxy"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("--proxy=nginx"), "{}", stderr(&output));
+}
+
+/// When `ss` shows no process (not root), the script looks for the process names. An nginx in a
+/// container does not count.
+#[test]
+fn an_nginx_in_a_container_is_not_the_web_server_of_the_host() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir_all(sandbox.path("proc/4242")).unwrap();
+    std::fs::write(
+        sandbox.path("proc/4242/cgroup"),
+        "0::/system.slice/docker-0123456789abcdef.scope\n",
+    )
+    .unwrap();
+
+    let output = sandbox.install(
+        &["--non-interactive"],
+        &[
+            ("APP_DOMAIN", "errors.example.com"),
+            ("FAKE_PORTS_IN_USE", "80"),
+            ("FAKE_PROCESSES", "nginx"),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(stderr(&output).contains("Port 80 is in use."), "{}", stderr(&output));
+    assert!(!sandbox.docker_calls().iter().any(|call| call.starts_with("run ")));
+}
+
+/// The script checks the folder of the config before it removes the old container.
+#[test]
+fn a_folder_that_is_not_writable_stops_the_script_before_any_change() {
+    let sandbox = Sandbox::new();
+    let locked = sandbox.path("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(locked.join("probe"), "").is_ok() {
+        // root can write to each folder, so the test has nothing to prove.
+        return;
+    }
+
+    let output = sandbox.install_from(
+        &locked,
+        &["--non-interactive", DOMAIN, "--proxy=nginx"],
+        &[("HOME", locked.to_str().unwrap()), ("FAKE_EXISTING", "1")],
+    );
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(
+        stderr(&output).contains("cannot write the nginx config"),
+        "{}",
+        stderr(&output)
+    );
+    let calls = sandbox.docker_calls();
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.starts_with("rm ") || call.starts_with("run ")),
+        "{calls:#?}"
+    );
+}
+
+/// The printed commands quote the path of the config, so a folder with a space works.
+#[test]
+fn the_commands_quote_the_path_of_the_config() {
+    let sandbox = Sandbox::new();
+    let folder = sandbox.path("my folder");
+    std::fs::create_dir(&folder).unwrap();
+
+    let output = sandbox.install_from(
+        &folder,
+        &["--non-interactive", DOMAIN, "--proxy=caddy"],
+        &[("MOTHTRAP_WAIT_SECONDS", "5")],
+    );
+    let text = stdout(&output);
+
+    assert_eq!(output.status.code(), Some(0), "{text}{}", stderr(&output));
+    let quoted = format!(
+        "{}/my\\ folder/mothtrap-caddy.conf",
+        sandbox.path("").display().to_string().trim_end_matches('/')
+    );
+    assert!(
+        text.contains(&format!("sudo install -m 644 {quoted} /etc/caddy/sites/mothtrap.caddy")),
+        "{text}"
+    );
 }
 
 /// `-e` wins over `--env-file` in docker, so the script passes no `-e APP_URL` when the env file
@@ -529,14 +709,18 @@ fn a_proxy_install_writes_the_config_and_prints_the_commands() {
             &[
                 "ServerName errors.example.com",
                 "ProxyPreserveHost On",
-                "ProxyPass / http://127.0.0.1:48360/",
+                // certbot --apache answers the challenge from a file, so this path stays local.
+                "ProxyPass /.well-known/acme-challenge/ !\n    ProxyPass / http://127.0.0.1:48360/",
                 "RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}",
                 "LimitRequestBody 52428800",
+                "<If \"%{HTTP:Content-Length} -gt 52428800\">\n        Redirect 413\n    </If>",
             ][..],
             &[
                 "sudo a2enmod proxy proxy_http headers",
                 "sudo a2ensite mothtrap",
                 "sudo apache2ctl configtest",
+                // a2enmod enables new modules, and a2enmod says to restart.
+                "sudo systemctl restart apache2",
                 "/etc/httpd/conf.d/mothtrap.conf",
                 "sudo certbot --apache -d errors.example.com",
             ][..],

@@ -119,6 +119,8 @@ uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
 getrandom = "0.3"
 hmac = "0.13"
+# The networks of TRUSTED_PROXIES, for doctor. The version that laravel-rust already uses.
+ipnet = "2.12"
 # RS256 for the JWT of the GitHub App, and the HMAC of the GitHub webhook. The version that rustls already uses.
 ring = "0.17.14"
 # The SMTP transport of the mail alerts. The framework has no SMTP transport.

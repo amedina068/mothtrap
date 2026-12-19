@@ -17,7 +17,8 @@ use std::process::{Command, Output};
 /// exists, as in an upgrade. With `FAKE_OLD_INSTALL=1` only the container and the volume `rustybar`
 /// of v0.4.0 exist. With `FAKE_OWNER=1` an owner exists, so `setup-url` prints no URL.
 /// With `FAKE_NO_NETWORK=1` no Docker network exists. The gateway of the network `bridge` is
-/// `172.17.0.1`, and the gateway of each other network is `172.20.0.1`.
+/// `172.17.0.1`, and the gateway of each other network is `172.20.0.1`. `FAKE_PORT_LINES` is the
+/// output of `docker port`, for example `8080/tcp -> 127.0.0.1:48371`.
 const FAKE_DOCKER: &str = r#"#!/usr/bin/env bash
 echo "$*" >> "$(dirname "$0")/../docker-calls"
 case "$*" in
@@ -32,6 +33,7 @@ case "$*" in
     "network inspect --format "*) echo "172.20.0.1 " ;;
     "network inspect "*) [ "${FAKE_NO_NETWORK:-0}" != "1" ] ;;
     "inspect -f {{.State.Running}} "*) echo "${FAKE_RUNNING:-true}" ;;
+    "port "*) [ -z "${FAKE_PORT_LINES:-}" ] || printf '%s\n' "$FAKE_PORT_LINES" ;;
     "exec "*"mothtrap setup-url"*) [ "${FAKE_OWNER:-0}" = "1" ] || echo "http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
     "logs "*) echo "→ Open http://localhost:8080/setup?token=0123456789abcdef0123456789abcdef" ;;
     *) exit 0 ;;
@@ -90,14 +92,21 @@ impl Sandbox {
 
     /// Runs the script in the folder of the sandbox, so a proxy config goes into that folder.
     pub fn install(&self, arguments: &[&str], env: &[(&str, &str)]) -> Output {
+        self.install_from(self.dir.path(), arguments, env)
+    }
+
+    /// Runs the script in another current folder. `/proc` of the script is the folder `proc` of
+    /// the sandbox, so the fake processes of `pgrep` have the cgroup files that a test writes.
+    pub fn install_from(&self, folder: &Path, arguments: &[&str], env: &[(&str, &str)]) -> Output {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("install.sh");
         let path = format!("{}:{}", self.path("bin").display(), std::env::var("PATH").unwrap());
         let mut command = Command::new("bash");
         command
             .arg(script)
             .args(arguments)
-            .current_dir(self.dir.path())
+            .current_dir(folder)
             .env("PATH", path)
+            .env("MOTHTRAP_PROC_ROOT", self.path("proc"))
             .env("MOTHTRAP_LOG_FILE", self.path("install.log"))
             .env("MOTHTRAP_HTTP_PORT", "48360")
             .env("APP_DOMAIN", "")

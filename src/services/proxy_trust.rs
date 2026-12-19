@@ -10,9 +10,12 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, PoisonError};
 
 use axum::extract::ConnectInfo;
+use ipnet::IpNet;
 use laravel::cache;
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
+
+use crate::config::trust::Trust;
 
 /// The cache key of the last private address that the app does not trust.
 pub const UNTRUSTED_FORWARD: &str = "mothtrap:untrusted-forwarded-for";
@@ -73,14 +76,38 @@ impl ProxyTrust {
     }
 }
 
-/// The address of the connection when it is a private address and the app did not take a client
-/// address from it. The framework removes `X-Forwarded-For` of an untrusted address before any
-/// middleware runs, so the app cannot see the header itself. A proxy on the host reaches the
-/// container from the gateway of the Docker network, a private address.
+/// The address of the connection when it is a private address that `TRUSTED_PROXIES` does not
+/// hold, and the app did not take a client address from it. The framework removes
+/// `X-Forwarded-For` of an untrusted address before any middleware runs, so the app cannot see the
+/// header itself. A proxy on the host reaches the container from the gateway of the Docker network,
+/// a private address. A trusted proxy that sends no `X-Forwarded-For`, for example `curl` on the
+/// host to the published port, is not an untrusted sender.
 pub fn untrusted_sender(request: &Request) -> Option<IpAddr> {
     let peer = request.extension::<ConnectInfo<SocketAddr>>()?.0.ip().to_canonical();
 
-    (request.ip() == peer && is_private(peer)).then_some(peer)
+    (request.ip() == peer && is_private(peer) && !is_trusted(peer, &laravel::config().section::<Trust>().proxies()))
+        .then_some(peer)
+}
+
+/// Whether the framework trusts `ip` with these entries of `TRUSTED_PROXIES`: an address, a
+/// network such as `172.18.0.0/16`, or `*`. With an entry that is not valid, the framework trusts
+/// only the loopback, so this function returns false.
+fn is_trusted(ip: IpAddr, proxies: &[String]) -> bool {
+    let mut networks = Vec::with_capacity(proxies.len());
+    for proxy in proxies.iter().map(|proxy| proxy.trim()) {
+        if proxy == "*" {
+            return true;
+        }
+        match proxy
+            .parse::<IpNet>()
+            .or_else(|_| proxy.parse::<IpAddr>().map(IpNet::from))
+        {
+            Ok(network) => networks.push(network),
+            Err(_) => return false,
+        }
+    }
+
+    networks.iter().any(|network| network.contains(&ip))
 }
 
 /// A private IPv4 network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`) or
@@ -103,7 +130,30 @@ pub async fn recent() -> Option<UntrustedForward> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProxyTrust, is_private};
+    use super::{ProxyTrust, is_private, is_trusted};
+
+    #[test]
+    fn the_addresses_and_the_networks_of_trusted_proxies_are_trusted() {
+        let proxies = [
+            "172.17.0.1".to_owned(),
+            " 172.18.0.0/16".to_owned(),
+            "fd00::/8".to_owned(),
+        ];
+
+        for ip in ["172.17.0.1", "172.18.0.77", "fd00::5"] {
+            assert!(is_trusted(ip.parse().unwrap(), &proxies), "{ip}");
+        }
+        for ip in ["172.17.0.2", "172.19.0.1", "10.0.0.1"] {
+            assert!(!is_trusted(ip.parse().unwrap(), &proxies), "{ip}");
+        }
+        assert!(is_trusted("10.0.0.1".parse().unwrap(), &["*".to_owned()]));
+        assert!(!is_trusted("10.0.0.1".parse().unwrap(), &[]));
+        // An entry that is not valid makes the framework trust only the loopback.
+        assert!(!is_trusted(
+            "172.17.0.1".parse().unwrap(),
+            &["172.17.0.1".to_owned(), "nonsense".to_owned()]
+        ));
+    }
 
     #[test]
     fn one_address_writes_at_most_one_time_each_minute() {

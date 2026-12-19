@@ -48,8 +48,8 @@ sudo ss -ltnp '( sport = :80 or sport = :443 )'
 
 - If the output is empty, use domain mode in step 3.
 - If the output shows `nginx`, `apache2`, `httpd` or `caddy`, the server already has a web server. Use proxy mode in step 3 with that server. Tell the human. Do not stop the web server.
-- If the output shows another process, for example `docker-proxy`, `haproxy` or `traefik`, stop. Ask the human which proxy sends the traffic, and if that proxy can send it to `127.0.0.1:<port>`.
-- If `sudo` is not available, run `ss -ltn` and `pgrep -a 'nginx|apache2|httpd|caddy'`. The installer also finds the web server in step 3.
+- If the output shows another process, for example `docker-proxy`, `haproxy` or `traefik`, stop. Ask the human which web server sends the traffic of the domain, and if it can send the traffic to `127.0.0.1:<port>`. If the human names nginx, Apache or Caddy on this host, use `--proxy=<server>` in step 3. With `--non-interactive` and no `--proxy`, the installer stops for such a process.
+- If `sudo` is not available, run `ss -ltn` and `pgrep -a 'nginx|apache2|httpd|caddy'`. `pgrep` also shows the web servers in containers, so ask the human before you use its result. The installer ignores the processes of containers.
 
 Then read the size of the server:
 
@@ -88,7 +88,8 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
 - Exit code `1`: stderr has an `Error:` line and a `Fix:` line. Do the fix, then run the command again.
 - The installer writes a log with mode 600 to `~/.local/state/mothtrap/` and prints its path in the `Log:` line. Read it if the `Fix:` line is not enough. The log never holds the setup URL.
 - In localhost mode and in proxy mode, the container listens on `127.0.0.1` of the server only, on the port of `MOTHTRAP_HTTP_PORT` (default `8080`). If that port is in use, the installer takes the next free port and prints it. In domain mode, it listens on the ports 80 and 443 of all interfaces. Inside the container, the app always listens on port 8080.
-- In domain mode with no `--proxy`, if port 80 or 443 is in use by nginx, Apache or Caddy, the installer switches to proxy mode and prints a warning line.
+- In domain mode with no `--proxy`, if port 80 or 443 is in use by nginx, Apache or Caddy, the installer switches to proxy mode and prints a warning line. For another process, it stops with an `Error:` line. An explicit `--proxy=<server>` or `MOTHTRAP_PROXY` always wins over the detection.
+- An upgrade in proxy mode keeps the port of the old container. If the installer prints `The port changed`, install the new config of the web server again.
 - To see each command before it runs, add `--dry-run`. In proxy mode, the dry run also prints the proxy config.
 
 You can run the installer again. It replaces the container and keeps the volume.
@@ -124,12 +125,25 @@ In proxy mode, the installer sets `APP_URL=https://<domain>` and `TRUSTED_PROXIE
 2. Ask the human for approval. The commands add one site to the web server and reload it. They change no other site.
 3. After the approval, run the commands one at a time, in the order of the installer. Use the commands for the system of the server: Debian and Ubuntu, or RHEL, Rocky Linux, AlmaLinux and Fedora.
 4. If the config test fails (`nginx -t`, `apache2ctl configtest`, `apachectl configtest` or `caddy validate`), stop. Do not reload the web server. Remove the file that you copied, and tell the human the error.
-5. For nginx and Apache, `certbot` gets the TLS certificate. It needs the DNS record of step 1 and port 80 open in the firewall. If `certbot` is not installed, ask the human for approval to install it, for example `sudo apt install certbot python3-certbot-nginx`. Caddy gets the certificate by itself.
-6. Run `curl -sS -o /dev/null -w '%{http_code}' https://errors.example.com/up`. It must print `200`.
+5. Get the TLS certificate before the human opens the setup URL. Mothtrap needs https: the session cookie is `Secure`, so a login over http does not stay. For nginx and Apache, run the `certbot` command of the installer. Caddy gets the certificate by itself.
+6. Run `docker exec mothtrap mothtrap doctor --json --no-interaction` before any request to `127.0.0.1:<port>`. The `trusted_proxies` check must be `ok`.
+7. Run `curl -sS -o /dev/null -w '%{http_code}' https://errors.example.com/up`. It must print `200`.
 
-- If the answer is `502`, the web server cannot reach the container. Make sure that the port in the config is the port of the installer. On RHEL, run `sudo setsebool -P httpd_can_network_connect 1`.
-- If the answer is `400` with `This address is not set up`, the web server does not send the `Host` header of the domain. Use the config of the installer with no change.
-- Do not use `curl http://127.0.0.1:<port>` for this check. A request from the server itself makes the `trusted_proxies` check of step 5 warn for one day.
+certbot needs these items. If one is missing, tell the human:
+
+- The DNS record of step 1, and port 80 open to the internet.
+- `server_name` (nginx) or `ServerName` (Apache) is the domain. The config of the installer sets it.
+- The certbot plugin. On Debian and Ubuntu, ask the human for approval, then run `sudo apt install certbot python3-certbot-nginx` (or `python3-certbot-apache`). On RHEL, the packages are in EPEL, and Apache also needs `mod_ssl`.
+- If certbot cannot find the server block, run `sudo nginx -T` or `sudo apache2ctl -S`. The Mothtrap site must be in the output.
+
+If the check of step 7 fails:
+
+- `502`: the container stopped, or the port in the config is not the port of the installer. Run `docker port mothtrap`. On RHEL, run `sudo setsebool -P httpd_can_network_connect 1`. For Apache on RHEL, `Permission denied` in `/var/log/httpd/error_log` means SELinux.
+- `400` with `This address is not set up`: the web server does not send the `Host` header of the domain. Use the config of the installer with no change.
+- `413` with an HTML page on an upload: the body limit of the web server is less than 50 MiB. Mothtrap answers `413` with JSON.
+- Do not use `curl http://127.0.0.1:<port>` for this check. With v0.6.0 and older images, a request from the server itself makes the `trusted_proxies` check warn for one day.
+
+[README.md, "Behind nginx, Apache or Caddy"](README.md#behind-nginx-apache-or-caddy) has the notes for each web server, for example a Caddy site that exists, IPv6 off for nginx, and a CDN in front of the web server.
 
 ### App variables
 

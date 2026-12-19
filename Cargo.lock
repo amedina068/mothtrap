@@ -2653,6 +2653,7 @@ dependencies = [
  "hmac",
  "http-body-util",
  "ingest-core",
+ "ipnet",
  "laravel-rust",
  "lettre",
  "mimalloc",
