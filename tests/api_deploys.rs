@@ -99,16 +99,11 @@ async fn a_deploy_with_each_field_answers_201_and_creates_the_release(app: Appli
     assert_eq!(deploys[0].release_id, release.id);
     assert_eq!(release.commit_sha.as_deref(), Some(SHA));
     assert_eq!(release.commit_repository.as_deref(), Some("acme/shop"));
-    let source: Option<String> = db::table("releases")
-        .filter(col("id").eq(release.id))
-        .value("commit_source")
-        .await?;
-    assert_eq!(source.as_deref(), Some("deploy"));
-    let released: Option<String> = db::table("releases")
-        .filter(col("id").eq(release.id))
-        .value("released_at")
-        .await?;
-    assert!(released.is_some_and(|at| at.starts_with("2026-12-11")));
+    assert_eq!(release.commit_source.as_deref(), Some("deploy"));
+    assert_eq!(
+        release.released_at.map(app::support::utc::iso).as_deref(),
+        Some("2026-12-11T09:59:30Z")
+    );
     app.assert_database_has(
         "environments",
         json!({ "project_id": project.id, "name": "production" }),
