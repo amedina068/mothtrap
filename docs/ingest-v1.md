@@ -1,13 +1,13 @@
 <!--
 This page is a copy. Do not change the text between the start marker and the end marker.
-Source: https://github.com/amedina068/mothtrap-protocol, commit 528a76f6 (protocol 1.2, no tag yet), file protocol/PROTOCOL.md.
+Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.2.0, file protocol/PROTOCOL.md.
 To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
 Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
 -->
 
-> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/528a76f6/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the commit `528a76f6` (protocol 1.2). The tag `protocol-v1.2.0` comes with server v0.6.0. The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.2.0/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.2.0` (protocol 1.2). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
 
-<!-- protocol/PROTOCOL.md at 528a76f6: start -->
+<!-- protocol/PROTOCOL.md at protocol-v1.2.0: start -->
 # The Mothtrap ingest protocol, version 1
 
 Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
@@ -266,7 +266,7 @@ The server never sends `Access-Control-Allow-Credentials`. A browser SDK sends w
 
 ### Allowed origins
 
-A browser key is public, so each page can copy it. The owner of a project can limit a browser key to the origins of the app with the list `allowed_origins`. The code `origin_not_allowed` was in the error table of protocol 1.0, so the protocol version does not change. Mothtrap server v0.5.0 does not have the list. A later server version adds it.
+A browser key is public, so each page can copy it. The owner of a project can limit a browser key to the origins of the app with the list `allowed_origins`. The code `origin_not_allowed` was in the error table of protocol 1.0, so the protocol version does not change. Mothtrap server v0.5.0 does not have the list. Server v0.6.0 adds it.
 
 The rules of the list:
 
@@ -1382,7 +1382,7 @@ We read the docs and the public behavior of these SDKs. We copied no code.
 | OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
 
 The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
-<!-- protocol/PROTOCOL.md at 528a76f6: end -->
+<!-- protocol/PROTOCOL.md at protocol-v1.2.0: end -->
 
 ---
 

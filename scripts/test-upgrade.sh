@@ -15,8 +15,10 @@
 #   3. The owner logs in with the old password. The issue list shows the old
 #      issue. The channel page reads the encrypted config of the old image.
 #      Each old project has one server key, stored as a digest, and
-#      one browser key. The Keys page shows the server key only as a hint. A
-#      rotate of a server key shows the new key one time.
+#      one browser key. The keys of v0.4.0 and older start with rbs_ and
+#      rbp_. The keys of v0.5.0 and later start with mts_ and mtp_. The
+#      Keys page shows the server key only as a hint. A rotate of a server
+#      key shows the new key one time.
 #   4. The old DSN still works: the worker writes a new issue. The answer
 #      has the `Deprecation` header.
 #
@@ -25,6 +27,7 @@
 # Examples:
 #   test-upgrade.sh mothtrap:local
 #   test-upgrade.sh --from-rust v0.4.0 mothtrap:local
+#   test-upgrade.sh --from-rust v0.5.0 mothtrap:local
 # The script needs docker, curl and python3. It removes its container and
 # its volume at the end. It never prints a key.
 set -eu
@@ -36,10 +39,16 @@ if [ "${1:-}" = "--from-rust" ]; then
     shift 2
 fi
 new_image=${1:?Give the new image name, for example mothtrap:local}
-# The old image and its CLI keep the name of v0.4.0 and older.
+# The images of v0.4.0 and older and their CLI have the old name rustybar.
 old_cli=rustybar
 if [ -n "$from_rust" ]; then
-    old_image="ghcr.io/amedina068/rustybar:${tag#v}"
+    case "$tag" in
+        v0.3.* | v0.4.*) old_image="ghcr.io/amedina068/rustybar:${tag#v}" ;;
+        *)
+            old_image="ghcr.io/amedina068/mothtrap:${tag#v}"
+            old_cli=mothtrap
+            ;;
+    esac
     port=${2:-48161}
 else
     old_image=${2:-ghcr.io/amedina068/rustybar:0.2.0}
@@ -181,9 +190,11 @@ esac
 #    browser key.
 good=$(sql "select count(*) from projects p where
     (select count(*) from project_keys k where k.project_id = p.id and k.kind = 'rustybar'
-        and k.scope = 'server' and k.public_key glob 'rbs_????:sha256:*') = 1
+        and k.scope = 'server'
+        and (k.public_key glob 'rbs_????:sha256:*' or k.public_key glob 'mts_????:sha256:*')) = 1
     and (select count(*) from project_keys k where k.project_id = p.id and k.kind = 'rustybar'
-        and k.scope = 'browser' and k.public_key glob 'rbp_*' and length(k.public_key) = 36) = 1")
+        and k.scope = 'browser' and (k.public_key glob 'rbp_*' or k.public_key glob 'mtp_*')
+        and length(k.public_key) = 36) = 1")
 all=$(sql 'select count(*) from projects')
 if [ "$good" = "$all" ]; then
     pass "each of the $all old projects has one server key (a digest) and one browser key"

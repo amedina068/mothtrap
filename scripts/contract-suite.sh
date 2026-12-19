@@ -169,6 +169,9 @@ key_digest() {
 # - It adds a server key (rbs_) and a browser key (rbp_) of protocol 1.0 to
 #   the first project, for server_legacy_key. The database keeps only the
 #   digest of the server key.
+# - It adds a browser key with the allowed origins https://allowed.example
+#   and https://*.allowed.example to the first project, for
+#   server_allowed_origins and browser_origin_not_allowed.
 #
 # The SQL goes to sqlite3 on stdin, so no key is in a command argument. The
 # new updated_at makes the key cache of the ingest load the change. With no
@@ -178,17 +181,22 @@ disabled_id=$(printf '%s' "$disabled" | jq -r .data.project.id)
 if [ -n "$container" ] && docker exec "$container" sh -c 'command -v sqlite3 > /dev/null && test -f /data/database.sqlite'; then
     MOTHTRAP_CONTRACT_LEGACY_SERVER_KEY="rbs_$(random_hex)"
     MOTHTRAP_CONTRACT_LEGACY_BROWSER_KEY="rbp_$(random_hex)"
+    MOTHTRAP_CONTRACT_ORIGIN_BROWSER_KEY="mtp_$(random_hex)"
     legacy_digest=$(key_digest "$MOTHTRAP_CONTRACT_LEGACY_SERVER_KEY")
     printf '%s\n' \
         "update project_keys set is_active = 0, updated_at = datetime('now', '+2 seconds') where project_id = $disabled_id;" \
         "insert into project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) values
             ($project_id, 'Legacy server key', 'rustybar', '$legacy_digest', 'server', 1, datetime('now'), datetime('now', '+2 seconds')),
             ($project_id, 'Legacy browser key', 'rustybar', '$MOTHTRAP_CONTRACT_LEGACY_BROWSER_KEY', 'browser', 1, datetime('now'), datetime('now', '+2 seconds'));" \
+        "insert into project_keys (project_id, name, kind, public_key, scope, is_active, allowed_origins, created_at, updated_at) values
+            ($project_id, 'Origin browser key', 'rustybar', '$MOTHTRAP_CONTRACT_ORIGIN_BROWSER_KEY', 'browser', 1,
+             '[\"https://allowed.example\",\"https://*.allowed.example\"]', datetime('now'), datetime('now', '+2 seconds'));" \
         | docker exec -i "$container" sqlite3 -cmd ".timeout 5000" /data/database.sqlite
     MOTHTRAP_CONTRACT_DISABLED_SERVER_KEY=$(printf '%s' "$disabled" | jq -r .data.project.mothtrap.server_key)
     MOTHTRAP_CONTRACT_DISABLED_BROWSER_KEY=$(printf '%s' "$disabled" | jq -r .data.project.mothtrap.browser_key)
     export MOTHTRAP_CONTRACT_DISABLED_SERVER_KEY MOTHTRAP_CONTRACT_DISABLED_BROWSER_KEY
     export MOTHTRAP_CONTRACT_LEGACY_SERVER_KEY MOTHTRAP_CONTRACT_LEGACY_BROWSER_KEY
+    export MOTHTRAP_CONTRACT_ORIGIN_BROWSER_KEY
     # The key cache reloads on a timer of 5 seconds.
     sleep 8
 fi

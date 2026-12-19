@@ -28,11 +28,10 @@ use ingest_core::time;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// The protocol ref that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy: a tag, or the
-/// commit of protocol 1.2 until its tag `protocol-v1.2.0` exists.
-const PROTOCOL_TAG: &str = "528a76f6";
+/// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
+const PROTOCOL_TAG: &str = "protocol-v1.2.0";
 /// The SHA-256 of `protocol/PROTOCOL.md` at `PROTOCOL_TAG`.
-const PROTOCOL_SHA256: &str = "d2c9cce02cd65205f34264f45300ba38e4c926b3dc3b45a6e94c2ad60a475bee";
+const PROTOCOL_SHA256: &str = "f42104252d234e29dcc829aab8cc1003ea35a9729bc23ef6b7285c57727020e5";
 /// The `$id` of the schema: the URL in the protocol repo.
 const SCHEMA_ID: &str = "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json";
 
