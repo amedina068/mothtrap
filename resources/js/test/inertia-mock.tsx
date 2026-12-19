@@ -194,7 +194,8 @@ export function setFlash(flash: Record<string, unknown>): void {
 
 /**
  * A `useForm` with the errors and the processing of `setFormState`.
- * `submit` records the data, then calls `onFlash` and `onSuccess`.
+ * `submit` records the data, then calls `onFlash` and `onSuccess`. `reset`
+ * puts the start data back.
  */
 export function useForm<T extends Record<string, unknown>>(initial: T) {
     const [data, setState] = useState(initial);
@@ -205,6 +206,7 @@ export function useForm<T extends Record<string, unknown>>(initial: T) {
         ...formState,
         setData: (key: keyof T, value: unknown) =>
             setState((current) => ({ ...current, [key]: value })),
+        reset: () => setState(initial),
         transform: (callback: (value: T) => object) => {
             transform.current = callback;
         },

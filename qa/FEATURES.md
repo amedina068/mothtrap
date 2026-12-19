@@ -667,9 +667,9 @@ QA steps:
 
 ### F-35 API tokens
 
-- Role: a user of the instance. The operator makes the token on the server.
-- Location: the CLI `token:create`, `token:list` and `token:revoke`. The dashboard has no token page.
-- Must do: make a bearer token for one user with a list of abilities and an optional expiry. Show the token value one time. A revoked token stops at once.
+- Role: a user of the instance makes the tokens of the user in the dashboard. The operator can make a token for any user on the server.
+- Location: `<url>/settings/tokens` (**Account**, then **API tokens**). The CLI `token:create`, `token:list` and `token:revoke`.
+- Must do: make a bearer token for one user with a list of abilities and an optional expiry. Show the token value one time. A revoked token stops at once. The dashboard page shows and revokes only the tokens of the user, and refuses `instance_admin`.
 
 QA steps:
 
@@ -678,6 +678,10 @@ QA steps:
 3. Run `<cli> token:list --json`. Expected: the tokens with no values.
 4. Run `<cli> token:revoke <id> --json`. Then call the API with that token. Expected: 401.
 5. Run `token:create` with an unknown ability. Expected: exit code 2 and a clear error.
+6. As cleo, open `<url>/settings/tokens`. Expected: "Confirm password" first, then the page with only the tokens of cleo and no token value.
+7. Create a token with the name `qa-page` and the default expiry. Expected: a banner with the value and a copy button, and an expiry 90 days later. Reload the page. Expected: no value.
+8. Click **Revoke token** for `qa-page`. Then call the API with that token. Expected: 401.
+9. As cleo, send `DELETE /settings/tokens/<id>` for a token of ana. Expected: 404.
 
 ### F-36 REST API
 

@@ -483,6 +483,53 @@ pub async fn revoke_all_of_user(user_id: UserId) -> laravel::Result<u64> {
     Ok(deleted)
 }
 
+/// The tokens of one user, newest first.
+pub async fn of_user(user_id: UserId) -> laravel::Result<Vec<PersonalAccessToken>> {
+    PersonalAccessToken::query()
+        .filter(PersonalAccessToken::tokenable_type.eq(USER_TYPE) & PersonalAccessToken::tokenable_id.eq(user_id.get()))
+        .order_by(PersonalAccessToken::id.desc())
+        .get()
+        .await
+}
+
+/// One token of one user. `None` when the token does not exist or belongs to another user.
+pub async fn find_of_user(user_id: UserId, id: i64) -> laravel::Result<Option<PersonalAccessToken>> {
+    PersonalAccessToken::query()
+        .filter(
+            PersonalAccessToken::id.eq(id)
+                & PersonalAccessToken::tokenable_type.eq(USER_TYPE)
+                & PersonalAccessToken::tokenable_id.eq(user_id.get()),
+        )
+        .first()
+        .await
+}
+
+/// Refuses each ability that is not a product ability. The dashboard uses it: only the CLI on the
+/// server can make an `instance_admin` token.
+pub fn check_product_abilities(abilities: &[String]) -> Result<(), InvalidTokenRequest> {
+    if abilities.iter().any(|ability| ability == INSTANCE_ADMIN) {
+        return Err(InvalidTokenRequest(
+            "The dashboard cannot create an instance_admin token. Run mothtrap token:create on the server.".into(),
+        ));
+    }
+
+    let unknown: Vec<&str> = abilities
+        .iter()
+        .map(String::as_str)
+        .filter(|ability| !PRODUCT.contains(ability))
+        .collect();
+
+    if !unknown.is_empty() {
+        return Err(InvalidTokenRequest(format!(
+            "Unknown ability: {}. Use one of: {}.",
+            unknown.join(", "),
+            PRODUCT.join(", ")
+        )));
+    }
+
+    Ok(())
+}
+
 /// Deletes one token. False when no token has this id.
 pub async fn revoke(id: i64) -> laravel::Result<bool> {
     match PersonalAccessToken::find(id).await? {

@@ -151,6 +151,9 @@ pub fn llms_txt(site: &str) -> String {
             mcp_url(site)
         ),
         format!(
+            "- Get a token: a person opens {site}/settings/tokens in the dashboard and creates a token with product abilities. The page shows the value one time. The default expiry is 90 days."
+        ),
+        format!(
             "- Token abilities: {}. A token sees only the tools that its abilities allow. A token with no ability list has all of them.",
             abilities.join(", ")
         ),
@@ -259,6 +262,10 @@ pub fn skill_md(site: &str) -> String {
         ),
         String::new(),
         format!("    {}", claude_line(site)),
+        String::new(),
+        format!(
+            "Get a token: a person opens {site}/settings/tokens in the dashboard. The page shows the value one time."
+        ),
         String::new(),
         format!("More: {site}/llms.txt"),
         String::new(),
