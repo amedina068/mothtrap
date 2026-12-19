@@ -387,10 +387,16 @@ async fn apply(
 
 fn status_activity(state: &IssueState, status: IssueStatus, actor: Actor<'_>) -> ActivityRow {
     if let (Actor::Commit(commit), IssueStatus::Resolved) = (actor, status) {
+        let mut data = commit.activity_data(state.resolved_in_release.as_deref());
+
+        if state.resolved_in_next_release {
+            data["next_release"] = json!(true);
+        }
+
         return ActivityRow {
             issue_id: state.id,
             kind: ActivityKind::ResolvedByCommit,
-            data: Some(commit.activity_data(state.resolved_in_release.as_deref())),
+            data: Some(data),
         };
     }
 

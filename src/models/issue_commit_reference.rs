@@ -1,5 +1,6 @@
 use laravel::model::model;
 use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::models::{IssueId, ProjectId};
@@ -64,8 +65,9 @@ impl IssueCommitReference {
     }
 }
 
-/// Where a commit reference came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Where a commit reference came from. A queued job holds it as its `as_str` text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReferenceSource {
     /// A `push` webhook to the default branch.
     Push,

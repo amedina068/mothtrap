@@ -1,0 +1,53 @@
+{
+  "ref": "refs/heads/main",
+  "before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "after": "1111111111111111111111111111111111111111",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "base_ref": null,
+  "compare": "https://github.com/acme/shop/compare/aaaaaaaaaaaa...111111111111",
+  "commits": [
+    {
+      "id": "1111111111111111111111111111111111111111",
+      "tree_id": "3333333333333333333333333333333333333333",
+      "distinct": true,
+      "message": "Fix the refund total\n\nfixes MOTH-0",
+      "timestamp": "2026-12-18T10:00:00Z",
+      "url": "https://evil.example.com/acme/shop/commit/1111111111111111111111111111111111111111",
+      "author": { "name": "Ada Lovelace", "email": "ada@example.com", "username": "ada" },
+      "committer": { "name": "GitHub", "email": "noreply@github.com", "username": "web-flow" },
+      "added": [],
+      "removed": [],
+      "modified": ["app/Services/Refunds.php"]
+    }
+  ],
+  "head_commit": {
+    "id": "1111111111111111111111111111111111111111",
+    "tree_id": "3333333333333333333333333333333333333333",
+    "distinct": true,
+    "message": "Fix the refund total\n\nfixes MOTH-0",
+    "timestamp": "2026-12-18T10:00:00Z",
+    "url": "https://evil.example.com/acme/shop/commit/1111111111111111111111111111111111111111",
+    "author": { "name": "Ada Lovelace", "email": "ada@example.com", "username": "ada" },
+    "committer": { "name": "GitHub", "email": "noreply@github.com", "username": "web-flow" },
+    "added": [],
+    "removed": [],
+    "modified": ["app/Services/Refunds.php"]
+  },
+  "repository": {
+    "id": 9001,
+    "node_id": "R_kgDOAAAjKQ",
+    "name": "shop",
+    "full_name": "acme/shop",
+    "private": true,
+    "owner": { "name": "acme", "login": "acme", "id": 5001, "type": "Organization" },
+    "html_url": "https://github.com/acme/shop",
+    "default_branch": "main",
+    "master_branch": "main"
+  },
+  "pusher": { "name": "ada", "email": "ada@example.com" },
+  "organization": { "login": "acme", "id": 5001 },
+  "sender": { "login": "ada", "id": 6001, "type": "User" },
+  "installation": { "id": 777, "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNzc3" }
+}

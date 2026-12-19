@@ -1,5 +1,6 @@
 //! The webhook of the GitHub App (slice G3): the signature, the deduplication, the body limit and
-//! the `ping`, `installation`, `installation_repositories` and `repository` events.
+//! the `ping`, `installation`, `installation_repositories` and `repository` events. Slice G6 (the
+//! `push` and `pull_request` events) has its tests in `resolve_by_webhook.rs`.
 
 mod github_support;
 mod support;
@@ -192,8 +193,10 @@ async fn a_renamed_repository_updates_the_link(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn a_push_is_accepted_and_ignored_for_now(app: Application) -> laravel::Result<()> {
+async fn a_push_with_no_fix_reference_is_accepted_and_ignored(app: Application) -> laravel::Result<()> {
     let github = github_app().await?;
+    let (_, organization, _) = workspace(Role::Admin).await?;
+    installation(&github, &organization).await?;
     let push = json!({ "ref": "refs/heads/main", "installation": { "id": INSTALLATION_ID } });
 
     let response = deliver(&app, "push", "d-push", &push).await;

@@ -116,3 +116,93 @@ describe('the repository picker', () => {
         expect(screen.getByLabelText('GitHub repository')).toBeInTheDocument();
     });
 });
+
+describe('the state of resolve by commit', () => {
+    const link = {
+        web_url: 'https://github.com',
+        owner: 'acme',
+        name: 'shop',
+        default_branch: 'main',
+        source_root: null,
+        strip_prefixes: [],
+        github_repository_id: 9001,
+        github_installation_id: 3,
+        access_lost: false,
+    };
+
+    it('says never when no webhook and no deploy came', () => {
+        render(
+            <RepositoryLinkForm
+                projectId={1}
+                repository={{
+                    link,
+                    preview: null,
+                    resolve: {
+                        webhook_active: false,
+                        last_webhook_at: null,
+                        last_deploy_at: null,
+                        last_deploy_environment: null,
+                        last_deploy_status: null,
+                        last_deploy_detail: null,
+                    },
+                }}
+                github={null}
+                canUpdate
+            />,
+        );
+
+        expect(screen.getByText('Last webhook').nextSibling).toHaveTextContent(
+            'Never',
+        );
+        expect(
+            screen.getByText('Last deploy with a commit').nextSibling,
+        ).toHaveTextContent('Never');
+        expect(
+            screen.getByText(/resolve by commit uses deploys only/),
+        ).toBeInTheDocument();
+    });
+
+    it('shows the environment and the scan text of the last deploy', () => {
+        render(
+            <RepositoryLinkForm
+                projectId={1}
+                repository={{
+                    link,
+                    preview: null,
+                    resolve: {
+                        webhook_active: true,
+                        last_webhook_at: '2026-12-18T10:00:00Z',
+                        last_deploy_at: '2026-12-18T09:00:00Z',
+                        last_deploy_environment: 'production',
+                        last_deploy_status: 'no_previous',
+                        last_deploy_detail:
+                            'This is the first deploy with a commit in this environment.',
+                    },
+                }}
+                github={null}
+                canUpdate
+            />,
+        );
+
+        expect(screen.getByText('in production')).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'This is the first deploy with a commit in this environment.',
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/uses deploys only/)).toBeNull();
+    });
+
+    it('shows nothing when the GitHub App cannot read the repository', () => {
+        render(
+            <RepositoryLinkForm
+                projectId={1}
+                repository={{ link, preview: null, resolve: null }}
+                github={null}
+                canUpdate
+            />,
+        );
+
+        expect(screen.queryByText('Resolve by commit')).toBeNull();
+    });
+});

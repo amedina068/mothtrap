@@ -1,0 +1,52 @@
+{
+  "action": "closed",
+  "number": 57,
+  "pull_request": {
+    "url": "https://api.github.com/repos/acme/shop/pulls/57",
+    "id": 8001,
+    "html_url": "https://evil.example.com/acme/shop/pull/57",
+    "number": 57,
+    "state": "closed",
+    "locked": false,
+    "title": "Fix the refund total",
+    "user": { "login": "ada", "id": 6001, "type": "User" },
+    "body": "The refund total ignored the tax.\r\n\r\nFixes MOTH-0",
+    "created_at": "2026-12-18T09:00:00Z",
+    "updated_at": "2026-12-18T10:00:00Z",
+    "closed_at": "2026-12-18T10:00:00Z",
+    "merged_at": "2026-12-18T10:00:00Z",
+    "merge_commit_sha": "1111111111111111111111111111111111111111",
+    "draft": false,
+    "head": {
+      "label": "acme:fix/refund-total",
+      "ref": "fix/refund-total",
+      "sha": "4444444444444444444444444444444444444444",
+      "repo": { "id": 9001, "name": "shop", "full_name": "acme/shop" }
+    },
+    "base": {
+      "label": "acme:main",
+      "ref": "main",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repo": { "id": 9001, "name": "shop", "full_name": "acme/shop", "default_branch": "main" }
+    },
+    "merged": true,
+    "merged_by": { "login": "grace", "id": 6002, "type": "User" },
+    "commits": 1,
+    "additions": 3,
+    "deletions": 1,
+    "changed_files": 1
+  },
+  "repository": {
+    "id": 9001,
+    "node_id": "R_kgDOAAAjKQ",
+    "name": "shop",
+    "full_name": "acme/shop",
+    "private": true,
+    "owner": { "login": "acme", "id": 5001, "type": "Organization" },
+    "html_url": "https://github.com/acme/shop",
+    "default_branch": "main"
+  },
+  "organization": { "login": "acme", "id": 5001 },
+  "sender": { "login": "grace", "id": 6002, "type": "User" },
+  "installation": { "id": 777, "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNzc3" }
+}

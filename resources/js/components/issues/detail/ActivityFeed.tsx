@@ -52,6 +52,10 @@ export function describeActivity(item: ActivityItem): string {
         case 'ticket_unlinked':
             return `unlinked the ticket ${asText(data.external_key) ?? ''}`.trimEnd();
         case 'resolved_by_commit':
+            if (data.next_release === true) {
+                return `resolved the issue in the next release after ${asText(data.release) ?? 'the latest release'} with ${commitText(data)}`;
+            }
+
             return asText(data.release)
                 ? `resolved the issue in ${asText(data.release)} with ${commitText(data)}`
                 : `resolved the issue with ${commitText(data)}`;

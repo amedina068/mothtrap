@@ -136,9 +136,26 @@ export type RepositoryPreviewFrame = {
     source_ref: 'commit' | 'branch' | null;
 };
 
+/**
+ * The state of the two paths of resolve by commit: the webhook of the
+ * GitHub App and the deploy scan. Null when the GitHub App cannot read the
+ * linked repository.
+ */
+export type ResolveByCommitState = {
+    webhook_active: boolean;
+    last_webhook_at: string | null;
+    last_deploy_at: string | null;
+    last_deploy_environment: string | null;
+    /** The state of the scan of the last deploy, for example `done`. */
+    last_deploy_status: string | null;
+    /** The text of Mothtrap about the scan, for example why it did not run. */
+    last_deploy_detail: string | null;
+};
+
 /** The deferred `repository` prop of the project settings page. */
 export type RepositorySettings = {
     link: RepositoryLink | null;
+    resolve?: ResolveByCommitState | null;
     preview: {
         event_id: string;
         release: string | null;

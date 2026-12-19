@@ -2,6 +2,7 @@
 //! rules, the hidden environments, the repository link and the delete. The grouping version is
 //! read-only.
 
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -13,13 +14,14 @@ use crate::actions::update_project::{self, Settings};
 use crate::http::access::ProjectManager;
 use crate::http::handlers::projects;
 use crate::http::toast_success;
-use crate::integrations::github::client;
 use crate::integrations::github::tokens::{self, Scope};
-use crate::models::{GithubApp, GithubInstallation, OrganizationId, ProjectId};
+use crate::integrations::github::{client, linked};
+use crate::models::{Deploy, GithubApp, GithubInstallation, OrganizationId, ProjectId};
 use crate::queries;
 use crate::services::code_links;
 use crate::services::platforms::{self, Platform};
 use crate::services::project_access::{self, ProjectMember};
+use crate::support::utc;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -113,9 +115,10 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
 /// project has no link. Each member can read it: it holds no secret.
 async fn repository(project_id: ProjectId) -> laravel::Result<Value> {
     let Some(link) = code_links::link_for(project_id).await? else {
-        return Ok(json!({ "link": null, "preview": null }));
+        return Ok(json!({ "link": null, "preview": null, "resolve": null }));
     };
     let preview = code_links::preview(&link).await?;
+    let resolve = resolve_state(project_id).await?;
 
     Ok(json!({
         "link": {
@@ -130,7 +133,45 @@ async fn repository(project_id: ProjectId) -> laravel::Result<Value> {
             "access_lost": link.access_lost_at.is_some(),
         },
         "preview": preview,
+        "resolve": resolve,
     }))
+}
+
+/// The state of the two paths of resolve by commit: the last webhook of the GitHub App, and the
+/// last deploy with a commit with the state of its scan. Null when the project has no link that
+/// the GitHub App can read.
+async fn resolve_state(project_id: ProjectId) -> laravel::Result<Value> {
+    let Some(linked) = linked::for_project(project_id).await? else {
+        return Ok(Value::Null);
+    };
+    let scan: Option<LastScan> = db::table("deploy_commit_scans")
+        .select(["deploy_id", "status", "detail"])
+        .filter(col("project_id").eq(project_id))
+        .order_by(col("created_at").desc())
+        .order_by(col("deploy_id").desc())
+        .first()
+        .await?;
+    let deploy = match &scan {
+        Some(scan) => Deploy::find(scan.deploy_id).await?,
+        None => None,
+    };
+
+    Ok(json!({
+        "webhook_active": linked.app.webhook_active,
+        "last_webhook_at": utc::iso_opt(linked.app.last_webhook_at),
+        "last_deploy_at": deploy.as_ref().map(|deploy| utc::iso(deploy.deployed_at)),
+        "last_deploy_environment": deploy.as_ref().map(|deploy| deploy.environment.as_str()),
+        "last_deploy_status": scan.as_ref().map(|scan| scan.status.as_str()),
+        "last_deploy_detail": scan.as_ref().and_then(|scan| scan.detail.as_deref()),
+    }))
+}
+
+/// The newest `deploy_commit_scans` row of a project.
+#[derive(db::FromRow)]
+struct LastScan {
+    deploy_id: i64,
+    status: String,
+    detail: Option<String>,
 }
 
 /// The repositories of the active GitHub installations of the organization, for the repository
