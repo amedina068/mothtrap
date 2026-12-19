@@ -6,6 +6,7 @@
 //! project or the issue from the extractors of `http::access` (`ApiProject`, `ApiProjectManager`,
 //! `ApiIssue` and `ApiOrganizationManager`).
 
+pub mod deploys;
 pub mod events;
 pub mod issues;
 pub mod me;

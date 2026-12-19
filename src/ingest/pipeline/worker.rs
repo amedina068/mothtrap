@@ -287,23 +287,13 @@ pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps)
 /// here is a damaged record.
 fn new_deploy(meta: &Meta, json: &serde_json::Value, received_at: &DateTime<Utc>) -> Result<NewDeploy, DropReason> {
     let deploy = deploy::parse(json).map_err(|error| DropReason::Invalid(error.to_string()))?;
-    let (commit_sha, commit_repository) = match &deploy.commit {
-        Some(commit) => (Some(commit.sha.clone()), commit.repository.clone()),
-        None => (None, None),
-    };
-    Ok(NewDeploy {
-        project_id: meta.project_id,
-        client_id: meta.event_id.clone(),
-        deployed_at: time::to_db(&deploy.deployed_at(*received_at)),
-        started_at: deploy.started_at.as_ref().map(time::to_db),
-        finished_at: deploy.finished_at.as_ref().map(time::to_db),
-        release: deploy.release,
-        environment: deploy.environment,
-        commit_sha,
-        commit_repository,
-        name: deploy.name,
-        url: deploy.url,
-    })
+
+    Ok(NewDeploy::new(
+        meta.project_id,
+        meta.event_id.clone(),
+        deploy,
+        received_at,
+    ))
 }
 
 fn new_event(
@@ -1021,8 +1011,9 @@ impl<'a> Target<'a> {
 
 /// Logs a warning when a new deploy names another repository than the repository link of its
 /// project. The link stays the source of the code links, so the worker keeps the deploy. A
-/// failed read of the link logs nothing: the check is only an aid for the operator.
-async fn warn_on_other_repository(deploy: &NewDeploy) {
+/// failed read of the link logs nothing: the check is only an aid for the operator. The REST deploy
+/// route calls it too.
+pub async fn warn_on_other_repository(deploy: &NewDeploy) {
     let Some(repository) = deploy.commit_repository.as_deref() else {
         return;
     };

@@ -5,6 +5,7 @@ pub mod alert_rules;
 pub mod create_instance_owner;
 pub mod create_project;
 pub mod delete_project;
+pub mod deploys;
 pub mod github_apps;
 pub mod github_installations;
 pub mod invitations;

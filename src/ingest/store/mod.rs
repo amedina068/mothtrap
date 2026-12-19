@@ -88,6 +88,37 @@ pub struct NewDeploy {
     pub deployed_at: String,
 }
 
+impl NewDeploy {
+    /// The row of a deploy that `ingest_core::deploy` checked. The ingest worker and the REST
+    /// route both make the row here.
+    pub fn new(
+        project_id: i64,
+        client_id: String,
+        deploy: ingest_core::deploy::Deploy,
+        received_at: &DateTime<Utc>,
+    ) -> Self {
+        let deployed_at = ingest_core::time::to_db(&deploy.deployed_at(*received_at));
+        let (commit_sha, commit_repository) = match deploy.commit {
+            Some(commit) => (Some(commit.sha), commit.repository),
+            None => (None, None),
+        };
+
+        Self {
+            project_id,
+            client_id,
+            deployed_at,
+            started_at: deploy.started_at.as_ref().map(ingest_core::time::to_db),
+            finished_at: deploy.finished_at.as_ref().map(ingest_core::time::to_db),
+            release: deploy.release,
+            environment: deploy.environment,
+            commit_sha,
+            commit_repository,
+            name: deploy.name,
+            url: deploy.url,
+        }
+    }
+}
+
 /// What one batch wrote.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchResult {

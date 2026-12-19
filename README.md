@@ -57,7 +57,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **Source maps.** A CI job uploads the source maps of a JavaScript build. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
-- **Deploys.** A deploy script sends a `deploy` item with the release, the environment and the commit. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
+- **Deploys.** A deploy script sends the release, the environment and the commit, with an API token to the REST API or with the server key as a `deploy` item. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, email addresses, password hashes and token-like URL path parts. The rules are the same as the rules of the Mothtrap SDKs. Each project can add its own rules.
 - **Allowed origins.** A browser key can accept events only from the origins of your site (see "Limit a browser key to your site").
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
@@ -300,7 +300,32 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
 
 ### Send a deploy
 
-A deploy tells Mothtrap that a release went to an environment, and which commit it holds (ingest protocol 1.2). Send one `deploy` item from your deploy script, after the deploy ends. Only the server key can send a deploy.
+A deploy tells Mothtrap that a release went to an environment, and which commit it holds. Send one deploy from your deploy script, after the deploy ends. You can send it in two ways. The two ways use the same rules and write the same rows:
+
+- With an API token that has `releases:write`: the REST route. Use this way in CI and with the Mothtrap CLI.
+- With the server key of the project: the `deploy` item of the ingest protocol 1.2. The SDK commands use this way, for example `mothtrap:deploy` of mothtrap-laravel.
+
+#### With an API token
+
+```bash
+curl -sS -X POST "https://mothtrap.example.com/api/v1/projects/1/releases/$(git rev-parse HEAD)/deploys" \
+  -H "Authorization: Bearer $MOTHTRAP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "id": "'"$(uuidgen | tr A-Z a-z)"'",
+    "environment": "production",
+    "commit": {"sha": "'"$(git rev-parse HEAD)"'", "repository": "acme/shop"}
+  }'
+```
+
+- The path holds the project id and the release version. URL-encode the version: `shop@1.0.0+build/7` is `shop%401.0.0%2Bbuild%2F7`. If the project has no release with this version, Mothtrap creates it.
+- The body can also hold `name`, `url`, `started_at` and `finished_at`.
+- The answer is `201` with the deploy in `data`. A retry with the same `id` answers `200` with the same deploy and adds no second deploy. Without `id`, each request adds a deploy.
+- A field that breaks a rule answers `422` with the messages in `errors`, and Mothtrap writes nothing. A token without `releases:write` gets `403`.
+
+#### With the server key
+
+Only the server key can send a `deploy` item.
 
 ```bash
 curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
@@ -326,7 +351,8 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
 - `commit.sha` is 7 to 40 lowercase hex characters. Send the full 40 characters. `commit.repository` is `owner/name`, not a URL.
 - The `id` makes the deploy idempotent. A retry with the same `id` adds no second deploy.
 - The answer is `202` with `"status": "accepted"` for the item. A browser key gets `item_type_not_allowed`.
-- Open **Releases** in the project, then the release, to see its deploys. `GET /api/v1/projects/{project}/releases/{release}/deploys` and the MCP `list-deploys` tool give the same list. `{release}` is the numeric id of the release, not its version.
+
+Open **Releases** in the project, then the release, to see its deploys. `GET /api/v1/projects/{project}/releases/{release}/deploys` and the MCP `list-deploys` tool give the same list. For `GET`, `{release}` is the numeric id of the release, not its version.
 
 In a Laravel app, the command `mothtrap:deploy` of mothtrap-laravel sends this item. Add it to the deploy script, after the migrations and after `config:cache`:
 
@@ -864,6 +890,8 @@ To test a token, send `GET /api/v1/me`. A token with any product ability gets th
 ```bash
 curl -sS https://mothtrap.example.com/api/v1/me -H "Authorization: Bearer $MOTHTRAP_TOKEN"
 ```
+
+To record a deploy from CI with the same token, send `POST /api/v1/projects/{project}/releases/{version}/deploys`. The token needs `releases:write`. See "Send a deploy".
 
 Each instance serves these documents with no login:
 

@@ -172,6 +172,9 @@ pub fn llms_txt(site: &str) -> String {
         format!(
             "- GET {site}/api/v1/me: the user, the organizations and the roles, the token and its abilities, and the server version. Use it to test a token. Each answer of the REST API has the Mothtrap-Version header."
         ),
+        format!(
+            "- POST {site}/api/v1/projects/<project id>/releases/<version>/deploys (releases:write): record a deploy from CI with an API token. URL-encode the version. The deploy has the rules of the ingest deploy item. Send an id (a UUID) to make a retry safe: a second request with the same id answers 200 and writes nothing."
+        ),
         format!("- [OpenAPI document of the REST API]({site}/docs/api.json)."),
         format!(
             "- [OpenAPI document of the ingest protocol v1]({site}/docs/ingest-v1.json): the endpoint {site}/api/ingest/v1/batch of the Mothtrap SDKs. It takes the server key or the browser key of a project."
@@ -297,6 +300,9 @@ pub fn skill_md(site: &str) -> String {
         format!("- [OpenAPI document of the REST API]({site}/docs/api.json)"),
         format!(
             "- Test a token: GET {site}/api/v1/me returns the user, the organizations, the token and the server version."
+        ),
+        format!(
+            "- Record a deploy: POST {site}/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version."
         ),
         format!("- [OpenAPI document of the ingest protocol v1]({site}/docs/ingest-v1.json)"),
         format!("- [Postman collection]({site}/docs/postman.json)"),
