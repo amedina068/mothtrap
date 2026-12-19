@@ -2,8 +2,10 @@ use laravel::prelude::*;
 
 use laravel::http::middleware::LimitUploads;
 
-use crate::http::handlers::api::{events, issues, projects, releases, source_maps};
-use crate::http::middleware::{authenticate_token, ensure_token_ability, throttle_token};
+use crate::http::handlers::api::{events, issues, me, projects, releases, source_maps};
+use crate::http::middleware::{
+    add_version_header, authenticate_token, ensure_product_ability, ensure_token_ability, throttle_token,
+};
 use crate::services::api_tokens::{
     ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
@@ -11,15 +13,22 @@ use crate::services::source_maps::MAX_REQUEST_BYTES;
 
 /// The REST API under `/api/v1`. Each route needs an API token
 /// in the `Authorization: Bearer` header and one token ability, and the user may send
-/// `MOTHTRAP_API_RATE_LIMIT` requests a minute (default 300).
+/// `MOTHTRAP_API_RATE_LIMIT` requests a minute (default 300). `/me` takes any product ability.
+/// Each answer has the `Mothtrap-Version` header.
 ///
 /// The ingest routes `/api/{id}/envelope/`, `/api/{id}/store/` and `/api/1/item/` are in
 /// `routes/ingest.rs`.
 pub fn routes(route: &mut Router, rate_limit: u32) {
     route
         .prefix("/v1")
-        .middleware((authenticate_token, throttle_token(rate_limit, "api")))
+        .middleware((
+            add_version_header,
+            authenticate_token,
+            throttle_token(rate_limit, "api"),
+        ))
         .group(|route| {
+            route.get("/me", me::show).middleware(ensure_product_ability);
+
             route
                 .get("/projects", projects::index)
                 .middleware(ensure_token_ability(PROJECTS_READ));

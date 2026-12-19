@@ -8,6 +8,7 @@
 
 pub mod events;
 pub mod issues;
+pub mod me;
 pub mod projects;
 pub mod releases;
 pub mod source_maps;

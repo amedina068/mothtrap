@@ -1,4 +1,5 @@
 mod api_token;
+mod api_version;
 mod appearance;
 mod handle_inertia_requests;
 mod history;
@@ -12,8 +13,10 @@ mod trust_hosts;
 mod web_headers;
 
 pub use api_token::{
-    UNAUTHENTICATED, authenticate_mcp_token, authenticate_token, ensure_token_ability, throttle_token, unauthenticated,
+    UNAUTHENTICATED, authenticate_mcp_token, authenticate_token, ensure_product_ability, ensure_token_ability,
+    throttle_token, unauthenticated,
 };
+pub use api_version::{VERSION_HEADER, add_version_header};
 pub use appearance::share_appearance;
 pub use handle_inertia_requests::HandleInertiaRequests;
 pub use history::encrypt_history;

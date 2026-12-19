@@ -29,6 +29,7 @@ An AI agent can install the instance, read the errors, go to the code, and resol
 ## REST API
 
 - [API reference](http://localhost/docs/api): the REST API under http://localhost/api/v1. It takes the same tokens and abilities as the MCP server.
+- GET http://localhost/api/v1/me: the user, the organizations and the roles, the token and its abilities, and the server version. Use it to test a token. Each answer of the REST API has the Mothtrap-Version header.
 - [OpenAPI document of the REST API](http://localhost/docs/api.json).
 - [OpenAPI document of the ingest protocol v1](http://localhost/docs/ingest-v1.json): the endpoint http://localhost/api/ingest/v1/batch of the Mothtrap SDKs. It takes the server key or the browser key of a project.
 - [Postman collection](http://localhost/docs/postman.json): the REST API and the ingest endpoint. Set the variables apiToken, serverKey and browserKey.
