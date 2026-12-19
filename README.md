@@ -845,6 +845,12 @@ docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz
 
 The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token with `mothtrap token:create`. The Mothtrap SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
 
+To test a token, send `GET /api/v1/me`. A token with any product ability gets the user, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server version. The answer never holds the token value. Each answer of `/api/v1` has the header `Mothtrap-Version` with the server version, errors included.
+
+```bash
+curl -sS https://mothtrap.example.com/api/v1/me -H "Authorization: Bearer $MOTHTRAP_TOKEN"
+```
+
 Each instance serves these documents with no login:
 
 | URL | Content |

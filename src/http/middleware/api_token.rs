@@ -102,6 +102,19 @@ pub async fn ensure_token_ability(request: Request, next: Next, ability: &'stati
     Ok(next.run(request).await)
 }
 
+/// Answers 403 when the token does not allow at least one product ability, for example an
+/// `instance_admin` token.
+#[middleware]
+pub async fn ensure_product_ability(request: Request, next: Next) -> laravel::Result<Response> {
+    if !request.extension::<ApiToken>().is_some_and(ApiToken::is_product_token) {
+        let body = json!({ "message": "This token does not have a product ability." });
+
+        return Ok(Json(body).into_response().with_status(StatusCode::FORBIDDEN));
+    }
+
+    Ok(next.run(request).await)
+}
+
 /// The rate limit of a token route, keyed by the user of the token, as `throttle:api` and
 /// `throttle:120,1` in the PHP app. Each bucket has its own counter. Each answer has the
 /// `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers, as from `Throttle`. A request with no

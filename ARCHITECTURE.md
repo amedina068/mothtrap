@@ -380,7 +380,7 @@ Each project stores its `grouping_version`. A new version does not split the exi
 
 The same file has the login, logout, password reset, email verification and two-factor routes.
 
-`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`mothtrap-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
+`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. The first middleware of the group, `add_version_header`, adds `Mothtrap-Version` to each answer, errors included. `GET /api/v1/me` takes any product ability and returns the user, the organizations, the token and the server version. `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`mothtrap-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
 
 ### Ingest routes (`src/routes/ingest.rs`)
 
