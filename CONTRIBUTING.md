@@ -146,7 +146,7 @@ scripts/contract-suite.sh --cli "cargo run --quiet --" --url http://localhost:80
 
 - The script clones `mothtrap-protocol` at the tag of `contract.lock` into `.mothtrap-protocol/`. `--protocol-dir <dir>` uses a local checkout instead.
 - The script makes the owner (if the instance has none), a project, a second project with disabled keys, and an API token. It never prints a key.
-- The script changes the keys in the database only in a container with SQLite: it turns off the keys of the second project, and it adds a server key and a browser key with the prefixes of protocol 1.0 (`rbs_` and `rbp_`). With another server, the runner skips `server_key_disabled` and `server_legacy_key`.
+- The script changes the keys in the database only in a container with SQLite: it turns off the keys of the second project, it adds a server key and a browser key with the prefixes of protocol 1.0 (`rbs_` and `rbp_`), and it adds a browser key with the allowed origins `https://allowed.example` and `https://*.allowed.example`. With another server, the runner skips `server_key_disabled`, `server_legacy_key`, `server_allowed_origins` and `browser_origin_not_allowed`.
 - The script gives the keys to the runner in the variables `MOTHTRAP_CONTRACT_*`. The runner also reads the old names `RUSTYBAR_CONTRACT_*` until v1.0.0.
 - Each option after `--` goes to the runner, for example `-- --scenario server_cors --verbose`.
 

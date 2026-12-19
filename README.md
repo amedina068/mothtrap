@@ -557,6 +557,8 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 
 ## Upgrade
 
+To upgrade from v0.5.0, read the section "From v0.5 to v0.6" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v05-to-v06) first. It tells how source maps change the grouping of JavaScript issues.
+
 To upgrade from v0.4.0, read the v0.5.0 section of [CHANGELOG.md](CHANGELOG.md) first. v0.5.0 renamed the image to `ghcr.io/amedina068/mothtrap` and the command to `mothtrap`. Keep the volume of the old install. Its default name is `rustybar`. The installer finds the old container and the old volume. To do it yourself:
 
 ```bash

@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
+Mothtrap v0.6.0 connects issues to code. It adds the GitHub App (code links, suspect commits, GitHub tickets and resolve by commit), Linear tickets, deploys (ingest protocol 1.2), source maps for JavaScript, allowed origins for a browser key, short issue ids and a Telegram alert channel.
+
+The ingest speaks protocol 1.2 (`protocol-v1.2.0` of `amedina068/mothtrap-protocol`). The SDKs of protocol 1.1 keep working with no change.
+
+Read these upgrade notes before you upgrade. `docs/UPGRADING.md`, "From v0.5 to v0.6", gives the same notes.
+
+- Back up the `/data` volume before the upgrade. v0.6.0 adds migrations, and a downgrade is not tested. Before a downgrade to v0.5, let the spool drain, because v0.5 drops the spool records of deploys.
+- JavaScript grouping: after the first upload of source maps, the grouping reads the original frames. The events from before the first upload stay in their old issue, and the new events of the same error make a new issue. Upload the maps before the deploy of each build. Resolve the old issue when the new issue appears.
+- A source map upload needs an API token with the new ability `releases:write`. Make a new token for the CI job: `docker exec mothtrap mothtrap token:create --name=ci --abilities=releases:write`.
+- To use another prefix for the short issue ids, set `MOTHTRAP_ISSUE_PREFIX` before the upgrade. A value that is not valid stops the start of the app.
+- The deploy scan skips each deploy that the server got more than 24 hours before. Thus the first scan after the upgrade resolves nothing with old commits.
+- The GitHub webhook needs a public `APP_URL`. The GitHub and Linear integrations need no change to an existing instance.
+- The new variables are `MOTHTRAP_ISSUE_PREFIX`, `MOTHTRAP_SOURCE_MAP_DIR`, `MOTHTRAP_SOURCE_MAP_PROJECT_MB` and `MOTHTRAP_SOURCE_MAP_CACHE_MB`. `INSTALL.md`, "App variables", gives their defaults.
+- The Sentry and Rollbar routes stay deprecated, with the same `Deprecation` time. v0.6.0 sets no removal date.
+
 ### Added
 
 - A Telegram alert channel. Enter the token of a bot from @BotFather and a chat ID: a person, a group (a negative number) or `@channelname`. Mothtrap posts with `sendMessage` and the HTML parse mode, and escapes the event text. The message has the issue title, the project, the level, the environment, the event count and a link to the issue. The bot token is a secret: no prop, log line or MCP answer shows it, and the MCP admin tools redact it. "Send a test" works for Telegram. A 400, 401, 403 or 404 answer (for example a blocked bot or an unknown chat) is a permanent failure with a clear text on the channel. A 429 waits for `retry_after`, then the job tries again. (#211)
@@ -66,6 +83,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The ingest speaks protocol 1.2 (`protocol-v1.2.0` of `amedina068/mothtrap-protocol`). `docs/ingest-v1.md` and the schema are the copies of the new tag, and the contract suite uses the tag.
+- `scripts/contract-suite.sh` adds a browser key with allowed origins in a container with SQLite. Thus the scenarios `server_allowed_origins` and `browser_origin_not_allowed` run against the image.
+- `scripts/test-upgrade.sh --from-rust v0.5.0` tests the upgrade from v0.5.0, and CI runs it. The script uses the image name and the CLI name `mothtrap` for v0.5.0 and later, and accepts the keys `mts_` and `mtp_`.
 - The card **Fixed by commits** names the source of each commit: "Push", "Pull request #57" or "Deploy scan".
 - Dependencies: CI uses `taiki-e/install-action` 2.91.1 (#212). The dev dependency `@types/node` is 26.6.12 (#214).
 
@@ -773,7 +793,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/amedina068/mothtrap/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/amedina068/mothtrap/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/amedina068/rustybar/compare/v0.3.7...v0.4.0
 [0.3.7]: https://github.com/amedina068/rustybar/compare/v0.3.6...v0.3.7
