@@ -34,6 +34,13 @@ import {
  *   `request.url` and in the Referer header.
  * - issues.systemFrames: an issue whose trace has 12 system frames and
  *   1 in-app frame.
+ * - github: the GitHub App of github.com with no active webhook, an
+ *   installation of "Example Inc" and the repository link `acme/shop` of
+ *   Storefront (`src/console/e2e_github.rs`). `github.issue` is a
+ *   JavaScript issue of `github.release` with source-mapped frames, suspect
+ *   commits, commit references and a GitHub and a Linear ticket. The
+ *   release has two deploys and two source maps. No test calls GitHub or
+ *   Linear.
  */
 export type E2eUser = { email: string; name: string };
 
@@ -49,6 +56,12 @@ export type E2eFixtures = {
     };
     projects: { id: number; name: string }[];
     issues: { muted: number; javascriptUrl: number; systemFrames: number };
+    github: {
+        issue: number;
+        releaseId: number;
+        release: string;
+        releaseSha: string;
+    };
 };
 
 /** The TOTP code of a base32 secret: SHA-1, 30 seconds, 6 digits. */

@@ -94,6 +94,43 @@ async fn a_body_of_3_mib_gets_413(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn one_address_gets_600_requests_each_minute(app: Application) -> laravel::Result<()> {
+    github_app().await?;
+    // A frozen clock gives the bucket no attempt back during the loop.
+    app.freeze_time();
+    let sender: std::net::IpAddr = "203.0.113.9".parse().expect("an address");
+    let unsigned = |delivery: String| {
+        app.post(URL)
+            .with_ip(sender)
+            .header("x-github-event", "ping")
+            .header("x-github-delivery", delivery)
+            .body("{}")
+    };
+
+    for attempt in 0..app::routes::integrations::GITHUB_WEBHOOK_PER_MINUTE {
+        let response = unsigned(format!("d-flood-{attempt}")).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "attempt {attempt}");
+    }
+
+    unsigned("d-flood-over".to_owned())
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after");
+
+    // Another address still gets a signed delivery through.
+    deliver(&app, "ping", "d-other-address", &json!({ "zen": "ok" }))
+        .await
+        .assert_ok();
+
+    // After one minute, the address can send again.
+    app.travel(61.seconds());
+    let response = unsigned("d-flood-later".to_owned()).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn suspend_and_unsuspend_change_the_installation(app: Application) -> laravel::Result<()> {
     let github = github_app().await?;
     let (_, organization, _) = workspace(Role::Owner).await?;

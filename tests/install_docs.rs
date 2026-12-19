@@ -50,3 +50,65 @@ fn move_from_rollbar_names_person_fn_and_code_version() {
     assert!(section.contains("`code_version`"));
     assert!(README.contains("[docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md)"));
 }
+
+#[test]
+fn install_md_lists_the_app_variables_of_v0_6() {
+    for variable in [
+        "MOTHTRAP_ISSUE_PREFIX",
+        "MOTHTRAP_SOURCE_MAP_DIR",
+        "MOTHTRAP_SOURCE_MAP_PROJECT_MB",
+        "MOTHTRAP_SOURCE_MAP_CACHE_MB",
+    ] {
+        assert!(INSTALL.contains(&format!("| `{variable}` |")), "{variable}");
+    }
+    assert!(INSTALL.contains("### A public URL for the GitHub webhook"));
+    assert!(INSTALL.contains("APP_URL/api/integrations/github/webhook"));
+}
+
+#[test]
+fn the_github_guide_has_each_scan_state_and_delivery_result() {
+    use app::integrations::github::webhook::Outcome;
+    use app::jobs::scan_release_commits::{NO_PREVIOUS, NO_REPOSITORY, ROLLBACK, TOO_LARGE, TOO_OLD};
+
+    let guide = include_str!("../docs/integrations/github.md");
+
+    for state in [
+        "queued",
+        "done",
+        "no_repository",
+        "repository_mismatch",
+        "no_previous",
+        "rollback",
+        "no_access",
+        "no_commit",
+        "too_large",
+        "failed",
+        "skipped",
+    ] {
+        assert!(guide.contains(&format!("| `{state}` |")), "{state}");
+    }
+
+    for text in [NO_REPOSITORY, NO_PREVIOUS, ROLLBACK, TOO_LARGE, TOO_OLD] {
+        assert!(guide.contains(text), "{text}");
+    }
+
+    for outcome in [Outcome::Handled, Outcome::Queued, Outcome::Unclaimed, Outcome::Ignored] {
+        assert!(guide.contains(&format!("| `{}` |", outcome.as_str())), "{outcome:?}");
+    }
+}
+
+#[test]
+fn the_readme_links_the_guides_and_plans_no_shipped_feature() {
+    assert!(README.contains("(docs/integrations/github.md)"));
+    assert!(README.contains("(docs/integrations/linear.md)"));
+
+    let planned = README
+        .split("### Planned")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("the Planned section exists");
+
+    for shipped in ["GitHub", "Linear", "deploy", "allowed origins", "Telegram"] {
+        assert!(!planned.contains(shipped), "{shipped}");
+    }
+}

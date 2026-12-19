@@ -375,10 +375,12 @@ fn the_product_shows_no_php_artisan_command() {
         "docs/migrate/from-sentry.md",
         "scripts/test-upgrade.sh",
     ];
-    const ALLOWED_LINES: [(&str, &str); 5] = [
+    const ALLOWED_LINES: [(&str, &str); 6] = [
         ("INSTALL.md", "Change the MCP config command from"),
         ("README.md", "artisan sentry:test"),
         ("README.md", "artisan mothtrap:test"),
+        // The deploy command of the Laravel SDK runs in the app, not in the Mothtrap image.
+        ("README.md", "artisan mothtrap:deploy"),
         ("resources/data/sdk-snippets.json", "artisan sentry:test"),
         ("resources/data/sdk-snippets.json", "artisan mothtrap:test"),
     ];

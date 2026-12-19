@@ -4,10 +4,27 @@ import { useId } from 'react';
 import { httpsUrl } from '@/components/issues/detail/SuspectCommits';
 import type { CommitReference } from '@/types/issues';
 
+/** Where Mothtrap found the commit: a push, a merged pull request or a deploy scan. */
+export function sourceText(commit: CommitReference): string | null {
+    switch (commit.source) {
+        case 'push':
+            return 'Push';
+        case 'pull_request':
+            return commit.pull_request_number === null
+                ? 'Pull request'
+                : `Pull request #${commit.pull_request_number}`;
+        case 'deploy_scan':
+            return 'Deploy scan';
+        default:
+            return null;
+    }
+}
+
 function CommitRow({ commit }: { commit: CommitReference }) {
     const url = httpsUrl(commit.url);
     const sha = <span className="font-mono text-sm">{commit.short_sha}</span>;
     const facts = [
+        sourceText(commit),
         commit.author_login && `@${commit.author_login}`,
         commit.repository,
         commit.release && `Release ${commit.release}`,

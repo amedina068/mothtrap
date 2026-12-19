@@ -46,12 +46,12 @@ The screenshots show the demo data of `mothtrap demo`.
 - **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`. Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
-- **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see "Link a repository").
-- **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see "Connect GitHub").
-- **GitHub tickets.** Create a GitHub issue from an issue, or link the URL of a GitHub issue (see "Create a ticket").
-- **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see "Suspect commits").
-- **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see "Resolve issues from commits").
-- **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see "Connect Linear").
+- **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see [GitHub](docs/integrations/github.md#code-links)).
+- **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see [GitHub](docs/integrations/github.md#set-up)).
+- **GitHub tickets.** Create a GitHub issue from an issue, or link the URL of a GitHub issue (see [GitHub](docs/integrations/github.md#tickets)).
+- **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see [GitHub](docs/integrations/github.md#suspect-commits)).
+- **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see [GitHub](docs/integrations/github.md#resolve-by-commit)).
+- **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see [Linear](docs/integrations/linear.md)).
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression or a threshold rule.
@@ -67,9 +67,10 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ### Planned
 
-These features are not in v0.5.0:
+These features are not in Mothtrap yet:
 
 - **v0.7 or later:** cron monitors (check-ins) and user feedback.
+- **Source maps:** debug ids in the ingest protocol v1, a Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps, and the upload endpoints of `sentry-cli`.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - Ticket creation in Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
@@ -327,7 +328,27 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
 - The answer is `202` with `"status": "accepted"` for the item. A browser key gets `item_type_not_allowed`.
 - Open **Releases** in the project, then the release, to see its deploys. `GET /api/v1/projects/{project}/releases/{release}/deploys` and the MCP `list-deploys` tool give the same list.
 
-In a Laravel app, the command `mothtrap:deploy` of mothtrap-laravel sends this item.
+In a Laravel app, the command `mothtrap:deploy` of mothtrap-laravel sends this item. Add it to the deploy script, after the migrations and after `config:cache`:
+
+```bash
+php artisan mothtrap:deploy
+```
+
+- The command reads the release and the environment from the config of the SDK.
+- It reads the commit from `.git/HEAD` and the repository from the `origin` URL in `.git/config`. It runs no shell command.
+- `--commit` and `--repository` override these values, as `MOTHTRAP_COMMIT` and `MOTHTRAP_REPOSITORY` do.
+- `--name` and `--url` give a label and the page of the deploy in the deploy tool.
+
+An Envoyer release has no `.git` folder. Give the commit from the hook, and set `MOTHTRAP_REPOSITORY=acme/shop` in the environment of the project:
+
+```bash
+cd {{ release }}
+php artisan mothtrap:deploy --commit={{ sha }} --name="envoyer {{ time }}"
+```
+
+On Laravel Forge, use `--commit="$FORGE_DEPLOY_COMMIT"`. The README of mothtrap-laravel has the steps for GitHub Actions.
+
+A deploy with a commit gives the code links and the suspect commits the exact commit of the release. It also starts the deploy scan of resolve by commit (see [GitHub](docs/integrations/github.md#path-b-the-deploy-scan)).
 
 ### Upload source maps
 
@@ -349,13 +370,17 @@ for map in public/build/assets/*.map; do
 done
 ```
 
+5. Delete the `.map` files from the build folder before the deploy, so that the web server does not serve them: `rm public/build/assets/*.map`.
+
 - The name of a map is `url_prefix` and the file name, for example `~/build/assets/app-3f9c2a1b.js.map`. `~/` matches each host, so one upload serves `https://shop.example.com/build/assets/app-3f9c2a1b.js` and the same path on staging. To match one host only, use the full URL as the prefix.
 - One request holds at most 20 files and 50 MiB. A second upload of the same name in the same release replaces the map.
 - A map with a `debugId` (the Sentry bundler plugins add it) also matches the events of the Sentry JavaScript SDKs that send `debug_meta`.
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
 - On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API and the MCP `get-issue` tool give them in `raw_frames`.
-- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). `source-maps:prune` removes each day the maps that no event used in the retention period of the project.
+- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload over the limit gets `422` and stores nothing. `source-maps:prune` removes each day the maps that no event used in the retention period of the project.
+- A name must be relative or start with `~/`, `http://`, `https://` or `app://`. A name with `..`, a backslash or more than 1,024 bytes gets `422`.
+- The worker keeps the parsed maps in memory, at most 256 MB (`MOTHTRAP_SOURCE_MAP_CACHE_MB`). The files are in `MOTHTRAP_SOURCE_MAP_DIR`, in the data volume of the Docker image.
 
 A Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps is planned.
 
@@ -459,142 +484,23 @@ The bot token is a secret. Mothtrap stores it encrypted, and the page, the logs 
 
 If Telegram refuses a message, the channel shows the cause and the fix, for example "The user blocked the bot". Mothtrap does not try again after this refusal. If Telegram limits the rate (HTTP 429), the alert waits for the time that Telegram gives, then Mothtrap tries again.
 
-## Link a repository
-
-Link the GitHub repository of a project. Then each app frame of a stack trace opens its file and line on GitHub.
-
-1. As an owner or an admin, open the project. Click **Settings**.
-2. In **Repository**, enter the owner and the name, for example `acme/shop`.
-3. If the app is in a folder of a monorepo, enter the folder in **Source root**, for example `apps/shop`.
-4. If the frames show a full server path, add the folder of the app in **Path prefixes**. For example, add `/var/www/html/` for a Docker image, or `/home/forge/shop/releases/*/` for Envoyer. A `*` matches one folder.
-5. Click **Save the repository link**. The preview shows the links of the latest event.
-
-The link opens the commit of the release when the release name is a commit SHA, for example the default release of the Mothtrap PHP SDKs. A short SHA after the last `+` or `@` also works, for example `shop@2026.12.16+a1b2c3d`. With no commit, the link opens the default branch, and the frame shows "Branch". Then the line can be different.
-
-The link needs no GitHub token. Your browser opens the repository with your GitHub login, so a private repository works for each person who can read it.
-
 ## Connect GitHub
 
-A GitHub App gives Mothtrap access to the GitHub API. Each instance creates its own app, because there is no central Mothtrap server. The app finds the suspect commits of a new issue, resolves issues from the commits of a deploy, creates GitHub issues, expands a short SHA in a release name to the full commit, and keeps a repository link correct after a rename.
+[docs/integrations/github.md](docs/integrations/github.md) is the full guide. It has the setup, the path prefixes, the two ways to resolve by commit, the notes for GitHub Enterprise Server and a troubleshooting table.
 
-Create the app one time, as the instance owner:
+- **Code links.** Link the GitHub repository of a project in **Settings**, section **Repository**. Then each app frame of a stack trace opens its file and line on GitHub. A link needs no GitHub token.
+- **The GitHub App.** The instance owner creates the app from **Integrations** with one click. An admin of each organization installs it, then picks the repository of a project from a list.
+- **Suspect commits.** A new issue shows up to 3 commits that can be its cause, with the reason for each one.
+- **Tickets.** A member creates a GitHub issue from an issue, or links the URL of a GitHub issue that exists.
+- **Resolve by commit.** A commit or a merged pull request with `Fixes MOTH-123` resolves the issue. The webhook resolves it in the next release. The deploy scan resolves it in the release of the deploy.
 
-1. Open **Integrations**.
-2. Select the owner of the repositories: a GitHub organization or your personal account. For an organization, type its GitHub name. You must be an owner of the organization on GitHub.
-3. Keep the app name, or type a new one. App names are unique on github.com.
-4. For GitHub Enterprise Server, type the host, for example `github.example.com`. Leave it empty for github.com. GitHub Enterprise Server is tested with fakes only.
-5. Click **Create the GitHub App**, then **Continue to GitHub**.
-6. On GitHub, click **Create GitHub App**. GitHub sends you back to Mothtrap.
-
-Install the app on the repositories, as an owner or an admin of each organization:
-
-1. Open **Integrations**. Click **Connect GitHub**.
-2. On GitHub, select the repositories and click **Install**. GitHub sends you back to Mothtrap.
-3. Open the settings of a project. In **Repository**, pick the repository in **Repository on GitHub**, then click **Save the repository link**.
-
-The app asks for these permissions: metadata (read), contents (read), issues (write) and pull requests (read). Each call uses a token that lives at most 55 minutes and covers only the repositories and the permissions of that call.
-
-Mothtrap stores the private key, the client secret and the webhook secret encrypted with `APP_KEY`. If you lose `APP_KEY`, the Integrations page asks the owner to create the app again. To rotate the key, put the old key in `APP_PREVIOUS_KEYS`.
-
-GitHub sends webhooks to `APP_URL/api/integrations/github/webhook`. If `APP_URL` is `localhost` or a private address, GitHub cannot reach the instance, and the app gets no webhook. `doctor` checks the app: the `github` check reports `key_unreadable` when Mothtrap cannot read the key, and `clock_skew` when the clock of the server is wrong.
-
-### Suspect commits
-
-When a new issue arrives in a project with a picked repository, the issue page shows the card **Suspect commits** within about one minute. The card lists up to 3 commits with the reason for each one:
-
-- "Changed `app/Services/Payments.php` in release `shop@1.1+a1b2c3d`": the commit changed the file of an app frame between the previous release and the release of the event.
-- "Last changed line 44 of `app/Services/Payments.php`": the GitHub blame of the newest app frame with a line.
-
-Mothtrap needs the commit of the release. Use the commit SHA as the release name (the Mothtrap PHP SDKs do this by default), or put a short SHA after the last `+` or `@`, for example `shop@2026.12.18+a1b2c3d`. If the card says that Mothtrap cannot find the commit, or that no app frame maps to a file, read the text of the card. Then correct the release name or the path prefixes of the project settings.
-
-Each member can click **Find suspect commits** to start a new lookup. A project gets at most 100 lookups in one hour. `GET /api/v1/issues/{issue}` and the MCP `get-issue` tool have the same data in `suspect_commits`.
-
-### Resolve issues from commits
-
-Put a fix reference in a commit message, or in the title or the body of a pull request. Mothtrap resolves the issue in two ways:
-
-- **The GitHub webhook.** When the commit arrives on the default branch, the issue changes to "Resolved in the next release". This needs a public `APP_URL`.
-- **The deploy scan.** After the deploy of the commit, the issue changes to "Resolved in release R", where R is the release of the deploy. This needs only outbound calls, so it works behind a firewall.
-
-An example commit message:
-
-```text
-Refund the order one time
-
-Fixes MOTH-123
-```
-
-- The keywords are `fix`, `fixes`, `fixed`, `close`, `closes`, `closed`, `resolve`, `resolves` and `resolved`, in any case. A `:` after the keyword is optional.
-- Put one or more short ids after the keyword, with `,` or `and` between them: `Closes: MOTH-12, MOTH-13 and MOTH-14`. The URL of an issue page on your instance also works.
-- A short id with no keyword changes nothing. `See MOTH-12` only names the issue.
-- Mothtrap reads at most 20 references from one commit or one pull request.
-
-Both ways need a picked repository in the project settings (see "Connect GitHub").
-
-#### The webhook
-
-The GitHub App sends `push` and `pull_request` to Mothtrap. Mothtrap acts on these deliveries only:
-
-- A push to the default branch of the repository link. Mothtrap reads the message of each commit of the push.
-- A pull request that is merged into the default branch. Mothtrap reads the title and the body. The merge commit gives the SHA.
-
-Each issue of the project that a commit names changes to "Resolved in the next release". Events of the current release do not reopen the issue. An event of a later release reopens it. A push to another branch, and a pull request that is closed with no merge, change nothing.
-
-If the issue has no release, Mothtrap does not resolve it, because each old event then reopens it. The activity shows "referenced the issue in commit `a1b2c3d`" only.
-
-The project settings show the time of the last webhook. If GitHub cannot reach your instance, the webhook path does not work, and the deploy scan still works.
-
-#### The deploy scan
-
-The deploy scan needs these items:
-
-1. Deploys with a commit: `commit.sha` in the `deploy` item (see "Send a deploy").
-2. A previous deploy with a commit in the same environment. The first deploy of an environment resolves nothing.
-
-Each minute, Mothtrap finds the new deploys with a commit. It reads the commits between the previous deploy and the new deploy with the GitHub compare call, at most 1,000 commits. Each issue of the project that a commit names changes to "Resolved in release R", where R is the release of the deploy. The activity of the issue shows the commit, and the card **Fixed by commits** links to it. An event of R or of a later release reopens the issue. An event of an older release does not.
-
-#### What does not change
-
-Mothtrap changes no issue in these cases:
-
-- The issue belongs to another project. A commit resolves only the issues of the projects that link to its repository.
-- A user resolved the issue with no release or in a fixed release, or muted the issue. A user choice wins. The webhook also keeps the state of an issue that a user resolved in the next release.
-- The deploy names another repository than the repository link.
-- The commit of the new deploy is not after the commit of the previous deploy. This is a rollback or a branch change.
-- The commit named the issue before. A second deploy of the same commit, for example to production after staging, writes no second activity row. The push and the merged pull request of the same commit also write one row.
-
-An issue that the webhook resolved "in the next release" moves to "Resolved in release R" when the deploy scan finds the same commit. The project settings show the time of the last deploy with a commit and the result of its scan.
-
-The resolve sends no alert, as a resolve by a user sends none.
-
-### Create a ticket
-
-On the issue page, click **Create ticket**, then **GitHub issue**. Mothtrap creates the ticket in the linked repository of the project. The link must use a repository from the GitHub list of the project settings.
-
-The dialog shows the title and the body before the send, and you can change both. The body has the link to the issue, the short id, the error and the app frames. It has no user data, no request headers and no local variables. An error message can hold personal data, so read the text before you send it. The error text is in code spans, so a `@name` or a `#123` in it does not notify a person or link an issue on GitHub.
-
-Each member can create a ticket, at most 10 each minute. The issue page shows each ticket as a link, for example `acme/shop#57`. The REST API and the MCP `get-issue` tool give the tickets in the `tickets` field.
-
-To save the URL of a GitHub issue that exists, click **Link a ticket**. A link needs no GitHub App. **Unlink** removes the link in Mothtrap only. The ticket stays on GitHub.
+The webhook needs a public `APP_URL` (see [INSTALL.md](INSTALL.md#a-public-url-for-the-github-webhook)). The deploy scan needs only outbound calls, so it works behind a firewall. Mothtrap stores the secrets of the app encrypted with `APP_KEY`.
 
 ## Connect Linear
 
-Mothtrap creates Linear issues with one Linear API key for each organization. Linear shows the person who made the key as the author of each ticket. If that person leaves the Linear workspace, the tickets stop. Then an admin pastes a new key.
+[docs/integrations/linear.md](docs/integrations/linear.md) is the full guide.
 
-Connect Linear, as an owner or an admin of the organization:
-
-1. In Linear, open **Settings**, then **Security and access**. Make a personal API key.
-2. In Mothtrap, open **Integrations**. Paste the key in **Linear API key**.
-3. Click **Connect Linear**. Mothtrap checks the key with Linear. If Linear refuses the key, Mothtrap saves nothing.
-4. In **Team of new tickets**, pick the team. Click **Save Linear settings**.
-
-The page shows the workspace name and the last 4 characters of the key. Mothtrap stores the key encrypted with `APP_KEY`. No page, log line or API answer shows the key. To change the key, paste a new key and save. An empty key field keeps the stored key.
-
-To create a ticket, click **Create ticket** on the issue page, then **Linear issue**. The dialog shows the same text as for GitHub. Mothtrap creates the issue in the team, then adds a link back to the Mothtrap issue. The issue page shows the ticket as a link, for example `ENG-42`.
-
-If Linear refuses the key later, an admin sees **Reconnect Linear** in the **Create ticket** menu and on the Integrations page. Members do not see the Linear item until an admin saves a key that Linear accepts.
-
-**Link a ticket** also accepts a Linear URL, for example `https://linear.app/acme/issue/ENG-42`. A link calls no Linear API, so it works with no key.
+An owner or an admin pastes one Linear API key on the **Integrations** page and picks the team of new tickets. Then a member creates a Linear issue from an issue, or links the URL of a Linear issue. Linear shows the person who made the key as the author of each ticket. If Linear refuses the key later, admins see **Reconnect Linear**.
 
 ## Install with an AI agent
 
