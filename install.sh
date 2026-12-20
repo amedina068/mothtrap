@@ -976,9 +976,14 @@ EOF
     ProxyPreserveHost On
     ProxyRequests Off
     ProxyTimeout 300
+    # A project path and a release version can have an encoded slash (%2F).
+    # By default, Apache answers 404 for %2F. NoDecode accepts %2F and keeps
+    # it encoded. nocanon sends the raw path to the app, as nginx and Caddy
+    # do. The app parses and checks its own path.
+    AllowEncodedSlashes NoDecode
     # certbot --apache answers its challenge from a file on this server.
     ProxyPass /.well-known/acme-challenge/ !
-    ProxyPass / http://127.0.0.1:$port/
+    ProxyPass / http://127.0.0.1:$port/ nocanon
     ProxyPassReverse / http://127.0.0.1:$port/
     RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
 

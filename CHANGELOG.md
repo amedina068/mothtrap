@@ -19,6 +19,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - The device login refuses `instance_admin`. The table `device_authorizations` keeps the SHA-256 of each device code, never the code and never a token value. The scheduler deletes the expired logins each hour. A password reset denies each approved login of the user that has no token yet, so the next poll gets `access_denied`.
   - The OpenAPI document, the Postman collection, README, `/llms.txt` and `/skill.md` describe the device login.
 
+### Fixed
+
+- The Apache config of `install.sh --proxy=apache` has `AllowEncodedSlashes NoDecode`, and `nocanon` at the end of the `ProxyPass /` line. Before, Apache answered `404` with HTML to each path with `%2F`, and the request did not get to Mothtrap. Two paths have `%2F`: the `{project}` form `organization-slug%2Fproject-slug`, and a release version with a slash in `POST /api/v1/projects/{project}/releases/{version}/deploys`. nginx and Caddy already sent these paths to Mothtrap with no change. `scripts/test-proxies.sh` now sends a path with `%2F` through each proxy.
+
 ### Changed
 
 - The MCP tool `assign-issue` finds the `assignee_email` member in any case. Before, the email had to be in lowercase. The tool and the REST API use the same lookup.

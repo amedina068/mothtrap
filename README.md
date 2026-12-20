@@ -591,9 +591,14 @@ sudo certbot --nginx -d errors.example.com
     ProxyPreserveHost On
     ProxyRequests Off
     ProxyTimeout 300
+    # A project path and a release version can have an encoded slash (%2F).
+    # By default, Apache answers 404 for %2F. NoDecode accepts %2F and keeps
+    # it encoded. nocanon sends the raw path to the app, as nginx and Caddy
+    # do. The app parses and checks its own path.
+    AllowEncodedSlashes NoDecode
     # certbot --apache answers its challenge from a file on this server.
     ProxyPass /.well-known/acme-challenge/ !
-    ProxyPass / http://127.0.0.1:8080/
+    ProxyPass / http://127.0.0.1:8080/ nocanon
     ProxyPassReverse / http://127.0.0.1:8080/
     RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
 
@@ -636,6 +641,7 @@ sudo certbot --apache -d errors.example.com
 
 - certbot copies the virtual host to a TLS virtual host. There, `expr=%{REQUEST_SCHEME}` sends `X-Forwarded-Proto: https`.
 - Apache sends `X-Forwarded-For` and `X-Forwarded-Host` by itself.
+- `AllowEncodedSlashes NoDecode` and `nocanon` send a path with `%2F` to the app with no change, for example `/api/v1/projects/acme%2Fweb`. Without them, Apache answers `404` with HTML. An Apache config from an installer before v0.8.0 does not have these two lines. Add them by hand. Or run the installer again with `--proxy=apache`, install the new config and run the `certbot` command again. certbot keeps its TLS copy of the virtual host in `mothtrap-le-ssl.conf`, and the new config does not change this copy. Add the two lines to the TLS copy too.
 - A body over 50 MiB with a `Content-Length` header gets `413` from Apache. Apache answers `502` when the app refuses a large body before it reads all of it, for example a chunked body over 50 MiB or a large upload with a wrong token. The app answers first and closes the connection, and Apache cannot send the rest of the body.
 - If the domain shows another site, run `sudo apache2ctl -S` and look at the order of the virtual hosts.
 - On RHEL, if the web server answers `502`, read `/var/log/httpd/error_log`. `Permission denied` means that SELinux blocks the connection. Run the `setsebool` command above.
