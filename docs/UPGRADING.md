@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, and from v0.5 to v0.6. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, and from v0.6 to v0.7. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -38,3 +38,17 @@ Back up the `/data` volume first. The upgrade adds migrations, and a downgrade i
 - **GitHub and Linear.** The integrations are new and need no change to an existing instance. The GitHub webhook needs a public `APP_URL`. Read [docs/integrations/github.md](integrations/github.md) and [docs/integrations/linear.md](integrations/linear.md).
 
 Read the v0.6.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.6 to v0.7
+
+v0.7.0 has no breaking change. It adds no migration and no app variable, and the database and the spool format do not change. Back up the `/data` volume first, as for each upgrade.
+
+- **The `Mothtrap-Version` header.** Each answer of `/api/v1` has the new header `Mothtrap-Version` with the server version. The JSON bodies of the existing routes do not change. A client that does not read the header needs no change.
+- **New API routes.** `GET /api/v1/me` and `POST /api/v1/projects/{project}/releases/{version}/deploys` are new. The existing routes do not change. To record a deploy with the REST route, use an API token with `releases:write`. The `deploy` item of the ingest with the server key keeps working.
+- **The API tokens page.** The page `/settings/tokens` makes product tokens. The existing tokens keep working. `docker exec mothtrap mothtrap token:create` works as before.
+- **The installer.** To upgrade, run `install.sh` again, as before. In localhost mode and in proxy mode, the upgrade now keeps the host port of the old container. To use another port, set `MOTHTRAP_HTTP_PORT`. An install with the bundled Caddy on ports 80 and 443 does not change.
+- **`APP_URL` from the env file.** If the file of `--env-file` sets `APP_URL`, this value now wins in localhost mode on each port. Before, a port other than 8080 replaced it with `http://localhost:<port>`. Make sure that the `APP_URL` of the file is correct before the upgrade.
+- **The `trusted_proxies` check.** `doctor` no longer warns about a trusted proxy that sends no `X-Forwarded-For`. A warning that v0.6.0 recorded can stay in the check for up to one day after the upgrade.
+- **The token name in the docs.** The docs now use `MOTHTRAP_TOKEN` for the API token. The server does not read `MOTHTRAP_API_TOKEN`, so a CI job that uses the old name in its own script keeps working.
+
+Read the v0.7.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
