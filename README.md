@@ -993,6 +993,14 @@ curl -sS https://mothtrap.example.com/api/v1/me -H "Authorization: Bearer $MOTHT
 
 To record a deploy from CI with the same token, send `POST /api/v1/projects/{project}/releases/{version}/deploys`. The token needs `releases:write`. See "Send a deploy".
 
+To assign an issue, send `PATCH /api/v1/issues/{issue}` with `assignee_id` or `assignee_email`, not both. The token needs `issues:write`. The email must be the email of a member of the organization of the issue. The case of the email does not matter. To remove the assignee, send `null` in one of the two fields. Another email gets `422`, with the same message for an unknown email and for the email of a user of another organization.
+
+```bash
+curl -sS -X PATCH https://mothtrap.example.com/api/v1/issues/MOTH-48213 \
+  -H "Authorization: Bearer $MOTHTRAP_TOKEN" -H "Content-Type: application/json" \
+  -d '{"assignee_email": "dev@example.com"}'
+```
+
 The path segments take these forms:
 
 | Segment | Forms | Example |

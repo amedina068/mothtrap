@@ -9,7 +9,7 @@ use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Map, Value, json};
 
 use super::{error, forbidden, issue_not_found, ok, project_not_found};
-use crate::actions::issues::change_state::NOT_A_MEMBER;
+use crate::actions::issues::change_state::{NOT_A_MEMBER, member_by_email};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::mcp::ToolOutput;
 use crate::mcp::args::invalid_arguments;
@@ -575,18 +575,8 @@ async fn assign_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Tool
     let assignee_id = if email.is_empty() {
         args.i64("assignee_id")
     } else {
-        let member: Option<i64> = db::table("users")
-            .join(
-                "organization_user",
-                col("organization_user.user_id").eq(col("users.id")),
-            )
-            .filter(col("organization_user.organization_id").eq(project.organization_id))
-            .filter(col("users.email").eq(email))
-            .value::<i64>("users.id")
-            .await?;
-
-        match member {
-            Some(id) => Some(id),
+        match member_by_email(project.organization_id, email).await? {
+            Some(id) => Some(id.get()),
             None => return Ok(invalid_arguments(NOT_A_MEMBER)),
         }
     };
