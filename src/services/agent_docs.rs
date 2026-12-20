@@ -35,7 +35,19 @@ pub const CLIENT_HEADING: &str = "## Client CLI (on your computer)";
 pub const CLIENT_REPOSITORY: &str = "https://github.com/amedina068/mothtrap-cli";
 
 /// The commands of the client CLI that the docs show. Each one is in the CLI now.
-pub const CLIENT_COMMANDS: [(&str, &str); 10] = [
+pub const CLIENT_COMMANDS: [(&str, &str); 16] = [
+    (
+        "mothtrap auth login --with-token",
+        "Read the token from stdin, check it with the server, and store it with the URL in the user config file",
+    ),
+    (
+        "mothtrap auth status",
+        "Show the URL, the project, the masked token and the user of the token",
+    ),
+    (
+        "mothtrap doctor",
+        "Check the setup of the CLI on this computer: the config file, the server, the token, the abilities, the project and the agent skills",
+    ),
     ("mothtrap projects list", "List the projects that the token can see"),
     (
         "mothtrap issues list --project <slug>",
@@ -62,22 +74,9 @@ pub const CLIENT_COMMANDS: [(&str, &str); 10] = [
         "mothtrap sourcemaps upload <dir> --release <version> --project <slug>",
         "Check the source maps of a build, then upload them",
     ),
-    ("mothtrap api GET /projects", "Call any /api/v1 route with the token"),
-    (
-        "mothtrap commands --json",
-        "Describe each command, its flags, its data and its exit codes",
-    ),
-];
-
-/// The commands of the client CLI that the first release adds. They are not in the CLI yet.
-pub const CLIENT_PLANNED: [(&str, &str); 4] = [
-    (
-        "mothtrap auth login --with-token",
-        "Read the token from stdin and store it",
-    ),
     (
         "mothtrap deploys new --release <version> --env <environment>",
-        "Record a deploy from CI",
+        "Record a deploy from CI. The commit and the repository come from the flags, the CI env or git",
     ),
     (
         "mothtrap skills install",
@@ -85,9 +84,17 @@ pub const CLIENT_PLANNED: [(&str, &str); 4] = [
     ),
     (
         "mothtrap mcp connect --client claude",
-        "Print the MCP config of the instance",
+        "Print the MCP config of the instance. Add --write to apply it",
+    ),
+    ("mothtrap api GET /projects", "Call any /api/v1 route with the token"),
+    (
+        "mothtrap commands --json",
+        "Describe each command, its flags, its data and its exit codes",
     ),
 ];
+
+/// The client CLI command that records a deploy. The docs show it next to the REST route.
+pub const CLIENT_DEPLOY: &str = "mothtrap deploys new --release <version> --env production";
 
 const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.";
 
@@ -198,16 +205,6 @@ fn client_cli(site: &str) -> Vec<String> {
 
     out.extend([
         String::new(),
-        "Planned for the first release. These commands are not in the CLI yet:".to_owned(),
-        String::new(),
-    ]);
-
-    for (command, description) in CLIENT_PLANNED {
-        out.push(format!("- `{command}`: {description}."));
-    }
-
-    out.extend([
-        String::new(),
         "The client CLI does not run the server commands. For a server command, for example token:create, it prints the docker exec line and exits 2.".to_owned(),
         String::new(),
     ]);
@@ -291,6 +288,9 @@ pub fn llms_txt(site: &str) -> String {
         ),
         format!(
             "- POST {site}/api/v1/projects/<project id>/releases/<version>/deploys (releases:write): record a deploy from CI with an API token. URL-encode the version. The deploy has the rules of the ingest deploy item. Send an id (a UUID) to make a retry safe: a second request with the same id answers 200 and writes nothing."
+        ),
+        format!(
+            "- With the client CLI, the same deploy is: {CLIENT_DEPLOY}. The CLI reads the commit and the repository from the CI env or git, and URL-encodes the version."
         ),
         format!("- [OpenAPI document of the REST API]({site}/docs/api.json)."),
         format!(
@@ -435,7 +435,7 @@ pub fn skill_md(site: &str) -> String {
             "- Test a token: GET {site}/api/v1/me returns the user, the organizations, the token and the server version."
         ),
         format!(
-            "- Record a deploy: POST {site}/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version."
+            "- Record a deploy: POST {site}/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version. With the client CLI: {CLIENT_DEPLOY}."
         ),
         format!("- [OpenAPI document of the ingest protocol v1]({site}/docs/ingest-v1.json)"),
         format!("- [Postman collection]({site}/docs/postman.json)"),

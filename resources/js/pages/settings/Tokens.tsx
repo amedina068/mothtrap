@@ -371,13 +371,12 @@ export default function Tokens({
                         </code>
                     </pre>
                     <p className="text-muted-foreground sm:text-sm">
-                        The first release of the client CLI is coming. It will
-                        add{' '}
+                        Or run{' '}
                         <code className="font-mono">
                             mothtrap auth login --with-token
                         </code>
-                        , which reads the token from the standard input and
-                        stores it. Other API clients send the token in the{' '}
+                        . The command reads the token from the standard input
+                        and stores it. Other API clients send the token in the{' '}
                         <code className="font-mono">Authorization: Bearer</code>{' '}
                         header.
                     </p>

@@ -61,6 +61,16 @@ describe('Tokens', () => {
         expect(screen.getByText(/MOTHTRAP_TOKEN=<token>/)).toBeVisible();
     });
 
+    it('says that auth login reads the token from the standard input', () => {
+        render(<Tokens {...props} />);
+
+        const text = document.body.textContent ?? '';
+        expect(text).toContain(
+            'mothtrap auth login --with-token. The command reads the token from the standard input and stores it.',
+        );
+        expect(text).not.toContain('first release');
+    });
+
     it('sends the form and shows the new value one time', () => {
         setFlash({ api_token: { id: 5, name: 'ci', value: '5|secret' } });
         render(<Tokens {...props} />);

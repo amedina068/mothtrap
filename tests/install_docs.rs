@@ -213,7 +213,7 @@ fn the_readme_links_the_guides_and_plans_no_shipped_feature() {
 }
 
 /// INSTALL.md and README.md have a server part and a client part. The client part shows no server
-/// command without `docker exec`, and marks the commands that the client CLI does not have yet.
+/// command without `docker exec`, and shows the commands of the client CLI.
 #[test]
 fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
     use app::services::agent_docs::{CLIENT_HEADING, CLIENT_REPOSITORY, SERVER_HEADING};
@@ -232,12 +232,17 @@ fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
         assert!(client.contains(&format!("]({CLIENT_REPOSITORY})")), "{doc}");
         assert!(client.contains("The first release is coming."), "{doc}");
 
-        let (now, planned) = client
-            .split_once("These commands are planned for the first release.")
-            .unwrap_or_else(|| panic!("{doc} marks the planned commands"));
-        for command in ["`mothtrap auth login --with-token`", "`mothtrap skills install`"] {
-            assert!(planned.contains(command), "{doc}: {command}");
-            assert!(!now.contains(command), "{doc} shows {command} as a command of today");
+        // Each command is in the client CLI now, so the part has no planned list.
+        assert!(!client.contains("planned"), "{doc}");
+        for command in [
+            "`mothtrap auth login --with-token` reads the token from the standard input",
+            "mothtrap auth status\n",
+            "mothtrap doctor\n",
+            "mothtrap deploys new --release ",
+            "mothtrap skills install\n",
+            "mothtrap mcp connect --client claude\n",
+        ] {
+            assert!(client.contains(command), "{doc}: {command}");
         }
 
         assert_eq!(
@@ -249,6 +254,12 @@ fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
 
     assert!(INSTALL.contains("(#client-cli-on-your-computer)"));
     assert!(README.contains("(#client-cli-on-your-computer)"));
+
+    // "Send a deploy" shows the client CLI command next to the REST route.
+    let deploy = docs_support::part(README, "### Send a deploy");
+    assert!(deploy.contains("#### With the client CLI"), "{deploy}");
+    assert!(deploy.contains("mothtrap deploys new --release "), "{deploy}");
+    assert!(!deploy.contains("planned"), "{deploy}");
 }
 
 /// The docs name the API token `MOTHTRAP_TOKEN` and no other env name.

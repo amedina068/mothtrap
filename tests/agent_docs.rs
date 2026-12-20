@@ -83,7 +83,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
 
 #[laravel::test]
 async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Application) {
-    use app::services::agent_docs::{CLIENT_PLANNED, CLIENT_REPOSITORY};
+    use app::services::agent_docs::{CLIENT_COMMANDS, CLIENT_DEPLOY, CLIENT_REPOSITORY};
 
     for path in ["/llms.txt", "/skill.md"] {
         let text = app.get(path).await.text();
@@ -101,16 +101,25 @@ async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Applica
         assert!(client.contains(CLIENT_REPOSITORY), "{path}: {client}");
         assert!(client.contains("The first release is coming."), "{path}: {client}");
 
-        // The commands that the CLI does not have yet stand under the planned line.
-        let planned = client
-            .split("Planned for the first release.")
-            .nth(1)
-            .unwrap_or_else(|| panic!("{path} marks the planned commands"));
-        for (command, _) in CLIENT_PLANNED {
-            assert!(planned.contains(&format!("`{command}`")), "{path}: {command}");
+        // Each command is in the CLI now, so no command stands under a planned line.
+        assert!(!client.contains("Planned"), "{path}: {client}");
+        for (command, _) in CLIENT_COMMANDS {
+            assert!(client.contains(&format!("- `{command}`: ")), "{path}: {command}");
         }
-        assert!(planned.contains("`mothtrap auth login --with-token`"), "{path}");
-        assert!(planned.contains("`mothtrap skills install`"), "{path}");
+        for command in [
+            "`mothtrap auth login --with-token`",
+            "`mothtrap auth status`",
+            "`mothtrap doctor`",
+            "`mothtrap deploys new --release <version> --env <environment>`",
+            "`mothtrap skills install`",
+            "`mothtrap mcp connect --client claude`",
+        ] {
+            assert!(client.contains(command), "{path}: {command}");
+        }
+        assert!(client.contains("Read the token from stdin"), "{path}");
+
+        // The deploy route of the REST API shows the CLI command next to it.
+        assert!(text.contains(CLIENT_DEPLOY), "{path}");
 
         assert_eq!(
             docs_support::bare_server_commands(client),

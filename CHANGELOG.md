@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- `/llms.txt`, `/skill.md`, INSTALL.md and README.md list `mothtrap auth login --with-token`, `auth status`, `doctor`, `deploys new`, `skills install` and `mcp connect` as commands of the client CLI. The CLI has these commands now, so the docs have no planned list. The client CLI has no release yet. Build it from source.
+- "Send a deploy" in README.md, `/llms.txt` and `/skill.md` shows `mothtrap deploys new` next to the REST route.
+- The **API tokens** page tells again that `mothtrap auth login --with-token` reads the token from the standard input.
+
 ## [0.7.0] - 2026-12-19
 
 Mothtrap v0.7.0 makes the server easier to use from CI, agents and the coming client CLI. It adds `GET /api/v1/me`, the `Mothtrap-Version` header, the **API tokens** page of the dashboard and a REST route for deploys. The installer can install Mothtrap behind nginx, Apache or Caddy on the host. The docs split the server commands and the client CLI.
