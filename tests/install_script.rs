@@ -709,8 +709,12 @@ fn a_proxy_install_writes_the_config_and_prints_the_commands() {
             &[
                 "ServerName errors.example.com",
                 "ProxyPreserveHost On",
+                // Apache answers 404 for %2F by default. The {project} form
+                // organization-slug%2Fproject-slug and a release version with a slash have %2F.
+                "AllowEncodedSlashes NoDecode",
                 // certbot --apache answers the challenge from a file, so this path stays local.
-                "ProxyPass /.well-known/acme-challenge/ !\n    ProxyPass / http://127.0.0.1:48360/",
+                // nocanon sends the path with %2F to the app with no change.
+                "ProxyPass /.well-known/acme-challenge/ !\n    ProxyPass / http://127.0.0.1:48360/ nocanon\n",
                 "RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}",
                 "LimitRequestBody 52428800",
                 "<If \"%{HTTP:Content-Length} -gt 52428800\">\n        Redirect 413\n    </If>",

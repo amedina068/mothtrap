@@ -17,6 +17,9 @@
 #
 # The checks, through each proxy over https (and /up over http):
 #   - /up and /healthz answer 200. The login page answers 200 for the domain.
+#   - A path with an encoded slash (%2F) gets to the app. The app answers
+#     401 with JSON and the Mothtrap-Version header. A proxy that stops the
+#     path answers 404 with HTML.
 #   - /healthz shows its full JSON. The app shows it only to a loopback
 #     client. The TCP peer of the app is the Docker gateway, so the app took
 #     the client address 127.0.0.1 from X-Forwarded-For. A direct request to
@@ -309,6 +312,20 @@ for proxy in nginx apache caddy; do
     else
         fail "$proxy: the login page answered $code"
         head -c 300 "$work/login.html"
+        echo
+    fi
+
+    # The {project} form organization-slug%2Fproject-slug and a release
+    # version with a slash have an encoded slash. With no token, the app
+    # answers 401 with JSON and the Mothtrap-Version header (v0.7.0 and
+    # later). A proxy that stops the path answers 404 with HTML.
+    code=$(through "$proxy" -o "$work/answer" -D "$work/headers" -w '%{http_code}' "$base/api/v1/projects/acme%2Fweb")
+    version=$(header "$work/headers" mothtrap-version)
+    if [ "$code" = "401" ] && { [ -n "$version" ] || python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$work/answer" 2>/dev/null; }; then
+        pass "$proxy: a path with %2F gets to the app (401 from the app)"
+    else
+        fail "$proxy: a path with %2F got $code${version:+ (Mothtrap-Version $version)}, expected 401 from the app"
+        head -c 300 "$work/answer"
         echo
     fi
 
