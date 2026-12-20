@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+Mothtrap v0.7.0 makes the server easier to use from CI, agents and the coming client CLI. It adds `GET /api/v1/me`, the `Mothtrap-Version` header, the **API tokens** page of the dashboard and a REST route for deploys. The installer can install Mothtrap behind nginx, Apache or Caddy on the host. The docs split the server commands and the client CLI.
+
+The ingest still speaks protocol 1.2 (`protocol-v1.2.0` of `amedina068/mothtrap-protocol`). v0.7.0 does not change the protocol, and the SDKs need no change.
+
+Read these upgrade notes before you upgrade. `docs/UPGRADING.md`, "From v0.6 to v0.7", gives the same notes.
+
+- v0.7.0 has no breaking change. It adds no migration and no app variable. The database and the spool format do not change. Back up the `/data` volume before the upgrade, as for each upgrade.
+- Each answer of `/api/v1` has the new header `Mothtrap-Version`. The JSON bodies of the existing routes do not change. A client that does not read the header needs no change.
+- `GET /api/v1/me` and `POST /api/v1/projects/{project}/releases/{version}/deploys` are new routes. The existing routes do not change. To record a deploy with the REST route, use an API token with `releases:write`. The `deploy` item of the ingest with the server key keeps working.
+- The **API tokens** page (`/settings/tokens`) makes product tokens. The existing tokens keep working. `docker exec mothtrap mothtrap token:create` works as before.
+- To upgrade, run `install.sh` again, as before. In localhost mode and in proxy mode, the upgrade now keeps the host port of the old container. To use another port, set `MOTHTRAP_HTTP_PORT`. An install with the bundled Caddy on ports 80 and 443 does not change.
+- If the file of `--env-file` sets `APP_URL`, this value now wins in localhost mode on each port. Before, a port other than 8080 replaced it with `http://localhost:<port>`. Make sure that the `APP_URL` of the file is correct before the upgrade.
+- `doctor` no longer warns about a trusted proxy that sends no `X-Forwarded-For`. A warning that v0.6.0 recorded can stay in the `trusted_proxies` check for up to one day after the upgrade.
+- The docs now use the name `MOTHTRAP_TOKEN` for the API token. The server does not read `MOTHTRAP_API_TOKEN`, so a CI job that uses the old name in its own script keeps working.
+- The Sentry and Rollbar routes stay deprecated, with the same `Deprecation` time. v0.7.0 sets no removal date.
+
 ### Added
 
 - `GET /api/v1/me` returns the user of the token, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server `version` and ingest `protocol`. A token with any product ability can call it. An `instance_admin` token gets `403`. The answer never holds the token value or its hash. The OpenAPI document, the Postman collection, `/llms.txt` and `/skill.md` list it.
@@ -24,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - The instructions of the product MCP server name the Mothtrap SDKs first and the client CLI. The description of the `list-deploys` tool names the REST route `POST /api/v1/projects/<project id>/releases/<version>/deploys` next to the ingest `deploy` item.
 - The text output of `mcp:connect` with no token names the **API tokens** page and the `docker exec` line of `token:create`.
+- `scripts/test-upgrade.sh --from-rust v0.6.0` tests the upgrade from v0.6.0, and CI runs it.
 
 ### Fixed
 
@@ -822,7 +841,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/amedina068/mothtrap/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/amedina068/mothtrap/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/amedina068/mothtrap/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/amedina068/rustybar/compare/v0.3.7...v0.4.0

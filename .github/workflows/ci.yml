@@ -389,10 +389,15 @@ jobs:
       - name: Test the upgrade from v0.4.0
         run: scripts/test-upgrade.sh --from-rust v0.4.0 mothtrap:ci
 
-      # The last release. Its image and its CLI have the name mothtrap, and
-      # its keys start with mts_ and mtp_.
+      # The first release with the name mothtrap. Its image and its CLI have
+      # the name mothtrap, and its keys start with mts_ and mtp_.
       - name: Test the upgrade from v0.5.0
         run: scripts/test-upgrade.sh --from-rust v0.5.0 mothtrap:ci
+
+      # The last release. It has the GitHub App tables, the deploys and the
+      # source maps.
+      - name: Test the upgrade from v0.6.0
+        run: scripts/test-upgrade.sh --from-rust v0.6.0 mothtrap:ci
 
       - name: Build the binary stage (arm64, no QEMU)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

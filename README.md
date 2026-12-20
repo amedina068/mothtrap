@@ -69,7 +69,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 These features are not in Mothtrap yet:
 
-- **v0.7 or later:** cron monitors (check-ins) and user feedback.
+- **v0.8 or later:** cron monitors (check-ins) and user feedback.
 - **Source maps:** debug ids in the ingest protocol v1, a Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps, and the upload endpoints of `sentry-cli`.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - Ticket creation in Jira.
@@ -800,6 +800,8 @@ docker compose logs -f web
 The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a reverse proxy with TLS on the host in front of it. The ingest uses the database connection of the app.
 
 ## Upgrade
+
+To upgrade from v0.6.0, read the section "From v0.6 to v0.7" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v06-to-v07) first. v0.7.0 has no breaking change. An upgrade with `install.sh` keeps the host port of the old container.
 
 To upgrade from v0.5.0, read the section "From v0.5 to v0.6" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v05-to-v06) first. It tells how source maps change the grouping of JavaScript issues.
 
