@@ -3,7 +3,7 @@
     "info": {
         "title": "Mothtrap",
         "version": "1.0.0",
-        "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nEach list uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`."
+        "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nThe `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.\n\nEach list uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`."
     },
     "servers": [
         {
@@ -520,9 +520,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     }
                 ],
@@ -576,6 +577,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -596,9 +600,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     }
                 ],
@@ -752,6 +757,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -774,9 +782,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -1092,6 +1101,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -1114,9 +1126,10 @@
                         "name": "issue",
                         "in": "path",
                         "required": true,
-                        "description": "The issue ID",
+                        "description": "The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.",
+                        "example": "MOTH-1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -2135,9 +2148,10 @@
                         "name": "issue",
                         "in": "path",
                         "required": true,
-                        "description": "The issue ID",
+                        "description": "The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.",
+                        "example": "MOTH-1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     }
                 ],
@@ -2374,9 +2388,10 @@
                         "name": "issue",
                         "in": "path",
                         "required": true,
-                        "description": "The issue ID",
+                        "description": "The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.",
+                        "example": "MOTH-1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -2579,9 +2594,10 @@
                         "name": "issue",
                         "in": "path",
                         "required": true,
-                        "description": "The issue ID",
+                        "description": "The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.",
+                        "example": "MOTH-1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     }
                 ],
@@ -2695,9 +2711,10 @@
                         "name": "issue",
                         "in": "path",
                         "required": true,
-                        "description": "The issue ID",
+                        "description": "The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.",
+                        "example": "MOTH-1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     }
                 ],
@@ -2835,9 +2852,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -3635,6 +3653,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -3657,9 +3678,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -3831,6 +3853,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -3853,9 +3878,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -4061,6 +4087,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -4081,9 +4110,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -4228,6 +4258,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -4250,9 +4283,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     }
                 ],
@@ -4353,6 +4387,9 @@
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -4375,9 +4412,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -4396,6 +4434,9 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
@@ -4419,9 +4460,10 @@
                         "name": "project",
                         "in": "path",
                         "required": true,
-                        "description": "The project ID",
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
                         "schema": {
-                            "type": "integer"
+                            "type": "string"
                         }
                     },
                     {
@@ -4516,6 +4558,9 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
                     },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
@@ -4805,6 +4850,25 @@
             },
             "ModelNotFoundException": {
                 "description": "Not found",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string",
+                                    "description": "Error overview."
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ]
+                        }
+                    }
+                }
+            },
+            "AmbiguousProjectSlug": {
+                "description": "The project slug is in more than one organization of the user. The message lists each `organization-slug/project-slug`. Send one of them.",
                 "content": {
                     "application/json": {
                         "schema": {

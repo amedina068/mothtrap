@@ -111,6 +111,7 @@ For example: docker exec mothtrap mothtrap token:create --name=agent --json. The
 
 - [OpenAPI document of the REST API](http://localhost/docs/api.json)
 - Test a token: GET http://localhost/api/v1/me returns the user, the organizations, the token and the server version.
+- Paths of the REST API: {project} takes the project id, the slug, or organization-slug%2Fproject-slug. A value of digits is always an id. A slug that two of your organizations have answers 409 with the choices. {issue} takes the issue id or the short id, for example MOTH-123.
 - Record a deploy: POST http://localhost/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version. With the client CLI: mothtrap deploys new --release <version> --env production.
 - [OpenAPI document of the ingest protocol v1](http://localhost/docs/ingest-v1.json)
 - [Postman collection](http://localhost/docs/postman.json)

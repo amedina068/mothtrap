@@ -1,10 +1,11 @@
 //! A sweep of the route table: each `/projects/{project}` route of the web and each project or
-//! issue route of the REST API answers 404 to a user of another organization. A new route that
-//! forgets the access check fails this test.
+//! issue route of the REST API answers 404 to a user of another organization. The API sweep sends
+//! each path form: the project id, slug and `organization%2Fslug`, and the issue id and short id. A
+//! new route that forgets the access check fails this test.
 
 mod support;
 
-use app::models::{AlertRule, Environment, IssueTicket, ProjectKey, Release, Role};
+use app::models::{AlertRule, Environment, IssueTicket, Organization, ProjectKey, Release, Role};
 use app::services::api_tokens::{
     self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
@@ -12,7 +13,7 @@ use laravel::db::{self, values};
 use laravel::http::Method;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::{NewIssue, add_environment, create_event, create_issue, fixture, workspace};
+use support::{NewIssue, add_environment, create_event, create_issue, fixture, member_of, workspace};
 
 /// The routes that the sweep must find, so a change of the route prefix cannot make the sweep
 /// test nothing.
@@ -119,7 +120,13 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
 
 #[laravel::test]
 async fn each_api_project_and_issue_route_answers_404_to_another_organization(app: Application) -> laravel::Result<()> {
-    let (outsider, _, _) = workspace(Role::Owner).await?;
+    // The organization of the outsider has no project, so the slug of the project is unique.
+    let outsider_organization = create!(Organization {
+        name: "Outsider",
+        slug: "outsider",
+    })
+    .await?;
+    let outsider = member_of(&outsider_organization, Role::Owner).await?;
     let abilities = [
         ISSUES_READ,
         ISSUES_WRITE,
@@ -133,7 +140,7 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
         .await?
         .expect("a valid token request")
         .plain_text;
-    let (_, _, project) = workspace(Role::Owner).await?;
+    let (_, organization, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
     let (_, event) = create_event(issue, fixture("message-only")).await?;
     let release = create!(Release {
@@ -162,38 +169,49 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
             continue;
         }
 
-        let uri = route
-            .uri
-            .replace("{project}", &project.id.to_string())
-            .replace("{issue}", &issue.to_string())
-            .replace("{event}", &event)
-            .replace("{release}", &release.id.to_string())
-            .replace("{source_map}", &source_map.to_string());
-        assert!(
-            !uri.contains('{'),
-            "{uri}: the sweep has no value for a parameter of this route. Add one."
-        );
+        let forms = [
+            (project.id.to_string(), issue.to_string()),
+            (project.slug.clone(), format!("MOTH-{issue}")),
+            (
+                format!("{}%2F{}", organization.slug, project.slug),
+                format!("moth-{issue}"),
+            ),
+        ];
 
-        for method in route
-            .methods
-            .iter()
-            .filter(|method| !matches!(method.as_str(), "HEAD" | "OPTIONS"))
-        {
-            let method = Method::from_bytes(method.as_bytes()).expect("a route method");
-            let request = app.request(method.clone(), &uri).token(&token);
-            let request = if method == Method::GET {
-                request
-            } else {
-                request.json(json!({}))
-            };
-            let response = request.await;
-
-            assert_eq!(
-                response.status(),
-                StatusCode::NOT_FOUND,
-                "{method} {uri} must answer 404 to a token of another organization"
+        for (project_form, issue_form) in forms {
+            let uri = route
+                .uri
+                .replace("{project}", &project_form)
+                .replace("{issue}", &issue_form)
+                .replace("{event}", &event)
+                .replace("{release}", &release.id.to_string())
+                .replace("{source_map}", &source_map.to_string());
+            assert!(
+                !uri.contains('{'),
+                "{uri}: the sweep has no value for a parameter of this route. Add one."
             );
-            checked.push(format!("{method} {}", route.uri));
+
+            for method in route
+                .methods
+                .iter()
+                .filter(|method| !matches!(method.as_str(), "HEAD" | "OPTIONS"))
+            {
+                let method = Method::from_bytes(method.as_bytes()).expect("a route method");
+                let request = app.request(method.clone(), &uri).token(&token);
+                let request = if method == Method::GET {
+                    request
+                } else {
+                    request.json(json!({}))
+                };
+                let response = request.await;
+
+                assert_eq!(
+                    response.status(),
+                    StatusCode::NOT_FOUND,
+                    "{method} {uri} must answer 404 to a token of another organization"
+                );
+                checked.push(format!("{method} {uri}"));
+            }
         }
     }
 

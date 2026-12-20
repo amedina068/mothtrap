@@ -29,11 +29,12 @@ use laravel::prelude::*;
 use serde::Deserialize;
 
 use crate::http::handlers::api;
-use crate::models::{Issue, IssueId, NotificationChannel, OrganizationInvitation, Project, ProjectId, Role, User};
+use crate::models::{Issue, IssueId, NotificationChannel, OrganizationInvitation, Project, Role, User};
 use crate::queries;
 use crate::services::api_tokens::ApiToken;
 use crate::services::current_organization::{self, Membership};
 use crate::services::project_access::{self, ProjectMember};
+use crate::services::short_ids;
 
 impl<S: Send + Sync> FromRequestParts<S> for ProjectMember {
     type Rejection = laravel::Error;
@@ -270,10 +271,12 @@ fn api_token(parts: &Parts) -> laravel::Result<ApiToken> {
 
 #[derive(Deserialize)]
 struct ProjectParam {
-    project: ProjectId,
+    project: String,
 }
 
 /// The project of an `/api/v1/projects/{project}` route that the token user can see. Else 404.
+/// `{project}` is the id, the slug, or `organization-slug/project-slug` with the slash sent as
+/// `%2F` (`project_access::find_in_path`). A slug of two organizations of the user answers 409.
 #[derive(Debug, Clone)]
 pub struct ApiProject {
     pub token: ApiToken,
@@ -286,7 +289,7 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProject {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> laravel::Result<Self> {
         let Params(ProjectParam { project }) = Params::<ProjectParam>::from_request_parts(parts, state).await?;
         let token = api_token(parts)?;
-        let (project, role) = project_access::find(&token.user, project).await?;
+        let (project, role) = project_access::find_in_path(&token.user, &project).await?;
 
         Ok(Self {
             token,
@@ -314,8 +317,15 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProjectManager {
     }
 }
 
+#[derive(Deserialize)]
+struct ApiIssueParam {
+    issue: String,
+}
+
 /// The issue of an `/api/v1/issues/{issue}` route, when the token user can see its project. A
 /// missing issue, an issue of another organization and an issue of a deleted project answer 404.
+/// `{issue}` is the id or the short id, for example `MOTH-123` (`short_ids::id_or_short_id`). A
+/// short id with another prefix answers 404.
 #[derive(Debug, Clone)]
 pub struct ApiIssue {
     pub token: ApiToken,
@@ -327,7 +337,8 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiIssue {
     type Rejection = laravel::Error;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> laravel::Result<Self> {
-        let Params(IssueParam { issue }) = Params::<IssueParam>::from_request_parts(parts, state).await?;
+        let Params(ApiIssueParam { issue }) = Params::<ApiIssueParam>::from_request_parts(parts, state).await?;
+        let issue = short_ids::id_or_short_id(&issue).or_abort(StatusCode::NOT_FOUND)?;
         let token = api_token(parts)?;
         let (issue, project, role) = project_access::find_issue(&token.user, issue)
             .await?

@@ -993,6 +993,17 @@ curl -sS https://mothtrap.example.com/api/v1/me -H "Authorization: Bearer $MOTHT
 
 To record a deploy from CI with the same token, send `POST /api/v1/projects/{project}/releases/{version}/deploys`. The token needs `releases:write`. See "Send a deploy".
 
+The path segments take these forms:
+
+| Segment | Forms | Example |
+|---|---|---|
+| `{project}` | The id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F` | `/api/v1/projects/12`, `/api/v1/projects/web`, `/api/v1/projects/acme%2Fweb` |
+| `{issue}` | The id, or the short id with the prefix of `MOTHTRAP_ISSUE_PREFIX`. The case of the prefix does not matter. | `/api/v1/issues/48213`, `/api/v1/issues/MOTH-48213` |
+
+- A `{project}` value of digits is always an id. If a project slug is all digits, for example `2024`, use the `acme%2F2024` form.
+- A slug works when only one of your organizations has it. If two or more of your organizations have the slug, the answer is `409`. The message lists each `organization-slug/project-slug`. Send one of them.
+- A project or an issue of another organization answers `404` in each form. A short id with another prefix also answers `404`.
+
 Each instance serves these documents with no login:
 
 | URL | Content |

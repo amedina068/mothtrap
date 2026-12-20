@@ -292,6 +292,16 @@ pub(crate) async fn find_among(
     reference: &str,
     organizations: Option<Vec<OrganizationId>>,
 ) -> laravel::Result<Option<Project>> {
+    Ok(matches_among(reference, organizations).await?.into_iter().next())
+}
+
+/// Each live project that the reference names, oldest first. An id and an
+/// `organization-slug/project-slug` name one project at most. A slug names one project in each
+/// organization that has it. A reference of digits is always an id.
+pub(crate) async fn matches_among(
+    reference: &str,
+    organizations: Option<Vec<OrganizationId>>,
+) -> laravel::Result<Vec<Project>> {
     let reference = reference.trim();
     let mut condition = Project::is_live();
 
@@ -301,12 +311,12 @@ pub(crate) async fn find_among(
 
     if !reference.is_empty() && reference.bytes().all(|byte| byte.is_ascii_digit()) {
         let Ok(id) = reference.parse::<i64>() else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
 
         return Project::query()
             .filter(condition & Project::id.eq(ProjectId::new(id)))
-            .first()
+            .get()
             .await;
     }
 
@@ -316,7 +326,7 @@ pub(crate) async fn find_among(
             .first()
             .await?
         else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
 
         condition &= Project::organization_id.eq(organization.id) & Project::slug.eq(slug);
@@ -327,7 +337,7 @@ pub(crate) async fn find_among(
     Project::query()
         .filter(condition)
         .order_by(Project::id.asc())
-        .first()
+        .get()
         .await
 }
 
