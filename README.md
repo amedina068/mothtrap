@@ -901,7 +901,7 @@ docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz
 
 The client CLI is a second binary with the name `mothtrap`. It runs on your computer or in CI, not in the container. It calls the REST API of an instance with an API token. A developer, a CI job or a coding agent uses it to triage the errors and to upload release data.
 
-The client CLI 0.1.x needs Mothtrap v0.7.0 or later. The README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) lists each install method.
+The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap v0.8.0 or later. The README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) lists each install method.
 
 1. Install the client CLI.
 
@@ -919,8 +919,15 @@ The client CLI 0.1.x needs Mothtrap v0.7.0 or later. The README of [amedina068/m
 
    The installers put `mothtrap` in `~/.cargo/bin`. Homebrew, crates.io (`cargo install` and `cargo binstall`) and npm are not available yet.
 
-2. Make an API token on the **API tokens** page (see [Get an API token](#get-an-api-token)).
-3. Log in. `mothtrap auth login --with-token` reads the token from the standard input, checks it with the server and stores it with the URL in the user config file:
+2. Log in. On Mothtrap v0.8.0 or later, `mothtrap auth login --url <url>` runs the [device login](#device-login) in a terminal. Approve the login in a browser. The CLI stores the URL and the token in the user config file:
+
+   ```bash
+   mothtrap auth login --url https://mothtrap.example.com
+   ```
+
+   With no terminal, add `--device` to start the device login.
+
+   In CI, with no browser, or on Mothtrap v0.7.0, log in with an API token. Make the token on the **API tokens** page (see [Get an API token](#get-an-api-token)). `mothtrap auth login --with-token` reads the token from the standard input, checks it with the server and stores it with the URL in the user config file:
 
    ```bash
    export MOTHTRAP_TOKEN='<token>'
@@ -934,20 +941,20 @@ The client CLI 0.1.x needs Mothtrap v0.7.0 or later. The README of [amedina068/m
    export MOTHTRAP_TOKEN='<token>'
    ```
 
-4. Install the agent skills for your coding agent:
+3. Install the agent skills for your coding agent:
 
    ```bash
    mothtrap skills install
    ```
 
-5. Check the setup:
+4. Check the setup:
 
    ```bash
    mothtrap auth status
    mothtrap doctor
    ```
 
-6. Run a command:
+5. Run a command:
 
    ```bash
    mothtrap projects list
@@ -960,7 +967,7 @@ The client CLI 0.1.x needs Mothtrap v0.7.0 or later. The README of [amedina068/m
    mothtrap commands --json
    ```
 
-7. Connect your coding agent to the MCP server:
+6. Connect your coding agent to the MCP server:
 
    ```bash
    mothtrap mcp connect --client claude
@@ -995,7 +1002,7 @@ The page makes only product tokens. To make an `instance_admin` token, run `dock
 
 #### Device login
 
-The server also has a device login for the client CLI, after the OAuth 2.0 device authorization grant (RFC 8628). The CLI gets a token with no copy and paste. The device login comes with the next release of the client CLI:
+The server also has a device login for the client CLI, after the OAuth 2.0 device authorization grant (RFC 8628). The CLI gets a token with no copy and paste. The client CLI v0.2.0 and later versions have the device login:
 
 ```bash
 mothtrap auth login --url https://mothtrap.example.com

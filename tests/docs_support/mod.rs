@@ -6,16 +6,19 @@
 use std::collections::BTreeSet;
 
 use app::services::agent_docs::{
-    CLIENT_HEADING, CLIENT_INSTALL_POWERSHELL, CLIENT_INSTALL_SHELL, CLIENT_MIN_SERVER, CLIENT_REPOSITORY, COMMANDS,
-    SERVER_HEADING, TOKEN_ENV,
+    CLIENT_FEATURES_SERVER, CLIENT_HEADING, CLIENT_INSTALL_POWERSHELL, CLIENT_INSTALL_SHELL, CLIENT_MIN_SERVER,
+    CLIENT_REPOSITORY, COMMANDS, SERVER_HEADING, TOKEN_ENV,
 };
 
-/// The texts of the time before the first release of the client CLI. No doc has them now.
-pub const NO_RELEASE_TEXTS: [&str; 4] = [
+/// The texts of the time before a release of the client CLI: the first release, and v0.2.0 with
+/// the device login. No doc has them now.
+pub const NO_RELEASE_TEXTS: [&str; 6] = [
     "first release is coming",
     "build it from source",
     "has no release yet",
     "in development",
+    "next release of the client cli",
+    "until that release",
 ];
 
 /// The text from the line `heading` to the next heading of the same level or higher.
@@ -106,22 +109,49 @@ pub fn assert_released(text: &str, doc: &str) {
     }
 }
 
+/// The offset of the first command line `mothtrap auth login --url <url>` with no `--with-token`:
+/// the device login.
+fn device_login_line(client: &str) -> Option<usize> {
+    let mut offset = 0;
+    for line in client.split_inclusive('\n') {
+        let command = line.trim_start();
+        if command.starts_with("mothtrap auth login --url ") && !command.contains("--with-token") {
+            return Some(offset);
+        }
+        offset += line.len();
+    }
+
+    None
+}
+
 /// Asserts that the client part shows the two install lines of the CLI README, the repository and
-/// the oldest server version. Then it asserts the order: the install, then `auth login --url`,
-/// then `skills install`.
+/// the server versions. Then it asserts the order: the install, then the device login with
+/// `auth login --url`, then the login with `--with-token`, then `skills install`.
 pub fn assert_client_install(client: &str, doc: &str) {
     assert!(client.contains(CLIENT_REPOSITORY), "{doc}");
     assert!(
-        client.contains(&format!("Mothtrap {CLIENT_MIN_SERVER} or later")),
+        client.contains(&format!("The client CLI needs Mothtrap {CLIENT_MIN_SERVER} or later.")),
+        "{doc}"
+    );
+    assert!(
+        client.contains(&format!(
+            "The device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap {CLIENT_FEATURES_SERVER} or later."
+        )),
         "{doc}"
     );
     assert!(client.contains(CLIENT_INSTALL_POWERSHELL), "{doc}");
+    assert!(
+        client.contains("add `--device`") || client.contains("add --device"),
+        "{doc}"
+    );
     assert_released(client, doc);
 
     let position = |needle: &str| client.find(needle).unwrap_or_else(|| panic!("{doc} has no {needle}"));
     let install = position(CLIENT_INSTALL_SHELL);
-    let login = position("| mothtrap auth login --url ");
+    let device = device_login_line(client).unwrap_or_else(|| panic!("{doc} has no device login line"));
+    let token = position("| mothtrap auth login --url ");
     let skills = position("mothtrap skills install\n");
-    assert!(install < login, "{doc}: install before auth login");
-    assert!(login < skills, "{doc}: auth login before skills install");
+    assert!(install < device, "{doc}: install before the device login");
+    assert!(device < token, "{doc}: the device login before --with-token");
+    assert!(token < skills, "{doc}: auth login before skills install");
 }

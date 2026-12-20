@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The client CLI v0.2.0 has the device login. `/llms.txt`, `/skill.md`, INSTALL.md, README.md and the instructions of the product MCP server show `mothtrap auth login --url <url>` as the first way to log in. `echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url <url> --with-token` is the second way, for CI, with no browser, or on Mothtrap v0.7.0. The docs say that the client CLI needs Mothtrap v0.7.0 or later, and that the device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap v0.8.0 or later. The README part "Device login" says that the client CLI v0.2.0 and later versions have the device login.
+
 ## [0.8.0] - 2026-12-19
 
 Mothtrap v0.8.0 gets the server ready for the client CLI. It adds a device login (RFC 8628), so the CLI gets a token with no copy and paste. The REST API accepts project slugs and issue short ids in its paths. `PATCH /api/v1/issues/{issue}` can assign an issue by email.
