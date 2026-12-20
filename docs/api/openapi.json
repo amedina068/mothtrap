@@ -2420,7 +2420,7 @@
             },
             "patch": {
                 "operationId": "v1.issues.update",
-                "description": "Changes the status or the assignee. Send `status` with `resolved`,\n`unresolved` or `muted`. With `resolved`, send `in_release` to resolve\nthe issue in a release, or `in_next_release: true` when the fix ships\nin a release after the latest release of the issue. Send only one of\nthe two. `in_release` with\n`in_next_release: false` gets a 422, so send `in_next_release` only\nwhen it is true. With `muted`, `muted_until` is optional and must be in\nthe future. Send `assignee_id` (the id of a member of the organization,\nor null) to change the assignee. The dashboard and the MCP tools use\nthe same rules.",
+                "description": "Changes the status or the assignee. Send `status` with `resolved`,\n`unresolved` or `muted`. With `resolved`, send `in_release` to resolve\nthe issue in a release, or `in_next_release: true` when the fix ships\nin a release after the latest release of the issue. Send only one of\nthe two. `in_release` with\n`in_next_release: false` gets a 422, so send `in_next_release` only\nwhen it is true. With `muted`, `muted_until` is optional and must be in\nthe future. Send `assignee_id` (the id of a member of the organization,\nor null) to change the assignee. Or send `assignee_email` (the email of\na member of the organization, in any case). Send only one of the two.\nA null or empty `assignee_email` removes the assignee, as\n`assignee_id: null` does. An email that is not the email of a member\ngets a 422 on `assignee_email`. An unknown email gets the same 422, so\nthe answer does not show which emails exist. The dashboard and the MCP\ntools use the same rules.",
                 "summary": "Update an issue",
                 "tags": [
                     "Issues"
@@ -5046,6 +5046,15 @@
                             "integer",
                             "null"
                         ]
+                    },
+                    "assignee_email": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 255,
+                        "description": "The email of a member of the organization of the issue, in any case. Send it or `assignee_id`, not both. Null or empty text removes the assignee.",
+                        "example": "dev@example.com"
                     }
                 },
                 "title": "ChangeIssueStateRequest"

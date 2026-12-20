@@ -895,7 +895,7 @@ async fn assign_issue_finds_a_member_of_the_organization_and_can_unassign(app: A
         &app,
         &full,
         "assign-issue",
-        json!({ "issue_id": shop.issue, "assignee_email": "dev@example.com" }),
+        json!({ "issue_id": shop.issue, "assignee_email": "Dev@Example.COM" }),
     )
     .await;
     assert_eq!(

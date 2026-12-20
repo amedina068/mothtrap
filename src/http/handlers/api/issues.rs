@@ -2,14 +2,15 @@
 //! list their events, and read and write their comments.
 
 use laravel::prelude::*;
-use laravel::validation::{InvalidInput, Sometimes};
+use laravel::validation::{InvalidInput, Sometimes, invalid};
 use serde_json::{Value, json};
 
 use super::projects::PageQuery;
 use super::{bad_cursor, data, json_with_status};
+use crate::actions::issues::change_state::{self, NOT_A_MEMBER};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::http::access::{ApiIssue, ApiProject};
-use crate::models::{Issue, IssueComment, IssueStatus, User};
+use crate::models::{Issue, IssueComment, IssueStatus, Project, User};
 use crate::queries::issue_detail;
 use crate::queries::issue_search::{IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
@@ -71,6 +72,8 @@ pub struct ApiStateChange {
     pub in_next_release: Sometimes<bool>,
     pub muted_until: Option<String>,
     pub assignee_id: Sometimes<Option<i64>>,
+    #[validate(max_length(255))]
+    pub assignee_email: Sometimes<Option<String>>,
 }
 
 /// `PATCH /api/v1/issues/{issue}`: changes the status, the release of a resolve, the end of a
@@ -80,18 +83,56 @@ pub async fn update(
     Valid(input): Valid<ApiStateChange>,
 ) -> laravel::Result<Response> {
     let project = member.project;
+    let assignee_id = assignee(&project, input.assignee_id, input.assignee_email).await?;
     let change = IssueStateChange::from_input(&StateChangeInput {
         status: input.status,
         in_release: input.in_release,
         in_next_release: input.in_next_release,
         muted_until: input.muted_until,
-        assignee_id: input.assignee_id,
+        assignee_id,
     })?;
 
     issues::change_one(&project, issue.id, &token.user, &change).await?;
     let issue = Issue::find(issue.id).await?.or_abort(StatusCode::NOT_FOUND)?;
 
     data(issue_detail::issue_fields(&issue).await?)
+}
+
+/// The assignee of a change: `assignee_id` as sent, or the member of the organization with
+/// `assignee_email`. A null or empty email removes the assignee, as `assignee_id: null` does. An
+/// unknown email gets the same error as the email of another organization.
+async fn assignee(
+    project: &Project,
+    id: Sometimes<Option<i64>>,
+    email: Sometimes<Option<String>>,
+) -> laravel::Result<Sometimes<Option<i64>>> {
+    let Sometimes::Present(email) = email else {
+        return Ok(id);
+    };
+
+    if !id.is_missing() {
+        return Err(InvalidInput::new()
+            .with(
+                "assignee_email",
+                "The assignee_email field prohibits assignee_id from being present.",
+            )
+            .with(
+                "assignee_id",
+                "The assignee_id field prohibits assignee_email from being present.",
+            )
+            .into());
+    }
+
+    let email = email.as_deref().map(str::trim).unwrap_or_default();
+
+    if email.is_empty() {
+        return Ok(Sometimes::Present(None));
+    }
+
+    match change_state::member_by_email(project.organization_id, email).await? {
+        Some(user_id) => Ok(Sometimes::Present(Some(user_id.get()))),
+        None => invalid!(assignee_email => NOT_A_MEMBER),
+    }
 }
 
 /// `GET /api/v1/issues/{issue}/events`: the stored events of the issue, newest first.

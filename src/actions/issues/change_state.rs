@@ -12,7 +12,7 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::models::{
-    ActivityKind, CommitRef, IssueId, IssueStatus, OrganizationUser, Project, ProjectId, User, UserId,
+    ActivityKind, CommitRef, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, User, UserId,
 };
 use crate::queries::issue_list;
 use crate::services::project_access;
@@ -224,6 +224,23 @@ async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> larav
         })),
         None => invalid!(assignee_id => NOT_A_MEMBER),
     }
+}
+
+/// The id of the member of the organization with this email, in any case. An unknown email and
+/// the email of a user of another organization both give `None`. The REST API and the MCP tool
+/// `assign-issue` read `assignee_email` with it.
+pub async fn member_by_email(organization_id: OrganizationId, email: &str) -> laravel::Result<Option<UserId>> {
+    let email = email.trim().to_lowercase();
+
+    db::table("users")
+        .join(
+            "organization_user",
+            col("organization_user.user_id").eq(col("users.id")),
+        )
+        .filter(col("organization_user.organization_id").eq(organization_id))
+        .filter(db::raw!("lower(users.email) = {email}"))
+        .value::<UserId>("users.id")
+        .await
 }
 
 /// The state of the issues of the project, locked until the end of the transaction.
