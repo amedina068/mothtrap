@@ -70,7 +70,10 @@ used_ports=" "
 free_port() {
     local port
     while true; do
-        port=$((20000 + RANDOM % 40000))
+        # Ports 20000 to 32767 stay below the Linux ephemeral range
+        # (32768 to 60999), so an outgoing connection cannot take the
+        # port between this check and the bind of the proxy.
+        port=$((20000 + RANDOM % 12768))
         if [[ "$used_ports" != *" $port "* ]] && ! port_in_use "$port"; then
             used_ports+="$port "
             echo "$port"

@@ -105,6 +105,9 @@ pub const CLIENT_COMMANDS: [(&str, &str); 16] = [
 /// The client CLI command that records a deploy. The docs show it next to the REST route.
 pub const CLIENT_DEPLOY: &str = "mothtrap deploys new --release <version> --env production";
 
+/// The path forms of `{project}` and `{issue}` in the REST API.
+const PATH_FORMS: &str = "Paths of the REST API: {project} takes the project id, the slug, or organization-slug%2Fproject-slug. A value of digits is always an id. A slug that two of your organizations have answers 409 with the choices. {issue} takes the issue id or the short id, for example MOTH-123.";
+
 const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.";
 
 /// The Mothtrap commands and their descriptions, in name order.
@@ -313,6 +316,7 @@ pub fn llms_txt(site: &str) -> String {
         format!(
             "- GET {site}/api/v1/me: the user, the organizations and the roles, the token and its abilities, and the server version. Use it to test a token. Each answer of the REST API has the Mothtrap-Version header."
         ),
+        format!("- {PATH_FORMS}"),
         format!(
             "- POST {site}/api/v1/projects/<project id>/releases/<version>/deploys (releases:write): record a deploy from CI with an API token. URL-encode the version. The deploy has the rules of the ingest deploy item. Send an id (a UUID) to make a retry safe: a second request with the same id answers 200 and writes nothing."
         ),
@@ -461,6 +465,7 @@ pub fn skill_md(site: &str) -> String {
         format!(
             "- Test a token: GET {site}/api/v1/me returns the user, the organizations, the token and the server version."
         ),
+        format!("- {PATH_FORMS}"),
         format!(
             "- Record a deploy: POST {site}/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version. With the client CLI: {CLIENT_DEPLOY}."
         ),

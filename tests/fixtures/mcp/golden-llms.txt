@@ -32,6 +32,7 @@ An AI agent can install the instance, read the errors, go to the code, and resol
 
 - [API reference](http://localhost/docs/api): the REST API under http://localhost/api/v1. It takes the same tokens and abilities as the MCP server.
 - GET http://localhost/api/v1/me: the user, the organizations and the roles, the token and its abilities, and the server version. Use it to test a token. Each answer of the REST API has the Mothtrap-Version header.
+- Paths of the REST API: {project} takes the project id, the slug, or organization-slug%2Fproject-slug. A value of digits is always an id. A slug that two of your organizations have answers 409 with the choices. {issue} takes the issue id or the short id, for example MOTH-123.
 - POST http://localhost/api/v1/projects/<project id>/releases/<version>/deploys (releases:write): record a deploy from CI with an API token. URL-encode the version. The deploy has the rules of the ingest deploy item. Send an id (a UUID) to make a retry safe: a second request with the same id answers 200 and writes nothing.
 - With the client CLI, the same deploy is: mothtrap deploys new --release <version> --env production. The CLI reads the commit and the repository from the CI env or git, and URL-encodes the version.
 - [OpenAPI document of the REST API](http://localhost/docs/api.json).

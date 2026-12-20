@@ -8,11 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Each `/api/v1` route with `{project}` takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/api/v1/projects/acme%2Fweb`. A slug works when only one organization of the token user has it. If two or more organizations of the user have the slug, the answer is `409`, and the `message` lists each `organization-slug/project-slug`. A value of digits is always an id, so a project with the slug `2024` needs the `acme%2F2024` form. The numeric id works as before.
+- Each `/api/v1` route with `{issue}` takes the issue id or the short id, for example `/api/v1/issues/MOTH-48213`. The prefix is `MOTHTRAP_ISSUE_PREFIX`, and its case does not matter. A short id with another prefix answers `404`.
+- A project or an issue of another organization answers `404` in each form, never `403`. The OpenAPI document, the Postman collection, README, `/llms.txt` and `/skill.md` describe the forms.
 - A device login for the client CLI, after the OAuth 2.0 device authorization grant (RFC 8628). The CLI gets a token with no copy and paste. The next release of the client CLI uses it with `mothtrap auth login --url <url>`.
   - `POST /api/v1/auth/device` needs no token. It takes `client_name` and `abilities` (product abilities only, all six when left out) and answers `device_code`, `user_code` (for example `BCDF-GHJK`), `verification_uri`, `verification_uri_complete`, `expires_in` (600) and `interval` (5). Each client address can start 10 logins a minute.
   - `POST /api/v1/auth/token` needs no token. It takes `device_code` and answers `400` with `authorization_pending`, `slow_down`, `access_denied`, `expired_token` or `invalid_grant` until the user approves. The first poll after the approval answers the token value one time in `access_token`, with `token` (`id`, `name`, `abilities`, `expires_at`). Then the device code is spent.
   - The approval page `/device` needs a verified email and a recent password confirmation, as the **API tokens** page. The user checks the code, the client name and the abilities, selects the expiry (90 days by default) and approves or denies. The page never shows the token. A user can enter 5 wrong codes a minute.
-  - The device login refuses `instance_admin`. The table `device_authorizations` keeps the SHA-256 of each device code, never the code and never a token value. The scheduler deletes the expired logins each hour.
+  - The device login refuses `instance_admin`. The table `device_authorizations` keeps the SHA-256 of each device code, never the code and never a token value. The scheduler deletes the expired logins each hour. A password reset denies each approved login of the user that has no token yet, so the next poll gets `access_denied`.
   - The OpenAPI document, the Postman collection, README, `/llms.txt` and `/skill.md` describe the device login.
 
 ### Changed

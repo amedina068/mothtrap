@@ -16,6 +16,18 @@ pub fn parse(text: &str) -> Option<IssueId> {
     parse_with(&prefix(), text)
 }
 
+/// The issue id of an issue id or a short id, for example `48213` or `MOTH-48213`. Other text,
+/// and a short id with another prefix, give `None`.
+pub fn id_or_short_id(text: &str) -> Option<IssueId> {
+    let text = text.trim();
+
+    if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return text.parse::<i64>().ok().map(IssueId::new);
+    }
+
+    parse(text)
+}
+
 /// The issue of the project that the short id names, or `None`. An issue of another project is
 /// the same as an id that does not exist.
 pub async fn find_in_project(project_id: ProjectId, text: &str) -> laravel::Result<Option<IssueId>> {
