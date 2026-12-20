@@ -18,12 +18,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Apache config keeps `/.well-known/acme-challenge/` local for `certbot --apache`, and answers `413` for a `Content-Length` over 50 MiB.
 - README, "Behind nginx, Apache or Caddy": the three configs, the install commands for Debian and RHEL, the TLS step, the doctor check and the Compose stack behind a web server. INSTALL.md tells the agent to find the web server and to install the config with the approval of the human.
 - `scripts/test-proxies.sh <image>` runs the image behind real nginx, Apache and Caddy containers. CI runs it in the Docker job.
+- `/llms.txt`, `/skill.md`, INSTALL.md and README.md have two parts: "Server commands (in the container)" and "Client CLI (on your computer)". The server part runs each command with `docker exec mothtrap mothtrap <command>`. The client part names the repository of the client CLI ([amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli)), `MOTHTRAP_URL`, `MOTHTRAP_TOKEN` and the commands of the CLI. The first release of the CLI is coming. The docs mark `mothtrap auth login --with-token`, `mothtrap skills install`, `mothtrap deploys new` and `mothtrap mcp connect` as planned.
+
+### Changed
+
+- The instructions of the product MCP server name the Mothtrap SDKs first and the client CLI. The description of the `list-deploys` tool names the REST route `POST /api/v1/projects/<project id>/releases/<version>/deploys` next to the ingest `deploy` item.
+- The text output of `mcp:connect` with no token names the **API tokens** page and the `docker exec` line of `token:create`.
 
 ### Fixed
 
 - `install.sh`: an `APP_URL` in the file of `--env-file` now wins in localhost mode with a port that is not 8080. Before, `-e APP_URL=http://localhost:<port>` replaced it.
 - `doctor` no longer warns about a trusted proxy that sends a request with no `X-Forwarded-For`, for example `curl` on the host to the published port. Before, the `trusted_proxies` check said that `172.17.0.1` was "not a trusted proxy" while `TRUSTED_PROXIES` held it.
 - README: a new project key works after about 10 seconds. `{release}` in the deploys route is the numeric id of the release.
+- The docs use one env name for the API token: `MOTHTRAP_TOKEN`. The source map upload of README used `MOTHTRAP_API_TOKEN`.
+- README, INSTALL.md and the migration guides show each server command with `docker exec mothtrap mothtrap`, for example `token:create`, `token:revoke`, `doctor` and `status`. A client CLI on a laptop has the same name.
+- README: on `POST`, the `{release}` segment of the deploys route takes the version string, not the numeric id.
+- The **API tokens** page marks `mothtrap auth login --with-token` as a command of the first release of the client CLI.
 
 ## [0.6.0] - 2026-12-18
 

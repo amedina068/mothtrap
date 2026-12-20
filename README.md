@@ -63,7 +63,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
-- **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue.
+- **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer is in development (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
 ### Planned
 
@@ -302,7 +302,7 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
 
 A deploy tells Mothtrap that a release went to an environment, and which commit it holds. Send one deploy from your deploy script, after the deploy ends. You can send it in two ways. The two ways use the same rules and write the same rows:
 
-- With an API token that has `releases:write`: the REST route. Use this way in CI and with the Mothtrap CLI.
+- With an API token that has `releases:write`: the REST route. Use this way in CI. The planned `mothtrap deploys new` command of the client CLI uses it too.
 - With the server key of the project: the `deploy` item of the ingest protocol 1.2. The SDK commands use this way, for example `mothtrap:deploy` of mothtrap-laravel.
 
 #### With an API token
@@ -318,7 +318,7 @@ curl -sS -X POST "https://mothtrap.example.com/api/v1/projects/1/releases/$(git 
   }'
 ```
 
-- The path holds the project id and the release version. URL-encode the version: `shop@1.0.0+build/7` is `shop%401.0.0%2Bbuild%2F7`. If the project has no release with this version, Mothtrap creates it.
+- The route is `POST /api/v1/projects/{project}/releases/{release}/deploys`. On `POST`, the `{release}` segment takes the version string of the release, not its numeric id. URL-encode the version: `shop@1.0.0+build/7` is `shop%401.0.0%2Bbuild%2F7`. If the project has no release with this version, Mothtrap creates it.
 - The body can also hold `name`, `url`, `started_at` and `finished_at`.
 - The answer is `201` with the deploy in `data`. A retry with the same `id` answers `200` with the same deploy and adds no second deploy. Without `id`, each request adds a deploy.
 - A field that breaks a rule answers `422` with the messages in `errors`, and Mothtrap writes nothing. A token without `releases:write` gets `403`.
@@ -389,7 +389,7 @@ A minified JavaScript build has stack traces like `app-3f9c2a1b.js:1:48`. Upload
 RELEASE="$(git rev-parse HEAD)"
 for map in public/build/assets/*.map; do
   curl -sS --fail-with-body -X POST 'https://mothtrap.example.com/api/v1/projects/1/source-maps' \
-    -H "Authorization: Bearer $MOTHTRAP_API_TOKEN" \
+    -H "Authorization: Bearer $MOTHTRAP_TOKEN" \
     -F "release=$RELEASE" \
     -F 'url_prefix=~/build/assets/' \
     -F "files[]=@$map"
@@ -397,6 +397,8 @@ done
 ```
 
 5. Delete the `.map` files from the build folder before the deploy, so that the web server does not serve them: `rm public/build/assets/*.map`.
+
+The client CLI does steps 4 and 5 in one command, and checks each map before the upload: `mothtrap sourcemaps upload public/build/assets --release "$RELEASE" --url-prefix '~/build/assets/' --project 1 --delete-after`. See [Client CLI (on your computer)](#client-cli-on-your-computer).
 
 - The name of a map is `url_prefix` and the file name, for example `~/build/assets/app-3f9c2a1b.js.map`. `~/` matches each host, so one upload serves `https://shop.example.com/build/assets/app-3f9c2a1b.js` and the same path on staging. To match one host only, use the full URL as the prefix.
 - One request holds at most 20 files and 50 MiB. A second upload of the same name in the same release replaces the map.
@@ -704,7 +706,7 @@ The `invite-user` tool of the instance-admin MCP server makes the same invitatio
 ### If an account is stolen
 
 - A password reset with the "Forgot password" link revokes each API token of the user.
-- A password change on the Security page does not revoke the API tokens. To revoke them, open **Account**, then **API tokens**, and click **Revoke token** for each token. On the server, you can also run `mothtrap token:list --user=<email>`, then `mothtrap token:revoke <id>` for each token.
+- A password change on the Security page does not revoke the API tokens. To revoke them, open **Account**, then **API tokens**, and click **Revoke token** for each token. On the server, you can also run `docker exec mothtrap mothtrap token:list --user=<email>`, then `docker exec mothtrap mothtrap token:revoke <id>` for each token.
 - A change of the email address needs the current password. Mothtrap sends a notice to the old address.
 
 ## Send alerts to Telegram
@@ -841,6 +843,10 @@ With Postgres, also back up the database with `pg_dump`.
 
 ## Operate
 
+### Server commands (in the container)
+
+The server binary `mothtrap` is in the image. Run each server command in the container with `docker exec`: `docker exec mothtrap mothtrap doctor`. The first `mothtrap` is the container name. The client CLI on your computer is a different binary (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
+
 Each command accepts `--json` for scripts and agents. With `--json`, stdout holds one JSON object.
 
 | Command | What it does |
@@ -860,6 +866,8 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 
 Run a command in the container: `docker exec mothtrap mothtrap doctor`.
 
+### Health route
+
 The ingest has its own health route, `/healthz`. It answers `503` when the database does not answer. The container serves it on port 8080. On the host, use the port of the container: 8080 by default, or the `MOTHTRAP_HTTP_PORT` of the installer.
 
 ```bash
@@ -867,13 +875,50 @@ curl http://localhost:8080/healthz
 docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz
 ```
 
+## Client CLI (on your computer)
+
+The client CLI is a second binary with the name `mothtrap`. It runs on your computer or in CI, not in the container. It calls the REST API of an instance with an API token. A developer, a CI job or a coding agent uses it to triage the errors and to upload release data.
+
+The client CLI is in development. The first release is coming. Until then, build it from source as the README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) tells.
+
+1. Make an API token on the **API tokens** page (see [Get an API token](#get-an-api-token)).
+2. Set the URL of the instance and the token:
+
+   ```bash
+   export MOTHTRAP_URL=https://mothtrap.example.com
+   export MOTHTRAP_TOKEN='<token>'
+   ```
+
+3. Run a command:
+
+   ```bash
+   mothtrap projects list
+   mothtrap issues list --project shop --level error
+   mothtrap issues show MOTH-123
+   mothtrap issues resolve MOTH-123 --in-release shop@2.4.1
+   mothtrap issues comment MOTH-123 --body "Fixed in #42"
+   mothtrap sourcemaps upload public/build/assets --release "$(git rev-parse HEAD)" --project shop
+   mothtrap commands --json
+   ```
+
+When stdout is not a terminal, or with `--json`, each command writes one JSON envelope. `mothtrap commands --json` describes each command, its flags and its exit codes.
+
+These commands are planned for the first release. They are not in the client CLI yet:
+
+- `mothtrap auth login --with-token`: read the token from stdin and store it.
+- `mothtrap deploys new --release <version> --env <environment>`: record a deploy from CI.
+- `mothtrap skills install`: write the agent skills of the CLI for Claude Code, Codex and Cursor.
+- `mothtrap mcp connect` and `mothtrap doctor`.
+
+The client CLI does not run the server commands. If you type one, for example `token:create`, it prints the `docker exec` line and exits `2`.
+
 ## API
 
-The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token on the **API tokens** page of the dashboard, or with `mothtrap token:create` on the server. The Mothtrap SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
+The REST API is under `/api/v1`. Each request needs an API token in `Authorization: Bearer <token>`. Make a token on the **API tokens** page of the dashboard, or with `docker exec mothtrap mothtrap token:create` on the server. The Mothtrap SDKs send to the ingest endpoint `/api/ingest/v1/batch` with the server key or the browser key of a project.
 
 ### Get an API token
 
-Each user can make API tokens in the dashboard. A token opens the REST API, the MCP server and the Mothtrap CLI. It sees only the projects of the organizations of its user.
+Each user can make API tokens in the dashboard. A token opens the REST API, the MCP server and the client CLI. It sees only the projects of the organizations of its user.
 
 1. Open **Account**, then **API tokens** (`/settings/tokens`). If you did not enter your password in the last 3 hours, Mothtrap asks for it.
 2. Enter a name, for example `laptop` or `github-actions`.
@@ -881,9 +926,9 @@ Each user can make API tokens in the dashboard. A token opens the REST API, the 
 4. Select the expiry. The default is 90 days.
 5. Click **Create token**. Copy the token now. The page shows it one time.
 
-To use the token with the Mothtrap CLI, set `MOTHTRAP_TOKEN`, or give the token to `mothtrap auth login --with-token`. To stop a token, click **Revoke token**.
+To use the token with the client CLI, set `MOTHTRAP_TOKEN` (see [Client CLI (on your computer)](#client-cli-on-your-computer)). To stop a token, click **Revoke token**.
 
-The page makes only product tokens. To make an `instance_admin` token, run `mothtrap token:create --abilities=instance_admin` in the container.
+The page makes only product tokens. To make an `instance_admin` token, run `docker exec mothtrap mothtrap token:create --abilities=instance_admin` on the server.
 
 To test a token, send `GET /api/v1/me`. A token with any product ability gets the user, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server version. The answer never holds the token value. Each answer of `/api/v1` has the header `Mothtrap-Version` with the server version, errors included.
 

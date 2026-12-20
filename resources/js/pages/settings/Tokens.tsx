@@ -292,7 +292,7 @@ function TokenList({
 
 /**
  * The API tokens of the user for the REST API, the MCP server and the
- * Mothtrap CLI. The server shows a new token one time, in a flash. The
+ * client CLI. The server shows a new token one time, in a flash. The
  * mutations keep the page state, so the banner and the focus stay.
  */
 export default function Tokens({
@@ -323,7 +323,7 @@ export default function Tokens({
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
                         An API token opens the REST API, the MCP server and the
-                        Mothtrap CLI as you. It sees only the projects of your
+                        client CLI as you. It sees only the projects of your
                         organizations.
                     </p>
                 </div>
@@ -363,7 +363,7 @@ export default function Tokens({
                 <Section
                     id="use-token-heading"
                     title="Use a token with the CLI"
-                    description="The Mothtrap CLI reads the URL and the token from environment variables."
+                    description="The Mothtrap client CLI runs on your computer. It reads the URL and the token from environment variables."
                 >
                     <pre className="overflow-x-auto rounded-md bg-muted p-4 font-mono text-sm">
                         <code>
@@ -371,12 +371,13 @@ export default function Tokens({
                         </code>
                     </pre>
                     <p className="text-muted-foreground sm:text-sm">
-                        Or run{' '}
+                        The first release of the client CLI is coming. It will
+                        add{' '}
                         <code className="font-mono">
                             mothtrap auth login --with-token
                         </code>
-                        . The command reads the token from the standard input
-                        and stores it. Other API clients send the token in the{' '}
+                        , which reads the token from the standard input and
+                        stores it. Other API clients send the token in the{' '}
                         <code className="font-mono">Authorization: Bearer</code>{' '}
                         header.
                     </p>

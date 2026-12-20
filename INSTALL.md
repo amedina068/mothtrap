@@ -4,6 +4,7 @@ You are an AI agent with a shell on a Linux server. Do the steps in this order. 
 
 ## Rules
 
+- Two binaries have the name `mothtrap`. This guide runs the server binary in the container: `docker exec mothtrap mothtrap <command>`. The client CLI runs on the computer of the human. See [Server commands (in the container)](#server-commands-in-the-container) and [Client CLI (on your computer)](#client-cli-on-your-computer).
 - Run each Mothtrap command with `--json --no-interaction`.
 - With `--json`, stdout holds exactly one JSON object. Messages go to stderr. Parse stdout only.
 - The JSON object has this shape: `{"ok":true,"command":"status","schema":1,"data":{},"errors":[]}`.
@@ -257,8 +258,8 @@ docker exec mothtrap mothtrap doctor --json --no-interaction
 
 `data.checks` is a list. Each check has `id`, `status`, `message` and `fix`. `status` is `ok`, `warn` or `fail`.
 
-1. If a check has `fail`, run `mothtrap doctor --fix --json --no-interaction` one time. This applies only safe fixes.
-2. Run `mothtrap doctor --json --no-interaction` again.
+1. If a check has `fail`, run `docker exec mothtrap mothtrap doctor --fix --json --no-interaction` one time. This applies only safe fixes.
+2. Run `docker exec mothtrap mothtrap doctor --json --no-interaction` again.
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
@@ -266,7 +267,7 @@ On a new instance, the `mail` check is `warn`, because the alert emails go to th
 
 The `legacy_protocols` check is `warn` when a project sent Sentry or Rollbar payloads in the last 7 days. The Sentry and Rollbar SDKs are deprecated, removed in v1.0.0. This warning does not stop the install. Tell the human to move each app to a Mothtrap SDK before v1.0.0.
 
-For a short summary of the instance, run `mothtrap status --json --no-interaction`.
+For a short summary of the instance, run `docker exec mothtrap mothtrap status --json --no-interaction`.
 
 ## 6. Send a test event
 
@@ -337,8 +338,57 @@ Give the human these items:
 - The Mothtrap URL, the server key and the browser key of the first project. If you used `--legacy-keys`, also the DSN, the Rollbar endpoints and the Rollbar token.
 - The next step: "Log in. The first-run page shows the SDK snippets for your app. To add people, open Members and copy an invitation link."
 - The `connect.env` and `connect.claude` lines, if the human runs the agent on another computer.
+- The `MOTHTRAP_URL` and `MOTHTRAP_TOKEN` lines of the client CLI, if the human wants to use it (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 - The results of step 5 that are not `ok`.
 - This warning: "Back up the `mothtrap` volume. It holds the database and `APP_KEY`."
+
+## Server commands (in the container)
+
+The server binary `mothtrap` is in the image. Run each server command in the container with `docker exec`:
+
+```bash
+docker exec mothtrap mothtrap status --json --no-interaction
+docker exec mothtrap mothtrap token:create --name=ci --abilities=releases:write --json --no-interaction
+docker exec mothtrap mothtrap list
+```
+
+- The first `mothtrap` is the container name (`MOTHTRAP_CONTAINER`, `mothtrap` by default). The second `mothtrap` is the binary.
+- With Docker Compose, run `docker compose exec -T web mothtrap <command>` in the `mothtrap` folder.
+- The server commands manage the instance: `install`, `doctor`, `status`, `setup-url`, `token:create`, `token:list`, `token:revoke`, `user:list`, `user:password`, `project:create`, `project:list`, `project:keys`, `mcp:connect` and `mcp:start`. `docker exec mothtrap mothtrap list` prints all of them.
+
+## Client CLI (on your computer)
+
+The client CLI is a second binary with the name `mothtrap`. It runs on the computer of the human or in CI, not in the container. It calls the REST API of the instance with an API token. It does not do the work of the server commands.
+
+The client CLI is in development. The first release is coming. Until then, build it from source as the README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) tells.
+
+1. Get an API token. Use `token.value` of step 4, or the **API tokens** page (`<app_url>/settings/tokens`).
+2. Set the URL of the instance and the token on the computer of the human:
+
+   ```bash
+   export MOTHTRAP_URL=https://errors.example.com
+   export MOTHTRAP_TOKEN='<token>'
+   ```
+
+3. Run a client command:
+
+   ```bash
+   mothtrap projects list
+   mothtrap issues list --project backend
+   mothtrap issues show MOTH-123
+   mothtrap issues resolve MOTH-123 --in-release 1.4.2
+   mothtrap sourcemaps upload public/build/assets --release "$(git rev-parse HEAD)" --project backend
+   mothtrap commands --json
+   ```
+
+These commands are planned for the first release. They are not in the client CLI yet:
+
+- `mothtrap auth login --with-token`: read the token from stdin and store it.
+- `mothtrap deploys new --release <version> --env <environment>`: record a deploy from CI.
+- `mothtrap skills install`: write the agent skills of the CLI for Claude Code, Codex and Cursor.
+- `mothtrap mcp connect` and `mothtrap doctor`.
+
+If you type a server command on the client CLI, for example `token:create`, the client prints the `docker exec` line and exits `2`.
 
 ## Server size
 

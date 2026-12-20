@@ -387,7 +387,7 @@
     {
         "name": "list-deploys",
         "title": "List deploys",
-        "description": "Lists the deploys of one release, the newest first: the environment, the deploy time (deployed_at), the commit (sha, repository and a GitHub link when the project has a repository link), the name and the URL of the deploy tool. A deploy script sends a deploy item with the server key.",
+        "description": "Lists the deploys of one release, the newest first: the environment, the deploy time (deployed_at), the commit (sha, repository and a GitHub link when the project has a repository link), the name and the URL of the deploy tool. A deploy script records a deploy with an API token that has releases:write (POST /api/v1/projects/<project id>/releases/<version>/deploys), or with the server key as an ingest deploy item.",
         "inputSchema": {
             "properties": {
                 "project": {
