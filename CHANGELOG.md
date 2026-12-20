@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Each `/api/v1` route with `{project}` takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/api/v1/projects/acme%2Fweb`. A slug works when only one organization of the token user has it. If two or more organizations of the user have the slug, the answer is `409`, and the `message` lists each `organization-slug/project-slug`. A value of digits is always an id, so a project with the slug `2024` needs the `acme%2F2024` form. The numeric id works as before.
+- Each `/api/v1` route with `{issue}` takes the issue id or the short id, for example `/api/v1/issues/MOTH-48213`. The prefix is `MOTHTRAP_ISSUE_PREFIX`, and its case does not matter. A short id with another prefix answers `404`.
+- A project or an issue of another organization answers `404` in each form, never `403`. The OpenAPI document, the Postman collection, README, `/llms.txt` and `/skill.md` describe the forms.
+
 ### Changed
 
 - `/llms.txt`, `/skill.md`, INSTALL.md and README.md list `mothtrap auth login --with-token`, `auth status`, `doctor`, `deploys new`, `skills install` and `mcp connect` as commands of the client CLI. The CLI has these commands now, so the docs have no planned list.
