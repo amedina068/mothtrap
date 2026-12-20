@@ -107,6 +107,7 @@ async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Applica
             assert!(client.contains(&format!("- `{command}`: ")), "{path}: {command}");
         }
         for command in [
+            "`mothtrap auth login --url <url>`",
             "`mothtrap auth login --with-token`",
             "`mothtrap auth status`",
             "`mothtrap doctor`",
@@ -165,13 +166,19 @@ fn the_product_instructions_name_the_client_cli_and_the_container() {
     assert!(instructions.contains(app::services::agent_docs::CLIENT_REPOSITORY));
     assert!(instructions.contains(app::services::agent_docs::CLIENT_INSTALL_SHELL));
     assert!(instructions.contains("Mothtrap v0.7.0 or later"));
+    assert!(instructions.contains("need Mothtrap v0.8.0 or later"));
     docs_support::assert_released(instructions, "product instructions");
 
-    // The order: the install, then auth login, then skills install.
+    // The order: the install, then the device login, then the login with --with-token, then
+    // skills install.
     let install = instructions.find(app::services::agent_docs::CLIENT_INSTALL_SHELL);
-    let login = instructions.find("`mothtrap auth login --url <url> --with-token`");
+    let device = instructions.find("`mothtrap auth login --url <url>`");
+    let token = instructions.find("`echo \"$MOTHTRAP_TOKEN\" | mothtrap auth login --url <url> --with-token`");
     let skills = instructions.find("`mothtrap skills install`");
-    assert!(install.is_some() && install < login && login < skills, "{instructions}");
+    assert!(
+        install.is_some() && install < device && device < token && token < skills,
+        "{instructions}"
+    );
     assert!(instructions.contains("docker exec mothtrap mothtrap token:create"));
     assert_eq!(docs_support::bare_server_commands(instructions), Vec::<String>::new());
 }

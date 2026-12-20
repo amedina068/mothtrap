@@ -259,6 +259,15 @@ fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
     assert!(INSTALL.contains("(#client-cli-on-your-computer)"));
     assert!(README.contains("(#client-cli-on-your-computer)"));
 
+    // The client CLI v0.2.0 has the device login, and the client part links its section.
+    let device = docs_support::part(README, "#### Device login");
+    assert!(
+        device.contains("The client CLI v0.2.0 and later versions have the device login"),
+        "{device}"
+    );
+    assert!(device.contains("mothtrap auth login --url "), "{device}");
+    assert!(readme_client.contains("(#device-login)"), "README.md");
+
     // "Send a deploy" shows the client CLI command next to the REST route.
     let deploy = docs_support::part(README, "### Send a deploy");
     assert!(deploy.contains("#### With the client CLI"), "{deploy}");

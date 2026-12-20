@@ -40,11 +40,26 @@ pub const CLIENT_INSTALL_SHELL: &str = "curl --proto '=https' --tlsv1.2 -LsSf ht
 /// The line that installs the client CLI on Windows (PowerShell). It is the line of the CLI README.
 pub const CLIENT_INSTALL_POWERSHELL: &str = "powershell -ExecutionPolicy Bypass -c \"irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex\"";
 
-/// The oldest server version that the client CLI 0.1.x works with.
+/// The oldest server version that the client CLI works with.
 pub const CLIENT_MIN_SERVER: &str = "v0.7.0";
 
+/// The server version that the device login, the slugs and short ids in paths, and the assign by
+/// email of the client CLI need.
+pub const CLIENT_FEATURES_SERVER: &str = "v0.8.0";
+
+/// The sentence of the docs about the server versions of the client CLI.
+pub fn client_versions() -> String {
+    format!(
+        "The client CLI needs Mothtrap {CLIENT_MIN_SERVER} or later. The device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap {CLIENT_FEATURES_SERVER} or later."
+    )
+}
+
 /// The commands of the client CLI that the docs show. Each one is in the CLI now.
-pub const CLIENT_COMMANDS: [(&str, &str); 16] = [
+pub const CLIENT_COMMANDS: [(&str, &str); 17] = [
+    (
+        "mothtrap auth login --url <url>",
+        "Run the device login on Mothtrap v0.8.0 or later. A person approves the login in a browser, and the CLI stores the URL and the token in the user config file. With no terminal, add --device",
+    ),
     (
         "mothtrap auth login --with-token",
         "Read the token from stdin, check it with the server, and store it with the URL in the user config file",
@@ -202,7 +217,10 @@ fn client_cli(site: &str) -> Vec<String> {
         CLIENT_HEADING.to_owned(),
         String::new(),
         "The client CLI is a second binary with the name mothtrap. It runs on your computer or in CI, not in the container. It calls the REST API of this instance with an API token.".to_owned(),
-        format!("The client CLI 0.1.x needs Mothtrap {CLIENT_MIN_SERVER} or later. The README of the CLI lists each install method: {CLIENT_REPOSITORY}"),
+        format!(
+            "{} The README of the CLI lists each install method: {CLIENT_REPOSITORY}",
+            client_versions()
+        ),
         String::new(),
         "Install the client CLI on Linux or macOS:".to_owned(),
         String::new(),
@@ -214,13 +232,20 @@ fn client_cli(site: &str) -> Vec<String> {
         String::new(),
         "The installers put mothtrap in ~/.cargo/bin. Homebrew, crates.io (cargo install and cargo binstall) and npm are not available yet.".to_owned(),
         String::new(),
-        "Log in with an API token, then install the agent skills. auth login reads the token from stdin:".to_owned(),
+        format!("Log in. On Mothtrap {CLIENT_FEATURES_SERVER} or later, auth login runs the device login in a terminal:"),
+        String::new(),
+        format!("    mothtrap auth login --url {site}"),
+        String::new(),
+        format!("The CLI shows a code and the page {site}/device. A person signs in on that page, makes sure that the code is the same, and approves the login. Then the CLI gets a token with no copy and paste. With no terminal, add --device to start the device login."),
+        String::new(),
+        format!("In CI, with no browser, or on Mothtrap {CLIENT_MIN_SERVER}, log in with an API token. auth login reads the token from stdin:"),
         String::new(),
         format!("    export {TOKEN_ENV}=<token>"),
         format!("    echo \"${TOKEN_ENV}\" | mothtrap auth login --url {site} --with-token"),
-        "    mothtrap skills install".to_owned(),
         String::new(),
-        format!("The next release of the client CLI adds the device login. `mothtrap auth login --url {site}` will show a code and the page {site}/device. A person approves the login on that page, and the CLI gets a token with no copy and paste. Until that release, use --with-token."),
+        "Then install the agent skills:".to_owned(),
+        String::new(),
+        "    mothtrap skills install".to_owned(),
         String::new(),
         "Without a login, the client CLI reads the URL of the instance and the token from the environment:".to_owned(),
         String::new(),
