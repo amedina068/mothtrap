@@ -999,7 +999,7 @@ mothtrap auth login --url https://mothtrap.example.com
 4. Select the expiry of the token. The default is 90 days.
 5. Click **Approve the login**, or **Deny the login**.
 
-The CLI polls `POST /api/v1/auth/token` every 5 seconds and gets the token one time. The page never shows the token. The codes work for 10 minutes and only one time. The device login gives product tokens only, never `instance_admin`. The token shows on the **API tokens** page, where you can revoke it.
+The CLI polls `POST /api/v1/auth/token` every 5 seconds and gets the token one time. The page never shows the token. The codes work for 10 minutes and only one time. The device login gives product tokens only, never `instance_admin`. The token shows on the **API tokens** page, where you can revoke it. A password reset denies each approved login that has no token yet.
 
 To test a token, send `GET /api/v1/me`. A token with any product ability gets the user, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server version. The answer never holds the token value. Each answer of `/api/v1` has the header `Mothtrap-Version` with the server version, errors included.
 

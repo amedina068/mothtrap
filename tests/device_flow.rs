@@ -10,6 +10,8 @@ use app::services::api_tokens::{self, INSTANCE_ADMIN};
 use app::services::password_confirmation::CONFIRMED_AT;
 use std::net::IpAddr;
 
+use laravel::auth::ResetPasswordEmail;
+use laravel::mail;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -700,6 +702,46 @@ async fn the_cleanup_deletes_the_expired_rows(app: Application) -> laravel::Resu
 
     // The token of a spent code stays.
     assert_eq!(tokens_of(&user).await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_password_reset_denies_the_approved_logins_of_the_user(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { email: "taylor@example.com" }).await?;
+    let other = User::factory().create().await?;
+    let approved = start(&app, json!(["issues:read"])).await;
+    let of_other = start(&app, json!(["issues:read"])).await;
+    let pending = start(&app, json!(["issues:read"])).await;
+    approve(&app, &user, &approved.user_code, "90d").await;
+    approve(&app, &other, &of_other.user_code, "90d").await;
+
+    let mail = mail::fake();
+    app.post("/forgot-password")
+        .from("/forgot-password")
+        .form([("email", "taylor@example.com")])
+        .await
+        .assert_redirect_to("/forgot-password");
+    let queued = mail.queued::<ResetPasswordEmail>();
+    let token = queued.last().expect("a reset mail").mailable().token.clone();
+    app.post("/reset-password")
+        .form([
+            ("token", token.as_str()),
+            ("email", "taylor@example.com"),
+            ("password", "new-password"),
+            ("password_confirmation", "new-password"),
+        ])
+        .await
+        .assert_redirect_to("/login");
+
+    // The approved login of the user gets no token after the reset.
+    assert_poll_error(&app, &approved.device_code, "access_denied").await;
+    assert!(tokens_of(&user).await?.is_empty());
+
+    // The login of another user and a login that nobody approved do not change.
+    let (status, body) = poll(&app, &of_other.device_code).await;
+    assert_eq!(status, 200, "{body}");
+    assert_poll_error(&app, &pending.device_code, "authorization_pending").await;
 
     Ok(())
 }

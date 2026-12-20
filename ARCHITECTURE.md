@@ -428,6 +428,7 @@ The client CLI gets a token with the OAuth 2.0 device authorization grant (RFC 8
 - Each client address can start 10 logins and send 60 polls a minute (`services::local_rate_limit`). Each user can enter 5 wrong user codes a minute on the page.
 - The log lines hold the ids of the user, the row and the token, never a code or a token.
 - The scheduler task `mothtrap:device-authorizations-prune` deletes the expired rows each hour. The token of a spent row stays.
+- A password reset revokes the API tokens of the user and denies each `pending` or `approved` row of the user (`deny_all_of_user`). The next poll gets `access_denied` and no token.
 
 ## Source maps
 

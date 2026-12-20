@@ -351,6 +351,32 @@ pub async fn deny(authorization: &DeviceAuthorization, user: &User) -> laravel::
     Ok(changed > 0)
 }
 
+/// Denies each `pending` and `approved` login of a user, for example after a password reset. The
+/// next poll of each login gets `access_denied` and no token. Only an approved login has a user,
+/// so a login that nobody approved does not change. Returns the number of rows.
+pub async fn deny_all_of_user(user_id: UserId) -> laravel::Result<u64> {
+    let denied = update!(DeviceAuthorization::query().filter(
+        DeviceAuthorization::user_id.eq(user_id)
+            & DeviceAuthorization::status.is_in([
+                DeviceAuthorizationStatus::Pending,
+                DeviceAuthorizationStatus::Approved
+            ])
+    ) {
+        status: DeviceAuthorizationStatus::Denied
+    })
+    .await?;
+
+    if denied > 0 {
+        tracing::info!(
+            user_id = user_id.get(),
+            denied,
+            "A password reset denied the open device logins of the user."
+        );
+    }
+
+    Ok(denied)
+}
+
 fn still_pending(authorization: &DeviceAuthorization) -> laravel::db::Condition {
     DeviceAuthorization::id.eq(authorization.id)
         & DeviceAuthorization::status.eq(DeviceAuthorizationStatus::Pending)
