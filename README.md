@@ -63,7 +63,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
-- **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer is in development (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
+- **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. It has no release yet (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
 ### Planned
 
@@ -302,7 +302,7 @@ curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
 
 A deploy tells Mothtrap that a release went to an environment, and which commit it holds. Send one deploy from your deploy script, after the deploy ends. You can send it in two ways. The two ways use the same rules and write the same rows:
 
-- With an API token that has `releases:write`: the REST route. Use this way in CI. The planned `mothtrap deploys new` command of the client CLI uses it too.
+- With an API token that has `releases:write`: the REST route. Use this way in CI. The `mothtrap deploys new` command of the client CLI uses it too.
 - With the server key of the project: the `deploy` item of the ingest protocol 1.2. The SDK commands use this way, for example `mothtrap:deploy` of mothtrap-laravel.
 
 #### With an API token
@@ -322,6 +322,18 @@ curl -sS -X POST "https://mothtrap.example.com/api/v1/projects/1/releases/$(git 
 - The body can also hold `name`, `url`, `started_at` and `finished_at`.
 - The answer is `201` with the deploy in `data`. A retry with the same `id` answers `200` with the same deploy and adds no second deploy. Without `id`, each request adds a deploy.
 - A field that breaks a rule answers `422` with the messages in `errors`, and Mothtrap writes nothing. A token without `releases:write` gets `403`.
+
+#### With the client CLI
+
+The [client CLI](#client-cli-on-your-computer) sends the same request to the same route:
+
+```bash
+mothtrap deploys new --release "$(git rev-parse HEAD)" --env production --project shop
+```
+
+- The CLI reads the commit and the repository from the flags, then from the CI env (for example `GITHUB_SHA` and `GITHUB_REPOSITORY`), then from git.
+- The CLI URL-encodes the version.
+- Add `--id <uuid>` to make a retry safe. Add `--dry-run` to see the request and send nothing.
 
 #### With the server key
 
@@ -891,7 +903,20 @@ The client CLI is in development. The first release is coming. Until then, build
    export MOTHTRAP_TOKEN='<token>'
    ```
 
-3. Run a command:
+   Or store the token in the user config file. `mothtrap auth login --with-token` reads the token from the standard input:
+
+   ```bash
+   echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url https://mothtrap.example.com --with-token
+   ```
+
+3. Check the setup:
+
+   ```bash
+   mothtrap auth status
+   mothtrap doctor
+   ```
+
+4. Run a command:
 
    ```bash
    mothtrap projects list
@@ -900,17 +925,23 @@ The client CLI is in development. The first release is coming. Until then, build
    mothtrap issues resolve MOTH-123 --in-release shop@2.4.1
    mothtrap issues comment MOTH-123 --body "Fixed in #42"
    mothtrap sourcemaps upload public/build/assets --release "$(git rev-parse HEAD)" --project shop
+   mothtrap deploys new --release "$(git rev-parse HEAD)" --env production --project shop
    mothtrap commands --json
+   ```
+
+5. Connect your coding agent:
+
+   ```bash
+   mothtrap skills install
+   mothtrap mcp connect --client claude
    ```
 
 When stdout is not a terminal, or with `--json`, each command writes one JSON envelope. `mothtrap commands --json` describes each command, its flags and its exit codes.
 
-These commands are planned for the first release. They are not in the client CLI yet:
-
-- `mothtrap auth login --with-token`: read the token from stdin and store it.
-- `mothtrap deploys new --release <version> --env <environment>`: record a deploy from CI.
-- `mothtrap skills install`: write the agent skills of the CLI for Claude Code, Codex and Cursor.
-- `mothtrap mcp connect` and `mothtrap doctor`.
+- `mothtrap auth status` shows the URL, the project, the masked token and the user of the token.
+- `mothtrap doctor` checks the setup of the CLI on this computer: the config file, the server, the token, the abilities, the project, the clock and the agent skills. It is not the `doctor` server command.
+- `mothtrap skills install` writes the agent skills of the CLI for Claude Code, Codex and Cursor in the project. Add `--global` for the home folder.
+- `mothtrap mcp connect` prints the MCP config of Claude Code, Codex or Cursor for the instance. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token.
 
 The client CLI does not run the server commands. If you type one, for example `token:create`, it prints the `docker exec` line and exits `2`.
 

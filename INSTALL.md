@@ -370,7 +370,20 @@ The client CLI is in development. The first release is coming. Until then, build
    export MOTHTRAP_TOKEN='<token>'
    ```
 
-3. Run a client command:
+   Or store the token in the user config file. `mothtrap auth login --with-token` reads the token from the standard input:
+
+   ```bash
+   echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url https://errors.example.com --with-token
+   ```
+
+3. Check the setup on the computer of the human. `mothtrap doctor` checks the config file, the server, the token, the abilities, the project and the agent skills:
+
+   ```bash
+   mothtrap auth status
+   mothtrap doctor
+   ```
+
+4. Run a client command:
 
    ```bash
    mothtrap projects list
@@ -378,15 +391,20 @@ The client CLI is in development. The first release is coming. Until then, build
    mothtrap issues show MOTH-123
    mothtrap issues resolve MOTH-123 --in-release 1.4.2
    mothtrap sourcemaps upload public/build/assets --release "$(git rev-parse HEAD)" --project backend
+   mothtrap deploys new --release "$(git rev-parse HEAD)" --env production --project backend
    mothtrap commands --json
    ```
 
-These commands are planned for the first release. They are not in the client CLI yet:
+5. Install the agent skills of the CLI and connect the MCP server:
 
-- `mothtrap auth login --with-token`: read the token from stdin and store it.
-- `mothtrap deploys new --release <version> --env <environment>`: record a deploy from CI.
-- `mothtrap skills install`: write the agent skills of the CLI for Claude Code, Codex and Cursor.
-- `mothtrap mcp connect` and `mothtrap doctor`.
+   ```bash
+   mothtrap skills install
+   mothtrap mcp connect --client claude
+   ```
+
+   `mothtrap mcp connect` prints the config. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token.
+
+`mothtrap doctor` of the client CLI checks the computer of the human. It is not the `doctor` server command.
 
 If you type a server command on the client CLI, for example `token:create`, the client prints the `docker exec` line and exits `2`.
 

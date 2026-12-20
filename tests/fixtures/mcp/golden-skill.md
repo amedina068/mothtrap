@@ -57,6 +57,9 @@ Set the URL of the instance and the token:
     export MOTHTRAP_URL=http://localhost
     export MOTHTRAP_TOKEN=<token>
 
+- `mothtrap auth login --with-token`: Read the token from stdin, check it with the server, and store it with the URL in the user config file.
+- `mothtrap auth status`: Show the URL, the project, the masked token and the user of the token.
+- `mothtrap doctor`: Check the setup of the CLI on this computer: the config file, the server, the token, the abilities, the project and the agent skills.
 - `mothtrap projects list`: List the projects that the token can see.
 - `mothtrap issues list --project <slug>`: List the unresolved issues of a project, the most recent first.
 - `mothtrap issues show MOTH-123`: Show an issue with its latest event, the stack trace and the code locations.
@@ -65,15 +68,11 @@ Set the URL of the instance and the token:
 - `mothtrap events list MOTH-123`: List the events of an issue.
 - `mothtrap releases list --project <slug>`: List the releases of a project.
 - `mothtrap sourcemaps upload <dir> --release <version> --project <slug>`: Check the source maps of a build, then upload them.
+- `mothtrap deploys new --release <version> --env <environment>`: Record a deploy from CI. The commit and the repository come from the flags, the CI env or git.
+- `mothtrap skills install`: Write the agent skills of the CLI for Claude Code, Codex and Cursor.
+- `mothtrap mcp connect --client claude`: Print the MCP config of the instance. Add --write to apply it.
 - `mothtrap api GET /projects`: Call any /api/v1 route with the token.
 - `mothtrap commands --json`: Describe each command, its flags, its data and its exit codes.
-
-Planned for the first release. These commands are not in the CLI yet:
-
-- `mothtrap auth login --with-token`: Read the token from stdin and store it.
-- `mothtrap deploys new --release <version> --env <environment>`: Record a deploy from CI.
-- `mothtrap skills install`: Write the agent skills of the CLI for Claude Code, Codex and Cursor.
-- `mothtrap mcp connect --client claude`: Print the MCP config of the instance.
 
 The client CLI does not run the server commands. For a server command, for example token:create, it prints the docker exec line and exits 2.
 
@@ -96,6 +95,6 @@ For example: docker exec mothtrap mothtrap token:create --name=agent --json. The
 
 - [OpenAPI document of the REST API](http://localhost/docs/api.json)
 - Test a token: GET http://localhost/api/v1/me returns the user, the organizations, the token and the server version.
-- Record a deploy: POST http://localhost/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version.
+- Record a deploy: POST http://localhost/api/v1/projects/<project id>/releases/<version>/deploys with a releases:write token. URL-encode the version. With the client CLI: mothtrap deploys new --release <version> --env production.
 - [OpenAPI document of the ingest protocol v1](http://localhost/docs/ingest-v1.json)
 - [Postman collection](http://localhost/docs/postman.json)
