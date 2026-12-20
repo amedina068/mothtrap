@@ -217,6 +217,8 @@ fn client_cli(site: &str) -> Vec<String> {
         format!("    echo \"${TOKEN_ENV}\" | mothtrap auth login --url {site} --with-token"),
         "    mothtrap skills install".to_owned(),
         String::new(),
+        format!("The next release of the client CLI adds the device login. `mothtrap auth login --url {site}` will show a code and the page {site}/device. A person approves the login on that page, and the CLI gets a token with no copy and paste. Until that release, use --with-token."),
+        String::new(),
         "Without a login, the client CLI reads the URL of the instance and the token from the environment:".to_owned(),
         String::new(),
         format!("    export {URL_ENV}={site}"),
@@ -289,7 +291,7 @@ pub fn llms_txt(site: &str) -> String {
             mcp_url(site)
         ),
         format!(
-            "- Get a token: a person opens {site}/settings/tokens in the dashboard and creates a token with product abilities. The page shows the value one time. The default expiry is 90 days."
+            "- Get a token: a person opens {site}/settings/tokens in the dashboard and creates a token with product abilities. The page shows the value one time. The default expiry is 90 days. A person can also approve a device login of the client CLI on {site}/device."
         ),
         format!(
             "- Token abilities: {}. A token sees only the tools that its abilities allow. A token with no ability list has all of them.",
@@ -416,7 +418,7 @@ pub fn skill_md(site: &str) -> String {
         format!("    {}", claude_line(site)),
         String::new(),
         format!(
-            "Get a token: a person opens {site}/settings/tokens in the dashboard. The page shows the value one time."
+            "Get a token: a person opens {site}/settings/tokens in the dashboard. The page shows the value one time. A person can also approve a device login of the client CLI on {site}/device."
         ),
         String::new(),
         format!("More: {site}/llms.txt"),

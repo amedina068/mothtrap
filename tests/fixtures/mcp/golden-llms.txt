@@ -20,7 +20,7 @@ An AI agent can install the instance, read the errors, go to the code, and resol
 
 - [Agent skill](http://localhost/skill.md): the tool order for the product MCP server.
 - Product MCP server: http://localhost/mcp (Streamable HTTP). Send an API token in the "Authorization: Bearer" header.
-- Get a token: a person opens http://localhost/settings/tokens in the dashboard and creates a token with product abilities. The page shows the value one time. The default expiry is 90 days.
+- Get a token: a person opens http://localhost/settings/tokens in the dashboard and creates a token with product abilities. The page shows the value one time. The default expiry is 90 days. A person can also approve a device login of the client CLI on http://localhost/device.
 - Token abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write`, `releases:read`, `releases:write`. A token sees only the tools that its abilities allow. A token with no ability list has all of them.
 - The `instance_admin` ability opens only the instance-admin MCP server (below). It opens no product tool and no REST route. Only an owner can get it, it must be the only ability of the token, and it expires in 7 days or less. Create it with token:create --abilities=instance_admin.
 - Connect Claude Code: claude mcp add --transport http mothtrap http://localhost/mcp --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
@@ -58,6 +58,8 @@ Log in with an API token, then install the agent skills. auth login reads the to
     export MOTHTRAP_TOKEN=<token>
     echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url http://localhost --with-token
     mothtrap skills install
+
+The next release of the client CLI adds the device login. `mothtrap auth login --url http://localhost` will show a code and the page http://localhost/device. A person approves the login on that page, and the CLI gets a token with no copy and paste. Until that release, use --with-token.
 
 Without a login, the client CLI reads the URL of the instance and the token from the environment:
 

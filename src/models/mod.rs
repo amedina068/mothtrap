@@ -3,6 +3,7 @@
 
 mod alert_rule;
 mod deploy;
+mod device_authorization;
 mod enums;
 mod environment;
 mod event;
@@ -34,6 +35,7 @@ mod user;
 
 pub use alert_rule::{AlertRule, AlertRuleChannel};
 pub use deploy::Deploy;
+pub use device_authorization::{DeviceAuthorization, DeviceAuthorizationStatus};
 pub use enums::{ActivityKind, IssueStatus, Level, Role, SignalKind};
 pub use environment::Environment;
 pub use event::{Event, EventTag};

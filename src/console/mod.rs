@@ -48,6 +48,12 @@ fn schedule(schedule: &mut Schedule) {
         .without_overlapping()
         .on_one_runner();
     schedule
+        .call(prune_device_authorizations)
+        .name("mothtrap:device-authorizations-prune")
+        .hourly()
+        .without_overlapping()
+        .on_one_runner();
+    schedule
         .call(queue_release_commits)
         .name("mothtrap:github-release-commits")
         .every_five_minutes()
@@ -70,6 +76,11 @@ fn schedule(schedule: &mut Schedule) {
         .job(RecordQueueHeartbeat)
         .name("mothtrap:queue-heartbeat")
         .every_minute();
+}
+
+/// Deletes the expired device logins of the client CLI.
+pub async fn prune_device_authorizations() -> laravel::Result<()> {
+    crate::actions::device_authorizations::prune().await.map(|_| ())
 }
 
 /// Queues the jobs that expand the short SHA of a new release with the GitHub App.

@@ -2,7 +2,10 @@ use laravel::prelude::*;
 
 use laravel::http::middleware::LimitUploads;
 
-use crate::http::handlers::api::{deploys, events, issues, me, projects, releases, source_maps};
+use crate::actions::device_authorizations::{POLL_LIMIT, START_LIMIT};
+use crate::http::handlers::api::{
+    deploys, device_authorizations, device_tokens, events, issues, me, projects, releases, source_maps,
+};
 use crate::http::middleware::{
     add_version_header, authenticate_token, ensure_product_ability, ensure_token_ability, throttle_token,
 };
@@ -14,11 +17,23 @@ use crate::services::source_maps::MAX_REQUEST_BYTES;
 /// The REST API under `/api/v1`. Each route needs an API token
 /// in the `Authorization: Bearer` header and one token ability, and the user may send
 /// `MOTHTRAP_API_RATE_LIMIT` requests a minute (default 300). `/me` takes any product ability.
-/// Each answer has the `Mothtrap-Version` header.
+/// Each answer has the `Mothtrap-Version` header. The device login routes under `/v1/auth` need no
+/// token.
 ///
 /// The ingest routes `/api/{id}/envelope/`, `/api/{id}/store/` and `/api/1/item/` are in
 /// `routes/ingest.rs`.
 pub fn routes(route: &mut Router, rate_limit: u32) {
+    // The device login of the client CLI (RFC 8628). These routes need no token. The limits count
+    // by the client address.
+    route.prefix("/v1/auth").middleware(add_version_header).group(|route| {
+        route
+            .post("/device", device_authorizations::store)
+            .middleware(throttle_token(START_LIMIT, "device-start"));
+        route
+            .post("/token", device_tokens::store)
+            .middleware(throttle_token(POLL_LIMIT, "device-poll"));
+    });
+
     route
         .prefix("/v1")
         .middleware((

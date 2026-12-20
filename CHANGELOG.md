@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A device login for the client CLI, after the OAuth 2.0 device authorization grant (RFC 8628). The CLI gets a token with no copy and paste. The next release of the client CLI uses it with `mothtrap auth login --url <url>`.
+  - `POST /api/v1/auth/device` needs no token. It takes `client_name` and `abilities` (product abilities only, all six when left out) and answers `device_code`, `user_code` (for example `BCDF-GHJK`), `verification_uri`, `verification_uri_complete`, `expires_in` (600) and `interval` (5). Each client address can start 10 logins a minute.
+  - `POST /api/v1/auth/token` needs no token. It takes `device_code` and answers `400` with `authorization_pending`, `slow_down`, `access_denied`, `expired_token` or `invalid_grant` until the user approves. The first poll after the approval answers the token value one time in `access_token`, with `token` (`id`, `name`, `abilities`, `expires_at`). Then the device code is spent.
+  - The approval page `/device` needs a verified email and a recent password confirmation, as the **API tokens** page. The user checks the code, the client name and the abilities, selects the expiry (90 days by default) and approves or denies. The page never shows the token. A user can enter 5 wrong codes a minute.
+  - The device login refuses `instance_admin`. The table `device_authorizations` keeps the SHA-256 of each device code, never the code and never a token value. The scheduler deletes the expired logins each hour.
+  - The OpenAPI document, the Postman collection, README, `/llms.txt` and `/skill.md` describe the device login.
+
 ### Changed
 
 - `/llms.txt`, `/skill.md`, INSTALL.md and README.md list `mothtrap auth login --with-token`, `auth status`, `doctor`, `deploys new`, `skills install` and `mcp connect` as commands of the client CLI. The CLI has these commands now, so the docs have no planned list.

@@ -245,6 +245,7 @@ The write operations.
 - `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions. `issues::tickets` creates, links and unlinks the tickets of an issue.
 - `project_repositories`: saves or removes the repository link of a project.
 - `linear_integration`: connects Linear, saves the default team, removes the key, and records a key that Linear refused.
+- `device_authorizations`: the device login of the client CLI (RFC 8628). `start` makes a device code and a user code, `find_pending`, `approve` and `deny` serve the approval page, `poll` answers the CLI, and `prune` deletes the expired rows. "Device login" below gives the rules.
 - `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
 
 ### Services and queries (`src/services/`, `src/queries/`)
@@ -379,10 +380,11 @@ Each project stores its `grouping_version`. A new version does not split the exi
 | `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
 | `/settings/*` | Profile, security (password and two-factor), API tokens and appearance. The token page shows a new token one time. |
+| `GET, PUT, DELETE /device` | The approval page of the device login (`handlers::settings::device_authorizations`). Verified email and password confirmation, as the token page. `PUT` approves, `DELETE` denies. |
 
 The same file has the login, logout, password reset, email verification and two-factor routes.
 
-`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. The first middleware of the group, `add_version_header`, adds `Mothtrap-Version` to each answer, errors included. `GET /api/v1/me` takes any product ability and returns the user, the organizations, the token and the server version. `POST /api/v1/projects/{project}/releases/{version}/deploys` records a deploy (see "The Event Pipeline"). `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`mothtrap-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
+`src/routes/api.rs` has the REST API under `/api/v1`, with API tokens. The first middleware of the group, `add_version_header`, adds `Mothtrap-Version` to each answer, errors included. `GET /api/v1/me` takes any product ability and returns the user, the organizations, the token and the server version. `POST /api/v1/projects/{project}/releases/{version}/deploys` records a deploy (see "The Event Pipeline"). `POST /api/v1/auth/device` and `POST /api/v1/auth/token` are the device login. They are in a group of their own with no token, and their limits count by the client address. `src/routes/mcp.rs` has the product MCP server at `/mcp`, the instance-admin MCP server (`mothtrap-admin`, stdio, and `/mcp/admin` only when `MCP_ADMIN_ENABLED=true`), `/llms.txt` and `/skill.md`.
 
 ### Ingest routes (`src/routes/ingest.rs`)
 
@@ -411,6 +413,21 @@ The route file has no session, no CSRF and no Inertia. `POST /api/integrations/g
 `resources/views/errors/` has the 401, 403, 404, 419, 429, 500 and 503 pages. The pages are MiniJinja views. `errors/layout.html` loads no build assets and no outside fonts. It copies the color tokens of `resources/css/app.css` into an inline `<style>`, with a dark theme. Each page says what happened and gives one next step.
 
 ---
+
+## Device login
+
+The client CLI gets a token with the OAuth 2.0 device authorization grant (RFC 8628), kept small. `actions::device_authorizations` has the rules.
+
+1. The CLI sends `POST /api/v1/auth/device` with `client_name` and `abilities`. The abilities must be product abilities, and `instance_admin` is refused. The server makes a row in `device_authorizations` and answers a device code, a user code, the page `/device` and the times (600 s, poll every 5 s).
+2. The user opens `/device`, enters or confirms the user code, checks the client name and the abilities, and approves or denies. Approve stores the user and the expiry of the token. The page never holds the device code or a token value.
+3. The CLI polls `POST /api/v1/auth/token`. A poll less than 5 s after the last one gets `slow_down`. The first poll after the approval sets the row to `used` with a conditional UPDATE, creates the token with `api_tokens::create_token` for the user that approved, and answers the value one time. Two polls at the same time make one token only.
+
+- The device code is 48 letters and digits. The first 16 find the row, and the poll compares the SHA-256 of the whole code in constant time. The table keeps only the hash.
+- The user code is 8 consonants (`BCDFGHJKLMNPQRSTVWXZ`), shown as `BCDF-GHJK`. The case, the dash and the spaces do not count.
+- No token value is stored. The token does not exist before the first poll after the approval.
+- Each client address can start 10 logins and send 60 polls a minute (`services::local_rate_limit`). Each user can enter 5 wrong user codes a minute on the page.
+- The log lines hold the ids of the user, the row and the token, never a code or a token.
+- The scheduler task `mothtrap:device-authorizations-prune` deletes the expired rows each hour. The token of a spent row stays.
 
 ## Source maps
 

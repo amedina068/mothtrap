@@ -7,6 +7,8 @@
 //! `ApiIssue` and `ApiOrganizationManager`).
 
 pub mod deploys;
+pub mod device_authorizations;
+pub mod device_tokens;
 pub mod events;
 pub mod issues;
 pub mod me;

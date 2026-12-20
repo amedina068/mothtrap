@@ -985,6 +985,22 @@ To use the token with the client CLI, set `MOTHTRAP_TOKEN` (see [Client CLI (on 
 
 The page makes only product tokens. To make an `instance_admin` token, run `docker exec mothtrap mothtrap token:create --abilities=instance_admin` on the server.
 
+#### Device login
+
+The server also has a device login for the client CLI, after the OAuth 2.0 device authorization grant (RFC 8628). The CLI gets a token with no copy and paste. The device login comes with the next release of the client CLI:
+
+```bash
+mothtrap auth login --url https://mothtrap.example.com
+```
+
+1. The CLI sends `POST /api/v1/auth/device` and shows a code, for example `BCDF-GHJK`, and the page `/device`.
+2. Open the page and sign in. If you did not enter your password in the last 3 hours, Mothtrap asks for it.
+3. Check that the code on the page is the code in your terminal. The page shows the client name and the abilities.
+4. Select the expiry of the token. The default is 90 days.
+5. Click **Approve the login**, or **Deny the login**.
+
+The CLI polls `POST /api/v1/auth/token` every 5 seconds and gets the token one time. The page never shows the token. The codes work for 10 minutes and only one time. The device login gives product tokens only, never `instance_admin`. The token shows on the **API tokens** page, where you can revoke it.
+
 To test a token, send `GET /api/v1/me`. A token with any product ability gets the user, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server version. The answer never holds the token value. Each answer of `/api/v1` has the header `Mothtrap-Version` with the server version, errors included.
 
 ```bash
