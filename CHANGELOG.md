@@ -8,7 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- `/llms.txt`, `/skill.md`, INSTALL.md and README.md list `mothtrap auth login --with-token`, `auth status`, `doctor`, `deploys new`, `skills install` and `mcp connect` as commands of the client CLI. The CLI has these commands now, so the docs have no planned list. The client CLI has no release yet. Build it from source.
+- `/llms.txt`, `/skill.md`, INSTALL.md and README.md list `mothtrap auth login --with-token`, `auth status`, `doctor`, `deploys new`, `skills install` and `mcp connect` as commands of the client CLI. The CLI has these commands now, so the docs have no planned list.
+- The client CLI v0.1.0 is released. `/llms.txt`, `/skill.md`, INSTALL.md, README.md and the instructions of the product MCP server show how to install it: the shell installer for Linux and macOS, the PowerShell installer for Windows, and a link to [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli). Then they show `mothtrap auth login --url <url> --with-token` and `mothtrap skills install`. The client CLI 0.1.x needs Mothtrap v0.7.0 or later.
 - "Send a deploy" in README.md, `/llms.txt` and `/skill.md` shows `mothtrap deploys new` next to the REST route.
 - The **API tokens** page tells again that `mothtrap auth login --with-token` reads the token from the standard input.
 

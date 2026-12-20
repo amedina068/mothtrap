@@ -63,7 +63,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
-- **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. It has no release yet (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
+- **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. Install it with one command (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
 ### Planned
 
@@ -893,30 +893,53 @@ docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz
 
 The client CLI is a second binary with the name `mothtrap`. It runs on your computer or in CI, not in the container. It calls the REST API of an instance with an API token. A developer, a CI job or a coding agent uses it to triage the errors and to upload release data.
 
-The client CLI is in development. The first release is coming. Until then, build it from source as the README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) tells.
+The client CLI 0.1.x needs Mothtrap v0.7.0 or later. The README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) lists each install method.
 
-1. Make an API token on the **API tokens** page (see [Get an API token](#get-an-api-token)).
-2. Set the URL of the instance and the token:
+1. Install the client CLI.
+
+   On Linux or macOS:
+
+   ```bash
+   curl --proto '=https' --tlsv1.2 -LsSf https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.sh | sh
+   ```
+
+   On Windows (PowerShell):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -c "irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex"
+   ```
+
+   The installers put `mothtrap` in `~/.cargo/bin`. Homebrew, crates.io (`cargo install` and `cargo binstall`) and npm are not available yet.
+
+2. Make an API token on the **API tokens** page (see [Get an API token](#get-an-api-token)).
+3. Log in. `mothtrap auth login --with-token` reads the token from the standard input, checks it with the server and stores it with the URL in the user config file:
+
+   ```bash
+   export MOTHTRAP_TOKEN='<token>'
+   echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url https://mothtrap.example.com --with-token
+   ```
+
+   Without a login, the client CLI reads the URL of the instance and the token from the environment:
 
    ```bash
    export MOTHTRAP_URL=https://mothtrap.example.com
    export MOTHTRAP_TOKEN='<token>'
    ```
 
-   Or store the token in the user config file. `mothtrap auth login --with-token` reads the token from the standard input:
+4. Install the agent skills for your coding agent:
 
    ```bash
-   echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url https://mothtrap.example.com --with-token
+   mothtrap skills install
    ```
 
-3. Check the setup:
+5. Check the setup:
 
    ```bash
    mothtrap auth status
    mothtrap doctor
    ```
 
-4. Run a command:
+6. Run a command:
 
    ```bash
    mothtrap projects list
@@ -929,10 +952,9 @@ The client CLI is in development. The first release is coming. Until then, build
    mothtrap commands --json
    ```
 
-5. Connect your coding agent:
+7. Connect your coding agent to the MCP server:
 
    ```bash
-   mothtrap skills install
    mothtrap mcp connect --client claude
    ```
 

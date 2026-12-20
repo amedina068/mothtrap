@@ -230,7 +230,7 @@ fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
         assert!(client.contains("export MOTHTRAP_URL="), "{doc}");
         assert!(client.contains("export MOTHTRAP_TOKEN="), "{doc}");
         assert!(client.contains(&format!("]({CLIENT_REPOSITORY})")), "{doc}");
-        assert!(client.contains("The first release is coming."), "{doc}");
+        docs_support::assert_client_install(client, doc);
 
         // Each command is in the client CLI now, so the part has no planned list.
         assert!(!client.contains("planned"), "{doc}");
@@ -251,6 +251,10 @@ fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
             "{doc}"
         );
     }
+
+    // The client CLI has a release, so no doc tells the reader to wait for it.
+    docs_support::assert_released(INSTALL, "INSTALL.md");
+    docs_support::assert_released(README, "README.md");
 
     assert!(INSTALL.contains("(#client-cli-on-your-computer)"));
     assert!(README.contains("(#client-cli-on-your-computer)"));

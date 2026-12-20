@@ -83,7 +83,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
 
 #[laravel::test]
 async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Application) {
-    use app::services::agent_docs::{CLIENT_COMMANDS, CLIENT_DEPLOY, CLIENT_REPOSITORY};
+    use app::services::agent_docs::{CLIENT_COMMANDS, CLIENT_DEPLOY};
 
     for path in ["/llms.txt", "/skill.md"] {
         let text = app.get(path).await.text();
@@ -98,8 +98,8 @@ async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Applica
             "{path}: {client}"
         );
         assert!(client.contains("export MOTHTRAP_TOKEN=<token>\n"), "{path}: {client}");
-        assert!(client.contains(CLIENT_REPOSITORY), "{path}: {client}");
-        assert!(client.contains("The first release is coming."), "{path}: {client}");
+        docs_support::assert_client_install(client, path);
+        docs_support::assert_released(&text, path);
 
         // Each command is in the CLI now, so no command stands under a planned line.
         assert!(!client.contains("Planned"), "{path}: {client}");
@@ -163,6 +163,15 @@ fn the_product_instructions_name_the_client_cli_and_the_container() {
 
     assert!(instructions.contains("client CLI"));
     assert!(instructions.contains(app::services::agent_docs::CLIENT_REPOSITORY));
+    assert!(instructions.contains(app::services::agent_docs::CLIENT_INSTALL_SHELL));
+    assert!(instructions.contains("Mothtrap v0.7.0 or later"));
+    docs_support::assert_released(instructions, "product instructions");
+
+    // The order: the install, then auth login, then skills install.
+    let install = instructions.find(app::services::agent_docs::CLIENT_INSTALL_SHELL);
+    let login = instructions.find("`mothtrap auth login --url <url> --with-token`");
+    let skills = instructions.find("`mothtrap skills install`");
+    assert!(install.is_some() && install < login && login < skills, "{instructions}");
     assert!(instructions.contains("docker exec mothtrap mothtrap token:create"));
     assert_eq!(docs_support::bare_server_commands(instructions), Vec::<String>::new());
 }
