@@ -5,7 +5,18 @@
 
 use std::collections::BTreeSet;
 
-use app::services::agent_docs::{CLIENT_HEADING, COMMANDS, SERVER_HEADING, TOKEN_ENV};
+use app::services::agent_docs::{
+    CLIENT_HEADING, CLIENT_INSTALL_POWERSHELL, CLIENT_INSTALL_SHELL, CLIENT_MIN_SERVER, CLIENT_REPOSITORY, COMMANDS,
+    SERVER_HEADING, TOKEN_ENV,
+};
+
+/// The texts of the time before the first release of the client CLI. No doc has them now.
+pub const NO_RELEASE_TEXTS: [&str; 4] = [
+    "first release is coming",
+    "build it from source",
+    "has no release yet",
+    "in development",
+];
 
 /// The text from the line `heading` to the next heading of the same level or higher.
 pub fn part<'a>(text: &'a str, heading: &str) -> &'a str {
@@ -84,4 +95,33 @@ pub fn bare_server_commands(text: &str) -> Vec<String> {
             (server && !wrapped).then(|| format!("mothtrap {name}"))
         })
         .collect()
+}
+
+/// Asserts that `text` has none of the texts of the time before the first release of the client
+/// CLI.
+pub fn assert_released(text: &str, doc: &str) {
+    let lower = text.to_lowercase();
+    for stale in NO_RELEASE_TEXTS {
+        assert!(!lower.contains(stale), "{doc} still says: {stale}");
+    }
+}
+
+/// Asserts that the client part shows the two install lines of the CLI README, the repository and
+/// the oldest server version. Then it asserts the order: the install, then `auth login --url`,
+/// then `skills install`.
+pub fn assert_client_install(client: &str, doc: &str) {
+    assert!(client.contains(CLIENT_REPOSITORY), "{doc}");
+    assert!(
+        client.contains(&format!("Mothtrap {CLIENT_MIN_SERVER} or later")),
+        "{doc}"
+    );
+    assert!(client.contains(CLIENT_INSTALL_POWERSHELL), "{doc}");
+    assert_released(client, doc);
+
+    let position = |needle: &str| client.find(needle).unwrap_or_else(|| panic!("{doc} has no {needle}"));
+    let install = position(CLIENT_INSTALL_SHELL);
+    let login = position("| mothtrap auth login --url ");
+    let skills = position("mothtrap skills install\n");
+    assert!(install < login, "{doc}: install before auth login");
+    assert!(login < skills, "{doc}: auth login before skills install");
 }

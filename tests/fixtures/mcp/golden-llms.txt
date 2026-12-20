@@ -41,9 +41,25 @@ An AI agent can install the instance, read the errors, go to the code, and resol
 ## Client CLI (on your computer)
 
 The client CLI is a second binary with the name mothtrap. It runs on your computer or in CI, not in the container. It calls the REST API of this instance with an API token.
-The first release is coming. Until then, build it from source: https://github.com/amedina068/mothtrap-cli
+The client CLI 0.1.x needs Mothtrap v0.7.0 or later. The README of the CLI lists each install method: https://github.com/amedina068/mothtrap-cli
 
-Set the URL of the instance and the token:
+Install the client CLI on Linux or macOS:
+
+    curl --proto '=https' --tlsv1.2 -LsSf https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.sh | sh
+
+Install it on Windows (PowerShell):
+
+    powershell -ExecutionPolicy Bypass -c "irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex"
+
+The installers put mothtrap in ~/.cargo/bin. Homebrew, crates.io (cargo install and cargo binstall) and npm are not available yet.
+
+Log in with an API token, then install the agent skills. auth login reads the token from stdin:
+
+    export MOTHTRAP_TOKEN=<token>
+    echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url http://localhost --with-token
+    mothtrap skills install
+
+Without a login, the client CLI reads the URL of the instance and the token from the environment:
 
     export MOTHTRAP_URL=http://localhost
     export MOTHTRAP_TOKEN=<token>

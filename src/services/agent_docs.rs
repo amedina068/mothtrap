@@ -31,8 +31,17 @@ pub const SERVER_HEADING: &str = "## Server commands (in the container)";
 /// The heading of the part about the client CLI.
 pub const CLIENT_HEADING: &str = "## Client CLI (on your computer)";
 
-/// The repository of the client CLI. It has no release yet.
+/// The repository of the client CLI. Its README lists each install method.
 pub const CLIENT_REPOSITORY: &str = "https://github.com/amedina068/mothtrap-cli";
+
+/// The line that installs the client CLI on Linux and macOS. It is the line of the CLI README.
+pub const CLIENT_INSTALL_SHELL: &str = "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.sh | sh";
+
+/// The line that installs the client CLI on Windows (PowerShell). It is the line of the CLI README.
+pub const CLIENT_INSTALL_POWERSHELL: &str = "powershell -ExecutionPolicy Bypass -c \"irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex\"";
+
+/// The oldest server version that the client CLI 0.1.x works with.
+pub const CLIENT_MIN_SERVER: &str = "v0.7.0";
 
 /// The commands of the client CLI that the docs show. Each one is in the CLI now.
 pub const CLIENT_COMMANDS: [(&str, &str); 16] = [
@@ -190,9 +199,25 @@ fn client_cli(site: &str) -> Vec<String> {
         CLIENT_HEADING.to_owned(),
         String::new(),
         "The client CLI is a second binary with the name mothtrap. It runs on your computer or in CI, not in the container. It calls the REST API of this instance with an API token.".to_owned(),
-        format!("The first release is coming. Until then, build it from source: {CLIENT_REPOSITORY}"),
+        format!("The client CLI 0.1.x needs Mothtrap {CLIENT_MIN_SERVER} or later. The README of the CLI lists each install method: {CLIENT_REPOSITORY}"),
         String::new(),
-        "Set the URL of the instance and the token:".to_owned(),
+        "Install the client CLI on Linux or macOS:".to_owned(),
+        String::new(),
+        format!("    {CLIENT_INSTALL_SHELL}"),
+        String::new(),
+        "Install it on Windows (PowerShell):".to_owned(),
+        String::new(),
+        format!("    {CLIENT_INSTALL_POWERSHELL}"),
+        String::new(),
+        "The installers put mothtrap in ~/.cargo/bin. Homebrew, crates.io (cargo install and cargo binstall) and npm are not available yet.".to_owned(),
+        String::new(),
+        "Log in with an API token, then install the agent skills. auth login reads the token from stdin:".to_owned(),
+        String::new(),
+        format!("    export {TOKEN_ENV}=<token>"),
+        format!("    echo \"${TOKEN_ENV}\" | mothtrap auth login --url {site} --with-token"),
+        "    mothtrap skills install".to_owned(),
+        String::new(),
+        "Without a login, the client CLI reads the URL of the instance and the token from the environment:".to_owned(),
         String::new(),
         format!("    export {URL_ENV}={site}"),
         format!("    export {TOKEN_ENV}=<token>"),

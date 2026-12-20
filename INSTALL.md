@@ -360,30 +360,53 @@ docker exec mothtrap mothtrap list
 
 The client CLI is a second binary with the name `mothtrap`. It runs on the computer of the human or in CI, not in the container. It calls the REST API of the instance with an API token. It does not do the work of the server commands.
 
-The client CLI is in development. The first release is coming. Until then, build it from source as the README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) tells.
+The client CLI 0.1.x needs Mothtrap v0.7.0 or later. The README of [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli) lists each install method.
 
-1. Get an API token. Use `token.value` of step 4, or the **API tokens** page (`<app_url>/settings/tokens`).
-2. Set the URL of the instance and the token on the computer of the human:
+1. Install the client CLI on the computer of the human.
+
+   On Linux or macOS:
+
+   ```bash
+   curl --proto '=https' --tlsv1.2 -LsSf https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.sh | sh
+   ```
+
+   On Windows (PowerShell):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -c "irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex"
+   ```
+
+   The installers put `mothtrap` in `~/.cargo/bin`. Homebrew, crates.io (`cargo install` and `cargo binstall`) and npm are not available yet.
+
+2. Get an API token. Use `token.value` of step 4, or the **API tokens** page (`<app_url>/settings/tokens`).
+3. Log in. `mothtrap auth login --with-token` reads the token from the standard input, checks it with the server and stores it with the URL in the user config file:
+
+   ```bash
+   export MOTHTRAP_TOKEN='<token>'
+   echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url https://errors.example.com --with-token
+   ```
+
+   Without a login, the client CLI reads the URL of the instance and the token from the environment:
 
    ```bash
    export MOTHTRAP_URL=https://errors.example.com
    export MOTHTRAP_TOKEN='<token>'
    ```
 
-   Or store the token in the user config file. `mothtrap auth login --with-token` reads the token from the standard input:
+4. Install the agent skills of the CLI:
 
    ```bash
-   echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url https://errors.example.com --with-token
+   mothtrap skills install
    ```
 
-3. Check the setup on the computer of the human. `mothtrap doctor` checks the config file, the server, the token, the abilities, the project and the agent skills:
+5. Check the setup on the computer of the human. `mothtrap doctor` checks the config file, the server, the token, the abilities, the project and the agent skills:
 
    ```bash
    mothtrap auth status
    mothtrap doctor
    ```
 
-4. Run a client command:
+6. Run a client command:
 
    ```bash
    mothtrap projects list
@@ -395,10 +418,9 @@ The client CLI is in development. The first release is coming. Until then, build
    mothtrap commands --json
    ```
 
-5. Install the agent skills of the CLI and connect the MCP server:
+7. Connect the MCP server:
 
    ```bash
-   mothtrap skills install
    mothtrap mcp connect --client claude
    ```
 
