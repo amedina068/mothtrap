@@ -1577,8 +1577,13 @@ paths:
         `in_next_release: false` gets a 422, so send `in_next_release` only
         when it is true. With `muted`, `muted_until` is optional and must be in
         the future. Send `assignee_id` (the id of a member of the organization,
-        or null) to change the assignee. The dashboard and the MCP tools use
-        the same rules.
+        or null) to change the assignee. Or send `assignee_email` (the email of
+        a member of the organization, in any case). Send only one of the two.
+        A null or empty `assignee_email` removes the assignee, as
+        `assignee_id: null` does. An email that is not the email of a member
+        gets a 422 on `assignee_email`. An unknown email gets the same 422, so
+        the answer does not show which emails exist. The dashboard and the MCP
+        tools use the same rules.
       summary: 'Update an issue'
       tags:
         - Issues
@@ -3474,6 +3479,13 @@ components:
           type:
             - integer
             - 'null'
+        assignee_email:
+          type:
+            - string
+            - 'null'
+          maxLength: 255.0
+          description: 'The email of a member of the organization of the issue, in any case. Send it or `assignee_id`, not both. Null or empty text removes the assignee.'
+          example: 'dev@example.com'
       title: ChangeIssueStateRequest
     IssueStatus:
       type: string
