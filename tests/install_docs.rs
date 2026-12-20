@@ -1,6 +1,7 @@
 //! The facts of README.md and INSTALL.md that the dogfood of 2026-12-15 found wrong or missing
 //! (D1 to D5). The SDK snippets have their own test in `tests/sdk_snippets.rs`.
 
+mod docs_support;
 mod install_support;
 
 use install_support::{Sandbox, stderr, stdout};
@@ -209,4 +210,84 @@ fn the_readme_links_the_guides_and_plans_no_shipped_feature() {
     for shipped in ["GitHub", "Linear", "deploy", "allowed origins", "Telegram"] {
         assert!(!planned.contains(shipped), "{shipped}");
     }
+}
+
+/// INSTALL.md and README.md have a server part and a client part. The client part shows no server
+/// command without `docker exec`, and marks the commands that the client CLI does not have yet.
+#[test]
+fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
+    use app::services::agent_docs::{CLIENT_HEADING, CLIENT_REPOSITORY, SERVER_HEADING};
+
+    let (install_client, install_server) = docs_support::both_parts(INSTALL, "");
+    let readme_client = docs_support::part(README, CLIENT_HEADING);
+    let readme_server = docs_support::part(README, &format!("#{SERVER_HEADING}"));
+
+    for (doc, server) in [("INSTALL.md", install_server), ("README.md", readme_server)] {
+        assert!(server.contains("docker exec mothtrap mothtrap "), "{doc}: {server}");
+    }
+
+    for (doc, client) in [("INSTALL.md", install_client), ("README.md", readme_client)] {
+        assert!(client.contains("export MOTHTRAP_URL="), "{doc}");
+        assert!(client.contains("export MOTHTRAP_TOKEN="), "{doc}");
+        assert!(client.contains(&format!("]({CLIENT_REPOSITORY})")), "{doc}");
+        assert!(client.contains("The first release is coming."), "{doc}");
+
+        let (now, planned) = client
+            .split_once("These commands are planned for the first release.")
+            .unwrap_or_else(|| panic!("{doc} marks the planned commands"));
+        for command in ["`mothtrap auth login --with-token`", "`mothtrap skills install`"] {
+            assert!(planned.contains(command), "{doc}: {command}");
+            assert!(!now.contains(command), "{doc} shows {command} as a command of today");
+        }
+
+        assert_eq!(
+            docs_support::bare_server_commands(client),
+            Vec::<String>::new(),
+            "{doc}"
+        );
+    }
+
+    assert!(INSTALL.contains("(#client-cli-on-your-computer)"));
+    assert!(README.contains("(#client-cli-on-your-computer)"));
+}
+
+/// The docs name the API token `MOTHTRAP_TOKEN` and no other env name.
+#[test]
+fn the_docs_name_one_token_variable() {
+    for (doc, text) in [
+        ("README.md", README),
+        ("INSTALL.md", INSTALL),
+        (
+            "docs/migrate/from-sentry.md",
+            include_str!("../docs/migrate/from-sentry.md"),
+        ),
+        (
+            "docs/migrate/from-rollbar.md",
+            include_str!("../docs/migrate/from-rollbar.md"),
+        ),
+        ("docs/ingest-v1.md", include_str!("../docs/ingest-v1.md")),
+        (
+            "resources/js/pages/settings/Tokens.tsx",
+            include_str!("../resources/js/pages/settings/Tokens.tsx"),
+        ),
+    ] {
+        docs_support::assert_one_token_env(text, doc);
+    }
+
+    let uploads = section(README, "### Upload source maps");
+    assert!(uploads.contains("Bearer $MOTHTRAP_TOKEN"), "{uploads}");
+}
+
+/// The README tells that the `{release}` segment of the deploy route is the version on `POST`
+/// and the numeric id on `GET`.
+#[test]
+fn the_readme_tells_what_the_release_segment_of_the_deploy_route_holds() {
+    let deploys = section(README, "### Send a deploy");
+
+    assert!(
+        deploys.contains(
+            "On `POST`, the `{release}` segment takes the version string of the release, not its numeric id."
+        )
+    );
+    assert!(deploys.contains("For `GET`, `{release}` is the numeric id of the release, not its version."));
 }

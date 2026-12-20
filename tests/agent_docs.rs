@@ -2,6 +2,8 @@
 //! `ApiDocsAccessTest` (php-final). `llms.txt` and `skill.md` must be the text that the PHP app
 //! rendered for the same URL. The command lines in them use the `Mothtrap <command>` form.
 
+mod docs_support;
+
 use std::collections::BTreeSet;
 
 use app::models::{Organization, OrganizationUser, Role, User};
@@ -77,6 +79,118 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
     assert!(text.starts_with("---\nname: mothtrap\ndescription: "));
     assert!(text.contains(app::mcp::ServerKind::Product.instructions()));
     assert!(text.contains("claude mcp add --transport http mothtrap http://localhost/mcp"));
+}
+
+#[laravel::test]
+async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Application) {
+    use app::services::agent_docs::{CLIENT_PLANNED, CLIENT_REPOSITORY};
+
+    for path in ["/llms.txt", "/skill.md"] {
+        let text = app.get(path).await.text();
+        let (client, server) = docs_support::both_parts(&text, "");
+
+        assert!(
+            server.contains("docker exec mothtrap mothtrap <command>"),
+            "{path}: {server}"
+        );
+        assert!(
+            client.contains("export MOTHTRAP_URL=http://localhost\n"),
+            "{path}: {client}"
+        );
+        assert!(client.contains("export MOTHTRAP_TOKEN=<token>\n"), "{path}: {client}");
+        assert!(client.contains(CLIENT_REPOSITORY), "{path}: {client}");
+        assert!(client.contains("The first release is coming."), "{path}: {client}");
+
+        // The commands that the CLI does not have yet stand under the planned line.
+        let planned = client
+            .split("Planned for the first release.")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{path} marks the planned commands"));
+        for (command, _) in CLIENT_PLANNED {
+            assert!(planned.contains(&format!("`{command}`")), "{path}: {command}");
+        }
+        assert!(planned.contains("`mothtrap auth login --with-token`"), "{path}");
+        assert!(planned.contains("`mothtrap skills install`"), "{path}");
+
+        assert_eq!(
+            docs_support::bare_server_commands(client),
+            Vec::<String>::new(),
+            "{path}"
+        );
+    }
+}
+
+#[laravel::test]
+async fn the_agent_docs_and_the_mcp_texts_name_one_token_variable(app: Application) {
+    let llms = app.get("/llms.txt").await.text();
+    let skill = app.get("/skill.md").await.text();
+    let instructions = app::mcp::ServerKind::Product.instructions();
+
+    for (doc, text) in [
+        ("llms.txt", llms.as_str()),
+        ("skill.md", skill.as_str()),
+        ("product instructions", instructions),
+    ] {
+        docs_support::assert_one_token_env(text, doc);
+        assert!(text.contains("MOTHTRAP_TOKEN"), "{doc}");
+    }
+
+    for client in app::services::mcp_connect::CLIENTS {
+        let argument = format!("--client={client}");
+        for arguments in [
+            vec!["mcp:connect", argument.as_str()],
+            vec!["mcp:connect", argument.as_str(), "--json"],
+        ] {
+            let result = app.command_args(arguments).await;
+            result.assert_successful();
+            docs_support::assert_one_token_env(result.output(), client);
+        }
+    }
+}
+
+#[test]
+fn the_product_instructions_name_the_client_cli_and_the_container() {
+    let instructions = app::mcp::ServerKind::Product.instructions();
+
+    assert!(instructions.contains("client CLI"));
+    assert!(instructions.contains(app::services::agent_docs::CLIENT_REPOSITORY));
+    assert!(instructions.contains("docker exec mothtrap mothtrap token:create"));
+    assert_eq!(docs_support::bare_server_commands(instructions), Vec::<String>::new());
+}
+
+#[test]
+fn the_list_deploys_tool_names_the_rest_route_and_the_ingest_item() {
+    let tool = app::mcp::ServerKind::Product
+        .definitions()
+        .iter()
+        .find(|tool| tool["name"] == "list-deploys")
+        .expect("the tool exists");
+    let description = tool["description"].as_str().unwrap_or_default();
+
+    assert!(
+        description.contains("POST /api/v1/projects/<project id>/releases/<version>/deploys"),
+        "{description}"
+    );
+    assert!(description.contains("releases:write"), "{description}");
+    assert!(description.contains("server key"), "{description}");
+}
+
+#[test]
+fn the_check_finds_a_server_command_with_no_docker_exec() {
+    assert_eq!(
+        docs_support::bare_server_commands("Run mothtrap token:create, then mothtrap status."),
+        ["mothtrap token:create", "mothtrap status"]
+    );
+    for text in [
+        "docker exec mothtrap mothtrap token:create --json",
+        "mothtrap issues list, mothtrap doctor and mothtrap skills install",
+    ] {
+        assert_eq!(docs_support::bare_server_commands(text), Vec::<String>::new(), "{text}");
+    }
+    assert_eq!(
+        docs_support::token_env_names("$MOTHTRAP_API_TOKEN, MOTHTRAP_TOKEN and MOTHTRAP_URL"),
+        BTreeSet::from(["MOTHTRAP_API_TOKEN".to_owned(), "MOTHTRAP_TOKEN".to_owned()])
+    );
 }
 
 #[laravel::test]

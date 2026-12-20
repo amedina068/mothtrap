@@ -92,6 +92,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
         .await
         .assert_successful()
         .assert_output_contains("export MOTHTRAP_TOKEN=<token>")
+        .assert_output_contains("Create one on http://localhost/settings/tokens, or run docker exec mothtrap mothtrap token:create --name=agent.")
         .assert_output_contains("claude mcp add --transport http mothtrap");
 
     Ok(())

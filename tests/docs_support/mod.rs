@@ -1,0 +1,87 @@
+//! Checks for the docs that name two binaries with the name `mothtrap`: the server binary in the
+//! container and the client CLI on the computer of the user.
+
+#![allow(dead_code, reason = "each test binary uses only a part of these helpers")]
+
+use std::collections::BTreeSet;
+
+use app::services::agent_docs::{CLIENT_HEADING, COMMANDS, SERVER_HEADING, TOKEN_ENV};
+
+/// The text from the line `heading` to the next heading of the same level or higher.
+pub fn part<'a>(text: &'a str, heading: &str) -> &'a str {
+    let level = heading.split(' ').next().unwrap_or_default().len();
+    let start = text
+        .match_indices(&format!("{heading}\n"))
+        .map(|(at, _)| at)
+        .find(|at| *at == 0 || text[..*at].ends_with('\n'))
+        .unwrap_or_else(|| panic!("the part {heading} exists"))
+        + heading.len();
+    let rest = &text[start..];
+    let end = (1..=level)
+        .filter_map(|count| rest.find(&format!("\n{} ", "#".repeat(count))))
+        .min()
+        .unwrap_or(rest.len());
+
+    &rest[..end]
+}
+
+/// The client part and the server part of a doc. `extra` makes the headings one level lower,
+/// for example `#` for `### Client CLI (on your computer)`.
+pub fn both_parts<'a>(text: &'a str, extra: &str) -> (&'a str, &'a str) {
+    (
+        part(text, &format!("{extra}{CLIENT_HEADING}")),
+        part(text, &format!("{extra}{SERVER_HEADING}")),
+    )
+}
+
+/// Each env name that starts with `MOTHTRAP_` and holds `TOKEN`.
+pub fn token_env_names(text: &str) -> BTreeSet<String> {
+    text.match_indices("MOTHTRAP_")
+        .map(|(at, _)| {
+            text[at..]
+                .chars()
+                .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
+                .collect::<String>()
+        })
+        .filter(|name| name.contains("TOKEN"))
+        .collect()
+}
+
+/// Asserts that the only token env name of `text` is `MOTHTRAP_TOKEN`.
+pub fn assert_one_token_env(text: &str, doc: &str) {
+    let names = token_env_names(text);
+    assert!(
+        names.iter().all(|name| name == TOKEN_ENV),
+        "{doc} has other token env names: {names:?}"
+    );
+}
+
+/// Each `mothtrap <server command>` in `text` with no `docker exec` before it. A name with a colon
+/// is a server command. `doctor` is a command of both binaries, so it does not count.
+pub fn bare_server_commands(text: &str) -> Vec<String> {
+    let plain: Vec<&str> = COMMANDS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !name.contains(':') && *name != "doctor")
+        .collect();
+
+    text.match_indices("mothtrap ")
+        .filter_map(|(at, word)| {
+            let name: String = text[at + word.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
+                .collect();
+            let server = name.contains(':') || plain.contains(&name.as_str());
+            let before = &text[..at];
+            let wrapped = [
+                "docker exec mothtrap ",
+                "docker exec -i mothtrap ",
+                "docker compose exec -T web ",
+            ]
+            .iter()
+            .any(|prefix| before.ends_with(prefix));
+
+            (server && !wrapped).then(|| format!("mothtrap {name}"))
+        })
+        .collect()
+}

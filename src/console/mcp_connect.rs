@@ -81,7 +81,11 @@ fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
     let client = data["client"].as_str().unwrap_or_default();
 
     if data["token"].is_null() && matches!(client, "claude" | "codex") {
-        output.line("# Set the token first. Create one with mothtrap token:create --name=agent.");
+        output.line(format!(
+            "# Set the token first. Create one on {}/settings/tokens, or run docker exec {} mothtrap token:create --name=agent.",
+            laravel::config().app.url.trim_end_matches('/'),
+            connect::container()
+        ));
         output.line(format!("export {TOKEN_ENV}=<token>"));
     } else if let Some(env) = data["env"].as_str() {
         output.line(env);
