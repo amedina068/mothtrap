@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+Mothtrap v0.8.0 gets the server ready for the client CLI. It adds a device login (RFC 8628), so the CLI gets a token with no copy and paste. The REST API accepts project slugs and issue short ids in its paths. `PATCH /api/v1/issues/{issue}` can assign an issue by email.
+
+The ingest still speaks protocol 1.2 (`protocol-v1.2.0` of `amedina068/mothtrap-protocol`). v0.8.0 does not change the protocol, and the SDKs need no change.
+
+Read these upgrade notes before you upgrade. `docs/UPGRADING.md`, "From v0.7 to v0.8", gives the same notes.
+
+- v0.8.0 has no breaking change. It adds no app variable, and the spool format does not change. Back up the `/data` volume before the upgrade, as for each upgrade. A downgrade is not tested.
+- v0.8.0 adds one migration, `create_device_authorizations_table`. It creates the new table `device_authorizations` and changes no existing table. The ingest does not read the table, so `EXPECTED_MIGRATION` does not change and the ingest does not wait for this migration.
+- `POST /api/v1/auth/device` and `POST /api/v1/auth/token` are new routes. They need no token. Each client address can start 10 device logins a minute and send 60 polls a minute. If a reverse proxy on the host sends the requests to Mothtrap, set `TRUSTED_PROXIES`. Without it, all clients share the limits of the proxy address. The installer sets it in proxy mode.
+- The new page `/device` approves a device login. It needs a signed-in user with a verified email and a recent password confirmation. A user can enter 5 wrong codes a minute. The proxy configs of the installer send each path to Mothtrap, so they need no change.
+- Each `{project}` path segment of `/api/v1` now also takes the slug or `organization-slug%2Fproject-slug`. Each `{issue}` segment also takes the short id, for example `MOTH-48213`. A client that sends the numeric ids gets the same answers as before. A value of digits is always an id. Before, a value that is not a number answered `404`. Now it can find a project or an issue.
+- `409` is a new answer of the `{project}` routes. It comes only for a slug that two or more organizations of the token user have. The `message` lists each `organization-slug/project-slug`. A client that sends only ids never gets `409`.
+- Behind Apache, the default `AllowEncodedSlashes Off` answers `404` to each path with `%2F` before the request gets to Mothtrap. The Apache config of the installer has this default. To use the `organization-slug%2Fproject-slug` form behind Apache, add `AllowEncodedSlashes NoDecode` to the `VirtualHost` and `nocanon` at the end of the `ProxyPass /` line. The id and the slug forms work with no change.
+- `PATCH /api/v1/issues/{issue}` takes the new field `assignee_email`. A request without it works as before. The MCP tool `assign-issue` now finds the `assignee_email` member in any case. Before, an email with uppercase letters found no member.
+- A password reset now also denies each approved device login of the user that has no token yet. The next poll of the CLI gets `access_denied`. As before, the reset revokes each API token of the user.
+- The Sentry and Rollbar routes stay deprecated, with the same `Deprecation` time. v0.8.0 sets no removal date.
+
 ### Added
 
 - Each `/api/v1` route with `{project}` takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/api/v1/projects/acme%2Fweb`. A slug works when only one organization of the token user has it. If two or more organizations of the user have the slug, the answer is `409`, and the `message` lists each `organization-slug/project-slug`. A value of digits is always an id, so a project with the slug `2024` needs the `acme%2F2024` form. The numeric id works as before.
@@ -22,11 +41,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The MCP tool `assign-issue` finds the `assignee_email` member in any case. Before, the email had to be in lowercase. The tool and the REST API use the same lookup.
-
 - `/llms.txt`, `/skill.md`, INSTALL.md and README.md list `mothtrap auth login --with-token`, `auth status`, `doctor`, `deploys new`, `skills install` and `mcp connect` as commands of the client CLI. The CLI has these commands now, so the docs have no planned list.
 - The client CLI v0.1.0 is released. `/llms.txt`, `/skill.md`, INSTALL.md, README.md and the instructions of the product MCP server show how to install it: the shell installer for Linux and macOS, the PowerShell installer for Windows, and a link to [amedina068/mothtrap-cli](https://github.com/amedina068/mothtrap-cli). Then they show `mothtrap auth login --url <url> --with-token` and `mothtrap skills install`. The client CLI 0.1.x needs Mothtrap v0.7.0 or later.
 - "Send a deploy" in README.md, `/llms.txt` and `/skill.md` shows `mothtrap deploys new` next to the REST route.
 - The **API tokens** page tells again that `mothtrap auth login --with-token` reads the token from the standard input.
+- `scripts/test-upgrade.sh --from-rust v0.7.0` tests the upgrade from v0.7.0, and CI runs it.
+
+### Internal
+
+- `scripts/test-proxies.sh` sends the ingest batch again for up to 20 seconds while the ingest gets a new key with `403 invalid_key`. The ingest loads changed keys every 5 seconds. (#240)
+- `scripts/test-proxies.sh` takes its free ports from 20000 to 32767, below the Linux ephemeral range. An outgoing connection can no longer take a port between the check and the bind. (#241)
+- The E2E smoke tests use Playwright 1.66.0. (#213)
 
 ## [0.7.0] - 2026-12-19
 
@@ -863,7 +888,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/amedina068/mothtrap/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/amedina068/mothtrap/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/amedina068/mothtrap/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/amedina068/mothtrap/compare/v0.4.0...v0.5.0

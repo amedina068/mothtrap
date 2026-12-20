@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, and from v0.6 to v0.7. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, and from v0.7 to v0.8. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -52,3 +52,18 @@ v0.7.0 has no breaking change. It adds no migration and no app variable, and the
 - **The token name in the docs.** The docs now use `MOTHTRAP_TOKEN` for the API token. The server does not read `MOTHTRAP_API_TOKEN`, so a CI job that uses the old name in its own script keeps working.
 
 Read the v0.7.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.7 to v0.8
+
+v0.8.0 has no breaking change. It adds no app variable, and the spool format does not change. Back up the `/data` volume first, as for each upgrade. A downgrade is not tested.
+
+- **One new migration.** `create_device_authorizations_table` creates the new table `device_authorizations` and changes no existing table. The ingest does not read the table, so `EXPECTED_MIGRATION` does not change and the ingest does not wait for this migration.
+- **Device login routes.** `POST /api/v1/auth/device` and `POST /api/v1/auth/token` are new. They need no token. Each client address can start 10 device logins a minute and send 60 polls a minute. If a reverse proxy on the host sends the requests to Mothtrap, set `TRUSTED_PROXIES`. Without it, all clients share the limits of the proxy address. The installer sets it in proxy mode.
+- **The device page.** The new page `/device` approves a device login. It needs a signed-in user with a verified email and a recent password confirmation. The proxy configs of the installer send each path to Mothtrap, so they need no change.
+- **Slugs and short ids in paths.** Each `{project}` path segment of `/api/v1` now also takes the slug or `organization-slug%2Fproject-slug`. Each `{issue}` segment also takes the short id, for example `MOTH-48213`. A client that sends the numeric ids gets the same answers as before. A value of digits is always an id. Before, a value that is not a number answered `404`. Now it can find a project or an issue.
+- **A new `409` answer.** A `{project}` route answers `409` for a slug that two or more organizations of the token user have. The `message` lists each `organization-slug/project-slug`. A client that sends only ids never gets `409`.
+- **Apache and `%2F`.** Behind Apache, the default `AllowEncodedSlashes Off` answers `404` to each path with `%2F` before the request gets to Mothtrap. The Apache config of the installer has this default. To use the `organization-slug%2Fproject-slug` form behind Apache, add `AllowEncodedSlashes NoDecode` to the `VirtualHost` and `nocanon` at the end of the `ProxyPass /` line. The id and the slug forms work with no change.
+- **Assign by email.** `PATCH /api/v1/issues/{issue}` takes the new field `assignee_email`. A request without it works as before. The MCP tool `assign-issue` now finds the `assignee_email` member in any case. Before, an email with uppercase letters found no member.
+- **Password reset.** A password reset now also denies each approved device login of the user that has no token yet. The next poll of the CLI gets `access_denied`. As before, the reset revokes each API token of the user.
+
+Read the v0.8.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
