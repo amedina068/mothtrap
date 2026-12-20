@@ -317,9 +317,18 @@ for proxy in nginx apache caddy; do
         fail "$proxy: the redirect of / goes to \"$location\", expected https://$domain/login"
     fi
 
-    code=$(through "$proxy" -o "$work/answer" -w '%{http_code}' -X POST "$base/api/ingest/v1/batch" \
-        -H "Authorization: Bearer $server_key" -H 'Content-Type: application/json' \
-        --data-binary @"$work/batch.json")
+    # The ingest loads changed project keys every 5 seconds. A key that
+    # `mothtrap install` made a moment ago can get 403 invalid_key at first.
+    # Thus the script sends the batch again for up to 20 seconds.
+    for _ in $(seq 1 20); do
+        code=$(through "$proxy" -o "$work/answer" -w '%{http_code}' -X POST "$base/api/ingest/v1/batch" \
+            -H "Authorization: Bearer $server_key" -H 'Content-Type: application/json' \
+            --data-binary @"$work/batch.json")
+        if [ "$code" != "403" ] || ! grep -q invalid_key "$work/answer"; then
+            break
+        fi
+        sleep 1
+    done
     case "$code" in
         200 | 202) pass "$proxy: the ingest batch is accepted ($code)" ;;
         *)
