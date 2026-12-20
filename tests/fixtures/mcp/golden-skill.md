@@ -9,7 +9,7 @@ Connect: http://localhost/mcp (Streamable HTTP, Bearer token in MOTHTRAP_TOKEN).
 
     claude mcp add --transport http mothtrap http://localhost/mcp --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 
-Get a token: a person opens http://localhost/settings/tokens in the dashboard. The page shows the value one time.
+Get a token: a person opens http://localhost/settings/tokens in the dashboard. The page shows the value one time. A person can also approve a device login of the client CLI on http://localhost/device.
 
 More: http://localhost/llms.txt
 
@@ -67,6 +67,8 @@ Log in with an API token, then install the agent skills. auth login reads the to
     export MOTHTRAP_TOKEN=<token>
     echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url http://localhost --with-token
     mothtrap skills install
+
+The next release of the client CLI adds the device login. `mothtrap auth login --url http://localhost` will show a code and the page http://localhost/device. A person approves the login on that page, and the CLI gets a token with no copy and paste. Until that release, use --with-token.
 
 Without a login, the client CLI reads the URL of the instance and the token from the environment:
 

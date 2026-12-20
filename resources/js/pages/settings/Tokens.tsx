@@ -16,6 +16,7 @@ import { NativeSelectOption } from '@/components/ui/native-select';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useSaveFailure } from '@/hooks/use-request-failure';
 import SettingsLayout from '@/layouts/SettingsLayout';
+import { ABILITY_HELP, expiryLabel } from '@/lib/api-tokens';
 import { destroy, store } from '@/routes/tokens';
 
 /** One API token of the user. The props never hold its value. */
@@ -42,28 +43,9 @@ type TokensProps = {
     mothtrapUrl: string;
 };
 
-const ABILITY_HELP: Record<string, string> = {
-    'issues:read': 'Read issues, events and comments.',
-    'issues:write': 'Change, assign and comment on issues.',
-    'projects:read': 'Read projects.',
-    'projects:write': 'Create and change projects.',
-    'releases:read': 'Read releases, deploys and source maps.',
-    'releases:write': 'Upload and remove source maps.',
-};
-
 /** The abilities that a new form selects: the read abilities. */
 function readAbilities(abilities: string[]): string[] {
     return abilities.filter((ability) => ability.endsWith(':read'));
-}
-
-function expiryLabel(expiry: string): string {
-    if (expiry === 'never') {
-        return 'No expiry';
-    }
-
-    const days = Number.parseInt(expiry, 10);
-
-    return days === 365 ? '1 year' : `${days} days`;
 }
 
 function CreateTokenForm({

@@ -100,6 +100,26 @@ describe('the Postman files', () => {
         expect(browser.url.raw).toContain('key={{browserKey}}');
     });
 
+    it('sends no token to the device login routes', () => {
+        const [rest] = json(COLLECTION).item;
+        const auth = requests(rest.item).filter(
+            ({ url }) => url.path.at(-2) === 'auth',
+        );
+
+        expect(auth.map(({ url }) => url.path.at(-1)).sort()).toEqual([
+            'device',
+            'token',
+        ]);
+        for (const request of auth) {
+            expect(request.auth).toEqual({ type: 'noauth' });
+        }
+
+        const me = requests(rest.item).find(
+            ({ url }) => url.path.at(-1) === 'me',
+        );
+        expect(me.auth).toBeUndefined();
+    });
+
     it('fails when a request body of the spec has no example', () => {
         const rest = json(REST_SPEC);
         delete rest.paths['/projects'].post.requestBody.content[

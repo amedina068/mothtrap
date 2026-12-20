@@ -96,10 +96,19 @@ pub fn configure() -> ApplicationBuilder {
             errors.status::<TokenMismatch>(419);
             // An invalid form flashes its fields to the session as old input. The framework
             // never flashes the password fields. These fields are secrets too: the password
-            // reset token, the setup token, the two-factor codes, the Linear API key, the
-            // Telegram bot token and the webhook URL of a Slack, Discord or webhook channel.
-            // A name matches a top-level field only. A nested field needs dot notation.
-            errors.dont_flash(["token", "code", "recovery_code", "api_key", "bot_token", "url"]);
+            // reset token, the setup token, the two-factor codes, the user code of a device
+            // login, the Linear API key, the Telegram bot token and the webhook URL of a Slack,
+            // Discord or webhook channel. A name matches a top-level field only. A nested field
+            // needs dot notation.
+            errors.dont_flash([
+                "token",
+                "code",
+                "user_code",
+                "recovery_code",
+                "api_key",
+                "bot_token",
+                "url",
+            ]);
             error_pages::configure(errors);
         })
 }

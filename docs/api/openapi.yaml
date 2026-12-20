@@ -5,7 +5,7 @@ info:
   description: |-
     The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.
 
-    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
+    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
 
     Each request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.
 
@@ -26,6 +26,9 @@ tags:
   -
     name: Me
     description: 'The user and the token of a request, and the versions of the server.'
+  -
+    name: Auth
+    description: 'The device login of the client CLI (RFC 8628). These routes need no token.'
   -
     name: Projects
     description: 'A project receives the errors of one app. Each project has a Sentry DSN and Rollbar access tokens.'
@@ -180,6 +183,219 @@ paths:
           $ref: '#/components/responses/AuthenticationException'
         403:
           $ref: '#/components/responses/AuthorizationException'
+  /auth/device:
+    post:
+      operationId: v1.auth.device
+      description: |-
+        Starts a device login of the client CLI, after the OAuth 2.0 device
+        authorization grant (RFC 8628). The route needs no token. A form body
+        and a JSON body both work.
+        Show `user_code` and `verification_uri` to the user, or open
+        `verification_uri_complete`. A signed-in user approves the login on that
+        page. Then poll `POST /auth/token` with `device_code` every `interval`
+        seconds, until the login ends or `expires_in` seconds pass.
+        The token gets the product abilities of `abilities`. With no list, it
+        gets each product ability. A write ability also gives its read ability.
+        `instance_admin` is refused.
+        Each client address can start 10 logins a minute.
+      summary: 'Start a device login'
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client_name:
+                  type: string
+                  maxLength: 255
+                  description: 'The name of the client. The token gets this name.'
+                abilities:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - 'issues:read'
+                      - 'issues:write'
+                      - 'projects:read'
+                      - 'projects:write'
+                      - 'releases:read'
+                      - 'releases:write'
+                  description: 'The product abilities of the token. Leave it out for each product ability.'
+              required:
+                - client_name
+            example:
+              client_name: 'mothtrap-cli on laptop'
+              abilities:
+                - 'issues:write'
+                - 'releases:write'
+      responses:
+        200:
+          description: ''
+          headers:
+            Cache-Control:
+              description: 'Always `no-store`.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_code:
+                    type: string
+                    description: 'The secret of the client. Send it to `POST /auth/token`. Never show it.'
+                  user_code:
+                    type: string
+                    description: 'The code that the user checks on the page, for example `BCDF-GHJK`.'
+                  verification_uri:
+                    type: string
+                    description: 'The approval page, for example `https://mothtrap.example.com/device`.'
+                  verification_uri_complete:
+                    type: string
+                    description: 'The approval page with the user code in the URL.'
+                  expires_in:
+                    type: integer
+                    description: 'The seconds that the codes work: 600.'
+                  interval:
+                    type: integer
+                    description: 'The minimum seconds between two polls: 5.'
+                required:
+                  - device_code
+                  - user_code
+                  - verification_uri
+                  - verification_uri_complete
+                  - expires_in
+                  - interval
+        400:
+          $ref: '#/components/responses/OAuthError'
+        429:
+          description: 'Too many requests'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    description: 'Error overview.'
+                required:
+                  - message
+          headers:
+            Retry-After:
+              description: 'The number of seconds to wait before you send the request again.'
+              schema:
+                type: integer
+  /auth/token:
+    post:
+      operationId: v1.auth.token
+      description: |-
+        Polls a device login with the `device_code` of `POST /auth/device`
+        (RFC 8628). The route needs no token. A form body and a JSON body both
+        work.
+        Until the user approves, the answer is 400 with `authorization_pending`.
+        A poll less than `interval` seconds after the last poll gets `slow_down`:
+        add 5 seconds to the interval. A denied login gets `access_denied`, and an
+        expired login gets `expired_token`. An unknown device code gets
+        `invalid_grant`.
+        The first poll after the approval answers 200 with the token value in
+        `access_token`, one time. Then the device code is spent, and the next poll
+        gets `invalid_grant`. The token belongs to the user that approved, and has
+        the expiry that the user chose on the page.
+        Each client address can send 60 polls a minute.
+      summary: 'Get the token of a device login'
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_code:
+                  type: string
+                grant_type:
+                  type: string
+                  enum:
+                    - 'urn:ietf:params:oauth:grant-type:device_code'
+                  description: 'Optional. Another value gets `unsupported_grant_type`.'
+              required:
+                - device_code
+            example:
+              grant_type: 'urn:ietf:params:oauth:grant-type:device_code'
+              device_code: '<device_code>'
+      responses:
+        200:
+          description: ''
+          headers:
+            Cache-Control:
+              description: 'Always `no-store`.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                    description: 'The token value. It shows one time. Send it as `Authorization: Bearer <token>`.'
+                  token_type:
+                    type: string
+                    enum:
+                      - Bearer
+                  expires_in:
+                    type: integer
+                    description: 'The seconds until the token expires. Missing for a token with no expiry.'
+                  token:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      abilities:
+                        type: array
+                        items:
+                          type: string
+                      expires_at:
+                        type:
+                          - string
+                          - 'null'
+                        description: 'Null when the token does not expire.'
+                    required:
+                      - id
+                      - name
+                      - abilities
+                      - expires_at
+                required:
+                  - access_token
+                  - token_type
+                  - token
+        400:
+          $ref: '#/components/responses/OAuthError'
+        429:
+          description: 'Too many requests'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    description: 'Error overview.'
+                required:
+                  - message
+          headers:
+            Retry-After:
+              description: 'The number of seconds to wait before you send the request again.'
+              schema:
+                type: integer
   /projects:
     get:
       operationId: v1.projects.index
@@ -3497,6 +3713,30 @@ components:
         - muted
       title: IssueStatus
   responses:
+    OAuthError:
+      description: 'A device login error (RFC 8628 and RFC 6749)'
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                enum:
+                  - authorization_pending
+                  - slow_down
+                  - access_denied
+                  - expired_token
+                  - invalid_grant
+                  - invalid_request
+                  - invalid_scope
+                  - unsupported_grant_type
+              error_description:
+                type: string
+                description: 'What happened and what to do.'
+            required:
+              - error
+              - error_description
     AuthenticationException:
       description: Unauthenticated
       content:

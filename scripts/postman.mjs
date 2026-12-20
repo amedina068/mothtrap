@@ -269,6 +269,11 @@ function restRequest(document, { route, method, operation, shared }) {
         request.body = jsonBody(body);
     }
 
+    // An operation with `security: []` needs no token, for example the device login.
+    if (Array.isArray(operation.security) && operation.security.length === 0) {
+        request.auth = NO_AUTH;
+    }
+
     return { name: operation.summary || label, request, response: [] };
 }
 
