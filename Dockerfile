@@ -158,7 +158,7 @@ ENV APP_VERSION=${APP_VERSION}
 
 # s6-overlay keeps the services running. curl is for the health check, the
 # ready service and the commands of INSTALL.md. sqlite (the sqlite3 CLI) is
-# for the compat suite and for backups. The user mothtrap has the uid and the
+# for the image test scripts and for backups. The user mothtrap has the uid and the
 # gid 33, as www-data in the v0.2.0 image, so an old /data volume stays
 # writable after an upgrade.
 RUN apk add --no-cache ca-certificates curl s6-overlay sqlite tzdata \

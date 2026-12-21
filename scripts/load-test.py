@@ -2,15 +2,18 @@
 """The load test of the ingest.
 
 Image mode: the script starts the Mothtrap image with 2 CPUs and 1 GiB of
-memory, on SQLite or on Postgres 17. Then it sends a sentry-laravel envelope
-from tests/fixtures through NGINX at increasing rates, with oha in a
-container.
+memory, on SQLite or on Postgres 17. Then it sends a batch of the ingest
+protocol v1 with one Laravel event from tests/fixtures through NGINX at
+increasing rates, with oha in a container. The batch goes to
+/api/ingest/v1/batch with the server key KEY in the Authorization header.
 
-Native mode: the script sends the same envelope to a server that already
+Native mode: the script sends the same batch to a server that already
 runs on this host, for example `taskset -c 0,1 target/release/mothtrap`.
-The caller seeds project 1 with the Sentry key KEY and turns the default
-rate limit off (MOTHTRAP_DEFAULT_RATE_LIMIT=0). oha runs in a container on
-the host network.
+The caller seeds project 1 with the server key KEY and turns the default
+rate limit off (MOTHTRAP_DEFAULT_RATE_LIMIT=0). The database keeps only the
+digest of a server key: `key_digest(KEY)` in this script gives it. The key
+row has kind 'rustybar' and scope 'server'. oha runs in a container on the
+host network.
 
 For each rate, it reports the accepted requests each second, the p99
 latency of the route, the processed events each second (until the spool is
@@ -20,11 +23,13 @@ Usage:
   load-test.py <image> <sqlite|pgsql> [seconds for each rate]
   load-test.py --native <base url> <server pid> [seconds for each rate]
 
-The base URL serves /api/1/envelope/ and /healthz, for example
+The base URL serves /api/ingest/v1/batch and /healthz, for example
 http://127.0.0.1:8000. The script needs docker. In image mode, it removes
 its containers, volume and network at the end.
 """
 
+import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -45,8 +50,16 @@ OHA = "ghcr.io/hatoo/oha:1.17.0"
 NET = "mothtrap-ingest-load"
 APP = "mothtrap-ingest-load-app"
 PG = "mothtrap-ingest-load-pg"
-KEY = "5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c"
+# A server key of the protocol v1. It is a test value for the load test only.
+KEY = "mts_5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+
+def key_digest(key):
+    """The stored value of a server key, as actions::project_keys::digest makes it: the
+    prefix, the last 4 characters, ":sha256:" and the base64url SHA-256 of the key."""
+    hashed = base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()).rstrip(b"=").decode()
+    return f"{key[:4]}{key[-4:]}:sha256:{hashed}"
 
 
 def sh(*args, check=True):
@@ -128,27 +141,29 @@ def start():
         f"VALUES (900, 'Example', 'load', '{now}', '{now}')")
     sql("INSERT INTO projects (id, organization_id, name, slug, created_at, updated_at) "
         f"VALUES (1, 900, 'Shop', 'shop', '{now}', '{now}')")
-    sql("INSERT INTO project_keys (project_id, name, kind, public_key, is_active, created_at, "
-        f"updated_at) VALUES (1, 'Default', 'sentry', '{KEY}', '1', '{now}', '{now}')")
+    sql("INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, "
+        f"updated_at) VALUES (1, 'Server', 'rustybar', '{key_digest(KEY)}', 'server', '1', '{now}', '{now}')")
     # The ingest checks the keys every 5 seconds.
     time.sleep(7)
 
 
 def body_file():
-    """The sentry-laravel envelope of the fixtures, with no event id, so
-    each request is a new event."""
-    path = os.path.join(ROOT, "tests/fixtures/raw/sentry-laravel-queue-job.envelope")
-    with open(path, "rb") as f:
-        lines = f.read().split(b"\n")
-    header = json.loads(lines[0])
-    header.pop("event_id", None)
-    body = json.dumps(header).encode() + b"\n" + b"\n".join(lines[1:])
+    """The Laravel batch of the fixtures, with no item id and no times, so each
+    request is a new event with the time of the server."""
+    path = os.path.join(ROOT, "tests/fixtures/raw/rustybar-laravel-request.json")
+    with open(path) as f:
+        batch = json.load(f)
+    batch.pop("sent_at", None)
+    for item in batch["items"]:
+        item.pop("id", None)
+        item["data"].pop("timestamp", None)
+    body = json.dumps(batch, separators=(",", ":")).encode()
     work = tempfile.mkdtemp(dir=os.environ.get("LOAD_TEST_DIR"))
-    with open(os.path.join(work, "envelope"), "wb") as f:
+    with open(os.path.join(work, "batch.json"), "wb") as f:
         f.write(body)
     # oha runs as another user in its container.
     os.chmod(work, 0o755)
-    os.chmod(os.path.join(work, "envelope"), 0o644)
+    os.chmod(os.path.join(work, "batch.json"), 0o644)
     return work, len(body)
 
 
@@ -173,11 +188,12 @@ def run_rate(rate, work):
     placement = ["--network", "host", "--cpuset-cpus", os.environ.get("LOAD_TEST_OHA_CPUS", "4-7")] if NATIVE else ["--network", NET]
     args = ["docker", "run", "--rm", *placement, "-v", f"{work}:/work:ro", OHA,
             "-z", f"{SECONDS}s", "-c", "64", "--no-tui", "--output-format", "json",
-            "-m", "POST", "-T", "application/x-sentry-envelope", "-D", "/work/envelope"]
+            "-m", "POST", "-T", "application/json", "-H", f"Authorization: Bearer {KEY}",
+            "-D", "/work/batch.json"]
     if rate:
         args += ["-q", str(rate), "--latency-correction"]
     target = BASE_URL if NATIVE else f"http://{APP}:8080"
-    args.append(f"{target}/api/1/envelope/")
+    args.append(f"{target}/api/ingest/v1/batch")
     report = json.loads(sh(*args))
     sent_end = time.time()
     while health()["spool"]["pending_events"] > 0 and time.time() - sent_end < 900:
@@ -188,11 +204,12 @@ def run_rate(rate, work):
 
     processed = health()["totals"]["processed"] - start_total
     codes = report.get("statusCodeDistribution", {})
-    ok = int(codes.get("200", 0))
+    # The v1 route answers 202 for an accepted batch.
+    ok = int(codes.get("202", 0))
     return {
         "rate": rate or "max",
         "accepted_per_s": round(ok / SECONDS),
-        "other_codes": {k: v for k, v in codes.items() if k != "200"},
+        "other_codes": {k: v for k, v in codes.items() if k != "202"},
         "p50_ms": round(report["latencyPercentiles"]["p50"] * 1000, 1),
         "p99_ms": round(report["latencyPercentiles"]["p99"] * 1000, 1),
         "processed_per_s": round(processed / (drained - started)),

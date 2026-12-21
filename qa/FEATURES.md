@@ -23,7 +23,8 @@ Each persona gets its own instance. `instance.json` gives these facts:
 | `accounts.admin` | Ben Example, admin of "Example Inc". |
 | `accounts.member` | Cleo Example, member of "Example Inc". |
 | `accounts.outsider` | Omar Outsider, owner of a second organization, "Other Corp". Omar is also the instance owner. |
-| `projects` | The id, the name, the organization and the DSN of each project. |
+| `projects` | The id, the name, the slug and the organization of each project. Also its Mothtrap URL, its ingest URL (`/api/ingest/v1/batch`), its browser key and the hint of its server key. Only "Other API" has its full server key in `server_key`. |
+| `ingest_url`, `browser_key` | The ingest URL and the browser key of "Storefront". |
 | `cli` | The command prefix for the Mothtrap commands, for example `docker exec -i qa-technical mothtrap`. |
 | `mail_log` | The command that shows the container log. The app writes each email to this log. No email leaves the instance. |
 | `setup_url` | Only for an empty instance. The setup URL with its token. |
@@ -35,7 +36,7 @@ The demo data of "Example Inc":
 - Three alert rules for each project.
 - Three notification channels: "On-call email" (`oncall@example.com`), "#errors on Slack" and "Incident bot" (a webhook). The Slack and webhook addresses are not real, so a test send to them fails.
 - An open invitation for `dev@example.com`.
-- Each project has a Sentry key "Default", a Rollbar "Server token" and a Rollbar "Browser token".
+- Each project has a Mothtrap server key and a Mothtrap browser key. Rotate the server key on the Keys page to see a full server key value.
 
 "Other Corp" has one project, "Other API", with no issues.
 
@@ -47,6 +48,7 @@ The technical persona can read these public docs. Do not open other files of the
 - Install guide for agents: `https://raw.githubusercontent.com/amedina068/mothtrap/main/INSTALL.md`
 - OpenAPI file: `https://raw.githubusercontent.com/amedina068/mothtrap/main/docs/api/openapi.yaml`
 - Ingest health: `https://raw.githubusercontent.com/amedina068/mothtrap/main/docs/ingest-health.md`
+- Ingest protocol v1: `https://raw.githubusercontent.com/amedina068/mothtrap/main/docs/ingest-v1.md`
 - The app also serves `<url>/llms.txt` and `<url>/skill.md`.
 
 ## The role table
@@ -60,8 +62,7 @@ An organization has three roles: owner, admin and member. An outsider is a user 
 | Create a project | Yes | Yes | No, 403 | No |
 | Change project settings, hide environments, delete a project | Yes | Yes | No, read-only | No |
 | Create, edit, rotate, disable and enable keys | Yes | Yes | No | No |
-| See the full Rollbar server token (Reveal, after a password check) | Yes | Yes | No, masked | No |
-| See the Rollbar browser token and the DSN | Yes | Yes | Yes | No |
+| See the Mothtrap browser key and the hint of the server key | Yes | Yes | Yes | No |
 | Create, edit, pause and delete alert rules | Yes | Yes | No | No |
 | Create, edit, test and delete notification channels | Yes | Yes | No | No |
 | See the emails of members and the open invitations | Yes | Yes | No, names and roles only | No |
@@ -168,7 +169,7 @@ QA steps:
 ### F-05 Confirm password
 
 - Role: every user.
-- Location: `<url>/user/confirm-password`. The app shows it before the security settings and before Reveal on the keys page.
+- Location: `<url>/user/confirm-password`. The app shows it before the security settings.
 - Must do: ask for the password one time, then remember the check for 3 hours.
 
 QA steps:
@@ -283,22 +284,22 @@ QA steps:
 
 - Role: owner, admin.
 - Location: `<url>/projects/create`, or "New project" on the projects page and in the switcher.
-- Must do: create a project with a DSN, a Rollbar server token, a Rollbar browser token and a "New issues" alert rule. Then open the first-event page.
+- Must do: create a project with a Mothtrap server key, a Mothtrap browser key and a "New issues" alert rule. Then open the first-event page.
 
 QA steps:
 
 1. Click "New project". Expected: "New project" with "Name", a "Platform" choice with 8 options (default "Laravel"), and "Create the project".
 2. Submit with no name. Expected: an error on "Name".
 3. Enter "QA Shop API", select "Node.js" and click "Create the project". Expected: "Project QA Shop API created." and the first-event page of the new project.
-4. Open the keys page of the new project. Expected: a Sentry key, a Rollbar server token and a Rollbar browser token.
+4. Open the keys page of the new project. Expected: one Mothtrap server key, shown as a hint, and one Mothtrap browser key. No Sentry key and no Rollbar token.
 5. Open the alerts page of the new project. Expected: a rule "New issues" with no channel.
 6. As the member, open `<url>/projects/create`. Expected: 403.
 
 ### F-14 Setup guide (first-event page)
 
-- Role: every user of the organization. Only an owner or an admin can create a Rollbar browser token.
+- Role: every user of the organization.
 - Location: `<url>/projects/<id>/first-event`. The app opens it after the first setup and after a new project.
-- Must do: show the Mothtrap URL, the browser key, a test command, and the snippets of the Mothtrap SDKs with the real values of the project. Keep the Sentry and Rollbar values and snippets in sections that are closed at first. Check every 3 seconds until the first event arrives, then link to the issue.
+- Must do: show the Mothtrap URL, the browser key, a test command, and the snippets of the Mothtrap SDKs with the real values of the project. Show no Sentry or Rollbar values and no Sentry or Rollbar snippets. Check every 3 seconds until the first event arrives, then link to the issue.
 
 QA steps:
 
@@ -308,9 +309,6 @@ QA steps:
 4. Open each tab of "Mothtrap SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `mts_...`.
 5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event.
-7. Click "Show the Sentry and Rollbar values". Expected: the deprecation text, "This project has no Sentry key." with a link to the keys page, and "This project has no browser token." with "Create browser token". Click "Create browser token". Expected: "Key created." and a new Rollbar browser token on the page.
-8. As the member, do step 7. Expected: "An owner or an admin can create one." and no button.
-9. Click "Show the legacy SDKs". Expected: the deprecation text and the tabs "Sentry SDK" and "Rollbar SDK".
 
 ### F-15 Members and roles
 
@@ -363,11 +361,11 @@ QA steps:
 
 ## Keys and ingest
 
-### F-18 Keys page: Mothtrap keys and legacy keys
+### F-18 Keys page: Mothtrap keys
 
 - Role: every user can see the page. Owner and admin manage the keys.
 - Location: `<url>/projects/<id>/keys`.
-- Must do: show the Mothtrap URL, the Mothtrap server key and the Mothtrap browser key of the project. Show the server key as a hint only. Show a new server key value one time, after a rotate. Warn when a browser page sent the server key. Show the Sentry DSN keys and the Rollbar tokens in the section "Legacy keys". Create, edit, rotate, disable and enable keys. A change reaches the ingest within 5 seconds.
+- Must do: show the Mothtrap URL, the Mothtrap server key and the Mothtrap browser key of the project. Show the server key as a hint only. Show a new server key value one time, after a rotate. Warn when a browser page sent the server key. Show no Sentry key and no Rollbar token. Edit, rotate, disable and enable keys. A change reaches the ingest within 5 seconds.
 
 QA steps:
 
@@ -380,63 +378,59 @@ QA steps:
 7. Click "Disable" on the browser key. Expected: "Key disabled. The ingest refuses it within 5 seconds." and "Disabled". After 5 seconds, a batch with the key gets `403 key_disabled`. Click "Enable". Expected: "Key enabled." and the key works again.
 8. Click "Edit" on a Mothtrap key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute."
 9. Send a batch with the server key and the header `Origin: https://shop.example.com`. Expected: `403 server_key_in_browser`. Reload "Keys". Expected: the server key card has the warning "This server key was used from a browser at <time>." and "Rotate it, and use the browser key in the front end." Rotate the server key. Expected: the warning goes away.
-10. Read the section "Legacy keys". Expected: the text that the Sentry and Rollbar SDKs are deprecated and work until Mothtrap v1.0.0. Then the sections "Sentry DSN" with "Add a DSN key", and "Rollbar access tokens" with "Add a Rollbar token" and the two endpoint URLs. A project with no legacy keys shows "This project has no Sentry keys." and "This project has no Rollbar tokens."
-11. Click "Add a DSN key", keep the name and click "Create". Expected: "Key created." and a new DSN with a Copy button.
-12. Click "Add a Rollbar token", select the scope `post_server_item`, and click "Create". Expected: "Key created." and the box "Copy the server token <name> now" with the full token. The Rollbar server token card shows the first 4 characters, then dots.
-13. Click "Reveal" on the Rollbar server token. Expected: the password check (F-05), then the box "Copy the server token <name> now" with the full value and "Done". Only a Rollbar server token has "Reveal".
-14. As the member, open "Keys". Expected: "Only an owner or an admin can add, edit, rotate or disable a key." No add, edit, rotate, disable or reveal controls. The Mothtrap server key shows its hint and "Only an owner or an admin can rotate it." The Rollbar server token stays masked with "Only an owner or an admin can see this server token."
+10. Look for Sentry or Rollbar text on the page. Expected: no section, no key and no endpoint URL of Sentry or Rollbar.
+11. As the member, open "Keys". Expected: no edit, rotate or disable controls. The Mothtrap server key shows its hint and "Only an owner or an admin can rotate it."
 
-### F-19 Sentry SDK ingest (envelope and store)
+### F-19 Mothtrap SDK ingest (protocol v1)
 
-- Role: an app that uses an official Sentry SDK.
-- Location: `POST <url>/api/<project id>/envelope/` and `POST <url>/api/<project id>/store/`.
-- Must do: accept events from the official Sentry SDKs with the DSN of the project. Group the events into issues. Answer at once, and show the issue within about 5 seconds.
+- Role: an app that uses a Mothtrap SDK, or curl.
+- Location: `POST <url>/api/ingest/v1/batch`. The public doc "Ingest protocol v1" describes the request and the answers.
+- Must do: accept batches of events with the server key in `Authorization: Bearer <key>`, or with the browser key in the header or in `?key=`. Group the events into issues. Answer at once, and show the issue within about 5 seconds.
 
 QA steps:
 
-1. Send a minimal envelope to the DSN of the project with curl. Expected: 200 with `{"id":"<32 hex>"}`. The issue shows in the issue list within 5 seconds.
-2. Send an error with the official `@sentry/node` SDK and with `sentry-sdk` for Python, with `release`, `environment`, a user, tags and breadcrumbs. Expected: one issue for each error. The issue page shows the release, the environment, the user, the tags and the breadcrumbs.
-3. Send the same error 3 times. Expected: one issue with 3 events.
-4. Send two errors with the same `fingerprint`. Expected: one issue.
-5. Send the key in the `sentry_key` query parameter instead of the header. Expected: 200.
-6. Send a gzip body with `Content-Encoding: gzip`. Expected: 200.
-7. Send to `/store/` with one event JSON. Expected: 200 with the event id.
-8. Send with a wrong key. Expected: 403 with a JSON `detail` that names the problem, and the same text in `X-Sentry-Error`.
-9. Send with the key of another project, with an unknown key, and with the old value of a rotated key. Expected: 403 with one text for all three: "The key is not valid for this project. The key is unknown, rotated or of another project. Copy the current DSN from the Keys page of the project."
-10. Send a broken envelope (the first line is not JSON), an empty body, and one event JSON with no envelope header. Use each content type, the form type of plain curl included. Expected: 400 with a clear `detail`.
-11. Send an event larger than 1 MiB. Expected: 413.
-12. Send an envelope with a `transaction` item only. Expected: 200, and no issue.
-13. Send an `OPTIONS` preflight from a browser origin. Expected: 200 with `Access-Control-Allow-Origin: *`.
+1. Send the smallest batch of "Example with curl" in section 5 of the protocol doc with the server key. Expected: 202 with `"accepted": 1`. The issue shows in the issue list within 5 seconds.
+2. Send the full example event of section 10 of the protocol doc. Expected: one issue. The issue page shows the release, the environment, the user, the tags and the breadcrumbs.
+3. Send the same error 3 times, each with a new item `id`. Expected: one issue with 3 events.
+4. Send the same item with the same `id` two times. Expected: 202 both times. The issue has one event, not two.
+5. Send two errors with the same `fingerprint`. Expected: one issue.
+6. Send a batch with the browser key in the `key` query parameter and `Content-Type: text/plain`. Expected: 202.
+7. Send the server key in the `key` query parameter. Expected: `403 key_in_query`.
+8. Send the server key with the header `Origin: https://shop.example.com`. Expected: `403 server_key_in_browser`.
+9. Send a gzip body with `Content-Encoding: gzip`. Expected: 202.
+10. Send with no key, then with a key of the wrong form. Expected: `401 missing_key`, then `401 malformed_key`. Each body is `{"error": {"code", "message", "docs"}}`.
+11. Send with the key of another project, with an unknown key, and with the old value of a rotated key. Expected: `403 invalid_key` for all three, with the same message.
+12. Send a body that is not JSON, a JSON body with no `items`, and a batch with 101 items. Expected: `400 invalid_json`, `400 invalid_batch` and `400 too_many_items`.
+13. Send an event with a `data` object larger than 1 MiB. Expected: `422 no_item_accepted`, and the item has the code `item_too_large`. Send a body larger than 20 MiB. Expected: `413 body_too_large`.
+14. Send a batch with one item of type `check_in` only. Expected: `422 no_item_accepted`, the item code `unsupported_item_type`, and the header `Mothtrap-Rate-Limits: 86400:check_in:server:unsupported`.
+15. Send an `OPTIONS` preflight from a browser origin. Expected: 204 with `Access-Control-Allow-Origin: *`.
+16. Send a batch to `<url>/api/ingest/v2/batch`. Expected: `404 unknown_version`.
 
-### F-20 Rollbar SDK ingest
+### F-20 The removed Sentry and Rollbar routes
 
-- Role: an app that uses an official Rollbar SDK.
-- Location: `POST <url>/api/1/item/`. The token goes in `X-Rollbar-Access-Token` or in the body.
-- Must do: accept items from the official Rollbar SDKs. A server token (`post_server_item`) accepts every platform. A browser token (`post_client_item`) accepts only client platforms. A repeated item `uuid` makes no second event.
+- Role: an app that still uses a Sentry SDK or a Rollbar SDK.
+- Location: `POST <url>/api/<project id>/envelope/`, `POST <url>/api/<project id>/store/`, `POST <url>/api/1/item/`, `POST <url>/api/1/items/` and `POST <url>/api/1/deploy/`.
+- Must do: v0.9.0 removed the Sentry and Rollbar routes. Each route answers the normal 404 of the app. Mothtrap stores no event from these routes.
 
 QA steps:
 
-1. Send an error with the official `rollbar` SDK for Node and with `pyrollbar`, with the server token and the endpoint of the keys page. Expected: 200 `{"err":0,...}` and an issue within 5 seconds.
-2. Send a JavaScript item with the browser token and `"platform": "browser"`. Expected: 200.
-3. Send an item with the browser token and `"platform": "python"`. Expected: 403 with a message about the `post_client_item` scope.
-4. Send the same item with the same `uuid` two times. Expected: 200 both times. The issue has one event, not two.
-5. Send with no token. Expected: 401 "The access token is missing. Send the X-Rollbar-Access-Token header."
-6. Send with a token of the wrong form, then with an unknown token. Expected: 401, then 403, each with a clear message.
-7. Send a body with no `data.body`. Expected: 422 with a clear message.
+1. Send a small JSON body to each route of "Location". Expected: 404 for each route.
+2. Open the issue list of the project. Expected: no new issue.
+3. Read each answer. Expected: no `Deprecation`, `Sunset` or `X-Sentry-Error` header.
 
 ### F-21 Rate limits
 
 - Role: owner, admin set the limits. The SDKs get the answer.
-- Location: project settings (F-31), the key edit dialog (F-18), and the ingest routes.
-- Must do: refuse events over the limit of the key or the project with 429 and `Retry-After`. The official SDKs then wait.
+- Location: project settings (F-31), the key edit dialog (F-18), and the ingest route.
+- Must do: refuse events over the limit of the key or the project with 429 and `Retry-After`. Accept the first events of a batch that fit the limit, and refuse the others. The SDKs then wait.
 
 QA steps:
 
-1. Set the rate limit of one DSN key to 5 events each minute.
-2. After 5 seconds, send 20 events fast with that key. Expected: the first events get 200. The rest get 429 with `Retry-After` and `X-Sentry-Rate-Limits`.
-3. Do the same with a Rollbar token. Expected: 429 "The access token is over its rate limit." with `Retry-After` and the `X-Rate-Limit-*` headers.
-4. Wait for the time in `Retry-After`. Send one event. Expected: 200.
-5. Remove the limit. Expected: the burst gets 200.
+1. Set the rate limit of the server key to 5 events each minute.
+2. After 5 seconds, send 20 batches of one event fast with that key. Expected: the first batches get 202. The rest get `429 rate_limited` with `Retry-After`, `Mothtrap-Rate-Limits`, `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`.
+3. Wait 60 seconds. Send one batch of 20 events. Expected: 202 with `"accepted": 5`. The other 15 items have the code `rate_limited`.
+4. Wait for the time in `Retry-After`. Send one event. Expected: 202.
+5. Remove the limit. Expected: the burst gets 202.
 
 ### F-22 Personal data scrubbing (PII)
 
@@ -472,7 +466,7 @@ QA steps:
 7. Sort by "Events". Expected: the issue with the most events is first.
 8. Set filters that match nothing. Expected: "No issue matches these filters." and "Clear the filters". Click it. Expected: the full list.
 9. Send 60 events with 60 different messages to one project. Open its issue list. Expected: "1-50 of N", "Previous" and "Next". "Next" opens the next page.
-10. Open the "Unresolved" tab of "Other API". Expected: "No errors yet." and "Show the DSN and the tokens".
+10. Open the "Unresolved" tab of "Other API". Expected: "No errors yet." and "Open the setup guide".
 11. Put a bad value in the URL, for example `?status=closed`. Report what the list shows.
 12. Planned: search by tag with `key:value`, for example `browser:Chrome`. Expected: only the issues with that tag value.
 13. Planned: the list updates by itself when a new event arrives.
@@ -601,7 +595,7 @@ QA steps:
 4. Set the retention to 30 and the rate limit to 500. Click "Save the settings". Expected: "Project settings saved." The values stay after a reload.
 5. Clear the rate limit. Save. Expected: no limit.
 6. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete" is disabled until the name matches.
-7. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The DSN of the project gets 403 from the ingest.
+7. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The keys of the project get `403 invalid_key` from the ingest.
 8. As the member, open "Settings". Expected: disabled fields and "Only an admin or an owner can change these settings." No delete section.
 
 ---
@@ -749,9 +743,9 @@ QA steps:
 
 1. Run `status`, then `status --json`. Expected: readable text, then valid JSON with the version, the database, the queue and the ingest health.
 2. Run `doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem.
-3. Run `project:list --json` and `project:keys example-demo/storefront --json`. Expected: the projects, and the DSN and tokens of Storefront.
+3. Run `project:list --json` and `project:keys example-demo/storefront --json`. Expected: the projects, and the Mothtrap URL, the hint of the server key and the browser key of Storefront. The JSON has no `dsn` and no `rollbar` field. `project:keys` lists only Mothtrap keys.
 4. Run `project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
-5. Run `project:create --name="CLI project" --json`. Expected: a new project with its Mothtrap server key and browser key, and `dsn` is `null`. A second `project:keys` of the project shows only the hint of the server key. With `--legacy-keys`, the project also has a DSN.
+5. Run `project:create --name="CLI project" --json`. Expected: a new project with its Mothtrap server key and browser key, and no `dsn` field. A second `project:keys` of the project shows only the hint of the server key. Run it with `--legacy-keys`. Expected: exit code 2, because the option does not exist.
 6. Run `user:list --json`. Expected: the users.
 7. Run `user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output.
 8. Run `demo --json` a second time. Expected: exit code 3 and the error code `demo_exists`.
@@ -766,7 +760,7 @@ QA steps:
 
 QA steps:
 
-1. Open `<url>/llms.txt`. Expected: plain text with the DSN form, the Rollbar URLs, the MCP URL and the connect command, all with this instance URL.
+1. Open `<url>/llms.txt`. Expected: plain text with the Mothtrap URL, the ingest route `/api/ingest/v1/batch`, the MCP URL and the connect command, all with this instance URL. No DSN form and no Rollbar URL.
 2. Open `<url>/skill.md`. Expected: Markdown with front matter `name: mothtrap`, the connect line and the tool list.
 3. Follow each instruction in these files. Expected: each one works.
 

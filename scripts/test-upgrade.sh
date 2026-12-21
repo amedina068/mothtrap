@@ -5,7 +5,9 @@
 #
 # The steps:
 #   1. The old image makes the owner, a project, one issue and a Slack
-#      channel. The old image encrypts the channel config with the key file.
+#      channel. The issue comes from an event that the script sends to the
+#      Sentry route of the old image with the DSN key of the project.
+#      The old image encrypts the channel config with the key file.
 #      The PHP image uses `rustybar:install` and tinker. A Rust image uses
 #      `install` and `demo`. The images of v0.4.0 and older have the old
 #      image name (ghcr.io/amedina068/rustybar) and the old CLI name
@@ -19,8 +21,9 @@
 #      rbp_. The keys of v0.5.0 and later start with mts_ and mtp_. The
 #      Keys page shows the server key only as a hint. A rotate of a server
 #      key shows the new key one time.
-#   4. The old DSN still works: the worker writes a new issue. The answer
-#      has the `Deprecation` header.
+#   4. v0.9.0 removed the Sentry route. The old DSN gets 404, and the worker
+#      writes nothing for it. An event with the browser key of the project
+#      to /api/ingest/v1/batch gets 202, and the worker writes a new issue.
 #
 # Usage: test-upgrade.sh <new image> [old image] [host port]
 #        test-upgrade.sh --from-rust <tag> <new image> [host port]
@@ -109,8 +112,37 @@ send_event() {
         -d "{\"platform\":\"python\",\"level\":\"error\",\"exception\":{\"values\":[{\"type\":\"UpgradeError\",\"value\":\"$2\"}]}}"
 }
 
+# Sends one event to the route of the protocol v1 with a browser key in the
+# query, and prints the status. The key is not printed.
+send_batch() {
+    curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/ingest/v1/batch?key=$1" \
+        -H 'Content-Type: application/json' \
+        -d "{\"sdk\":{\"name\":\"mothtrap.upgrade-test\",\"version\":\"1.0.0\"},\"items\":[{\"type\":\"event\",\"data\":{\"platform\":\"python\",\"level\":\"error\",\"exceptions\":[{\"type\":\"UpgradeError\",\"message\":\"$2\"}]}}]}"
+}
+
+# The v1 route answers 202 for an accepted batch. The ingest reads the keys
+# within 5 seconds. Until then it answers 403.
+send_batch_until_202() {
+    attempt=0
+    while [ "$(send_batch "$1" "$2")" != 202 ]; do
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 30 ] || return 1
+        sleep 1
+    done
+}
+
 sql() {
     docker exec "$name" sqlite3 /data/database.sqlite "$1"
+}
+
+# Waits up to 30 seconds for an issue with this title.
+wait_for_title() {
+    attempt=0
+    while [ "$(sql "select count(*) from issues where title = '$1'")" = 0 ] && [ "$attempt" -lt 30 ]; do
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    [ "$(sql "select count(*) from issues where title = '$1'")" != 0 ]
 }
 
 issue_count() {
@@ -215,16 +247,31 @@ else
     fail "the pages of the new image do not show the data of the old image"
 fi
 
-# 4. The old DSN.
-if send_event_until_200 "$key" 'after the upgrade' && wait_for_issues $((before + 2)); then
-    pass "the old DSN works and the worker writes the new issue"
+# 4. The new image has no Sentry route. The old DSN gets 404, and the
+#    worker writes nothing for it. The browser key of the project sends an
+#    event to the route of the protocol v1, and the worker writes a new issue.
+status=$(send_event "$key" 'old DSN after the upgrade')
+if [ "$status" = 404 ]; then
+    pass "the old DSN route answers 404"
 else
-    fail "the new image did not write an event of the old DSN"
+    fail "the old DSN route answers $status, expected 404"
 fi
-if grep -qi '^deprecation: @[0-9]' "$work/headers"; then
-    pass "the answer of the old DSN has the Deprecation header"
+browser_key=$(sql "select public_key from project_keys where project_id = $project
+    and kind = 'rustybar' and scope = 'browser' and is_active = 1 order by id limit 1")
+if [ -z "$browser_key" ]; then
+    fail "project $project has no active browser key"
+elif send_batch_until_202 "$browser_key" 'after the upgrade' \
+    && wait_for_title 'UpgradeError: after the upgrade'; then
+    pass "the browser key sends an event to /api/ingest/v1/batch, and the worker writes the new issue"
 else
-    fail "the answer of the old DSN has no Deprecation header"
+    fail "the new image did not write an event of the browser key"
+fi
+# The worker wrote the event of the browser key, so it also had the time to
+# write an event of the old DSN.
+if [ "$(sql "select count(*) from issues where title like '%old DSN after the upgrade%'")" = 0 ]; then
+    pass "the worker wrote nothing for the old DSN"
+else
+    fail "the worker wrote an issue for the old DSN"
 fi
 
 exit "$failed"

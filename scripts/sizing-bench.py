@@ -4,8 +4,8 @@ method, the commands and the results.
 
 The script starts the image in a container with a CPU and a memory limit, on
 a new volume, on SQLite or on Postgres 17 (in its own container). Then it
-sends a mix of three real SDK payloads to the ingest routes and measures one
-case. Run the script itself on other CPUs than the containers, with taskset.
+sends a mix of three SDK payloads to the ingest route of the protocol v1
+(/api/ingest/v1/batch) and measures one case. Run the script itself on other CPUs than the containers, with taskset.
 
 Usage:
   sizing-bench.py run --cpus N --memory SIZE --db sqlite|pgsql --case CASE
@@ -29,12 +29,20 @@ Cases:
   restart    60 s at --rate events/s, with `docker restart` after 20 s. Then
              checks that each event with a 2xx answer is in the database.
 
-The payloads, one third each, with 20 exception types each (60 issues):
-  - rollbar-laravel: tests/fixtures/raw/rollbar-laravel-critical.json to /api/1/item/
-  - Sentry browser: tests/fixtures/raw/sentry-browser-error.envelope to /api/<id>/envelope/
-  - Sentry Python: scripts/load/sentry-python-deep.envelope (70 frames, 63 KB)
-Each request has a new event id. The script removes its containers, volumes
-and network at the end.
+The payloads, one third each, with 20 exception types each (60 issues). Each
+payload is a batch with one event:
+  - Laravel: tests/fixtures/raw/rustybar-laravel-request.json, with the server
+    key in the Authorization header.
+  - Browser: tests/fixtures/raw/rustybar-browser-minified.json, with the browser
+    key in the query, Content-Type text/plain and an Origin header, as the
+    browser SDK sends it. MOTHTRAP_BROWSER_RATE_LIMIT=0 turns off the limit of
+    the client address, because all the load comes from one address.
+  - Python: scripts/load/python-deep.batch.json (70 frames, 62 KB), with the
+    server key in the Authorization header. scripts/load/make-python-deep-batch.py
+    makes it.
+Each request has a new item id, so each request is a new event. The script
+removes the sent_at and the event timestamp, so each event has the time of the
+server. The script removes its containers, volumes and network at the end.
 """
 
 import argparse
@@ -55,8 +63,8 @@ import uuid
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 NET, APP, PG = "sizing-net", "sizing-app", "sizing-pg"
 APP_VOLUME, PG_VOLUME = "sizing-data", "sizing-pgdata"
-SENTRY_MARK = "f" * 32
-ROLLBAR_MARK = "ffffffff-ffff-4fff-bfff-ffffffffffff"
+# The item id of each template. Each request replaces it with a new UUID.
+MARK = "ffffffff-ffff-4fff-bfff-ffffffffffff"
 VARIANTS = 20
 LOAD_PROCS = 4
 
@@ -76,63 +84,44 @@ def read(path):
         return f.read()
 
 
-def envelope_body(raw, key, error_type, variant):
-    """An envelope with SENTRY_MARK as the event id, the key of the project and
-    a new exception type, so each variant is one issue."""
-    lines = raw.rstrip(b"\n").split(b"\n")
-    header = json.loads(lines[0])
-    header["event_id"] = SENTRY_MARK
-    header.get("trace", {})["public_key"] = key
-    header.pop("dsn", None)
-    event = json.loads(lines[2])
-    event["event_id"] = SENTRY_MARK
-    for value in event["exception"]["values"]:
-        if value["type"] == error_type:
-            value["type"] = f"{error_type}{variant:02d}"
-    payload = json.dumps(event, separators=(",", ":")).encode()
-    item = json.loads(lines[1])
-    if "length" in item:
-        item["length"] = len(payload)
-    return b"\n".join([json.dumps(header).encode(), json.dumps(item).encode(), payload]) + b"\n"
-
-
-def rollbar_body(raw, variant):
-    item = json.loads(raw)
-    item.pop("access_token", None)
-    item["data"]["uuid"] = ROLLBAR_MARK
-    item["data"]["body"]["trace"]["exception"]["class"] = f"App\\Exceptions\\CheckoutFailed{variant:02d}"
-    return json.dumps(item).encode()
+def batch_body(raw, variant):
+    """A batch with MARK as the item id and a new type for the newest exception, so each
+    variant is one issue. The batch has no sent_at and the event has no timestamp."""
+    batch = json.loads(raw)
+    batch.pop("sent_at", None)
+    item = batch["items"][0]
+    item["id"] = MARK
+    event = item["data"]
+    event.pop("timestamp", None)
+    newest = event["exceptions"][0]
+    newest["type"] = f"{newest['type']}{variant:02d}"
+    return json.dumps(batch, separators=(",", ":")).encode()
 
 
 def plan(ctx):
     """The request templates of each kind and variant. A template is the bytes
-    before and after the event id."""
-    pid, key, token = ctx["project_id"], ctx["sentry_key"], ctx["rollbar_token"]
-    browser = read("tests/fixtures/raw/sentry-browser-error.envelope")
-    python = read("scripts/load/sentry-python-deep.envelope")
-    rollbar = read("tests/fixtures/raw/rollbar-laravel-critical.json")
+    before and after the item id."""
+    server_key, browser_key = ctx["server_key"], ctx["browser_key"]
+    sources = {
+        "laravel": read("tests/fixtures/raw/rustybar-laravel-request.json"),
+        "browser": read("tests/fixtures/raw/rustybar-browser-minified.json"),
+        "python": read("scripts/load/python-deep.batch.json"),
+    }
     kinds = []
-    for name in ("rollbar", "browser", "python"):
+    for name, raw in sources.items():
         variants = []
         for v in range(VARIANTS):
-            if name == "rollbar":
-                body, mark = rollbar_body(rollbar, v), ROLLBAR_MARK
-                head = ("POST /api/1/item/ HTTP/1.1\r\nHost: localhost\r\n"
-                        f"Content-Type: application/json\r\nX-Rollbar-Access-Token: {token}\r\n")
-            elif name == "browser":
-                body, mark = envelope_body(browser, key, "TypeError", v), SENTRY_MARK
-                head = (f"POST /api/{pid}/envelope/?sentry_key={key}&sentry_version=7"
-                        "&sentry_client=sentry.javascript.browser%2F10.30.0 HTTP/1.1\r\nHost: localhost\r\n"
-                        "Content-Type: text/plain;charset=UTF-8\r\nOrigin: https://shop.example.com\r\n")
+            body = batch_body(raw, v)
+            if name == "browser":
+                head = (f"POST /api/ingest/v1/batch?key={browser_key}&protocol=1.2 HTTP/1.1\r\n"
+                        "Host: localhost\r\nContent-Type: text/plain;charset=UTF-8\r\n"
+                        "Origin: https://shop.example.com\r\n")
             else:
-                body, mark = envelope_body(python, key, "ValueError", v), SENTRY_MARK
-                head = (f"POST /api/{pid}/envelope/ HTTP/1.1\r\nHost: localhost\r\n"
-                        "Content-Type: application/x-sentry-envelope\r\n"
-                        f"X-Sentry-Auth: Sentry sentry_version=7, sentry_key={key}, "
-                        "sentry_client=sentry.python/2.19.2\r\n")
+                head = ("POST /api/ingest/v1/batch HTTP/1.1\r\nHost: localhost\r\n"
+                        f"Content-Type: application/json\r\nAuthorization: Bearer {server_key}\r\n")
             head += f"Content-Length: {len(body)}\r\n\r\n"
-            parts = (head.encode() + body).split(mark.encode())
-            variants.append({"parts": [p.decode("latin-1") for p in parts], "dashed": name == "rollbar"})
+            parts = (head.encode() + body).split(MARK.encode())
+            variants.append({"parts": [p.decode("latin-1") for p in parts]})
         kinds.append(variants)
     return {"ip": ctx["ip"], "kinds": kinds}
 
@@ -168,8 +157,7 @@ async def attack_main(plan_path, rate, seconds, conns, count, out, start_at):
     it waits for Retry-After, as the SDKs do."""
     with open(plan_path) as f:
         p = json.load(f)
-    kinds = [[{"parts": [s.encode("latin-1") for s in v["parts"]], "dashed": v["dashed"]} for v in k]
-             for k in p["kinds"]]
+    kinds = [[{"parts": [s.encode("latin-1") for s in v["parts"]]} for v in k] for k in p["kinds"]]
     queue = asyncio.Queue()
     records = []
     dropped = [0]
@@ -197,8 +185,7 @@ async def attack_main(plan_path, rate, seconds, conns, count, out, start_at):
             sched, kind, variant = item
             template = kinds[kind][variant]
             eid = uuid.uuid4()
-            text = (str(eid) if template["dashed"] else eid.hex).encode()
-            request = text.join(template["parts"])
+            request = str(eid).encode().join(template["parts"])
             t0 = time.monotonic()
             status, retry_after = 0, 0
             try:
@@ -287,7 +274,7 @@ def wait_up(timeout=300):
 def start(args):
     cleanup()
     sh("docker", "network", "create", NET)
-    env = ["-e", "MOTHTRAP_DEFAULT_RATE_LIMIT=0"]
+    env = ["-e", "MOTHTRAP_DEFAULT_RATE_LIMIT=0", "-e", "MOTHTRAP_BROWSER_RATE_LIMIT=0"]
     if args.db == "pgsql":
         sh("docker", "run", "-d", "--name", PG, "--network", NET, "--cpus", str(args.cpus),
            "--cpuset-cpus", args.pg_cpuset, "--memory", args.memory, "--memory-swap", args.memory,
@@ -306,15 +293,14 @@ def start(args):
        "-v", f"{APP_VOLUME}:/data", *env, args.image)
     wait_up()
     out = sh("docker", "exec", APP, "mothtrap", "install", "--name=Load Test", "--email=load@example.com",
-             "--project=Load", "--legacy-keys", "--with-token=bench", "--json", "--no-interaction")
+             "--project=Load", "--with-token=bench", "--json", "--no-interaction")
     data = json.loads(out)["data"]
-    dsn = data["project"]["dsn"]
     ctx = {
         "db": args.db,
         "ip": sh("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", APP),
         "project_id": data["project"]["id"],
-        "sentry_key": dsn.split("//")[1].split("@")[0],
-        "rollbar_token": data["project"]["rollbar"]["access_token"],
+        "server_key": data["project"]["mothtrap"]["server_key"],
+        "browser_key": data["project"]["mothtrap"]["browser_key"],
         "api_token": data["token"]["value"],
         "login_path": "/" + data["login_url"].split("/", 3)[3],
     }
