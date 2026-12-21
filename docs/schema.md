@@ -45,7 +45,7 @@ Laravel writes this table when it runs a migration. Rust reads it one time, at s
 
 ### `projects`
 
-Rust reads the projects into a memory cache. The cache reloads when `MAX(updated_at)` changes. Rust checks every 5 seconds. The id of a project is the project id in the Sentry DSN (`https://<public_key>@<host>/<id>`).
+Rust reads the projects into a memory cache. The cache reloads when `MAX(updated_at)` changes. Rust checks every 5 seconds.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -66,14 +66,14 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 
 ### `project_keys`
 
-A Mothtrap key (`kind = rustybar`), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. After a reload for a change, the next check reloads one more time, because a change in the same second as the reload does not change `MAX(updated_at)`. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
+A Mothtrap key (`kind = rustybar`), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Since v0.9.0, the Sentry keys and the Rollbar tokens stay in the table, but they open no route. Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. After a reload for a change, the next check reloads one more time, because a change in the same second as the reload does not change `MAX(updated_at)`. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
 | `id` | `integer` | `bigint` | no | Laravel | |
 | `project_id` | `integer` | `bigint` | no | Laravel | Rust reads it. |
 | `name` | `varchar` | `character varying(100)` | no | Laravel | |
-| `kind` | `varchar` | `character varying(20)` | no | Laravel | Rust reads it. `rustybar`, `sentry` or `rollbar`. A Sentry key opens only the Sentry routes. A Rollbar token opens only `/api/1/item/`. A Mothtrap key opens no route in v0.4.0 yet. It is for the ingest protocol v1. |
+| `kind` | `varchar` | `character varying(20)` | no | Laravel | Rust reads it. `rustybar`, `sentry` or `rollbar`. A Mothtrap key opens the ingest protocol v1. A Sentry key or a Rollbar token is a row of v0.8.0 or older. It opens no route. |
 | `public_key` | `varchar` | `character varying(64)` | no | Laravel | Rust reads it. Unique. A Sentry key is 32 lowercase hex characters. A Rollbar token is 32 lowercase hex characters. A Mothtrap browser key is `mtp_` and 32 lowercase hex characters. For a Mothtrap server key (`mts_` and 32 lowercase hex characters), the column holds only its digest: `mts_<last 4 characters>:sha256:<SHA-256 of the full key, base64url>`, 59 characters. A key of v0.4.0 keeps its prefix `rbp_` or `rbs_`, also in its digest. To find a server key, compute the digest of the presented key with `actions::project_keys::digest`. |
 | `scope` | `varchar` | `character varying(32)` | yes | Laravel | Rust reads it. For a Rollbar token: `post_server_item` or `post_client_item`. For a Mothtrap key: `server` or `browser`. Null for a Sentry key. |
 | `is_active` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. Rust refuses a key that is not active, with `403`. |
@@ -117,8 +117,8 @@ On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_re
 | `grouping_version` | `integer` | `smallint` | no | Rust | The `projects.grouping_version` at insert. |
 | `title` | `varchar` | `character varying(1024)` | no | Rust | Set at insert. For an exception: `Type: message`. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Rust | Set at insert. The function or the route of the top in-app frame. |
-| `level` | `varchar` | `character varying(16)` | no | Rust | Set at insert. `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. Only the Rollbar SDKs send `critical`. Its severity is between `error` and `fatal`. |
-| `platform` | `varchar` | `character varying(32)` | yes | Rust | Set at insert. The Sentry platform, for example `php` or `javascript`. |
+| `level` | `varchar` | `character varying(16)` | no | Rust | Set at insert. `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |
+| `platform` | `varchar` | `character varying(32)` | yes | Rust | Set at insert. The platform of the event, for example `php` or `javascript`. |
 | `status` | `varchar` | `character varying(20)` | no | Laravel, Rust | `unresolved`, `resolved`, or `muted`. Default `unresolved`. Rust writes only the regression change. |
 | `is_regression` | `tinyint(1)` | `boolean` | no | Laravel, Rust | Rust sets true on a regression. Laravel sets false when a user resolves the issue. |
 | `regressed_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time of the last regression. |
@@ -145,14 +145,14 @@ One row for each accepted event. Only Rust inserts. The retention job of Laravel
 | `id` | `integer` | `bigint` | no | Rust | |
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `issue_id` | `integer` | `bigint` | no | Rust | |
-| `event_id` | `varchar` | `uuid` | no | Rust | Unique in a project. Sentry sends 32 hex characters: Rust adds the hyphens. A Rollbar `uuid` is already in this format. A repeated id is a duplicate, and Rust drops the event. |
+| `event_id` | `varchar` | `uuid` | no | Rust | Unique in a project. A repeated id is a duplicate, and Rust drops the event. |
 | `received_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | The time when the server accepted the event. |
 | `occurred_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time that the SDK sent in the event. |
 | `environment` | `varchar` | `character varying(64)` | yes | Rust | |
 | `release` | `varchar` | `character varying(200)` | yes | Rust | |
 | `level` | `varchar` | `character varying(16)` | no | Rust | The same values as `issues.level`. |
 | `platform` | `varchar` | `character varying(32)` | yes | Rust | |
-| `user_id` | `varchar` | `character varying(128)` | yes | Rust | The id of the user in the app that sent the event (Sentry `user.id`, Rollbar `person.id`). It is not a Mothtrap user. |
+| `user_id` | `varchar` | `character varying(128)` | yes | Rust | The id of the user in the app that sent the event (`user.id` of the event). It is not a Mothtrap user. |
 | `payload` | `blob` | `bytea` | no | Rust | The normalized event after the PII scrubber, as JSON compressed with gzip. `docs/event-model.md` describes the JSON. Laravel reads the column with `support::event_payload`. |
 | `payload_size` | `integer` | `integer` | no | Rust | The size of the JSON before compression, in bytes. |
 

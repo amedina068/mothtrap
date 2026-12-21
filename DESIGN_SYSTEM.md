@@ -103,7 +103,7 @@ Each level has a word, an icon and a color. Color is never the only signal.
 
 | Level | Badge variant | Icon | Classes (light and dark) |
 |-------|---------------|------|--------------------------|
-| `fatal` (also the Rollbar level `critical`) | `destructive-solid` | `OctagonX` | `bg-destructive text-destructive-foreground` |
+| `fatal` (also the level `critical`) | `destructive-solid` | `OctagonX` | `bg-destructive text-destructive-foreground` |
 | `error` | `destructive` | `CircleX` | `bg-destructive/10 text-destructive` |
 | `warning` | `warning` | `TriangleAlert` | `bg-warning/10 text-warning` |
 | `info` | `info` | `Info` | `bg-info/10 text-info` |

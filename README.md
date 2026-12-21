@@ -9,7 +9,7 @@
 
 Mothtrap is a self-hosted error tracker. Your apps send their errors to your own server, not to a cloud service.
 
-Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue` or `@mothtrap/browser`. Node.js, Python and React have no Mothtrap SDK yet. For them, use the Sentry SDK until v1.0.0 (see [Supported SDKs](#supported-sdks)).
+Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue`, `@mothtrap/react` or `@mothtrap/browser`. The SDKs for Node.js and Python are in progress (see [Supported SDKs](#supported-sdks)).
 
 ```bash
 docker run -d --name mothtrap -p 127.0.0.1:8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap
@@ -32,8 +32,8 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ## What Mothtrap is
 
-- **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue and the browser send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
-- **Sentry and Rollbar SDKs until v1.0.0.** The official Sentry and Rollbar SDKs also send to Mothtrap. Their routes are deprecated, and v1.0.0 removes them. See [Sentry and Rollbar SDKs](#sentry-and-rollbar-sdks).
+- **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue, React and the browser send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
+- **No Sentry or Rollbar SDKs.** v0.9.0 removed the Sentry and Rollbar routes. To move an app to a Mothtrap SDK, see [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
 - **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
@@ -70,7 +70,7 @@ The screenshots show the demo data of `mothtrap demo`.
 These features are not in Mothtrap yet:
 
 - **v0.9 or later:** cron monitors (check-ins) and user feedback.
-- **Source maps:** debug ids in the ingest protocol v1, a Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps, and the upload endpoints of `sentry-cli`.
+- **Source maps:** debug ids in the ingest protocol v1, and a Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - Ticket creation in Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
@@ -84,6 +84,7 @@ These features are not in Mothtrap yet:
 | `mothtrap/mothtrap-laravel` | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [mothtrap-laravel](https://github.com/amedina068/mothtrap-laravel) |
 | `mothtrap/mothtrap-php` | PHP 8.2 to 8.5, with no framework | Server key | [mothtrap-php](https://github.com/amedina068/mothtrap-php) |
 | `@mothtrap/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/vue) |
+| `@mothtrap/react` | React 18 and later, with Inertia as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/react) |
 | `@mothtrap/browser` | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
 
 The SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
@@ -115,19 +116,13 @@ With a list, the ingest refuses a request from another origin, or a request with
 
 ### Platforms with no Mothtrap SDK
 
-Node.js, Python and React have no Mothtrap SDK yet. For these platforms, use the official Sentry SDK or Rollbar SDK until v1.0.0. The [SDK compat suite](compat/README.md) tests these SDKs with Mothtrap:
+The SDKs for Node.js (`@mothtrap/node`) and Python are in progress. They are not published yet. Until they ship, a Node.js or Python app has no supported SDK. Such an app can send its errors to the ingest protocol v1 directly. `docs/ingest-v1.md` has a `curl` example.
 
-| Platform | Sentry SDK | Rollbar SDK |
-|---|---|---|
-| Node.js | `@sentry/node` | `rollbar` |
-| Python with Django or Flask | `sentry-sdk` | `rollbar` (pyrollbar) |
-| React | `@sentry/react` | `rollbar` (rollbar.js) |
-
-[Sentry and Rollbar SDKs](#sentry-and-rollbar-sdks) tells how to connect them. v1.0.0 removes the Sentry and Rollbar routes.
+Mothtrap v0.9.0 and later do not accept the Sentry and Rollbar SDKs.
 
 ## Send your first error
 
-After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `mts_...`, and a rotate on the **Keys** page gives a new server key. The legacy SDKs are in a section that is closed at first. When the first event arrives, the page shows "First event received" and a link to the issue. A new key works after about 10 seconds: the ingest reads the keys again every 5 seconds, and it answers `403` for the key before that.
+After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `mts_...`, and a rotate on the **Keys** page gives a new server key. When the first event arrives, the page shows "First event received" and a link to the issue. A new key works after about 10 seconds: the ingest reads the keys again every 5 seconds, and it answers `403` for the key before that.
 
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
@@ -415,7 +410,6 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 - The name of a map is `url_prefix` and the file name, for example `~/build/assets/app-3f9c2a1b.js.map`. `~/` matches each host, so one upload serves `https://shop.example.com/build/assets/app-3f9c2a1b.js` and the same path on staging. To match one host only, use the full URL as the prefix.
 - One request holds at most 20 files and 50 MiB. A second upload of the same name in the same release replaces the map.
 - A `413` with an HTML body comes from the web server in front of Mothtrap, not from Mothtrap. Mothtrap answers `413` with JSON. Set the body limit of the web server to 50 MiB, as in [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy).
-- A map with a `debugId` (the Sentry bundler plugins add it) also matches the events of the Sentry JavaScript SDKs that send `debug_meta`.
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
 - On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API and the MCP `get-issue` tool give them in `raw_frames`.
@@ -425,24 +419,13 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 
 A Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps is planned.
 
-### Sentry and Rollbar SDKs
-
-Until v1.0.0, the official Sentry and Rollbar SDKs also send to Mothtrap. A Sentry SDK sends to `/api/<project id>/envelope/` or `/store/`. A Rollbar SDK sends to `/api/1/item/`. These routes are deprecated. Their answers have a `Deprecation` header, and `doctor` lists the projects that still use them (`legacy_protocols`).
-
-1. Open the **Keys** page of the project.
-2. Under **Legacy keys**, add a Sentry DSN or Rollbar tokens.
-3. Open the first-run page of the project, and click **Show the legacy SDKs**.
-4. Follow the steps for your SDK. Set only the DSN, or the token and the endpoint.
-
-To move an app from a Sentry or Rollbar SDK to a Mothtrap SDK, read [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
-
 ## Move from Rollbar
 
-Move each app from rollbar-laravel, rollbar-php or rollbar.js to a Mothtrap SDK before v1.0.0. [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) has the steps. The issues of a rollbar-laravel or rollbar-php app stay the same issues after the move, because of the grouping bridge (`docs/event-model.md`, "Migration bridge"). The same guide tells how to keep a Rollbar SDK until v1.0.0.
+Mothtrap v0.9.0 and later do not accept the Rollbar SDKs. Move each app from rollbar-laravel, rollbar-php or rollbar.js to a Mothtrap SDK before you upgrade the server. [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) has the steps. The issues of the Rollbar SDK stay in the dashboard. The same error from the Mothtrap SDK makes a new issue.
 
 ## Move from Sentry
 
-Move each app from sentry-laravel, sentry-php, @sentry/browser or @sentry/vue to a Mothtrap SDK before v1.0.0. [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md) has the steps and the option names side by side. The same guide tells how to keep a Sentry SDK until v1.0.0.
+Mothtrap v0.9.0 and later do not accept the Sentry SDKs. Move each app from sentry-laravel, sentry-php, @sentry/browser, @sentry/vue or @sentry/react to a Mothtrap SDK before you upgrade the server. [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md) has the steps and the option names side by side. The issues of the Sentry SDK stay in the dashboard. The same error from the Mothtrap SDK can make a new issue.
 
 ## Run in production
 
@@ -509,7 +492,7 @@ In this mode, the installer does these steps:
 
 An `APP_URL` or a `TRUSTED_PROXIES` in the file of `--env-file` wins over the value of the installer. `TRUSTED_PROXIES` accepts a comma-separated list of IPs or CIDRs. The app always trusts `127.0.0.1`. Do not set `TRUSTED_PROXIES=*`, `0.0.0.0/0` or `::/0` when clients can reach the app port with no proxy. With such a value, each client can send `X-Forwarded-For: 127.0.0.1`. Then the IP limits do not work, and `/healthz` shows its full JSON to that client. The installer shows a warning for these values.
 
-Each config sends all the paths to the app: the dashboard, the API, the MCP server, the ingest route `/api/ingest/v1/batch`, the GitHub webhook and, until v1.0.0, the legacy routes `/api/<id>/envelope/`, `/api/<id>/store/` and `/api/1/item/`.
+Each config sends all the paths to the app: the dashboard, the API, the MCP server, the ingest route `/api/ingest/v1/batch` and the GitHub webhook.
 
 With v0.6.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Run `doctor` before such a request.
 
@@ -819,6 +802,8 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 
 ## Upgrade
 
+To upgrade from v0.8.0, read the section "From v0.8 to v0.9" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v08-to-v09) first. v0.9.0 removes the support for the Sentry and Rollbar SDKs. Move each app to a Mothtrap SDK before the upgrade.
+
 To upgrade from v0.7.0, read the section "From v0.7 to v0.8" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v07-to-v08) first. v0.8.0 has no breaking change. It adds one migration for the device login, and the API paths also take slugs and short ids.
 
 To upgrade from v0.6.0, read the section "From v0.6 to v0.7" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v06-to-v07) first. v0.7.0 has no breaking change. An upgrade with `install.sh` keeps the host port of the old container.
@@ -880,7 +865,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `setup-url` | Shows the setup URL again. |
 | `user:list` | Lists the users. |
 | `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
-| `project:create` | Creates a project and prints its Mothtrap URL, server key and browser key. The server key shows only here, one time. `--legacy-keys` also gives it a Sentry DSN and Rollbar tokens. `project:list` and `project:keys` show the projects and their keys. |
+| `project:create` | Creates a project and prints its Mothtrap URL, server key and browser key. The server key shows only here, one time. `project:list` and `project:keys` show the projects and their keys. |
 | `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
 | `source-maps:prune` | Removes the source maps that no event used in the retention of their project, and the files that no map names. `--dry-run` only counts. The scheduler runs it. |
 | `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |

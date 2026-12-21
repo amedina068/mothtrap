@@ -1,6 +1,6 @@
 # The normalized event model
 
-This document is the contract for the event JSON in `events.payload`. The ingest writes it. The dashboard reads it. The model is a subset of the [Sentry event payload](https://develop.sentry.dev/sdk/data-model/event-payloads/), with the same field names. A Rollbar item and an event item of the ingest protocol v1 (`docs/ingest-v1.md`) become the same model.
+This document is the contract for the event JSON in `events.payload`. The ingest writes it. The dashboard reads it. The model is a subset of the [Sentry event payload](https://develop.sentry.dev/sdk/data-model/event-payloads/), with the same field names. The worker turns each event item of the ingest protocol v1 (`docs/ingest-v1.md`) into this model.
 
 These files belong to the contract:
 
@@ -12,7 +12,7 @@ These files belong to the contract:
 | `crates/ingest-core/src/limits.rs` | The size limits in Rust. |
 | `src/support/event_payload.rs` | The gzip codec of the column. The worker writes with it, and the dashboard reads with it. |
 | `tests/fixtures/events/*.json` | Normalized events. Each one matches the JSON Schema. |
-| `tests/fixtures/raw/` | Raw SDK input and the normalized event that it must produce. |
+| `tests/fixtures/raw/` | The raw batches of the protocol v1 and the normalized events that they must produce. |
 
 `crates/ingest-core/tests/fixtures.rs` reads the fixtures. If the model and a fixture are different, the tests fail.
 
@@ -42,13 +42,13 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `event_id` | string (UUID) | yes | Sentry sends 32 hex characters. The worker adds the hyphens. If the event has no id, the worker makes a random UUID v4. |
+| `event_id` | string (UUID) | yes | If the event has no id, the worker makes a random UUID v4. |
 | `timestamp` | time | yes | The time from the SDK. If the SDK sent no time, the worker uses `received_at`. `events.occurred_at` gets this value. |
 | `received_at` | time | yes | The time when the server accepted the event. `events.received_at` gets this value. |
-| `platform` | string | yes | A Sentry platform name, for example `php`, `javascript`, `node`, `python`. If the SDK sent no platform, the value is `other`. |
+| `platform` | string | yes | The platform name, for example `php`, `javascript`, `node`, `python`. If the SDK sent no platform, the value is `other`. |
 | `level` | string | yes | `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. See "Levels". |
 | `logger` | string | no | The name of the logger. |
-| `transaction` | string | no | The route, the job, or the task. Rollbar: `data.context`. |
+| `transaction` | string | no | The route, the job, or the task. |
 | `server_name` | string | no | The host name. |
 | `release` | string | no | The release version. |
 | `dist` | string | no | The distribution of the release. |
@@ -66,8 +66,8 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `fingerprint` | array of strings | no | The grouping fingerprint from the SDK. `{{ default }}` keeps its meaning. |
 | `sdk` | object | no | The SDK or notifier that sent the event. |
 | `modules` | object | no | A map of package name to version. |
-| `debug_meta` | object | no | `{"images": [...]}`: the debug ids of the minified files. Each image has `type` (`sourcemap`), `code_file` (the URL of the file) and `debug_id` (a lowercase UUID). At most 100 images. The Sentry JavaScript SDKs send it. |
-| `source` | object | yes | The protocol and the route: `{"protocol": "sentry", "endpoint": "envelope" or "store"}`, `{"protocol": "rollbar", "endpoint": "item"}`, or `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it. |
+| `debug_meta` | object | no | `{"images": [...]}`: the debug ids of the minified files. Each image has `type` (`sourcemap`), `code_file` (the URL of the file) and `debug_id` (a lowercase UUID). At most 100 images. Only stored events of v0.8.0 and older from the Sentry JavaScript SDKs have it. The protocol v1 has no `debug_meta`. |
+| `source` | object | yes | The protocol and the route: `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it. Stored events of v0.8.0 and older can also have `{"protocol": "sentry", "endpoint": "envelope" or "store"}` or `{"protocol": "rollbar", "endpoint": "item"}`. |
 
 If an event has no message and no exception after normalization, the worker sets `message.formatted` to `<unlabeled event>`.
 
@@ -79,11 +79,11 @@ If an event has no message and no exception after normalization, the worker sets
 | `message` | string | The template before the SDK applied the parameters, for example `Retrying charge %s of %s`. |
 | `params` | array | The parameters of the template. |
 
-A Sentry `message` can be a string. The worker makes it `{"formatted": "<string>"}`. A Sentry `logentry` object has the same fields. If the event has `logentry` and `message`, `logentry` wins. If `formatted` is missing, the worker copies `message` into it.
+A `message` can be a string. The worker makes it `{"formatted": "<string>"}`. If `formatted` is missing, the worker copies the template into it.
 
 ### `exception.values[]`
 
-The values are in chain order: the oldest exception first, the exception that the app raised last at the end. This is the Sentry order. The issue title comes from the last value.
+The values are in chain order: the oldest exception first, the exception that the app raised last at the end. The issue title comes from the last value.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -100,7 +100,7 @@ Each value has `type`, `value`, or both. The worker drops a value with neither.
 
 ### `stacktrace.frames[]`
 
-The frames are oldest first. The last frame is the frame that raised the exception. Sentry SDKs and Rollbar SDKs both send this order. The worker does not reverse the frames.
+The frames are oldest first. The last frame is the frame that raised the exception. The protocol v1 sends the frames newest first, so the worker reverses them.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -118,8 +118,6 @@ The frames are oldest first. The last frame is the frame that raised the excepti
 
 The worker drops the other frame keys, for example `raw_function`, `platform`, and `instruction_addr`.
 
-The Sentry input keeps the images of `debug_meta.images` with `type = sourcemap` in `debug_meta`. It drops the other images.
-
 ### `breadcrumbs[]`
 
 The breadcrumbs are oldest first.
@@ -133,8 +131,6 @@ The breadcrumbs are oldest first.
 | `level` | string | Required. If the SDK sent no level, the value is `info`. See "Levels". |
 | `data` | object | Free-form data. |
 
-Sentry sends the breadcrumbs as an array, or as `{"values": [...]}`. The model always has an array.
-
 ### `user`
 
 | Field | Type | Notes |
@@ -143,7 +139,7 @@ Sentry sends the breadcrumbs as an array, or as `{"values": [...]}`. The model a
 | `email` | string | |
 | `username` | string | |
 | `name` | string | |
-| `ip_address` | string | The value `{{auto}}` (Sentry) becomes the IP address of the HTTP client. |
+| `ip_address` | string | If the SDK sent `infer_ip` and no IP address, the value is the IP address of the HTTP client. |
 | `data` | object | The other keys that the SDK sent for the user. |
 
 ### `request`
@@ -158,12 +154,12 @@ Sentry sends the breadcrumbs as an array, or as `{"values": [...]}`. The model a
 | `env` | object | A map of string to string, for example `REMOTE_ADDR`. |
 | `data` | object, array, or string | The request body. |
 
-The worker applies these rules to a Sentry request:
+The worker applies these rules to a request:
 
-- If `url` has a query string and `query_string` is missing, the worker moves the query string out of `url`.
-- If `url` has a query string and `query_string` is set, the worker removes the query string from `url` and keeps `query_string`.
-- A `query_string` object or list of pairs becomes `key=value` pairs joined with `&`, in the order of the input. The worker percent-encodes them as a form.
-- A header value that is an array becomes one string, joined with `, `. sentry-php sends the headers in this form.
+- If `url` has a query string and the SDK sent no query, the worker moves the query string out of `url`.
+- If `url` has a query string and the SDK sent a query, the worker removes the query string from `url` and keeps the query of the SDK.
+- A query object becomes `key=value` pairs joined with `&`, in the order of the input. The worker percent-encodes them as a form.
+- A header value that is an array becomes one string, joined with `, `.
 - A list of `[name, value]` pairs becomes a map. The worker joins two values of the same name with `, `.
 - A `cookies` string (`a=1; b=2`) becomes a map.
 - The worker keeps the header names as the SDK sent them.
@@ -180,7 +176,7 @@ The worker applies these rules to a Sentry request:
 | `device` | `name`, `family`, `model`, `brand`, `arch`, `simulator` |
 | `trace` | `trace_id` (32 hex), `span_id` (16 hex), `parent_span_id` (16 hex), `op`, `status`, `data` |
 
-Each other key is a free context, for example `app`, `client`, `server`, or a context that the app sets. A sentry-laravel queue job sends `trace` with `op` `queue.process` and the job data in `trace.data`. It also sends a `queue.job` breadcrumb with the job name, the queue, the connection, and the attempts.
+Each other key is a free context, for example `app`, `client`, `server`, or a context that the app sets.
 
 The worker drops a context that is not an object. The worker writes `trace_id`, `span_id`, and `parent_span_id` in lowercase. It drops an id that is not hex of the correct length.
 
@@ -188,13 +184,13 @@ The worker does not parse the `User-Agent` header. `contexts.browser` exists onl
 
 ### `tags`
 
-A Sentry tag list (`[["key", "value"], ...]`) becomes a map. A value that is not a string becomes a string. If a key has more than 64 characters, the worker drops the tag.
+A tag value that is not a string becomes a string. If a key has more than 64 characters, the worker drops the tag.
 
 ### `sdk`
 
 | Field | Type | Notes |
 |---|---|---|
-| `name` | string | Required. For example `sentry.php.laravel` or `rollbar-browser-js`. |
+| `name` | string | Required. For example `mothtrap.php.laravel`. |
 | `version` | string | |
 | `integrations` | array of strings | |
 | `packages` | array of `{name, version}` | |
@@ -206,170 +202,13 @@ The worker maps the level of the event and of each breadcrumb with this table.
 | Input | Model |
 |---|---|
 | `fatal` | `fatal` |
-| `critical` | `critical` (Rollbar only) |
+| `critical` | `critical` |
 | `error` | `error` |
 | `warning`, `warn` | `warning` |
 | `info`, `log` | `info` |
 | `debug` | `debug` |
 
-The comparison ignores case. If an event has no level or an unknown level, the level is `error`. The Rollbar `message` body is different: its default level is `info`. If a breadcrumb has no level or an unknown level, the level is `info`.
-
-## The Sentry input
-
-The worker reads the `event` items of an envelope and the body of `/store/`. Both have the same event JSON. These rules apply in addition to the field notes:
-
-- `event_id` comes from the event JSON. If it is missing, it comes from the envelope header. sentry-php puts it only in the envelope header.
-- The legacy keys `sentry.interfaces.Message`, `sentry.interfaces.Exception`, `sentry.interfaces.Stacktrace`, `sentry.interfaces.Http`, and `sentry.interfaces.User` map to `message`, `exception`, `stacktrace`, `request`, and `user`. The worker reads a legacy key only when the short key is missing.
-- `exception` can be an array of values. The model always has `{"values": [...]}`.
-- A key with the value `null` is a missing key.
-- The worker drops the other top-level keys, for example `threads`, `debug_meta`, `spans`, and `start_timestamp`.
-
-## The Rollbar input
-
-A Rollbar item is `{"access_token": "...", "data": {...}}`. The worker never stores `access_token`. This table maps each key of `data`.
-
-| Rollbar | Model | Rule |
-|---|---|---|
-| `uuid` | `event_id` | Lowercase. If the item has no `uuid`, the worker makes a random UUID v4. |
-| `timestamp` (seconds) | `timestamp` | If it is missing, the worker uses `received_at`. |
-| `level` | `level` | See "Levels". If it is missing, the level is `error`, except for a `message` body (`info`). |
-| `environment` | `environment` | |
-| `language` | `platform`, `contexts.runtime` | See "Rollbar language". |
-| `platform` | `contexts.rollbar.platform` | For example `browser` or `linux`. |
-| `framework` | `contexts.rollbar.framework` | |
-| `context` | `transaction` | |
-| `code_version` | `release` | If it is missing, the worker uses `server.code_version`, then `client.javascript.code_version`. |
-| `body.trace` | `exception.values[0]` | See "Rollbar traces". |
-| `body.trace_chain` | `exception.values` | Rollbar sends the newest exception first. The worker reverses the list to oldest first. |
-| `body.message.body` | `message.formatted` | The other keys of `body.message` go into `extra`. |
-| `body.crash_report.raw` | `exception.values[0]`, `extra.crash_report` | `type` is `CrashReport`. `value` is the first line of `raw`. `extra.crash_report` keeps the full text. |
-| `body.telemetry` | `breadcrumbs` | See "Rollbar telemetry". |
-| `person.id` | `user.id` | A number becomes a string. |
-| `person.username` | `user.username` | |
-| `person.email` | `user.email` | |
-| `request.url` | `request.url` | The query string moves to `request.query_string`. |
-| `request.method` | `request.method` | Uppercase. |
-| `request.headers` | `request.headers` | |
-| `request.query_string` | `request.query_string` | The worker removes a leading `?`. |
-| `request.GET` | `request.query_string` | Only when `query_string` and the query of `url` are missing. |
-| `request.POST` | `request.data` | When it is not empty. |
-| `request.body` | `request.data` | When `POST` is missing or empty. |
-| `request.user_ip` | `user.ip_address` | The value `$remote_ip` becomes the IP address of the HTTP client. |
-| `server.host` | `server_name` | |
-| `server` (other keys) | `contexts.server` | For example `root`, `branch`, `pid`, `argv`. |
-| `client` | `contexts.client` | The worker copies the full object. |
-| `client.javascript.browser` | `request.headers.User-Agent` | Only when the request has no `User-Agent` header. |
-| `custom` | `extra` | |
-| `fingerprint` (string) | `fingerprint` | The string becomes an array with one value. |
-| `title` | `contexts.rollbar.title` | The issue title of the item. |
-| `notifier.name`, `notifier.version` | `sdk.name`, `sdk.version` | |
-
-The worker drops the other keys, for example `endpoint`, `attributes`, `notifier.diagnostic`, `request.params`, and `request.files_keys`.
-
-### Rollbar traces
-
-| Rollbar | Model |
-|---|---|
-| `exception.class` | `type` |
-| `exception.message` | `value` |
-| `exception.description` | `mechanism` = `{"type": "rollbar", "description": ...}` |
-| `frames[].filename` | `abs_path`, and `filename` relative to `server.root` |
-| `frames[].lineno`, `frames[].colno` | `lineno`, `colno` |
-| `frames[].method` | `function` |
-| `frames[].class_name` | `module` |
-| `frames[].code` | `context_line` |
-| `frames[].context.pre`, `frames[].context.post` | `pre_context`, `post_context` |
-| `frames[].locals` | `vars` |
-
-A Rollbar frame has no `in_app`. The worker applies "In-app frames" to `abs_path`. The worker drops `argspec`, `varargspec`, `keywordspec`, and `args`.
-
-`filename` is the path relative to the project folder of the app. When `server.root` is set and `frames[].filename` starts with it, the worker removes `server.root` and the next `/`. Another path stays as it is. `abs_path` keeps the path that the SDK sent. The Sentry input has no root field: sentry-php sends `filename` relative to the project folder itself.
-
-rollbar-php (and rollbar-laravel, which sends with rollbar-php) names each frame with the function that the line calls, as a PHP backtrace does. The frame of the throw has no `method`. After the grouping, the worker moves each name to the next newer frame, as the Sentry PHP SDK does. Then each frame has the function that holds its line, and the oldest frame has no function. The worker does this only when `notifier.name` is `rollbar-php`.
-
-The grouping reads the names before the move, so a rollbar-php event gets the fingerprint of v0.3.1, and it joins the issue of v0.3.1. The culprit and the stored event use the moved names. The culprit of an issue of v0.3.1 does not change, because the worker writes the culprit only on a new issue.
-
-### PHP 8.4 closure names
-
-PHP 8.4 and later put the place of a closure into its name. The Rollbar input and the Sentry input both carry these names. Examples:
-
-- `Illuminate\Pipeline\Pipeline::{closure:Illuminate\Pipeline\Pipeline::carry():194}`, a closure in a method.
-- `{closure:{closure:/srv/app/routes/web.php:13}:21}`, a closure in a closure in a file.
-
-PHP 8.3 and older name each of these `{closure}`. A line number or a deploy folder in the name changes with a vendor upgrade or a new release folder.
-
-The fingerprint and the secondary hash read each `{closure:…}` as `{closure}`. A nested name is one `{closure}`. A name that the ingest cut, with no closing brace, is `{closure}` to its end. So PHP 8.3 and PHP 8.4 names give the same fingerprint. The stored event keeps the names that the SDK sent.
-
-The culprit keeps the closure name, but a file path in it becomes relative to the project folder, for example `{closure:{closure:routes/web.php:13}:21}`. The project folder is the part of `abs_path` before the relative `filename` of a frame. If no frame gives the folder, or the path is outside it, the culprit shows the basename of the path. `abs_path` keeps the full path.
-
-v0.3.3 and older hashed the names as they came. An issue of a PHP 8.4 app has the old fingerprint until its next event. For each event with a `{closure:` name, the worker also computes the hashes of v0.3.3. The worker finds the issue in this order:
-
-1. The issue with the new fingerprint.
-2. The issue with the fingerprint of v0.3.3. The worker writes the new fingerprint on this issue. If the issue has the secondary hash of v0.3.3, the worker also writes the new secondary hash.
-3. The issue with the new secondary hash.
-
-Step 2 runs in the write transaction of the batch, which holds the write lock. Step 2 runs only when step 1 found no issue, so the unique key on `(project_id, fingerprint)` holds. If two issues exist, one with each fingerprint, the event joins the issue with the new fingerprint, and the old issue does not change.
-
-The fallback finds only an event with the same frames as the issue of v0.3.3. If the first event after the upgrade has a new vendor line, v0.3.3 also made a new issue for it. The fallback needs no data migration. Remove step 2 and `Grouping::legacy` in v0.5. By then, each active issue of a PHP 8.4 app has its new fingerprint.
-
-### Migration bridge
-
-An app that moves from rollbar-php (or rollbar-laravel) to a Mothtrap SDK sends the same error with two naming forms of the frames. rollbar-php names each frame with the function that its line calls. The Mothtrap SDKs name each frame with the function that holds its line. The fingerprint reads these names, so the two SDKs give two fingerprints for one error. `docs/ingest-v1.md`, section 14, gives the protocol rule.
-
-For each PHP event (`platform` = `php`) from rollbar-php or from the v1 route, `Grouping::bridge` has the fingerprint and the secondary hash of the other naming form:
-
-- For a v1 event, each function name moves one frame toward the older end. The newest frame gets no function. This is the form of rollbar-php.
-- For a rollbar-php event, each function name moves one frame toward the newer end. The oldest frame gets no function. This is the form of the v1 route and of sentry-php.
-- For a v1 message event with no exception, the bridge fingerprint is the hash of `message.formatted`. rollbar-php hashes the formatted text. The fingerprint of the v1 event reads the template first.
-
-An event with a custom `fingerprint` gets no bridge. The SDK sends the same strings in both forms. A JavaScript event gets no bridge, because rollbar.js and the browser SDK name the frames in the same form. A sentry-php event gets no bridge, because sentry-php names the frames as the Mothtrap SDKs do.
-
-The worker finds the issue in this order:
-
-1. The issue with the fingerprint of the event.
-2. The issue with the fingerprint of v0.3.3, when the event has a PHP 8.4 closure name ("PHP 8.4 closure names").
-3. The issue with the bridge fingerprint. For a v1 event, the worker writes the fingerprint and the secondary hash of the event on this issue. An issue that a rollbar-php event finds keeps its fingerprint.
-4. The issue with the secondary hash of the event, then the issue with the bridge secondary hash.
-
-Steps 2 and 3 run in the write transaction of the batch, which holds the write lock. They run only when step 1 found no issue, so the unique key on `(project_id, fingerprint)` holds. The lookups read the unique index of `(project_id, fingerprint)` and the index of `(project_id, secondary_hash)`.
-
-The effects:
-
-- The first v1 event of an error joins the issue of rollbar-php. The issue gets the v1 fingerprint.
-- A rollbar-php event of the same error after that point finds the issue by the bridge in the other direction. Examples are an old server in a rolling deploy and a queue worker that did not restart.
-- `issues.fingerprint` changes only on an issue that a v1 event joined. No data migration runs. The culprit and the title of the issue do not change.
-
-The bridge has these limits:
-
-- The move of the names is correct only when the oldest frame of each trace has no function. A PHP trace starts at the `{main}` script, which has no function. If the worker cut the frames of a long trace, the bridge hash can differ.
-- A rollbar-php message event cannot compute the template hash. After a v1 message event joins the issue, a rollbar-php event of the same message makes a new issue.
-- The bridge reads the closure names as `{closure}`. It does not find an issue of v0.3.3 with the PHP 8.4 closure names of rollbar-php.
-
-v1.0.0 removes the Rollbar route and the direction "rollbar-php to v1". The direction "v1 to rollbar-php" stays one more minor version. Then the bridge and the closure fallback go together.
-
-### Rollbar language
-
-`language` can have a version, for example `python 3.13.1`. rollbar-php 4.2.1 sends only `php`, with no version. The worker reads the first word as the name, in lowercase. If the value has a second word, the worker writes `contexts.runtime` = `{"name": <name>, "version": <second word>}`.
-
-| Name | `platform` |
-|---|---|
-| `javascript` | `javascript` if `data.client` is set or `data.platform` is `browser`. Else `node`. |
-| `python`, `php`, `ruby`, `java`, `go` | The same name. |
-| Other or missing | `other` |
-
-### Rollbar telemetry
-
-`timestamp_ms` becomes `timestamp`. `level` maps with "Levels". `data` is `body` without the keys that the table moves. If no key stays, the breadcrumb has no `data`.
-
-| `type` | `type` | `category` | `message` |
-|---|---|---|---|
-| `log` | `default` | `console` | `body.message` |
-| `network` | `http` | `body.subtype` (`xhr` or `fetch`) | none |
-| `dom` | `default` | `ui.` + `body.subtype`, for example `ui.click` | `body.element` |
-| `navigation` | `navigation` | `navigation` | none |
-| `error` | `error` | `error` | `body.message` |
-| `manual` | `default` | `manual` | `body.message` |
-| other | `default` | the Rollbar `type` | none |
+The comparison ignores case. If an event has no level or an unknown level, the level is `error`. If a breadcrumb has no level or an unknown level, the level is `info`.
 
 ## The protocol v1 input
 
@@ -378,7 +217,7 @@ The route `POST /api/ingest/v1/batch` receives a batch of the ingest protocol v1
 These rules apply now:
 
 - `event_id` is the `id` of the item, in lowercase. If the item has no `id`, the HTTP handler makes a random UUID v4.
-- `timestamp`, `level`, `platform`, `logger`, `transaction`, `server_name`, `release`, `dist`, `environment`, `tags`, `extra`, `fingerprint` and `modules` have the same names and the same limits as in the Sentry input.
+- `timestamp`, `level`, `platform`, `logger`, `transaction`, `server_name`, `release`, `dist`, `environment`, `tags`, `extra`, `fingerprint` and `modules` keep their names in the model. "Size limits" gives their limits.
 - `message.formatted` maps to `message.formatted`. `message.template` maps to `message.message`. `message.params` maps to `message.params`.
 - The SDK sends `exceptions` and each list of `frames` newest first. The worker reverses each list to oldest first, and keeps the newest 10 exceptions.
 - `exceptions[].message` maps to `exception.values[].value`. `mechanism` keeps `type`, `handled`, `synthetic` and `data`.
@@ -393,12 +232,40 @@ These rules apply now:
 - The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
 - The normalizer drops each field that the protocol does not define.
 
+## PHP 8.4 closure names
+
+PHP 8.4 and later put the place of a closure into its name. Examples:
+
+- `Illuminate\Pipeline\Pipeline::{closure:Illuminate\Pipeline\Pipeline::carry():194}`, a closure in a method.
+- `{closure:{closure:/srv/app/routes/web.php:13}:21}`, a closure in a closure in a file.
+
+PHP 8.3 and older name each of these `{closure}`. A line number or a deploy folder in the name changes with a vendor upgrade or a new release folder.
+
+The fingerprint and the secondary hash read each `{closure:…}` as `{closure}`. A nested name is one `{closure}`. A name that the ingest cut, with no closing brace, is `{closure}` to its end. So PHP 8.3 and PHP 8.4 names give the same fingerprint. The stored event keeps the names that the SDK sent.
+
+The culprit keeps the closure name, but a file path in it becomes relative to the project folder, for example `{closure:{closure:routes/web.php:13}:21}`. The project folder is the part of `abs_path` before the relative `filename` of a frame. If no frame gives the folder, or the path is outside it, the culprit shows the basename of the path. `abs_path` keeps the full path.
+
+## The issue lookup
+
+The worker finds the issue of an event in this order:
+
+1. The issue with the fingerprint of the event.
+2. The issue with the secondary hash of the event.
+
+If no issue matches, the worker makes a new issue.
+
+Mothtrap v0.8.0 and older had two more steps: a fallback for the fingerprints of v0.3.3, and a bridge for the frame names of rollbar-php. v0.9.0 removed both steps. Thus an issue that still has a fingerprint of v0.3.3 does not get the next event of its error. That event makes a new issue. An issue of a Rollbar SDK also does not get the events of a Mothtrap SDK.
+
+## Stored events of v0.8.0 and older
+
+Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. The stored events of these SDKs have `source.protocol` = `sentry` or `rollbar`. They stay in the database, and the dashboard shows them as they are. The ingest of v0.9.0 and later writes only events of the protocol v1.
+
 ## Source maps
 
 A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.md`, "Source maps"). The worker applies them after the normalization and before the PII scrubber and the grouping.
 
 - A frame gets a lookup when its `abs_path`, else its `filename`, with no query and no fragment, ends with `.js`, `.mjs`, `.cjs` or `.jsx`.
-- The map of a frame: first the map with the debug id of the `debug_meta` image whose `code_file` is the URL of the frame. Then the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
+- The map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
 - The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
 - `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
@@ -442,7 +309,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - An email address.
 6. **URLs.** In `request.url`, `breadcrumbs[].data.url`, and the `Referer` and `Origin` headers, the password of the user info becomes `[Filtered]`. A path part becomes `[Filtered]` when it looks like a token: 32 or more characters of `A-Z`, `a-z`, `0-9`, `_`, and `-`, at least one digit, three or fewer `_` and `-`, and not a UUID. Rules 4 and 5 apply to the other path parts. For example, `https://shop.example.com/reset/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8` becomes `https://shop.example.com/reset/[Filtered]`.
 
-Rules 3, 5, and 6 are the same as the rules of the scrubber of the Mothtrap SDKs (`Scrubber.php` of `mothtrap-php`), so the SDKs and the server filter the same values. The server applies them to the events of all protocols: Sentry, Rollbar, and Mothtrap v1.
+Rules 3, 5, and 6 are the same as the rules of the scrubber of the Mothtrap SDKs (`Scrubber.php` of `mothtrap-php`), so the SDKs and the server filter the same values. The server applies them to each event.
 
 The scrubber applies rule 3 to the keys in these places, at all depths: `request.headers`, `request.data`, `request.env`, the parameters of `request.query_string`, the query parameters of `request.url`, `extra`, `contexts`, frame `vars`, breadcrumb `data`, `user.data`, `mechanism.data`, and the objects in `message.params`.
 
@@ -518,24 +385,26 @@ If the JSON is still larger than 1 MiB, the worker drops the event and logs a wa
 | `js-browser-breadcrumbs.json` | @sentry/browser: an uncaught error with navigation, fetch, console, and click breadcrumbs. |
 | `python-chained-exception.json` | sentry-python (Django): a chained exception with `vars`. |
 | `node-unhandled-rejection.json` | @sentry/node: an unhandled rejection with a custom fingerprint. |
-| `message-only.json` | A legacy client on `/store/`: a message with a template and parameters. |
+| `message-only.json` | A Sentry client on `/store/`: a message with a template and parameters. |
 | `rollbar-trace-chain.json` | pyrollbar: a `trace_chain` item. |
 | `rollbar-js-trace-telemetry.json` | rollbar.js: a `trace` item with telemetry. |
 | `rollbar-message.json` | rollbar-php: a `message` item. |
 | `pii-scrubbed.json` | A sentry-laravel event after the default PII rules. |
 | `rustybar-*.json` | The events of the golden batches of the protocol v1. `tests/fixtures/raw/pairs-v1.json` names the batch of each event. |
 
-`tests/fixtures/raw/` has the raw input of 4 SDKs, and a sentry-laravel event with PII (`sentry-laravel-pii.envelope`, which gives `pii-scrubbed.json`). `tests/fixtures/raw/pairs.json` names the normalized event that each raw file must produce. It also gives the `received_at` value, the IP address of the HTTP client, and the content type. The default PII rules are on.
+The events of the Sentry and Rollbar SDKs are stored events of v0.8.0 and older. They stay for two reasons. They show that the dashboard reads old events. They also hold the golden grouping table (`crates/ingest-core/tests/grouping_golden.rs`). v0.9.0 removed the raw Sentry and Rollbar input and its golden pairs, because the ingest does not read this input any more.
+
+`tests/fixtures/raw/` has the raw batches of the protocol v1 (`rustybar-*.json`). `tests/fixtures/raw/pairs-v1.json` names the normalized events that each batch must produce, in the order of the batch. It also gives the `received_at` value and the IP address of the HTTP client. The default PII rules are on.
 
 `tests/fixtures/payload/` has the same event, encoded by the PHP app of v0.2.0 (`message-only.v0.2.0.json.gz`) and by Rust (`message-only.rust.json.gz`). The Rust tests decode both files, so the payloads that v0.2.0 wrote stay readable.
 
 ### Use the golden pairs in an ingest test
 
-1. Read `tests/fixtures/raw/pairs.json`.
-2. For each pair, send the raw file to the endpoint with the given content type.
+1. Read `tests/fixtures/raw/pairs-v1.json`.
+2. For each pair, send the raw batch to `POST /api/ingest/v1/batch`.
 3. Set the server time to `received_at` and the client IP to `client_ip`.
-4. Normalize and scrub the event.
-5. Compare the result with the expected file as JSON values, not as text.
+4. Normalize and scrub each event item.
+5. Compare each result with its expected file as JSON values, not as text.
 
 ## Change the model
 

@@ -1,6 +1,6 @@
 # Contributing to Mothtrap
 
-Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it.
 
 This guide tells you how to run Mothtrap on your computer, how to test a change, and which rules the code follows.
 
@@ -61,13 +61,13 @@ The app serves the ingest routes of the SDKs on the same port as the dashboard.
 
 Use the setup page to create the owner and the first project. Or run `laravel install --name="Ada" --email=ada@example.com`. The command prints a one-time login link.
 
-Send one Sentry event. Put the key of the DSN in place of `<key>`. The first-run page and the Keys page of the project show the DSN. The `1` in the URL is the project id.
+Send one event with the ingest protocol v1. Put the server key of the project in place of `mts_...`. The first-run page shows a new server key one time. To get a new server key, rotate it on the Keys page.
 
 ```bash
-curl http://127.0.0.1:8000/api/1/envelope/ \
-  -H 'X-Sentry-Auth: Sentry sentry_version=7, sentry_key=<key>' \
-  -H 'Content-Type: application/x-sentry-envelope' \
-  --data-binary $'{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc"}\n{"type":"event"}\n{"message":"Hello from the first day","level":"error","platform":"php"}\n'
+curl -sS -X POST http://127.0.0.1:8000/api/ingest/v1/batch \
+  -H 'Authorization: Bearer mts_...' \
+  -H 'Content-Type: application/json' \
+  -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Hello from the first day"}}}]}'
 ```
 
 The ingest uses the database connection of the app. It writes its spool to `MOTHTRAP_SPOOL_DIR` (`storage/app/spool` by default). A relative path starts at the project folder. The `ingest-worker` tick of the server writes the spooled events to the database every 50 ms. The key cache reloads every 5 seconds, so a new key works after at most 5 seconds.
@@ -99,24 +99,6 @@ docker rm -f mothtrap-test-pg
 `src/testing.rs` sets the test environment. Write HTTP feature tests in `tests/`, one file for each resource. The `testing-laravel-rust-apps` skill in `.agents/skills/` gives the rules.
 
 The ingest tests are in `tests/ingest/` (one test binary, `cargo test --test ingest`). They send the requests through the test app, and run the worker with `Ingest::process`. `cargo test --workspace` also runs the tests of `crates/ingest-core`, which read `tests/fixtures`.
-
-## Compat tests
-
-The compat suite sends errors with the official Sentry and Rollbar SDKs to a Mothtrap image, and checks what Mothtrap stored. You need Docker and Python 3.11 or later. If you change the ingest, the event model or a route that an SDK calls, run it:
-
-```bash
-compat/run.sh --build
-compat/run.sh --list
-compat/run.sh php-sentry
-```
-
-- `--build` builds the image `mothtrap-compat:local` from this repository, then runs all cases.
-- A case name runs one case against `mothtrap-compat:local`. `--image <name>` tests a different image.
-- The results go to `compat/.results/<time>/`.
-
-[compat/README.md](compat/README.md) describes the cases, the checks and the options.
-
-CI runs the compat suite each week, on each release tag and release candidate tag, and on a pull request that changes `compat/`. It does not run on each push. The contract suite runs on each push.
 
 ## Contract suite
 
@@ -244,7 +226,7 @@ If you change the install steps or a Mothtrap command, also change `README.md` a
 
 ## The SDK snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets of the Mothtrap SDKs, and of the deprecated Sentry and Rollbar SDKs in the group `legacy`. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
+`resources/data/sdk-snippets.json` holds the setup snippets of the Mothtrap SDKs. The first-run page of a project and `README.md` show the same text. If you change the JSON file, change the README block to match. `cargo test --test sdk_snippets` fails when they are not the same.
 
 ## The API documents
 
@@ -316,15 +298,12 @@ Use one of these types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `tes
 Do these steps in the pull request of a release:
 
 1. Move the entries of `## [Unreleased]` in `CHANGELOG.md` to a new section with the version and the date.
-2. For v0.4.0, set `DEPRECATED_AT` in `src/ingest/http/deprecation.rs` to the release time, in seconds since the Unix epoch. The `Deprecation` header of the Sentry and Rollbar routes gives this time. The v0.4.0 release set it to 2026-12-17 21:45 UTC (`1797543900`). Do not change it in a later release.
-3. Before v1.0.0, give the removal date in `MOTHTRAP_LEGACY_SUNSET` at least 60 days before the release. Then the `Sunset` header announces it.
 
 A pre-release, for example `v0.4.0-beta.1`, has other steps:
 
 1. Keep the entries in `## [Unreleased]`. Add one line at the top of the section with the pre-release and its date, and add a compare link for it.
-2. Do not change `DEPRECATED_AT`. Only the release that deprecates sets it.
-3. Tag the merge commit with an annotated tag, for example `git tag -a v0.4.0-beta.1 -m "Mothtrap v0.4.0-beta.1"`.
-4. Create the GitHub release with `gh release create <tag> --prerelease --latest=false`.
+2. Tag the merge commit with an annotated tag, for example `git tag -a v0.4.0-beta.1 -m "Mothtrap v0.4.0-beta.1"`.
+3. Create the GitHub release with `gh release create <tag> --prerelease --latest=false`.
 
 The tag push of a pre-release publishes only two image tags: the version (`0.4.0-beta.1`) and `sha-<commit>`. For a pre-release, `docker/metadata-action` gives only the version for each `type=semver` pattern, and `latest=auto` gives no `latest`. Thus `latest`, `0.4` and `0` stay on the last stable release.
 
