@@ -1,10 +1,10 @@
 //! `Scrubber::scrub` with project rules. The first line of the input is the
-//! JSON of `projects.scrub_rules`, and the rest is a Sentry event.
+//! JSON of `projects.scrub_rules`, and the rest is the `data` of a v1 event item.
 
 #![no_main]
 
 use ingest_core::model::Endpoint;
-use ingest_core::normalize::sentry;
+use ingest_core::normalize::mothtrap::{self, Batch};
 use ingest_core::scrub::Scrubber;
 use libfuzzer_sys::fuzz_target;
 
@@ -18,7 +18,7 @@ fuzz_target!(|data: &[u8]| {
     let Ok(raw) = serde_json::from_slice::<serde_json::Value>(event.get(1..).unwrap_or_default()) else {
         return;
     };
-    let Ok(event) = sentry::normalize(&raw, &common::received(Endpoint::Store)) else {
+    let Ok(event) = mothtrap::normalize(&raw, &Batch::default(), &common::received(Endpoint::Batch)) else {
         return;
     };
     let scrubber = Scrubber::new(true, rules.as_ref());

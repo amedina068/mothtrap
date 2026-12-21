@@ -23,22 +23,8 @@ members = ["."]
 debug = 1
 
 [[bin]]
-name = "envelope_parse"
-path = "fuzz_targets/envelope_parse.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "normalize_sentry"
-path = "fuzz_targets/normalize_sentry.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "normalize_rollbar"
-path = "fuzz_targets/normalize_rollbar.rs"
+name = "normalize_mothtrap"
+path = "fuzz_targets/normalize_mothtrap.rs"
 test = false
 doc = false
 bench = false
