@@ -14,25 +14,23 @@ use crate::models::ProjectId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyKind {
+    /// A Sentry key of v0.8.0 and older. No route accepts it.
     Sentry,
+    /// A Rollbar token of v0.8.0 and older. No route accepts it.
     Rollbar,
     /// A key of the Mothtrap ingest protocol v1. Its scope is `server` or `browser`. The stored
     /// value is `rustybar`, the name of v0.4.0, because the stored keys have it.
     Rustybar,
 }
 
-impl KeyKind {
-    /// True for the kinds of the Sentry and Rollbar SDKs. v0.4.0 deprecates them.
-    pub fn is_legacy(self) -> bool {
-        matches!(self, Self::Sentry | Self::Rollbar)
-    }
-}
-
-/// The scope of a Rollbar access token or of a Mothtrap key. A Sentry key has no scope.
+/// The scope of a Mothtrap key, or of a Rollbar token of v0.8.0 and older. A Sentry key has no
+/// scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyScope {
+    /// A Rollbar server token of v0.8.0 and older.
     PostServerItem,
+    /// A Rollbar browser token of v0.8.0 and older.
     PostClientItem,
     /// A Mothtrap server key (`mts_`, or `rbs_` of v0.4.0). It is a secret for the back end.
     Server,
@@ -40,7 +38,7 @@ pub enum KeyScope {
     Browser,
 }
 
-/// A Sentry public key, a Rollbar access token or a Mothtrap key. The ingest writes only
+/// A Mothtrap key, or a Sentry key or Rollbar token of v0.8.0 and older. The ingest writes only
 /// `last_used_at`, and reloads its key cache when `MAX(updated_at)` changes.
 #[model]
 pub struct ProjectKey {
@@ -128,18 +126,10 @@ impl<'a> From<&&'a KeyValue> for Value<'a> {
 }
 
 impl ProjectKey {
-    /// The characters at the start of a masked server token that stay visible. For a Mothtrap
-    /// server key, they are the prefix `mts_` (or `rbs_` for a key of v0.4.0).
-    const VISIBLE_CHARACTERS: usize = 4;
-
-    /// A Rollbar `post_server_item` token or a Mothtrap server key. It can write any event to the
-    /// project, so a page shows it masked. The DSN key, a `post_client_item` token and a Mothtrap
-    /// browser key are public by design.
+    /// A Mothtrap server key. It can write any event to the project, so a page shows it masked. A
+    /// Mothtrap browser key is public by design.
     pub fn is_server_token(&self) -> bool {
-        matches!(
-            (self.kind, self.scope),
-            (KeyKind::Rollbar, Some(KeyScope::PostServerItem)) | (KeyKind::Rustybar, Some(KeyScope::Server))
-        )
+        self.kind == KeyKind::Rustybar && self.scope == Some(KeyScope::Server)
     }
 
     /// True for a Mothtrap browser key. Only this key can have a list of allowed origins.
@@ -155,39 +145,17 @@ impl ProjectKey {
             .filter(|list| !list.is_empty())
     }
 
-    /// True for a Rollbar `post_server_item` token. Its full value is in the database, so an owner
-    /// or an admin can see it again after a password confirmation. A Mothtrap server key has only
-    /// its digest in the database, so nobody can see it again: a rotate gives a new key.
-    pub fn is_revealable(&self) -> bool {
-        self.kind == KeyKind::Rollbar && self.scope == Some(KeyScope::PostServerItem)
-    }
-
-    /// The value that a page may show: the full key, or the first 4 characters of a server token
-    /// and a dot for each other character. A Mothtrap server key shows its prefix (`mts_`, or
-    /// `rbs_` for a key of v0.4.0), 28 dots and the last 4 characters of the key, which its digest
-    /// keeps.
+    /// The value that a page may show: the full key, or the masked form of a server key. A
+    /// Mothtrap server key shows its prefix (`mts_`, or `rbs_` for a key of v0.4.0), 28 dots and
+    /// the last 4 characters of the key, which its digest keeps.
     pub fn visible_public_key(&self) -> String {
         if !self.is_server_token() {
             return self.public_key.to_string();
         }
 
-        if self.kind == KeyKind::Rustybar {
-            let hint = project_keys::digest_hint(&self.public_key).unwrap_or("••••");
-            let prefix = project_keys::server_prefix(&self.public_key).unwrap_or(project_keys::SERVER_KEY_PREFIX);
+        let hint = project_keys::digest_hint(&self.public_key).unwrap_or("••••");
+        let prefix = project_keys::server_prefix(&self.public_key).unwrap_or(project_keys::SERVER_KEY_PREFIX);
 
-            return format!("{prefix}{}{hint}", "•".repeat(28));
-        }
-
-        self.public_key
-            .chars()
-            .enumerate()
-            .map(|(index, character)| {
-                if index < Self::VISIBLE_CHARACTERS {
-                    character
-                } else {
-                    '•'
-                }
-            })
-            .collect()
+        format!("{prefix}{}{hint}", "•".repeat(28))
     }
 }

@@ -13,7 +13,7 @@ You are an AI agent with a shell on a Linux server. Do the steps in this order. 
 - Never delete the data volume (`mothtrap`, or `rustybar` for an install of v0.4.0 or older). It holds the database, the event spool and `APP_KEY`.
 - Never edit files in the container. Use environment variables and Mothtrap commands.
 - Never print the API token in a public place. Give the token only to the human.
-- The DSN and the Rollbar token of a project are less sensitive than the API token, because a browser app shows them to each visitor. Do not put them in a public repository.
+- The browser key (`mtp_`) of a project is less sensitive than the API token, because a browser app shows it to each visitor. Do not put it in a public repository.
 - If a command fails two times with the same error, stop. Tell the human the `message` and the `fix`.
 
 ## 1. Ask the human
@@ -236,17 +236,12 @@ Read these fields from `data`:
 | `project.mothtrap.server_key` | The server key of the first project (`mts_...`). It is a secret for the back end of the app (`MOTHTRAP_KEY`). The command shows it one time, when it creates the owner. The database holds only its digest. If `status` is `exists`, the value is `null`: rotate the key on the Keys page to get a new one. |
 | `project.mothtrap.server_key_hint` | The hint of the server key: `mts_`, dots and its last 4 characters. It is not a secret. |
 | `project.mothtrap.browser_key` | The browser key of the first project (`mtp_...`). It is public and goes into the front end. |
-| `project.dsn` | The Sentry DSN of the first project. It is `null`, unless you add `--legacy-keys`. |
-| `project.rollbar.endpoint` | The Rollbar endpoint for rollbar-php, rollbar-laravel and pyrollbar: `<app_url>/api/1/`. |
-| `project.rollbar.item_url` | The Rollbar endpoint for rollbar.js: `<app_url>/api/1/item/`. |
-| `project.rollbar.access_token` | The Rollbar access token of the first project, with the `post_server_item` scope. It is `null`, unless you add `--legacy-keys`. |
 | `token.value` | The API token for the MCP server and the REST API. |
 | `connect.env` | The `export MOTHTRAP_TOKEN=...` line. It is the only line that holds the token. |
 | `connect.claude` | The `claude mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
 | `connect.codex` | The `codex mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
 
 - If `status` is `exists`, the command makes no new owner. It returns a new `login_url`. With `--with-token`, it makes a new token for the existing owner.
-- The Sentry and Rollbar SDKs are deprecated. v1.0.0 removes them. If an app still uses one of them, add `--legacy-keys`. Then the first project also gets a Sentry key and two Rollbar tokens.
 - If the exit code is `3` with the error code `users_without_owner`, the instance has users but no owner. Tell the human the `fix`.
 - The command needs no password. After the first login, the owner sets a password in the settings.
 
@@ -264,8 +259,6 @@ docker exec mothtrap mothtrap doctor --json --no-interaction
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
 On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. For a mail container, run the installer with `MOTHTRAP_NETWORK` set to the network of the mail container, and use its container name in `MAIL_HOST`. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
-
-The `legacy_protocols` check is `warn` when a project sent Sentry or Rollbar payloads in the last 7 days. The Sentry and Rollbar SDKs are deprecated, removed in v1.0.0. This warning does not stop the install. Tell the human to move each app to a Mothtrap SDK before v1.0.0.
 
 For a short summary of the instance, run `docker exec mothtrap mothtrap status --json --no-interaction`.
 
@@ -335,7 +328,7 @@ Give the human these items:
 - The app URL: `https://<domain>`, or `http://localhost:<port>`. The port is `MOTHTRAP_HTTP_PORT`, `8080` by default.
 - In proxy mode: the web server, the path of the config file and the port of the container on `127.0.0.1`.
 - The `login_url` from step 4. It works one time, for 15 minutes.
-- The Mothtrap URL, the server key and the browser key of the first project. If you used `--legacy-keys`, also the DSN, the Rollbar endpoints and the Rollbar token.
+- The Mothtrap URL, the server key and the browser key of the first project.
 - The next step: "Log in. The first-run page shows the SDK snippets for your app. To add people, open Members and copy an invitation link."
 - The `connect.env` and `connect.claude` lines, if the human runs the agent on another computer.
 - The `MOTHTRAP_URL` and `MOTHTRAP_TOKEN` lines of the client CLI, if the human wants to use it (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
@@ -515,7 +508,7 @@ Postgres does not increase the ingest limit. In the tests, Postgres wrote about 
 | The browser shows `Error 400` and `This address is not set up` | The app does not know the address in the browser. For a domain, set `APP_DOMAIN`. For the IP address of the server, set `APP_URL=http://<ip>:<port>`. To accept one more address, set `TRUSTED_HOSTS`. Then start the container again with the same volume. |
 | The browser cannot open the domain | Run `getent hosts <domain>`. It must return the IP address of the server. If not, the DNS record is missing. |
 | No HTTPS certificate | Make sure that ports 80 and 443 are open in the firewall. Caddy and certbot need both. |
-| The SDK gets `403` | The DSN or the token is not correct, or the key is not active. Copy the values from the first-run page again. |
+| The SDK gets `403` | The key is not correct, or the key is not active. Copy the key from the first-run page again. |
 | The ingest does not answer | Run `docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz`. Then run `docker exec mothtrap mothtrap doctor --json`. |
 | The setup URL is lost | Run `docker exec mothtrap mothtrap setup-url --json`. |
 | A user cannot log in | Run `docker exec mothtrap mothtrap user:password <email> --json`. Give the one-time link in `data` to the user. |

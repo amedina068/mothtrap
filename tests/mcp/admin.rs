@@ -3,7 +3,6 @@
 //! `MCP_ADMIN_ENABLED=true`.
 
 use crate::cli_support::{first_project, is_mothtrap_key, is_server_key_hint, owner};
-use app::actions::project_keys;
 use app::mail::invitation_mail::InvitationMail;
 use app::mcp::admin::tools::TextMail;
 use app::mcp::{Caller, ToolOutput, admin};
@@ -219,15 +218,12 @@ async fn get_ingest_health_returns_the_health_the_spool_and_the_event_rate(_app:
 #[laravel::test]
 async fn list_projects_and_create_project_return_the_sdk_settings(_app: Application) -> laravel::Result<()> {
     owner().await?;
-    project_keys::create_legacy_keys(first_project().await?.id).await?;
 
-    // The instance-admin server sees the server token in full. The database holds only the
-    // digest of the server key, so a list has its hint only.
+    // The database holds only the digest of the server key, so a list has its hint only.
     let projects = payload("list-projects", json!({})).await["projects"].clone();
     assert_eq!(strings(&projects, "name"), ["Shop"]);
-    assert!(projects[0]["dsn"].is_string());
-    assert_eq!(projects[0]["rollbar"]["item_url"], "http://localhost/api/1/item/");
-    assert_eq!(projects[0]["rollbar"]["access_token"].as_str().unwrap().len(), 32);
+    assert!(projects[0].get("dsn").is_none());
+    assert!(projects[0].get("rollbar").is_none());
     assert_eq!(projects[0]["mothtrap"]["url"], "http://localhost");
     assert_eq!(projects[0]["mothtrap"]["server_key"], Value::Null);
     assert!(is_server_key_hint(&projects[0]["mothtrap"]["server_key_hint"]));
@@ -237,7 +233,7 @@ async fn list_projects_and_create_project_return_the_sdk_settings(_app: Applicat
     ));
 
     // A new project gets only the Mothtrap keys. The create answer has the full server key one
-    // time. The legacy fields stay, with null.
+    // time.
     let created = payload("create-project", json!({ "name": "Billing API", "platform": "php" })).await;
     assert_eq!(created["project"]["slug"], "billing-api");
     assert_eq!(created["project"]["platform"], "php");
@@ -249,9 +245,8 @@ async fn list_projects_and_create_project_return_the_sdk_settings(_app: Applicat
         created["project"]["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
-    assert_eq!(created["project"]["dsn"], Value::Null);
-    assert_eq!(created["project"]["rollbar"]["access_token"], Value::Null);
-    assert_eq!(created["project"]["rollbar"]["endpoint"], "http://localhost/api/1/");
+    assert!(created["project"].get("dsn").is_none());
+    assert!(created["project"].get("rollbar").is_none());
 
     let missing = failure("create-project", json!({ "name": "X", "organization": "nope" })).await;
     assert_eq!(missing["error"]["code"], "organization_not_found");

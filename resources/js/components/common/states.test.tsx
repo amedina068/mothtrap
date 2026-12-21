@@ -24,14 +24,14 @@ describe('EmptyState', () => {
         render(
             <EmptyState
                 title="No projects yet"
-                description="Create a project to get a DSN."
+                description="Create a project to get a key."
                 action={<a href="/projects/create">Create a project</a>}
             />,
         );
 
         expect(screen.getByText('No projects yet')).toBeInTheDocument();
         expect(
-            screen.getByText('Create a project to get a DSN.'),
+            screen.getByText('Create a project to get a key.'),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Create a project' }),
@@ -251,19 +251,19 @@ describe('ConfirmDialog', () => {
             <ConfirmDialog
                 open
                 onOpenChange={() => {}}
-                title="Rotate the DSN of Web?"
-                description="The old DSN stops working now."
-                confirmLabel="Rotate the DSN"
-                cancelLabel="Keep the DSN"
+                title="Rotate the key of Web?"
+                description="The old key stops working now."
+                confirmLabel="Rotate the key"
+                cancelLabel="Keep the key"
                 onConfirm={onConfirm}
                 destructive={false}
             />,
         );
 
-        const confirm = screen.getByRole('button', { name: 'Rotate the DSN' });
+        const confirm = screen.getByRole('button', { name: 'Rotate the key' });
         expect(confirm).toHaveAttribute('data-variant', 'default');
         expect(
-            screen.getByRole('button', { name: 'Keep the DSN' }),
+            screen.getByRole('button', { name: 'Keep the key' }),
         ).toBeInTheDocument();
         fireEvent.click(confirm);
         expect(onConfirm).toHaveBeenCalledOnce();
@@ -437,7 +437,7 @@ describe('CopyButton', () => {
         render(
             <CopyField
                 value="https://key@example.com/1"
-                label="Copy the DSN"
+                label="Copy the key"
                 muted
             />,
         );
@@ -446,7 +446,7 @@ describe('CopyButton', () => {
         expect(value).toHaveAttribute('title', 'https://key@example.com/1');
         expect(value).toHaveClass('text-muted-foreground');
         expect(
-            screen.getByRole('button', { name: 'Copy the DSN' }),
+            screen.getByRole('button', { name: 'Copy the key' }),
         ).toBeInTheDocument();
     });
 

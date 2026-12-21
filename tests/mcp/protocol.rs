@@ -9,15 +9,14 @@
 //!
 //! v0.4.0 added the `rustybar` object (`url`, `server_key`, `server_key_hint`, `browser_key`) to
 //! the two project cases of the transcripts. A list has no server key (null), because the database
-//! holds only its digest. The other values are zeros, because these cases compare only the shape. The project of the recording also gets the legacy keys, because a new project gets
-//! only the Mothtrap keys. The objects also have `browser_key_allowed_origins`, an empty list for
+//! holds only its digest. The other values are zeros, because these cases compare only the shape.
+//! v0.9.0 removed the fields `dsn` and `rollbar` from the two project cases. The objects also have `browser_key_allowed_origins`, an empty list for
 //! a browser key with no allowed origins.
 
 use std::sync::LazyLock;
 
 use crate::support::{NewIssue, create_issue};
 use app::actions::create_project::create_project;
-use app::actions::project_keys;
 use app::models::{Organization, OrganizationUser, PersonalAccessToken, Role, User};
 use app::services::api_tokens;
 use laravel::model::{create, update};
@@ -66,7 +65,6 @@ async fn setup() -> laravel::Result<Tokens> {
     })
     .await?;
     let project = create_project(&organization, "Shop", None).await?;
-    project_keys::create_legacy_keys(project.id).await?;
     create_issue(project.id, NewIssue::default()).await?;
 
     let secret = "golden-full-token-secret";

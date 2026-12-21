@@ -7,6 +7,7 @@
 use ingest_core::grouping::group;
 use ingest_core::limits::MAX_EVENT_BYTES;
 use ingest_core::model::{Endpoint, Event, FILTERED};
+use ingest_core::normalize::mothtrap::{self, Batch};
 use ingest_core::normalize::{self, Received};
 use ingest_core::scrub::Scrubber;
 use ingest_core::{time, trim};
@@ -38,28 +39,28 @@ const SENSITIVE_WORDS: [&str; 20] = [
     "ssn",
 ];
 
-/// The keys of the Sentry and Rollbar input, so that the random values
-/// reach the code of each field.
-const KEYS: [&str; 48] = [
-    "exception",
-    "values",
+/// The keys of the v1 event item, so that the random values reach the code
+/// of each field.
+const KEYS: [&str; 46] = [
+    "exceptions",
     "type",
     "value",
     "module",
     "mechanism",
     "stacktrace",
     "frames",
-    "filename",
+    "file",
     "abs_path",
     "function",
-    "lineno",
+    "line",
+    "column",
     "in_app",
-    "pre_context",
-    "context_line",
-    "post_context",
+    "context",
+    "pre",
+    "post",
     "vars",
     "message",
-    "logentry",
+    "template",
     "params",
     "formatted",
     "timestamp",
@@ -71,10 +72,11 @@ const KEYS: [&str; 48] = [
     "ip_address",
     "request",
     "url",
-    "query_string",
+    "query",
     "headers",
     "cookies",
     "env",
+    "body",
     "contexts",
     "device",
     "simulator",
@@ -84,9 +86,6 @@ const KEYS: [&str; 48] = [
     "extra",
     "fingerprint",
     "sdk",
-    "body",
-    "trace_chain",
-    "telemetry",
     "password",
     "X-Api-Key",
 ];
@@ -96,7 +95,7 @@ fn received() -> Received {
         event_id: "7c9e6679-7425-44de-944b-e07fc1f90ae7".into(),
         received_at: time::parse_text("2026-12-11T10:00:01Z").unwrap(),
         client_ip: Some("203.0.113.9".into()),
-        endpoint: Endpoint::Envelope,
+        endpoint: Endpoint::Batch,
     }
 }
 
@@ -134,13 +133,13 @@ fn json() -> impl Strategy<Value = Value> {
     })
 }
 
-/// A random Sentry input: an object with some of the known keys.
-fn sentry_input() -> impl Strategy<Value = Value> {
+/// A random v1 event item: an object with some of the known keys.
+fn v1_input() -> impl Strategy<Value = Value> {
     btree_map(key(), json(), 0..10).prop_map(|map| Value::Object(map.into_iter().collect()))
 }
 
-fn sentry_event(raw: &Value) -> Event {
-    normalize::sentry::normalize(raw, &received()).unwrap()
+fn v1_event(raw: &Value) -> Event {
+    mothtrap::normalize(raw, &Batch::default(), &received()).unwrap()
 }
 
 /// True when the normal form of the key has a default word.
@@ -172,32 +171,31 @@ fn no_sensitive_value(value: &Value, path: &str) -> Result<(), String> {
 }
 
 fn frame(function: &str, lineno: u64, in_app: bool) -> Value {
-    json!({"filename": "app/f.php", "abs_path": "/srv/app/app/f.php", "function": function,
-           "lineno": lineno, "in_app": in_app})
+    json!({"file": "app/f.php", "abs_path": "/srv/app/app/f.php", "function": function,
+           "line": lineno, "in_app": in_app})
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
     #[test]
-    fn the_normalization_never_panics(raw in json(), object in sentry_input()) {
-        let _ = normalize::sentry::normalize(&raw, &received());
-        let _ = normalize::sentry::normalize(&object, &received());
-        let _ = normalize::rollbar::normalize(&json!({"data": object}), &received());
-        let _ = normalize::rollbar::normalize(&json!({"data": {"body": raw}}), &received());
+    fn the_normalization_never_panics(raw in json(), object in v1_input(), sdk in json(), sent_at in text()) {
+        let batch = Batch { sdk: Some(sdk), sent_at: Some(sent_at) };
+        let _ = mothtrap::normalize(&raw, &batch, &received());
+        let _ = mothtrap::normalize(&object, &batch, &received());
     }
 
     #[test]
-    fn the_scrubber_never_fails_on_a_normalized_event(object in sentry_input(), words in vec(key(), 0..4)) {
+    fn the_scrubber_never_fails_on_a_normalized_event(object in v1_input(), words in vec(key(), 0..4)) {
         let rules = Value::Array(words.into_iter().map(Value::from).collect());
         let scrubber = Scrubber::new(true, Some(&rules));
-        prop_assert!(scrubber.scrub(sentry_event(&object)).is_ok());
+        prop_assert!(scrubber.scrub(v1_event(&object)).is_ok());
     }
 
     #[test]
-    fn the_scrubber_is_idempotent(object in sentry_input()) {
+    fn the_scrubber_is_idempotent(object in v1_input()) {
         let scrubber = Scrubber::defaults();
-        let once = scrubber.scrub(sentry_event(&object)).unwrap();
+        let once = scrubber.scrub(v1_event(&object)).unwrap();
         let twice = scrubber.scrub(once.clone()).unwrap();
         prop_assert_eq!(once, twice);
     }
@@ -210,10 +208,10 @@ proptest! {
     ) {
         let raw = json!({
             "extra": Value::Object(extra.into_iter().collect::<Map<_, _>>()),
-            "request": {"data": Value::Object(data.into_iter().collect::<Map<_, _>>())},
+            "request": {"body": Value::Object(data.into_iter().collect::<Map<_, _>>())},
             "contexts": {"app": Value::Object(context.into_iter().collect::<Map<_, _>>())},
         });
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(sentry_event(&raw)).unwrap()).unwrap();
+        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(v1_event(&raw)).unwrap()).unwrap();
         for (path, value) in [
             ("extra", &scrubbed["extra"]),
             ("request.data", &scrubbed["request"]["data"]),
@@ -245,8 +243,7 @@ proptest! {
                 .collect()
         };
         let event = |lines: &[u64], closure_line: u32| {
-            sentry_event(&json!({"exception": {"values": [{"type": "E", "value": "v",
-                "stacktrace": {"frames": frames(lines, closure_line)}}]}}))
+            v1_event(&json!({"exceptions": [{"type": "E", "value": "v", "frames": frames(lines, closure_line)}]}))
         };
         let reversed: Vec<u64> = lines.iter().rev().copied().collect();
         let a = group(&event(&lines, closure_lines[0]));
@@ -281,12 +278,12 @@ proptest! {
         value in 0_usize..1_200_000,
     ) {
         let raw = json!({
-            "exception": {"values": [{"type": "E", "value": "v".repeat(value % 8000),
-                "stacktrace": {"frames": [{"in_app": true, "vars": {"big": "x".repeat(vars % 1000)}}]}}]},
+            "exceptions": [{"type": "E", "value": "v".repeat(value % 8000),
+                "frames": [{"in_app": true, "vars": {"big": "x".repeat(vars % 1000)}}]}],
             "extra": (0..extra / 1000).map(|n| (format!("k{n}"), json!("e".repeat(1000)))).collect::<Map<_, _>>(),
             "breadcrumbs": (0..crumbs).map(|n| json!({"message": format!("crumb {n}")})).collect::<Vec<_>>(),
         });
-        let mut event = sentry_event(&raw);
+        let mut event = v1_event(&raw);
         if trim::fit(&mut event) {
             prop_assert!(trim::size(&event) <= MAX_EVENT_BYTES);
         } else {

@@ -91,76 +91,6 @@ indexForm.head = (args: { project: number | { id: number } } | [project: number 
 index.form = indexForm
 
 /**
-* @route '/projects/{project}/keys'
-*/
-export const store = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
-    url: store.url(args, options),
-    method: 'post',
-})
-
-store.definition = {
-    methods: ["post"],
-    url: '/projects/{project}/keys',
-} satisfies RouteDefinition<["post"]>
-
-/**
-* @route '/projects/{project}/keys'
-*/
-store.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
-    if (typeof args === 'string' || typeof args === 'number') {
-        args = { project: args }
-    }
-
-    if (typeof args === 'object' && !Array.isArray(args) && 'id' in args) {
-        args = { project: args.id }
-    }
-
-    if (Array.isArray(args)) {
-        args = {
-            project: args[0],
-        }
-    }
-
-    args = applyUrlDefaults(args)
-
-    const parsedArgs = {
-        project: typeof args.project === 'object'
-        ? args.project.id
-        : args.project,
-    }
-
-    return store.definition.url
-            .replace('{project}', parsedArgs.project.toString())
-            .replace(/\/+$/, '') + queryParams(options)
-}
-
-/**
-* @route '/projects/{project}/keys'
-*/
-store.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
-    url: store.url(args, options),
-    method: 'post',
-})
-
-/**
-* @route '/projects/{project}/keys'
-*/
-const storeForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
-    action: store.url(args, options),
-    method: 'post',
-})
-
-/**
-* @route '/projects/{project}/keys'
-*/
-storeForm.post = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
-    action: store.url(args, options),
-    method: 'post',
-})
-
-store.form = storeForm
-
-/**
 * @route '/projects/{project}/keys/{key}'
 */
 export const update = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -304,79 +234,10 @@ rotateForm.post = (args: { project: number | { id: number }, key: number | { id:
 
 rotate.form = rotateForm
 
-/**
-* @route '/projects/{project}/keys/{key}/reveal'
-*/
-export const reveal = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
-    url: reveal.url(args, options),
-    method: 'post',
-})
-
-reveal.definition = {
-    methods: ["post"],
-    url: '/projects/{project}/keys/{key}/reveal',
-} satisfies RouteDefinition<["post"]>
-
-/**
-* @route '/projects/{project}/keys/{key}/reveal'
-*/
-reveal.url = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions) => {
-    if (Array.isArray(args)) {
-        args = {
-            project: args[0],
-            key: args[1],
-        }
-    }
-
-    args = applyUrlDefaults(args)
-
-    const parsedArgs = {
-        project: typeof args.project === 'object'
-        ? args.project.id
-        : args.project,
-        key: typeof args.key === 'object'
-        ? args.key.id
-        : args.key,
-    }
-
-    return reveal.definition.url
-            .replace('{project}', parsedArgs.project.toString())
-            .replace('{key}', parsedArgs.key.toString())
-            .replace(/\/+$/, '') + queryParams(options)
-}
-
-/**
-* @route '/projects/{project}/keys/{key}/reveal'
-*/
-reveal.post = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'post'> => ({
-    url: reveal.url(args, options),
-    method: 'post',
-})
-
-/**
-* @route '/projects/{project}/keys/{key}/reveal'
-*/
-const revealForm = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
-    action: reveal.url(args, options),
-    method: 'post',
-})
-
-/**
-* @route '/projects/{project}/keys/{key}/reveal'
-*/
-revealForm.post = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
-    action: reveal.url(args, options),
-    method: 'post',
-})
-
-reveal.form = revealForm
-
 const keys = {
     index: Object.assign(index, index),
-    store: Object.assign(store, store),
     update: Object.assign(update, update),
     rotate: Object.assign(rotate, rotate),
-    reveal: Object.assign(reveal, reveal),
 }
 
 export default keys

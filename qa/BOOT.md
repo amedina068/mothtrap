@@ -30,7 +30,7 @@ If the container, the volume or the port is in use, the script stops and changes
 4. It runs `install`. This creates the instance owner Omar Outsider (`omar@example.com`) in the organization "Other Corp" with the project "Other API".
 5. It runs `demo`. This creates the organization "Example Inc" with Ana (owner), Ben (admin), Cleo (member), the projects "Storefront" and "Checkout web", and about 30 issues.
 6. It sets known passwords for Ben, Cleo and Omar.
-7. It reads the keys of each project and prints the instance facts.
+7. It reads the Mothtrap keys of each project and prints the instance facts.
 
 ## The instance facts
 
@@ -51,15 +51,18 @@ If the container, the volume or the port is in use, the script stops and changes
     "outsider": {"email": "omar@example.com", "password": "<password>", "organization": "Other Corp", "role": "owner", "instance_owner": true}
   },
   "projects": [
-    {"id": 2, "name": "Storefront", "organization": "Example Inc", "dsn": "http://<key>@localhost:18082/2"},
-    {"id": 3, "name": "Checkout web", "organization": "Example Inc", "dsn": "http://<key>@localhost:18082/3"},
-    {"id": 1, "name": "Other API", "organization": "Other Corp", "dsn": "http://<key>@localhost:18082/1"}
+    {"id": 2, "name": "Storefront", "organization": "Example Inc", "ingest_url": "http://localhost:18082/api/ingest/v1/batch", "browser_key": "mtp_<key>", "server_key_hint": "mts_<dots><last 4>", "server_key": null},
+    {"id": 3, "name": "Checkout web", "organization": "Example Inc", "ingest_url": "http://localhost:18082/api/ingest/v1/batch", "browser_key": "mtp_<key>", "server_key_hint": "mts_<dots><last 4>", "server_key": null},
+    {"id": 1, "name": "Other API", "organization": "Other Corp", "ingest_url": "http://localhost:18082/api/ingest/v1/batch", "browser_key": "mtp_<key>", "server_key_hint": "mts_<dots><last 4>", "server_key": "mts_<key>"}
   ],
-  "dsn": "http://<key>@localhost:18082/2"
+  "ingest_url": "http://localhost:18082/api/ingest/v1/batch",
+  "browser_key": "mtp_<key>"
 }
 ```
 
-The passwords are fixed test values in `qa/up.sh`. They work only on a local council instance. The real JSON also gives the slug and the Rollbar URLs of each project.
+The passwords are fixed test values in `qa/up.sh`. They work only on a local council instance. The real JSON also gives the slug and the Mothtrap URL (`mothtrap_url`) of each project.
+
+The keys are the keys of the ingest protocol v1 (`docs/ingest-v1.md`). The top-level `ingest_url` and `browser_key` are the values of "Storefront". Each project has its browser key in full. The database keeps only the digest of a server key, so a demo project gives only `server_key_hint`. `install` shows the full server key of "Other API" one time, and the JSON keeps it in `server_key`. To get a server key for a demo project, rotate the server key on the Keys page of the project.
 
 ## Options
 

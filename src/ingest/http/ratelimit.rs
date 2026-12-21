@@ -11,9 +11,8 @@
 //! each person can use it. The address bucket stops one client before it
 //! empties the buckets of the key and the project for all the other clients.
 //!
-//! The Sentry and the Rollbar routes take all the tokens of a request or
-//! none (`check`). The v1 route takes as many tokens as the buckets have, up
-//! to the events of the batch (`take`). Thus a batch of 100 events gets its
+//! The v1 route takes as many tokens as the buckets have, up to the events
+//! of the batch (`take`). Thus a batch of 100 events gets its
 //! first events in when a bucket has fewer than 100 tokens.
 //!
 //! `FailureLimiter` counts the requests with a key that is not valid, for
@@ -39,8 +38,8 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The scope name of `X-Sentry-Rate-Limits` and of `Mothtrap-Rate-Limits`. The protocols
-    /// have no scope for a client address. The address bucket limits one client of a key, so
+    /// The scope name of `Mothtrap-Rate-Limits`. The protocol
+    /// has no scope for a client address. The address bucket limits one client of a key, so
     /// its name is `key`.
     pub fn name(self) -> &'static str {
         match self {
@@ -48,18 +47,6 @@ impl Scope {
             Scope::Project => "project",
         }
     }
-}
-
-/// The answer when a request is over a limit.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Limited {
-    pub scope: Scope,
-    /// The seconds until the bucket has the tokens for the request.
-    pub retry_after: u64,
-    /// The limit for each minute.
-    pub limit: i64,
-    /// The whole tokens in the bucket now.
-    pub remaining: u64,
 }
 
 /// The state of one bucket, for the `RateLimit-*` headers of the v1 route.
@@ -131,46 +118,6 @@ pub struct RateLimiter {
 }
 
 impl RateLimiter {
-    /// Takes `count` tokens from the key bucket and from the project bucket.
-    /// It takes nothing when one of the two buckets does not have the
-    /// tokens.
-    pub fn check(
-        &self,
-        key: (i64, Option<i64>),
-        project: (i64, Option<i64>),
-        count: u32,
-        now: DateTime<Utc>,
-    ) -> Result<(), Limited> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
-        let wanted = f64::from(count);
-        let checks = [(Scope::Key, key), (Scope::Project, project)];
-        over_limit(&mut buckets.ids, checks, wanted, now)?;
-
-        for (scope, (id, limit)) in checks {
-            if limit.is_some()
-                && let Some(bucket) = buckets.ids.get_mut(&(scope, id))
-            {
-                bucket.tokens -= wanted;
-            }
-        }
-        Ok(())
-    }
-
-    /// The same check as `check`, but it takes no token. The handlers use
-    /// it before they read the body, so that a key over its limit gets 429
-    /// before the read and the decode.
-    pub fn peek(
-        &self,
-        key: (i64, Option<i64>),
-        project: (i64, Option<i64>),
-        count: u32,
-        now: DateTime<Utc>,
-    ) -> Result<(), Limited> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
-        let checks = [(Scope::Key, key), (Scope::Project, project)];
-        over_limit(&mut buckets.ids, checks, f64::from(count), now)
-    }
-
     /// A partial take for the v1 route: it takes the same number of tokens from each bucket of
     /// `limits`. The number is the whole tokens of the emptiest bucket, at most `max`. It returns
     /// the number and the tightest bucket after the take. With no limit, the number is `max` and
@@ -272,38 +219,6 @@ impl Buckets {
             bucket.tokens -= wanted;
         }
     }
-}
-
-/// Refills the buckets of the checks, and returns the first limit that does
-/// not have `wanted` tokens.
-fn over_limit(
-    buckets: &mut HashMap<(Scope, i64), Bucket>,
-    checks: [(Scope, (i64, Option<i64>)); 2],
-    wanted: f64,
-    now: DateTime<Utc>,
-) -> Result<(), Limited> {
-    for (scope, (id, limit)) in checks {
-        let Some(limit) = limit else { continue };
-        if limit <= 0 {
-            return Err(Limited {
-                scope,
-                retry_after: 60,
-                limit,
-                remaining: 0,
-            });
-        }
-        let bucket = refill(buckets, scope, id, limit, now);
-        if bucket.tokens < wanted {
-            let rate = limit as f64 / 60.0;
-            return Err(Limited {
-                scope,
-                retry_after: whole_seconds((wanted - bucket.tokens) / rate),
-                limit,
-                remaining: saturating_u64(bucket.tokens.floor()),
-            });
-        }
-    }
-    Ok(())
 }
 
 /// Rounds the seconds up to a whole number, with a minimum of 1 second.
@@ -478,43 +393,6 @@ mod tests {
     }
 
     #[test]
-    fn no_limit_means_no_limit() {
-        let limiter = RateLimiter::default();
-        for _ in 0..1000 {
-            limiter.check((1, None), (1, None), 1, t0()).unwrap();
-        }
-    }
-
-    #[test]
-    fn a_key_gets_its_limit_then_waits() {
-        let limiter = RateLimiter::default();
-        for _ in 0..60 {
-            limiter.check((1, Some(60)), (1, None), 1, t0()).unwrap();
-        }
-        let limited = limiter.check((1, Some(60)), (1, None), 1, t0()).unwrap_err();
-        assert_eq!(limited.scope, Scope::Key);
-        assert_eq!(limited.retry_after, 1);
-        assert_eq!(limited.remaining, 0);
-
-        // One second later the bucket has one token.
-        limiter
-            .check((1, Some(60)), (1, None), 1, t0() + Duration::seconds(1))
-            .unwrap();
-        // Another key has its own bucket.
-        limiter.check((2, Some(60)), (1, None), 1, t0()).unwrap();
-    }
-
-    #[test]
-    fn the_project_limit_applies_to_all_its_keys() {
-        let limiter = RateLimiter::default();
-        limiter.check((1, None), (9, Some(2)), 1, t0()).unwrap();
-        limiter.check((2, None), (9, Some(2)), 1, t0()).unwrap();
-        let limited = limiter.check((3, None), (9, Some(2)), 1, t0()).unwrap_err();
-        assert_eq!(limited.scope, Scope::Project);
-        assert_eq!(limited.retry_after, 30);
-    }
-
-    #[test]
     fn an_address_gets_60_failures_each_minute() {
         let limiter = FailureLimiter::default();
         assert_eq!(limiter.blocked("203.0.113.7", t0()), None);
@@ -603,31 +481,6 @@ mod tests {
         assert_eq!(buckets.len(), MAX_ADDRESSES - MAX_ADDRESSES / EVICT_PART + 1);
         assert!(buckets.contains_key(blocked));
         assert!(buckets.contains_key("203.0.113.7"));
-    }
-
-    #[test]
-    fn peek_takes_no_token() {
-        let limiter = RateLimiter::default();
-        limiter.check((1, Some(2)), (9, None), 1, t0()).unwrap();
-        for _ in 0..5 {
-            limiter.peek((1, Some(2)), (9, None), 1, t0()).unwrap();
-        }
-        limiter.check((1, Some(2)), (9, None), 1, t0()).unwrap();
-        let limited = limiter.peek((1, Some(2)), (9, None), 1, t0()).unwrap_err();
-        assert_eq!(limited.scope, Scope::Key);
-        assert_eq!(limited.retry_after, 30);
-        assert_eq!(limited.remaining, 0);
-        assert_eq!(limiter.check((1, Some(2)), (9, None), 1, t0()), Err(limited));
-    }
-
-    #[test]
-    fn a_refused_request_takes_no_token() {
-        let limiter = RateLimiter::default();
-        // The key has tokens, the project does not.
-        limiter.check((1, Some(10)), (9, Some(1)), 1, t0()).unwrap();
-        assert!(limiter.check((1, Some(10)), (9, Some(1)), 1, t0()).is_err());
-        let buckets = limiter.buckets.lock().unwrap();
-        assert_eq!(buckets.ids[&(Scope::Key, 1)].tokens, 9.0);
     }
 
     fn limits(key: Option<i64>, project: Option<i64>) -> Limits<'static> {

@@ -120,10 +120,10 @@ fi
 # 4. The instance owner and the second organization. install must
 #    run before demo, because the demo users are not instance owners.
 INSTALL_JSON=$(mothtrap_cmd install --name="Omar Outsider" --email="$OUTSIDER_EMAIL" \
-    --organization="Other Corp" --project="Other API" --legacy-keys --json 2>/dev/null) \
+    --organization="Other Corp" --project="Other API" --json 2>/dev/null) \
     || fail "install failed: $INSTALL_JSON"
-OTHER_DSN=$(jq -r '.data.project.dsn // empty' <<<"$INSTALL_JSON")
-[[ -n "$OTHER_DSN" ]] || fail "install returned no DSN."
+OTHER_SERVER_KEY=$(jq -r '.data.project.mothtrap.server_key // empty' <<<"$INSTALL_JSON")
+[[ -n "$OTHER_SERVER_KEY" ]] || fail "install returned no server key."
 
 # 5. The demo organization: Example Inc with Ana (owner), Ben (admin) and
 #    Cleo (member), 2 projects and about 30 issues. The binary holds the
@@ -166,15 +166,20 @@ STOREFRONT_JSON=$(mothtrap_cmd project:keys example-demo/storefront --json 2>/de
 CHECKOUT_JSON=$(mothtrap_cmd project:keys example-demo/checkout-web --json 2>/dev/null) \
     || fail "Could not read the keys of example-demo/checkout-web."
 
+# The database keeps only the digest of a server key. Thus project:keys gives
+# only the hint of the server key of a demo project. install gives the full
+# server key of "Other API" one time.
 project_facts() {
     jq -c --arg org "$2" '{
         id: .data.project.id,
         name: .data.project.name,
         slug: .data.project.slug,
         organization: $org,
-        dsn: ([.data.keys[] | select(.kind == "sentry" and .is_active)][0].dsn),
-        rollbar_endpoint: .data.rollbar.endpoint,
-        rollbar_item_url: .data.rollbar.item_url
+        mothtrap_url: .data.mothtrap.url,
+        ingest_url: (.data.mothtrap.url + "/api/ingest/v1/batch"),
+        browser_key: .data.mothtrap.browser_key,
+        server_key_hint: .data.mothtrap.server_key_hint,
+        server_key: null
     }' <<<"$1"
 }
 
@@ -185,9 +190,11 @@ OTHER=$(jq -c '{
     name: .data.project.name,
     slug: .data.project.slug,
     organization: "Other Corp",
-    dsn: .data.project.dsn,
-    rollbar_endpoint: .data.project.rollbar.endpoint,
-    rollbar_item_url: .data.project.rollbar.item_url
+    mothtrap_url: .data.project.mothtrap.url,
+    ingest_url: (.data.project.mothtrap.url + "/api/ingest/v1/batch"),
+    browser_key: .data.project.mothtrap.browser_key,
+    server_key_hint: .data.project.mothtrap.server_key_hint,
+    server_key: .data.project.mothtrap.server_key
 }' <<<"$INSTALL_JSON")
 
 log "Ready. Log in at $URL/login."
@@ -223,5 +230,6 @@ jq -n \
         },
         pending_invitation: "dev@example.com (member of Example Inc)",
         projects: [$storefront, $checkout, $other],
-        dsn: $storefront.dsn
+        ingest_url: $storefront.ingest_url,
+        browser_key: $storefront.browser_key
     }'

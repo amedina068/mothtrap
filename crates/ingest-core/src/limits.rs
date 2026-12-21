@@ -124,25 +124,17 @@ pub mod v1 {
 /// The HTTP limits of the ingest routes. A larger request gets `413`.
 ///
 /// The ingest checks the key before it decodes the body. It decodes the
-/// body only for a valid key, or to read the envelope header when the key
-/// is only in the DSN of that header.
+/// body only for a valid key.
 pub mod http {
     /// The outer limit of a request body. NGINX has the same limit
     /// (`client_max_body_size 50m`). Before an early answer, the ingest
     /// reads and discards the body up to this size, so that NGINX does not
     /// answer 502.
     pub const MAX_BODY_BYTES: usize = 50 * 1024 * 1024;
-    /// The maximum Sentry envelope, before and after decompression.
-    /// Attachments are dropped in v0.1, so a larger envelope has no use.
-    pub const MAX_ENVELOPE_BYTES: usize = 20 * 1024 * 1024;
-    /// The maximum items in one envelope.
-    pub const MAX_ENVELOPE_ITEMS: usize = 100;
-    /// The maximum envelope header (the first line). The ingest decodes
-    /// only this line to find the key in the DSN.
-    pub const MAX_ENVELOPE_HEADER_BYTES: usize = 64 * 1024;
-    /// The maximum body of `/store/` and of the Rollbar route, before and
-    /// after decompression. One event is at most `MAX_EVENT_BYTES`.
-    pub const MAX_EVENT_BODY_BYTES: usize = super::MAX_EVENT_BYTES;
+    /// The maximum v1 batch, before and after decompression.
+    pub const MAX_BATCH_BYTES: usize = 20 * 1024 * 1024;
+    /// The maximum items in one v1 batch.
+    pub const MAX_BATCH_ITEMS: usize = 100;
     /// The maximum content codings in `Content-Encoding`, not counting
     /// `identity`. The SDKs send one coding. Each coding adds one decoder
     /// with its own buffers, so a request with more codings gets `400`

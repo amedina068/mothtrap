@@ -1,17 +1,17 @@
-//! The writes of the client keys of a project: the Mothtrap keys, the Sentry DSN keys and the
-//! Rollbar access tokens. The ingest reloads its key cache within 5 seconds of a change, because
-//! each write changes `updated_at` or the row count.
+//! The writes of the client keys of a project. The ingest reloads its key cache within 5 seconds
+//! of a change, because each write changes `updated_at` or the row count.
 //!
-//! A new key has the format that the ingest expects. A Sentry key and a Rollbar token are 32
-//! lowercase hex characters (`bin2hex(random_bytes(16))` in the PHP app). A Mothtrap key is a
-//! prefix and 32 lowercase hex characters: `mts_` for a server key and `mtp_` for a browser key
+//! A new key has the format that the ingest expects. A Mothtrap key is a prefix and 32 lowercase
+//! hex characters: `mts_` for a server key and `mtp_` for a browser key
 //! (PROTOCOL.md, section 3). The keys of protocol 1.0 have the prefixes `rbs_` and `rbp_`. They
 //! keep working until v1.0.0, and each one keeps its prefix. A new key and a rotated key get the
 //! new prefix. The stored `kind` of these keys stays `rustybar`.
 //!
 //! The database stores only a digest of a Mothtrap server key (see `digest`). The full key shows
-//! one time: in the answer of the create or the rotate. A browser key, a Sentry key and a Rollbar
-//! token stay in clear text.
+//! one time: in the answer of the create or the rotate. A browser key stays in clear text.
+//!
+//! The rows of kind `sentry` and `rollbar` of v0.8.0 and older stay in the table, but no route
+//! accepts them. This module does not make, change or rotate them.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -61,12 +61,11 @@ pub struct CreatedKey {
     pub value: KeyValue,
 }
 
-/// The input of a new key. A Sentry key has no scope.
+/// The input of a new Mothtrap key.
 #[derive(Debug, Clone)]
 pub struct NewKey {
     pub name: String,
-    pub kind: KeyKind,
-    pub scope: Option<KeyScope>,
+    pub scope: KeyScope,
     pub rate_limit_per_minute: Option<i32>,
 }
 
@@ -100,11 +99,6 @@ pub fn check_allowed_origins(
         ));
     }
     Ok(Some(list))
-}
-
-/// A new value of a Sentry key or a Rollbar token: 32 lowercase hex characters.
-pub fn new_public_key() -> laravel::Result<String> {
-    random::hex(16)
 }
 
 /// A new server key: `mts_` and 32 lowercase hex characters.
@@ -160,37 +154,31 @@ pub fn digest_hint(stored: &str) -> Option<&str> {
     head.strip_prefix(prefix).filter(|hint| hint.len() == HINT_CHARACTERS)
 }
 
-/// A new key in the format of the kind and the scope: the value to store and the value to show.
-/// A Mothtrap key that is not a browser key gets the format of a server key, because that format
-/// is the secret one. The database stores only its digest.
-fn new_value(kind: KeyKind, scope: Option<KeyScope>) -> laravel::Result<(KeyValue, KeyValue)> {
-    let shown = match (kind, scope) {
-        (KeyKind::Rustybar, Some(KeyScope::Browser)) => new_browser_key()?,
-        (KeyKind::Rustybar, _) => {
-            let key = new_server_key()?;
-            let stored = digest(&key).ok_or_else(|| laravel::Error::msg("a new server key has the wrong form"))?;
+/// A new Mothtrap key in the format of the scope: the value to store and the value to show. A key
+/// that is not a browser key gets the format of a server key, because that format is the secret
+/// one. The database stores only its digest.
+fn new_value(scope: Option<KeyScope>) -> laravel::Result<(KeyValue, KeyValue)> {
+    if scope == Some(KeyScope::Browser) {
+        let key = new_browser_key()?;
 
-            return Ok((stored, KeyValue::from(key)));
-        }
-        (KeyKind::Sentry | KeyKind::Rollbar, _) => new_public_key()?,
-    };
+        return Ok((KeyValue::from(key.clone()), KeyValue::from(key)));
+    }
 
-    Ok((KeyValue::from(shown.clone()), KeyValue::from(shown)))
+    let key = new_server_key()?;
+    let stored = digest(&key).ok_or_else(|| laravel::Error::msg("a new server key has the wrong form"))?;
+
+    Ok((stored, KeyValue::from(key)))
 }
 
 pub async fn create_key(project_id: ProjectId, key: NewKey) -> laravel::Result<CreatedKey> {
-    let scope = match key.kind {
-        KeyKind::Rollbar | KeyKind::Rustybar => key.scope,
-        KeyKind::Sentry => None,
-    };
-    let (stored, value) = new_value(key.kind, scope)?;
+    let (stored, value) = new_value(Some(key.scope))?;
 
     let key = create!(ProjectKey {
         project_id,
         name: key.name.trim(),
-        kind: key.kind,
+        kind: KeyKind::Rustybar,
         public_key: stored,
-        scope,
+        scope: key.scope,
         rate_limit_per_minute: key.rate_limit_per_minute,
     })
     .await?;
@@ -205,8 +193,7 @@ pub async fn create_mothtrap_keys(project_id: ProjectId) -> laravel::Result<Crea
         project_id,
         NewKey {
             name: DEFAULT_SERVER_KEY.to_owned(),
-            kind: KeyKind::Rustybar,
-            scope: Some(KeyScope::Server),
+            scope: KeyScope::Server,
             rate_limit_per_minute: None,
         },
     )
@@ -216,42 +203,13 @@ pub async fn create_mothtrap_keys(project_id: ProjectId) -> laravel::Result<Crea
         project_id,
         NewKey {
             name: DEFAULT_BROWSER_KEY.to_owned(),
-            kind: KeyKind::Rustybar,
-            scope: Some(KeyScope::Browser),
+            scope: KeyScope::Browser,
             rate_limit_per_minute: None,
         },
     )
     .await?;
 
     Ok(server)
-}
-
-/// Gives a project the legacy keys that a new project got before v0.4.0: a Sentry key, a Rollbar
-/// server token and a Rollbar browser token. `install --legacy-keys` and
-/// `project:create --legacy-keys` use it until v1.0.0 removes the Sentry and Rollbar routes.
-pub async fn create_legacy_keys(project_id: ProjectId) -> laravel::Result<()> {
-    for (name, kind, scope) in [
-        ("Default", KeyKind::Sentry, None),
-        ("Default server token", KeyKind::Rollbar, Some(KeyScope::PostServerItem)),
-        (
-            "Default browser token",
-            KeyKind::Rollbar,
-            Some(KeyScope::PostClientItem),
-        ),
-    ] {
-        create_key(
-            project_id,
-            NewKey {
-                name: name.to_owned(),
-                kind,
-                scope,
-                rate_limit_per_minute: None,
-            },
-        )
-        .await?;
-    }
-
-    Ok(())
 }
 
 /// Changes the name, the rate limit or the allowed origins, or turns the key on or off (revoke).
@@ -285,11 +243,13 @@ pub async fn update_key(key: &mut ProjectKey, changes: KeyChanges) -> laravel::R
     builder.await
 }
 
-/// Gives the key a new value in the same format, and returns the full new value. It shows one
-/// time. The old value stops working within 5 seconds, so each SDK must get the new key, DSN or
-/// token.
+/// Gives a Mothtrap key a new value in the same format, and returns the full new value. It shows
+/// one time. The old value stops working within 5 seconds, so each SDK must get the new key.
 pub async fn rotate_key(key: &mut ProjectKey) -> laravel::Result<KeyValue> {
-    let (public_key, value) = new_value(key.kind, key.scope)?;
+    if key.kind != KeyKind::Rustybar {
+        return Err(laravel::Error::msg("only a Mothtrap key can get a new value"));
+    }
+    let (public_key, value) = new_value(key.scope)?;
 
     update!(key { public_key }).await?;
 
@@ -298,9 +258,7 @@ pub async fn rotate_key(key: &mut ProjectKey) -> laravel::Result<KeyValue> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        BROWSER_KEY_PREFIX, SERVER_KEY_PREFIX, digest, digest_hint, new_browser_key, new_public_key, new_server_key,
-    };
+    use super::{BROWSER_KEY_PREFIX, SERVER_KEY_PREFIX, digest, digest_hint, new_browser_key, new_server_key};
 
     /// The form of PROTOCOL.md, section 3: `^(mt|rb)[sp]_[0-9a-f]{32}$`.
     fn has_form(key: &str, prefix: &str) -> bool {
@@ -320,13 +278,6 @@ mod tests {
         assert_eq!(server.len(), 36);
         assert_ne!(new_server_key().unwrap(), server);
         assert_ne!(new_browser_key().unwrap(), browser);
-    }
-
-    #[test]
-    fn a_legacy_key_has_no_prefix() {
-        let key = new_public_key().unwrap();
-
-        assert!(has_form(&key, ""));
     }
 
     #[test]

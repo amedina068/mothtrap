@@ -90,7 +90,7 @@ async fn list_projects() -> laravel::Result<ToolOutput> {
         .order_by(Project::id.asc())
         .get()
         .await?;
-    let described = projects::describe_many(&list, |_| None).await?;
+    let described = projects::describe_many(&list).await?;
 
     Ok(ok(&json!({ "projects": described })))
 }
@@ -122,7 +122,7 @@ async fn create_project(args: &Args<'_>) -> laravel::Result<ToolOutput> {
     Ok(match created {
         Ok(created) => {
             // The full server key shows only here, one time.
-            let mut described = projects::describe(&created.project, None).await?;
+            let mut described = projects::describe(&created.project).await?;
             projects::with_server_key(&mut described, &created.server_key.value);
 
             ok(&json!({ "project": described }))

@@ -320,7 +320,7 @@ fn old_form() -> String {
     ["php", "artisan"].join(" ")
 }
 
-/// The image has no PHP. The installer, the docs and the compat suite run the commands with the
+/// The image has no PHP. The installer, the docs and the scripts run the commands with the
 /// `mothtrap` wrapper.
 #[test]
 fn the_installer_and_the_docs_use_the_mothtrap_command() {
@@ -329,8 +329,6 @@ fn the_installer_and_the_docs_use_the_mothtrap_command() {
         "INSTALL.md",
         "docker-compose.yml",
         "docker-compose.image.yml",
-        "compat/harness/store.py",
-        "compat/harness/compat.py",
         "scripts/test-image.sh",
     ] {
         let text = file(name);
@@ -375,9 +373,8 @@ fn the_product_shows_no_php_artisan_command() {
         "docs/migrate/from-sentry.md",
         "scripts/test-upgrade.sh",
     ];
-    const ALLOWED_LINES: [(&str, &str); 6] = [
+    const ALLOWED_LINES: [(&str, &str); 5] = [
         ("INSTALL.md", "Change the MCP config command from"),
-        ("README.md", "artisan sentry:test"),
         ("README.md", "artisan mothtrap:test"),
         // The deploy command of the Laravel SDK runs in the app, not in the Mothtrap image.
         ("README.md", "artisan mothtrap:deploy"),

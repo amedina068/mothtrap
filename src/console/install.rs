@@ -12,7 +12,6 @@ use laravel::hash::Password;
 use serde_json::{Map, Value, json};
 
 use crate::actions::create_instance_owner::{self, NewOwner};
-use crate::actions::project_keys;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_CONFLICT, EXIT_OK, ErrorItem, Output};
 use crate::console::projects::text;
 use crate::mcp::args::{Args, Rule};
@@ -45,10 +44,6 @@ pub async fn install(
     /// commands.
     #[arg(long)]
     with_token: Option<String>,
-    /// Also give the first project a Sentry key and two Rollbar tokens. These keys are deprecated.
-    /// v1.0.0 removes them.
-    #[arg(long)]
-    legacy_keys: bool,
     /// Write one JSON object to stdout.
     #[arg(long)]
     json: bool,
@@ -163,7 +158,6 @@ pub async fn install(
         with_token.as_deref(),
         Some(NewInstance {
             server_key: &first.server_key.value,
-            legacy_keys,
         }),
     )
     .await
@@ -203,10 +197,9 @@ async fn check_owner(
 }
 
 /// The values of a run that created the owner: the server key of the first project, which shows
-/// one time, and the `--legacy-keys` option.
+/// one time.
 struct NewInstance<'a> {
     server_key: &'a KeyValue,
-    legacy_keys: bool,
 }
 
 /// Writes the result of a run that has an owner. Each run with `--with-token` makes a new token.
@@ -234,15 +227,9 @@ async fn finish(
         }
         None => None,
     };
-    if let (Some(created), Some(project)) = (&created, &project)
-        && created.legacy_keys
-    {
-        project_keys::create_legacy_keys(project.id).await?;
-    }
-
     let project = match &project {
         Some(project) => {
-            let mut connection = projects::connection(project, None).await?;
+            let mut connection = projects::connection(project).await?;
 
             // A new install shows the full server key one time. A second run has only its hint.
             if let Some(created) = &created {
@@ -269,8 +256,6 @@ async fn finish(
         "next_steps": {
             "mothtrap": "Set MOTHTRAP_URL to project.mothtrap.url and MOTHTRAP_KEY to project.mothtrap.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.mothtrap.browser_key in the front end.",
             "rustybar": "Set MOTHTRAP_URL to project.mothtrap.url and MOTHTRAP_KEY to project.mothtrap.server_key in the back end. The server key shows only when the command creates it. To get a new one, rotate it on the Keys page. Use project.mothtrap.browser_key in the front end.",
-            "sentry": "Set the DSN of the Sentry SDK to project.dsn.",
-            "rollbar": "Set the access token of the Rollbar SDK to project.rollbar.access_token. For rollbar-php, rollbar-laravel and pyrollbar, set the endpoint to project.rollbar.endpoint. For rollbar.js, set the endpoint to project.rollbar.item_url.",
         },
         "prepared": prepared,
     });
@@ -325,22 +310,6 @@ fn print_result(output: &mut Output<'_>, data: &Value) {
             "  Browser key (for the front end): {}",
             text(&project["mothtrap"]["browser_key"])
         ));
-    }
-
-    if project["dsn"].is_string() {
-        output.line("");
-        output.line("  The Sentry and Rollbar SDKs are deprecated. Until v1.0.0, a Sentry SDK can use this DSN:");
-        output.line(format!("  {}", text(&project["dsn"])));
-    }
-
-    if project["rollbar"]["access_token"].is_string() {
-        output.line("");
-        output.line("  A Rollbar SDK can use this access token:");
-        output.line(format!("  {}", text(&project["rollbar"]["access_token"])));
-        output.line("  The endpoint for rollbar-php, rollbar-laravel and pyrollbar:");
-        output.line(format!("  {}", text(&project["rollbar"]["endpoint"])));
-        output.line("  The endpoint for rollbar.js:");
-        output.line(format!("  {}", text(&project["rollbar"]["item_url"])));
     }
 
     if data["token"].is_object() {

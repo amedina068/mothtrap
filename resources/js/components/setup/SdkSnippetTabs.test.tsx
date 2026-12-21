@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { SdkSnippets } from '@/components/setup/SdkSnippetTabs';
@@ -27,27 +27,10 @@ const groups: SdkGroup[] = [
         ],
         groups: [],
     },
-    {
-        id: 'legacy',
-        label: 'Legacy SDKs',
-        summary: 'The Sentry and Rollbar SDKs are deprecated.',
-        snippets: [],
-        groups: [
-            {
-                id: 'sentry',
-                label: 'Sentry SDK',
-                summary: 'Use the official Sentry SDK.',
-                snippets: [
-                    snippet('php', 'PHP', 'composer require sentry/sentry'),
-                ],
-                groups: [],
-            },
-        ],
-    },
 ];
 
 describe('SdkSnippets', () => {
-    it('shows the Mothtrap snippets and keeps the legacy group closed', () => {
+    it('shows the Mothtrap snippets with their platform tabs', () => {
         render(<SdkSnippets groups={groups} />);
 
         expect(
@@ -55,30 +38,6 @@ describe('SdkSnippets', () => {
         ).toBeInTheDocument();
         expect(
             screen.getByText('composer require mothtrap/mothtrap-laravel'),
-        ).toBeInTheDocument();
-        expect(
-            screen.queryByText('composer require sentry/sentry'),
-        ).not.toBeInTheDocument();
-
-        const trigger = screen.getByRole('button', {
-            name: 'Show the legacy SDKs',
-        });
-        expect(trigger).toHaveAttribute('aria-expanded', 'false');
-
-        fireEvent.click(trigger);
-
-        expect(
-            screen.getByRole('button', { name: 'Hide the legacy SDKs' }),
-        ).toHaveAttribute('aria-expanded', 'true');
-        expect(
-            screen.getByText('The Sentry and Rollbar SDKs are deprecated.'),
-        ).toBeInTheDocument();
-        expect(screen.getByRole('tab', { name: 'Sentry SDK' })).toHaveAttribute(
-            'aria-selected',
-            'true',
-        );
-        expect(
-            screen.getByText('composer require sentry/sentry'),
         ).toBeInTheDocument();
     });
 });

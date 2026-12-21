@@ -15,7 +15,7 @@ use app::models::{
 };
 use app::services::short_ids;
 use github_support::*;
-use ingest_support::{TestApp, new_id, send_event, sentry_event};
+use ingest_support::{TestApp, error_event, new_id, send_event};
 use laravel::db::{self, col};
 use laravel::model::create;
 use laravel::queue;
@@ -295,7 +295,7 @@ async fn an_issue_with_no_commit_reference_has_an_empty_fixed_by_list(app: Appli
 }
 
 fn released(release: &str) -> Value {
-    let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
+    let mut event = error_event(&new_id(), "KeyError", "refund", 10);
     event["release"] = json!(release);
     event
 }

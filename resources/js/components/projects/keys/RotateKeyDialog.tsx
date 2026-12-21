@@ -12,30 +12,17 @@ type RotateKeyDialogProps = {
     projectId: number;
     /** Stays set while the dialog closes, so the title keeps the name. */
     projectKey: ProjectKey | null;
-    /** Reads the new server token from the flash of the rotate. */
+    /** Reads the new server key from the flash of the rotate. */
     onFlash: MutationOptions['onFlash'];
     fallbackFocus?: RefObject<HTMLElement | null>;
 };
 
-/** The word for the value of the key in the dialog text. */
-function valueName(key: ProjectKey | null): string {
-    switch (key?.kind) {
-        case 'sentry':
-            return 'DSN';
-        case 'rustybar':
-            return 'key';
-        default:
-            return 'token';
-    }
-}
-
 function result(key: ProjectKey | null): string {
-    const value = valueName(key);
     const once = key?.masked
-        ? ` Mothtrap shows the new ${value} one time, so copy it at once.`
+        ? ' Mothtrap shows the new key one time, so copy it at once.'
         : '';
 
-    return `The old ${value} stops working within 5 seconds. Each SDK that uses it needs the new ${value}.${once}`;
+    return `The old key stops working within 5 seconds. Each SDK that uses it needs the new key.${once}`;
 }
 
 /**

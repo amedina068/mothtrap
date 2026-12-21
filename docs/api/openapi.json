@@ -22,7 +22,7 @@
         },
         {
             "name": "Projects",
-            "description": "A project receives the errors of one app. Each project has a Sentry DSN and Rollbar access tokens."
+            "description": "A project receives the errors of one app. Each project has a Mothtrap server key and a Mothtrap browser key."
         },
         {
             "name": "Issues",
@@ -792,7 +792,7 @@
         "/projects/{project}": {
             "get": {
                 "operationId": "v1.projects.show",
-                "description": "Returns the project with the values that an SDK needs.\n`connection.mothtrap` has the URL and the browser key of the Mothtrap SDKs.\n`connection.rustybar` has the same fields. It stays until v1.0.0. The\ndatabase holds only the digest of the server key, so\n`mothtrap.server_key` is null and `mothtrap.server_key_hint` names the key.\n`mothtrap.browser_key_allowed_origins` lists the allowed origins of the\nbrowser key. An empty list means that the key accepts each origin.\nThe answer of `POST /projects` has the full server key one time. The legacy\nfields stay: the Sentry DSN, and the Rollbar server token with two URLs.\n`rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.\n`rollbar.item_url` is for rollbar.js. A project with no Sentry key or Rollbar\ntoken has null in these fields. Only an owner or an admin with a\nprojects:write token gets the server token. Other callers get a masked value,\nand `rollbar.access_token_masked` is true.",
+                "description": "Returns the project with the values that an SDK needs.\n`connection.mothtrap` has the URL and the browser key of the Mothtrap SDKs.\n`connection.rustybar` has the same fields. It stays until v1.0.0. The\ndatabase holds only the digest of the server key, so\n`mothtrap.server_key` is null and `mothtrap.server_key_hint` names the key.\n`mothtrap.browser_key_allowed_origins` lists the allowed origins of the\nbrowser key. An empty list means that the key accepts each origin.\nThe answer of `POST /projects` has the full server key one time.\nv0.9.0 removed the fields `dsn` and `rollbar` of the Sentry and Rollbar SDKs.",
                 "summary": "Get a project",
                 "tags": [
                     "Projects"

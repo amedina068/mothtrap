@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, and from v0.7 to v0.8. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, and from v0.8 to v0.9. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -67,3 +67,36 @@ v0.8.0 has no breaking change. It adds no app variable, and the spool format doe
 - **Password reset.** A password reset now also denies each approved device login of the user that has no token yet. The next poll of the CLI gets `access_denied`. As before, the reset revokes each API token of the user.
 
 Read the v0.8.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.8 to v0.9
+
+v0.9.0 removes the support for the Sentry and Rollbar SDKs. This is a breaking change. The only ingest route is `POST /api/ingest/v1/batch` (`docs/ingest-v1.md`). v0.9.0 adds no migration and no app variable.
+
+CAUTION: Move each app to a Mothtrap SDK before the upgrade. After the upgrade, Mothtrap refuses the events of a Sentry or Rollbar SDK with `404`.
+
+Do these steps before the upgrade:
+
+1. On the v0.8.0 server, run `docker exec mothtrap mothtrap doctor --json`.
+2. If the `legacy_protocols` check is `warn`, read its `projects` list. These projects got Sentry or Rollbar payloads in the last 7 days.
+3. Move each app of these projects to a Mothtrap SDK. [docs/migrate/from-rollbar.md](migrate/from-rollbar.md) and [docs/migrate/from-sentry.md](migrate/from-sentry.md) give the steps.
+4. Stop each Sentry and Rollbar SDK that sends to Mothtrap. Deploy each app without the old SDK.
+5. Let the worker empty the spool. Run `docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz`, and wait until `ingest.spool.pending_events` is `0`.
+6. Back up the `/data` volume (see [Backup](../README.md#backup)).
+7. Remove `MOTHTRAP_LEGACY_SUNSET` and `RUSTYBAR_LEGACY_SUNSET` from the environment and from the file of `--env-file`.
+8. Upgrade as for each version: run the installer again, or pull the image and start a new container with the same volume.
+
+What changes:
+
+- **The removed routes.** `/api/{project_id}/envelope/`, `/api/{project_id}/store/`, `/api/1/item/`, `/api/1/items/` and `/api/1/deploy/` are gone. A request to one of them gets the normal `404` of the app. The answers have no `Deprecation`, `Sunset` or `Link` header.
+- **The variable `MOTHTRAP_LEGACY_SUNSET`.** v0.9.0 does not read it. If it is still set, the server ignores it.
+- **The spool.** The v0.9.0 worker drops a spool record that v0.8.0 wrote for a Sentry or Rollbar route. The record counts as an invalid event. Steps 4 and 5 prevent this loss.
+- **The old issues and events.** The events and issues of Sentry or Rollbar origin stay, and the dashboard shows them as before. Their payload keeps `source.protocol` = `sentry` or `rollbar`. The same error from a Mothtrap SDK can make a new issue. An old Rollbar issue that occurs again from a Mothtrap SDK makes a new issue. v0.9.0 removed the grouping bridge.
+- **The issues with a fingerprint of v0.3.3.** v0.9.0 removed the closure fallback. The issue lookup is the fingerprint, then the secondary hash. The next event of an issue that still has a fingerprint of v0.3.3 makes a new issue.
+- **The old keys.** The rows of `project_keys` with `kind` = `sentry` or `rollbar` stay in the database. They open no route. The dashboard, the REST API, the MCP servers and the CLI do not show them. The Keys page cannot add them.
+- **The dashboard.** The legacy SDK notice, the "Legacy SDK" badge and the Sentry and Rollbar setup snippets are gone.
+- **The JSON of the clients.** The project `connection` object of the REST API, the MCP tools and the CLI JSON loses `dsn` and `rollbar`. It keeps `id`, `name`, `slug`, `mothtrap` and `rustybar`. A key object loses `dsn`. A key list shows only the Mothtrap keys. If a client reads `dsn` or `rollbar`, change the client before the upgrade. The client CLI `mothtrap-cli` v0.2.0 works with no change. Its `projects show` command prints "-" for "Sentry DSN" and "Rollbar token".
+- **The CLI.** `install` and `project:create` do not accept `--legacy-keys`. If a script uses the flag, remove it before the upgrade. `project:keys` does not print the Rollbar endpoints. `doctor` has no `legacy_protocols` check.
+- **The database.** No migration runs. No table or column is dropped, and `EXPECTED_MIGRATION` does not change.
+- **Node.js and Python.** The SDKs for Node.js and Python are in progress. Until they ship, a Node.js or Python app has no supported SDK. Such an app can send to the protocol v1 directly. `docs/ingest-v1.md` has a `curl` example.
+
+Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.

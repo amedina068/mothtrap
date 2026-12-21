@@ -52,7 +52,7 @@ ids! {
     UserId;
     /// `organizations.id`.
     OrganizationId;
-    /// `projects.id`, also the project id of a Sentry DSN.
+    /// `projects.id`.
     ProjectId;
     /// `issues.id`.
     IssueId;

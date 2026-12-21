@@ -6,8 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Mothtrap v0.9.0 removes the support for the Sentry and Rollbar SDKs. This is a breaking change. The only ingest route is `POST /api/ingest/v1/batch` (protocol v1, `docs/ingest-v1.md`). Move each app to a Mothtrap SDK before you upgrade. `docs/UPGRADING.md`, "From v0.8 to v0.9", gives the steps.
+
+- The stored events and issues of Sentry or Rollbar origin stay, and the dashboard still shows them. No table or column is dropped, and v0.9.0 adds no migration. `EXPECTED_MIGRATION` does not change.
+- The same error from a Mothtrap SDK can make a new issue. An old Rollbar issue that occurs again from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
+- The v0.9.0 worker drops a spool record that a v0.8.0 server wrote for a Sentry or Rollbar route. The record counts as an invalid event. Stop the old SDKs, and let the worker empty the spool before the upgrade.
+- The rows of `project_keys` with `kind` = `sentry` or `rollbar` stay in the database. They open no route.
+
+### Removed
+
+- The Sentry routes `/api/{project_id}/envelope/` and `/api/{project_id}/store/`, the Rollbar route `/api/1/item/`, and the helper routes `/api/1/items/` and `/api/1/deploy/`. A request to one of them gets the normal `404` of the app. Closes #18.
+- The deprecation middleware and its headers `Deprecation`, `Sunset` and `Link`. The variable `MOTHTRAP_LEGACY_SUNSET` (and the old name `RUSTYBAR_LEGACY_SUNSET`) is gone. If it is set, the server ignores it.
+- The Sentry and Rollbar CORS headers of the ingest, and the daily log warning for each Sentry key or Rollbar token.
+- The Sentry and Rollbar parsers and normalizers (`crates/ingest-core/src/normalize/sentry.rs`, `rollbar.rs` and `crates/ingest-core/src/envelope.rs`), and the fuzz targets `normalize_sentry` and `normalize_rollbar`. Closes #14.
+- The grouping bridge between rollbar-php and the protocol v1, in both directions (`docs/event-model.md`, "Migration bridge" of v0.8.0).
+- The PHP 8.4 closure fallback (`Grouping::legacy` and the hashes of v0.3.3). The issue lookup is now the fingerprint, then the secondary hash. The fingerprint still reads each `{closure:...}` name as `{closure}`.
+- The SDK compat suite (`compat/`) and its two CI workflows, `compat.yml` and `compat-weekly.yml`. The contract suite of the protocol v1 stays.
+- The legacy SDK notice of the project pages and its route `DELETE /projects/{project}/legacy-notice`. The "Legacy SDK" badge of the Projects page.
+- The form of the Keys page that added a Sentry DSN or a Rollbar token, and its route `POST /projects/{project}/keys`. The Reveal of a Rollbar server token and its route `POST /projects/{project}/keys/{key}/reveal`. The dashboard does not show the Sentry keys and the Rollbar tokens. A key route with the id of such a key answers `404`.
+- The Sentry and Rollbar values of the first-run page, and the Sentry and Rollbar setup snippets.
+- The fields `dsn` and `rollbar` of the project `connection` object in the REST API, the MCP tools and the CLI JSON. The object keeps `id`, `name`, `slug`, `mothtrap` and `rustybar`. A key object loses `dsn`. Key lists show only the Mothtrap keys.
+- The flag `--legacy-keys` of `install` and `project:create`. `project:keys` does not print the Rollbar endpoints.
+- The `doctor` check `legacy_protocols`, also in the MCP tool `run-doctor`.
+
 ### Changed
 
+- The client CLI `mothtrap-cli` v0.2.0 works with v0.9.0. `projects show` prints "-" in its "Sentry DSN" and "Rollbar token" rows.
+- README.md, INSTALL.md, ARCHITECTURE.md, CONTRIBUTING.md and the migration guides describe only the Mothtrap SDKs. The migration guides tell how to move an app to a Mothtrap SDK before the upgrade. `@mothtrap/react` is in the list of SDKs. The SDKs for Node.js and Python are in progress. Until they ship, a Node.js or Python app can send to the protocol v1 directly.
 - The client CLI v0.2.0 has the device login. `/llms.txt`, `/skill.md`, INSTALL.md, README.md and the instructions of the product MCP server show `mothtrap auth login --url <url>` as the first way to log in. `echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url <url> --with-token` is the second way, for CI, with no browser, or on Mothtrap v0.7.0. The docs say that the client CLI needs Mothtrap v0.7.0 or later, and that the device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap v0.8.0 or later. The README part "Device login" says that the client CLI v0.2.0 and later versions have the device login.
 
 ## [0.8.0] - 2026-12-19

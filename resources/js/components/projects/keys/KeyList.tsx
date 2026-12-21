@@ -1,4 +1,4 @@
-import { Eye, Pencil, RefreshCw } from 'lucide-react';
+import { Pencil, RefreshCw } from 'lucide-react';
 
 import { Banner } from '@/components/common/Banner';
 import { CopyField } from '@/components/common/CopyButton';
@@ -19,7 +19,6 @@ type KeyListProps = {
     onRotate: (key: ProjectKey) => void;
     onEdit: (key: ProjectKey) => void;
     onToggle: (key: ProjectKey) => void;
-    onReveal: (key: ProjectKey) => void;
     /** True while the request of this action of this key runs. */
     busy: (action: KeyAction, key: ProjectKey) => boolean;
 };
@@ -27,75 +26,31 @@ type KeyListProps = {
 function KeyValue({
     projectKey,
     canManage,
-    onReveal,
-    busy,
 }: {
     projectKey: ProjectKey;
-} & Pick<KeyListProps, 'canManage' | 'onReveal' | 'busy'>) {
-    if (projectKey.dsn) {
-        return (
-            <CopyField
-                value={projectKey.dsn}
-                label={`Copy the DSN of ${projectKey.name}`}
-                muted={!projectKey.is_active}
-            />
-        );
-    }
-
+} & Pick<KeyListProps, 'canManage'>) {
     if (!projectKey.masked) {
-        const noun = projectKey.kind === 'rustybar' ? 'key' : 'token';
-
         return (
             <CopyField
                 value={projectKey.public_key}
-                label={`Copy the ${noun} ${projectKey.name}`}
+                label={`Copy the key ${projectKey.name}`}
                 muted={!projectKey.is_active}
             />
         );
     }
 
-    // A Mothtrap server key: the database holds only its digest, so the
-    // props hold its hint, and nobody can see the key again.
-    if (projectKey.kind === 'rustybar') {
-        return (
-            <div className="flex min-w-0 flex-col gap-1">
-                <code className="truncate font-mono text-[0.8125rem] text-muted-foreground">
-                    {projectKey.public_key}
-                </code>
-                <p className="text-sm text-muted-foreground">
-                    {canManage
-                        ? 'Mothtrap shows a server key one time, when it is new. Rotate this key to see a new value.'
-                        : 'Mothtrap shows a server key one time, when it is new. Only an owner or an admin can rotate it.'}
-                </p>
-            </div>
-        );
-    }
-
-    // A Rollbar server token: the props hold a masked value only.
+    // A server key: the database holds only its digest, so the props hold
+    // its hint, and nobody can see the key again.
     return (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 flex-col gap-1">
-                <code className="truncate font-mono text-[0.8125rem] text-muted-foreground">
-                    {projectKey.public_key}
-                </code>
-                <p className="text-sm text-muted-foreground">
-                    {canManage
-                        ? 'Reveal shows the full server token one time. Mothtrap asks for your password first.'
-                        : 'Only an owner or an admin can see this server token.'}
-                </p>
-            </div>
-            {canManage && (
-                <Button
-                    size="sm"
-                    variant="outline"
-                    className={KEY_BUTTON_CLASS}
-                    loading={busy('reveal', projectKey)}
-                    onClick={() => onReveal(projectKey)}
-                >
-                    <Eye aria-hidden />
-                    Reveal <span className="sr-only">{projectKey.name}</span>
-                </Button>
-            )}
+        <div className="flex min-w-0 flex-col gap-1">
+            <code className="truncate font-mono text-[0.8125rem] text-muted-foreground">
+                {projectKey.public_key}
+            </code>
+            <p className="text-sm text-muted-foreground">
+                {canManage
+                    ? 'Mothtrap shows a server key one time, when it is new. Rotate this key to see a new value.'
+                    : 'Mothtrap shows a server key one time, when it is new. Only an owner or an admin can rotate it.'}
+            </p>
         </div>
     );
 }
@@ -181,7 +136,6 @@ export function KeyList({
     onRotate,
     onEdit,
     onToggle,
-    onReveal,
     busy,
 }: KeyListProps) {
     return (
@@ -269,12 +223,7 @@ export function KeyList({
                             origins={key.allowed_origins}
                         />
                     )}
-                    <KeyValue
-                        projectKey={key}
-                        canManage={canManage}
-                        onReveal={onReveal}
-                        busy={busy}
-                    />
+                    <KeyValue projectKey={key} canManage={canManage} />
                 </li>
             ))}
         </ul>

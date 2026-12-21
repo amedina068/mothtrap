@@ -1,8 +1,10 @@
 # Move from Rollbar to the Mothtrap SDKs
 
-Mothtrap v0.4.0 deprecates the Rollbar route (`POST /api/1/item/`). v1.0.0 removes it. This guide moves an app from a Rollbar SDK to a Mothtrap SDK. The issues of a rollbar-laravel or rollbar-php app stay the same issues (see [The grouping bridge](#the-grouping-bridge)).
+This guide moves an app from a Rollbar SDK to a Mothtrap SDK. It gives the Rollbar option names and the Mothtrap option names side by side.
 
-The Mothtrap SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later.
+Mothtrap v0.9.0 and later versions do not accept the Rollbar SDKs. v0.9.0 removed the Rollbar route (`POST /api/1/item/`). A request to this route gets the normal 404 of the app. If an app sends to Mothtrap with a Rollbar SDK, move the app before you upgrade the server to v0.9.0.
+
+The Mothtrap SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later.
 
 ## Contents
 
@@ -10,11 +12,11 @@ The Mothtrap SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each
 - [Before you start](#before-you-start)
 - [Laravel: from rollbar-laravel](#laravel-from-rollbar-laravel)
 - [Plain PHP: from rollbar-php](#plain-php-from-rollbar-php)
-- [The browser and Vue: from rollbar.js](#the-browser-and-vue-from-rollbarjs)
+- [The browser, Vue and React: from rollbar.js](#the-browser-vue-and-react-from-rollbarjs)
+- [Node.js and Python](#nodejs-and-python)
 - [Deploy and make sure that it works](#deploy-and-make-sure-that-it-works)
 - [Clean up, one week later](#clean-up-one-week-later)
-- [The grouping bridge](#the-grouping-bridge)
-- [Keep a Rollbar SDK until v1.0.0](#keep-a-rollbar-sdk-until-v100)
+- [The issues after the move](#the-issues-after-the-move)
 
 ## The packages
 
@@ -24,7 +26,8 @@ The Mothtrap SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each
 | `rollbar/rollbar` (rollbar-php) | `mothtrap/mothtrap-php` | Server key (`mts_`) |
 | `rollbar` (rollbar.js) in the browser | `@mothtrap/browser` | Browser key (`mtp_`) |
 | `rollbar` (rollbar.js) in a Vue app | `@mothtrap/vue` and `@mothtrap/browser` | Browser key (`mtp_`) |
-| `rollbar` (rollbar.js) in Node.js, `pyrollbar` | No Mothtrap SDK yet | Keep the Rollbar SDK until v1.0.0 |
+| `rollbar` (rollbar.js) in a React app | `@mothtrap/react` and `@mothtrap/browser` | Browser key (`mtp_`) |
+| `rollbar` (rollbar.js) in Node.js, `pyrollbar` | No Mothtrap SDK yet. See [Node.js and Python](#nodejs-and-python). | Server key (`mts_`) |
 
 The README of each SDK lists all its options:
 
@@ -32,14 +35,15 @@ The README of each SDK lists all its options:
 - [mothtrap-php](https://github.com/amedina068/mothtrap-php#readme)
 - [@mothtrap/browser](https://github.com/amedina068/mothtrap-js/tree/main/browser#readme)
 - [@mothtrap/vue](https://github.com/amedina068/mothtrap-js/tree/main/vue#readme)
+- [@mothtrap/react](https://github.com/amedina068/mothtrap-js/tree/main/react#readme)
 
 ## Before you start
 
-1. Upgrade the Mothtrap instance to v0.4.0 or later.
+1. If the app sends to Mothtrap with a Rollbar SDK, keep the instance on a version from v0.4.0 to v0.8.x. Upgrade to v0.9.0 after the move. If the app sends to Rollbar, use Mothtrap v0.4.0 or later.
 2. Open the project of the app. Open the Keys page.
 3. Copy the browser key (`mtp_...`).
 4. Get the server key (`mts_...`). The Keys page shows a server key one time only, when it is new or after a rotate. If you do not have the server key, rotate it, then copy the new key.
-5. Find two or three open issues of the app that occur each day. You use them after the deploy, to make sure that the issues did not split.
+5. Find two or three open issues of the app that occur each day. You use them after the deploy, to make sure that the errors arrive from the Mothtrap SDK.
 
 A project from before v0.4.0 got its server key from a migration, and nobody saw that key. Rotate the server key of such a project before you use it.
 
@@ -162,7 +166,7 @@ To publish `config/mothtrap.php`, run `php artisan vendor:publish --tag=mothtrap
    | `check_ignore` | `before_send`. Return `null` to drop the event. |
    | `max_nesting_depth` | No option. The serializer stops at depth 5. |
 
-## The browser and Vue: from rollbar.js
+## The browser, Vue and React: from rollbar.js
 
 The browser SDKs send with the browser key (`mtp_`). Never put the server key (`mts_`) in the front end. If you do, Mothtrap refuses the requests and the Keys page shows a warning.
 
@@ -210,6 +214,38 @@ The browser key is public. Each visitor of the page can read it and copy it. The
 
 4. Remove the `new Rollbar({...})` code and the Rollbar `errorHandler` of the Vue app.
 
+### A React app
+
+`@mothtrap/react` works with React 18 and React 19. Inertia (`@inertiajs/react`) is an option.
+
+1. Install the packages, and remove the `rollbar` package:
+
+   ```sh
+   npm install @mothtrap/browser @mothtrap/react
+   npm uninstall rollbar
+   ```
+
+2. Replace `new Rollbar({...})` with `init` from `@mothtrap/react`. Call it before the app renders. Then put the app in an `ErrorBoundary`:
+
+   ```jsx
+   import { createRoot } from 'react-dom/client'
+   import { ErrorBoundary, init } from '@mothtrap/react'
+   import App from './App'
+
+   init({ url: 'https://errors.example.com', key: 'mtp_...' })
+
+   createRoot(document.getElementById('root')).render(
+     <ErrorBoundary fallback={<p>Something went wrong.</p>}>
+       <App />
+     </ErrorBoundary>,
+   )
+   ```
+
+3. If the app uses the `ErrorBoundary` or the `Provider` of `@rollbar/react`, remove them and the `@rollbar/react` package.
+4. In an Inertia app, also call `instrumentInertia(router, { user })` from `@mothtrap/react/inertia`. The README of `@mothtrap/react` gives the full `createInertiaApp` code.
+
+The options of `init` are the options of `@mothtrap/browser`.
+
 ### A page with no framework
 
 1. Install the package, and remove the `rollbar` package:
@@ -254,13 +290,19 @@ The browser key is public. Each visitor of the page can read it and copy it. The
 | `rollbar.error(error)` | `captureException(error)` |
 | `rollbar.info('Text')` | `captureMessage('Text', 'info')` |
 
+## Node.js and Python
+
+`@mothtrap/node` (Node.js) and a Python SDK are in progress. They are not published yet. Until they ship, a Node.js or Python app has no supported SDK.
+
+Such an app can send its errors to the ingest protocol v1 directly, with the server key (`mts_`). [docs/ingest-v1.md](../ingest-v1.md#example-with-curl) describes the protocol and has an example with curl.
+
 ## Deploy and make sure that it works
 
 1. Deploy the app.
-2. Open the issues of "Before you start". Make sure that they get new events. The event page shows `mothtrap.php.laravel` (or `mothtrap.php`) as the SDK. No new copy of these issues appears.
-3. On the Keys page, make sure that the Rollbar token gets no new "last used" time.
+2. Find the errors of "Before you start" in the issue list. Each error makes a new issue from the Mothtrap SDK. The event page shows `mothtrap.php.laravel` (or `mothtrap.php`) as the SDK.
+3. Make sure that no event arrives from the Rollbar SDK.
 4. If the app has queue jobs, make sure that a failed job shows the job class as its transaction.
-5. If a problem occurs, roll back the deploy. The bridge works in both directions, so the issues do not split on a rollback either.
+5. If a problem occurs, roll back the deploy.
 
 ## Clean up, one week later
 
@@ -275,43 +317,13 @@ The browser key is public. Each visitor of the page can read it and copy it. The
 2. Remove the `rollbar` channel from `config/logging.php`.
 3. Remove `ROLLBAR_TOKEN` and `ROLLBAR_ENDPOINT` from `.env`, `.env.example` and the deploy secrets.
 4. If `bootstrap/providers.php` lists `RollbarServiceProvider::class`, remove it.
-5. On the Keys page, disable the Rollbar tokens of the project.
 
-When the project shows no legacy notice, the move of the app is complete. `docker exec mothtrap mothtrap doctor` lists each project that still sent Rollbar payloads in the last 7 days (the check `legacy_protocols`).
+When each app of the instance uses a Mothtrap SDK, you can upgrade the server to v0.9.0. Stop the Rollbar SDKs before the upgrade. The v0.9.0 worker drops a Rollbar item that a v0.8.x server put in the spool and did not process.
 
-## The grouping bridge
+## The issues after the move
 
-rollbar-php and the Mothtrap SDKs name the frames of a PHP trace in two forms. rollbar-php names each frame with the function that its line calls. The Mothtrap SDKs name each frame with the function that holds its line. The fingerprint reads these names, so the two SDKs give two fingerprints for one error.
+The issues and the events of the Rollbar SDK stay in the dashboard. Mothtrap keeps the events until the retention period of the project ends.
 
-For each PHP event of rollbar-php or of a Mothtrap SDK, the ingest also computes the fingerprint of the other form. The worker uses it to find the issue of the other SDK:
+The same error from a Mothtrap SDK makes a new issue. rollbar-php and the Mothtrap SDKs name the frames of a PHP trace in two forms, so the two SDKs give two fingerprints for one error. v0.9.0 removed the grouping bridge that joined these issues.
 
-- The first Mothtrap event of an error joins the issue of rollbar-php. The issue gets the new fingerprint.
-- A later rollbar-php event of the same error finds the issue in the other direction. Examples are an old server in a rolling deploy and a queue worker that did not restart.
-- No fingerprint of an existing issue changes before a new event joins it. No data migration runs.
-
-`docs/event-model.md`, "Migration bridge", gives the full rule. `docs/ingest-v1.md`, section 14, gives the protocol rule.
-
-### The known gaps of the bridge
-
-- The bridge is for PHP events only. rollbar.js and `@mothtrap/browser` name the frames in the same form, so a JavaScript event gets no bridge. A browser error can start a new issue after the move, for example when the file names of the frames differ. Resolve the old rollbar.js issues when they get no new events.
-- An event with a custom `fingerprint` gets no bridge. The SDK sends the same strings in both forms, so the issue stays.
-- The move of the names is correct only when the oldest frame of each trace has no function. A PHP trace starts at the `{main}` script, which has no function. If the worker cut the frames of a long trace (more than 250 frames), the bridge hash can differ.
-- A rollbar-php message event cannot compute the template hash. After a Mothtrap message event joins the issue, a rollbar-php event of the same message makes a new issue.
-- The bridge reads the closure names as `{closure}`. It does not find an issue of v0.3.3 with the PHP 8.4 closure names of rollbar-php.
-- v1.0.0 removes the Rollbar route and the direction "rollbar-php to Mothtrap". The direction "Mothtrap to rollbar-php" stays until v1.1.0.
-
-## Keep a Rollbar SDK until v1.0.0
-
-Until v1.0.0, Mothtrap accepts the Rollbar item API (`POST /api/1/item/` with `X-Rollbar-Access-Token`). Use it only for an app that you did not move yet. A new project has no Rollbar token. The section "Legacy keys" of the Keys page can add one.
-
-1. In your app, set the access token to the Mothtrap token.
-2. Set the endpoint of the SDK to your Mothtrap server:
-   - `rollbar/rollbar` and `rollbar/rollbar-laravel`: `endpoint` is `https://<your Mothtrap host>/api/1/`. The SDK adds `item/`. In Laravel, keep the value in `.env` (`ROLLBAR_ENDPOINT`) and write `'endpoint' => env('ROLLBAR_ENDPOINT')` in the `rollbar` channel of `config/logging.php`.
-   - `pyrollbar`: `endpoint` is `https://<your Mothtrap host>/api/1/`.
-   - `rollbar.js` in the browser and in Node: `endpoint` is `https://<your Mothtrap host>/api/1/item/`.
-3. In Laravel, the `rollbar` channel must be in the `channels` list of the `stack` channel in `config/logging.php`. `LOG_STACK=single,rollbar` in `.env` does this only when the `stack` channel reads `LOG_STACK`. If your `stack` channel has a fixed list, add `'rollbar'` to that list. Without it, Laravel sends no error to Mothtrap.
-4. To see the user of each error, set `person_fn`. For example, rollbar-laravel takes `'person_fn' => 'Auth::user'` in the `rollbar` channel.
-5. To see releases, set `code_version`, for example `'code_version' => env('APP_VERSION')`. Set `APP_VERSION` on each deploy.
-6. In a browser, use a token with the `post_client_item` scope, because each visitor can read it.
-
-Mothtrap drops a repeated item `uuid`, like Rollbar. Mothtrap does not import your old Rollbar items.
+Resolve each old Rollbar issue when it gets no new events. Mothtrap does not import your old items from Rollbar.

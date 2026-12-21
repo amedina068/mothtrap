@@ -3,8 +3,7 @@
 
 mod cli_support;
 
-use app::actions::project_keys;
-use app::models::{Organization, Project, ProjectId, User};
+use app::models::{KeyKind, KeyScope, KeyValue, Organization, Project, ProjectId, ProjectKey, User};
 use app::services::{api_tokens, two_factor};
 use cli_support::{first_project, is_mothtrap_key, is_server_key_hint, owner, run_json};
 use laravel::hash;
@@ -224,13 +223,12 @@ async fn user_password_has_no_password_option(app: Application) {
 }
 
 #[laravel::test]
-async fn project_create_returns_the_mothtrap_keys_and_the_legacy_keys_on_request(
-    app: Application,
-) -> laravel::Result<()> {
+async fn project_create_returns_the_mothtrap_keys(app: Application) -> laravel::Result<()> {
     owner().await?;
     let (code, json, _) = run_json(&app, &["project:create", "--name=Checkout", "--platform=php"]).await;
 
-    // A new project gets a server key and a browser key. The legacy fields stay, with null.
+    // A new project gets a server key and a browser key. v0.9.0 removed the Sentry and Rollbar
+    // fields.
     assert_eq!(code, 0);
     let project = &json["data"]["project"];
     assert_eq!(project["mothtrap"]["url"], "http://localhost");
@@ -252,20 +250,10 @@ async fn project_create_returns_the_mothtrap_keys_and_the_legacy_keys_on_request
     let (_, keys, raw) = run_json(&app, &["project:keys", &slug]).await;
     assert_eq!(keys["data"]["mothtrap"]["server_key"], Value::Null);
     assert!(!raw.contains(&server_key), "the CLI shows a server key one time");
-    assert_eq!(project["dsn"], Value::Null);
-    assert_eq!(project["rollbar"]["access_token"], Value::Null);
-    assert_eq!(project["rollbar"]["endpoint"], "http://localhost/api/1/");
+    assert!(project.get("dsn").is_none());
+    assert!(project.get("rollbar").is_none());
 
-    let (code, json, _) = run_json(
-        &app,
-        &[
-            "project:create",
-            "--name=Billing API",
-            "--platform=php",
-            "--legacy-keys",
-        ],
-    )
-    .await;
+    let (code, json, _) = run_json(&app, &["project:create", "--name=Billing API", "--platform=php"]).await;
 
     assert_eq!(code, 0);
     let project = &json["data"]["project"];
@@ -277,15 +265,6 @@ async fn project_create_returns_the_mothtrap_keys_and_the_legacy_keys_on_request
         project["mothtrap"]["server_key"].as_str().unwrap(),
         "mts_"
     ));
-    let dsn = project["dsn"].as_str().unwrap();
-    assert!(
-        dsn.starts_with("http://") && dsn.ends_with(&format!("@localhost/{}", project["id"])),
-        "{dsn}"
-    );
-    assert_eq!(project["rollbar"]["endpoint"], "http://localhost/api/1/");
-    assert_eq!(project["rollbar"]["item_url"], "http://localhost/api/1/item/");
-    assert_eq!(project["rollbar"]["access_token"].as_str().unwrap().len(), 32);
-    assert!(project.get("rollbar_endpoint").is_none());
     let id = project["id"].as_i64().unwrap();
     assert_eq!(
         Project::find(ProjectId::new(id)).await?.unwrap().platform.as_deref(),
@@ -295,6 +274,12 @@ async fn project_create_returns_the_mothtrap_keys_and_the_legacy_keys_on_request
     let (code, json, _) = run_json(&app, &["project:create", "--platform=php"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "missing_option");
+
+    // v0.9.0 removed the option --legacy-keys.
+    let result = app
+        .command_args(["project:create", "--name=Old", "--legacy-keys", "--json"])
+        .await;
+    assert_ne!(result.exit_code(), 0);
 
     let (code, json, _) = run_json(&app, &["project:create", "--name=X", "--organization=nope"]).await;
     assert_eq!(code, 2);
@@ -334,17 +319,31 @@ async fn a_new_instance_has_no_organization_for_a_project(app: Application) {
 #[laravel::test]
 async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> {
     owner().await?;
-    project_keys::create_legacy_keys(first_project().await?.id).await?;
+    // The Sentry key and the Rollbar token of v0.8.0 and older stay in the table, but the CLI
+    // does not show them.
+    for (name, kind, scope) in [
+        ("Default", KeyKind::Sentry, None),
+        ("Server token", KeyKind::Rollbar, Some(KeyScope::PostServerItem)),
+    ] {
+        create!(ProjectKey {
+            project_id: first_project().await?.id,
+            name: name,
+            kind: kind,
+            public_key: KeyValue::from(app::services::random::hex(16)?),
+            scope: scope,
+        })
+        .await?;
+    }
 
     let (code, json, _) = run_json(&app, &["project:list"]).await;
     assert_eq!(code, 0);
     let projects = json["data"]["projects"].as_array().unwrap();
     assert_eq!(projects.len(), 1);
     assert_eq!(projects[0]["name"], "Shop");
-    assert!(projects[0].get("dsn").is_some());
+    assert!(projects[0].get("dsn").is_none());
     assert_eq!(projects[0]["mothtrap"]["server_key"], Value::Null);
     assert!(is_server_key_hint(&projects[0]["mothtrap"]["server_key_hint"]));
-    assert_eq!(projects[0]["rollbar"]["endpoint"], "http://localhost/api/1/");
+    assert!(projects[0].get("rollbar").is_none());
     assert_eq!(projects[0]["unresolved_issues"], 0);
 
     let (code, json, _) = run_json(&app, &["project:list", "--organization=nope"]).await;
@@ -364,11 +363,8 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
             .map(|key| key["kind"].as_str().unwrap())
             .collect();
         kinds.sort_unstable();
-        assert_eq!(kinds, ["rollbar", "rollbar", "rustybar", "rustybar", "sentry"]);
-        assert_eq!(
-            json["data"]["rollbar"],
-            json!({ "endpoint": "http://localhost/api/1/", "item_url": "http://localhost/api/1/item/" })
-        );
+        assert_eq!(kinds, ["rustybar", "rustybar"]);
+        assert!(json["data"].get("rollbar").is_none());
         let mothtrap_key = |scope: &str| {
             json["data"]["keys"]
                 .as_array()
@@ -392,18 +388,7 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
         assert!(is_server_key_hint(&mothtrap_key("server")));
         assert!(is_mothtrap_key(mothtrap_key("browser").as_str().unwrap(), "mtp_"));
         assert!(!json.to_string().contains(":sha256:"), "the digest never goes out");
-        let sentry = json["data"]["keys"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|key| key["kind"] == "sentry")
-            .unwrap();
-        assert!(
-            sentry["dsn"]
-                .as_str()
-                .unwrap()
-                .contains(&format!("{}@localhost", sentry["public_key"].as_str().unwrap()))
-        );
+        assert!(!json.to_string().contains("\"dsn\""), "a key has no DSN");
     }
 
     let (code, json, _) = run_json(&app, &["project:keys", "missing"]).await;
@@ -417,7 +402,7 @@ async fn project_list_and_project_keys(app: Application) -> laravel::Result<()> 
     app.command("project:keys shop")
         .await
         .assert_successful()
-        .assert_output_contains("Rollbar endpoint (rollbar.js): http://localhost/api/1/item/");
+        .assert_output_contains("Mothtrap URL (MOTHTRAP_URL): http://localhost");
 
     Ok(())
 }

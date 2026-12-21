@@ -3,18 +3,18 @@ import { useId, type ReactNode } from 'react';
 import { CopyField } from '@/components/common/CopyButton';
 
 type SecretFieldProps = {
-    /** The name of the value, for example "Sentry DSN". */
+    /** The name of the value, for example "Mothtrap browser key". */
     label: string;
     /** Null when the project has no such value. */
     value: string | null;
-    /** Where the value goes, for example "rollbar.js". */
+    /** Where the value goes, for example "@mothtrap/browser". */
     hint?: string;
     /** The text, and an optional action, when there is no value. */
     missing?: ReactNode;
 };
 
 /**
- * One connection value of a project: a DSN, a token or a URL. The value
+ * One connection value of a project: a key or a URL. The value
  * shows in a monospace field with a copy button.
  */
 export function SecretField({

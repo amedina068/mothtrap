@@ -1,6 +1,6 @@
-//! The source maps in the worker: the lookup by release and URL (the Mothtrap browser SDK), the
-//! lookup by debug id (the Sentry JavaScript SDKs), `last_used_at`, the frames with no map, a map
-//! that does not parse, and one batch with a 5 MB map.
+//! The source maps in the worker: the lookup by release and URL (the Mothtrap browser SDK),
+//! `last_used_at`, the frames with no map, a map that does not parse, and one batch with a 5 MB
+//! map.
 
 #![allow(
     clippy::unwrap_used,
@@ -20,7 +20,6 @@ use serde_json::{Value, json};
 const URI: &str = "/api/ingest/v1/batch";
 const SERVER_KEY: &str = "mts_4f1c0e9a7b2d4c6e8a0b1c2d3e4f5a6b";
 const URL: &str = "https://shop.example.com/build/assets/app-3f9c2a1b.js";
-const DEBUG_ID: &str = "8b0f2c1d-3e4f-45a6-b7c8-d9e0f1a2b3c4";
 const AT: &str = "'2026-12-11 09:00:00'";
 
 async fn with_key(laravel: &Application) -> TestApp {
@@ -210,39 +209,6 @@ async fn two_builds_of_the_same_code_make_one_issue(laravel: Application) {
     assert_eq!(app.process().await, 2);
 
     assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
-}
-
-#[laravel::test]
-async fn a_sentry_event_finds_its_map_by_the_debug_id(laravel: Application) {
-    let mut app = TestApp::new(&laravel).await;
-    upload(&app, "other@9.9.9", "~/other.js", Some(DEBUG_ID), &fixture_map()).await;
-    let id = new_id();
-    let frame = |function: Option<&str>, column: u64| {
-        let mut frame = json!({ "abs_path": URL, "filename": URL, "lineno": 1, "colno": column });
-        if let Some(function) = function {
-            frame["function"] = json!(function);
-        }
-        frame
-    };
-    let event = json!({
-        "event_id": id,
-        "platform": "javascript",
-        "exception": { "values": [{
-            "type": "Error",
-            "value": "Card declined for order 7",
-            "stacktrace": { "frames": [frame(Some("t"), 127), frame(None, 134), frame(Some("e"), 48)] }
-        }] },
-        "debug_meta": { "images": [{ "type": "sourcemap", "code_file": URL, "debug_id": DEBUG_ID }] },
-    });
-
-    let answer = send_event(&app, &event).await;
-    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
-    assert_eq!(app.process().await, 1);
-
-    let payload = app.payload(&uuid::Uuid::parse_str(&id).unwrap().to_string()).await;
-    assert_eq!(top_frame(&payload)["filename"], "src/checkout.js");
-    assert_eq!(top_frame(&payload)["function"], "chargeCard");
-    assert_eq!(payload["debug_meta"]["images"][0]["debug_id"], DEBUG_ID);
 }
 
 #[laravel::test]

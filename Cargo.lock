@@ -2151,7 +2151,7 @@ dependencies = [
  "matchit",
  "mime_guess",
  "minijinja",
- "multer 4.0.0-rc.1",
+ "multer",
  "num-bigint 0.5.1",
  "percent-encoding",
  "regex",
@@ -2657,7 +2657,6 @@ dependencies = [
  "laravel-rust",
  "lettre",
  "mimalloc",
- "multer 3.1.0",
  "qrcode",
  "reqwest",
  "ring",
@@ -2673,23 +2672,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "multer"
-version = "3.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b"
-dependencies = [
- "bytes",
- "encoding_rs",
- "futures-util",
- "http",
- "httparse",
- "memchr",
- "mime",
- "spin",
- "version_check",
 ]
 
 [[package]]

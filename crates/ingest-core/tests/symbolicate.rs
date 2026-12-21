@@ -12,10 +12,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ingest_core::model::{Endpoint, Event, Frame};
-use ingest_core::normalize::{self, Received};
+use ingest_core::grouping;
+use ingest_core::model::{Event, Frame};
 use ingest_core::symbolicate::{self, Maps, NoMaps, SourceMap};
-use ingest_core::{grouping, time};
 use serde_json::{Value, json};
 
 const URL: &str = "https://shop.example.com/build/assets/app-3f9c2a1b.js";
@@ -52,17 +51,21 @@ impl Maps for ByDebugId {
     }
 }
 
-/// The Sentry event of the stack of `stack.txt`, oldest frame first, on the URL of the shop.
-fn sentry_event(extra: Value) -> Event {
+/// The event of the stack of `stack.txt` in the model, oldest frame first, on the URL of the shop.
+fn js_event(extra: Value) -> Event {
     let frame = |function: Option<&str>, column: u64| {
-        let mut frame = json!({ "abs_path": URL, "filename": URL, "lineno": 1, "colno": column });
+        let mut frame = json!({ "abs_path": URL, "filename": URL, "lineno": 1, "colno": column, "in_app": true });
         if let Some(function) = function {
             frame["function"] = json!(function);
         }
         frame
     };
     let mut raw = json!({
+        "event_id": "f0e1d2c3-b4a5-4968-8776-655443322110",
+        "timestamp": "2026-12-18T10:00:00.000000Z",
+        "received_at": "2026-12-18T10:00:00.000000Z",
         "platform": "javascript",
+        "level": "error",
         "release": "shop@1.4.0",
         "exception": { "values": [{
             "type": "Error",
@@ -76,18 +79,13 @@ fn sentry_event(extra: Value) -> Event {
                 frame(None, 134),
                 frame(Some("e"), 48),
             ] }
-        }] }
+        }] },
+        "source": { "protocol": "rustybar", "endpoint": "batch" }
     });
     if let (Value::Object(raw), Value::Object(extra)) = (&mut raw, extra) {
         raw.extend(extra);
     }
-    let received = Received {
-        event_id: "f0e1d2c3-b4a5-4968-8776-655443322110".into(),
-        received_at: time::parse_text("2026-12-18 10:00:00").unwrap(),
-        client_ip: None,
-        endpoint: Endpoint::Envelope,
-    };
-    normalize::sentry::normalize(&raw, &received).unwrap()
+    serde_json::from_value(raw).expect("a valid event of the model")
 }
 
 fn frames(event: &Event) -> &[Frame] {
@@ -100,7 +98,7 @@ fn frames(event: &Event) -> &[Frame] {
 
 #[test]
 fn a_map_found_by_the_tilde_name_gives_the_original_frames() {
-    let mut event = sentry_event(json!({}));
+    let mut event = js_event(json!({}));
     let mut maps = ByName(HashMap::from([("~/build/assets/app-3f9c2a1b.js".to_owned(), map())]));
 
     let changed = symbolicate::symbolicate(&mut event, &mut maps);
@@ -162,17 +160,9 @@ fn a_map_found_by_the_tilde_name_gives_the_original_frames() {
 
 #[test]
 fn a_map_found_by_the_debug_id_of_debug_meta_gives_the_same_frames() {
-    let images = json!({ "debug_meta": { "images": [
-        { "type": "sourcemap", "code_file": URL, "debug_id": DEBUG_ID.to_uppercase() },
-        { "type": "macho", "code_file": "/usr/lib/libc.dylib", "debug_id": DEBUG_ID },
-    ] } });
-    let mut event = sentry_event(images);
-    let meta = event
-        .debug_meta
-        .as_ref()
-        .expect("the model keeps the source map images");
-    assert_eq!(meta.images.len(), 1);
-    assert_eq!(meta.images[0].debug_id, DEBUG_ID);
+    let images =
+        json!({ "debug_meta": { "images": [{ "type": "sourcemap", "code_file": URL, "debug_id": DEBUG_ID }] } });
+    let mut event = js_event(images);
 
     assert_eq!(symbolicate::symbolicate(&mut event, &mut ByDebugId(map())), 5);
     assert_eq!(frames(&event)[6].function.as_deref(), Some("chargeCard"));
@@ -180,7 +170,7 @@ fn a_map_found_by_the_debug_id_of_debug_meta_gives_the_same_frames() {
 
 #[test]
 fn with_no_map_the_frames_stay_minified() {
-    let mut event = sentry_event(json!({}));
+    let mut event = js_event(json!({}));
     let before = event.clone();
 
     assert_eq!(symbolicate::symbolicate(&mut event, &mut NoMaps), 0);
@@ -190,8 +180,8 @@ fn with_no_map_the_frames_stay_minified() {
 
 #[test]
 fn the_grouping_of_symbolicated_events_is_the_same_across_bundle_names() {
-    let mut first = sentry_event(json!({}));
-    let mut second = sentry_event(json!({}));
+    let mut first = js_event(json!({}));
+    let mut second = js_event(json!({}));
     let other_url = "https://shop.example.com/build/assets/app-77aa00ff.js";
     for frame in &mut second.exception.as_mut().unwrap().values[0]
         .stacktrace
@@ -225,7 +215,7 @@ fn the_grouping_of_symbolicated_events_is_the_same_across_bundle_names() {
 
 #[test]
 fn a_frame_on_a_line_with_no_mapping_stays_minified() {
-    let mut event = sentry_event(json!({}));
+    let mut event = js_event(json!({}));
     for frame in &mut event.exception.as_mut().unwrap().values[0]
         .stacktrace
         .as_mut()
@@ -273,7 +263,7 @@ fn measure_a_5_mb_map() {
         json!({ "debug_meta": { "images": [{ "type": "sourcemap", "code_file": URL, "debug_id": DEBUG_ID }] } });
     let mut changed = 0;
     for index in 0..100 {
-        let mut event = sentry_event(images.clone());
+        let mut event = js_event(images.clone());
         let stack = event.exception.as_mut().unwrap().values[0].stacktrace.as_mut().unwrap();
         stack.frames = vec![stack.frames[6].clone()];
         stack.frames[0].lineno = Some(1000 + index * 700);

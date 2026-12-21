@@ -3,8 +3,11 @@
 #
 # The checks:
 #   - The first start makes the key file (mode 600) and the setup URL.
-#   - The ingest gives early answers to large bodies: 401, 403, 413 and 429.
-#     It never answers 502. A gzip bomb with no key is not decoded.
+#   - The ingest route of the protocol v1 (/api/ingest/v1/batch) gives early
+#     answers to large bodies: 401, 403, 413 and 429. It never answers 502.
+#     A gzip bomb with no key is not decoded. An event of more than 1 MiB
+#     gets the item error item_too_large.
+#   - The removed Sentry and Rollbar routes answer 404.
 #   - /healthz shows only the status to a remote client, and the full JSON
 #     on the loopback of the container. /ingest/healthz is the same route.
 #   - The worker writes an event to the database.
@@ -98,18 +101,31 @@ else
     fail "CACHE_STORE=file printed $warnings warning lines, expected 1"
 fi
 
-sentry_key=5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c
-limited_key=6a4b2c1d9e8f7a6b5c4d3e2f1a0b9c8d
-rollbar_token=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d
+# The keys of the ingest protocol v1. The database keeps only the digest of a
+# server key, and a browser key in full. These keys are test values for this
+# container only.
+server_key=mts_5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c
+limited_key=mts_6a4b2c1d9e8f7a6b5c4d3e2f1a0b9c8d
+browser_key=mtp_1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d
+unknown_key=mts_00000000000000000000000000000000
+batch_url="$base/api/ingest/v1/batch"
 now="2026-12-11 09:00:00"
 sql() { docker exec "$name" sqlite3 -cmd ".timeout 10000" /data/database.sqlite "$1"; }
+# The stored value of a server key, as actions::project_keys::digest makes it:
+# the prefix, the last 4 characters, ":sha256:" and the base64url SHA-256.
+digest() {
+    python3 -c 'import base64, hashlib, sys
+key = sys.argv[1]
+hash = base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()).rstrip(b"=").decode()
+print(key[:4] + key[-4:] + ":sha256:" + hash)' "$1"
+}
 sql "
 INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES (900, 'Example', 'example-test', '$now', '$now');
 INSERT INTO projects (id, organization_id, name, slug, created_at, updated_at) VALUES (900, 900, 'Shop', 'shop', '$now', '$now');
 INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, rate_limit_per_minute, created_at, updated_at) VALUES
-  (900, 'Default', 'sentry', '$sentry_key', NULL, 1, NULL, '$now', '$now'),
-  (900, 'Limited', 'sentry', '$limited_key', NULL, 1, 1, '$now', '$now'),
-  (900, 'Server', 'rollbar', '$rollbar_token', 'post_server_item', 1, NULL, '$now', '$now');
+  (900, 'Server', 'rustybar', '$(digest "$server_key")', 'server', 1, NULL, '$now', '$now'),
+  (900, 'Limited', 'rustybar', '$(digest "$limited_key")', 'server', 1, 1, '$now', '$now'),
+  (900, 'Browser', 'rustybar', '$browser_key', 'browser', 1, NULL, '$now', '$now');
 "
 # The ingest reads the keys again every 5 seconds.
 sleep 7
@@ -121,10 +137,16 @@ import gzip, json, os, sys
 work = sys.argv[1]
 
 
-def envelope(event):
-    data = json.dumps(event).encode()
-    header = json.dumps({"type": "event", "length": len(data)}).encode()
-    return b"{}\n" + header + b"\n" + data + b"\n"
+def batch(*events):
+    items = [{"type": "event", "data": event} for event in events]
+    return json.dumps({"sdk": {"name": "mothtrap.image-test", "version": "1.0.0"}, "items": items}).encode()
+
+
+def message(text, size=0):
+    event = {"platform": "python", "message": {"formatted": text}}
+    if size:
+        event["extra"] = {"padding": "x" * size}
+    return event
 
 
 def write(name, data):
@@ -132,16 +154,14 @@ def write(name, data):
         f.write(data)
 
 
-attachment = b'{"type":"attachment","length":5000000}\n' + b"a" * 5_000_000 + b"\n"
-write("envelope-6mb", envelope({"message": "x" * 900_000}) + attachment)
-write("event-2mb.envelope", envelope({"message": "x" * 2_000_000}))
-write("event-400kb", json.dumps({"message": "x" * 400_000}).encode())
-write("event-900kb", json.dumps({"message": "x" * 900_000}).encode())
-write("event-5mb", json.dumps({"message": "x" * 5_000_000}).encode())
-write("item-2mb", json.dumps({"data": {"body": {"message": {"body": "x" * 2_000_000}}}}).encode())
-write("item-500kb", json.dumps({"data": {"body": {"message": {"body": "x" * 500_000}}}}).encode())
+write("batch-6mb", batch(*[message("Large", 900_000) for _ in range(7)]))
+write("batch-400kb", batch(message("Rate limit test", 400_000)))
+write("batch-900kb", batch(message("No key test", 900_000)))
+write("batch-item-2mb", batch(message("Large item", 2_000_000)))
+write("body-25mb", b"x" * 25 * 1024 * 1024)
 write("body-60mb", b"x" * 60 * 1024 * 1024)
-write("event-small", json.dumps({"message": "Image test", "platform": "python"}).encode())
+write("batch-small", batch(message("Image test")))
+write("legacy-small", json.dumps({"message": "Legacy route test"}).encode())
 
 # A gzip body of about 1 MiB that decodes to about 1 GiB of "{}" lines.
 member = gzip.compress(b"{}\n" * 350_000, 9)
@@ -164,43 +184,51 @@ check() {
     fi
 }
 
-check "403 for an envelope of 6 MB with an unknown key" 403 \
-    --data-binary @"$work/envelope-6mb" -H 'Content-Type: application/x-sentry-envelope' \
-    "$base/api/900/envelope/?sentry_key=00000000000000000000000000000000"
-check "403 for a store body of 900 KB with no key" 403 \
-    --data-binary @"$work/event-900kb" -H 'Content-Type: application/json' \
-    "$base/api/900/store/"
-check "413 for a store body of 5 MB with no key (the size check comes first)" 413 \
-    --data-binary @"$work/event-5mb" -H 'Content-Type: application/json' \
-    "$base/api/900/store/"
-check "413 for an envelope event of 2 MB" 413 \
-    --data-binary @"$work/event-2mb.envelope" -H 'Content-Type: text/plain' \
-    "$base/api/900/envelope/?sentry_key=$sentry_key"
-check "413 for a Rollbar item of 2 MB" 413 \
-    --data-binary @"$work/item-2mb" -H 'Content-Type: application/json' \
-    -H "X-Rollbar-Access-Token: $rollbar_token" "$base/api/1/item/"
-check "401 for a Rollbar item of 500 KB with no token" 401 \
-    --data-binary @"$work/item-500kb" -H 'Content-Type: application/json' \
-    "$base/api/1/item/"
+check "403 for a batch of 6 MB with an unknown key" 403 \
+    --data-binary @"$work/batch-6mb" -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $unknown_key" "$batch_url"
+check "401 for a batch of 900 KB with no key" 401 \
+    --data-binary @"$work/batch-900kb" -H 'Content-Type: application/json' "$batch_url"
+check "413 for a body of 25 MB with no key (the size check comes first)" 413 \
+    --data-binary @"$work/body-25mb" -H 'Content-Type: application/json' "$batch_url"
+check "422 for a batch with an event of 2 MB" 422 \
+    --data-binary @"$work/batch-item-2mb" -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $server_key" "$batch_url"
+if ! grep -q '"item_too_large"' "$work/answer"; then
+    fail "the answer for an event of 2 MB has no item_too_large item error"
+fi
 check "413 for a body of 60 MB" 413 \
     --data-binary @"$work/body-60mb" -H 'Content-Type: text/plain' \
-    "$base/api/900/envelope/?sentry_key=$sentry_key"
-check "200 for the first event of a key with a limit of 1" 200 \
-    --data-binary @"$work/event-400kb" -H 'Content-Type: application/json' \
-    "$base/api/900/store/?sentry_key=$limited_key"
+    -H "Authorization: Bearer $server_key" "$batch_url"
+check "403 for a server key in the query" 403 \
+    --data-binary @"$work/batch-small" -H 'Content-Type: application/json' \
+    "$batch_url?key=$server_key"
+check "202 for the first event of a key with a limit of 1" 202 \
+    --data-binary @"$work/batch-400kb" -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $limited_key" "$batch_url"
 check "429 for the second event of that key" 429 \
-    --data-binary @"$work/event-400kb" -H 'Content-Type: application/json' \
-    "$base/api/900/store/?sentry_key=$limited_key"
-if ! grep -qi '^retry-after:' "$work/headers" || ! grep -qi '^x-sentry-rate-limits:' "$work/headers"; then
-    fail "the 429 has no Retry-After or X-Sentry-Rate-Limits header"
+    --data-binary @"$work/batch-400kb" -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $limited_key" "$batch_url"
+if ! grep -qi '^retry-after: [0-9]' "$work/headers" \
+    || ! grep -qi '^mothtrap-rate-limits: [0-9]*::key:rate_limited' "$work/headers" \
+    || ! grep -qi '^ratelimit-limit: 1[^0-9]' "$work/headers" \
+    || ! grep -qi '^ratelimit-remaining: 0[^0-9]' "$work/headers"; then
+    fail "the 429 has no Retry-After, Mothtrap-Rate-Limits or RateLimit-* headers of the key"
+    grep -i 'retry-after\|rate-\{0,1\}limit' "$work/headers" || true
 fi
-check "403 for a gzip bomb with no key (no decode)" 403 \
-    --data-binary @"$work/bomb.gz" -H 'Content-Type: application/x-sentry-envelope' \
-    -H 'Content-Encoding: gzip' --max-time 5 "$base/api/900/envelope/"
+check "401 for a gzip bomb with no key (no decode)" 401 \
+    --data-binary @"$work/bomb.gz" -H 'Content-Type: application/json' \
+    -H 'Content-Encoding: gzip' --max-time 5 "$batch_url"
 check "403 for a gzip bomb with an unknown key (no decode)" 403 \
-    --data-binary @"$work/bomb.gz" -H 'Content-Type: application/x-sentry-envelope' \
-    -H 'Content-Encoding: gzip' --max-time 5 \
-    "$base/api/900/envelope/?sentry_key=00000000000000000000000000000000"
+    --data-binary @"$work/bomb.gz" -H 'Content-Type: application/json' \
+    -H 'Content-Encoding: gzip' --max-time 5 -H "Authorization: Bearer $unknown_key" "$batch_url"
+
+# v0.9.0 removed the Sentry and the Rollbar routes. They get the 404 of the app.
+check "404 for the removed Rollbar route /api/1/item/" 404 \
+    --data-binary @"$work/legacy-small" -H 'Content-Type: application/json' "$base/api/1/item/"
+check "404 for the removed Sentry route /api/900/envelope/" 404 \
+    --data-binary @"$work/legacy-small" -H 'Content-Type: application/x-sentry-envelope' \
+    "$base/api/900/envelope/"
 
 # A remote client gets only the status. The loopback of the container gets
 # the full JSON (docs/ingest-health.md).
@@ -218,9 +246,9 @@ else
     fail "127.0.0.1:8080/healthz in the container does not show the full JSON"
 fi
 
-check "200 for a small event" 200 \
-    --data-binary @"$work/event-small" -H 'Content-Type: application/json' \
-    "$base/api/900/store/?sentry_key=$sentry_key"
+check "202 for a small event with the browser key in the query" 202 \
+    --data-binary @"$work/batch-small" -H 'Content-Type: text/plain;charset=UTF-8' \
+    "$batch_url?key=$browser_key"
 
 # The worker writes the event to the database.
 sleep 3
@@ -242,9 +270,9 @@ docker exec "$name" s6-svc -r /run/service/mothtrap-web
 sleep 3
 wait_up
 pid=$(web_pid)
-check "200 for an event while the ingest waits for the schema" 200 \
-    --data-binary '{"message":"Schema wait test","platform":"python"}' -H 'Content-Type: application/json' \
-    "$base/api/900/store/?sentry_key=$sentry_key"
+check "202 for an event while the ingest waits for the schema" 202 \
+    --data-binary '{"items":[{"type":"event","data":{"platform":"python","message":{"formatted":"Schema wait test"}}}]}' \
+    -H 'Content-Type: application/json' -H "Authorization: Bearer $server_key" "$batch_url"
 check "200 for /up while the ingest waits for the schema" 200 "$base/up"
 sleep 3
 if docker logs "$name" 2>&1 | grep -q 'waiting for the schema' \
@@ -327,8 +355,9 @@ stop_events="SELECT COUNT(*) FROM events WHERE issue_id IN (SELECT id FROM issue
 events_before=$(sql "$stop_events")
 sent=0
 while [ "$sent" -lt 20 ]; do
-    check "200 for a stop test event" 200 --data-binary '{"message":"Stop test","platform":"python"}' \
-        -H 'Content-Type: application/json' "$base/api/900/store/?sentry_key=$sentry_key" > /dev/null
+    check "202 for a stop test event" 202 \
+        --data-binary '{"items":[{"type":"event","data":{"platform":"python","message":{"formatted":"Stop test"}}}]}' \
+        -H 'Content-Type: application/json' -H "Authorization: Bearer $server_key" "$batch_url" > /dev/null
     sent=$((sent + 1))
 done
 times=""

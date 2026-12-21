@@ -19,7 +19,7 @@ describe('projects/Index', () => {
         resetInertiaMock();
     });
 
-    it('shows the Legacy SDK badge only on a project with legacy traffic', () => {
+    it('shows a card for each project with its platform', () => {
         render(
             <Index
                 projects={[
@@ -28,14 +28,12 @@ describe('projects/Index', () => {
                         name: 'Api',
                         slug: 'api',
                         platform: 'laravel',
-                        legacy_sdk: false,
                     },
                     {
                         id: 2,
                         name: 'Shop',
                         slug: 'shop',
                         platform: 'vue',
-                        legacy_sdk: true,
                     },
                 ]}
                 stats={[]}
@@ -45,7 +43,8 @@ describe('projects/Index', () => {
 
         const cards = screen.getAllByRole('listitem');
         expect(cards).toHaveLength(2);
-        expect(within(cards[0]).queryByText('Legacy SDK')).toBeNull();
-        expect(within(cards[1]).getByText('Legacy SDK')).toBeVisible();
+        expect(within(cards[0]).getByText('laravel')).toBeVisible();
+        expect(within(cards[1]).getByText('vue')).toBeVisible();
+        expect(screen.queryByText('Legacy SDK')).toBeNull();
     });
 });

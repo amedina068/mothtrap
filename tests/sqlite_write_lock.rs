@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use app::actions::invitations::{self, Joiner};
 use app::actions::issues::{self, IssueStateChange};
 use app::models::{IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Role, User};
-use ingest_support::{TestApp, new_id, send_event, sentry_event};
+use ingest_support::{TestApp, error_event, new_id, send_event};
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -57,7 +57,7 @@ async fn app_writes_do_not_fail_while_the_ingest_writes(app: Application) -> lar
     app.command("migrate --force").await.assert_successful();
 
     let mut ingest = TestApp::new(&app).await;
-    send_event(&ingest, &sentry_event(&new_id(), "KeyError", "checkout", 10)).await;
+    send_event(&ingest, &error_event(&new_id(), "KeyError", "checkout", 10)).await;
     ingest.process().await;
 
     let issue_id = IssueId::new(ingest.count("SELECT MIN(id) FROM issues").await);
@@ -86,7 +86,7 @@ async fn app_writes_do_not_fail_while_the_ingest_writes(app: Application) -> lar
             } else {
                 "checkout".to_owned()
             };
-            send_event(&ingest, &sentry_event(&new_id(), "KeyError", &function, 10)).await;
+            send_event(&ingest, &error_event(&new_id(), "KeyError", &function, 10)).await;
             ingest.process().await;
         }
     };

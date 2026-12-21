@@ -4,7 +4,9 @@
 mod support;
 
 use app::actions::project_keys;
-use app::models::{IssueComment, KeyScope, Organization, PersonalAccessToken, Project, ProjectKey, Role, User, UserId};
+use app::models::{
+    IssueComment, KeyKind, KeyScope, Organization, PersonalAccessToken, Project, ProjectKey, Role, User, UserId,
+};
 use app::services::api_tokens;
 use laravel::db::{self, col, values};
 use laravel::model::{create, update};
@@ -155,7 +157,16 @@ async fn the_guard_refuses_bad_tokens(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn the_projects(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
-    project_keys::create_legacy_keys(project.id).await?;
+    // The Sentry key and the Rollbar token of v0.8.0 and older stay in the table, but the API
+    // does not show them.
+    key(&project, "Default", KeyKind::Sentry, None).await?;
+    key(
+        &project,
+        "Server token",
+        KeyKind::Rollbar,
+        Some(KeyScope::PostServerItem),
+    )
+    .await?;
     let other = create!(Organization {
         name: "Other",
         slug: "other"
@@ -177,16 +188,10 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
         .token(&token)
         .await
         .assert_ok()
-        .assert_json_path("data.connection.rollbar.endpoint", "http://localhost/api/1/")
-        .assert_json_path("data.connection.rollbar.item_url", "http://localhost/api/1/item/")
-        .assert_json_missing_path("data.connection.rollbar_endpoint")
+        .assert_json_missing_path("data.connection.dsn")
+        .assert_json_missing_path("data.connection.rollbar")
         .json();
 
-    // A read token of an owner gets the masked server token: it needs projects:write.
-    assert_eq!(
-        body["data"]["connection"]["rollbar"]["access_token_masked"],
-        json!(true)
-    );
     // The database holds only the digest of the server key, so a show has its hint only.
     let mothtrap = &body["data"]["connection"]["mothtrap"];
     assert_eq!(mothtrap["url"], json!("http://localhost"));
@@ -235,29 +240,6 @@ async fn the_projects(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn an_owner_write_token_sees_the_server_token(app: Application) -> laravel::Result<()> {
-    let (user, _, project) = workspace(Role::Owner).await?;
-    project_keys::create_legacy_keys(project.id).await?;
-    let token = token(&user, &["projects:write"]).await;
-
-    app.get(format!("/api/v1/projects/{}", project.id))
-        .token(&token)
-        .await
-        .assert_ok()
-        .assert_json_path("data.connection.rollbar.access_token_masked", false)
-        .assert_json_path_where("data.connection.rollbar.access_token", |token: String| {
-            token.len() == 32 && !token.contains('•')
-        })
-        // Also an owner with projects:write gets only the hint of the server key.
-        .assert_json_path("data.connection.mothtrap.server_key", Value::Null)
-        .assert_json_path_where("data.connection.mothtrap.server_key_hint", |hint: Value| {
-            is_server_key_hint(&hint)
-        });
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Admin).await?;
     let token = token(&user, &["projects:write"]).await;
@@ -278,10 +260,8 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .assert_json_path_where("data.connection.mothtrap.browser_key", |key: String| {
             is_mothtrap_key(&key, "mtp_")
         })
-        // A new project gets no Sentry key and no Rollbar token. The fields stay, with null.
-        .assert_json_path("data.connection.dsn", Value::Null)
-        .assert_json_path("data.connection.rollbar.access_token", Value::Null)
-        .assert_json_path("data.connection.rollbar.access_token_masked", false);
+        .assert_json_missing_path("data.connection.dsn")
+        .assert_json_missing_path("data.connection.rollbar");
 
     // The create answer has the full server key one time. A show has its hint only.
     let created = created.json();
@@ -723,7 +703,7 @@ async fn the_events(app: Application) -> laravel::Result<()> {
         .assert_json_path("data.event.event_id", ids[0].clone())
         .assert_json_path("data.issue.id", issue);
 
-    // Sentry SDKs log the id with no hyphens.
+    // An id with no hyphens also finds the event, as the old Sentry SDKs logged it.
     app.get(format!(
         "/api/v1/projects/{}/events/{}",
         project.id,

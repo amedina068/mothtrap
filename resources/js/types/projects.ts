@@ -37,21 +37,19 @@ export type ProjectKey = {
     id: number;
     name: string;
     // The stored kind of a Mothtrap key keeps the name of v0.4.0.
-    kind: 'rustybar' | 'sentry' | 'rollbar';
+    kind: 'rustybar';
     /**
      * The hint of a server key (the database holds only its digest), or the
-     * masked value of a post_server_item token. See `masked`.
+     * full browser key. See `masked`.
      */
     public_key: string;
-    /** True for a server key and a post_server_item token. The page always masks them. */
+    /** True for a server key. The page always masks it. */
     masked: boolean;
-    scope:
-        'server' | 'browser' | 'post_server_item' | 'post_client_item' | null;
+    scope: 'server' | 'browser';
     is_active: boolean;
     rate_limit_per_minute: number | null;
     last_used_at: string | null;
     created_at: string | null;
-    dsn: string | null;
     /**
      * The time of the last request with this server key from a browser page.
      * Null for each other key, and after a rotate.
@@ -65,31 +63,13 @@ export type ProjectKey = {
 };
 
 /**
- * The `server_token` flash of a create or a rotate of a server key, or of a
- * create, rotate or reveal of a server token. It shows one time.
+ * The `server_token` flash of a new project or of a rotate of a server key.
+ * It shows one time.
  */
 export type ServerToken = { id: number; name: string; value: string };
 
 /** A row action of a project key that sends a request. */
-export type KeyAction = 'toggle' | 'reveal';
-
-/** The last use of one legacy protocol (Sentry or Rollbar) in a project. */
-export type LegacyProtocolUse = {
-    protocol: 'sentry' | 'rollbar';
-    label: string;
-    /** ISO 8601 in UTC. */
-    last_used_at: string;
-};
-
-/**
- * The notice of a project that sent Sentry or Rollbar payloads in the last
- * 7 days. The shared prop `legacy_notice` holds it on a project page.
- */
-export type LegacyNotice = {
-    project_id: number;
-    protocols: LegacyProtocolUse[];
-    migrate_url: string;
-};
+export type KeyAction = 'toggle';
 
 /** The repository link of a project, from the `repository` prop. */
 export type RepositoryLink = {

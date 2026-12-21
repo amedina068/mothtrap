@@ -72,12 +72,11 @@ async fn it_creates_the_owner_the_organization_and_a_first_project(app: Applicat
         data["project"]["mothtrap"]["browser_key"].as_str().unwrap(),
         "mtp_"
     ));
-    assert_eq!(data["project"]["dsn"], Value::Null);
-    assert_eq!(data["project"]["rollbar"]["endpoint"], "http://localhost/api/1/");
-    assert_eq!(data["project"]["rollbar"]["item_url"], "http://localhost/api/1/item/");
-    assert_eq!(data["project"]["rollbar"]["access_token"], Value::Null);
-    assert!(data["project"].get("rollbar_endpoint").is_none());
+    assert!(data["project"].get("dsn").is_none());
+    assert!(data["project"].get("rollbar").is_none());
     assert!(data["next_steps"]["mothtrap"].is_string());
+    assert!(data["next_steps"].get("sentry").is_none());
+    assert!(data["next_steps"].get("rollbar").is_none());
     assert!(
         data["login_url"]
             .as_str()
@@ -173,28 +172,15 @@ async fn users_without_an_owner_are_a_conflict(app: Application) -> laravel::Res
     Ok(())
 }
 
+/// v0.9.0 removed the option `--legacy-keys`. The command refuses it and makes no account.
 #[laravel::test]
-async fn legacy_keys_give_the_first_project_a_dsn_and_rollbar_tokens(app: Application) -> laravel::Result<()> {
-    let (code, json, _) = run_json(&app, &install(&["--legacy-keys"])).await;
+async fn the_legacy_keys_option_is_refused(app: Application) -> laravel::Result<()> {
+    let mut arguments = install(&["--legacy-keys"]);
+    arguments.push("--json");
+    let result = app.command_args(arguments).await;
 
-    assert_eq!(code, 0);
-    let project = &json["data"]["project"];
-    let dsn = project["dsn"].as_str().unwrap();
-    assert!(dsn.ends_with(&format!("@localhost/{}", project["id"])), "{dsn}");
-    assert_eq!(project["rollbar"]["access_token"].as_str().unwrap().len(), 32);
-    assert!(is_mothtrap_key(
-        project["mothtrap"]["server_key"].as_str().unwrap(),
-        "mts_"
-    ));
-    let keys = ProjectKey::query().get().await?;
-    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Sentry).count(), 1);
-    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Rollbar).count(), 2);
-    assert_eq!(keys.iter().filter(|key| key.kind == KeyKind::Rustybar).count(), 2);
-
-    // A second run finds the owner and adds no keys.
-    let (code, _, _) = run_json(&app, &install(&["--legacy-keys"])).await;
-    assert_eq!(code, 0);
-    assert_eq!(ProjectKey::query().count().await?, 5);
+    assert_ne!(result.exit_code(), 0);
+    assert_eq!(ProjectKey::query().count().await?, 0);
 
     Ok(())
 }
@@ -209,15 +195,6 @@ async fn the_text_output_shows_the_login_link_and_the_mothtrap_keys(app: Applica
         .assert_output_contains("mts_")
         .assert_output_contains("mtp_")
         .assert_output_missing("@localhost/");
-}
-
-#[laravel::test]
-async fn the_text_output_shows_the_dsn_with_legacy_keys(app: Application) {
-    app.command_args(install(&["--legacy-keys"]))
-        .await
-        .assert_successful()
-        .assert_output_contains("mts_")
-        .assert_output_contains("@localhost/");
 }
 
 #[laravel::test]

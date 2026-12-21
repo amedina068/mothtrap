@@ -6,7 +6,7 @@
 //! them oldest first, so the normalizer reverses each list. `breadcrumbs`
 //! are oldest first on the wire and in the model.
 //!
-//! Three rules of the protocol have no equivalent in the Sentry input:
+//! Three rules of the protocol need a note:
 //!
 //! - The clock correction (section 5). When `sent_at` of the batch and
 //!   `received_at` differ by more than 60 seconds, the event `timestamp` and
@@ -26,11 +26,10 @@
 use chrono::TimeDelta;
 use serde_json::{Map, Value};
 
-use super::sentry::{context_map, cookies, fingerprint, hex_id, method, pairs_map, sdk, tags};
 use super::{
-    NormalizeError, Received, boolean, context_line, cut, cut_owned, finish, form_encode, free_object, free_value,
-    level, map_newest, platform, post_context, pre_context, request_body, scalar_string, split_url, string_map, text,
-    unsigned,
+    NormalizeError, Received, boolean, context_line, context_map, cookies, cut, cut_owned, fingerprint, finish,
+    form_encode, free_object, free_value, hex_id, level, map_newest, method, pairs_map, platform, post_context,
+    pre_context, request_body, scalar_string, sdk, split_url, string_map, tags, text, unsigned,
 };
 use crate::limits::{
     KEEP_OLDEST_FRAMES, MAX_BREADCRUMB_CATEGORY_CHARS, MAX_BREADCRUMB_MESSAGE_CHARS, MAX_BREADCRUMB_TYPE_CHARS,
@@ -402,7 +401,7 @@ fn contexts(value: Option<&Value>, trace: Option<&Value>, server_facts: Object) 
     if !server_facts.is_empty() {
         contexts.other.insert(SERVER_CONTEXT.into(), server_facts);
     }
-    (!super::sentry::is_empty(&contexts)).then_some(contexts)
+    (!super::is_empty(&contexts)).then_some(contexts)
 }
 
 /// `trace`: the W3C ids in lowercase. An id with a wrong length or a

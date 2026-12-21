@@ -5,11 +5,11 @@
 #![allow(dead_code, reason = "each test binary uses only a part of these helpers")]
 
 use app::actions::create_project::create_project;
-use app::actions::project_keys::new_public_key;
 use app::models::{
     Event, Issue, IssueId, KeyKind, KeyScope, KeyValue, Level, Organization, OrganizationUser, Project, ProjectId,
     ProjectKey, Role, User, UserId,
 };
+use app::services::random;
 use app::support::{event_payload, utc as app_utc};
 use laravel::db::{self, col, values};
 use laravel::model::create;
@@ -319,7 +319,7 @@ pub async fn key(project: &Project, name: &str, kind: KeyKind, scope: Option<Key
         project_id: project.id,
         name,
         kind,
-        public_key: KeyValue::from(new_public_key()?),
+        public_key: KeyValue::from(random::hex(16)?),
         scope,
     })
     .await

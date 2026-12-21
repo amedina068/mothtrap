@@ -31,7 +31,7 @@ tags:
     description: 'The device login of the client CLI (RFC 8628). These routes need no token.'
   -
     name: Projects
-    description: 'A project receives the errors of one app. Each project has a Sentry DSN and Rollbar access tokens.'
+    description: 'A project receives the errors of one app. Each project has a Mothtrap server key and a Mothtrap browser key.'
   -
     name: Issues
     description: 'An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues.'
@@ -604,13 +604,8 @@ paths:
         `mothtrap.server_key` is null and `mothtrap.server_key_hint` names the key.
         `mothtrap.browser_key_allowed_origins` lists the allowed origins of the
         browser key. An empty list means that the key accepts each origin.
-        The answer of `POST /projects` has the full server key one time. The legacy
-        fields stay: the Sentry DSN, and the Rollbar server token with two URLs.
-        `rollbar.endpoint` is for rollbar-php, rollbar-laravel and pyrollbar.
-        `rollbar.item_url` is for rollbar.js. A project with no Sentry key or Rollbar
-        token has null in these fields. Only an owner or an admin with a
-        projects:write token gets the server token. Other callers get a masked value,
-        and `rollbar.access_token_masked` is true.
+        The answer of `POST /projects` has the full server key one time.
+        v0.9.0 removed the fields `dsn` and `rollbar` of the Sentry and Rollbar SDKs.
       summary: 'Get a project'
       tags:
         - Projects

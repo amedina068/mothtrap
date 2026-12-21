@@ -1,8 +1,10 @@
 # Move from Sentry to the Mothtrap SDKs
 
-Mothtrap v0.4.0 deprecates the Sentry routes (`POST /api/<project id>/envelope/` and `POST /api/<project id>/store/`). v1.0.0 removes them. This guide moves an app from a Sentry SDK to a Mothtrap SDK. It gives the Sentry option names and the Mothtrap option names side by side.
+This guide moves an app from a Sentry SDK to a Mothtrap SDK. It gives the Sentry option names and the Mothtrap option names side by side.
 
-The Mothtrap SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later.
+Mothtrap v0.9.0 and later versions do not accept the Sentry SDKs. v0.9.0 removed the Sentry routes (`POST /api/<project id>/envelope/` and `POST /api/<project id>/store/`). A request to one of these routes gets the normal 404 of the app. If an app sends to Mothtrap with a Sentry SDK, move the app before you upgrade the server to v0.9.0.
+
+The Mothtrap SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later.
 
 ## Contents
 
@@ -12,10 +14,11 @@ The Mothtrap SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each
 - [Plain PHP: from sentry-php](#plain-php-from-sentry-php)
 - [The browser: from @sentry/browser](#the-browser-from-sentrybrowser)
 - [Vue: from @sentry/vue](#vue-from-sentryvue)
+- [React: from @sentry/react](#react-from-sentryreact)
+- [Node.js and Python](#nodejs-and-python)
 - [Deploy and make sure that it works](#deploy-and-make-sure-that-it-works)
 - [Clean up, one week later](#clean-up-one-week-later)
 - [The issues after the move](#the-issues-after-the-move)
-- [Keep a Sentry SDK until v1.0.0](#keep-a-sentry-sdk-until-v100)
 
 ## The packages
 
@@ -25,7 +28,8 @@ The Mothtrap SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each
 | `sentry/sentry` (sentry-php) | `mothtrap/mothtrap-php` | Server key (`mts_`) |
 | `@sentry/browser` | `@mothtrap/browser` | Browser key (`mtp_`) |
 | `@sentry/vue` | `@mothtrap/vue` and `@mothtrap/browser` | Browser key (`mtp_`) |
-| `@sentry/react`, `@sentry/node`, `sentry-sdk` (Python) | No Mothtrap SDK yet | Keep the Sentry SDK until v1.0.0 |
+| `@sentry/react` | `@mothtrap/react` and `@mothtrap/browser` | Browser key (`mtp_`) |
+| `@sentry/node`, `sentry-sdk` (Python) | No Mothtrap SDK yet. See [Node.js and Python](#nodejs-and-python). | Server key (`mts_`) |
 
 The README of each SDK lists all its options:
 
@@ -33,16 +37,17 @@ The README of each SDK lists all its options:
 - [mothtrap-php](https://github.com/amedina068/mothtrap-php#readme)
 - [@mothtrap/browser](https://github.com/amedina068/mothtrap-js/tree/main/browser#readme)
 - [@mothtrap/vue](https://github.com/amedina068/mothtrap-js/tree/main/vue#readme)
+- [@mothtrap/react](https://github.com/amedina068/mothtrap-js/tree/main/react#readme)
 
 A Sentry SDK has one DSN for the back end and the front end. Mothtrap has two keys. The server key (`mts_`) is a secret for the back end. The browser key (`mtp_`) is public and goes into the front end.
 
 ## Before you start
 
-1. Upgrade the Mothtrap instance to v0.4.0 or later.
+1. If the app sends to Mothtrap with a Sentry SDK, keep the instance on a version from v0.4.0 to v0.8.x. Upgrade to v0.9.0 after the move. If the app sends to another Sentry server, use Mothtrap v0.4.0 or later.
 2. Open the project of the app. Open the Keys page.
 3. Copy the browser key (`mtp_...`).
 4. Get the server key (`mts_...`). The Keys page shows a server key one time only, when it is new or after a rotate. If you do not have the server key, rotate it, then copy the new key.
-5. Find two or three open issues of the app that occur each day. You use them after the deploy.
+5. Find two or three open issues of the app that occur each day. You use them after the deploy, to make sure that the errors arrive from the Mothtrap SDK.
 
 A project from before v0.4.0 got its server key from a migration, and nobody saw that key. Rotate the server key of such a project before you use it.
 
@@ -251,12 +256,51 @@ The options of `@mothtrap/vue` are the options of `@mothtrap/browser`, plus thes
 | `logErrors` | `logErrors` |
 | `browserTracingIntegration` with the Vue router | None. With Inertia, `instrumentInertia` adds a navigation breadcrumb and sets the transaction. |
 
+## React: from @sentry/react
+
+`@mothtrap/react` works with React 18 and React 19. Inertia (`@inertiajs/react`) is an option.
+
+1. Install the packages, and remove the Sentry package:
+
+   ```sh
+   npm install @mothtrap/browser @mothtrap/react
+   npm uninstall @sentry/react
+   ```
+
+2. Replace `Sentry.init({ dsn })` with `init` from `@mothtrap/react`. Call it before the app renders:
+
+   ```jsx
+   import { createRoot } from 'react-dom/client'
+   import { ErrorBoundary, init } from '@mothtrap/react'
+   import App from './App'
+
+   init({ url: 'https://errors.example.com', key: 'mtp_...' })
+
+   createRoot(document.getElementById('root')).render(
+     <ErrorBoundary fallback={<p>Something went wrong.</p>}>
+       <App />
+     </ErrorBoundary>,
+   )
+   ```
+
+3. Replace `Sentry.ErrorBoundary` with the `ErrorBoundary` of `@mothtrap/react`.
+4. On React 19, replace `Sentry.reactErrorHandler()` with the `reactErrorHandler()` of `@mothtrap/react`.
+5. In an Inertia app, also call `instrumentInertia(router, { user })` from `@mothtrap/react/inertia`. The README of `@mothtrap/react` gives the full `createInertiaApp` code.
+
+The options of `init` are the options of `@mothtrap/browser`. The table of [The browser: from @sentry/browser](#the-browser-from-sentrybrowser) gives them.
+
+## Node.js and Python
+
+`@mothtrap/node` (Node.js) and a Python SDK are in progress. They are not published yet. Until they ship, a Node.js or Python app has no supported SDK.
+
+Such an app can send its errors to the ingest protocol v1 directly, with the server key (`mts_`). [docs/ingest-v1.md](../ingest-v1.md#example-with-curl) describes the protocol and has an example with curl.
+
 ## Deploy and make sure that it works
 
 1. Deploy the app.
 2. Send a test. In Laravel, run `php artisan mothtrap:test`. The test issue must be there.
-3. Open the issues of "Before you start". Make sure that they get new events. The event page shows `mothtrap.php.laravel` (or `mothtrap.php`, `mothtrap.javascript.vue`) as the SDK.
-4. On the Keys page, make sure that the Sentry key gets no new "last used" time.
+3. Find the errors of "Before you start" in the issue list. Make sure that they get new events from the Mothtrap SDK. The event page shows `mothtrap.php.laravel` (or `mothtrap.php`, `mothtrap.javascript.vue`) as the SDK.
+4. Make sure that no event arrives from the Sentry SDK.
 
 ## Clean up, one week later
 
@@ -269,26 +313,15 @@ The options of `@mothtrap/vue` are the options of `@mothtrap/browser`, plus thes
 
 2. Remove `config/sentry.php` and the `sentry` log channel.
 3. Remove `SENTRY_LARAVEL_DSN` (or `SENTRY_DSN`) from `.env`, `.env.example` and the deploy secrets.
-4. On the Keys page, disable the Sentry key of the project.
 
-When the project shows no legacy notice, the move of the app is complete. `docker exec mothtrap mothtrap doctor` lists each project that still sent Sentry payloads in the last 7 days (the check `legacy_protocols`).
+When each app of the instance uses a Mothtrap SDK, you can upgrade the server to v0.9.0. Stop the Sentry SDKs before the upgrade. The v0.9.0 worker drops a Sentry event that a v0.8.x server put in the spool and did not process.
 
 ## The issues after the move
 
-The grouping bridge of Mothtrap is for rollbar-php only (`docs/event-model.md`, "Migration bridge"). A Sentry event gets no bridge:
+The issues and the events of the Sentry SDK stay in the dashboard. Mothtrap keeps the events until the retention period of the project ends. Mothtrap has no grouping bridge for Sentry events. The fingerprint of the event alone selects the issue:
 
-- sentry-php names the frames of a PHP trace as the Mothtrap SDKs do. Thus a PHP error usually keeps its issue. If the in-app rules of the two SDKs differ, the error can start a new issue. Use the same `in_app_include` and `in_app_exclude` values to keep the in-app frames the same.
+- sentry-php names the frames of a PHP trace as the Mothtrap SDKs do. Thus a PHP error can keep its issue. If the in-app rules of the two SDKs differ, the error starts a new issue. Use the same `in_app_include` and `in_app_exclude` values to keep the in-app frames the same.
 - An event with a custom `fingerprint` keeps its issue when the app sends the same strings.
 - A browser error can start a new issue after the move, for example when the file names of the frames differ.
 
-If a new issue starts, resolve the old Sentry issue when it gets no new events.
-
-## Keep a Sentry SDK until v1.0.0
-
-Until v1.0.0, Mothtrap accepts the Sentry routes. Use them only for an app that you did not move yet. A new project has no Sentry key. The section "Legacy keys" of the Keys page can add one.
-
-1. Copy the DSN of the project from the Keys page.
-2. Replace the Sentry DSN of your app with the Mothtrap DSN. Most SDKs read it from `SENTRY_DSN`. The Laravel SDK reads `SENTRY_LARAVEL_DSN`.
-3. Deploy the app. Then send an error, for example with `php artisan sentry:test`.
-
-Mothtrap drops the performance data. To save bandwidth, set `traces_sample_rate` (or `tracesSampleRate`) to `0`. Mothtrap does not import your old Sentry events.
+If a new issue starts, resolve the old Sentry issue when it gets no new events. Mothtrap does not import your old events from a Sentry server.

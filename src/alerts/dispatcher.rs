@@ -460,8 +460,8 @@ fn matches(rule: &AlertRule, kind: SignalKind, signal: &SignalRow, issue: &Issue
         .is_none_or(|min_level| severity(issue.level) >= severity(min_level))
 }
 
-/// The severity of a level: debug 1 to fatal 6. The Rollbar level `critical` is between `error`
-/// and `fatal`.
+/// The severity of a level: debug 1 to fatal 6. The level `critical` is between `error` and
+/// `fatal`.
 pub fn severity(level: Level) -> u8 {
     match level {
         Level::Debug => 1,

@@ -39,8 +39,8 @@ pub async fn index(token: ApiToken, Query(query): Query<PageQuery>) -> laravel::
 }
 
 /// `GET /api/v1/projects/{project}`: the project and the values that an SDK needs.
-pub async fn show(ApiProject { token, member }: ApiProject) -> laravel::Result<Response> {
-    data(with_connection(&member.project, member.role, &token).await?)
+pub async fn show(ApiProject { member, .. }: ApiProject) -> laravel::Result<Response> {
+    data(with_connection(&member.project).await?)
 }
 
 /// The fields of a new project. The API does not require a platform. The route needs an API token,
@@ -56,12 +56,12 @@ pub struct NewProject {
 
 /// `POST /api/v1/projects`: a project in the current organization, with its keys.
 pub async fn store(
-    ApiOrganizationManager { token, membership }: ApiOrganizationManager,
+    ApiOrganizationManager { membership, .. }: ApiOrganizationManager,
     Valid(input): Valid<NewProject>,
 ) -> laravel::Result<Response> {
     let platform = input.platform.map(Platform::as_str);
     let created = create_project_with_keys(&membership.organization, input.name.trim(), platform).await?;
-    let mut body = with_connection(&created.project, membership.role, &token).await?;
+    let mut body = with_connection(&created.project).await?;
     // The full server key shows only in this answer, one time.
     projects::with_server_key(&mut body["connection"], &created.server_key.value);
 
@@ -121,11 +121,10 @@ pub fn fields(project: &Project) -> Value {
     })
 }
 
-/// The fields and `connection`. The server token is masked unless the token user may see it.
-async fn with_connection(project: &Project, role: crate::models::Role, token: &ApiToken) -> laravel::Result<Value> {
-    let masked = !projects::token_sees_server_token(role, token);
+/// The fields and `connection`.
+async fn with_connection(project: &Project) -> laravel::Result<Value> {
     let mut body = fields(project);
-    body["connection"] = projects::connection(project, Some(masked)).await?;
+    body["connection"] = projects::connection(project).await?;
 
     Ok(body)
 }

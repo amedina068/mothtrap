@@ -1,0 +1,2000 @@
+{
+ "sent_at": "2026-12-16T02:48:22.703Z",
+ "sdk": {
+  "name": "mothtrap.python",
+  "version": "1.0.0"
+ },
+ "items": [
+  {
+   "type": "event",
+   "id": "b2b8b133-087f-4f3b-8c25-df501f2690f1",
+   "data": {
+    "timestamp": "2026-12-16T02:48:22.600Z",
+    "level": "error",
+    "platform": "python",
+    "server_name": "web-1",
+    "release": "shop@2026.12.1",
+    "environment": "production",
+    "transaction": "POST /checkout",
+    "exceptions": [
+     {
+      "type": "ValueError",
+      "message": "Order ord_5521 has no discount rate",
+      "module": "builtins",
+      "mechanism": {
+       "type": "python.capture_exception",
+       "handled": true
+      },
+      "frames": [
+       {
+        "function": "price",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 19,
+        "context": {
+         "pre": [
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:",
+          "            return sum(line[\"amount\"] for line in lines) / self.order[\"discounts\"][\"rate\"]",
+          "        except KeyError as error:"
+         ],
+         "line": "            raise ValueError(\"Order %s has no discount rate\" % self.order[\"id\"]) from error",
+         "post": []
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 23, 'parent': None}",
+         "lines": "[{'sku': 'SKU-0000', 'amount': 0}, {'sku': 'SKU-0001', 'amount': 3}, '...']",
+         "error": "KeyError('discounts')"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 12,
+        "context": {
+         "pre": [
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}",
+          "            return self.to_dict(child, depth + 1)"
+         ],
+         "line": "        return self.price(node)",
+         "post": [
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:",
+          "            return sum(line[\"amount\"] for line in lines) / self.order[\"discounts\"][\"rate\"]"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 23, 'parent': None}",
+         "depth": "24"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 22, 'parent': None}",
+         "depth": "23",
+         "child": "{'depth': 23, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 21, 'parent': None}",
+         "depth": "22",
+         "child": "{'depth': 22, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 20, 'parent': None}",
+         "depth": "21",
+         "child": "{'depth': 21, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 19, 'parent': None}",
+         "depth": "20",
+         "child": "{'depth': 20, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 18, 'parent': None}",
+         "depth": "19",
+         "child": "{'depth': 19, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 17, 'parent': None}",
+         "depth": "18",
+         "child": "{'depth': 18, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 16, 'parent': None}",
+         "depth": "17",
+         "child": "{'depth': 17, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 15, 'parent': None}",
+         "depth": "16",
+         "child": "{'depth': 16, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 14, 'parent': None}",
+         "depth": "15",
+         "child": "{'depth': 15, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 13, 'parent': None}",
+         "depth": "14",
+         "child": "{'depth': 14, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 12, 'parent': None}",
+         "depth": "13",
+         "child": "{'depth': 13, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 11, 'parent': None}",
+         "depth": "12",
+         "child": "{'depth': 12, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 10, 'parent': None}",
+         "depth": "11",
+         "child": "{'depth': 11, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 9, 'parent': None}",
+         "depth": "10",
+         "child": "{'depth': 10, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 8, 'parent': None}",
+         "depth": "9",
+         "child": "{'depth': 9, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 7, 'parent': None}",
+         "depth": "8",
+         "child": "{'depth': 8, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 6, 'parent': None}",
+         "depth": "7",
+         "child": "{'depth': 7, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 5, 'parent': None}",
+         "depth": "6",
+         "child": "{'depth': 6, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 4, 'parent': None}",
+         "depth": "5",
+         "child": "{'depth': 5, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 3, 'parent': None}",
+         "depth": "4",
+         "child": "{'depth': 4, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 2, 'parent': None}",
+         "depth": "3",
+         "child": "{'depth': 3, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 1, 'parent': None}",
+         "depth": "2",
+         "child": "{'depth': 2, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 0, 'parent': None}",
+         "depth": "1",
+         "child": "{'depth': 1, 'parent': None}"
+        }
+       },
+       {
+        "function": "to_dict",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 11,
+        "context": {
+         "pre": [
+          "",
+          "    def to_dict(self, node=None, depth=0):",
+          "        node = self.order if node is None else node",
+          "        if depth < 24:",
+          "            child = {\"depth\": depth, \"parent\": node.get(\"id\")}"
+         ],
+         "line": "            return self.to_dict(child, depth + 1)",
+         "post": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'id': 'ord_5521', 'lines': [{'sku': 'SKU-0000', 'amount': 0}, {'sku': 'SKU-0001', 'amount': 3}, {'sku': 'SKU-0002', 'amount': 6}, '...'], 'currency': 'MXN', 'customer': {'id': 'c_1201', 'segment': 'retail'}}",
+         "depth": "0",
+         "child": "{'depth': 0, 'parent': 'ord_5521'}"
+        }
+       },
+       {
+        "function": "checkout",
+        "module": "shop.views",
+        "file": "shop/views.py",
+        "abs_path": "/srv/shop/shop/views.py",
+        "line": 10,
+        "context": {
+         "pre": [
+          "        \"id\": request[\"order_id\"],",
+          "        \"lines\": [{\"sku\": \"SKU-%04d\" % n, \"amount\": n * 3} for n in range(12)],",
+          "        \"currency\": \"MXN\",",
+          "        \"customer\": {\"id\": \"c_1201\", \"segment\": \"retail\"},",
+          "    }"
+         ],
+         "line": "    return OrderSerializer(order).to_dict()",
+         "post": []
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34', 'middleware_35', 'middleware_36', 'middleware_37', 'middleware_38', 'middleware_39', 'middleware_40']}",
+         "order": "{'id': 'ord_5521', 'lines': [{'sku': 'SKU-0000', 'amount': 0}, {'sku': 'SKU-0001', 'amount': 3}, {'sku': 'SKU-0002', 'amount': 6}, '...'], 'currency': 'MXN', 'customer': {'id': 'c_1201', 'segment': 'retail'}}"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 8,
+        "context": {
+         "pre": [
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:",
+          "            return layer(request, level + 1)"
+         ],
+         "line": "        return handler(request)",
+         "post": [
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34', 'middleware_35', 'middleware_36', 'middleware_37', 'middleware_38', 'middleware_39', 'middleware_40']}",
+         "level": "40",
+         "name": "'middleware_40'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34', 'middleware_35', 'middleware_36', 'middleware_37', 'middleware_38', 'middleware_39']}",
+         "level": "39",
+         "name": "'middleware_39'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34', 'middleware_35', 'middleware_36', 'middleware_37', 'middleware_38']}",
+         "level": "38",
+         "name": "'middleware_38'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34', 'middleware_35', 'middleware_36', 'middleware_37']}",
+         "level": "37",
+         "name": "'middleware_37'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34', 'middleware_35', 'middleware_36']}",
+         "level": "36",
+         "name": "'middleware_36'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34', 'middleware_35']}",
+         "level": "35",
+         "name": "'middleware_35'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33', 'middleware_34']}",
+         "level": "34",
+         "name": "'middleware_34'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32', 'middleware_33']}",
+         "level": "33",
+         "name": "'middleware_33'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31', 'middleware_32']}",
+         "level": "32",
+         "name": "'middleware_32'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30', 'middleware_31']}",
+         "level": "31",
+         "name": "'middleware_31'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29', 'middleware_30']}",
+         "level": "30",
+         "name": "'middleware_30'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28', 'middleware_29']}",
+         "level": "29",
+         "name": "'middleware_29'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27', 'middleware_28']}",
+         "level": "28",
+         "name": "'middleware_28'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26', 'middleware_27']}",
+         "level": "27",
+         "name": "'middleware_27'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25', 'middleware_26']}",
+         "level": "26",
+         "name": "'middleware_26'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24', 'middleware_25']}",
+         "level": "25",
+         "name": "'middleware_25'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23', 'middleware_24']}",
+         "level": "24",
+         "name": "'middleware_24'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22', 'middleware_23']}",
+         "level": "23",
+         "name": "'middleware_23'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21', 'middleware_22']}",
+         "level": "22",
+         "name": "'middleware_22'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20', 'middleware_21']}",
+         "level": "21",
+         "name": "'middleware_21'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19', 'middleware_20']}",
+         "level": "20",
+         "name": "'middleware_20'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18', 'middleware_19']}",
+         "level": "19",
+         "name": "'middleware_19'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17', 'middleware_18']}",
+         "level": "18",
+         "name": "'middleware_18'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16', 'middleware_17']}",
+         "level": "17",
+         "name": "'middleware_17'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15', 'middleware_16']}",
+         "level": "16",
+         "name": "'middleware_16'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14', 'middleware_15']}",
+         "level": "15",
+         "name": "'middleware_15'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13', 'middleware_14']}",
+         "level": "14",
+         "name": "'middleware_14'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12', 'middleware_13']}",
+         "level": "13",
+         "name": "'middleware_13'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11', 'middleware_12']}",
+         "level": "12",
+         "name": "'middleware_12'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10', 'middleware_11']}",
+         "level": "11",
+         "name": "'middleware_11'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9', 'middleware_10']}",
+         "level": "10",
+         "name": "'middleware_10'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8', 'middleware_9']}",
+         "level": "9",
+         "name": "'middleware_9'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7', 'middleware_8']}",
+         "level": "8",
+         "name": "'middleware_8'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6', 'middleware_7']}",
+         "level": "7",
+         "name": "'middleware_7'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5', 'middleware_6']}",
+         "level": "6",
+         "name": "'middleware_6'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4', 'middleware_5']}",
+         "level": "5",
+         "name": "'middleware_5'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3', 'middleware_4']}",
+         "level": "4",
+         "name": "'middleware_4'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2', 'middleware_3']}",
+         "level": "3",
+         "name": "'middleware_3'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1', 'middleware_2']}",
+         "level": "2",
+         "name": "'middleware_2'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0', 'middleware_1']}",
+         "level": "1",
+         "name": "'middleware_1'"
+        }
+       },
+       {
+        "function": "layer",
+        "module": "shop.middleware",
+        "file": "shop/middleware.py",
+        "abs_path": "/srv/shop/shop/middleware.py",
+        "line": 7,
+        "context": {
+         "pre": [
+          "    # Each layer is one middleware frame in the stack trace.",
+          "    def layer(request, level=0):",
+          "        name = \"middleware_%d\" % level",
+          "        request.setdefault(\"seen\", []).append(name)",
+          "        if level < depth:"
+         ],
+         "line": "            return layer(request, level + 1)",
+         "post": [
+          "        return handler(request)",
+          "    return layer"
+         ]
+        },
+        "vars": {
+         "request": "{'order_id': 'ord_5521', 'path': '/checkout', 'method': 'POST', 'seen': ['middleware_0']}",
+         "level": "0",
+         "name": "'middleware_0'"
+        }
+       },
+       {
+        "function": "application",
+        "module": "shop.wsgi",
+        "file": "shop/wsgi.py",
+        "abs_path": "/srv/shop/shop/wsgi.py",
+        "line": 4,
+        "context": {
+         "pre": [
+          "def application(environ, start_response):",
+          "    request = parse(environ)",
+          "    try:"
+         ],
+         "line": "        response = app(request)",
+         "post": [
+          "    except Exception:",
+          "        capture_exception()",
+          "        raise",
+          "    start_response(response.status, response.headers)",
+          "    return [response.body]"
+         ]
+        }
+       },
+       {
+        "function": "handle_one_request",
+        "module": "wsgiref.handlers",
+        "file": "/usr/local/lib/python3/site-packages/wsgiref/handlers.py",
+        "abs_path": "/usr/local/lib/python3/site-packages/wsgiref/handlers.py",
+        "line": 3,
+        "context": {
+         "pre": [
+          "    def handle_one_request(self):",
+          "        environ = self.get_environ()"
+         ],
+         "line": "        result = self.application(environ, self.start_response)",
+         "post": [
+          "        try:",
+          "            for data in result:",
+          "                self.write(data)",
+          "        finally:",
+          "            self.close(result)"
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "type": "KeyError",
+      "message": "'discounts'",
+      "module": "builtins",
+      "mechanism": {
+       "type": "chained",
+       "handled": true
+      },
+      "frames": [
+       {
+        "function": "price",
+        "module": "shop.serializers",
+        "file": "shop/serializers.py",
+        "abs_path": "/srv/shop/shop/serializers.py",
+        "line": 17,
+        "context": {
+         "pre": [
+          "        return self.price(node)",
+          "",
+          "    def price(self, node):",
+          "        lines = self.order[\"lines\"]",
+          "        try:"
+         ],
+         "line": "            return sum(line[\"amount\"] for line in lines) / self.order[\"discounts\"][\"rate\"]",
+         "post": [
+          "        except KeyError as error:",
+          "            raise ValueError(\"Order %s has no discount rate\" % self.order[\"id\"]) from error"
+         ]
+        },
+        "vars": {
+         "self": "<shop.serializers.OrderSerializer object at 0x7f3a2c1b9d80>",
+         "node": "{'depth': 23, 'parent': None}",
+         "lines": "[{'sku': 'SKU-0000', 'amount': 0}, {'sku': 'SKU-0001', 'amount': 3}, '...']"
+        }
+       }
+      ]
+     }
+    ],
+    "user": {
+     "id": "u_8812"
+    },
+    "request": {
+     "method": "POST",
+     "url": "https://shop.example.com/checkout"
+    },
+    "breadcrumbs": [
+     {
+      "timestamp": "2026-12-16T02:48:22.500Z",
+      "type": "http",
+      "category": "http",
+      "message": "POST /checkout",
+      "level": "info"
+     }
+    ],
+    "contexts": {
+     "runtime": {
+      "name": "CPython",
+      "version": "3.12.8"
+     }
+    },
+    "tags": {
+     "region": "mx-central"
+    }
+   }
+  }
+ ]
+}

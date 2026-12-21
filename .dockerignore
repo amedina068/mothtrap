@@ -25,8 +25,7 @@ tests
 docker-compose*.yml
 Dockerfile
 
-# The SDK compat suite and the QA tools run next to the image, not in it.
-compat
+# The QA tools run next to the image, not in it.
 qa
 
 # The coding agents read these files. The image does not.

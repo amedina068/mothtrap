@@ -1,5 +1,5 @@
 //! A new project from the CLI or the instance-admin MCP server, with the checks of
-//! `Projects::create` in the PHP app. The platform is a Sentry platform name, so it is not one of
+//! `Projects::create` in the PHP app. The platform is a free platform name, so it is not one of
 //! the platforms of the dashboard form.
 
 use crate::actions::create_project::{NewProject, create_project_with_keys};
@@ -11,9 +11,7 @@ use crate::services::projects::is_platform_name;
 pub enum InvalidProject {
     #[error("The project name must have 1 to 255 characters.")]
     Name,
-    #[error(
-        "The platform \"{0}\" is not valid. Use a Sentry platform name, for example php, javascript, node or python."
-    )]
+    #[error("The platform \"{0}\" is not valid. Use a platform name, for example php, javascript, node or python.")]
     Platform(String),
 }
 
@@ -57,7 +55,7 @@ mod tests {
         );
         assert_eq!(
             InvalidProject::Platform("Cobol".to_owned()).to_string(),
-            "The platform \"Cobol\" is not valid. Use a Sentry platform name, for example php, javascript, node or python."
+            "The platform \"Cobol\" is not valid. Use a platform name, for example php, javascript, node or python."
         );
     }
 }

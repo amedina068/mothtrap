@@ -1,21 +1,23 @@
 //! The normalization of the SDK input into the model of
-//! `docs/event-model.md`. `sentry` reads a Sentry event, `rollbar` reads a
-//! Rollbar item, and `mothtrap` reads an event item of the protocol v1. They
-//! use the helpers of this module, so the protocols apply the same limits.
+//! `docs/event-model.md`. `mothtrap` reads an event item of the protocol v1
+//! with the helpers of this module.
 
 pub mod mothtrap;
-pub mod rollbar;
-pub mod sentry;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
 use crate::limits::{
-    KEEP_OLDEST_FRAMES, MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_DEPTH, MAX_FRAMES, MAX_FREE_STRING_CHARS,
-    MAX_PLATFORM_CHARS, MAX_URL_CHARS,
+    KEEP_OLDEST_FRAMES, MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_CONTEXT_VALUE_CHARS, MAX_DEPTH,
+    MAX_FINGERPRINT_PART_CHARS, MAX_FRAMES, MAX_FREE_STRING_CHARS, MAX_PLATFORM_CHARS, MAX_SDK_NAME_CHARS,
+    MAX_SDK_PACKAGE_NAME_CHARS, MAX_SDK_VERSION_CHARS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, MAX_URL_CHARS,
 };
-use crate::model::{Endpoint, Event, Frame, Level, Message, Object, StringMap};
+use crate::model::{
+    Contexts, DeviceContext, Endpoint, Event, Frame, Level, Message, NamedContext, Object, Sdk, SdkPackage, StringMap,
+    TraceContext,
+};
 use crate::time::Time;
 
 /// The facts of the HTTP request that the normalization needs.
@@ -35,12 +37,9 @@ pub struct Received {
 /// Why the normalization refused an input. The worker drops the event.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum NormalizeError {
-    /// The Sentry event or the `data` of a v1 event item is not a JSON object.
+    /// The `data` of a v1 event item is not a JSON object.
     #[error("the event is not a JSON object")]
     NotAnObject,
-    /// The Rollbar item has no `data` object.
-    #[error("the Rollbar item has no data object")]
-    NoData,
 }
 
 /// The end of a string that was too long.
@@ -193,7 +192,7 @@ pub fn level(value: Option<&Value>) -> Option<Level> {
     }
 }
 
-/// A Sentry platform name: lowercase, `[a-z0-9_.-]`, at most 32 characters.
+/// A platform name: lowercase, `[a-z0-9_.-]`, at most 32 characters.
 /// Any other value is `other`.
 pub fn platform(value: Option<&Value>) -> String {
     let Some(Value::String(text)) = value else {
@@ -429,6 +428,241 @@ pub fn finish(event: &mut Event) {
     }
 }
 
+/// An HTTP method in uppercase, with letters only.
+pub(crate) fn method(value: Option<&Value>) -> Option<String> {
+    let method = value?.as_str()?.to_ascii_uppercase();
+    let valid = (1..=16).contains(&method.len()) && method.chars().all(|c| c.is_ascii_uppercase());
+    valid.then_some(method)
+}
+
+/// A map of strings from an object or a list of `[name, value]` pairs. An
+/// array value becomes one string joined with `, `, and two values of the
+/// same name are joined with `, `.
+pub(crate) fn pairs_map(value: &Value) -> Option<StringMap> {
+    let mut result = StringMap::new();
+    let mut add = |name: &str, value: &Value| {
+        let text = match value {
+            Value::Array(items) => items.iter().filter_map(scalar_string).collect::<Vec<_>>().join(", "),
+            other => match scalar_string(other) {
+                Some(text) => text,
+                None => return,
+            },
+        };
+        result
+            .entry(name.to_owned())
+            .and_modify(|existing| {
+                existing.push_str(", ");
+                existing.push_str(&text);
+            })
+            .or_insert(text);
+    };
+    match value {
+        Value::Object(map) => {
+            for (name, value) in map {
+                add(name, value);
+            }
+        }
+        Value::Array(items) => {
+            for pair in items {
+                if let Some([name, value]) = pair.as_array().map(Vec::as_slice)
+                    && let Some(name) = name.as_str()
+                {
+                    add(name, value);
+                }
+            }
+        }
+        _ => return None,
+    }
+    (!result.is_empty()).then_some(result)
+}
+
+pub(crate) fn cookies(value: &Value) -> Option<StringMap> {
+    match value {
+        Value::String(text) => {
+            let map: StringMap = text
+                .split(';')
+                .filter_map(|part| {
+                    let (name, value) = part.split_once('=')?;
+                    let name = name.trim();
+                    (!name.is_empty()).then(|| (name.to_owned(), value.trim().to_owned()))
+                })
+                .collect();
+            (!map.is_empty()).then_some(map)
+        }
+        other => pairs_map(other),
+    }
+}
+
+/// Maps an object of contexts. `os`, `runtime`, `browser`, `device` and
+/// `trace` get their typed fields. Each other object is a free context. The
+/// names in `skip` and a context that is not an object are dropped.
+pub(crate) fn context_map(map: &Map<String, Value>, skip: &[&str]) -> Contexts {
+    let mut contexts = Contexts {
+        os: None,
+        runtime: None,
+        browser: None,
+        device: None,
+        trace: None,
+        other: BTreeMap::new(),
+    };
+    for (name, value) in map {
+        let Value::Object(context) = value else {
+            continue;
+        };
+        if skip.contains(&name.as_str()) {
+            continue;
+        }
+        match name.as_str() {
+            "os" => contexts.os = Some(named_context(context)),
+            "runtime" => contexts.runtime = Some(named_context(context)),
+            "browser" => contexts.browser = Some(named_context(context)),
+            "device" => contexts.device = Some(device_context(context)),
+            "trace" => contexts.trace = Some(trace_context(context)),
+            _ => {
+                contexts.other.insert(name.clone(), free_map(context));
+            }
+        }
+    }
+    contexts
+}
+
+/// True when the contexts have no context.
+pub(crate) fn is_empty(contexts: &Contexts) -> bool {
+    contexts.os.is_none()
+        && contexts.runtime.is_none()
+        && contexts.browser.is_none()
+        && contexts.device.is_none()
+        && contexts.trace.is_none()
+        && contexts.other.is_empty()
+}
+
+/// The keys of a context that are not typed fields, as a free-form object.
+fn rest(context: &Map<String, Value>, typed: &[&str]) -> Map<String, Value> {
+    let rest: Map<String, Value> = context
+        .iter()
+        .filter(|(key, _)| !typed.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    free_map(&rest)
+}
+
+pub(crate) fn named_context(context: &Map<String, Value>) -> NamedContext {
+    NamedContext {
+        name: text(context.get("name"), MAX_CONTEXT_VALUE_CHARS),
+        version: text(context.get("version"), MAX_CONTEXT_VALUE_CHARS),
+        other: rest(context, &["name", "version"]),
+    }
+}
+
+pub(crate) fn device_context(context: &Map<String, Value>) -> DeviceContext {
+    let typed = ["name", "family", "model", "brand", "arch", "simulator"];
+    DeviceContext {
+        name: text(context.get("name"), MAX_CONTEXT_VALUE_CHARS),
+        family: text(context.get("family"), MAX_CONTEXT_VALUE_CHARS),
+        model: text(context.get("model"), MAX_CONTEXT_VALUE_CHARS),
+        brand: text(context.get("brand"), MAX_CONTEXT_VALUE_CHARS),
+        arch: text(context.get("arch"), MAX_CONTEXT_VALUE_CHARS),
+        simulator: boolean(context.get("simulator")),
+        other: rest(context, &typed),
+    }
+}
+
+fn trace_context(context: &Map<String, Value>) -> TraceContext {
+    let typed = ["trace_id", "span_id", "parent_span_id", "op", "status", "data"];
+    TraceContext {
+        trace_id: hex_id(context.get("trace_id"), 32),
+        span_id: hex_id(context.get("span_id"), 16),
+        parent_span_id: hex_id(context.get("parent_span_id"), 16),
+        op: text(context.get("op"), MAX_CONTEXT_VALUE_CHARS),
+        status: text(context.get("status"), MAX_CONTEXT_VALUE_CHARS),
+        data: free_object(context.get("data")),
+        other: rest(context, &typed),
+    }
+}
+
+/// A trace or span id: lowercase hex of the correct length. Any other value
+/// is dropped.
+pub(crate) fn hex_id(value: Option<&Value>, length: usize) -> Option<String> {
+    let id = value?.as_str()?.to_ascii_lowercase();
+    (id.len() == length && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
+}
+
+pub(crate) fn tags(value: &Value) -> Option<StringMap> {
+    let mut tags = StringMap::new();
+    let mut add = |key: &str, value: &Value| {
+        if key.is_empty() || key.chars().count() > MAX_TAG_KEY_CHARS {
+            return;
+        }
+        if let Some(value) = scalar_string(value) {
+            tags.insert(key.to_owned(), cut_owned(value, MAX_TAG_VALUE_CHARS));
+        }
+    };
+    match value {
+        Value::Object(map) => {
+            for (key, value) in map {
+                add(key, value);
+            }
+        }
+        Value::Array(items) => {
+            for pair in items {
+                if let Some([key, value]) = pair.as_array().map(Vec::as_slice)
+                    && let Some(key) = key.as_str()
+                {
+                    add(key, value);
+                }
+            }
+        }
+        _ => return None,
+    }
+    (!tags.is_empty()).then_some(tags)
+}
+
+pub(crate) fn fingerprint(value: &Value) -> Option<Vec<String>> {
+    let parts: Vec<String> = match value {
+        Value::Array(items) => items
+            .iter()
+            .filter_map(scalar_string)
+            .map(|part| cut_owned(part, MAX_FINGERPRINT_PART_CHARS))
+            .collect(),
+        Value::String(text) if !text.is_empty() => vec![cut(text, MAX_FINGERPRINT_PART_CHARS)],
+        _ => return None,
+    };
+    (!parts.is_empty()).then_some(parts)
+}
+
+pub(crate) fn sdk(value: &Value) -> Option<Sdk> {
+    let map = value.as_object()?;
+    let integrations = match map.get("integrations") {
+        Some(Value::Array(items)) if !items.is_empty() => Some(
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect(),
+        ),
+        _ => None,
+    };
+    let packages = match map.get("packages") {
+        Some(Value::Array(items)) if !items.is_empty() => Some(
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some(SdkPackage {
+                        name: text(item.get("name"), MAX_SDK_PACKAGE_NAME_CHARS)?,
+                        version: text(item.get("version"), MAX_SDK_VERSION_CHARS),
+                    })
+                })
+                .collect(),
+        ),
+        _ => None,
+    };
+    Some(Sdk {
+        name: text(map.get("name"), MAX_SDK_NAME_CHARS)?,
+        version: text(map.get("version"), MAX_SDK_VERSION_CHARS),
+        integrations,
+        packages,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::assert_matches;
@@ -544,20 +778,6 @@ mod tests {
         assert_eq!(level(Some(&json!("loud"))), None);
     }
 
-    fn received() -> Received {
-        Received {
-            event_id: "7c9e6679-7425-44de-944b-e07fc1f90ae7".into(),
-            received_at: crate::time::parse_text("2026-12-11T10:00:01Z").unwrap(),
-            client_ip: Some("203.0.113.9".into()),
-            endpoint: Endpoint::Store,
-        }
-    }
-
-    /// Each string of the serialized event, as one text.
-    fn all_text(event: &Event) -> String {
-        serde_json::to_string(event).unwrap()
-    }
-
     #[test]
     fn without_nul_removes_nul_from_keys_and_values() {
         let raw: Value =
@@ -568,52 +788,5 @@ mod tests {
         // A value with no NUL is not copied.
         let plain = json!({"a": "b"});
         assert_matches!(without_nul(&plain), Cow::Borrowed(_));
-    }
-
-    #[test]
-    fn the_sentry_normalize_removes_nul() {
-        let raw: Value = serde_json::from_str(
-            r#"{
-                "message": "Bad\u0000 input",
-                "release": "shop@1.0\u0000",
-                "environment": "prod\u0000",
-                "exception": {"values": [{"type": "Value\u0000Error", "value": "x\u0000y",
-                    "stacktrace": {"frames": [{"filename": "a\u0000.py", "function": "f\u0000", "in_app": true}]}}]},
-                "tags": {"te\u0000nant": "ac\u0000me"},
-                "user": {"id": "4\u00002", "email": "a\u0000@example.com", "username": "u\u0000", "extra\u0000key": "v\u0000"},
-                "extra": {"k\u0000": {"deep\u0000": ["\u0000"]}}
-            }"#,
-        )
-        .unwrap();
-        let event = sentry::normalize(&raw, &received()).unwrap();
-        let text = all_text(&event);
-        assert!(!text.contains('\0'), "{text}");
-        assert!(!text.contains("\\u0000"), "{text}");
-        assert_eq!(event.release.as_deref(), Some("shop@1.0"));
-        assert_eq!(event.environment.as_deref(), Some("prod"));
-        let tags = event.tags.unwrap();
-        assert_eq!(tags.get("tenant").map(String::as_str), Some("acme"));
-        let user = event.user.unwrap();
-        assert_eq!(user.id.as_deref(), Some("42"));
-        assert_eq!(user.email.as_deref(), Some("a@example.com"));
-    }
-
-    #[test]
-    fn the_rollbar_normalize_removes_nul() {
-        let raw: Value = serde_json::from_str(
-            r#"{"data": {
-                "environment": "prod\u0000",
-                "code_version": "1.0\u0000",
-                "body": {"message": {"body": "Bad\u0000 input", "ex\u0000tra": "v\u0000"}},
-                "person": {"id": "4\u00002", "email": "a\u0000@example.com"},
-                "custom": {"k\u0000": "v\u0000"}
-            }}"#,
-        )
-        .unwrap();
-        let event = rollbar::normalize(&raw, &received()).unwrap();
-        let text = all_text(&event);
-        assert!(!text.contains('\0'), "{text}");
-        assert_eq!(event.environment.as_deref(), Some("prod"));
-        assert_eq!(event.message.unwrap().formatted, "Bad input");
     }
 }

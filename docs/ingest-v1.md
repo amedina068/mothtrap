@@ -1394,6 +1394,16 @@ The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 
 
 Until v1.0.0, this server also accepts the names of protocol 1.0: the keys `rbs_` and `rbp_`, the request header `Rustybar-Protocol` and the SDK names `rustybar.*`. Each answer has `Mothtrap-Protocol` and `Rustybar-Protocol`, and `Mothtrap-Rate-Limits` and `Rustybar-Rate-Limits` with the same value. The stored values keep the names of protocol 1.0: `project_keys.kind` is `rustybar`, and `source.protocol` of a v1 event is `rustybar`. The events that this server stored before v0.5.0 keep `contexts.rustybar`.
 
+### The Sentry and Rollbar routes
+
+The copy above describes a migration window. In that window, the server also accepted the Sentry and Rollbar SDKs. Mothtrap v0.9.0 ends the window:
+
+- v0.9.0 removes the routes `/api/{project_id}/envelope/`, `/api/{project_id}/store/` and `/api/1/item/`. A request to one of them gets the normal `404` of the app. `POST /api/ingest/v1/batch` is the only ingest route.
+- The rows of `project_keys` with `kind` = `sentry` or `rollbar` stay in the database, but they open no route.
+- v0.9.0 removes the grouping bridge of section 14 and the closure fallback of v0.3.3. The worker finds the issue of an event by its fingerprint, then by its secondary hash. An issue of a Rollbar SDK does not join the events of a Mothtrap SDK.
+- The stored events of v0.8.0 and older keep their `source`: `source.protocol` can be `sentry` or `rollbar`. The dashboard shows them as they are.
+- The sizes in section 9 have the constants `MAX_BATCH_BYTES` and `MAX_BATCH_ITEMS` in this server. The copy above uses their old names `MAX_ENVELOPE_BYTES` and `MAX_ENVELOPE_ITEMS`.
+
 ### The files of the protocol in this repo
 
 | File | Content |
@@ -1416,8 +1426,8 @@ Each limit of section 9 is a constant in `crates/ingest-core/src/limits.rs`:
 
 | Limit | Value | Constant or setting |
 |---|---|---|
-| The body, before and after decompression | 20 MiB | `limits::http::MAX_ENVELOPE_BYTES` |
-| The items in one batch | 100 | `limits::http::MAX_ENVELOPE_ITEMS` |
+| The body, before and after decompression | 20 MiB | `limits::http::MAX_BATCH_BYTES` |
+| The items in one batch | 100 | `limits::http::MAX_BATCH_ITEMS` |
 | The JSON of one item `data` | 1 MiB | `limits::MAX_EVENT_BYTES` |
 | The time for one read of the body | 30 seconds | `ingest::config::DEFAULT_BODY_TIMEOUT` |
 | A body that the server drains before an early answer | 50 MiB | `limits::http::MAX_BODY_BYTES` |
@@ -1471,7 +1481,7 @@ The copy above documents the allowed origins of a browser key in section 4, "All
 - An owner or an admin edits a browser key on the Keys page and writes one origin on each line. The column `project_keys.allowed_origins` keeps the list (`docs/schema.md`).
 - An entry is `https://host` or `https://host:port`. `http` is valid only for `localhost` and `127.0.0.1`. `https://*.example.com` matches exactly one label in front of `example.com`. A list has at most 20 entries.
 - The server keeps each entry in lowercase, with no trailing slash and no default port. It drops empty and repeated entries.
-- A server key, a Sentry key and a Rollbar token cannot have a list. Null or an empty list allows each origin.
+- A server key cannot have a list. Null or an empty list allows each origin.
 - With a list, a `POST` with no `Origin` header or with another origin gets `403 origin_not_allowed` before the server reads the body. The refusal has `Access-Control-Allow-Origin: *` and does not count in the failure limit of the client address.
 - The answer to an allowed origin has that origin in `Access-Control-Allow-Origin`, and `Vary: Origin`.
 - A preflight with the browser key in the query gets the same check. A refused origin gets `403 origin_not_allowed` with no CORS header. A preflight with no key in the query gets `*`.

@@ -1,14 +1,13 @@
 //! `project:create`, `project:list` and `project:keys`: the projects and
-//! the values that an SDK needs. The CLI sees the Mothtrap server key and the
-//! Rollbar server token in full.
+//! the values that an SDK needs. The CLI sees the hint of the Mothtrap server
+//! key, and the full key only in the answer of `project:create`.
 
 use laravel::console::{Console, command};
 use serde_json::{Value, json};
 
-use crate::actions::project_keys::create_legacy_keys;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
 use crate::models::Project;
-use crate::services::{instance_projects, project_urls, projects};
+use crate::services::{instance_projects, projects};
 
 /// Create a project and print its Mothtrap URL and keys.
 #[command("project:create")]
@@ -16,16 +15,12 @@ pub async fn project_create(
     /// The name of the project.
     #[arg(long)]
     name: Option<String>,
-    /// The Sentry platform, for example php, javascript, node or python.
+    /// The platform, for example php, javascript, node or python.
     #[arg(long)]
     platform: Option<String>,
     /// The id or slug of the organization. The default is the organization of the first owner.
     #[arg(long)]
     organization: Option<String>,
-    /// Also give the project a Sentry key and two Rollbar tokens. These keys are deprecated.
-    /// v1.0.0 removes them.
-    #[arg(long)]
-    legacy_keys: bool,
     /// Write one JSON object to stdout.
     #[arg(long)]
     json: bool,
@@ -73,12 +68,8 @@ pub async fn project_create(
     };
     let project = created.project;
 
-    if legacy_keys {
-        create_legacy_keys(project.id).await?;
-    }
-
     // The full server key shows only here, one time.
-    let mut described = projects::describe(&project, None).await?;
+    let mut described = projects::describe(&project).await?;
     projects::with_server_key(&mut described, &created.server_key.value);
 
     if !output.wants_json() {
@@ -92,28 +83,12 @@ pub async fn project_create(
             "  Mothtrap browser key: {}",
             text(&described["mothtrap"]["browser_key"])
         ));
-
-        if legacy_keys {
-            output.line(format!("  Sentry DSN: {}", text(&described["dsn"])));
-            output.line(format!(
-                "  Rollbar access token: {}",
-                text(&described["rollbar"]["access_token"])
-            ));
-            output.line(format!(
-                "  Rollbar endpoint (rollbar-php, rollbar-laravel, pyrollbar): {}",
-                text(&described["rollbar"]["endpoint"])
-            ));
-            output.line(format!(
-                "  Rollbar endpoint (rollbar.js): {}",
-                text(&described["rollbar"]["item_url"])
-            ));
-        }
     }
 
     output.ok(&json!({ "project": described }))
 }
 
-/// List the projects with their Mothtrap keys, DSN and Rollbar token.
+/// List the projects with their Mothtrap keys.
 #[command("project:list")]
 pub async fn project_list(
     /// Show only the projects of the organization with this id or slug.
@@ -161,24 +136,25 @@ pub async fn project_list(
                 text(&project["organization"]["slug"]),
                 text(&project["platform"]),
                 project["unresolved_issues"].to_string(),
-                text(&project["dsn"]),
+                text(&project["mothtrap"]["browser_key"]),
             ]
         })
         .collect();
 
-    output
-        .console
-        .table(["ID", "Project", "Organization", "Platform", "Unresolved", "DSN"], rows);
+    output.console.table(
+        ["ID", "Project", "Organization", "Platform", "Unresolved", "Browser key"],
+        rows,
+    );
 
     Ok(EXIT_OK)
 }
 
 /// The description of each project, unmasked.
 pub async fn describe_all(list: Vec<Project>) -> laravel::Result<Vec<Value>> {
-    projects::describe_many(&list, |_| None).await
+    projects::describe_many(&list).await
 }
 
-/// List the Mothtrap keys, the Sentry keys and the Rollbar tokens of a project.
+/// List the Mothtrap keys of a project.
 #[command("project:keys")]
 pub async fn project_keys(
     /// The id or slug of the project, or organization-slug/project-slug.
@@ -198,21 +174,19 @@ pub async fn project_keys(
         );
     };
     let keys = projects::keys(&found).await?;
-    let rollbar = project_urls::rollbar();
-    let connection = projects::connection(&found, None).await?;
+    let connection = projects::connection(&found).await?;
     let mothtrap = &connection["mothtrap"];
 
     if output.wants_json() {
         return output.ok(&json!({
             "project": { "id": found.id, "name": found.name, "slug": found.slug },
-            "rollbar": rollbar,
             "rustybar": mothtrap,
             "mothtrap": mothtrap,
             "keys": keys,
         }));
     }
 
-    let rows: Vec<[String; 6]> = keys
+    let rows: Vec<[String; 5]> = keys
         .iter()
         .map(|key| {
             let kind = match key["scope"].as_str() {
@@ -231,20 +205,12 @@ pub async fn project_keys(
                 }
                 .to_owned(),
                 text(&key["public_key"]),
-                text(&key["dsn"]),
             ]
         })
         .collect();
 
-    output
-        .console
-        .table(["ID", "Name", "Kind", "Active", "Key", "DSN"], rows);
+    output.console.table(["ID", "Name", "Kind", "Active", "Key"], rows);
     output.line(format!("  Mothtrap URL (MOTHTRAP_URL): {}", text(&mothtrap["url"])));
-    output.line(format!(
-        "  Rollbar endpoint (rollbar-php, rollbar-laravel, pyrollbar): {}",
-        rollbar.endpoint
-    ));
-    output.line(format!("  Rollbar endpoint (rollbar.js): {}", rollbar.item_url));
 
     Ok(EXIT_OK)
 }

@@ -49,7 +49,7 @@ async fn refuse_environment(app: &TestApp) {
 }
 
 fn event_in(environment: &str) -> Value {
-    let mut event = sentry_event(&new_id(), "RefusedError", "f", 1);
+    let mut event = error_event(&new_id(), "RefusedError", "f", 1);
     event["environment"] = json!(environment);
     event
 }
@@ -60,17 +60,18 @@ fn event_in(environment: &str) -> Value {
 async fn an_event_with_nul_is_written_with_no_nul(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         let raw = format!(
-            r#"{{"event_id":"{}","platform":"python","message":"Bad\u0000 input","exception":{{"values":[{{"type":"Nul\u0000Error","value":"x\u0000y"}}]}},"tags":{{"te\u0000nant":"ac\u0000me"}},"release":"shop@1.0\u0000","environment":"prod\u0000"}}"#,
+            r#"{{"items":[{{"type":"event","id":"{}","data":{{"platform":"python","message":"Bad\u0000 input","exceptions":[{{"type":"Nul\u0000Error","message":"x\u0000y"}}],"tags":{{"te\u0000nant":"ac\u0000me"}},"release":"shop@1.0\u0000","environment":"prod\u0000"}}}}]}}"#,
             new_id()
         );
+        let authorization = format!("Bearer {INGEST_KEY}");
         let answer = app
-            .send(post(
-                &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
-                "application/json",
+            .send(post_with(
+                BATCH_URI,
+                &[("content-type", "application/json"), ("authorization", &authorization)],
                 raw.into_bytes(),
             ))
             .await;
-        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(answer.status, StatusCode::ACCEPTED);
         app.process().await;
 
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
@@ -98,12 +99,12 @@ async fn a_refused_event_alone_is_dropped_and_counted(laravel: Application) {
         refuse_environment(&app).await;
 
         let answer = send_event(&app, &event_in(REFUSED_ENV)).await;
-        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(answer.status, StatusCode::ACCEPTED);
         assert_eq!(app.process().await, 1, "{:?}", app.backend);
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 0);
 
         let answer = send_event(&app, &event_in("production")).await;
-        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(answer.status, StatusCode::ACCEPTED);
         app.process().await;
 
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
@@ -123,7 +124,7 @@ async fn a_refused_event_in_a_batch_does_not_stop_the_next_events(laravel: Appli
         refuse_environment(&app).await;
         for environment in ["production", REFUSED_ENV, "staging"] {
             let answer = send_event(&app, &event_in(environment)).await;
-            assert_eq!(answer.status, StatusCode::OK);
+            assert_eq!(answer.status, StatusCode::ACCEPTED);
         }
         assert_eq!(app.process().await, 3);
 
@@ -146,10 +147,10 @@ async fn a_refused_event_in_a_batch_does_not_stop_the_next_events(laravel: Appli
 #[laravel::test]
 async fn a_duplicate_counts_only_as_a_duplicate(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
-        let event = sentry_event(&new_id(), "E", "f", 1);
+        let event = error_event(&new_id(), "E", "f", 1);
         for _ in 0..2 {
             let answer = send_event(&app, &event).await;
-            assert_eq!(answer.status, StatusCode::OK);
+            assert_eq!(answer.status, StatusCode::ACCEPTED);
         }
         app.process().await;
 
@@ -184,7 +185,7 @@ async fn an_unknown_error_moves_the_event_to_the_dead_letter_folder(laravel: App
     .await;
     for event in [event_in("production"), event_in(REFUSED_ENV), event_in("staging")] {
         let answer = send_event(&app, &event).await;
-        assert_eq!(answer.status, StatusCode::OK);
+        assert_eq!(answer.status, StatusCode::ACCEPTED);
     }
 
     // Attempts 1 to 4 fail. The first event is written in attempt 1.

@@ -2,9 +2,9 @@
 
 ## Overview
 
-Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the Sentry and Rollbar SDKs also work.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it.
 
-The Mothtrap SDKs (`mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). The official Sentry and Rollbar SDKs send to their own routes. v0.4.0 deprecates these routes, and v1.0.0 removes them.
+The Mothtrap SDKs (`mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue` and `@mothtrap/react`) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). v0.4.0 deprecated the routes of the Sentry and Rollbar SDKs, and v0.9.0 removed them. The stored events of v0.8.0 and older can come from these SDKs. The dashboard still shows them.
 
 One Laravel for Rust application serves the ingest routes of the SDKs, the dashboard, the API, the CLI and the MCP server. The ingest receives the events, groups them into issues and writes them to the database of the app. The app sends the alerts.
 
@@ -31,8 +31,8 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **User** | A person who logs in. The `is_owner` flag marks the person who runs the instance. A user belongs to one or more organizations. |
 | **Organization** | The tenant. It owns the projects, the teams and the notification channels. Each member has the role `owner`, `admin` or `member` (pivot `organization_user`). |
 | **Team** | A group of users in an organization. A project can belong to a team. |
-| **Project** | Receives the events of one app. Its id is also the project id in the Sentry DSN. It has the grouping version, the PII rules, a rate limit and the event retention. |
-| **ProjectKey** | A Mothtrap key (`kind = rustybar`, scope `server` with the prefix `mts_` or `browser` with the prefix `mtp_`. A key of v0.4.0 keeps its prefix `rbs_` or `rbp_`. The stored kind keeps the old name), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. |
+| **Project** | Receives the events of one app. It has the grouping version, the PII rules, a rate limit and the event retention. |
+| **ProjectKey** | A Mothtrap key (`kind = rustybar`, scope `server` with the prefix `mts_` or `browser` with the prefix `mtp_`. A key of v0.4.0 keeps its prefix `rbs_` or `rbp_`. The stored kind keeps the old name), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. Since v0.9.0, a Sentry key or a Rollbar token stays in the database, but it opens no route. The dashboard, the REST API, the MCP servers and the CLI do not show it. |
 | **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), counters and the first and last release. Its short id is the prefix of `MOTHTRAP_ISSUE_PREFIX`, a dash and the issue id, for example `MOTH-48213`. |
 | **Event** | One accepted error. The normalized payload is a compressed JSON blob. The searchable fields are columns. |
 | **EventTag** | One tag of an event, with copies of `project_id` and `issue_id` for a search with no join. |
@@ -85,7 +85,7 @@ projects
 └── rate_limit_per_minute, event_retention_days (default 90)
 
 project_keys
-├── id, project_id (FK), name, kind (sentry|rollbar), public_key (unique, 32 hex)
+├── id, project_id (FK), name, kind (rustybar|sentry|rollbar), public_key (unique, 32 hex)
 └── scope, is_active, rate_limit_per_minute, last_used_at (written by Rust)
 
 releases                      environments
@@ -240,7 +240,7 @@ Handlers in `src/http/handlers/` stay small. A handler validates the input, call
 The write operations.
 
 - `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
-- `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once. `--legacy-keys` also adds a Sentry key and two Rollbar tokens.
+- `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
 - `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions. `issues::tickets` creates, links and unlinks the tickets of an issue.
 - `project_repositories`: saves or removes the repository link of a project.
@@ -299,7 +299,7 @@ The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:crea
 ## The Event Pipeline
 
 ```
-SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/──> ingest handlers (src/ingest/http)
+SDK ──HTTP──> app :8000 ──/api/ingest/v1/batch──> ingest handlers (src/ingest/http)
                  │                                                          │
                  │                                                 spool on MOTHTRAP_SPOOL_DIR
                  │                                                          │
@@ -309,10 +309,10 @@ SDK ──HTTP──> app :8000 ──/api/<id>/envelope|store/, /api/1/item/─
                  └──everything else──> dashboard, API <────── database ─────┘
 ```
 
-1. The HTTP handler reads the key. The v1 route reads `Authorization: Bearer <key>`, or the `key` query parameter for a browser key. The Sentry routes read `X-Sentry-Auth`, the `sentry_key` query parameter or the `dsn` of the envelope header. The Rollbar route reads `X-Rollbar-Access-Token`. It finds the project in a memory cache and applies the rate limit of the project and of the key. The v1 route (`POST /api/ingest/v1/batch`) also applies a limit to each client address of a browser key. It accepts the first events of a batch that fit the limits, and refuses the other events one by one.
+1. The HTTP handler reads the key. The v1 route reads `Authorization: Bearer <key>`, or the `key` query parameter for a browser key. It finds the project in a memory cache and applies the rate limit of the project and of the key. The v1 route (`POST /api/ingest/v1/batch`) also applies a limit to each client address of a browser key. It accepts the first events of a batch that fit the limits, and refuses the other events one by one.
    A browser key can have a list of allowed origins (`project_keys.allowed_origins`). The key cache keeps the parsed list with the key (`support::allowed_origins::OriginList`), so the check parses no JSON. With a list, the v1 route refuses a request with no `Origin` header or with another origin (`403 origin_not_allowed`, before the body read). The answer to an allowed origin echoes it in `Access-Control-Allow-Origin` with `Vary: Origin`. A preflight with the key in the query gets the same check in `batch::preflight`.
 2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
-3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event, the Sentry event or the Rollbar item into one event model on a blocking thread.
+3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event into one event model on a blocking thread. A spool record of a Sentry or Rollbar route that a v0.8.0 server wrote counts as an invalid event, and the worker drops it.
    A `deploy` item of protocol 1.2 (server key only) takes another path. The handler checks it with `ingest_core::deploy::parse` and writes a spool record of version 3 with `item = deploy`. The worker writes each deploy in a short transaction of its own (`store::write_deploy`): the release and the environment when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of a deploy with a commit (`commit_source = 'deploy'`). A duplicate client id changes nothing. When the deploy names another repository than the repository link, the worker logs a warning and keeps the deploy.
    The REST route `POST /api/v1/projects/{project}/releases/{version}/deploys` (`releases:write`) takes the same path with no spool. `actions::deploys::record` checks the body with `ingest_core::deploy::parse_strict`, which also refuses an optional field that breaks its rule. Then it makes the row with `NewDeploy::new`, writes it with `store::write_deploy` and calls the same warning. The `id` of the body is the client id, so a replay writes nothing and answers 200. The router has one name for each path segment, so the route reads the version from the `{release}` segment of the `GET` deploy list.
 4. The worker applies the uploaded source maps to the JavaScript frames (see "Source maps").
@@ -356,9 +356,9 @@ The ingest computes the fingerprint in this order:
 2. The exception type plus the in-app frames (module or file basename, and function). Line numbers do not count. A second hash of all frames goes in `secondary_hash`. A match on either hash joins the existing issue.
 3. The exception type plus the normalized message. Numbers, UUIDs, hex ids, IPs and timestamps become placeholders.
 
-The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. An issue that v0.3.3 stored with the old hash gets the new fingerprint at its next event. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule.
+The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule.
 
-rollbar-php and the Mothtrap SDKs name the frames of a PHP trace in two forms, so the same error has two fingerprints. For these events, the ingest also computes the hashes of the other form, and uses them to find the issue of the other SDK. `docs/event-model.md`, "Migration bridge", gives the rule.
+The ingest finds the issue of an event in this order: the fingerprint, then the secondary hash. An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
 
 Each project stores its `grouping_version`. A new version does not split the existing issues.
 
@@ -391,13 +391,11 @@ The same file has the login, logout, password reset, email verification and two-
 The route file has no session, no CSRF and no Inertia. The handlers read the body as a stream with their own limits, so the framework body limits are off. `IngestCors` gives the CORS answers. On the v1 routes, the CORS answer is `Access-Control-Allow-Origin: *`, except for a browser key with allowed origins: the handler then sets the allowed origin, and `IngestCors` keeps it.
 
 - `POST /api/ingest/v1/batch` (the Mothtrap SDKs, `src/ingest/http/batch.rs`)
-- `POST /api/<project id>/envelope/` and `POST /api/<project id>/store/` (Sentry, deprecated)
-- `POST /api/1/item/` (Rollbar, deprecated)
 - `GET /healthz` (the health of the database, the spool and the worker)
 
-v0.4.0 deprecates the Sentry and Rollbar routes. The middleware `legacy_deprecation` (`src/ingest/http/deprecation.rs`) runs first on these routes. It adds `Deprecation` and `Link` to each answer, and `Sunset` when `MOTHTRAP_LEGACY_SUNSET` has a value. The `ingest-keys` tick logs one warning for each Sentry key or Rollbar token each day that a request uses it.
+v0.9.0 removed the Sentry routes (`/api/<project id>/envelope/` and `/api/<project id>/store/`), the Rollbar route (`/api/1/item/`) and their deprecation middleware. A request to one of these paths gets the normal 404 of the app.
 
-The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptIngest` in `src/ingest/http/except_ingest.rs`). The SDKs send the host of their DSN, and their bodies are not forms. The kernel trusts `X-Forwarded-For` from the loopback (`src/app.rs`).
+The global `TrustHosts` and `SpoofMethods` middleware skip these paths (`ExceptIngest` in `src/ingest/http/except_ingest.rs`). The SDKs send the host of their Mothtrap URL, and their bodies are compressed or are not forms. The kernel trusts `X-Forwarded-For` from the loopback (`src/app.rs`).
 
 ### Integration routes (`src/routes/integrations.rs`)
 
@@ -440,7 +438,7 @@ A CI job uploads the source maps of a JavaScript build. `.council/source-maps/PL
 - A project holds at most `MOTHTRAP_SOURCE_MAP_PROJECT_MB` of maps (default 1,024). An upload over the limit gets `422` and stores no row.
 - `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists the maps of a release, and `DELETE /api/v1/projects/{project}/source-maps/{source_map}` removes one. No route serves the content of a map, because a map holds source code. The release page lists the maps (the prop `sourceMaps`: 200 rows at most, the count and the total size).
 - The ingest worker applies the maps (`ingest::source_maps` and `ingest_core::symbolicate`, with the crate `sourcemap` of getsentry). The parse step runs on a blocking thread. Then one async step reads the rows of each new (project, release) pair and each new debug id, and keeps them for 30 seconds. Then a second blocking step applies the maps, scrubs and groups. The HTTP path of the ingest does not change.
-- A frame finds its map by the debug id of the `debug_meta` image of its URL (the Sentry JavaScript SDKs), else by the release of the event and the URL: the full URL, then `~/` and the path (the Mothtrap browser SDK). `docs/event-model.md`, "Source maps", gives the frame rules. The original path goes into `filename` and the bundle URL stays in `abs_path`, so the code links work for JavaScript. The minified frames stay in `raw_stacktrace`.
+- A frame finds its map by the release of the event and the URL: the full URL, then `~/` and the path (the Mothtrap browser SDK). Before v0.9.0, the events of the Sentry JavaScript SDKs also found a map by the debug id of their `debug_meta` image. `docs/event-model.md`, "Source maps", gives the frame rules. The original path goes into `filename` and the bundle URL stays in `abs_path`, so the code links work for JavaScript. The minified frames stay in `raw_stacktrace`.
 - The parsed maps stay in an LRU cache of `MOTHTRAP_SOURCE_MAP_CACHE_MB` (default 256). The weight of a map is 3 times its file size. A larger map is parsed for one batch only. A map that does not read or parse leaves the frames minified and logs one warning each hour. The worker writes `last_used_at` at most one time each hour for each map.
 - `queries::issue_detail` gives each exception `raw_frames`: the minified frames, most recent first, with no code link, or null. The issue page, the REST API and the MCP `get-issue` and `get-event` tools read it. The stack trace of the issue page shows the original frames, and the button **Show minified frames** shows `raw_frames`.
 - `source-maps:prune` removes each map whose `last_used_at`, else `created_at`, is older than the event retention of its project. Then it removes the files and the project folders that no row names, and the temporary files older than one hour. `--dry-run` removes nothing. The purge of a deleted project removes its folder.
@@ -553,9 +551,7 @@ API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write
 
 ## SDK Snippets
 
-`resources/data/sdk-snippets.json` holds the setup snippets. The group `mothtrap` comes first: Laravel, PHP, Vue with Inertia, and the browser. The group `legacy` holds the deprecated Sentry group (Laravel, PHP, JavaScript, Vue, React, Node.js and Python) and Rollbar group (Laravel, PHP, JavaScript, Node.js and Python). The file also holds the `curl` test command, which sends a v1 batch with the server key.
-
-- The first-run page shows the Mothtrap snippets, and the legacy group in a section that is closed at first.
+`resources/data/sdk-snippets.json` holds the setup snippets. The group `mothtrap` holds the snippets of the Mothtrap SDKs. The file also holds the `curl` test command, which sends a v1 batch with the server key.
 
 - The first-run page shows the snippets with the values of the project through `sdk_snippets::render()`.
 - `README.md` shows the same snippets with example values between the `sdk-snippets` markers.
@@ -631,7 +627,7 @@ The health check passes with `waiting: Mothtrap runs the migrations` while the s
 - `resources/js/**/*.test.ts(x)`: the Vitest unit tests of the frontend. `tests/e2e`: the Playwright suite with axe, against the binary. `e2e:seed` also writes the GitHub rows of the Storefront project (`console::e2e_github`): an app whose key does not parse, so no page calls GitHub, and an issue with suspect commits, commit references and tickets.
 - `scripts/test-image.sh <image>`: runs the image and checks the ingest limits, the app key rules, the health check during the start and the stop time.
 - `scripts/test-proxies.sh <image>`: runs the image behind nginx, Apache and Caddy containers on the host network, with the configs of `install.sh`. It checks TLS, the forwarded client address, an ingest batch and a source map upload of 30 MB.
-- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password, the encrypted channel settings and the old DSN. It also checks that each old project has one Mothtrap server key (shown only as a hint) and one browser key, that a rotated server key shows one time, and that the answer of the old DSN has the `Deprecation` header. With `--from-rust <tag>`, a Rust image of that tag writes the data with `install` and `demo`.
+- `scripts/test-upgrade.sh <image>`: the v0.2.0 image (PHP) writes data to a volume. Then the new image starts on that volume. The script checks the migrations, the key file, the old password and the encrypted channel settings. It also checks that each old project has one Mothtrap server key (shown only as a hint) and one browser key. Then it checks that a rotated server key shows one time. The old DSN gets `404`, and an event of the browser key on the v1 route makes a new issue. With `--from-rust <tag>`, a Rust image of that tag writes the data with `install` and `demo`.
 
 CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on Postgres 17, the frontend checks, the binary on a new database, the Playwright e2e suite against the binary, and the Docker build with `scripts/test-image.sh`, `scripts/test-proxies.sh` and `scripts/test-upgrade.sh`.
 

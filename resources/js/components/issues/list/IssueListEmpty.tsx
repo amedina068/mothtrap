@@ -99,7 +99,7 @@ export function IssueListEmpty({
         return (
             <EmptyState
                 title="No errors yet."
-                description="Send an error from your app with the Sentry DSN or the Rollbar token of this project."
+                description="Send an error from your app with a Mothtrap SDK and a key of this project."
                 action={
                     <Button asChild>
                         <Link href={firstEvent(projectId)}>

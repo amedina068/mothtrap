@@ -174,7 +174,7 @@ export default function Settings({
                         <span className="font-mono text-foreground">
                             {project.id}
                         </span>
-                        . The id is the last part of the DSN.
+                        . The REST API and the CLI accept this id.
                     </p>
                     {!can.update && (
                         <p className="text-muted-foreground sm:text-sm">

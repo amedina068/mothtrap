@@ -124,11 +124,7 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
     else {
         return Ok(bad_cursor());
     };
-    let data = projects::describe_many(&page.items, |project| {
-        let role = roles.get(&project.organization_id).copied();
-        Some(!role.is_some_and(|role| projects::token_sees_server_token(role, token)))
-    })
-    .await?;
+    let data = projects::describe_many(&page.items).await?;
 
     Ok(ok(Value::Object(page_value(page, data)?)))
 }

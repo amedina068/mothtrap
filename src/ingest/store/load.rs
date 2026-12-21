@@ -14,10 +14,11 @@ use super::{connection, db_time, sql};
 pub struct KeyRow {
     pub id: i64,
     pub project_id: i64,
-    /// `sentry` or `rollbar`.
+    /// `rustybar` for a Mothtrap key. The rows of kind `sentry` or `rollbar` of v0.8.0 and older
+    /// open no route.
     pub kind: String,
     pub public_key: String,
-    /// `post_server_item` or `post_client_item` for a Rollbar token.
+    /// `server` or `browser` for a Mothtrap key.
     pub scope: Option<String>,
     pub is_active: bool,
     pub rate_limit_per_minute: Option<i64>,

@@ -82,6 +82,7 @@
       }
     },
     "source": {
+      "description": "The protocol and the route of the event. The ingest writes only rustybar and batch. The values sentry, rollbar, envelope, store and item are only in events of v0.8.0 and older.",
       "type": "object",
       "additionalProperties": false,
       "required": ["protocol", "endpoint"],

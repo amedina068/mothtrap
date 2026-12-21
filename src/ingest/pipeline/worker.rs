@@ -27,18 +27,21 @@ use crate::support::event_payload;
 
 /// The version of the spool record format that the handlers write.
 ///
-/// - 1: the records of the Sentry and Rollbar routes.
+/// - 1: the records of the Sentry and Rollbar routes of v0.8.0 and older.
 /// - 2: adds the optional fields `sdk` and `sent_at` for the event items of a v1 batch, and the
 ///   values `rustybar` and `batch` of `protocol` and `endpoint`.
 /// - 3: adds the field `item` with the value `deploy` for a deploy item of protocol 1.2.
 ///
 /// The worker reads each version from `OLDEST_RECORD_VERSION` to `RECORD_VERSION`, so a spool
 /// that an older binary wrote drains after an upgrade. An older binary cannot read a v1 batch
-/// record. The worker drops a record of a newer version as damaged.
+/// record. The worker drops a record of a newer version as damaged. v0.9.0 removed the Sentry and
+/// Rollbar routes, so the worker drops a record of these protocols as invalid.
 pub const RECORD_VERSION: u8 = 3;
 /// The version of an event record. An event needs no field of version 3, so an older binary still
 /// reads the events of the spool. Only a deploy record has version 3.
 const EVENT_RECORD_VERSION: u8 = 2;
+/// The drop reason of a spool record of the Sentry or Rollbar routes of v0.8.0 and older.
+const REMOVED_PROTOCOL: &str = "the Sentry and Rollbar protocols were removed in v0.9.0";
 /// The oldest version of the spool record format that the worker reads.
 pub const OLDEST_RECORD_VERSION: u8 = 1;
 /// The worker logs the schema wait one time in this time.
@@ -187,10 +190,6 @@ fn level_name(level: Level) -> &'static str {
 
 /// One record after the CPU work of the worker.
 #[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "nearly each record is an event, so a box of the event costs one allocation for each event"
-)]
 pub enum Prepared {
     Event(NewEvent),
     Deploy(NewDeploy),
@@ -240,18 +239,15 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
         client_ip: meta.client_ip.clone(),
         endpoint: meta.endpoint,
     };
-    let event = match meta.protocol {
-        Protocol::Sentry => normalize::sentry::normalize(&json, &received),
-        Protocol::Rollbar => normalize::rollbar::normalize(&json, &received),
-        Protocol::Rustybar => {
-            let batch = Batch {
-                sdk: meta.sdk.take(),
-                sent_at: meta.sent_at.take(),
-            };
-            normalize::mothtrap::normalize(&json, &batch, &received)
-        }
+    if matches!(meta.protocol, Protocol::Sentry | Protocol::Rollbar) {
+        return Err(DropReason::Invalid(REMOVED_PROTOCOL.into()));
     }
-    .map_err(|error: NormalizeError| DropReason::Invalid(error.to_string()))?;
+    let batch = Batch {
+        sdk: meta.sdk.take(),
+        sent_at: meta.sent_at.take(),
+    };
+    let event = normalize::mothtrap::normalize(&json, &batch, &received)
+        .map_err(|error: NormalizeError| DropReason::Invalid(error.to_string()))?;
 
     Ok(Parsed::Event(Normalized {
         project_id: meta.project_id,
@@ -302,12 +298,7 @@ fn new_event(
     grouping_version: i64,
     received_at: &DateTime<Utc>,
 ) -> Result<NewEvent, DropReason> {
-    let mut grouping = grouping::group(event);
-    // The fingerprint reads the frame names of rollbar-php as the SDK sends them, so the issues
-    // that exist keep their events. The stored event and the culprit get the moved names.
-    if normalize::rollbar::name_php_frames(event) {
-        grouping.culprit = grouping::culprit(event);
-    }
+    let grouping = grouping::group(event);
     // The shared codec of `events.payload`, the same one that the pages read with.
     let value = serde_json::to_value(&*event).map_err(|error| DropReason::Invalid(error.to_string()))?;
     let json_size = event_payload::json(&value).len();
@@ -333,8 +324,6 @@ fn new_event(
             .collect(),
         fingerprint: grouping.fingerprint,
         secondary_hash: grouping.secondary_hash,
-        legacy: grouping.legacy,
-        bridge: grouping.bridge,
         grouping_version,
         title: grouping.title,
         culprit: grouping.culprit,

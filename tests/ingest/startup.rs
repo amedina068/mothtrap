@@ -16,7 +16,7 @@ use crate::ingest_support::*;
 use app::ingest::WORKER_TICK;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
 use laravel::testing::prelude::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn report(app: &TestApp) -> Value {
     app.state.metrics().report(&app.state.now(), app.state.spool())
@@ -41,19 +41,15 @@ async fn the_worker_waits_for_the_schema_and_keeps_the_events(laravel: Applicati
     laravel.tick(WORKER_TICK).await.expect("the tick runs");
     assert_eq!(report(&app)["worker"]["status"], "waiting", "{}", report(&app));
 
-    let small = br#"{"message":"Waiting test","platform":"python"}"#.to_vec();
-    let store = format!("/api/1/store/?sentry_key={SENTRY_KEY}");
-    assert_eq!(
-        app.send(post(&store, "application/json", small)).await.status,
-        StatusCode::OK
-    );
+    let small = json!({"message": "Waiting test", "platform": "python"});
+    assert_eq!(send_event(&app, &small).await.status, StatusCode::ACCEPTED);
     let mut accepted = 1;
 
     // The spool is 1 MiB. Large events fill it, and then the ingest answers 429 with Retry-After.
-    let large = format!(r#"{{"message":"{}","platform":"python"}}"#, "x".repeat(600_000));
+    let large = json!({"message": "x".repeat(600_000), "platform": "python"});
     let refused = loop {
-        let answer = app.send(post(&store, "application/json", large.clone())).await;
-        if answer.status != StatusCode::OK {
+        let answer = send_event(&app, &large).await;
+        if answer.status != StatusCode::ACCEPTED {
             break answer;
         }
         accepted += 1;
@@ -85,15 +81,8 @@ async fn the_worker_waits_for_the_schema_and_keeps_the_events(laravel: Applicati
 async fn the_worker_waits_when_the_database_has_no_migrations_table(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
     app.exec("ALTER TABLE migrations RENAME TO migrations_moved").await;
-    let event = br#"{"message":"No table","platform":"python"}"#.to_vec();
-    let answer = app
-        .send(post(
-            &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
-            "application/json",
-            event,
-        ))
-        .await;
-    assert_eq!(answer.status, StatusCode::OK);
+    let answer = send_event(&app, &json!({"message": "No table", "platform": "python"})).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
 
     laravel.tick(WORKER_TICK).await.expect("the tick runs");
 
@@ -109,15 +98,8 @@ async fn the_worker_waits_when_the_database_has_no_migrations_table(laravel: App
 #[laravel::test]
 async fn the_worker_waits_for_the_first_load_of_the_keys(laravel: Application) {
     let app = TestApp::new(&laravel).await;
-    let event = br#"{"message":"Keys late","platform":"python"}"#.to_vec();
-    let answer = app
-        .send(post(
-            &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
-            "application/json",
-            event,
-        ))
-        .await;
-    assert_eq!(answer.status, StatusCode::OK);
+    let answer = send_event(&app, &json!({"message": "Keys late", "platform": "python"})).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
 
     // The next start cannot read the keys.
     app.exec("ALTER TABLE project_keys RENAME TO project_keys_moved").await;

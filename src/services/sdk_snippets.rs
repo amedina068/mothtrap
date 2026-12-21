@@ -1,10 +1,9 @@
-//! The setup snippets of the Mothtrap SDKs, and of the deprecated Sentry and Rollbar SDKs.
+//! The setup snippets of the Mothtrap SDKs.
 //!
-//! `resources/data/sdk-snippets.json` holds the text. A group has snippets, or child groups: the
-//! group `legacy` holds the Sentry group and the Rollbar group. The first-run page of a project shows
-//! all the groups with the values of the project. README.md shows only the Mothtrap group and the
-//! test event, with example values, between the sdk-snippets markers. A test makes sure that the
-//! two copies are the same.
+//! `resources/data/sdk-snippets.json` holds the text. A group has snippets, or child groups. The
+//! first-run page of a project shows all the groups with the values of the project. README.md
+//! shows the groups and the test event, with example values, between the sdk-snippets markers. A
+//! test makes sure that the two copies are the same.
 
 use std::collections::BTreeMap;
 
@@ -13,9 +12,6 @@ use serde::{Deserialize, Serialize};
 pub const README_START: &str = "<!-- sdk-snippets:start -->";
 
 pub const README_END: &str = "<!-- sdk-snippets:end -->";
-
-/// The id of the group of the deprecated Sentry and Rollbar SDKs. README.md does not show it.
-pub const LEGACY_GROUP: &str = "legacy";
 
 const DATA: &str = include_str!("../../resources/data/sdk-snippets.json");
 
@@ -133,7 +129,7 @@ fn render_group(group: Group, replace: &impl Fn(&str) -> String) -> Group {
     }
 }
 
-/// The README block, markers included, with the example values. It has no legacy group.
+/// The README block, markers included, with the example values.
 pub fn readme_block() -> laravel::Result<String> {
     let data = data()?;
     let values = data
@@ -149,7 +145,7 @@ pub fn readme_block() -> laravel::Result<String> {
         String::new(),
     ];
 
-    for group in rendered.groups.iter().filter(|group| group.id != LEGACY_GROUP) {
+    for group in &rendered.groups {
         readme_group(group, 3, &mut lines);
     }
 

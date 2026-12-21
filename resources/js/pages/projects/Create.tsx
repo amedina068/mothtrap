@@ -21,7 +21,7 @@ export default function Create({ platforms }: { platforms: PlatformOption[] }) {
                     <h1 className="text-xl font-semibold">New project</h1>
                     <p className="text-muted-foreground sm:text-sm">
                         A project receives the errors of one app. Mothtrap makes
-                        a Sentry DSN and a Rollbar token for it.
+                        a server key and a browser key for it.
                     </p>
                 </div>
 

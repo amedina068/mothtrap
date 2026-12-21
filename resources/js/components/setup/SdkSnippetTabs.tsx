@@ -1,15 +1,5 @@
-import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
-
 import { CodeBlock } from '@/components/setup/CodeBlock';
-import { Button } from '@/components/ui/button';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cn } from '@/lib/utils';
 import type { SdkGroup, SdkSnippet } from '@/types/sdk-snippets';
 
 function SnippetSteps({ snippet }: { snippet: SdkSnippet }) {
@@ -94,87 +84,15 @@ function GroupSnippets({ group }: { group: SdkGroup }) {
 }
 
 /**
- * One tab for each SDK family (Sentry, Rollbar), and in each family one
- * tab for each platform.
- */
-export function SdkSnippetTabs({ groups }: { groups: SdkGroup[] }) {
-    return (
-        <Tabs defaultValue={groups[0]?.id} className="gap-4">
-            <TabsList aria-label="SDK family">
-                {groups.map((group) => (
-                    <TabsTrigger
-                        key={group.id}
-                        value={group.id}
-                        className="px-3"
-                    >
-                        {group.label}
-                    </TabsTrigger>
-                ))}
-            </TabsList>
-
-            {groups.map((group) => (
-                <TabsContent
-                    key={group.id}
-                    value={group.id}
-                    className="min-w-0"
-                >
-                    <GroupSnippets group={group} />
-                </TabsContent>
-            ))}
-        </Tabs>
-    );
-}
-
-/**
- * A group with child groups (the legacy SDKs), closed at first. The
- * trigger opens the summary and the family tabs of the child groups.
- */
-function LegacyGroup({ group }: { group: SdkGroup }) {
-    const [open, setOpen] = useState(false);
-    // "Legacy SDKs" becomes "legacy SDKs" inside the button label.
-    const name = group.label.charAt(0).toLowerCase() + group.label.slice(1);
-
-    return (
-        <Collapsible
-            open={open}
-            onOpenChange={setOpen}
-            className="flex min-w-0 flex-col gap-4 rounded-lg border border-input p-4"
-        >
-            <CollapsibleTrigger asChild>
-                <Button variant="ghost" className="justify-between">
-                    {open ? `Hide the ${name}` : `Show the ${name}`}
-                    <ChevronDown
-                        aria-hidden
-                        className={cn(
-                            'transition-transform motion-reduce:transition-none',
-                            open && 'rotate-180',
-                        )}
-                    />
-                </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="flex min-w-0 flex-col gap-4">
-                <p className="text-body sm:text-sm">{group.summary}</p>
-                <SdkSnippetTabs groups={group.groups} />
-            </CollapsibleContent>
-        </Collapsible>
-    );
-}
-
-/**
- * The SDK snippets of the first-run page. A group with snippets (the
- * Mothtrap SDKs) shows its platform tabs. A group with child groups (the
- * legacy SDKs) is closed at first.
+ * The SDK snippets of the first-run page. Each group shows its platform
+ * tabs.
  */
 export function SdkSnippets({ groups }: { groups: SdkGroup[] }) {
     return (
         <div className="flex min-w-0 flex-col gap-6">
-            {groups.map((group) =>
-                group.groups.length > 0 ? (
-                    <LegacyGroup key={group.id} group={group} />
-                ) : (
-                    <GroupSnippets key={group.id} group={group} />
-                ),
-            )}
+            {groups.map((group) => (
+                <GroupSnippets key={group.id} group={group} />
+            ))}
         </div>
     );
 }
