@@ -141,7 +141,7 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
     // The first-run page shows the new server key one time.
     project_keys::flash_server_token(&first.server_key.key, &first.server_key.value)?;
 
-    // The first-run page of the first project shows the DSN and the SDK snippets.
+    // The first-run page of the first project shows the Mothtrap URL, the keys and the SDK snippets.
     let redirect = match first_project(&owner).await? {
         Some(project) => redirect!(first_event::show, &project),
         None => redirect!(dashboard::show),
