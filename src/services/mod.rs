@@ -14,7 +14,6 @@ pub mod instance_projects;
 pub mod instance_setup;
 pub mod instance_status;
 pub mod issue_tickets;
-pub mod legacy_notice;
 pub mod local_rate_limit;
 pub mod login_link;
 pub mod mail_health;

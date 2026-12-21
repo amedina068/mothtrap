@@ -1,5 +1,5 @@
 import type { Auth } from '@/types/auth';
-import type { LegacyNotice, Workspace } from '@/types/projects';
+import type { Workspace } from '@/types/projects';
 import type { FlashToast } from '@/types/ui';
 
 // Extend ImportMeta interface for Vite...
@@ -26,11 +26,6 @@ declare module '@inertiajs/core' {
             workspace: Workspace | null;
             /** The banner line when email stays on this server, or null. */
             mail_health: string | null;
-            /**
-             * The notice of a project that still sends Sentry or Rollbar
-             * payloads. Only a project page has it. Null when no notice shows.
-             */
-            legacy_notice?: LegacyNotice | null;
             [key: string]: unknown;
         };
     }

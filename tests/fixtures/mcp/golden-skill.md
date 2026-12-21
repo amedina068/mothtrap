@@ -1,6 +1,6 @@
 ---
 name: mothtrap
-description: Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.
+description: Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.
 ---
 
 # Mothtrap
@@ -13,7 +13,7 @@ Get a token: a person opens http://localhost/settings/tokens in the dashboard. T
 
 More: http://localhost/llms.txt
 
-Mothtrap is a self-hosted error tracker. The Mothtrap SDKs of an app send its errors here. Until v1.0.0, the Sentry and Rollbar SDKs also work. This server reads the errors and changes the state of the issues.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs of an app send its errors here. This server reads the errors and changes the state of the issues.
 
 An issue is a group of events with the same error. An event is one error that the SDK sent.
 
@@ -113,9 +113,10 @@ For example: docker exec mothtrap mothtrap token:create --name=agent --json. The
 - `mothtrap/mothtrap-laravel`: Laravel, with the server key.
 - `mothtrap/mothtrap-php`: PHP, with the server key.
 - `@mothtrap/vue`: Vue 3 and Inertia, with the browser key.
+- `@mothtrap/react`: React, with the browser key.
 - `@mothtrap/browser`: the browser, with the browser key.
 - The Mothtrap SDKs send to http://localhost/api/ingest/v1/batch (the ingest protocol v1).
-- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the Mothtrap SDKs](http://localhost/docs/migrate).
+- v0.9.0 removed the Sentry and Rollbar routes. [Move an app from the Sentry or Rollbar SDKs](http://localhost/docs/migrate).
 
 ## API documents
 

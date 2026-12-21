@@ -7,7 +7,7 @@ use crate::http::handlers::settings::{appearance, device_authorizations, profile
 use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, email_verification, first_event, github_apps,
     github_installations, home, integrations, invitations, issue_comments, issue_states, issue_suspects, issue_tickets,
-    issues, legacy_notice, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
+    issues, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
     project_repositories, project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
@@ -24,8 +24,7 @@ pub fn routes(route: &mut Router) {
         crate::http::handlers::agent_docs::ingest_openapi,
     );
     route.get("/docs/postman.json", crate::http::handlers::agent_docs::postman);
-    // The migration guides. The `Link` header of the deprecated Sentry and Rollbar routes points
-    // to this page.
+    // The guides to move an app from the Sentry or Rollbar SDKs to the Mothtrap SDKs.
     route.get("/docs/migrate", crate::http::handlers::agent_docs::migrate);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -109,23 +108,16 @@ pub fn routes(route: &mut Router) {
                     route.get("/", projects::show);
                     route.delete("/", project_settings::destroy);
 
-                    // The first-run page: the DSN, the SDK snippets and a test command. It polls
+                    // The first-run page: the keys, the SDK snippets and a test command. It polls
                     // until the first event arrives.
                     route.get("/first-event", first_event::show);
 
                     route.get("/releases", releases::index);
                     route.get("/releases/{release}", releases::show);
 
-                    // The notice of a project that still sends Sentry or Rollbar payloads.
-                    route.delete("/legacy-notice", legacy_notice::destroy);
-
                     route.get("/keys", project_keys::index);
-                    route.post("/keys", project_keys::store);
                     route.patch("/keys/{key}", project_keys::update);
                     route.post("/keys/{key}/rotate", project_keys::rotate);
-                    route.middleware(require_password).group(|route| {
-                        route.post("/keys/{key}/reveal", project_keys::reveal);
-                    });
 
                     route.get("/settings", project_settings::edit);
                     route.patch("/settings", project_settings::update);

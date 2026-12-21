@@ -1,5 +1,5 @@
-//! The SDK snippets. Ports `tests/Unit/SdkSnippetsTest.php` of the PHP app, with the Mothtrap group
-//! of v0.4.0 first and the Sentry and Rollbar groups under the group `legacy`.
+//! The SDK snippets. Ports `tests/Unit/SdkSnippetsTest.php` of the PHP app. v0.9.0 removed the
+//! group `legacy` of the Sentry and Rollbar SDKs, so only the Mothtrap group stays.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +22,7 @@ fn ids(groups: &[Group], prefix: &str) -> Vec<String> {
         .collect()
 }
 
-/// The group at the path of ids, for example `["legacy", "rollbar"]`.
+/// The group at the path of ids, for example `["mothtrap"]`.
 fn group<'a>(groups: &'a [Group], path: &[&str]) -> &'a Group {
     let (first, rest) = path.split_first().expect("a path");
     let group = groups
@@ -43,40 +43,27 @@ fn the_data_file_has_the_sdks_of_the_plan() {
 
     assert_eq!(
         ids(&data.groups, ""),
-        [
-            "mothtrap/laravel",
-            "mothtrap/php",
-            "mothtrap/vue",
-            "mothtrap/browser",
-            "legacy/sentry/laravel",
-            "legacy/sentry/php",
-            "legacy/sentry/javascript",
-            "legacy/sentry/vue",
-            "legacy/sentry/react",
-            "legacy/sentry/node",
-            "legacy/sentry/python",
-            "legacy/rollbar/rollbar-laravel",
-            "legacy/rollbar/rollbar-php",
-            "legacy/rollbar/rollbar-js",
-            "legacy/rollbar/rollbar-node",
-            "legacy/rollbar/rollbar-python",
-        ]
+        ["mothtrap/laravel", "mothtrap/php", "mothtrap/vue", "mothtrap/browser",]
     );
 }
 
 #[test]
-fn the_mothtrap_group_is_first_and_the_legacy_group_has_the_deprecation_text() {
+fn the_mothtrap_group_is_the_only_group() {
     let data = sdk_snippets::data().expect("the data file is valid");
 
+    assert_eq!(data.groups.len(), 1);
     assert_eq!(data.groups[0].id, "mothtrap");
     assert!(data.groups[0].groups.is_empty());
     assert!(data.groups[0].summary.contains("pre-1.0"));
-
-    let legacy = group(&data.groups, &["legacy"]);
-    assert!(legacy.snippets.is_empty());
-    assert!(legacy.summary.contains("deprecated"), "{}", legacy.summary);
-    assert!(legacy.summary.contains("v1.0.0 removes"), "{}", legacy.summary);
-    assert!(legacy.summary.contains("/docs/migrate"), "{}", legacy.summary);
+    for name in [
+        "DSN",
+        "ROLLBAR_TOKEN",
+        "ROLLBAR_CLIENT_TOKEN",
+        "ROLLBAR_ENDPOINT",
+        "ROLLBAR_ITEM_URL",
+    ] {
+        assert!(!data.placeholders.contains_key(name), "{name}");
+    }
 }
 
 #[test]
@@ -167,11 +154,6 @@ fn render_replaces_each_placeholder() {
             "MOTHTRAP_BROWSER_KEY",
             "rbp_0123456789abcdef0123456789abcdef".to_owned(),
         ),
-        ("DSN", "http://abc@localhost:8080/7".to_owned()),
-        ("ROLLBAR_TOKEN", "server-token".to_owned()),
-        ("ROLLBAR_CLIENT_TOKEN", "client-token".to_owned()),
-        ("ROLLBAR_ENDPOINT", "http://localhost:8080/api/1/".to_owned()),
-        ("ROLLBAR_ITEM_URL", "http://localhost:8080/api/1/item/".to_owned()),
     ]);
 
     let rendered = sdk_snippets::render(&values).expect("the snippets render");
@@ -187,10 +169,6 @@ fn render_replaces_each_placeholder() {
             .code
             .contains("key: \"rbp_0123456789abcdef0123456789abcdef\",")
     );
-    assert_eq!(
-        group(&rendered.groups, &["legacy", "sentry"]).snippets[0].steps[1].code,
-        "SENTRY_LARAVEL_DSN=http://abc@localhost:8080/7"
-    );
     assert!(
         rendered
             .test_event
@@ -198,37 +176,6 @@ fn render_replaces_each_placeholder() {
             .contains("'http://localhost:8080/api/ingest/v1/batch'")
     );
     assert!(rendered.test_event.code.contains("Bearer mts_..."));
-}
-
-#[test]
-fn the_rollbar_laravel_snippet_adds_the_channel_to_the_log_stack() {
-    // Without this step, the rollbar channel exists but Laravel does not write to it, so no item
-    // reaches Mothtrap.
-    let data = sdk_snippets::data().expect("the data file is valid");
-    let rollbar = group(&data.groups, &["legacy", "rollbar"]);
-    let snippet = &rollbar.snippets[0];
-    let code: Vec<&str> = snippet.steps.iter().map(|step| step.code.as_str()).collect();
-
-    assert_eq!(snippet.id, "rollbar-laravel");
-    assert!(code.join("\n").contains("LOG_STACK=single,rollbar"));
-}
-
-#[test]
-fn the_rollbar_laravel_snippet_reads_the_endpoint_from_env_and_sends_the_user_and_the_release() {
-    // The dogfood of 2026-12-15: 3 of 4 apps sent no person and 0 of 4 sent a release.
-    let data = sdk_snippets::data().expect("the data file is valid");
-    let rollbar = group(&data.groups, &["legacy", "rollbar"]);
-    let code: Vec<&str> = rollbar.snippets[0]
-        .steps
-        .iter()
-        .map(|step| step.code.as_str())
-        .collect();
-    let code = code.join("\n");
-
-    assert!(code.contains("ROLLBAR_ENDPOINT={{ROLLBAR_ENDPOINT}}"), "{code}");
-    assert!(code.contains("'endpoint' => env('ROLLBAR_ENDPOINT'),"), "{code}");
-    assert!(code.contains("'person_fn' => 'Auth::user',"), "{code}");
-    assert!(code.contains("'code_version' => env('APP_VERSION'),"), "{code}");
 }
 
 #[test]
@@ -244,8 +191,6 @@ fn the_readme_shows_the_same_snippets_as_the_data_file() {
 
 #[test]
 fn the_readme_shows_only_the_mothtrap_snippets() {
-    // The first-run page keeps the Sentry and Rollbar snippets. The README links to the migration
-    // guides for them.
     let block = sdk_snippets::readme_block().expect("the README block renders");
 
     assert!(block.contains("### Mothtrap SDKs"), "{block}");

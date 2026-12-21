@@ -7,15 +7,14 @@ import type { ProjectKey } from '@/types/projects';
 const key: ProjectKey = {
     id: 3,
     name: 'Browser',
-    kind: 'rollbar',
-    public_key: 'b'.repeat(32),
+    kind: 'rustybar',
+    public_key: `mtp_${'b'.repeat(32)}`,
     masked: false,
-    scope: 'post_client_item',
+    scope: 'browser',
     is_active: true,
     rate_limit_per_minute: null,
     last_used_at: null,
     created_at: null,
-    dsn: null,
     browser_used_at: null,
     allowed_origins: null,
 };
@@ -30,7 +29,6 @@ function renderList(canManage: boolean) {
             onRotate={vi.fn()}
             onEdit={onEdit}
             onToggle={vi.fn()}
-            onReveal={vi.fn()}
             busy={() => false}
         />,
     );
@@ -85,13 +83,12 @@ describe('KeyList with Mothtrap keys', () => {
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
                 onToggle={vi.fn()}
-                onReveal={vi.fn()}
                 busy={() => false}
             />,
         );
     }
 
-    it('shows the hint of the server key and no Reveal', () => {
+    it('shows the hint of the server key', () => {
         renderKeys(true);
 
         expect(
@@ -103,9 +100,6 @@ describe('KeyList with Mothtrap keys', () => {
             ),
         ).toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: /^Reveal/ }),
-        ).not.toBeInTheDocument();
-        expect(
             screen.getByRole('button', { name: 'Rotate Server key' }),
         ).toBeInTheDocument();
     });
@@ -116,9 +110,6 @@ describe('KeyList with Mothtrap keys', () => {
         expect(
             screen.getByRole('button', { name: 'Copy the key Browser key' }),
         ).toBeInTheDocument();
-        expect(
-            screen.queryByRole('button', { name: 'Reveal Browser key' }),
-        ).not.toBeInTheDocument();
     });
 
     it('gives a member a sentence and no actions', () => {
@@ -130,7 +121,7 @@ describe('KeyList with Mothtrap keys', () => {
             ),
         ).toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: /Rotate|Disable|Reveal/ }),
+            screen.queryByRole('button', { name: /Rotate|Disable/ }),
         ).not.toBeInTheDocument();
     });
 
@@ -155,7 +146,6 @@ describe('KeyList with a server key from a browser page', () => {
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
                 onToggle={vi.fn()}
-                onReveal={vi.fn()}
                 busy={() => false}
             />,
         );
@@ -204,7 +194,6 @@ describe('KeyList allowed origins', () => {
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
                 onToggle={vi.fn()}
-                onReveal={vi.fn()}
                 busy={() => false}
             />,
         );

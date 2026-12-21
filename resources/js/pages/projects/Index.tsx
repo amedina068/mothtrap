@@ -18,8 +18,6 @@ type Project = {
     name: string;
     slug: string;
     platform: string | null;
-    /** True when the project sent Sentry or Rollbar payloads in 7 days. */
-    legacy_sdk: boolean;
 };
 
 /** The deferred counts of one project. */
@@ -74,11 +72,6 @@ function ProjectItem({
                     <p className="font-mono text-xs text-muted-foreground">
                         {project.platform ?? 'No platform'}
                     </p>
-                    {project.legacy_sdk && (
-                        <Badge variant="outline" className="w-fit">
-                            Legacy SDK
-                        </Badge>
-                    )}
                 </div>
                 {loading && <Skeleton aria-hidden className="h-5 w-24" />}
                 {counts && (
@@ -213,8 +206,8 @@ export default function Index({ projects, stats, can }: IndexProps) {
                     <div className="flex flex-col gap-1">
                         <h1 className="text-xl font-semibold">Projects</h1>
                         <p className="text-muted-foreground sm:text-sm">
-                            Each project has its own DSN, Rollbar tokens, issues
-                            and alert rules.
+                            Each project has its own Mothtrap keys, issues and
+                            alert rules.
                         </p>
                     </div>
                     {/* With no project, the empty state has the one primary action. */}
@@ -232,7 +225,7 @@ export default function Index({ projects, stats, can }: IndexProps) {
                     can.create ? (
                         <EmptyState
                             title="No projects yet."
-                            description="Create a project to get a DSN and a Rollbar token."
+                            description="Create a project to get a server key and a browser key."
                             action={
                                 <Button asChild>
                                     <Link href={projectsCreate()}>

@@ -325,7 +325,6 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
             "app_env",
             "app_debug",
             "trusted_proxies",
-            "legacy_protocols",
             "env_names",
             "github",
         ]
@@ -649,102 +648,30 @@ async fn a_database_with_no_migrations_table_has_each_migration_pending(_app: Ap
     Ok(())
 }
 
-/// Adds a key of the kind to the project, used `hours_ago` hours before now.
-async fn legacy_key(project_id: ProjectId, kind: &str, hours_ago: i64) -> laravel::Result<()> {
-    let now = laravel::now().timestamp();
-    let used = utc::civil(now.checked_sub(hours_ago.hours())?);
+/// v0.9.0 removed the check `legacy_protocols`. A Sentry key that a v0.8.0 app used does not
+/// change the doctor.
+#[laravel::test]
+async fn doctor_has_no_legacy_protocols_check(app: Application) -> laravel::Result<()> {
+    let _http = healthy();
+    owner().await?;
+    let shop = first_project().await?;
     let created = utc::now();
     db::table("project_keys")
         .insert(values! {
-            project_id: project_id,
-            name: kind,
-            kind: kind,
-            public_key: format!("{kind}-{project_id}-{hours_ago}"),
+            project_id: shop.id,
+            name: "Default",
+            kind: "sentry",
+            public_key: "5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c",
             is_active: true,
-            last_used_at: used,
+            last_used_at: created,
             created_at: created,
             updated_at: created,
         })
         .await?;
 
-    Ok(())
-}
-
-#[laravel::test]
-async fn doctor_lists_the_projects_with_legacy_traffic(app: Application) -> laravel::Result<()> {
-    // Stop the clock at a whole second. Then the stored `last_used_at` and the expected value
-    // come from the same time, also when the test crosses a second boundary.
-    app.freeze_second();
-    let _http = healthy();
-    owner().await?;
-    let shop = first_project().await?;
-
     let (_, json, _) = run_json(&app, &["doctor"]).await;
-    let legacy = check(&json, "legacy_protocols");
-    assert_eq!(legacy["status"], "ok");
-    assert_eq!(
-        legacy["message"],
-        "No project sent Sentry or Rollbar payloads in the last 7 days."
-    );
-    assert_eq!(legacy["projects"], json!([]));
-
-    // A use 8 days ago does not count. A Mothtrap key never counts.
-    legacy_key(shop.id, "sentry", 8 * 24).await?;
-    let (_, json, _) = run_json(&app, &["doctor"]).await;
-    assert_eq!(check(&json, "legacy_protocols")["status"], "ok");
-
-    legacy_key(shop.id, "sentry", 2).await?;
-    legacy_key(shop.id, "rollbar", 30).await?;
-    let sentry_at = utc::iso8601(laravel::now().timestamp().checked_sub(2.hours())?);
-
-    let (code, json, _) = run_json(&app, &["doctor"]).await;
-    let legacy = check(&json, "legacy_protocols");
-    assert_eq!(legacy["status"], "warn");
-    assert_eq!(
-        legacy["message"],
-        format!(
-            "1 project sent Sentry or Rollbar payloads in the last 7 days: Shop (id {}, Rollbar and Sentry, last at {sentry_at}). These SDKs are deprecated, and v1.0.0 removes them.",
-            shop.id
-        )
-    );
-    assert_eq!(
-        legacy["fix"],
-        "Move each app of these projects to a Mothtrap SDK. Read http://localhost/docs/migrate."
-    );
-    assert_eq!(
-        legacy["projects"],
-        json!([{
-            "id": shop.id,
-            "name": "Shop",
-            "protocols": ["rollbar", "sentry"],
-            "last_used_at": sentry_at,
-        }])
-    );
-    // A warning does not fail the doctor.
-    let errors = json["errors"].as_array().unwrap();
-    assert!(!errors.iter().any(|error| error["code"] == "legacy_protocols"));
-    assert!(code <= 1);
-    // The other checks have no project list.
-    assert!(check(&json, "app_key").get("projects").is_none());
-
-    let text = app.command("doctor").await;
-    let output = text.output();
-    assert!(
-        output.contains("legacy_protocols  1 project sent Sentry or Rollbar payloads"),
-        "{output}"
-    );
-    assert!(
-        output.contains("Fix: Move each app of these projects to a Mothtrap SDK."),
-        "{output}"
-    );
-
-    // A deleted project does not count.
-    db::table("projects")
-        .filter(col("id").eq(shop.id))
-        .update(values! { deleted_at: utc::now() })
-        .await?;
-    let (_, json, _) = run_json(&app, &["doctor"]).await;
-    assert_eq!(check(&json, "legacy_protocols")["status"], "ok");
+    assert!(checks(&json).iter().all(|check| check["id"] != "legacy_protocols"));
+    assert!(checks(&json).iter().all(|check| check.get("projects").is_none()));
 
     Ok(())
 }

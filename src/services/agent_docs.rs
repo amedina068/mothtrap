@@ -8,13 +8,14 @@ use serde_json::Value;
 use crate::mcp::{ADMIN_HANDLE, ServerKind, product};
 use crate::services::api_tokens::{ADMIN_MAX_DAYS, INSTANCE_ADMIN, PRODUCT};
 
-pub const SUMMARY: &str = "A self-hosted error tracker. The Mothtrap SDKs send errors to it. Until v1.0.0, the official Sentry and Rollbar SDKs also work. It has a REST API, a JSON CLI in the container, two MCP servers and a client CLI for your computer.";
+pub const SUMMARY: &str = "A self-hosted error tracker. The Mothtrap SDKs send errors to it. It has a REST API, a JSON CLI in the container, two MCP servers and a client CLI for your computer.";
 
 /// The Mothtrap SDKs: the package and the place where it runs.
-pub const SDKS: [(&str, &str); 4] = [
+pub const SDKS: [(&str, &str); 5] = [
     ("mothtrap/mothtrap-laravel", "Laravel, with the server key"),
     ("mothtrap/mothtrap-php", "PHP, with the server key"),
     ("@mothtrap/vue", "Vue 3 and Inertia, with the browser key"),
+    ("@mothtrap/react", "React, with the browser key"),
     ("@mothtrap/browser", "the browser, with the browser key"),
 ];
 
@@ -123,7 +124,7 @@ pub const CLIENT_DEPLOY: &str = "mothtrap deploys new --release <version> --env 
 /// The path forms of `{project}` and `{issue}` in the REST API.
 const PATH_FORMS: &str = "Paths of the REST API: {project} takes the project id, the slug, or organization-slug%2Fproject-slug. A value of digits is always an id. A slug that two of your organizations have answers 409 with the choices. {issue} takes the issue id or the short id, for example MOTH-123.";
 
-const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap, Sentry and Rollbar SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.";
+const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.";
 
 /// The Mothtrap commands and their descriptions, in name order.
 pub const COMMANDS: [(&str, &str); 18] = [
@@ -154,14 +155,8 @@ pub const COMMANDS: [(&str, &str); 18] = [
     ),
     ("openapi", "Write the OpenAPI document of the REST API as YAML"),
     ("project:create", "Create a project and print its Mothtrap URL and keys"),
-    (
-        "project:keys",
-        "List the Mothtrap keys, the Sentry keys and the Rollbar tokens of a project",
-    ),
-    (
-        "project:list",
-        "List the projects with their Mothtrap keys, DSN and Rollbar token",
-    ),
+    ("project:keys", "List the Mothtrap keys of a project"),
+    ("project:list", "List the projects with their Mothtrap keys"),
     (
         "setup-url",
         "Print the URL of the setup page that creates the owner account",
@@ -285,7 +280,7 @@ pub fn llms_txt(site: &str) -> String {
         String::new(),
         format!("> {SUMMARY}"),
         String::new(),
-        "Each instance is self-hosted. Each project has a Mothtrap server key and browser key. A project can also have a legacy Sentry DSN and Rollbar access token.".to_owned(),
+        "Each instance is self-hosted. Each project has a Mothtrap server key and browser key.".to_owned(),
         "An AI agent can install the instance, read the errors, go to the code, and resolve the issues.".to_owned(),
         String::new(),
         "## Send errors".to_owned(),
@@ -301,14 +296,7 @@ pub fn llms_txt(site: &str) -> String {
             "- The Mothtrap SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (mts_) is a secret for the back end. The browser key (mtp_) is public."
         ),
         format!(
-            "- Deprecated until v1.0.0: the Sentry and Rollbar SDKs. [Move to the Mothtrap SDKs]({site}/docs/migrate)."
-        ),
-        format!(
-            "- Sentry SDKs: set the DSN of the project: {}/<project_id>. project:keys prints it.",
-            site.replacen("://", "://<public_key>@", 1)
-        ),
-        format!(
-            "- Rollbar SDKs: set the access token of the project. rollbar-php, rollbar-laravel and pyrollbar take the endpoint {site}/api/1/ and add item/ themselves. rollbar.js takes the full item URL {site}/api/1/item/."
+            "- v0.9.0 removed the Sentry and Rollbar routes. [Move an app from the Sentry or Rollbar SDKs]({site}/docs/migrate)."
         ),
         String::new(),
         "## For agents".to_owned(),
@@ -383,7 +371,7 @@ pub fn llms_txt(site: &str) -> String {
         .map(str::to_owned),
     );
     out.push(format!(
-        "data.project.mothtrap has the URL and the keys. The server key shows only in the run that creates the owner. With --legacy-keys, data.project also has the DSN and the Rollbar token. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
+        "data.project.mothtrap has the URL and the keys. The server key shows only in the run that creates the owner. Export data.token.value as {TOKEN_ENV}. Then run the line in data.connect.claude or data.connect.codex."
     ));
     out.extend(
         [
@@ -481,7 +469,7 @@ pub fn skill_md(site: &str) -> String {
     out.extend([
         format!("- The Mothtrap SDKs send to {site}/api/ingest/v1/batch (the ingest protocol v1)."),
         format!(
-            "- The Sentry and Rollbar SDKs are deprecated until v1.0.0. [Move to the Mothtrap SDKs]({site}/docs/migrate)."
+            "- v0.9.0 removed the Sentry and Rollbar routes. [Move an app from the Sentry or Rollbar SDKs]({site}/docs/migrate)."
         ),
         String::new(),
         "## API documents".to_owned(),

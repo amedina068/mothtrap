@@ -3,7 +3,6 @@
 
 use crate::support::*;
 use app::actions::create_project::create_project;
-use app::actions::project_keys;
 use app::models::{IssueId, Organization, OrganizationUser, PersonalAccessToken, Project, Role, User};
 use app::services::api_tokens;
 use laravel::db::{self, col, values};
@@ -252,7 +251,6 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     app: Application,
 ) -> laravel::Result<()> {
     let shop = shop().await?;
-    project_keys::create_legacy_keys(shop.project.id).await?;
     let other = create!(Organization {
         name: "Other",
         slug: "other"
@@ -266,14 +264,11 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     assert_eq!(list["data"].as_array().map(Vec::len), Some(1));
     assert_eq!(list["data"][0]["name"], "Shop");
     assert_eq!(list["data"][0]["slug"], "shop");
-    assert!(list["data"][0]["dsn"].is_string());
-    assert_eq!(list["data"][0]["rollbar"]["endpoint"], "http://localhost/api/1/");
-    assert_eq!(list["data"][0]["rollbar"]["item_url"], "http://localhost/api/1/item/");
+    assert!(list["data"][0].get("dsn").is_none());
+    assert!(list["data"][0].get("rollbar").is_none());
     assert_eq!(list["data"][0]["organization"]["slug"], "acme");
     assert_eq!(list["data"][0]["unresolved_issues"], 1);
-    // A `*` token of an owner has projects:write, so it sees the server token. The database
-    // holds only the digest of the server key, so each caller gets its hint only.
-    assert_eq!(list["data"][0]["rollbar"]["access_token_masked"], false);
+    // The database holds only the digest of the server key, so each caller gets its hint only.
     assert_eq!(list["data"][0]["mothtrap"]["url"], "http://localhost");
     assert_eq!(list["data"][0]["mothtrap"]["server_key"], Value::Null);
     assert!(is_server_key_hint(&list["data"][0]["mothtrap"]["server_key_hint"]));
@@ -283,17 +278,10 @@ async fn list_projects_returns_only_the_projects_of_the_organizations_of_the_use
     ));
     assert_eq!(list["meta"]["total"], Value::Null);
 
-    // A member never sees the server token.
+    // A member gets the same values.
     let member = member_of(&shop.organization, Role::Member).await?;
     let member_token = token(&member, &["*"]).await?;
     let list = data(&app, &member_token, "list-projects", json!({})).await;
-    assert_eq!(list["data"][0]["rollbar"]["access_token_masked"], true);
-    assert!(
-        list["data"][0]["rollbar"]["access_token"]
-            .as_str()
-            .unwrap_or_default()
-            .contains('•')
-    );
     assert_eq!(list["data"][0]["mothtrap"]["server_key"], Value::Null);
     assert!(is_server_key_hint(&list["data"][0]["mothtrap"]["server_key_hint"]));
     assert!(!list.to_string().contains(":sha256:"), "the digest never goes out");

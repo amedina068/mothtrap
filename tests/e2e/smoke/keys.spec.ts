@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { checkEveryViewport, fixtures, logInOnce, sendJson } from '../fixtures';
+import { checkEveryViewport, fixtures, logInOnce } from '../fixtures';
 
 /** Waits for the page h1 before any other step (B-025). */
 async function openKeys(page: Page): Promise<void> {
@@ -15,13 +15,12 @@ function keyItem(page: Page, name: string) {
         .getByRole('main')
         .getByRole('listitem')
         .filter({
-            // A Mothtrap key name is an h3, and a legacy key name an h4.
             has: page.getByRole('heading', { name, exact: true }),
         });
 }
 
 test.describe('project keys page', () => {
-    test('lists the keys, explains them, and masks the server token', async ({
+    test('lists the Mothtrap keys and masks the server key', async ({
         page,
     }) => {
         test.slow();
@@ -31,49 +30,8 @@ test.describe('project keys page', () => {
         await expect(page).toHaveTitle(
             `Keys - ${fixtures().projects[0].name} - Mothtrap`,
         );
-        // QA-non-technical-6: the page explains the DSN and both scopes.
+        // The server key shows its hint, and the browser key is public.
         const main = page.getByRole('main');
-        await expect(
-            main.getByText(/A DSN \(Data Source Name\)/),
-        ).toBeVisible();
-        await expect(
-            main.getByRole('term').filter({ hasText: 'post_server_item' }),
-        ).toBeVisible();
-        await expect(
-            main.getByRole('term').filter({ hasText: 'post_client_item' }),
-        ).toBeVisible();
-
-        await expect(
-            main.getByRole('button', { name: 'Copy the Rollbar endpoint' }),
-        ).toBeVisible();
-        await expect(
-            main.getByRole('button', { name: 'Copy the Rollbar item URL' }),
-        ).toBeVisible();
-        await expect(main.getByText('(the SDK adds item/)')).toBeVisible();
-
-        const sentry = keyItem(page, 'Default');
-        await expect(sentry.getByText(/Last used/)).toBeVisible();
-        await expect(
-            sentry.getByRole('button', { name: 'Copy the DSN of Default' }),
-        ).toBeVisible();
-        await expect(
-            keyItem(page, 'Browser token').getByRole('button', {
-                name: 'Copy the token Browser token',
-            }),
-        ).toBeVisible();
-
-        // The server token has no copy button and shows a masked value.
-        const server = keyItem(page, 'Server token');
-        await expect(server.getByRole('button', { name: /^Copy/ })).toHaveCount(
-            0,
-        );
-        await expect(
-            server.getByRole('button', { name: 'Reveal Server token' }),
-        ).toBeVisible();
-
-        // The Mothtrap keys come first. The server key shows its hint, and
-        // the browser key is public. The Sentry and Rollbar keys are legacy
-        // keys.
         await expect(
             main.getByRole('heading', { level: 2, name: 'Mothtrap keys' }),
         ).toBeVisible();
@@ -101,45 +59,10 @@ test.describe('project keys page', () => {
         ).toBeVisible();
         await expect(
             main.getByRole('heading', { level: 2, name: 'Legacy keys' }),
-        ).toBeVisible();
-        await expect(
-            main.getByText(/The Sentry and Rollbar SDKs are deprecated/),
-        ).toBeVisible();
+        ).toHaveCount(0);
+        await expect(main.getByText(/Sentry|Rollbar/)).toHaveCount(0);
 
         await checkEveryViewport(page, 'project-keys');
-    });
-
-    test('Reveal shows the server token one time after the password', async ({
-        page,
-    }) => {
-        await logInOnce(page, fixtures().users.owner);
-        await openKeys(page);
-
-        const confirmed = await sendJson(
-            page,
-            'POST',
-            '/user/confirm-password',
-            {
-                password: fixtures().password,
-            },
-        );
-        expect(confirmed.status()).toBeLessThan(300);
-
-        await keyItem(page, 'Server token')
-            .getByRole('button', { name: 'Reveal Server token' })
-            .click();
-        const banner = page.getByRole('status').filter({
-            hasText: 'Copy the server token Server token now.',
-        });
-        await expect(banner).toBeVisible();
-        await expect(
-            banner.getByRole('button', { name: 'Copy the server token' }),
-        ).toBeVisible();
-        const token = (await banner.locator('code').textContent()) ?? '';
-        expect(token).toMatch(/^[A-Za-z0-9]{32,}$/);
-
-        await openKeys(page);
-        expect(await page.content()).not.toContain(token);
     });
 
     test('a member sees the keys with no actions and a sentence', async ({
@@ -150,18 +73,19 @@ test.describe('project keys page', () => {
 
         await expect(
             page.getByText(
-                'Only an owner or an admin can add, edit, rotate or disable a key.',
+                'Only an owner or an admin can edit, rotate or disable a key.',
             ),
         ).toBeVisible();
         await expect(
-            keyItem(page, 'Server token').getByText(
-                'Only an owner or an admin can see this server token.',
+            keyItem(page, 'Server key').getByText(
+                'Only an owner or an admin can rotate it.',
+                { exact: false },
             ),
         ).toBeVisible();
         await expect(
             page
                 .getByRole('main')
-                .getByRole('button', { name: /Rotate|Disable|Reveal/ }),
+                .getByRole('button', { name: /Rotate|Disable/ }),
         ).toHaveCount(0);
     });
 });
@@ -175,18 +99,15 @@ test.describe('project keys on a touch screen', () => {
         await openKeys(page);
 
         // QA-mobile-2: Disable is at least 44 px and 8 px away from Rotate.
-        const item = keyItem(page, 'Default');
+        const item = keyItem(page, 'Server key');
         const rotate = await item
-            .getByRole('button', { name: 'Rotate Default' })
+            .getByRole('button', { name: 'Rotate Server key' })
             .boundingBox();
         const disable = await item
-            .getByRole('button', { name: 'Disable Default' })
-            .boundingBox();
-        const reveal = await keyItem(page, 'Server token')
-            .getByRole('button', { name: 'Reveal Server token' })
+            .getByRole('button', { name: 'Disable Server key' })
             .boundingBox();
 
-        for (const box of [rotate, disable, reveal]) {
+        for (const box of [rotate, disable]) {
             expect(box?.height).toBeGreaterThanOrEqual(44);
         }
 

@@ -4,7 +4,6 @@ use laravel::time::Timestamp;
 
 use crate::models::{Organization, OrganizationId, ProjectId};
 
-/// The id of a project is the project id in the Sentry DSN.
 #[model]
 pub struct Project {
     pub id: ProjectId,

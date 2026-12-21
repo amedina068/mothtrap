@@ -1,4 +1,4 @@
-Mothtrap is a self-hosted error tracker. The Mothtrap SDKs of an app send its errors here. Until v1.0.0, the Sentry and Rollbar SDKs also work. This server reads the errors and changes the state of the issues.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs of an app send its errors here. This server reads the errors and changes the state of the issues.
 
 An issue is a group of events with the same error. An event is one error that the SDK sent.
 

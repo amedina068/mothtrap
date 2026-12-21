@@ -1,6 +1,5 @@
 //! Creates a project with a Mothtrap server key (`rbs_`) and a Mothtrap browser key (`rbp_`), so a
-//! Mothtrap SDK can send events at once. A new project gets no Sentry key and no Rollbar token,
-//! because v0.4.0 deprecates them. The Keys page can still add them until v1.0.0.
+//! Mothtrap SDK can send events at once.
 //!
 //! A new project also gets a "New issues" alert rule with no channel. The project, the keys and
 //! the rule are one transaction, so a failed insert leaves no project.

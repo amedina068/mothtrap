@@ -4,9 +4,9 @@ For issues, events and releases, use the product MCP server at `/mcp`.
 Start with `get-instance-status`. When a value looks wrong, call `run-doctor`. Each
 check has a `fix`. Give the `fix` to the human, or call the tool that it names.
 
-The Rust ingest accepts the events of the Sentry and Rollbar SDKs. Call
+The Rust ingest accepts the events of the Mothtrap SDKs. Call
 `get-ingest-health` to read its health, the spool size and the events each minute.
-`list-projects` returns the Mothtrap browser key, the hint of the server key, the DSN and the Rollbar token of each project.
+`list-projects` returns the Mothtrap browser key and the hint of the server key of each project.
 `create-project` makes a new project with its keys.
 
 A destructive tool (`revoke-api-token`, `retry-failed-jobs`) returns a preview first

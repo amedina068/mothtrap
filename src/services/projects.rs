@@ -1,11 +1,6 @@
 //! Finds and describes projects for the REST API, the MCP servers and the CLI, as
 //! `App\Support\Instance\Projects` and `App\Support\ServerTokens` in the PHP app.
 //!
-//! The Rollbar `post_server_item` token can write any event to the project, so only an owner or
-//! an admin sees it, and an API token also needs `projects:write`. Other callers get the masked
-//! value and `rollbar.access_token_masked: true`. The CLI and the instance-admin server see it in
-//! full.
-//!
 //! The database holds only the digest of a server key. So `mothtrap.server_key` is null in each
 //! list and show answer, and `mothtrap.server_key_hint` names the key. A create answer gives the
 //! full key one time (`with_server_key`).
@@ -20,14 +15,13 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::models::{
-    IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey, Role, User,
+    IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey, User,
     UserId,
 };
-use crate::services::api_tokens::{ApiToken, PROJECTS_WRITE};
-use crate::services::{project_access, project_urls};
+use crate::services::project_urls;
 use crate::support::utc::iso8601;
 
-/// A Sentry platform name, for example php, javascript or python.
+/// A platform name, for example php, javascript or python.
 pub fn is_platform_name(platform: &str) -> bool {
     let mut bytes = platform.bytes();
 
@@ -36,27 +30,18 @@ pub fn is_platform_name(platform: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-/// True when the token user sees the server token of the project: an owner or an admin of its
-/// organization, with a token that allows `projects:write`.
-pub fn token_sees_server_token(role: Role, token: &ApiToken) -> bool {
-    role >= project_access::MANAGE && token.allows(PROJECTS_WRITE)
-}
-
-/// The values that an SDK needs, as `Project::connectionDetails()`. With `masked = Some(...)` the
-/// server token is masked when the flag is true, and `access_token_masked` says which.
-pub async fn connection(project: &Project, masked: Option<bool>) -> laravel::Result<Value> {
+/// The values that an SDK needs, as `Project::connectionDetails()`.
+pub async fn connection(project: &Project) -> laravel::Result<Value> {
     let keys = ActiveKeys::of(&[project.id]).await?;
 
-    Ok(connection_with(project, &keys, masked))
+    Ok(connection_with(project, &keys))
 }
 
 /// The first active key of each project for each field of the connection: the Mothtrap server
-/// key, the Mothtrap browser key, the Sentry key and the `post_server_item` token.
+/// key and the Mothtrap browser key.
 struct ActiveKeys {
     server_key: HashMap<ProjectId, ProjectKey>,
     browser_key: HashMap<ProjectId, ProjectKey>,
-    sentry: HashMap<ProjectId, ProjectKey>,
-    server: HashMap<ProjectId, ProjectKey>,
 }
 
 impl ActiveKeys {
@@ -65,8 +50,6 @@ impl ActiveKeys {
         let mut keys = Self {
             server_key: HashMap::new(),
             browser_key: HashMap::new(),
-            sentry: HashMap::new(),
-            server: HashMap::new(),
         };
 
         if project_ids.is_empty() {
@@ -84,8 +67,6 @@ impl ActiveKeys {
             let map = match (key.kind, key.scope) {
                 (KeyKind::Rustybar, Some(KeyScope::Server)) => &mut keys.server_key,
                 (KeyKind::Rustybar, Some(KeyScope::Browser)) => &mut keys.browser_key,
-                (KeyKind::Sentry, _) => &mut keys.sentry,
-                (KeyKind::Rollbar, Some(KeyScope::PostServerItem)) => &mut keys.server,
                 _ => continue,
             };
             map.entry(key.project_id).or_insert(key);
@@ -95,12 +76,8 @@ impl ActiveKeys {
     }
 }
 
-fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -> Value {
-    let sentry = keys.sentry.get(&project.id);
-    let server = keys.server.get(&project.id);
+fn connection_with(project: &Project, keys: &ActiveKeys) -> Value {
     let server_key = keys.server_key.get(&project.id);
-    let urls = project_urls::rollbar();
-    let token = server.map(|key| key.public_key.to_string());
 
     // The database holds only the digest of the server key, so the answer has its hint only.
     let mothtrap = json!({
@@ -115,28 +92,10 @@ fn connection_with(project: &Project, keys: &ActiveKeys, masked: Option<bool>) -
             .unwrap_or_default(),
     });
 
-    let mut rollbar = json!({
-        "endpoint": urls.endpoint,
-        "item_url": urls.item_url,
-        "access_token": token,
-    });
-
-    if let Some(masked) = masked {
-        let hide = masked && server.is_some();
-
-        if hide {
-            rollbar["access_token"] = json!(server.map(ProjectKey::visible_public_key));
-        }
-
-        rollbar["access_token_masked"] = json!(hide);
-    }
-
     json!({
         "id": project.id,
         "name": project.name,
         "slug": project.slug,
-        "dsn": sentry.map(|key| project_urls::dsn(&key.public_key, project.id)),
-        "rollbar": rollbar,
         "mothtrap": mothtrap,
         "rustybar": mothtrap,
     })
@@ -156,10 +115,9 @@ pub fn with_server_key(described: &mut Value, server_key: &KeyValue) {
     }
 }
 
-/// The fields of a project that an agent needs, as `Projects::describe()`. `masked` is as in
-/// `connection`: `None` for the CLI and the instance-admin server.
-pub async fn describe(project: &Project, masked: Option<bool>) -> laravel::Result<Value> {
-    let mut described = describe_many(std::slice::from_ref(project), |_| masked).await?;
+/// The fields of a project that an agent needs, as `Projects::describe()`.
+pub async fn describe(project: &Project) -> laravel::Result<Value> {
+    let mut described = describe_many(std::slice::from_ref(project)).await?;
 
     Ok(described.pop().unwrap_or(Value::Null))
 }
@@ -173,11 +131,7 @@ struct IssueTotals {
 
 /// The fields of `describe` for each project, in the order of `projects`. It reads the keys, the
 /// organizations and the issue totals of all the projects with 3 queries, not 5 for each project.
-/// `masked` gives the `masked` value of each project.
-pub async fn describe_many(
-    projects: &[Project],
-    masked: impl Fn(&Project) -> Option<bool>,
-) -> laravel::Result<Vec<Value>> {
+pub async fn describe_many(projects: &[Project]) -> laravel::Result<Vec<Value>> {
     let ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
     let keys = ActiveKeys::of(&ids).await?;
     let mut organization_ids: Vec<OrganizationId> = projects.iter().map(|project| project.organization_id).collect();
@@ -214,7 +168,7 @@ pub async fn describe_many(
     Ok(projects
         .iter()
         .map(|project| {
-            let mut description = connection_with(project, &keys, masked(project));
+            let mut description = connection_with(project, &keys);
             let totals = totals.get(&project.id);
 
             if let Value::Object(map) = &mut description {
@@ -241,32 +195,21 @@ pub async fn describe_many(
         .collect())
 }
 
-/// The keys of a project, oldest first. A Sentry key has its DSN. The CLI shows each key in full,
-/// except a Mothtrap server key: the database holds only its digest, so the CLI shows its hint.
+/// The Mothtrap keys of a project, oldest first. The CLI shows a browser key in full. The database
+/// holds only the digest of a server key, so the CLI shows its hint.
 pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
-    let keys = ProjectKey::query()
-        .filter(ProjectKey::project_id.eq(project.id))
-        .order_by(ProjectKey::id.asc())
-        .get()
-        .await?;
+    let keys = crate::queries::project_keys::for_project(project.id).await?;
 
     Ok(keys
         .into_iter()
         .map(|key| {
-            let dsn = (key.kind == KeyKind::Sentry).then(|| project_urls::dsn(&key.public_key, project.id));
-
             json!({
                 "id": key.id,
                 "name": key.name,
                 "kind": key.kind,
-                "public_key": if key.kind == KeyKind::Rustybar {
-                    key.visible_public_key()
-                } else {
-                    key.public_key.to_string()
-                },
+                "public_key": key.visible_public_key(),
                 "scope": key.scope,
                 "is_active": key.is_active,
-                "dsn": dsn,
                 "rate_limit_per_minute": key.rate_limit_per_minute,
                 "last_used_at": key.last_used_at.map(iso8601),
             })
@@ -387,7 +330,7 @@ mod tests {
     use super::is_platform_name;
 
     #[test]
-    fn a_platform_name_is_a_sentry_name() {
+    fn a_platform_name_has_lowercase_letters_digits_and_marks() {
         assert!(is_platform_name("php"));
         assert!(is_platform_name("javascript-react"));
         assert!(is_platform_name("node.js_2"));

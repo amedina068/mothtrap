@@ -27,7 +27,7 @@ describe('LevelBadge', () => {
         );
     });
 
-    it('shows the Rollbar level critical with the style of fatal', () => {
+    it('shows the level critical with the style of fatal', () => {
         render(<LevelBadge level="critical" />);
 
         expect(

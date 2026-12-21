@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { KeyFormTarget } from '@/components/projects/keys/KeyForm';
 import { KeyForm } from '@/components/projects/keys/KeyForm';
 import type { ProjectKey } from '@/types/projects';
 
@@ -61,15 +60,14 @@ vi.mock('@inertiajs/react', async () => {
 const key: ProjectKey = {
     id: 3,
     name: 'Default',
-    kind: 'sentry',
-    public_key: 'f'.repeat(32),
-    masked: false,
-    scope: null,
+    kind: 'rustybar',
+    public_key: `mts_${'•'.repeat(28)}cdef`,
+    masked: true,
+    scope: 'server',
     is_active: true,
     rate_limit_per_minute: 120,
     last_used_at: null,
     created_at: '2026-12-11T10:00:00Z',
-    dsn: 'http://ffff@localhost/7',
     browser_used_at: null,
     allowed_origins: null,
 };
@@ -81,14 +79,12 @@ const browserKey: ProjectKey = {
     kind: 'rustybar',
     public_key: `mtp_${'b'.repeat(32)}`,
     scope: 'browser',
+    masked: false,
     rate_limit_per_minute: null,
-    dsn: null,
     allowed_origins: ['https://shop.example.com'],
 };
 
-const scopes = ['post_server_item', 'post_client_item'];
-
-function renderForm(target: KeyFormTarget) {
+function renderForm(projectKey: ProjectKey) {
     const onOpenChange = vi.fn();
     const onFlash = vi.fn();
 
@@ -97,8 +93,7 @@ function renderForm(target: KeyFormTarget) {
             open
             onOpenChange={onOpenChange}
             projectId={7}
-            target={target}
-            scopes={scopes}
+            projectKey={projectKey}
             onFlash={onFlash}
         />,
     );
@@ -118,63 +113,12 @@ describe('KeyForm', () => {
         inertia.flash = {};
     });
 
-    it('creates a browser token by default and closes', () => {
-        const { onOpenChange } = renderForm({
-            mode: 'create',
-            kind: 'rollbar',
-        });
-
-        expect(
-            screen.getByRole('dialog', { name: 'Add a Rollbar token' }),
-        ).toBeInTheDocument();
-        expect(screen.getByLabelText('Scope')).toHaveValue('post_client_item');
-
-        submit('Create the key');
-
-        expect(inertia.sent).toEqual([
-            {
-                url: '/projects/7/keys',
-                method: 'post',
-                data: {
-                    name: 'Browser token',
-                    kind: 'rollbar',
-                    scope: 'post_client_item',
-                    rate_limit_per_minute: null,
-                },
-            },
-        ]);
-        expect(onOpenChange).toHaveBeenCalledWith(false);
-    });
-
-    it('creates a DSN key with no scope and a number limit', () => {
-        renderForm({ mode: 'create', kind: 'sentry' });
-
-        expect(screen.queryByLabelText('Scope')).not.toBeInTheDocument();
-
-        fireEvent.change(screen.getByLabelText('Name'), {
-            target: { value: 'Worker DSN' },
-        });
-        fireEvent.change(
-            screen.getByLabelText('Rate limit (events each minute)'),
-            { target: { value: '250' } },
-        );
-        submit('Create the key');
-
-        expect(inertia.sent[0]?.data).toEqual({
-            name: 'Worker DSN',
-            kind: 'sentry',
-            scope: null,
-            rate_limit_per_minute: 250,
-        });
-    });
-
     it('edits the name and the limit of a key, never the value', () => {
-        renderForm({ mode: 'edit', key });
+        renderForm(key);
 
         expect(
             screen.getByRole('dialog', { name: 'Edit the key Default' }),
         ).toBeInTheDocument();
-        expect(screen.queryByLabelText('Scope')).not.toBeInTheDocument();
         expect(
             screen.getByLabelText('Rate limit (events each minute)'),
         ).toHaveValue(120);
@@ -198,7 +142,7 @@ describe('KeyForm', () => {
     });
 
     it('edits the allowed origins of a browser key, one origin on each line', () => {
-        renderForm({ mode: 'edit', key: browserKey });
+        renderForm(browserKey);
 
         const field = screen.getByLabelText('Allowed origins');
         expect(field).toHaveValue('https://shop.example.com');
@@ -225,7 +169,7 @@ describe('KeyForm', () => {
     });
 
     it('sends an empty list when the allowed origins are empty', () => {
-        renderForm({ mode: 'edit', key: browserKey });
+        renderForm(browserKey);
 
         fireEvent.change(screen.getByLabelText('Allowed origins'), {
             target: { value: '  ' },
@@ -236,7 +180,7 @@ describe('KeyForm', () => {
     });
 
     it('shows the allowed origins field only for a browser key', () => {
-        renderForm({ mode: 'edit', key });
+        renderForm(key);
 
         expect(
             screen.queryByLabelText('Allowed origins'),
@@ -250,7 +194,7 @@ describe('KeyForm', () => {
             allowed_origins: 'The origin example.com is not valid.',
         };
 
-        renderForm({ mode: 'edit', key: browserKey });
+        renderForm(browserKey);
 
         const field = screen.getByLabelText('Allowed origins');
         expect(field).toHaveAttribute('aria-invalid', 'true');
@@ -262,10 +206,9 @@ describe('KeyForm', () => {
     it('shows the field errors of the server on their inputs', () => {
         inertia.errors = {
             name: 'The name field is required.',
-            scope: 'The scope field is required when kind is rollbar.',
         };
 
-        renderForm({ mode: 'create', kind: 'rollbar' });
+        renderForm(key);
 
         expect(screen.getByLabelText('Name')).toHaveAttribute(
             'aria-invalid',
@@ -274,35 +217,16 @@ describe('KeyForm', () => {
         expect(screen.getByLabelText('Name')).toHaveAccessibleDescription(
             'The name field is required.',
         );
-        expect(screen.getByLabelText('Scope')).toHaveAttribute(
-            'aria-invalid',
-            'true',
-        );
     });
 
     it('disables the buttons while the request runs', () => {
         inertia.processing = true;
 
-        renderForm({ mode: 'edit', key });
+        renderForm(key);
 
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
         expect(
             screen.getByRole('button', { name: 'Save the key' }),
         ).toHaveAttribute('aria-busy', 'true');
-    });
-
-    it('gives the flash of a new server token to the page', () => {
-        inertia.flash = {
-            server_token: { id: 9, name: 'Worker', value: 'a'.repeat(32) },
-        };
-        const { onFlash } = renderForm({ mode: 'create', kind: 'rollbar' });
-
-        fireEvent.change(screen.getByLabelText('Scope'), {
-            target: { value: 'post_server_item' },
-        });
-        submit('Create the key');
-
-        expect(inertia.sent[0]?.data.scope).toBe('post_server_item');
-        expect(onFlash).toHaveBeenCalledWith(inertia.flash);
     });
 });

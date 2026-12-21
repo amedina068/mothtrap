@@ -212,7 +212,7 @@ export default function Setup({
                                 Create the instance
                             </Button>
                             <p className="text-center text-sm text-muted-foreground">
-                                Next, Mothtrap shows the DSN of the project and
+                                Next, Mothtrap shows the keys of the project and
                                 the SDK snippets.
                             </p>
                         </div>

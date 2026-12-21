@@ -38,7 +38,7 @@ impl std::str::FromStr for Role {
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     Fatal,
-    /// The Rollbar level `critical`, between `error` and `fatal`.
+    /// The level `critical`, between `error` and `fatal`.
     Critical,
     Error,
     Warning,

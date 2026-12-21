@@ -5,7 +5,6 @@ import alerts from './alerts'
 import keys from './keys'
 import settings from './settings'
 import environments from './environments'
-import legacyNotice from './legacy-notice'
 import repository from './repository'
 /**
 * @route '/projects'
@@ -461,7 +460,6 @@ const projects = {
     keys: Object.assign(keys, keys),
     settings: Object.assign(settings, settings),
     environments: Object.assign(environments, environments),
-    legacyNotice: Object.assign(legacyNotice, legacyNotice),
     repository: Object.assign(repository, repository),
     destroy: Object.assign(destroy, destroy),
 }

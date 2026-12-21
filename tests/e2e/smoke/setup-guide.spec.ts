@@ -72,29 +72,8 @@ test.describe('setup guide', () => {
             main.getByRole('link', { name: 'keys page' }).first(),
         ).toHaveAttribute('href', new RegExp(`/projects/${project?.id}/keys$`));
 
-        // The Sentry and Rollbar values are in a section that is closed at
-        // first.
-        await expect(
-            main.getByRole('button', { name: 'Copy the Sentry DSN' }),
-        ).toHaveCount(0);
-        const legacyValues = main.getByRole('button', {
-            name: 'Show the Sentry and Rollbar values',
-        });
-        await expect(legacyValues).toHaveAttribute('aria-expanded', 'false');
-        await legacyValues.click();
-        await expect(
-            main.getByRole('button', {
-                name: 'Hide the Sentry and Rollbar values',
-            }),
-        ).toHaveAttribute('aria-expanded', 'true');
-        await expect(
-            main.getByRole('button', { name: 'Copy the Sentry DSN' }),
-        ).toBeVisible();
-        await expect(
-            main.getByRole('button', {
-                name: 'Copy the Rollbar browser token',
-            }),
-        ).toBeVisible();
+        // The page has no Sentry or Rollbar values.
+        await expect(main.getByText(/Sentry|Rollbar/)).toHaveCount(0);
 
         // QA-a11y-5: the test command takes keyboard focus, so a keyboard
         // can scroll it.
@@ -116,29 +95,8 @@ test.describe('setup guide', () => {
             platforms.getByRole('tab', { name: 'PHP' }),
         ).toHaveAttribute('aria-selected', 'true');
 
-        // The legacy SDKs are closed at first.
-        await expect(
-            main.getByRole('tablist', { name: 'SDK family' }),
-        ).toHaveCount(0);
-        await main
-            .getByRole('button', { name: 'Show the legacy SDKs' })
-            .click();
-        const families = main.getByRole('tablist', { name: 'SDK family' });
-        const sentry = families.getByRole('tab', { name: 'Sentry SDK' });
-        await expect(sentry).toHaveAttribute('aria-selected', 'true');
-        await sentry.focus();
-        await page.keyboard.press('ArrowRight');
-        const rollbar = families.getByRole('tab', { name: 'Rollbar SDK' });
-        await expect(rollbar).toHaveAttribute('aria-selected', 'true');
-
-        // The server snippets show a placeholder, never the server token.
-        await main
-            .getByRole('tablist', { name: 'Rollbar SDK platform' })
-            .getByRole('tab', { name: 'PHP' })
-            .click();
-        await expect(
-            main.getByText(/<post_server_item token>/).first(),
-        ).toBeVisible();
+        // The server snippets show a placeholder, never the server key.
+        await expect(main.getByText(/mts_\.\.\./).first()).toBeVisible();
 
         await checkEveryViewport(page, 'setup-guide');
 
@@ -239,61 +197,23 @@ test.describe('setup guide', () => {
         );
     });
 
-    test('Create browser token sends one request and shows the token', async ({
+    test('a new project shows its browser key and no old SDK values', async ({
         page,
     }) => {
-        const name = `Setup guide token e2e ${Date.now()}`;
+        const name = `Setup guide keys e2e ${Date.now()}`;
 
         await logInOnce(page, fixtures().users.owner);
         created = await createProject(page, name, 'php');
         const id = created.id;
 
-        // A new project gets Mothtrap keys and no Rollbar browser token.
+        // A new project gets a server key and a browser key.
         await page.goto(`/projects/${id}/first-event`);
 
         const main = page.getByRole('main');
         await expect(
             main.getByRole('button', { name: 'Copy the Mothtrap browser key' }),
         ).toBeVisible();
-        await main
-            .getByRole('button', { name: 'Show the Sentry and Rollbar values' })
-            .click();
-        // A new project has no Sentry key. The page says so in the closed
-        // section, not as a fault at the top.
-        await expect(
-            main.getByText('This project has no Sentry key.'),
-        ).toBeVisible();
-        await expect(
-            main.getByText('This project has no browser token.'),
-        ).toBeVisible();
-        await expect(
-            main.getByRole('button', {
-                name: 'Copy the Rollbar browser token',
-            }),
-        ).toHaveCount(0);
+        await expect(main.getByText(/Sentry|Rollbar/)).toHaveCount(0);
         await expectNoAxeViolations(page);
-
-        let creates = 0;
-        page.on('request', (request) => {
-            if (
-                request.method() === 'POST' &&
-                request.url().endsWith(`/projects/${id}/keys`)
-            ) {
-                creates++;
-            }
-        });
-
-        await main
-            .getByRole('button', { name: 'Create browser token' })
-            .dblclick();
-        await expect(
-            main.getByRole('button', {
-                name: 'Copy the Rollbar browser token',
-            }),
-        ).toBeVisible();
-        await expect(
-            main.getByRole('button', { name: 'Create browser token' }),
-        ).toHaveCount(0);
-        expect(creates).toBe(1);
     });
 });

@@ -27,7 +27,7 @@ async function copyText(value: string): Promise<boolean> {
 
 type CopyButtonProps = {
     value: string;
-    /** A verb and an object, for example "Copy the DSN". */
+    /** A verb and an object, for example "Copy the browser key". */
     label?: string;
     /** Show the label next to the icon, for an action that people look for. */
     showLabel?: boolean;

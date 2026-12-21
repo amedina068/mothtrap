@@ -15,11 +15,11 @@ import { Button } from '@/components/ui/button';
 type ConfirmDialogProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    /** Names the object, for example "Rotate the DSN of Web?" */
+    /** Names the object, for example "Rotate the key Server key?" */
     title: string;
-    /** Gives the result, for example "The old DSN stops working now." */
+    /** Gives the result, for example "The old key stops working now." */
     description: string;
-    /** A verb and an object, for example "Rotate the DSN". */
+    /** A verb and an object, for example "Rotate the key". */
     confirmLabel: string;
     cancelLabel?: string;
     onConfirm: () => void;

@@ -18,11 +18,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::actions::alert_rules::{RuleValues, create_alert_rule};
-use crate::actions::project_keys::{create_mothtrap_keys, new_public_key};
+use crate::actions::project_keys::create_mothtrap_keys;
 use crate::models::{
-    Environment, IssueActivity, IssueComment, IssueId, KeyKind, KeyScope, KeyValue, Level, NotificationChannel,
-    Organization, OrganizationId, OrganizationInvitation, OrganizationUser, Project, ProjectId, ProjectKey, Release,
-    Role, SignalKind, User, UserId,
+    Environment, IssueActivity, IssueComment, IssueId, Level, NotificationChannel, Organization, OrganizationId,
+    OrganizationInvitation, OrganizationUser, Project, ProjectId, Release, Role, SignalKind, User, UserId,
 };
 use crate::services::two_factor::random_alphanumeric;
 use crate::support::{event_payload, transaction, utc};
@@ -528,29 +527,7 @@ async fn project(organization: &Organization, name: &str, platform: &str, now: i
     })
     .await?;
 
-    // The keys of a v0.4.0 project, and the legacy keys of an app that has not moved yet.
     create_mothtrap_keys(project.id).await?;
-
-    for (key_name, kind, scope, limit) in [
-        ("Default", KeyKind::Sentry, None, None),
-        ("Server token", KeyKind::Rollbar, Some(KeyScope::PostServerItem), None),
-        (
-            "Browser token",
-            KeyKind::Rollbar,
-            Some(KeyScope::PostClientItem),
-            Some(600),
-        ),
-    ] {
-        create!(ProjectKey {
-            project_id: project.id,
-            name: key_name,
-            kind,
-            public_key: KeyValue::from(new_public_key()?),
-            scope,
-            rate_limit_per_minute: limit,
-        })
-        .await?;
-    }
 
     for (index, version) in RELEASES.iter().enumerate() {
         let created = timestamp(now - (14 - index as i64 * 4) * DAY);

@@ -21,7 +21,6 @@ pub mod issue_states;
 pub mod issue_suspects;
 pub mod issue_tickets;
 pub mod issues;
-pub mod legacy_notice;
 pub mod linear_integration;
 pub mod login_link;
 pub mod mcp;
