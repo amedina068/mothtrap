@@ -432,7 +432,7 @@ async fn each_key_error_has_its_code(laravel: Application) {
         (
             "a Sentry key",
             URI.into(),
-            vec![("authorization", bearer(SENTRY_KEY))],
+            vec![("authorization", bearer(OLD_SENTRY_KEY))],
             StatusCode::UNAUTHORIZED,
             "malformed_key",
         ),
@@ -901,18 +901,6 @@ async fn the_preflight_has_the_v1_header_lists(laravel: Application) {
         )
     );
     assert!(answer.header("access-control-allow-credentials").is_none());
-
-    // The legacy routes keep their own lists.
-    let answer = app
-        .send(Request::options("/api/1/envelope/").body(Body::empty()).unwrap())
-        .await;
-    assert_eq!(answer.status, StatusCode::OK);
-    assert!(
-        answer
-            .header("access-control-allow-headers")
-            .unwrap()
-            .contains("x-sentry-auth")
-    );
 }
 
 // ---- The allowed origins of a browser key ----

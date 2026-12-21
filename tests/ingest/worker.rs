@@ -14,72 +14,52 @@ use crate::ingest_support::*;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
-fn hyphens(id: &str) -> String {
-    format!(
-        "{}-{}-{}-{}-{}",
-        &id[0..8],
-        &id[8..12],
-        &id[12..16],
-        &id[16..20],
-        &id[20..32]
-    )
-}
-
 /// The same event with a new id.
 fn with_new_id(mut event: Value) -> Value {
     event["event_id"] = json!(new_id());
     event
 }
 
-/// Each pair of `tests/fixtures/raw/pairs.json` goes through the HTTP route
-/// and the worker. The stored payload must equal the expected event.
+/// Each pair of `tests/fixtures/raw/pairs-v1.json` goes through the HTTP route and the worker.
+/// Each stored payload must equal its expected event.
 #[laravel::test]
 async fn the_golden_pairs_store_the_expected_events(laravel: Application) {
-    let pairs: Value = serde_json::from_slice(&fixture("raw/pairs.json")).unwrap();
+    let pairs: Value = serde_json::from_slice(&fixture("raw/pairs-v1.json")).unwrap();
+    let mut events = 0;
     for mut app in TestApp::all(&laravel).await {
         for pair in pairs["pairs"].as_array().unwrap() {
             let raw_name = pair["raw"].as_str().unwrap();
-            let expected_name = format!("events/{}", pair["expected"].as_str().unwrap());
-            let expected: Value = serde_json::from_slice(&fixture(&expected_name)).unwrap();
             app.set_time(pair["received_at"].as_str().unwrap());
-            let uri = match pair["endpoint"].as_str().unwrap() {
-                // The browser SDK sends the key in the query. sentry-php
-                // sends the DSN in the envelope and the auth header.
-                "envelope" if raw_name.contains("browser") => {
-                    format!("/api/1/envelope/?sentry_key={SENTRY_KEY}")
-                }
-                "envelope" => "/api/1/envelope/".to_owned(),
-                "item" => "/api/1/item/".to_owned(),
-                other => panic!("unknown endpoint {other}"),
-            };
-            let auth = format!("Sentry sentry_version=7, sentry_key={SENTRY_KEY}");
-            let mut headers = vec![
-                ("content-type", pair["content_type"].as_str().unwrap()),
+            let authorization = format!("Bearer {INGEST_KEY}");
+            let headers = [
+                ("content-type", "application/json"),
+                ("authorization", authorization.as_str()),
                 ("x-forwarded-for", pair["client_ip"].as_str().unwrap()),
             ];
-            if raw_name.contains("php") {
-                headers.push(("x-sentry-auth", &auth));
-            }
             let answer = app
-                .send(post_with(&uri, &headers, fixture(&format!("raw/{raw_name}"))))
+                .send(post_with(BATCH_URI, &headers, fixture(&format!("raw/{raw_name}"))))
                 .await;
-            assert_eq!(answer.status, StatusCode::OK, "{raw_name}: {}", answer.json);
-            assert_eq!(app.process().await, 1, "{raw_name}");
+            assert_eq!(answer.status, StatusCode::ACCEPTED, "{raw_name}: {}", answer.json);
+            let expected_names = pair["expected"].as_array().unwrap();
+            assert_eq!(app.process().await, expected_names.len(), "{raw_name}");
 
-            let event_id = expected["event_id"].as_str().unwrap();
-            let stored = app.payload(event_id).await;
-            assert_eq!(
-                stored,
-                expected,
-                "{raw_name} on {:?}\nstored:   {}\nexpected: {}",
-                app.backend,
-                serde_json::to_string(&stored).unwrap(),
-                serde_json::to_string(&expected).unwrap()
-            );
+            for name in expected_names {
+                let expected: Value =
+                    serde_json::from_slice(&fixture(&format!("events/{}", name.as_str().unwrap()))).unwrap();
+                let event_id = expected["event_id"].as_str().unwrap();
+                let stored = app.payload(event_id).await;
+                assert_eq!(
+                    stored,
+                    expected,
+                    "{raw_name} on {:?}\nstored:   {}\nexpected: {}",
+                    app.backend,
+                    serde_json::to_string(&stored).unwrap(),
+                    serde_json::to_string(&expected).unwrap()
+                );
+                events += 1;
+            }
         }
-        let pairs = i64::try_from(pairs["pairs"].as_array().unwrap().len()).unwrap();
-        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, pairs);
-        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, pairs);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, events);
     }
 }
 
@@ -87,11 +67,11 @@ async fn the_golden_pairs_store_the_expected_events(laravel: Application) {
 async fn the_worker_writes_the_event_columns_and_the_issue(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         let id = new_id();
-        let answer = send_event(&app, &sentry_event(&id, "KeyError", "refund", 10)).await;
-        assert_eq!(answer.status, StatusCode::OK);
+        let answer = send_event(&app, &error_event(&id, "KeyError", "refund", 10)).await;
+        assert_eq!(answer.status, StatusCode::ACCEPTED);
         assert_eq!(app.process().await, 1);
 
-        let event_id = hyphens(&id);
+        let event_id = id.clone();
         let row = |column: &str| {
             format!("SELECT CAST({column} AS TEXT) FROM events WHERE CAST(event_id AS TEXT) = '{event_id}'")
         };
@@ -159,7 +139,7 @@ async fn the_worker_writes_the_event_columns_and_the_issue(laravel: Application)
 
         // Two events of the same issue, one hour later, by another user.
         app.set_time("2026-12-11T11:05:00Z");
-        let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
         event["user"] = json!({"id": "43"});
         event["release"] = json!("shop@1.0.1");
         send_event(&app, &event).await;
@@ -188,7 +168,7 @@ async fn the_worker_writes_the_event_columns_and_the_issue(laravel: Application)
 #[laravel::test]
 async fn a_repeated_event_id_is_stored_one_time(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
-        let event = sentry_event(&new_id(), "KeyError", "refund", 10);
+        let event = error_event(&new_id(), "KeyError", "refund", 10);
         send_event(&app, &event).await;
         send_event(&app, &event).await;
         assert_eq!(app.process().await, 2);
@@ -197,32 +177,8 @@ async fn a_repeated_event_id_is_stored_one_time(laravel: Application) {
 
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
         assert_eq!(app.count("SELECT times_seen FROM issues").await, 1);
-
-        // A Rollbar uuid is the event id too.
-        let item = json!({"data": {
-            "uuid": "3f0c5e1a-8b2d-4c7e-9a61-2d4b8f0e7c35",
-            "body": {"message": {"body": "x"}}
-        }});
-        for _ in 0..2 {
-            let answer = app
-                .send(post_with(
-                    "/api/1/item/",
-                    &[("x-rollbar-access-token", ROLLBAR_SERVER)],
-                    serde_json::to_vec(&item).unwrap(),
-                ))
-                .await;
-            assert_eq!(answer.status, StatusCode::OK);
-        }
-        app.process().await;
-        assert_eq!(
-            app.count(
-                "SELECT COUNT(*) FROM events WHERE CAST(event_id AS TEXT) = '3f0c5e1a-8b2d-4c7e-9a61-2d4b8f0e7c35'"
-            )
-            .await,
-            1
-        );
         let report = app.state.metrics().report(&app.state.now(), app.state.spool());
-        assert_eq!(report["totals"]["duplicates"], 3);
+        assert_eq!(report["totals"]["duplicates"], 2);
     }
 }
 
@@ -230,8 +186,8 @@ async fn a_repeated_event_id_is_stored_one_time(laravel: Application) {
 async fn a_restart_writes_the_events_that_the_last_process_did_not_write(laravel: Application) {
     for app in TestApp::all(&laravel).await {
         for _ in 0..3 {
-            let answer = send_event(&app, &sentry_event(&new_id(), "E", "f", 1)).await;
-            assert_eq!(answer.status, StatusCode::OK);
+            let answer = send_event(&app, &error_event(&new_id(), "E", "f", 1)).await;
+            assert_eq!(answer.status, StatusCode::ACCEPTED);
         }
         // The process stops before the worker runs.
         let mut app = app.restart().await;
@@ -254,7 +210,7 @@ fn copy_dir(from: &Path, to: &Path) {
 async fn a_stop_after_the_commit_and_before_the_ack_writes_no_event_twice(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         for _ in 0..3 {
-            send_event(&app, &sentry_event(&new_id(), "E", "f", 1)).await;
+            send_event(&app, &error_event(&new_id(), "E", "f", 1)).await;
         }
         // Keep a copy of the spool. The worker writes the events. Then the
         // copy goes back in place: this is the disk of a process that
@@ -280,8 +236,8 @@ async fn a_stop_after_the_commit_and_before_the_ack_writes_no_event_twice(larave
 async fn the_same_error_1000_times_is_one_issue(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         for _ in 0..1000 {
-            let answer = send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
-            assert_eq!(answer.status, StatusCode::OK);
+            let answer = send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
+            assert_eq!(answer.status, StatusCode::ACCEPTED);
         }
         assert_eq!(app.process().await, 1000);
         assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
@@ -294,9 +250,9 @@ async fn the_same_error_1000_times_is_one_issue(laravel: Application) {
 #[laravel::test]
 async fn grouping_ignores_line_numbers_and_splits_functions(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 99)).await;
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "charge", 10)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "refund", 99)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "charge", 10)).await;
         assert_eq!(app.process().await, 3);
         assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 2);
         assert_eq!(
@@ -310,10 +266,10 @@ async fn grouping_ignores_line_numbers_and_splits_functions(laravel: Application
 #[laravel::test]
 async fn the_secondary_hash_joins_an_event_with_other_in_app_flags(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
         // The same frames, but the SDK marks the library frame as in-app.
-        let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
-        event["exception"]["values"][0]["stacktrace"]["frames"][0]["in_app"] = json!(true);
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+        event["exceptions"][0]["frames"][1]["in_app"] = json!(true);
         send_event(&app, &event).await;
         assert_eq!(app.process().await, 2);
         assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
@@ -335,7 +291,7 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
                 "url": "https://shop.example.com/pay?token=abc&page=2",
                 "headers": {"Authorization": "Bearer x", "Accept": "a"},
                 "cookies": "laravel_session=abc",
-                "data": {"password": "p", "email": "ana@example.com"}
+                "body": {"password": "p", "email": "ana@example.com"}
             },
             "extra": {"iban": "DE00", "phone_number": "555-0100", "cookie": "a=b", "retry": 1},
             "user": {"id": "42", "email": "ana@example.com"}
@@ -343,7 +299,7 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
         send_event(&app, &event).await;
         app.process().await;
 
-        let stored = app.payload(&hyphens(&id)).await;
+        let stored = app.payload(&id.clone()).await;
         assert_eq!(stored["message"]["formatted"], "Card [Filtered] declined");
         assert_eq!(stored["request"]["query_string"], "token=[Filtered]&page=2");
         assert_eq!(stored["request"]["headers"]["Authorization"], "[Filtered]");
@@ -375,7 +331,7 @@ async fn a_project_word_in_a_typed_context_field_does_not_skip_the_pii_rules(lar
             "message": "Payment failed",
             "request": {
                 "headers": {"Authorization": "Bearer x", "Content-Type": "application/json"},
-                "data": body
+                "body": body
             },
             "extra": {"password": "hunter2"},
             "contexts": {"device": {"name": "Pixel", "simulator": true}}
@@ -383,7 +339,7 @@ async fn a_project_word_in_a_typed_context_field_does_not_skip_the_pii_rules(lar
         send_event(&app, &event).await;
         app.process().await;
 
-        let stored = app.payload(&hyphens(&id)).await;
+        let stored = app.payload(&id.clone()).await;
         assert_eq!(stored["extra"]["password"], "[Filtered]");
         assert_eq!(stored["request"]["headers"]["Authorization"], "[Filtered]");
         assert_eq!(stored["contexts"]["device"]["name"], "Pixel");
@@ -407,7 +363,7 @@ async fn resolve(app: &TestApp, release: Option<&str>, next_release: bool) {
 }
 
 fn released(release: &str) -> Value {
-    let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
+    let mut event = error_event(&new_id(), "KeyError", "refund", 10);
     event["release"] = json!(release);
     event
 }
@@ -505,16 +461,16 @@ async fn a_threshold_rule_writes_one_signal_in_each_window(laravel: Application)
         app.reload().await;
 
         for _ in 0..2 {
-            send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+            send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
         }
         // An event of another environment does not count.
-        let mut staging = sentry_event(&new_id(), "KeyError", "refund", 10);
+        let mut staging = error_event(&new_id(), "KeyError", "refund", 10);
         staging["environment"] = json!("staging");
         send_event(&app, &staging).await;
         app.process().await;
         assert_eq!(thresholds(&app).await, 0);
 
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
         app.process().await;
         assert_eq!(thresholds(&app).await, 1);
         let data: Value = serde_json::from_str(
@@ -531,14 +487,14 @@ async fn a_threshold_rule_writes_one_signal_in_each_window(laravel: Application)
         );
 
         // More events in the same window: no second signal.
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
         app.process().await;
         assert_eq!(thresholds(&app).await, 1);
 
         // In the next window, 3 new events give a new signal.
         app.set_time("2026-12-11T11:30:00Z");
         for _ in 0..3 {
-            send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+            send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
         }
         app.process().await;
         assert_eq!(thresholds(&app).await, 2);
@@ -596,7 +552,7 @@ async fn pairs(app: &TestApp, table: &str) -> i64 {
 async fn the_worker_writes_the_issue_filter_pairs(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         // A new issue: one pair in each table.
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
         app.process().await;
         let issue = app.count("SELECT id FROM issues").await;
         assert_eq!(
@@ -616,12 +572,12 @@ async fn the_worker_writes_the_issue_filter_pairs(laravel: Application) {
 
         // An existing issue gets its new pairs. A repeated pair, in the same
         // batch or in a later batch, writes no second row.
-        let mut staging = sentry_event(&new_id(), "KeyError", "refund", 10);
+        let mut staging = error_event(&new_id(), "KeyError", "refund", 10);
         staging["environment"] = json!("staging");
         staging["release"] = json!("shop@1.0.1");
         send_event(&app, &staging).await;
         send_event(&app, &with_new_id(staging)).await;
-        send_event(&app, &sentry_event(&new_id(), "KeyError", "refund", 10)).await;
+        send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
         assert_eq!(app.process().await, 3);
         assert_eq!(pairs(&app, "issue_environments").await, 2);
         assert_eq!(pairs(&app, "issue_releases").await, 2);
@@ -634,7 +590,7 @@ async fn the_worker_writes_the_issue_filter_pairs(laravel: Application) {
         );
 
         // No environment and no release: no pair.
-        let mut bare = sentry_event(&new_id(), "KeyError", "refund", 10);
+        let mut bare = error_event(&new_id(), "KeyError", "refund", 10);
         bare.as_object_mut().unwrap().remove("environment");
         bare.as_object_mut().unwrap().remove("release");
         send_event(&app, &bare).await;
@@ -648,13 +604,13 @@ async fn the_worker_writes_the_issue_filter_pairs(laravel: Application) {
 async fn a_long_value_has_the_same_pair_as_the_event_column(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         let id = new_id();
-        let mut event = sentry_event(&id, "KeyError", "refund", 10);
+        let mut event = error_event(&id, "KeyError", "refund", 10);
         event["environment"] = json!("e".repeat(65));
         event["release"] = json!("r".repeat(201));
         send_event(&app, &event).await;
         assert_eq!(app.process().await, 1);
 
-        let event_id = hyphens(&id);
+        let event_id = id.clone();
         let environment = app
             .text(&format!(
                 "SELECT environment FROM events WHERE CAST(event_id AS TEXT) = '{event_id}'"
@@ -685,7 +641,7 @@ async fn a_batch_writes_one_row_for_each_distinct_pair(laravel: Application) {
         // 60 pairs. Each issue has at least 16 events, so it sees each of
         // the 7 releases: 210 pairs.
         for index in 0..500u64 {
-            let mut event = sentry_event(&new_id(), "KeyError", &format!("f{}", index % 30), 1);
+            let mut event = error_event(&new_id(), "KeyError", &format!("f{}", index % 30), 1);
             event["environment"] = json!(format!("env{}", index % 4));
             event["release"] = json!(format!("shop@1.0.{}", index % 7));
             send_event(&app, &event).await;
@@ -715,8 +671,6 @@ fn plain_event() -> app::ingest::store::NewEvent {
         tags: Vec::new(),
         fingerprint: String::new(),
         secondary_hash: None,
-        legacy: None,
-        bridge: None,
         grouping_version: 1,
         title: String::new(),
         culprit: None,
@@ -772,18 +726,18 @@ async fn a_cancelled_step_does_not_skip_its_records(laravel: Application) {
     // A large event keeps the prepare task busy for some milliseconds, so the step is still in
     // the prepare when the time limit drops it. A drop during the database write would also
     // drop the transaction of the test.
-    let mut large = sentry_event(&new_id(), "E", "f", 1);
+    let mut large = error_event(&new_id(), "E", "f", 1);
     large["message"] = json!("x".repeat(500_000));
     let answer = send_event(&app, &large).await;
-    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
 
     // The first poll reads the record and waits for the prepare task. The time limit then
     // drops the step.
     let cut = tokio::time::timeout(std::time::Duration::ZERO, app.ingest.process()).await;
     assert!(cut.is_err(), "the step ended before the time limit");
 
-    let answer = send_event(&app, &sentry_event(&new_id(), "E", "f", 1)).await;
-    assert_eq!(answer.status, StatusCode::OK);
+    let answer = send_event(&app, &error_event(&new_id(), "E", "f", 1)).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
     app.process().await;
     assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
     assert_eq!(app.state.spool().pending(), 0);
@@ -806,9 +760,9 @@ async fn a_time_at_the_largest_year_does_not_stop_the_worker(laravel: Applicatio
         send_event(&app, &json!({"event_id": good, "message": "next event"})).await;
         app.process().await;
 
-        let stored = app.payload(&hyphens(&bad)).await;
+        let stored = app.payload(&bad.clone()).await;
         assert_eq!(stored["timestamp"], stored["received_at"]);
-        assert_eq!(app.payload(&hyphens(&good)).await["message"]["formatted"], "next event");
+        assert_eq!(app.payload(&good.clone()).await["message"]["formatted"], "next event");
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
     }
 }
@@ -818,12 +772,12 @@ async fn a_time_at_the_largest_year_does_not_stop_the_worker(laravel: Applicatio
 #[laravel::test]
 async fn an_event_with_150_tags_stores_each_tag(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
-    let mut event = sentry_event(&new_id(), "E", "f", 1);
+    let mut event = error_event(&new_id(), "E", "f", 1);
     let tags: serde_json::Map<String, Value> = (0..150)
         .map(|n| (format!("tag{n}"), json!(format!("value{n}"))))
         .collect();
     event["tags"] = Value::Object(tags);
-    assert_eq!(send_event(&app, &event).await.status, StatusCode::OK);
+    assert_eq!(send_event(&app, &event).await.status, StatusCode::ACCEPTED);
     assert_eq!(app.process().await, 1);
 
     assert_eq!(app.count("SELECT COUNT(*) FROM event_tags").await, 150);

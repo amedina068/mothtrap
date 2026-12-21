@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use app::actions::project_keys::digest;
 use app::ingest::config::Settings;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
 use app::ingest::{AppState, FixedClock, Ingest};
@@ -21,18 +22,18 @@ use laravel::db::{self, AssertSqlSafe, Driver};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-/// The Sentry key of project 1. The fixture DSN uses it.
-pub const SENTRY_KEY: &str = "5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c";
-/// A Sentry key of project 2.
-pub const OTHER_PROJECT_KEY: &str = "0123456789abcdef0123456789abcdef";
-/// A Sentry key of project 1 that is not active.
-pub const DISABLED_KEY: &str = "ffffffffffffffffffffffffffffffff";
-/// The Rollbar server token of project 1 (the pyrollbar fixture).
-pub const ROLLBAR_SERVER: &str = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d";
-/// The Rollbar client token of project 1 (the rollbar.js fixture).
-pub const ROLLBAR_CLIENT: &str = "8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a";
-/// A Rollbar token of project 1 that is not active.
-pub const ROLLBAR_DISABLED: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+/// The route of the ingest protocol v1.
+pub const BATCH_URI: &str = "/api/ingest/v1/batch";
+/// A server key of project 1. The database keeps only its digest.
+pub const INGEST_KEY: &str = "mts_5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c";
+/// A server key of project 2.
+pub const OTHER_PROJECT_KEY: &str = "mts_0123456789abcdef0123456789abcdef";
+/// A server key of project 1 that is not active.
+pub const DISABLED_KEY: &str = "mts_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+/// The value of a Sentry key of v0.8.0 and older. Its row stays, but no route accepts it.
+pub const OLD_SENTRY_KEY: &str = "5f3a2c1b9d8e4f7a6b5c4d3e2f1a0b9c";
+/// The value of a Rollbar token of v0.8.0 and older. Its row stays, but no route accepts it.
+pub const OLD_ROLLBAR_TOKEN: &str = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d";
 
 pub const T0: &str = "2026-12-11T10:00:00Z";
 
@@ -276,12 +277,14 @@ async fn seed(backend: Backend) {
         ),
         format!(
             "INSERT INTO project_keys (id, project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES
-            (1, 1, 'Default', 'sentry', '{SENTRY_KEY}', NULL, true, {at}, {at}),
-            (2, 1, 'Server', 'rollbar', '{ROLLBAR_SERVER}', 'post_server_item', true, {at}, {at}),
-            (3, 1, 'Client', 'rollbar', '{ROLLBAR_CLIENT}', 'post_client_item', true, {at}, {at}),
-            (4, 2, 'Default', 'sentry', '{OTHER_PROJECT_KEY}', NULL, true, {at}, {at}),
-            (5, 1, 'Old', 'sentry', '{DISABLED_KEY}', NULL, false, {at}, {at}),
-            (6, 1, 'Old token', 'rollbar', '{ROLLBAR_DISABLED}', 'post_server_item', false, {at}, {at})"
+            (1, 1, 'Ingest key', 'rustybar', '{}', 'server', true, {at}, {at}),
+            (4, 2, 'Ingest key', 'rustybar', '{}', 'server', true, {at}, {at}),
+            (5, 1, 'Disabled key', 'rustybar', '{}', 'server', false, {at}, {at}),
+            (6, 1, 'Default', 'sentry', '{OLD_SENTRY_KEY}', NULL, true, {at}, {at}),
+            (7, 1, 'Server token', 'rollbar', '{OLD_ROLLBAR_TOKEN}', 'post_server_item', true, {at}, {at})",
+            digest(INGEST_KEY).expect("a server key").as_str(),
+            digest(OTHER_PROJECT_KEY).expect("a server key").as_str(),
+            digest(DISABLED_KEY).expect("a server key").as_str(),
         ),
     ] {
         exec(&sql).await;
@@ -312,49 +315,64 @@ pub fn post_with(uri: &str, headers: &[(&str, &str)], body: impl Into<Body>) -> 
     builder.body(body.into()).expect("a request")
 }
 
-/// An envelope with one event.
-pub fn envelope(header: &Value, event: &Value) -> Vec<u8> {
-    let event = serde_json::to_vec(event).unwrap();
-    let mut body = serde_json::to_vec(header).unwrap();
-    body.extend_from_slice(b"\n");
-    body.extend_from_slice(format!("{{\"type\":\"event\",\"length\":{}}}\n", event.len()).as_bytes());
-    body.extend_from_slice(&event);
-    body.extend_from_slice(b"\n");
-    body
-}
-
-/// A Sentry event with an exception and one in-app frame.
-pub fn sentry_event(id: &str, ty: &str, function: &str, line: u64) -> Value {
+/// The `data` of a v1 event item with an exception and one in-app frame. `event_id` is not a
+/// field of the protocol: `send_event` moves it into the `id` of the item.
+pub fn error_event(id: &str, ty: &str, function: &str, line: u64) -> Value {
     serde_json::json!({
         "event_id": id,
         "platform": "python",
         "level": "error",
         "environment": "production",
         "release": "shop@1.0.0",
-        "exception": {"values": [{
+        "exceptions": [{
             "type": ty,
-            "value": format!("{ty} in {function}"),
-            "stacktrace": {"frames": [
-                {"filename": "django/core/handlers/base.py", "function": "get_response", "lineno": 197, "in_app": false},
-                {"filename": "shop/views.py", "function": function, "lineno": line, "in_app": true}
-            ]}
-        }]},
+            "message": format!("{ty} in {function}"),
+            "frames": [
+                {"file": "shop/views.py", "function": function, "line": line, "in_app": true},
+                {"file": "django/core/handlers/base.py", "function": "get_response", "line": 197, "in_app": false}
+            ]
+        }],
         "tags": {"tenant": "acme"},
         "user": {"id": "42"}
     })
 }
 
-/// A random event id with no hyphens, as a Sentry SDK sends it.
+/// A random event id: a lowercase UUID v4 with hyphens, as the protocol v1 needs it.
 pub fn new_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()
+    uuid::Uuid::new_v4().to_string()
 }
 
-/// Sends one Sentry event to project 1 with the default key.
+/// A v1 batch of events. Each `event_id` of a `data` object becomes the `id` of its item.
+pub fn batch(events: &[Value]) -> Vec<u8> {
+    let items: Vec<Value> = events
+        .iter()
+        .map(|event| {
+            let mut data = event.clone();
+            let id = data.as_object_mut().and_then(|map| map.remove("event_id"));
+            let mut item = serde_json::json!({"type": "event", "data": data});
+            if let Some(id) = id {
+                item["id"] = id;
+            }
+            item
+        })
+        .collect();
+    serde_json::to_vec(&serde_json::json!({"sdk": {"name": "mothtrap.test", "version": "1.0.0"}, "items": items}))
+        .expect("a batch")
+}
+
+/// A request of a v1 batch with a server key.
+pub fn batch_request(key: &str, events: &[Value]) -> Request<Body> {
+    post_with(
+        BATCH_URI,
+        &[
+            ("content-type", "application/json"),
+            ("authorization", &format!("Bearer {key}")),
+        ],
+        batch(events),
+    )
+}
+
+/// Sends one event to project 1 with the server key.
 pub async fn send_event(app: &TestApp, event: &Value) -> Answer {
-    app.send(post(
-        &format!("/api/1/store/?sentry_key={SENTRY_KEY}"),
-        "application/json",
-        serde_json::to_vec(event).unwrap(),
-    ))
-    .await
+    app.send(batch_request(INGEST_KEY, std::slice::from_ref(event))).await
 }

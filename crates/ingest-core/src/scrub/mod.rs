@@ -337,7 +337,7 @@ impl Scrubber {
     }
 
     /// Scrubs a body that the SDK sent as a string, for example
-    /// `email=a&password=b` from @sentry/node with Express. A JSON object or
+    /// `email=a&password=b` from a Node.js app with Express. A JSON object or
     /// array gets the rules of `deep` and stays a string. A form body
     /// (`form` is true for `application/x-www-form-urlencoded`) or a string
     /// of `k=v&k=v` pairs gets the rules of `query_string`. Other text gets
@@ -1010,7 +1010,7 @@ mod tests {
 
     #[test]
     fn a_form_body_string_is_scrubbed_as_pairs() {
-        // @sentry/node 11.27.0 with Express sends the form body as a string.
+        // A Node.js app with Express can send the form body as a string.
         let raw = event(json!({
             "request": {
                 "method": "POST",
@@ -1339,23 +1339,23 @@ mod tests {
         assert!(matches!(read_back(value), Err(ScrubError::Model(_))));
     }
 
-    fn sentry_event(raw: &Value) -> Event {
+    fn v1_event(raw: &Value) -> Event {
         let received = crate::normalize::Received {
             event_id: "f0e1d2c3-b4a5-4968-8776-655443322110".into(),
             received_at: crate::time::parse_text("2026-12-11T10:40:00Z").unwrap(),
             client_ip: None,
-            endpoint: crate::model::Endpoint::Envelope,
+            endpoint: crate::model::Endpoint::Batch,
         };
-        crate::normalize::sentry::normalize(raw, &received).unwrap()
+        crate::normalize::mothtrap::normalize(raw, &crate::normalize::mothtrap::Batch::default(), &received).unwrap()
     }
 
     #[test]
     fn a_json_body_longer_than_the_string_limit_is_scrubbed_before_the_cut() {
-        // @sentry/node sends a JSON body as a string.
+        // An SDK can send a JSON body as a string.
         let body = json!({"password": "hunter2", "note": "n".repeat(2000)}).to_string();
-        let raw = json!({"request": {"headers": {"content-type": "application/json"}, "data": body}});
+        let raw = json!({"request": {"headers": {"content-type": "application/json"}, "body": body}});
 
-        let scrubbed = Scrubber::defaults().scrub(sentry_event(&raw)).unwrap();
+        let scrubbed = Scrubber::defaults().scrub(v1_event(&raw)).unwrap();
         let data = scrubbed.request.unwrap().data.unwrap();
         let data = data.as_str().unwrap();
 
@@ -1367,9 +1367,9 @@ mod tests {
 
     #[test]
     fn a_long_body_is_cut_also_with_no_rules() {
-        let raw = json!({"request": {"data": "x".repeat(2000)}});
+        let raw = json!({"request": {"body": "x".repeat(2000)}});
 
-        let scrubbed = Scrubber::new(false, None).scrub(sentry_event(&raw)).unwrap();
+        let scrubbed = Scrubber::new(false, None).scrub(v1_event(&raw)).unwrap();
         let data = scrubbed.request.unwrap().data.unwrap();
 
         assert_eq!(data.as_str().unwrap().chars().count(), MAX_FREE_STRING_CHARS);
@@ -1416,7 +1416,7 @@ mod tests {
             },
             "exception": {"values": [{
                 "type": "E",
-                "mechanism": {"type": "rollbar", "description": "Card 4111111111111111 for ACC-99"},
+                "mechanism": {"type": "generic", "description": "Card 4111111111111111 for ACC-99"},
             }]},
         }));
 

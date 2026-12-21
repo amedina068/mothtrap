@@ -1,10 +1,7 @@
-//! The event ingest: the route of the Mothtrap SDKs, and the Sentry and Rollbar routes.
+//! The event ingest: the route of the Mothtrap SDKs.
 //!
 //! - `POST /api/ingest/v1/batch`: the route of the ingest protocol v1 (`http::batch`,
 //!   `docs/ingest-v1.md`).
-//! - `POST /api/{project_id}/envelope/` and `POST /api/{project_id}/store/`: the Sentry routes
-//!   (`http::sentry`).
-//! - `POST /api/1/item/`: the Rollbar route (`http::rollbar`).
 //! - `GET /healthz`: the health of the database, the spool and the worker (`http::health`).
 //!
 //! A handler checks the key, decodes the body, applies the rate limits, writes the event to the
@@ -104,8 +101,6 @@ struct Inner {
     decode_slots: Arc<Semaphore>,
     decode_wait: Duration,
     body_timeout: Duration,
-    unverified: Arc<Semaphore>,
-    unverified_limit: usize,
     spool: Spool,
     metrics: Metrics,
     clock: Arc<dyn Clock>,
@@ -193,18 +188,6 @@ impl AppState {
         self.inner.body_timeout
     }
 
-    /// The budget of the bytes that the requests with no checked key hold (`body::Hold`).
-    pub fn unverified_budget(&self) -> &Arc<Semaphore> {
-        &self.inner.unverified
-    }
-
-    /// The bytes that the requests with no checked key hold now.
-    pub fn unverified_bytes(&self) -> usize {
-        self.inner
-            .unverified_limit
-            .saturating_sub(self.inner.unverified.available_permits())
-    }
-
     pub fn metrics(&self) -> &Metrics {
         &self.inner.metrics
     }
@@ -269,8 +252,6 @@ impl Ingest {
                 decode_slots: Arc::new(Semaphore::new(settings.decode_slots)),
                 decode_wait: settings.decode_wait,
                 body_timeout: settings.body_timeout,
-                unverified: Arc::new(Semaphore::new(settings.unverified_body_bytes)),
-                unverified_limit: settings.unverified_body_bytes,
                 spool,
                 metrics: Metrics::default(),
                 clock,
@@ -331,8 +312,7 @@ impl Ingest {
 
     /// The body of the `ingest-keys` tick: loads the key cache again when a key, a project or a
     /// threshold rule changed, writes `last_used_at`, writes the last `server_key_in_browser`
-    /// refusal of each key to the app cache, and logs the daily warning of each Sentry or Rollbar
-    /// key that a request used.
+    /// refusal of each key to the app cache.
     pub async fn refresh_keys(&self) {
         let state = &self.state;
         match state.keys().refresh().await {
@@ -347,14 +327,6 @@ impl Ingest {
         }
         if let Err(error) = state.server_key_use().flush(state.now()).await {
             tracing::warn!(%error, "The ingest cannot write the server keys that a browser page used.");
-        }
-        match state.keys().legacy_warnings(state.now()).await {
-            Ok(lines) => {
-                for line in lines {
-                    tracing::warn!("{line}");
-                }
-            }
-            Err(error) => tracing::warn!(%error, "The ingest cannot read the projects of the legacy keys."),
         }
     }
 }

@@ -1,6 +1,5 @@
-//! The normalized event model. The Sentry event, the Rollbar item and the
-//! event item of the protocol v1 become this model before the scrubber and
-//! the grouping read them. The worker writes it into `events.payload`, and
+//! The normalized event model. The event item of the protocol v1 becomes
+//! this model before the scrubber and the grouping read it. The worker writes it into `events.payload`, and
 //! the dashboard reads it.
 //!
 //! `docs/event-model.md` describes each field, and
@@ -33,14 +32,14 @@ pub struct Event {
     pub timestamp: String,
     /// The time when the server accepted the event, in the same format.
     pub received_at: String,
-    /// A Sentry platform name, for example `php` or `node`. With no platform, `other`.
+    /// A platform name, for example `php` or `node`. With no platform, `other`.
     pub platform: String,
     /// The level of the event. See "Levels" in `docs/event-model.md`.
     pub level: Level,
     /// The name of the logger.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logger: Option<String>,
-    /// The route, the job or the task. Rollbar: `data.context`.
+    /// The route, the job or the task.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transaction: Option<String>,
     /// The host name.
@@ -96,7 +95,7 @@ pub struct Event {
     /// A map of package name to version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modules: Option<StringMap>,
-    /// The debug ids of the minified files of the event. The Sentry JavaScript SDKs send them.
+    /// The debug ids of the minified files of the event. The browser SDKs send them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub debug_meta: Option<DebugMeta>,
     /// The protocol and the route that received the event.
@@ -130,13 +129,13 @@ pub struct DebugImage {
 pub enum Level {
     /// A fatal error.
     Fatal,
-    /// The Rollbar level `critical`. Sentry has no such level.
+    /// A critical error, between `error` and `fatal`.
     Critical,
     /// An error. The default level of an event.
     Error,
-    /// A warning. Sentry `warn` maps to this level.
+    /// A warning. `warn` maps to this level.
     Warning,
-    /// Information. Sentry `log` maps to this level.
+    /// Information. `log` maps to this level.
     Info,
     /// Debug information.
     Debug,
@@ -305,7 +304,7 @@ pub struct User {
     /// The full name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The IP address. Sentry `{{auto}}` becomes the IP address of the HTTP client.
+    /// The IP address.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ip_address: Option<String>,
     /// The other keys that the SDK sent for the user.
@@ -435,7 +434,7 @@ pub struct TraceContext {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sdk {
-    /// The name, for example `sentry.php.laravel`.
+    /// The name, for example `mothtrap.php.laravel`.
     pub name: String,
     /// The version.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -469,28 +468,30 @@ pub struct Source {
     pub endpoint: Endpoint,
 }
 
-/// The protocol of the SDK that sent the event.
+/// The protocol of the SDK that sent the event. The ingest writes only `rustybar`. The values
+/// `sentry` and `rollbar` are in the stored events of v0.8.0 and older, so the model keeps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
-    /// A Sentry SDK.
+    /// A Sentry SDK. Only in the stored events of v0.8.0 and older.
     Sentry,
-    /// A Rollbar SDK.
+    /// A Rollbar SDK. Only in the stored events of v0.8.0 and older.
     Rollbar,
     /// A Mothtrap SDK: the ingest protocol v1 (`docs/ingest-v1.md`). The stored value is
     /// `rustybar`, the name of protocol 1.0, because the stored events have it.
     Rustybar,
 }
 
-/// The route that received the event.
+/// The route that received the event. The ingest writes only `batch`. The other values are in
+/// the stored events of v0.8.0 and older, so the model keeps them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Endpoint {
-    /// `POST /api/{project_id}/envelope/`
+    /// `POST /api/{project_id}/envelope/` of v0.8.0 and older.
     Envelope,
-    /// `POST /api/{project_id}/store/`
+    /// `POST /api/{project_id}/store/` of v0.8.0 and older.
     Store,
-    /// `POST /api/1/item/`
+    /// `POST /api/1/item/` of v0.8.0 and older.
     Item,
     /// `POST /api/ingest/v1/batch`
     Batch,

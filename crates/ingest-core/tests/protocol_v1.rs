@@ -201,7 +201,7 @@ fn the_schema_limits_match_limits_rs() {
     let mi = "maxItems";
     let pt = "pattern";
     let expected: [(&str, &str, usize); 50] = [
-        ("/properties/items", mi, limits::http::MAX_ENVELOPE_ITEMS),
+        ("/properties/items", mi, limits::http::MAX_BATCH_ITEMS),
         ("/$defs/sdk/properties/name", ml, limits::v1::MAX_SDK_NAME_CHARS),
         ("/$defs/sdk/properties/version", ml, limits::v1::MAX_SDK_VERSION_CHARS),
         (
@@ -338,8 +338,8 @@ fn the_schema_limits_match_limits_rs() {
 /// The HTTP limits and the SDK budget of section 9 of the protocol.
 #[test]
 fn the_limits_match_section_9() {
-    assert_eq!(limits::http::MAX_ENVELOPE_BYTES, 20 * 1024 * 1024);
-    assert_eq!(limits::http::MAX_ENVELOPE_ITEMS, 100);
+    assert_eq!(limits::http::MAX_BATCH_BYTES, 20 * 1024 * 1024);
+    assert_eq!(limits::http::MAX_BATCH_ITEMS, 100);
     assert_eq!(limits::MAX_EVENT_BYTES, 1024 * 1024);
     assert_eq!(limits::http::MAX_BODY_BYTES, 50 * 1024 * 1024);
     assert_eq!(limits::MAX_DEPTH, 5);

@@ -413,7 +413,7 @@ pub async fn unknown_version(state: &AppState, request: Request, client_ip: Opti
         &ANSWERS,
         address,
         request.into_body(),
-        http::MAX_ENVELOPE_BYTES,
+        http::MAX_BATCH_BYTES,
         refusal,
     )
     .await
@@ -480,8 +480,8 @@ fn check_key(
         Some(presented.clone())
     };
     let scope = if server { "server" } else { "browser" };
-    // One answer for an unknown key, a rotated key and a key of another kind or scope, as the
-    // Sentry route does. Thus the answer does not tell which keys exist.
+    // One answer for an unknown key, a rotated key and a key of another kind or scope. Thus the
+    // answer does not tell which keys exist.
     let key = stored
         .as_deref()
         .and_then(|stored| {
@@ -634,8 +634,7 @@ fn read_error(problem: &BodyError) -> Response {
         BodyError::UnsupportedEncoding(_) | BodyError::TooManyCodings | BodyError::Decode(_) => {
             error(Code::UnsupportedEncoding)
         }
-        BodyError::Read | BodyError::LongHeader(_) => error(Code::InvalidJson),
-        BodyError::Busy => busy(),
+        BodyError::Read => error(Code::InvalidJson),
     }
 }
 
@@ -697,7 +696,7 @@ fn batch_fields(wire: &WireBatch<'_>) -> Batch {
 /// Decodes the body and checks the shape of the batch. It runs on a blocking thread. `browser` is
 /// true for a browser key, which cannot send a deploy.
 fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64, browser: bool) -> Result<Prepared, Response> {
-    let data = body::decode(headers, raw, http::MAX_ENVELOPE_BYTES, decoded).map_err(|problem| read_error(&problem))?;
+    let data = body::decode(headers, raw, http::MAX_BATCH_BYTES, decoded).map_err(|problem| read_error(&problem))?;
     // The first parse checks only the JSON syntax. Thus a body that is JSON but not a batch gets
     // `invalid_batch`, not `invalid_json`.
     let whole: &RawValue = serde_json::from_slice(&data).map_err(|_| error(Code::InvalidJson))?;
@@ -712,7 +711,7 @@ fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64, browser: bool) ->
     if items.is_empty() {
         return Err(error(Code::InvalidBatch));
     }
-    if items.len() > http::MAX_ENVELOPE_ITEMS {
+    if items.len() > http::MAX_BATCH_ITEMS {
         return Err(error(Code::TooManyItems));
     }
     let items = items
@@ -883,7 +882,7 @@ fn refuse_over_limit(items: &mut [ItemResult], taken: usize) {
 pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>) -> Response {
     let address = client_ip.as_deref().unwrap_or(UNKNOWN_ADDRESS);
     let (parts, body) = request.into_parts();
-    let limit = http::MAX_ENVELOPE_BYTES;
+    let limit = http::MAX_BATCH_BYTES;
 
     if parts.method == Method::OPTIONS {
         return preflight(state, &parts);
@@ -922,7 +921,7 @@ async fn after_key_check(
     client_ip: Option<&str>,
 ) -> Response {
     let address = client_ip.unwrap_or(UNKNOWN_ADDRESS);
-    let limit = http::MAX_ENVELOPE_BYTES;
+    let limit = http::MAX_BATCH_BYTES;
     // Step 6: the spool and the rate limits, before the read. The peek takes no token.
     if let Some(answer) = state.spool().room(key.project_id).err().as_ref().and_then(full_spool) {
         return full_unread(state, &ANSWERS, body, limit, answer).await;

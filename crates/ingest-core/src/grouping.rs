@@ -15,16 +15,7 @@
 //! PHP 8.4 and later put the place of a closure into its name, for example
 //! `{closure:App\Svc::call():9}` or `{closure:/srv/app/routes/web.php:13}`.
 //! The hashes read each `{closure:…}` as `{closure}`, the name of PHP 8.3, so
-//! a line, a folder or a PHP upgrade does not make a new issue. v0.3.3 and
-//! older hashed the names as they came. `Grouping::legacy` has those hashes,
-//! and the worker uses them to find the issues of v0.3.3.
-//!
-//! rollbar-php names each frame with the function that its line calls. The
-//! Mothtrap SDKs name each frame with the function that holds its line. So
-//! the same PHP error has two fingerprints during the move from rollbar-php to
-//! a Mothtrap SDK. `Grouping::bridge` has the hashes of the other naming form,
-//! and the worker uses them to find the issue of the other SDK
-//! (`docs/ingest-v1.md`, section 14).
+//! a line, a folder or a PHP upgrade does not make a new issue.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -32,9 +23,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 
-use crate::model::{Event, Exception, Frame, Level, Protocol};
+use crate::model::{Event, Exception, Frame, Level};
 use crate::normalize::cut_owned;
-use crate::normalize::rollbar::is_rollbar_php;
 
 /// The grouping version that this code computes.
 pub const GROUPING_VERSION: i64 = 1;
@@ -59,60 +49,6 @@ pub struct Grouping {
     pub culprit: Option<String>,
     /// The level of the event.
     pub level: Level,
-    /// The hashes of v0.3.3, which read the closure names of PHP 8.4 as they came. `None` when
-    /// they are the same as the hashes above, for example when no frame has a PHP 8.4 closure
-    /// name.
-    pub legacy: Option<Legacy>,
-    /// The hashes of the other naming form of PHP frames, for the move from rollbar-php to a
-    /// Mothtrap SDK. `None` when the bridge does not apply or when the hashes are the same.
-    pub bridge: Option<Bridge>,
-}
-
-/// The fingerprint and the secondary hash that v0.3.3 computed for the same event.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Legacy {
-    /// The fingerprint of v0.3.3.
-    pub fingerprint: String,
-    /// The secondary hash of v0.3.3.
-    pub secondary_hash: Option<String>,
-}
-
-/// The fingerprint and the secondary hash of the same event in the other naming form of PHP
-/// frames (`docs/ingest-v1.md`, section 14).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bridge {
-    /// The fingerprint in the other naming form.
-    pub fingerprint: String,
-    /// The secondary hash in the other naming form.
-    pub secondary_hash: Option<String>,
-    /// The naming form of these hashes.
-    pub form: BridgeForm,
-}
-
-/// The naming form of the bridge hashes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BridgeForm {
-    /// The event came from a Mothtrap SDK. The hashes read the names as rollbar-php sends them.
-    /// The worker writes the fingerprint of the event on the issue that these hashes find.
-    RollbarPhp,
-    /// The event came from rollbar-php. The hashes read the names as a Mothtrap SDK sends them.
-    /// The issue that these hashes find keeps its fingerprint.
-    Mothtrap,
-}
-
-/// How a hash reads the function name of a frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Names {
-    /// Each `{closure:…}` is `{closure}`.
-    Plain,
-    /// The names as they came, as v0.3.3 read them.
-    Raw,
-    /// Each frame gets the name of the next newer frame, the function that its line calls, as
-    /// rollbar-php sends it. The newest frame has no name. Each `{closure:…}` is `{closure}`.
-    Called,
-    /// Each frame gets the name of the next older frame, the function that holds its line, as a
-    /// Mothtrap SDK sends it. The oldest frame has no name. Each `{closure:…}` is `{closure}`.
-    Holding,
 }
 
 /// The start of a PHP 8.4 closure name.
@@ -124,78 +60,19 @@ const CLOSURE: &str = "{closure}";
 /// Computes the hashes, the title and the culprit of an event. The rules
 /// are at the top of this module.
 pub fn group(event: &Event) -> Grouping {
-    let (fingerprint, secondary_hash) = hashes(event, Names::Plain);
-    let legacy = has_closure_names(event)
-        .then(|| hashes(event, Names::Raw))
-        .filter(|(old, old_secondary)| *old != fingerprint || *old_secondary != secondary_hash)
-        .map(|(fingerprint, secondary_hash)| Legacy {
-            fingerprint,
-            secondary_hash,
-        });
-    let bridge =
-        bridge(event).filter(|other| other.fingerprint != fingerprint || other.secondary_hash != secondary_hash);
+    let (fingerprint, secondary_hash) = hashes(event);
     Grouping {
         fingerprint,
         secondary_hash,
         title: title(event),
         culprit: culprit(event),
         level: event.level,
-        legacy,
-        bridge,
     }
-}
-
-/// The bridge hashes of a PHP event from rollbar-php or from a Mothtrap SDK. An event with a
-/// fingerprint from the SDK gets none: the SDK sends the same strings in both forms.
-fn bridge(event: &Event) -> Option<Bridge> {
-    if event.platform != "php" || event.fingerprint.as_ref().is_some_and(|parts| !parts.is_empty()) {
-        return None;
-    }
-    if is_rollbar_php(event) {
-        let (fingerprint, secondary_hash) = default_hashes(event, Names::Holding);
-        return Some(Bridge {
-            fingerprint,
-            secondary_hash,
-            form: BridgeForm::Mothtrap,
-        });
-    }
-    if event.source.protocol != Protocol::Rustybar {
-        return None;
-    }
-    let (fingerprint, secondary_hash) = match &event.exception {
-        Some(list) if !list.values.is_empty() => default_hashes(event, Names::Called),
-        // rollbar-php hashes the formatted message. A Mothtrap SDK also sends the template, and
-        // the hash reads the template first.
-        _ => {
-            let formatted = event.message.as_ref().map_or("", |m| m.formatted.as_str());
-            (hash("message", ["", normalize_message(formatted).as_str()]), None)
-        }
-    };
-    Some(Bridge {
-        fingerprint,
-        secondary_hash,
-        form: BridgeForm::RollbarPhp,
-    })
-}
-
-/// True when a frame of an exception has a PHP 8.4 closure name.
-fn has_closure_names(event: &Event) -> bool {
-    event
-        .exception
-        .iter()
-        .flat_map(|list| &list.values)
-        .flat_map(frames_of)
-        .any(|frame| {
-            frame
-                .function
-                .as_deref()
-                .is_some_and(|name| name.contains(CLOSURE_PREFIX))
-        })
 }
 
 /// The fingerprint and the secondary hash.
-fn hashes(event: &Event, names: Names) -> (String, Option<String>) {
-    let (default_hash, frames_hash) = default_hashes(event, names);
+fn hashes(event: &Event) -> (String, Option<String>) {
+    let (default_hash, frames_hash) = default_hashes(event);
     match &event.fingerprint {
         Some(parts) if !parts.is_empty() => {
             let parts = parts.iter().map(|part| {
@@ -212,7 +89,7 @@ fn hashes(event: &Event, names: Names) -> (String, Option<String>) {
 }
 
 /// The default hash and the hash of all the frames.
-fn default_hashes(event: &Event, names: Names) -> (String, Option<String>) {
+fn default_hashes(event: &Event) -> (String, Option<String>) {
     let values: &[Exception] = event
         .exception
         .as_ref()
@@ -228,18 +105,10 @@ fn default_hashes(event: &Event, names: Names) -> (String, Option<String>) {
         for value in values {
             parts.push((format!("type:{}", value.ty.as_deref().unwrap_or("")), true));
             let frames = frames_of(value);
-            for (index, frame) in frames.iter().enumerate() {
+            for frame in frames {
                 has_frames = true;
                 has_in_app |= frame.in_app;
-                let function = match names {
-                    Names::Plain | Names::Raw => frame.function.as_deref(),
-                    Names::Called => frames.get(index + 1).and_then(|newer| newer.function.as_deref()),
-                    Names::Holding => index
-                        .checked_sub(1)
-                        .and_then(|older| frames.get(older))
-                        .and_then(|older| older.function.as_deref()),
-                };
-                parts.push((frame_part(frame, function, names), frame.in_app));
+                parts.push((frame_part(frame), frame.in_app));
             }
         }
         let all = parts.iter().map(|(part, _)| part.as_str());
@@ -277,7 +146,7 @@ fn frames_of(value: &Exception) -> &[Frame] {
 }
 
 /// The module or the file basename, and the function. No line number.
-fn frame_part(frame: &Frame, function: Option<&str>, names: Names) -> String {
+fn frame_part(frame: &Frame) -> String {
     let place = frame.module.as_deref().unwrap_or_else(|| {
         frame
             .filename
@@ -286,11 +155,7 @@ fn frame_part(frame: &Frame, function: Option<&str>, names: Names) -> String {
             .map(basename)
             .unwrap_or_default()
     });
-    let function = function.unwrap_or("?");
-    let function = match names {
-        Names::Raw => Cow::Borrowed(function),
-        Names::Plain | Names::Called | Names::Holding => plain_closures(function),
-    };
+    let function = plain_closures(frame.function.as_deref().unwrap_or("?"));
     format!("frame:{place}:{function}")
 }
 
@@ -446,8 +311,7 @@ pub fn culprit(event: &Event) -> Option<String> {
 }
 
 /// The project folder, with its last slash: the part of `abs_path` before the relative
-/// `filename`. The Rollbar input makes `filename` relative to `server.root`, and sentry-php
-/// sends it relative to the project.
+/// `filename`. The SDKs send `filename` relative to the project.
 fn project_root(frames: &[Frame]) -> Option<&str> {
     frames.iter().find_map(|frame| {
         let (Some(abs_path), Some(filename)) = (frame.abs_path.as_deref(), frame.filename.as_deref()) else {
@@ -486,8 +350,7 @@ fn short_closure_paths(name: &str, root: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Endpoint;
-    use crate::model::{ExceptionList, Message, Source, Stacktrace};
+    use crate::model::{Endpoint, ExceptionList, Message, Protocol, Source, Stacktrace};
 
     fn frame(module: &str, function: &str, line: u64, in_app: bool) -> Frame {
         Frame {
@@ -542,8 +405,8 @@ mod tests {
             modules: None,
             debug_meta: None,
             source: Source {
-                protocol: Protocol::Sentry,
-                endpoint: Endpoint::Envelope,
+                protocol: Protocol::Rustybar,
+                endpoint: Endpoint::Batch,
             },
         }
     }
@@ -705,10 +568,6 @@ mod tests {
         )]));
         assert_eq!(a.fingerprint, b.fingerprint);
         assert_eq!(a.secondary_hash, b.secondary_hash);
-        // v0.3.3 split them.
-        let (a_old, b_old) = (a.legacy.expect("legacy"), b.legacy.expect("legacy"));
-        assert_ne!(a_old.fingerprint, b_old.fingerprint);
-        assert_ne!(a_old.fingerprint, a.fingerprint);
     }
 
     #[test]
@@ -740,60 +599,7 @@ mod tests {
             "P::{closure:P::carry():194}",
         )]));
         assert_eq!(php83.fingerprint, php84.fingerprint);
-        // The PHP 8.3 name has no legacy hash: v0.3.3 computed the same fingerprint.
-        assert!(php83.legacy.is_none());
-        assert!(php84.legacy.is_some());
-    }
-
-    #[test]
-    fn the_names_with_no_php_8_4_closure_keep_their_fingerprint() {
-        // The hash of v0.3.3 for this event. A change here splits the issues that exist.
-        let grouping = group(&event("KeyError", "x", vec![frame("views", "refund", 10, true)]));
-        assert_eq!(
-            grouping.fingerprint,
-            hashes(
-                &event("KeyError", "x", vec![frame("views", "refund", 10, true)]),
-                Names::Raw
-            )
-            .0
-        );
-        assert!(grouping.legacy.is_none());
-    }
-
-    #[test]
-    fn a_closure_in_a_vendor_frame_changes_only_the_legacy_secondary_hash() {
-        let mut vendor = php_frame(
-            "/srv/app/vendor/laravel/Pipeline.php",
-            "/srv/app/",
-            "Pipeline::{closure:Pipeline::carry():194}",
-        );
-        vendor.in_app = false;
-        let grouping = group(&php_event(vec![
-            vendor,
-            php_frame("/srv/app/app/Auth.php", "/srv/app/", "Auth::handle"),
-        ]));
-        // The in-app frames have no closure name, so the fingerprint of v0.3.3 is the same. The
-        // hash of all the frames is not, and the worker must update the issue of v0.3.3.
-        let legacy = grouping.legacy.expect("legacy");
-        assert_eq!(legacy.fingerprint, grouping.fingerprint);
-        assert_ne!(legacy.secondary_hash, grouping.secondary_hash);
-        assert!(legacy.secondary_hash.is_some());
-    }
-
-    #[test]
-    fn the_legacy_hashes_expand_default_in_a_custom_fingerprint() {
-        let mut event = php_event(vec![php_frame(
-            "/srv/app/app/Auth.php",
-            "/srv/app/",
-            "P::{closure:P::carry():194}",
-        )]);
-        event.fingerprint = Some(vec!["checkout".into()]);
-        assert!(group(&event).legacy.is_none());
-        event.fingerprint = Some(vec!["{{ default }}".into(), "checkout".into()]);
-        let grouping = group(&event);
-        let legacy = grouping.legacy.expect("legacy");
-        assert_ne!(legacy.fingerprint, grouping.fingerprint);
-        assert!(legacy.secondary_hash.is_none());
+        assert_eq!(php83.secondary_hash, php84.secondary_hash);
     }
 
     #[test]

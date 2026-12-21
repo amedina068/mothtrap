@@ -8,8 +8,6 @@ use laravel::config::Section;
 
 use crate::config::env_names;
 
-use crate::ingest::http::deprecation::{SUNSET_VARIABLE, parse_sunset};
-
 /// The folder of the uploaded source maps when the app sets none, relative to the base path.
 pub const DEFAULT_SOURCE_MAP_DIR: &str = "storage/app/source-maps";
 /// The default bound of the cache of parsed source maps, in MiB.
@@ -36,9 +34,6 @@ pub const DEFAULT_SCHEMA_POLL: Duration = Duration::from_secs(2);
 pub const DEFAULT_DECODE_WAIT: Duration = Duration::from_secs(1);
 /// The time that the ingest waits for one read of a request body. Then the request gets 408.
 pub const DEFAULT_BODY_TIMEOUT: Duration = Duration::from_secs(30);
-/// The bytes that all the requests with no checked key can hold together. Then a request with no
-/// checked key gets 429.
-pub const DEFAULT_UNVERIFIED_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 /// The raw `MOTHTRAP_*` variables of the ingest. `settings` checks them. An empty value is the
 /// same as no value.
@@ -62,10 +57,6 @@ pub struct IngestConfig {
     /// The events of one client address each minute with a browser key.
     #[env(with = browser_rate_limit)]
     pub browser_rate_limit: Option<String>,
-    /// The removal date of the Sentry and Rollbar routes, for the `Sunset` header. No value means
-    /// no header.
-    #[env(with = legacy_sunset)]
-    pub legacy_sunset: Option<String>,
 }
 
 env_names::readers! {
@@ -75,7 +66,6 @@ env_names::readers! {
     default_rate_limit => "MOTHTRAP_DEFAULT_RATE_LIMIT",
     spool_project_max_percent => "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT",
     browser_rate_limit => "MOTHTRAP_BROWSER_RATE_LIMIT",
-    legacy_sunset => "MOTHTRAP_LEGACY_SUNSET",
 }
 
 impl IngestConfig {
@@ -95,7 +85,6 @@ impl IngestConfig {
                 "MOTHTRAP_DEFAULT_RATE_LIMIT" => &self.default_rate_limit,
                 "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT" => &self.spool_project_max_percent,
                 "MOTHTRAP_BROWSER_RATE_LIMIT" => &self.browser_rate_limit,
-                "MOTHTRAP_LEGACY_SUNSET" => &self.legacy_sunset,
                 _ => return None,
             };
             value.clone()
@@ -132,14 +121,9 @@ pub struct Settings {
     pub decode_wait: Duration,
     /// The time that the ingest waits for one read of a request body.
     pub body_timeout: Duration,
-    /// The bytes that all the requests with no checked key can hold together.
-    pub unverified_body_bytes: usize,
     /// The time between two schema checks while the worker waits for the schema. A test sets 0,
     /// so it does not wait for the next check.
     pub schema_poll: Duration,
-    /// The removal date of the Sentry and Rollbar routes (`MOTHTRAP_LEGACY_SUNSET`). The legacy
-    /// routes send it in the `Sunset` header.
-    pub legacy_sunset: Option<chrono::DateTime<chrono::Utc>>,
     /// The folder of the uploaded source maps (`MOTHTRAP_SOURCE_MAP_DIR` of the app).
     pub source_map_dir: PathBuf,
     /// The bound of the cache of parsed source maps (`MOTHTRAP_SOURCE_MAP_CACHE_MB` of the app).
@@ -159,9 +143,7 @@ impl Settings {
             decode_slots: cpus * 2,
             decode_wait: DEFAULT_DECODE_WAIT,
             body_timeout: DEFAULT_BODY_TIMEOUT,
-            unverified_body_bytes: DEFAULT_UNVERIFIED_BODY_BYTES,
             schema_poll: DEFAULT_SCHEMA_POLL,
-            legacy_sunset: None,
             source_map_dir: PathBuf::from(DEFAULT_SOURCE_MAP_DIR),
             source_map_cache_bytes: DEFAULT_SOURCE_MAP_CACHE_MB * 1024 * 1024,
         }
@@ -174,8 +156,7 @@ impl Settings {
 
     /// Reads `MOTHTRAP_SPOOL_DIR`, `MOTHTRAP_SPOOL_MAX_MB`, `MOTHTRAP_INGEST_BATCH`,
     /// `MOTHTRAP_DEFAULT_RATE_LIMIT`, `MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT`,
-    /// `MOTHTRAP_BROWSER_RATE_LIMIT` and `MOTHTRAP_LEGACY_SUNSET`. An empty value is the same as no
-    /// value.
+    /// and `MOTHTRAP_BROWSER_RATE_LIMIT`. An empty value is the same as no value.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let var = |name: &str| {
             get(name)
@@ -223,9 +204,6 @@ impl Settings {
                         "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT is \"{value}\". Use a number from 1 to 100, for example 50."
                     )
                 })?;
-        }
-        if let Some(value) = var(SUNSET_VARIABLE) {
-            settings.legacy_sunset = Some(parse_sunset(&value)?);
         }
         Ok(settings)
     }
@@ -308,21 +286,5 @@ mod tests {
         let huge = (u64::MAX / 1024).to_string();
         let error = Settings::from_lookup(|name| (name == "MOTHTRAP_SPOOL_MAX_MB").then(|| huge.clone())).unwrap_err();
         assert!(error.starts_with("MOTHTRAP_SPOOL_MAX_MB is"), "{error}");
-    }
-
-    #[test]
-    fn the_legacy_sunset_has_no_default_and_must_be_a_date() {
-        assert_eq!(Settings::from_lookup(|_| None).unwrap().legacy_sunset, None);
-
-        let settings =
-            Settings::from_lookup(|name| (name == "MOTHTRAP_LEGACY_SUNSET").then(|| "2027-04-01".into())).unwrap();
-        assert_eq!(
-            settings.legacy_sunset.map(|time| time.to_rfc3339()).as_deref(),
-            Some("2027-04-01T00:00:00+00:00")
-        );
-
-        let error =
-            Settings::from_lookup(|name| (name == "MOTHTRAP_LEGACY_SUNSET").then(|| "soon".into())).unwrap_err();
-        assert!(error.starts_with("MOTHTRAP_LEGACY_SUNSET is"), "{error}");
     }
 }

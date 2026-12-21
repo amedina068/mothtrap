@@ -112,7 +112,6 @@ flate2 = "1"
 form_urlencoded.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
-multer = "3"
 ruzstd = "0.9"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }

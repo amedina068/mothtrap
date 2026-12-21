@@ -21,7 +21,7 @@ pub const OLD_PREFIX: &str = "RUSTYBAR_";
 
 /// Each variable that the app and the scripts of its Docker image read. `install.sh` and the
 /// compose files read more names, and they do their own fallback.
-pub const NAMES: [&str; 21] = [
+pub const NAMES: [&str; 20] = [
     // The app.
     "MOTHTRAP_SETUP_NONCE_FILE",
     "MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS",
@@ -37,7 +37,6 @@ pub const NAMES: [&str; 21] = [
     "MOTHTRAP_DEFAULT_RATE_LIMIT",
     "MOTHTRAP_SPOOL_PROJECT_MAX_PERCENT",
     "MOTHTRAP_BROWSER_RATE_LIMIT",
-    "MOTHTRAP_LEGACY_SUNSET",
     // The scripts of the Docker image.
     "MOTHTRAP_DATA_DIR",
     "MOTHTRAP_DB_WAIT_SECONDS",

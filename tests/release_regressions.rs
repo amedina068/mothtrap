@@ -13,13 +13,13 @@ mod ingest_support;
 
 use app::actions::issues::{self, IssueStateChange};
 use app::models::{IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Role, User};
-use ingest_support::{TestApp, new_id, send_event, sentry_event};
+use ingest_support::{TestApp, error_event, new_id, send_event};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 fn released(release: &str) -> Value {
-    let mut event = sentry_event(&new_id(), "KeyError", "refund", 10);
+    let mut event = error_event(&new_id(), "KeyError", "refund", 10);
     event["release"] = json!(release);
     event
 }
