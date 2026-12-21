@@ -104,11 +104,11 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         server_facts.insert("request_body_omitted".into(), Value::String(omitted));
     }
 
+    let platform = platform(get("platform"));
     let mut event = Event {
         event_id: received.event_id.clone(),
         timestamp: to_model(&timestamp),
         received_at: to_model(&received.received_at),
-        platform: platform(get("platform")),
         level: level(get("level")).unwrap_or(Level::Error),
         logger: text(get("logger"), MAX_LOGGER_CHARS),
         transaction: text(get("transaction"), MAX_TRANSACTION_CHARS),
@@ -117,8 +117,8 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         dist: text(get("dist"), MAX_DIST_CHARS),
         environment: text(get("environment"), MAX_ENVIRONMENT_CHARS),
         message: get("message").and_then(message),
-        exception: get("exceptions").and_then(exceptions),
-        stacktrace: get("stacktrace").and_then(stacktrace),
+        exception: get("exceptions").and_then(|value| exceptions(value, &platform)),
+        stacktrace: get("stacktrace").and_then(|value| stacktrace(value, &platform)),
         raw_stacktrace: None,
         breadcrumbs: get("breadcrumbs").and_then(|value| breadcrumbs(value, &timestamp, skew)),
         user: get("user").and_then(|value| user(value, received.client_ip.as_deref())),
@@ -134,6 +134,7 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
             protocol: Protocol::Rustybar,
             endpoint: received.endpoint,
         },
+        platform,
     };
     if event.platform == "javascript" {
         fill_javascript_modules(&mut event);
@@ -203,18 +204,18 @@ fn message(value: &Value) -> Option<Message> {
 }
 
 /// `exceptions`, newest first. The model keeps the newest 10, oldest first.
-fn exceptions(value: &Value) -> Option<ExceptionList> {
+fn exceptions(value: &Value, platform: &str) -> Option<ExceptionList> {
     let mut values: Vec<Exception> = value
         .as_array()?
         .iter()
-        .filter_map(exception)
+        .filter_map(|value| exception(value, platform))
         .take(MAX_EXCEPTIONS)
         .collect();
     values.reverse();
     (!values.is_empty()).then_some(ExceptionList { values })
 }
 
-fn exception(value: &Value) -> Option<Exception> {
+fn exception(value: &Value, platform: &str) -> Option<Exception> {
     let map = value.as_object()?;
     let ty = text(map.get("type"), MAX_EXCEPTION_TYPE_CHARS);
     let value = text(map.get("message"), MAX_MESSAGE_CHARS);
@@ -226,7 +227,7 @@ fn exception(value: &Value) -> Option<Exception> {
         value,
         module: text(map.get("module"), MAX_EXCEPTION_TYPE_CHARS),
         mechanism: map.get("mechanism").and_then(mechanism),
-        stacktrace: map.get("frames").and_then(frames),
+        stacktrace: map.get("frames").and_then(|value| frames(value, platform)),
         raw_stacktrace: None,
     })
 }
@@ -247,35 +248,37 @@ fn mechanism(value: &Value) -> Option<Mechanism> {
     })
 }
 
-fn stacktrace(value: &Value) -> Option<Stacktrace> {
-    frames(value.get("frames")?)
+fn stacktrace(value: &Value, platform: &str) -> Option<Stacktrace> {
+    frames(value.get("frames")?, platform)
 }
 
 /// A list of frames, newest first. The model keeps them oldest first, and
 /// at most `MAX_FRAMES`: the oldest 50 and the newest 200. The normalizer
 /// maps only the frames that it keeps.
-fn frames(value: &Value) -> Option<Stacktrace> {
+fn frames(value: &Value, platform: &str) -> Option<Stacktrace> {
     let objects: Vec<&Map<String, Value>> = value.as_array()?.iter().rev().filter_map(Value::as_object).collect();
     let count = objects.len();
     let kept: Vec<Frame> = if count <= MAX_FRAMES {
-        objects.into_iter().map(frame).collect()
+        objects.into_iter().map(|map| frame(map, platform)).collect()
     } else {
         let newest = MAX_FRAMES - KEEP_OLDEST_FRAMES;
         let oldest = objects.iter().take(KEEP_OLDEST_FRAMES);
         oldest
             .chain(objects.iter().skip(count - newest))
             .copied()
-            .map(frame)
+            .map(|map| frame(map, platform))
             .collect()
     };
     (!kept.is_empty()).then_some(Stacktrace { frames: kept })
 }
 
-fn frame(map: &Map<String, Value>) -> Frame {
+/// One frame. A frame with no `in_app` gets the rule of the platform of the
+/// event (`docs/event-model.md`, "In-app frames").
+fn frame(map: &Map<String, Value>, platform: &str) -> Frame {
     let filename = text(map.get("file"), MAX_PATH_CHARS);
     let abs_path = text(map.get("abs_path"), MAX_PATH_CHARS);
-    let in_app =
-        boolean(map.get("in_app")).unwrap_or_else(|| super::default_in_app(abs_path.as_deref(), filename.as_deref()));
+    let in_app = boolean(map.get("in_app"))
+        .unwrap_or_else(|| super::default_in_app_for(platform, abs_path.as_deref(), filename.as_deref()));
     let context = map.get("context").and_then(Value::as_object);
     Frame {
         module: text(map.get("module"), MAX_SYMBOL_CHARS),
@@ -940,6 +943,31 @@ mod tests {
         for (url, expected) in cases {
             assert_eq!(javascript_module(url).as_deref(), expected, "{url}");
         }
+    }
+
+    #[test]
+    fn a_python_frame_in_a_library_path_is_not_in_app() {
+        let frames = json!([
+            {"function": "decode", "abs_path": "/home/ana/.pyenv/versions/3.12.4/lib/python3.12/json/decoder.py"},
+            {"function": "run", "abs_path": r"C:\Users\ana\AppData\Local\Programs\Python\Python312\Lib\runpy.py"},
+            {"function": "_call_with_frames_removed", "abs_path": "<frozen importlib._bootstrap>"},
+            {"function": "load", "abs_path": "/opt/conda/lib/python3.11/json/__init__.py", "in_app": true},
+            {"function": "refund", "abs_path": "/srv/app/shop/refunds.py"},
+        ]);
+        let data = |platform: &str| json!({"platform": platform, "exceptions": [{"type": "E", "frames": frames}], "stacktrace": {"frames": frames}});
+        let in_app = |stack: &Stacktrace| stack.frames.iter().map(|frame| frame.in_app).collect::<Vec<bool>>();
+
+        let event = normalize(&data("python"), &batch(), &received()).unwrap();
+        // Oldest first. An explicit `in_app` stays.
+        assert_eq!(
+            in_app(event.exception.unwrap().values[0].stacktrace.as_ref().unwrap()),
+            [true, true, false, false, false]
+        );
+        assert_eq!(in_app(&event.stacktrace.unwrap()), [true, true, false, false, false]);
+
+        // The Python paths do not change the frames of another platform.
+        let node = normalize(&data("node"), &batch(), &received()).unwrap();
+        assert_eq!(in_app(&node.stacktrace.unwrap()), [true, true, false, true, true]);
     }
 
     #[test]
