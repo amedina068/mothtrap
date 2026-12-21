@@ -9,7 +9,7 @@
 
 Mothtrap is a self-hosted error tracker. Your apps send their errors to your own server, not to a cloud service.
 
-Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue`, `@mothtrap/react` or `@mothtrap/browser`. The SDKs for Node.js and Python are in progress (see [Supported SDKs](#supported-sdks)).
+Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/browser`, `@mothtrap/node` or `mothtrap` (Python). See [Supported SDKs](#supported-sdks).
 
 ```bash
 docker run -d --name mothtrap -p 127.0.0.1:8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap
@@ -32,7 +32,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ## What Mothtrap is
 
-- **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue, React and the browser send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
+- **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue, React, the browser, Node.js and Python send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
 - **No Sentry or Rollbar SDKs.** v0.9.0 removed the Sentry and Rollbar routes. To move an app to a Mothtrap SDK, see [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
@@ -43,7 +43,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ## Features
 
-- **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser` and `@mothtrap/vue`. Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
+- **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/node` and `mothtrap` (Python). Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see [GitHub](docs/integrations/github.md#code-links)).
@@ -86,8 +86,10 @@ These features are not in Mothtrap yet:
 | `@mothtrap/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/vue) |
 | `@mothtrap/react` | React 18 and later, with Inertia as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/react) |
 | `@mothtrap/browser` | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
+| `@mothtrap/node` | Node.js 18 and later, with Express, Connect and `node:http` helpers | Server key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/node) |
+| `mothtrap` (Python) | Python 3.10 to 3.14, with Django, Flask, FastAPI, Starlette, WSGI and ASGI integrations | Server key | [mothtrap-python](https://github.com/amedina068/mothtrap-python) |
 
-The SDKs are pre-1.0 (0.2.x). Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist or npm yet. The install commands on this page work after the first publish.
+The SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist, npm or PyPI yet. The install commands on this page work after the first publish.
 
 The server key (`mts_`) is a secret. Keep it in the back end. The browser key (`mtp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
@@ -116,7 +118,7 @@ With a list, the ingest refuses a request from another origin, or a request with
 
 ### Platforms with no Mothtrap SDK
 
-The SDKs for Node.js (`@mothtrap/node`) and Python are in progress. They are not published yet. Until they ship, a Node.js or Python app has no supported SDK. Such an app can send its errors to the ingest protocol v1 directly. `docs/ingest-v1.md` has a `curl` example.
+An app on another platform can send its errors to the ingest protocol v1 directly. `docs/ingest-v1.md` has a `curl` example.
 
 Mothtrap v0.9.0 and later do not accept the Sentry and Rollbar SDKs.
 
@@ -129,7 +131,7 @@ After the setup, the app opens the first-run page of your project. A new project
 
 ### Mothtrap SDKs
 
-Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.2.x), so their options can change before 1.0.
+Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0, so their options can change before 1.0.
 
 <details>
 <summary><b>Laravel</b> (<code>mothtrap/mothtrap-laravel</code>)</summary>
@@ -240,6 +242,35 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 </details>
 
 <details>
+<summary><b>React</b> (<code>@mothtrap/react</code>)</summary>
+
+The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
+
+1. Install the SDK.
+
+   ```bash
+   npm install @mothtrap/browser @mothtrap/react
+   ```
+
+2. Start the SDK before the first render. Then put the app in an ErrorBoundary. On React 19, also give reactErrorHandler() to createRoot. The README of @mothtrap/react has the Inertia code.
+
+   ```jsx
+   import { createRoot } from 'react-dom/client'
+   import { ErrorBoundary, init } from '@mothtrap/react'
+   import App from './App'
+
+   init({ url: 'https://mothtrap.example.com', key: 'mtp_...' })
+
+   createRoot(document.getElementById('root')).render(
+     <ErrorBoundary fallback={<p>Something went wrong.</p>}>
+       <App />
+     </ErrorBoundary>,
+   )
+   ```
+
+</details>
+
+<details>
 <summary><b>Browser</b> (<code>@mothtrap/browser</code>)</summary>
 
 The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
@@ -277,6 +308,81 @@ The browser key is public. Each visitor of the page can read it. Never put the s
        key: "mtp_...",
      });
    </script>
+   ```
+
+</details>
+
+<details>
+<summary><b>Node.js</b> (<code>@mothtrap/node</code>)</summary>
+
+1. Install the SDK.
+
+   ```bash
+   npm install @mothtrap/node
+   ```
+
+2. Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.
+
+   ```dotenv
+   MOTHTRAP_URL=https://mothtrap.example.com
+   MOTHTRAP_KEY=mts_...
+   ```
+
+3. Start the SDK before the other code of the app. With CommonJS, use require("@mothtrap/node").
+
+   ```javascript
+   import * as Mothtrap from "@mothtrap/node";
+
+   Mothtrap.init();
+   ```
+
+4. With Express, add requestHandler() before the routes and errorHandler() after the routes.
+
+   ```javascript
+   import express from "express";
+
+   const app = express();
+   app.use(Mothtrap.requestHandler());
+
+   // The routes of the app.
+
+   app.use(Mothtrap.errorHandler());
+   app.listen(3000);
+   ```
+
+</details>
+
+<details>
+<summary><b>Python</b> (<code>mothtrap</code>)</summary>
+
+1. Install the SDK.
+
+   ```bash
+   pip install mothtrap
+   ```
+
+2. Start the SDK as early as possible, for example at the top of the entry point of the app. The Keys page shows the server key one time, when it is new or after a rotate. If MOTHTRAP_URL and MOTHTRAP_KEY are in the environment, call mothtrap.init() with no arguments.
+
+   ```python
+   import mothtrap
+
+   mothtrap.init(url="https://mothtrap.example.com", key="mts_...")
+   ```
+
+3. With Django, add the app and the middleware to settings.py in place of step 2. Put the middleware first. The app starts the SDK with the MOTHTRAP setting.
+
+   ```python
+   INSTALLED_APPS = [
+       "mothtrap.integrations.django",
+       # ...
+   ]
+
+   MIDDLEWARE = [
+       "mothtrap.integrations.django.MothtrapMiddleware",
+       # ...
+   ]
+
+   MOTHTRAP = {"url": "https://mothtrap.example.com", "key": "mts_..."}
    ```
 
 </details>

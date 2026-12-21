@@ -97,6 +97,6 @@ What changes:
 - **The JSON of the clients.** The project `connection` object of the REST API, the MCP tools and the CLI JSON loses `dsn` and `rollbar`. It keeps `id`, `name`, `slug`, `mothtrap` and `rustybar`. A key object loses `dsn`. A key list shows only the Mothtrap keys. If a client reads `dsn` or `rollbar`, change the client before the upgrade. The client CLI `mothtrap-cli` v0.2.0 works with no change. Its `projects show` command prints "-" for "Sentry DSN" and "Rollbar token".
 - **The CLI.** `install` and `project:create` do not accept `--legacy-keys`. If a script uses the flag, remove it before the upgrade. `project:keys` does not print the Rollbar endpoints. `doctor` has no `legacy_protocols` check.
 - **The database.** No migration runs. No table or column is dropped, and `EXPECTED_MIGRATION` does not change.
-- **Node.js and Python.** The SDKs for Node.js and Python are in progress. Until they ship, a Node.js or Python app has no supported SDK. Such an app can send to the protocol v1 directly. `docs/ingest-v1.md` has a `curl` example.
+- **Node.js and Python.** Move a Node.js app to `@mothtrap/node` and a Python app to the `mothtrap` package. The migration guides give the steps. The packages are not on npm or PyPI yet.
 
 Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.

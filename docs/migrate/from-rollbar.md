@@ -27,7 +27,8 @@ The Mothtrap SDKs are pre-1.0. Their options can change before 1.0. Each SDK nee
 | `rollbar` (rollbar.js) in the browser | `@mothtrap/browser` | Browser key (`mtp_`) |
 | `rollbar` (rollbar.js) in a Vue app | `@mothtrap/vue` and `@mothtrap/browser` | Browser key (`mtp_`) |
 | `rollbar` (rollbar.js) in a React app | `@mothtrap/react` and `@mothtrap/browser` | Browser key (`mtp_`) |
-| `rollbar` (rollbar.js) in Node.js, `pyrollbar` | No Mothtrap SDK yet. See [Node.js and Python](#nodejs-and-python). | Server key (`mts_`) |
+| `rollbar` (rollbar.js) in Node.js | `@mothtrap/node` | Server key (`mts_`) |
+| `pyrollbar` | `mothtrap` (Python) | Server key (`mts_`) |
 
 The README of each SDK lists all its options:
 
@@ -36,6 +37,8 @@ The README of each SDK lists all its options:
 - [@mothtrap/browser](https://github.com/amedina068/mothtrap-js/tree/main/browser#readme)
 - [@mothtrap/vue](https://github.com/amedina068/mothtrap-js/tree/main/vue#readme)
 - [@mothtrap/react](https://github.com/amedina068/mothtrap-js/tree/main/react#readme)
+- [@mothtrap/node](https://github.com/amedina068/mothtrap-js/tree/main/node#readme)
+- [mothtrap (Python)](https://github.com/amedina068/mothtrap-python#readme)
 
 ## Before you start
 
@@ -292,9 +295,22 @@ The options of `init` are the options of `@mothtrap/browser`.
 
 ## Node.js and Python
 
-`@mothtrap/node` (Node.js) and a Python SDK are in progress. They are not published yet. Until they ship, a Node.js or Python app has no supported SDK.
+`@mothtrap/node` replaces rollbar.js in Node.js. The Python package `mothtrap` replaces `pyrollbar`. Both send with the server key (`mts_`). The packages are not on npm or PyPI yet.
 
-Such an app can send its errors to the ingest protocol v1 directly, with the server key (`mts_`). [docs/ingest-v1.md](../ingest-v1.md#example-with-curl) describes the protocol and has an example with curl.
+For a Node.js app:
+
+1. Install `@mothtrap/node`.
+2. Set `MOTHTRAP_URL` and `MOTHTRAP_KEY` (the server key) in the environment of the app.
+3. Replace `new Rollbar({...})` with `Mothtrap.init()`.
+4. In an Express app, add `Mothtrap.requestHandler()` before the routes and `Mothtrap.errorHandler()` after the routes.
+
+For a Python app:
+
+1. Install `mothtrap`.
+2. Replace `rollbar.init(...)` with `mothtrap.init(url=..., key=...)`.
+3. In a Django app, add `mothtrap.integrations.django` to `INSTALLED_APPS`. Add `mothtrap.integrations.django.MothtrapMiddleware` as the first item of `MIDDLEWARE`.
+
+The README of each SDK has the steps for `node:http`, queue jobs, Flask, FastAPI and the other frameworks.
 
 ## Deploy and make sure that it works
 

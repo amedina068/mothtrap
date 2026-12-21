@@ -18,7 +18,7 @@
         {
             "id": "mothtrap",
             "label": "Mothtrap SDKs",
-            "summary": "Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0 (0.2.x), so their options can change before 1.0.",
+            "summary": "Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0, so their options can change before 1.0.",
             "snippets": [
                 {
                     "id": "laravel",
@@ -93,6 +93,24 @@
                     ]
                 },
                 {
+                    "id": "react",
+                    "label": "React",
+                    "package": "@mothtrap/react",
+                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "npm install @mothtrap/browser @mothtrap/react"
+                        },
+                        {
+                            "title": "Start the SDK before the first render. Then put the app in an ErrorBoundary. On React 19, also give reactErrorHandler() to createRoot. The README of @mothtrap/react has the Inertia code.",
+                            "language": "jsx",
+                            "code": "import { createRoot } from 'react-dom/client'\nimport { ErrorBoundary, init } from '@mothtrap/react'\nimport App from './App'\n\ninit({ url: '{{MOTHTRAP_URL}}', key: '{{MOTHTRAP_BROWSER_KEY}}' })\n\ncreateRoot(document.getElementById('root')).render(\n  <ErrorBoundary fallback={<p>Something went wrong.</p>}>\n    <App />\n  </ErrorBoundary>,\n)"
+                        }
+                    ]
+                },
+                {
                     "id": "browser",
                     "label": "Browser",
                     "package": "@mothtrap/browser",
@@ -112,6 +130,55 @@
                             "title": "With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.",
                             "language": "html",
                             "code": "<script\n  src=\"https://unpkg.com/@mothtrap/browser@0.2.0/dist/mothtrap.iife.js\"\n  integrity=\"sha384-oSAvvrCVvh23JFibvlqkImLRLHHIM1BxZC7AUkO7N5qK2QLjxSVmyV+YQtsEXtOl\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Mothtrap.init({\n    url: \"{{MOTHTRAP_URL}}\",\n    key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  });\n</script>"
+                        }
+                    ]
+                },
+                {
+                    "id": "node",
+                    "label": "Node.js",
+                    "package": "@mothtrap/node",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "npm install @mothtrap/node"
+                        },
+                        {
+                            "title": "Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.",
+                            "language": "dotenv",
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
+                        },
+                        {
+                            "title": "Start the SDK before the other code of the app. With CommonJS, use require(\"@mothtrap/node\").",
+                            "language": "javascript",
+                            "code": "import * as Mothtrap from \"@mothtrap/node\";\n\nMothtrap.init();"
+                        },
+                        {
+                            "title": "With Express, add requestHandler() before the routes and errorHandler() after the routes.",
+                            "language": "javascript",
+                            "code": "import express from \"express\";\n\nconst app = express();\napp.use(Mothtrap.requestHandler());\n\n// The routes of the app.\n\napp.use(Mothtrap.errorHandler());\napp.listen(3000);"
+                        }
+                    ]
+                },
+                {
+                    "id": "python",
+                    "label": "Python",
+                    "package": "mothtrap",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "pip install mothtrap"
+                        },
+                        {
+                            "title": "Start the SDK as early as possible, for example at the top of the entry point of the app. The Keys page shows the server key one time, when it is new or after a rotate. If MOTHTRAP_URL and MOTHTRAP_KEY are in the environment, call mothtrap.init() with no arguments.",
+                            "language": "python",
+                            "code": "import mothtrap\n\nmothtrap.init(url=\"{{MOTHTRAP_URL}}\", key=\"{{SERVER_KEY}}\")"
+                        },
+                        {
+                            "title": "With Django, add the app and the middleware to settings.py in place of step 2. Put the middleware first. The app starts the SDK with the MOTHTRAP setting.",
+                            "language": "python",
+                            "code": "INSTALLED_APPS = [\n    \"mothtrap.integrations.django\",\n    # ...\n]\n\nMIDDLEWARE = [\n    \"mothtrap.integrations.django.MothtrapMiddleware\",\n    # ...\n]\n\nMOTHTRAP = {\"url\": \"{{MOTHTRAP_URL}}\", \"key\": \"{{SERVER_KEY}}\"}"
                         }
                     ]
                 }
