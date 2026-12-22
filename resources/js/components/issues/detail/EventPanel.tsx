@@ -42,6 +42,23 @@ export function EventMessage({ event }: { event: EventSummary }) {
     );
 }
 
+/** The stored protocol names that the page shows with another label. */
+const PROTOCOL_LABELS = new Map<unknown, string>([
+    // Protocol v1 had the name "rustybar". The stored events and the API keep it.
+    ['rustybar', 'mothtrap'],
+]);
+
+/** The "Source" row: the protocol and the route that received the event. */
+export function sourceText(source: EventSummary['source']): string | null {
+    if (!source) {
+        return null;
+    }
+
+    const protocol = PROTOCOL_LABELS.get(source.protocol) ?? source.protocol;
+
+    return joined([protocol, source.endpoint], ' / ');
+}
+
 /** The facts that the SDK sent about the event, and where it came in. */
 export function EventPanel({ event }: { event: EventSummary }) {
     const fingerprint = Array.isArray(event.fingerprint)
@@ -65,11 +82,7 @@ export function EventPanel({ event }: { event: EventSummary }) {
         ],
         ['Fingerprint', fingerprint],
         ['SDK', event.sdk && joined([event.sdk.name, event.sdk.version], ' ')],
-        [
-            'Source',
-            event.source &&
-                joined([event.source.protocol, event.source.endpoint], ' / '),
-        ],
+        ['Source', sourceText(event.source)],
     ];
 
     return (

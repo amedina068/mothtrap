@@ -46,6 +46,10 @@ Mothtrap v0.9.0 removes the support for the Sentry and Rollbar SDKs. This is a b
 - After the upgrade, an error of a Python app can make a new issue. This occurs only when the SDK sent no `in_app`, and a frame of the stack trace is in a Python library path that the old rule did not know, for example `~/.pyenv/versions/3.12.4/lib/python3.12/`.
 - The client CLI v0.2.0 has the device login. `/llms.txt`, `/skill.md`, INSTALL.md, README.md and the instructions of the product MCP server show `mothtrap auth login --url <url>` as the first way to log in. `echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url <url> --with-token` is the second way, for CI, with no browser, or on Mothtrap v0.7.0. The docs say that the client CLI needs Mothtrap v0.7.0 or later, and that the device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap v0.8.0 or later. The README part "Device login" says that the client CLI v0.2.0 and later versions have the device login.
 
+### Fixed
+
+- The Laravel panel of the issue page reads the contexts of the Mothtrap Laravel SDK: `framework`, `job`, `command` and `schedule`. Before, the panel of a Mothtrap event showed only the job name and no Laravel version. Now it shows the Laravel version, the PHP version, the job (name, queue, connection, attempt, max tries and id), the route or the command, and the cron expression of a scheduled task. The stored events of sentry-laravel and rollbar-laravel show as before. The `laravel` object of the REST API and the MCP tools can have two new keys: `queue_job.max_tries` and `command.expression`. The "Source" row of the issue page shows `mothtrap / batch` for a v1 event. The stored value and the JSON of the REST API stay `rustybar`. The demo job event has the `command` and `os` contexts and the job id, as mothtrap-laravel sends them.
+
 ## [0.8.0] - 2026-12-19
 
 Mothtrap v0.8.0 gets the server ready for the client CLI. It adds a device login (RFC 8628), so the CLI gets a token with no copy and paste. The REST API accepts project slugs and issue short ids in its paths. `PATCH /api/v1/issues/{issue}` can assign an issue by email.
