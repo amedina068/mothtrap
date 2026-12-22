@@ -277,6 +277,43 @@ async fn the_secondary_hash_joins_an_event_with_other_in_app_flags(laravel: Appl
     }
 }
 
+/// Protocol 1.3: the worker stores the link fields of each mechanism, and the grouping does not
+/// read them. The same exceptions with no ids join the same issue.
+#[laravel::test]
+async fn the_link_fields_of_an_exception_group_are_stored_and_do_not_change_the_issue(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let group = new_id();
+        let mut event = error_event(&group, "ExceptionGroup", "checkout", 10);
+        let member = event["exceptions"][0].clone();
+        event["exceptions"][0]["mechanism"] =
+            json!({"type": "excepthook", "handled": false, "exception_id": 0, "is_exception_group": true});
+        event["exceptions"].as_array_mut().unwrap().push(member);
+        event["exceptions"][1]["type"] = json!("ValueError");
+        event["exceptions"][1]["mechanism"] =
+            json!({"type": "chained", "source": "exceptions[0]", "exception_id": 1, "parent_id": 0});
+        send_event(&app, &event).await;
+        let mut chain = event.clone();
+        chain["event_id"] = json!(new_id());
+        chain["exceptions"][0]["mechanism"] = json!({"type": "excepthook", "handled": false});
+        chain["exceptions"][1]["mechanism"] = json!({"type": "chained"});
+        send_event(&app, &chain).await;
+        assert_eq!(app.process().await, 2);
+
+        let stored = app.payload(&group).await;
+        let values = &stored["exception"]["values"];
+        assert_eq!(
+            values[1]["mechanism"],
+            json!({"type": "excepthook", "handled": false, "exception_id": 0, "is_exception_group": true})
+        );
+        assert_eq!(
+            values[0]["mechanism"],
+            json!({"type": "chained", "source": "exceptions[0]", "exception_id": 1, "parent_id": 0})
+        );
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 2);
+    }
+}
+
 #[laravel::test]
 async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {

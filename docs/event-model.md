@@ -96,7 +96,16 @@ The values are in chain order: the oldest exception first, the exception that th
 
 Each value has `type`, `value`, or both. The worker drops a value with neither.
 
-`mechanism` has these fields: `type` (required), `handled`, `synthetic`, `description`, `source`, `exception_id`, `parent_id`, and `data`. The worker drops the other mechanism keys.
+`mechanism` has these fields: `type` (required), `handled`, `synthetic`, `description`, `source`, `exception_id`, `parent_id`, `is_exception_group`, and `data`. The worker drops the other mechanism keys.
+
+`source`, `exception_id`, `parent_id` and `is_exception_group` link the exceptions of an event (protocol 1.3, `docs/ingest-v1.md`, section 10):
+
+- `source` is the attribute of the parent exception that holds this exception, for example `__cause__`, `__context__`, `cause` or `exceptions[0]`.
+- `exception_id` is the position of the exception in the list of the SDK, newest first, from 0. `parent_id` is the `exception_id` of the parent exception.
+- `is_exception_group` is true for a group of exceptions, for example an `ExceptionGroup` in Python or an `AggregateError` in JavaScript.
+- If the exceptions have no `exception_id`, they are a chain: each exception is the cause of the next value in the list.
+
+The grouping does not read these fields.
 
 ### `stacktrace.frames[]`
 

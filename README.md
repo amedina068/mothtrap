@@ -444,7 +444,7 @@ Only the server key can send a `deploy` item.
 curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \
   -H 'Authorization: Bearer mts_...' \
   -H 'Content-Type: application/json' \
-  -H 'Mothtrap-Protocol: 1.2' \
+  -H 'Mothtrap-Protocol: 1.3' \
   -d '{
     "sent_at": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'",
     "sdk": {"name": "mothtrap.curl", "version": "1"},

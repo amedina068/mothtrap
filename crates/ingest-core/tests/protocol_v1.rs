@@ -29,9 +29,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
-const PROTOCOL_TAG: &str = "protocol-v1.2.0";
+const PROTOCOL_TAG: &str = "protocol-v1.3.0";
 /// The SHA-256 of `protocol/PROTOCOL.md` at `PROTOCOL_TAG`.
-const PROTOCOL_SHA256: &str = "f42104252d234e29dcc829aab8cc1003ea35a9729bc23ef6b7285c57727020e5";
+const PROTOCOL_SHA256: &str = "0a7de1bbd0ba477b92bc2ceaa7d73c259e19708fa8296c5e799c790dbf4f648e";
 /// The `$id` of the schema: the URL in the protocol repo.
 const SCHEMA_ID: &str = "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json";
 
@@ -200,7 +200,7 @@ fn the_schema_limits_match_limits_rs() {
     let ml = "maxLength";
     let mi = "maxItems";
     let pt = "pattern";
-    let expected: [(&str, &str, usize); 50] = [
+    let expected: [(&str, &str, usize); 51] = [
         ("/properties/items", mi, limits::http::MAX_BATCH_ITEMS),
         ("/$defs/sdk/properties/name", ml, limits::v1::MAX_SDK_NAME_CHARS),
         ("/$defs/sdk/properties/version", ml, limits::v1::MAX_SDK_VERSION_CHARS),
@@ -257,6 +257,11 @@ fn the_schema_limits_match_limits_rs() {
             "/$defs/exception/properties/mechanism/properties/type",
             ml,
             limits::v1::MAX_MECHANISM_TYPE_CHARS,
+        ),
+        (
+            "/$defs/exception/properties/mechanism/properties/source",
+            ml,
+            limits::v1::MAX_MECHANISM_SOURCE_CHARS,
         ),
         ("/$defs/frames", mi, limits::MAX_FRAMES),
         ("/$defs/frame/properties/function", ml, limits::v1::MAX_FUNCTION_CHARS),

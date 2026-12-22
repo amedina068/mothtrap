@@ -233,7 +233,9 @@ fn exception(value: &Value, platform: &str) -> Option<Exception> {
 }
 
 /// `mechanism`: `type` is required. The model keeps `handled`,
-/// `synthetic` and `data`.
+/// `synthetic`, `data`, and the link fields of protocol 1.3: `source`,
+/// `exception_id`, `parent_id` and `is_exception_group`. The ids stay as the
+/// SDK sent them: positions in the list on the wire.
 fn mechanism(value: &Value) -> Option<Mechanism> {
     let map = value.as_object()?;
     Some(Mechanism {
@@ -241,9 +243,10 @@ fn mechanism(value: &Value) -> Option<Mechanism> {
         handled: boolean(map.get("handled")),
         synthetic: boolean(map.get("synthetic")),
         description: None,
-        source: None,
-        exception_id: None,
-        parent_id: None,
+        source: text(map.get("source"), MAX_MECHANISM_TYPE_CHARS),
+        exception_id: unsigned(map.get("exception_id")),
+        parent_id: unsigned(map.get("parent_id")),
+        is_exception_group: boolean(map.get("is_exception_group")),
         data: free_object(map.get("data")),
     })
 }
@@ -625,6 +628,75 @@ mod tests {
         assert_eq!(frames[1].context_line.as_deref(), Some("throw"));
         assert_eq!(frames[1].pre_context, Some(vec!["a".to_owned()]));
         assert_eq!(frames[1].post_context, Some(vec!["b".to_owned()]));
+    }
+
+    #[test]
+    fn the_link_fields_of_protocol_1_3_map_to_the_mechanism() {
+        let data = json!({
+            "exceptions": [
+                {"type": "ExceptionGroup", "message": "checkout failed (2 sub-exceptions)",
+                 "mechanism": {"type": "excepthook", "handled": false, "exception_id": 0, "is_exception_group": true}},
+                {"type": "ValueError", "message": "bad card",
+                 "mechanism": {"type": "chained", "source": "exceptions[0]", "exception_id": 1, "parent_id": 0}},
+                {"type": "TimeoutError", "message": "bank timeout",
+                 "mechanism": {"type": "chained", "source": "exceptions[1]", "exception_id": 2, "parent_id": 0}},
+                {"type": "ConnectionError", "message": "bank down",
+                 "mechanism": {"type": "chained", "source": "__cause__", "exception_id": 3, "parent_id": 0}}
+            ]
+        });
+        let event = normalize(&data, &batch(), &received()).unwrap();
+        let values = event.exception.unwrap().values;
+        let mechanisms: Vec<&Mechanism> = values.iter().map(|value| value.mechanism.as_ref().unwrap()).collect();
+
+        let group = mechanisms[3];
+        assert_eq!(values[3].ty.as_deref(), Some("ExceptionGroup"));
+        assert_eq!(
+            (
+                group.exception_id,
+                group.parent_id,
+                group.is_exception_group,
+                group.source.as_deref()
+            ),
+            (Some(0), None, Some(true), None)
+        );
+        let cause = mechanisms[0];
+        assert_eq!(values[0].ty.as_deref(), Some("ConnectionError"));
+        assert_eq!(
+            (
+                cause.exception_id,
+                cause.parent_id,
+                cause.is_exception_group,
+                cause.source.as_deref()
+            ),
+            (Some(3), Some(0), None, Some("__cause__"))
+        );
+        assert_eq!(mechanisms[2].source.as_deref(), Some("exceptions[0]"));
+        assert_eq!(mechanisms[1].source.as_deref(), Some("exceptions[1]"));
+    }
+
+    #[test]
+    fn a_chain_with_no_ids_keeps_no_ids() {
+        let data = json!({
+            "exceptions": [
+                {"type": "RuntimeException", "mechanism": {"type": "generic"}},
+                {"type": "PDOException", "mechanism": {"type": "chained", "source": "s".repeat(200), "is_exception_group": "yes"}}
+            ]
+        });
+        let event = normalize(&data, &batch(), &received()).unwrap();
+        let values = event.exception.unwrap().values;
+
+        let newest = values[1].mechanism.as_ref().unwrap();
+        assert_eq!(
+            (newest.exception_id, newest.parent_id, newest.source.as_ref()),
+            (None, None, None)
+        );
+        let cause = values[0].mechanism.as_ref().unwrap();
+        assert_eq!((cause.exception_id, cause.parent_id), (None, None));
+        assert_eq!(cause.is_exception_group, None);
+        assert_eq!(
+            cause.source.as_ref().map(|source| source.chars().count()),
+            Some(MAX_MECHANISM_TYPE_CHARS)
+        );
     }
 
     #[test]

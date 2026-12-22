@@ -31,6 +31,9 @@ Mothtrap v0.9.0 removes the support for the Sentry and Rollbar SDKs. This is a b
 
 ### Added
 
+- The ingest speaks protocol 1.3 (`protocol-v1.3.0` of `amedina068/mothtrap-protocol`). The answers have `Mothtrap-Protocol: 1.3`, and `/api/v1/me` gives `"protocol": "1.3"`. Protocol 1.3 adds four optional fields to `exceptions[].mechanism`: `source`, `exception_id`, `parent_id` and `is_exception_group`. The worker copies them into `mechanism` of the stored event, and the REST API and the MCP tools return them. An event with no `exception_id` is a chain, as before. The grouping does not change. The SDKs of protocol 1.2 keep working with no change.
+- The issue page shows the source of a linked exception and the type of its parent, for example "The `__cause__` of RuntimeError:". It marks an exception group with the badge "Exception group".
+- `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` are copies of the protocol at `protocol-v1.3.0`. `docs/event-model.md` lists `is_exception_group` and describes the link fields. The contract suite runs at `protocol-v1.3.0`.
 - The first-run page and the README show setup snippets for React (`@mothtrap/react`, `init` and `ErrorBoundary`), Node.js (`@mothtrap/node`, `init` and the Express `requestHandler()` and `errorHandler()`) and Python (`mothtrap`, `mothtrap.init(url=..., key=...)` and the Django app and middleware). The React snippet uses the browser key. The Node.js and Python snippets use the server key.
 - `/llms.txt` and `/skill.md` list `@mothtrap/node` and the Python package `mothtrap`. They say that the SDK packages are not on Packagist, npm or PyPI yet.
 

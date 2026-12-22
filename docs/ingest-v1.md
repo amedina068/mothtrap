@@ -1,20 +1,37 @@
 <!--
 This page is a copy. Do not change the text between the start marker and the end marker.
-Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.2.0, file protocol/PROTOCOL.md.
+Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.3.0, file protocol/PROTOCOL.md.
 To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
 Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
 -->
 
-> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.2.0/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.2.0` (protocol 1.2). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.3.0/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.3.0` (protocol 1.3). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
 
-<!-- protocol/PROTOCOL.md at protocol-v1.2.0: start -->
+<!-- protocol/PROTOCOL.md at protocol-v1.3.0: start -->
 # The Mothtrap ingest protocol, version 1
 
 Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
 
-This file describes protocol 1.2. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2.
+This file describes protocol 1.3. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2. No released server has protocol 1.3 yet.
 
-On 2026-12-16 the owner decided that the server stops its compatibility with the Sentry and Rollbar SDKs. Mothtrap gets its own SDKs and its own ingest protocol. This file defines that protocol. `PLAN.md` in the same folder gives the SDKs, the server work, the migration and the slices.
+Mothtrap has its own SDKs and its own ingest protocol. This file defines that protocol. Mothtrap server v0.9.0 removed the Sentry and Rollbar routes, so this protocol is the only way to send events to Mothtrap.
+
+## Changes in 1.3
+
+Protocol 1.3 adds four optional fields to `exceptions[].mechanism`: `source`, `exception_id`, `parent_id` and `is_exception_group`. With them, an event tells the kind of each link between two exceptions, and holds an exception group as a tree (section 10, "Linked exceptions and exception groups").
+
+- `source` is the attribute of the parent exception that holds the exception. For example: `__cause__` or `__context__` in Python, `cause` in JavaScript, and `exceptions[0]` for a member of a group.
+- `exception_id` and `parent_id` make the list a tree. A list with no ids is a chain, as in protocol 1.2.
+- `is_exception_group` is true for an `ExceptionGroup` in Python and for an `AggregateError` in JavaScript.
+- A server of protocol 1.2 or older drops the four fields (section 15) and reads the list as a chain. Thus an SDK can send the fields to each server.
+- The schema has the four fields in `exception.mechanism` (section 11).
+- The planned item types move one minor version: `check_in` is 1.4 and `feedback` is 1.5.
+
+The fields are a protocol change, not a convention in `mechanism.data`, for these reasons:
+
+- The server model keeps `source`, `exception_id` and `parent_id` as typed fields of the mechanism (`docs/event-model.md`). A key in the free object `mechanism.data` does not go into these fields.
+- The schema can check a field. It cannot check a key in a free object.
+- Each SDK sends the same names. Before protocol 1.3, the Python SDK sent `mechanism.data.relation`, and the Node.js SDK sent no kind of link.
 
 ## Changes in 1.2
 
@@ -80,7 +97,6 @@ The protocol has these goals:
 
 - One endpoint, one JSON body shape, one key header. An SDK author can read this file and write a client in one day.
 - The server keeps its event model (`docs/event-model.md`), its grouping and its tables. The protocol is a new input to the same pipeline.
-- One Mothtrap instance stores events from the old Sentry and Rollbar SDKs and from the new Mothtrap SDKs at the same time. An error that moves from rollbar-laravel to mothtrap-laravel stays in its issue.
 - The server is liberal and the SDK is strict. The server accepts a missing optional field and fills a default. An SDK must send every field that this file marks "SDK must send".
 - A key never goes into the body. The server checks the key before it reads the body.
 
@@ -107,12 +123,12 @@ These words have one meaning in this file:
 | Body | One JSON object, UTF-8 (section 5). |
 | `Content-Type` | `application/json`. A browser can send `text/plain;charset=UTF-8` (section 4). Other types get `415`. |
 | `Content-Encoding` | None, `gzip` or `zstd`. |
-| Protocol header | `Mothtrap-Protocol: 1.2` (the minor version that the SDK speaks). Until server v1.0.0, the server also accepts `Rustybar-Protocol`. |
+| Protocol header | `Mothtrap-Protocol: 1.3` (the minor version that the SDK speaks). Until server v1.0.0, the server also accepts `Rustybar-Protocol`. |
 | `User-Agent` | `<sdk name>/<sdk version>`, for example `mothtrap.php.laravel/1.0.0`. A browser keeps its own `User-Agent`. |
 
 The path has no project id. The key tells the server the project.
 
-The path does not collide with the routes of today. `/api/{project_id}/envelope/` and `/api/{project_id}/store/` have 3 segments. The REST API is under `/api/v1`. The ingest route group gets the new path, so it has no session, no CSRF and no Inertia. `ExceptIngest` (`src/ingest/http/except_ingest.rs`) must also skip the new path.
+The REST API is under `/api/v1`. The ingest path is in the ingest route group, so it has no session, no CSRF and no Inertia.
 
 ### The scheme
 
@@ -147,6 +163,27 @@ An SDK collects items and sends them together. These values are the defaults:
 | A browser page | 20 items, or 5 seconds, or the `pagehide` event. |
 
 On `pagehide`, a browser SDK uses `fetch` with `keepalive: true`. The browser limits all keepalive bodies of a page to 64 KiB. Thus the SDK sends at most 60 KiB on `pagehide` and drops the oldest items over that size.
+
+### The queue bound
+
+A long-running SDK (a queue worker, Node.js, Python) keeps the items that wait for a send in a queue in memory. A slow server or a loop of errors in the app must not use all the memory of the app. Thus the queue has a bound:
+
+- The bound counts each item that the SDK did not send, and each item of a request that has no answer yet.
+- The app can change the bound with an option. The README of each SDK gives the default.
+- When the queue is full, the SDK drops the new item. It counts the dropped items, as for a rate limit (section 7).
+- A full queue never throws into the app and never blocks the code of the app. The SDK does not log one error for each dropped item.
+
+The contract scenario `queue_overflow` tests these rules.
+
+### The end of a process
+
+A server SDK installs a handler for an exception that no code catches. In Node.js, it also installs a handler for a promise rejection that no code handles. The handler does these steps:
+
+1. It captures the error as an event with `mechanism.handled` false. The `mechanism.type` is `onuncaughtexception` or `onunhandledrejection` in Node.js, and `excepthook` in Python.
+2. It sends the queue, with a time limit. The default limit is 2 seconds.
+3. It keeps the behavior of the runtime. If the runtime ends the process, the process ends with the exit code of the runtime, for example 1 in Node.js and in Python. If the app has its own handler that keeps the process alive, the SDK does not end the process.
+
+The contract scenarios `uncaught_exit_flush` and `unhandled_rejection` test these steps.
 
 ---
 
@@ -183,9 +220,9 @@ A key that does not match `^(mt|rb)[sp]_[0-9a-f]{32}$` gets `401` with the code 
 | Action | `server` | `browser` |
 |---|---|---|
 | Send `event` items | yes | yes |
-| Send `feedback` items (protocol 1.4) | yes | yes |
+| Send `feedback` items (protocol 1.5) | yes | yes |
 | Send `deploy` items (protocol 1.2) | yes | no |
-| Send `check_in` items (protocol 1.3) | yes | no |
+| Send `check_in` items (protocol 1.4) | yes | no |
 | Send from a page in a browser (the request has an `Origin` header) | no, `403 server_key_in_browser` | yes |
 | Ask the server to fill `user.ip_address` from the client address | yes | yes |
 | Key in the query string | no | yes |
@@ -196,22 +233,18 @@ A browser SDK must not send with a server key. If the key starts with `mts_` or 
 
 ### The map to `project_keys`
 
-The table `project_keys` (`docs/schema.md`) keeps its columns. v1 adds one value of `kind` and two values of `scope`:
+The table `project_keys` (`docs/schema.md`) holds the keys. A key of protocol v1 has this `kind` and `scope`:
 
-| `kind` | `scope` | Opens | Status |
+| `kind` | `scope` | Opens | Since |
 |---|---|---|---|
-| `sentry` | null | `/api/<id>/envelope/`, `/api/<id>/store/` | Legacy. Deprecated in v0.4.0. Removed in v1.0.0. |
-| `rollbar` | `post_server_item` | `/api/1/item/` | Legacy. Same as above. It has the role of a `server` key. |
-| `rollbar` | `post_client_item` | `/api/1/item/`, browser platforms only | Legacy. Same as above. It has the role of a `browser` key. |
-| `rustybar` | `server` | `/api/ingest/v1/batch` | New in v0.4.0. |
-| `rustybar` | `browser` | `/api/ingest/v1/batch` | New in v0.4.0. |
+| `rustybar` | `server` | `/api/ingest/v1/batch` | v0.4.0 |
+| `rustybar` | `browser` | `/api/ingest/v1/batch` | v0.4.0 |
 
-The value `rustybar` of `kind` keeps the name of protocol 1.0, because the stored keys have it.
+The value `rustybar` of `kind` keeps the name of protocol 1.0, because the stored keys have it. A key of another `kind` opens no route.
 
 Rules:
 
-- `public_key` holds the full key with its prefix (36 characters). The column is `varchar(64)` and unique, so a new key cannot collide with a legacy key.
-- A legacy key does not open the v1 endpoint. A v1 key does not open a legacy route. Each kind opens only its own routes, as today.
+- `public_key` holds the full key with its prefix (36 characters). The column is `varchar(64)` and unique.
 - `is_active`, `rate_limit_per_minute` and `last_used_at` keep their meaning.
 - The key cache (`src/ingest/keys.rs`) needs no change. It already finds a key by `public_key` and reads `kind` and `scope`.
 - The v0.4.0 data migration gives each project one `server` key and one `browser` key. `create_project` makes the same two keys for a new project.
@@ -222,7 +255,7 @@ Rules:
 1. The path is known. An unknown version, for example `/api/ingest/v2/batch`, gets `404 unknown_version`.
 2. The failure limit of the client address (`FailureLimiter` of today). An address over the limit gets `429 too_many_failures`. The server reads no body.
 3. The key is present (`401 missing_key`) and has the correct form (`401 malformed_key`).
-4. The key exists, has `kind = rustybar` and is active (`403 invalid_key` or `403 key_disabled`). One text covers an unknown key, a rotated key and a key of another kind, as the Sentry route does today.
+4. The key exists, has `kind = rustybar` and is active (`403 invalid_key` or `403 key_disabled`). One text covers an unknown key, a rotated key and a key of another kind.
 5. The key scope fits the request: `403 key_in_query` or `403 server_key_in_browser`. A browser key with a list of allowed origins needs an `Origin` header with an allowed origin: `403 origin_not_allowed` (section 4).
 6. The spool has room for the project (`429 spool_full`). The server reads no body.
 
@@ -242,7 +275,7 @@ A browser sends a "simple" request with no preflight when all of these are true:
 - `Content-Type` is `text/plain;charset=UTF-8`.
 - The request has no `Authorization`, no `Content-Encoding` and no custom header.
 
-The browser SDK uses this form by default. The key goes into `?key=`. The protocol version goes into the query too: `?key=mtp_...&protocol=1.2`. The server reads a `text/plain` body on this route as JSON.
+The browser SDK uses this form by default. The key goes into `?key=`. The protocol version goes into the query too: `?key=mtp_...&protocol=1.3`. The server reads a `text/plain` body on this route as JSON.
 
 ### Preflight answers
 
@@ -375,7 +408,7 @@ The server answers `202 Accepted` when the batch has a valid shape and the serve
 
 ```json
 {
-  "protocol": "1.2",
+  "protocol": "1.3",
   "project_id": 12,
   "accepted": 1,
   "rejected": 1,
@@ -477,7 +510,7 @@ Each `202`, `422` and `429` answer has these headers:
 | `RateLimit-Limit` | The limit of the tightest bucket, in items each minute. |
 | `RateLimit-Remaining` | The whole tokens that stay in that bucket. |
 | `RateLimit-Reset` | The seconds until the bucket has one token. |
-| `Mothtrap-Protocol` | The highest protocol version of the server, for example `1.2`. |
+| `Mothtrap-Protocol` | The highest protocol version of the server, for example `1.3`. |
 | `Rustybar-Protocol` | The same value as `Mothtrap-Protocol`. The server sends it until v1.0.0. |
 
 The names are the names of the early IETF draft for rate-limit headers. Many HTTP clients read them.
@@ -543,16 +576,16 @@ The limits are the limits of today (`crates/ingest-core/src/limits.rs`). v1 adds
 
 | Item | Limit | When the input is larger |
 |---|---|---|
-| The body before decompression | 20 MiB (`MAX_ENVELOPE_BYTES`) | `413 body_too_large` |
-| The body after decompression | 20 MiB | `413 body_too_large` |
-| Items in one batch | 100 (`MAX_ENVELOPE_ITEMS`) | `400 too_many_items` |
+| The body before decompression | 20 MiB (`http::MAX_BATCH_BYTES`) | `413 body_too_large` |
+| The body after decompression | 20 MiB (`http::MAX_BATCH_BYTES`) | `413 body_too_large` |
+| Items in one batch | 100 (`http::MAX_BATCH_ITEMS`) | `400 too_many_items` |
 | The JSON of one item `data` | 1 MiB (`MAX_EVENT_BYTES`) | The item gets `item_too_large`. |
 | The time to send the body | 30 seconds | `408 body_timeout` |
 | A body that the server drains before an early answer | 50 MiB (`http::MAX_BODY_BYTES`) | The connection closes. |
 
 The field limits of the model also apply: 10 exceptions, 250 frames, 100 breadcrumbs, 5 context lines, 8,192 characters for a message, 64 and 200 characters for a tag key and value, and a depth of 5 for a free-form value. `docs/event-model.md`, "Size limits", has the full list. The worker cuts a value over a limit.
 
-An SDK must cut first, before it encodes the event. It must never serialize an unbounded object. One owner app (legendsverse) logged a Rollbar report of about 98 MB on 2026-11-06, and the PHP worker ran out of memory. The SDK serializer must stop at depth 5, at 1,024 characters for each free string, at 100 keys for each object, and at 1 MiB for each event.
+An SDK must cut first, before it encodes the event. It must never serialize an unbounded object. One owner app (legendsverse) logged an error report of about 98 MB on 2026-11-06, and the PHP worker ran out of memory. The SDK serializer must stop at depth 5, at 1,024 characters for each free string, at 100 keys for each object, and at 1 MiB for each event.
 
 ---
 
@@ -574,7 +607,7 @@ The worker reverses `exceptions` and `frames` into the order of the model (oldes
 
 `function` is the function that holds `line`. The frame that threw has the function that threw.
 
-A PHP backtrace names each frame with the function that the line calls. rollbar-php sends these names. An SDK must move each name to the next newer frame, as sentry-php does. Then the oldest frame (the `{main}` script) has no function. The contract suite tests this rule. Section 14 explains why the old names still matter.
+A PHP backtrace names each frame with the function that the line calls. An SDK must move each name to the next newer frame. Then the oldest frame (the `{main}` script) has no function. The contract suite tests this rule. Section 14 explains why the names matter for the grouping.
 
 ### Top-level fields
 
@@ -588,7 +621,7 @@ A PHP backtrace names each frame with the function that the line calls. rollbar-
 | `stacktrace` | object | no | `{"frames": [...]}`, newest first. The stack of a message with no exception. |
 | `logger` | string | no | The logger or the log channel, for example `stack`. Maximum 64 characters. |
 | `transaction` | string | no | The route template, the job or the command, for example `POST /checkout/{order}` or `App\Jobs\SendInvoice`. Maximum 200 characters. |
-| `server_name` | string | no | The host name. A browser SDK does not send it. |
+| `server_name` | string | no | The host name. A server SDK sends the host name of the machine by default. The app can change it or turn it off with an option. A browser SDK does not send it. |
 | `release` | string | no | For example `comicade@2026.12.16+a1b2c3d` or a git SHA. Maximum 200 characters. |
 | `dist` | string | no | The build of a release. Maximum 64 characters. |
 | `environment` | string | no | For example `production`. Maximum 64 characters. |
@@ -622,9 +655,56 @@ A PHP backtrace names each frame with the function that the line calls. rollbar-
 | `mechanism.handled` | boolean | False when the app did not catch the exception. |
 | `mechanism.synthetic` | boolean | True when the SDK made the exception, for example from a PHP fatal error. |
 | `mechanism.data` | object | Free-form data. |
+| `mechanism.source` | string | Protocol 1.3. The attribute of the parent exception that holds this exception, for example `__cause__`, `__context__`, `cause`, `exceptions[0]` or `errors[0]`. Maximum 64 characters. |
+| `mechanism.exception_id` | integer | Protocol 1.3. The id of this exception in the event: its position in `exceptions`, from 0. |
+| `mechanism.parent_id` | integer | Protocol 1.3. The `exception_id` of the parent exception. |
+| `mechanism.is_exception_group` | boolean | Protocol 1.3. True when the exception is a group of exceptions, for example an `ExceptionGroup` in Python or an `AggregateError` in JavaScript. |
 | `frames` | array | 0 to 250 frames, newest first. |
 
 Each exception has `type`, `message`, or both.
+
+### Linked exceptions and exception groups (protocol 1.3)
+
+An exception can link to other exceptions. A cause is a link to one older exception, for example `__cause__` in Python or `cause` in JavaScript. A group links to each of its members. The list `exceptions` holds this tree.
+
+When an event has more than one exception, an SDK of protocol 1.3 obeys these rules:
+
+1. The first exception is the exception that the app caught. Its `mechanism` has `exception_id` 0 and no `parent_id`. If the SDK has no mechanism for it, it sends `{"type": "generic", "exception_id": 0}`.
+2. Each other exception has a `mechanism` with the `type` `chained`, an `exception_id`, a `parent_id` and a `source`. It can also have `handled`.
+3. The SDK walks the tree depth first. It adds an exception, then each member of its group in the order of the group, then its cause. Each member and each cause gets the same walk.
+4. `exception_id` is the position of the exception in the list, from 0. Thus `parent_id` is always less than `exception_id`.
+5. The SDK keeps the first 10 exceptions of the walk. A parent comes before its links, so each `parent_id` names an exception of the list.
+6. The SDK does not add an exception two times. Thus a loop of causes ends.
+
+With one exception, the SDK omits `source`, `exception_id` and `parent_id`. An exception group with no member still has `is_exception_group` true.
+
+In Python, the SDK follows `__cause__` first. If the exception has no cause, the SDK follows `__context__`, unless `__suppress_context__` is true.
+
+| Language | Link | `source` |
+|---|---|---|
+| Python | `raise error from cause` | `__cause__` |
+| Python | An exception during the handling of another exception | `__context__` |
+| Python | A member of an `ExceptionGroup` | `exceptions[<index>]` |
+| JavaScript | `new Error(message, { cause })` | `cause` |
+| JavaScript | A member of an `AggregateError` | `errors[<index>]` |
+| PHP | `$exception->getPrevious()` | `previous` |
+
+For example, the code raised a Python `ExceptionGroup` with two members from a `ConnectionError`:
+
+```json
+"exceptions": [
+  { "type": "ExceptionGroup", "message": "checkout failed (2 sub-exceptions)", "mechanism": { "type": "excepthook", "handled": false, "exception_id": 0, "is_exception_group": true } },
+  { "type": "ValueError", "message": "bad card", "mechanism": { "type": "chained", "source": "exceptions[0]", "exception_id": 1, "parent_id": 0 } },
+  { "type": "TimeoutError", "message": "bank timeout", "mechanism": { "type": "chained", "source": "exceptions[1]", "exception_id": 2, "parent_id": 0 } },
+  { "type": "ConnectionError", "message": "bank down", "mechanism": { "type": "chained", "source": "__cause__", "exception_id": 3, "parent_id": 0 } }
+]
+```
+
+A server of protocol 1.3 copies the four fields into the model (section 13). If the event has no `exception_id`, the server reads the list as a chain: the parent of each exception is the exception before it.
+
+The grouping does not change (section 14). It hashes each exception of the list, also each member of a group. Thus a group with other members makes another issue.
+
+The contract scenarios `exception_chain_source` and `exception_group` test these rules.
 
 ### `frames[]`
 
@@ -644,6 +724,16 @@ Each exception has `type`, `message`, or both.
 | `vars` | object | The local variables or the arguments. The SDKs do not send them by default. |
 
 The SDK omits `in_app` by default for a reason. The server rule is the rule that made the fingerprints of the existing issues. An SDK with its own rule can make a new fingerprint for the same error.
+
+An app can set an explicit in-app rule with two options: a list to include and a list to exclude. Each entry is a path prefix or a module prefix. With such a rule, the SDK sets `in_app` for each frame:
+
+- A frame that matches an exclude entry gets `in_app` false. An exclude entry wins over an include entry.
+- A frame that matches an include entry gets `in_app` true.
+- A frame that matches no entry has no `in_app`. The server rule applies to it.
+
+The contract scenario `in_app_rule` tests this rule.
+
+A server SDK sends `context` for each in-app frame with a file that it can read: the line of the frame, at most 5 lines before it and at most 5 lines after it. The app can send fewer lines with an option. A browser SDK does not send `context`. The contract scenarios `exception_basic` (PHP) and `source_context` test it.
 
 ### `breadcrumbs[]`
 
@@ -701,18 +791,22 @@ The server PII rules (`docs/event-model.md`, "PII rules") run on each event, als
 
 | Context | Fields | Sent by |
 |---|---|---|
-| `os` | `name`, `version`, `build`, `kernel_version` | Server SDKs. |
+| `os` | `name`, `version`, `build`, `kernel_version` | Server SDKs, by default. `name` is the name of the OS, for example `Linux`, `Darwin` or `Windows`. `version` is the release of the OS. |
 | `runtime` | `name`, `version` | All SDKs, for example `{"name": "php", "version": "8.4.2"}`. |
 | `browser` | `name`, `version` | The browser SDK, when the browser gives `navigator.userAgentData`. Else the server can parse `User-Agent` (gap 6 of the gap report). |
 | `device` | `family`, `model`, `brand`, `arch` | The browser SDK, when known. |
 | `framework` | `name`, `version`, `route_name`, `route_uri`, `action` | For example Laravel: `{"name": "laravel", "version": "13.2.0", "route_name": "checkout.store", "route_uri": "checkout/{order}", "action": "App\\Http\\Controllers\\CheckoutController@store"}`. Vue: `{"name": "vue", "version": "3.5.13", "component": "CheckoutForm", "lifecycle": "setup function"}`. |
 | `job` | `name`, `id`, `queue`, `connection`, `attempts`, `max_tries` | A queue job, for example a Laravel job. |
-| `command` | `name`, `exit_code` | A console command, for example `php artisan comics:import`. The arguments are not sent by default. |
+| `command` | `name`, `exit_code` | A console command or a CLI task of any framework. For example: `php artisan comics:import`, a Click or Typer command in Python, or a command of a Node.js CLI. `name` is the name of the command, not the full command line. The arguments are not sent by default. The event `transaction` is the same name. |
 | `app` | `name`, `start_time`, `memory_bytes` | Server SDKs. |
 
 Each other key is a free context. A free context must be an object. The server drops a context that is not an object.
 
 The contexts `mothtrap` and `rustybar` belong to the server. The server drops them when an SDK sends them.
+
+### The scope of a request or a task
+
+A server SDK keeps the user, the tags, the contexts, the fingerprint and the breadcrumbs in a scope. Each request, job or task gets its own scope, also when it runs at the same time as another one. For example, Node.js uses `AsyncLocalStorage` and Python uses `contextvars`. The data of one scope never goes into the event of another scope, and never goes into the global scope. The contract scenarios `queue_job` and `scope_isolation` test this rule.
 
 ### `trace`
 
@@ -821,7 +915,7 @@ The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). T
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json",
-  "title": "Mothtrap ingest batch, protocol 1.2",
+  "title": "Mothtrap ingest batch, protocol 1.3",
   "type": "object",
   "required": ["sent_at", "sdk", "items"],
   "properties": {
@@ -963,7 +1057,11 @@ The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). T
             "type": { "type": "string", "maxLength": 64 },
             "handled": { "type": "boolean" },
             "synthetic": { "type": "boolean" },
-            "data": { "type": "object" }
+            "data": { "type": "object" },
+            "source": { "type": "string", "maxLength": 64 },
+            "exception_id": { "type": "integer", "minimum": 0 },
+            "parent_id": { "type": "integer", "minimum": 0 },
+            "is_exception_group": { "type": "boolean" }
           }
         },
         "frames": { "$ref": "#/$defs/frames" }
@@ -1086,8 +1184,8 @@ All item types use the same batch, the same key and the same answers. A server t
 |---|---|---|---|---|
 | `event` | 1.0 | v0.4.0 | server, browser | Errors and log messages. |
 | `deploy` | 1.2 | v0.6.0 | server | A release went to an environment. |
-| `check_in` | 1.3 | v0.6 or later | server | A cron or a scheduled task started, passed or failed. |
-| `feedback` | 1.4 | v0.6 or later | server, browser | A user wrote what happened. |
+| `check_in` | 1.4 | later | server | A cron or a scheduled task started, passed or failed. |
+| `feedback` | 1.5 | later | server, browser | A user wrote what happened. |
 | `log` | later | not planned | server | Log lines as a product, in the OTel log data model. |
 | `session` | later | not planned | server, browser | Release health (crash-free sessions). |
 | `attachment` | later | not planned | server | A file with an event. |
@@ -1141,7 +1239,7 @@ The server checks a deploy before it accepts it. A deploy with no valid `release
 
 The commit of an event comes from its release only. An event has no commit field. The order is: the commit of a deploy of the release, then a SHA in the release name, then nothing. Thus an app gets commit links when it sends a deploy with a commit, or when it uses the commit SHA as the release name.
 
-### `check_in` (protocol 1.3)
+### `check_in` (protocol 1.4)
 
 ```json
 {
@@ -1165,7 +1263,7 @@ The commit of an event comes from its release only. An event has no commit field
 - A scheduler task finds a missed run and a run over `max_runtime_minutes`. It writes an `issue_signals` row, so the alerts of today send it.
 - The Laravel SDK adds a schedule macro: `$schedule->command('comics:import')->daily()->mothtrapMonitor()`.
 
-### `feedback` (protocol 1.4)
+### `feedback` (protocol 1.5)
 
 ```json
 {
@@ -1201,7 +1299,7 @@ The model gets one new value in two enums. `docs/event-model.md` and `docs/event
 - `Protocol::Rustybar` (`"rustybar"`).
 - `Endpoint::Batch` (`"batch"`).
 
-Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it. The events of the Sentry and Rollbar routes keep their `source`. The dashboard reads both.
+Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it.
 
 | v1 field | Model field | Rule |
 |---|---|---|
@@ -1218,7 +1316,7 @@ Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The value `rus
 | `exceptions[].type` | `exception.values[].type` | |
 | `exceptions[].message` | `exception.values[].value` | |
 | `exceptions[].module` | `exception.values[].module` | |
-| `exceptions[].mechanism` | `exception.values[].mechanism` | `type`, `handled`, `synthetic`, `data`. |
+| `exceptions[].mechanism` | `exception.values[].mechanism` | `type`, `handled`, `synthetic`, `data`. Protocol 1.3 adds `source`, `exception_id`, `parent_id` and `is_exception_group`. |
 | `exceptions[].frames` (newest first) | `exception.values[].stacktrace.frames` (oldest first) | The worker reverses the list. |
 | `stacktrace.frames` (newest first) | `stacktrace.frames` (oldest first) | The worker reverses the list. |
 | `frames[].function` | `function` | |
@@ -1254,7 +1352,7 @@ Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The value `rus
 
 The gap report (gap 2, bug 1) shows that a Vite bundle such as `assets/app-3f9c2a1b.js` makes a new issue after each deploy. The grouping uses the file basename when a frame has no `module`.
 
-For a v1 event with `platform = javascript`, the normalizer fills `module` of each frame that has none. It takes the path of the URL with no origin and no query, and removes a content hash from the file name. `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`. The rule applies only to v1 events. No v1 browser event exists before v0.4.0, so no stored fingerprint changes. The Sentry and Rollbar routes keep the rule of today.
+For a v1 event with `platform = javascript`, the normalizer fills `module` of each frame that has none. It takes the path of the URL with no origin and no query, and removes a content hash from the file name. `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`. No v1 browser event exists before v0.4.0, so no stored fingerprint changed when the rule came.
 
 ### The tables do not change
 
@@ -1264,56 +1362,23 @@ For a v1 event with `platform = javascript`, the normalizer fills `module` of ea
 
 ---
 
-## 14. Grouping during the migration window
+## 14. Grouping
 
-The grouping (`crates/ingest-core/src/grouping.rs`) and `GROUPING_VERSION = 1` do not change. A v1 event gets its fingerprint from the same function as a Sentry event.
+The grouping (`crates/ingest-core/src/grouping.rs`) reads the model, so the order on the wire has no effect on the fingerprint. `GROUPING_VERSION` is 1. The fingerprint comes from the first rule that applies:
 
-For most errors, the same error sent by an old SDK and by a new SDK has the same fingerprint. The hash reads the exception type, and for each in-app frame the module (or the file basename) and the function. The new SDKs send these values in the same form as sentry-php and as the browser stack parsers.
+1. The `fingerprint` of the event. `{{ default }}` in the list means the default hash.
+2. If the event has an in-app frame: the type of each exception, and for each in-app frame the module (or the file basename) and the function. Line numbers do not count.
+3. If the event has exceptions but no in-app frame: the type and the normalized message of the newest exception (the first exception on the wire).
+4. If the event has no exception: the normalized message, from `message.template`, else from `message.formatted`.
 
-One case differs, and it is the case of the owner apps: rollbar-php, and rollbar-laravel, which sends with rollbar-php.
+These rules keep a fingerprint stable:
 
-### The rollbar-php names
+- A frame has the function that holds its line (section 10). A PHP SDK moves each name of a PHP backtrace one frame newer.
+- The hash reads a PHP 8.4 closure name such as `{closure:App\Svc::call():9}` as `{closure}`, the name of PHP 8.3. Thus a line, a folder or a PHP upgrade does not make a new issue.
+- The hash reads the module of a JavaScript frame with no content hash (section 13). Thus a new bundle name after a deploy does not make a new issue.
+- An SDK omits `in_app` when the app set no in-app rule (section 10). Then the server rule decides, and each SDK gets the same in-app frames.
 
-rollbar-php names each frame with the function that its line calls. The worker hashes these names first, and only then moves them to the frame that holds the line (`docs/event-model.md`, "Rollbar traces"). So each issue of a rollbar-laravel app has a fingerprint of the "called" names. mothtrap-php sends the "holding" names (section 10). For the example of section 10, the in-app parts of the hash are:
-
-| SDK | In-app parts |
-|---|---|
-| rollbar-laravel | `CheckoutController.php:App\Services\Payments::charge`, `Payments.php:?` |
-| mothtrap-laravel | `CheckoutController.php:App\Http\Controllers\CheckoutController::store`, `Payments.php:App\Services\Payments::charge` |
-
-The fingerprints differ. Without a bridge, each open issue of legendsverse, comicade, snapsbrew and byomailer splits into two issues on the day of the switch.
-
-### The bridge
-
-The worker already has one fallback of this type: the PHP 8.4 closure names (`Grouping::legacy`, "PHP 8.4 closure names" in `docs/event-model.md`). The bridge uses the same steps.
-
-1. For a PHP event with exception frames, the grouping also computes a second pair of hashes with the other naming form:
-   - For a v1 event (holding names): move each function name one frame toward the older end. The newest frame gets no function (`?`). This gives the rollbar-php form.
-   - For a rollbar-php event (called names): the names after the move that the worker does today. This gives the v1 form.
-2. The worker finds the issue in this order:
-   1. The issue with the fingerprint of the event.
-   2. The issue with the fingerprint of the closure fallback of today, when it applies.
-   3. The issue with the bridge fingerprint. For a v1 event, the worker writes the v1 fingerprint (and the v1 secondary hash) on this issue.
-   4. The issue with the secondary hash of the event, then with the bridge secondary hash.
-3. Step 3 runs in the write transaction of the batch, which holds the write lock. It runs only when step 1 found no issue, so the unique key on `(project_id, fingerprint)` holds.
-
-Effects:
-
-- The first mothtrap-laravel event of an error joins the old rollbar-laravel issue. The issue gets the v1 fingerprint.
-- A rollbar-laravel event of the same error after that point (an old server in a rolling deploy, a queue worker that did not restart) finds the issue by the bridge in the other direction.
-- An issue with a custom `fingerprint` needs no bridge. The SDK sends the same strings, and the hash is the same.
-- A message event (no exception) needs no bridge for the frames. rollbar-laravel hashes `message.formatted`. mothtrap-laravel sends `message.template`, and the hash prefers the template. So the bridge also computes the hash of `formatted` for a v1 message event that has a template. Step 3 uses it.
-- `issues.fingerprint` changes only on an issue that a v1 event joined. This is the rule of the closure fallback of v0.3.4. No data migration runs.
-
-The bridge applies only to `platform = php`. rollbar.js and the browser SDK both name a frame with the function that holds the line, so they need no bridge. The owner apps do not use rollbar.js today, so no browser issue exists to keep.
-
-### When the bridge goes
-
-v1.0.0 removes the Rollbar route. Then no new rollbar-php event can arrive. v1.0.0 removes the direction "rollbar-php to v1". The direction "v1 to rollbar-php" stays one more minor version, so that an issue with no event during the window still joins. Then the bridge and the closure fallback go together. The removal is in the list of PLAN.md.
-
-### The proof
-
-A contract test sends the same exception from a Laravel test app two times: one time with rollbar-laravel to the Rollbar route, and one time with mothtrap-laravel to the v1 route. The test passes when Mothtrap has one issue with two events. The same test runs for a chained exception, a queue job, a closure route and a log message.
+A second hash of all the frames lets an event join its issue when only the in-app flags changed. The worker finds the issue by the fingerprint, then by the second hash.
 
 ---
 
@@ -1324,7 +1389,7 @@ A contract test sends the same exception from a Laravel test app two times: one 
 | Number | Where | Example |
 |---|---|---|
 | The major version of the protocol | The path | `/api/ingest/v1/` |
-| The minor version of the protocol | The header `Mothtrap-Protocol`, both ways | `1.0`, `1.1`, `1.2` |
+| The minor version of the protocol | The header `Mothtrap-Protocol`, both ways | `1.0`, `1.1`, `1.2`, `1.3` |
 
 The Mothtrap version (v0.5.0) and the SDK versions (1.2.3) are separate numbers. Each SDK README gives the oldest protocol minor that it needs and the oldest Mothtrap version that has it.
 
@@ -1382,7 +1447,7 @@ We read the docs and the public behavior of these SDKs. We copied no code.
 | OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
 
 The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
-<!-- protocol/PROTOCOL.md at protocol-v1.2.0: end -->
+<!-- protocol/PROTOCOL.md at protocol-v1.3.0: end -->
 
 ---
 
@@ -1390,19 +1455,24 @@ The license note of the gap report also applies here: the Sentry repos use FSL-1
 
 This section is part of the Mothtrap server repo. It is not part of the protocol copy above.
 
-The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 1.1, and v0.6.0 speaks protocol 1.2 with the `deploy` item. An older server answers `POST /api/ingest/v1/batch` with a plain `404`.
+The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 1.1, v0.6.0 speaks protocol 1.2 with the `deploy` item, and v0.9.0 speaks protocol 1.3 with the linked exceptions. An older server answers `POST /api/ingest/v1/batch` with a plain `404`.
 
 Until v1.0.0, this server also accepts the names of protocol 1.0: the keys `rbs_` and `rbp_`, the request header `Rustybar-Protocol` and the SDK names `rustybar.*`. Each answer has `Mothtrap-Protocol` and `Rustybar-Protocol`, and `Mothtrap-Rate-Limits` and `Rustybar-Rate-Limits` with the same value. The stored values keep the names of protocol 1.0: `project_keys.kind` is `rustybar`, and `source.protocol` of a v1 event is `rustybar`. The events that this server stored before v0.5.0 keep `contexts.rustybar`.
 
 ### The Sentry and Rollbar routes
 
-The copy above describes a migration window. In that window, the server also accepted the Sentry and Rollbar SDKs. Mothtrap v0.9.0 ends the window:
+Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. Mothtrap v0.9.0 removed this support:
 
 - v0.9.0 removes the routes `/api/{project_id}/envelope/`, `/api/{project_id}/store/` and `/api/1/item/`. A request to one of them gets the normal `404` of the app. `POST /api/ingest/v1/batch` is the only ingest route.
 - The rows of `project_keys` with `kind` = `sentry` or `rollbar` stay in the database, but they open no route.
-- v0.9.0 removes the grouping bridge of section 14 and the closure fallback of v0.3.3. The worker finds the issue of an event by its fingerprint, then by its secondary hash. An issue of a Rollbar SDK does not join the events of a Mothtrap SDK.
+- v0.9.0 removes the grouping bridge between rollbar-php and the protocol v1, and the closure fallback of v0.3.3. The worker finds the issue of an event by its fingerprint, then by its secondary hash (section 14). An issue of a Rollbar SDK does not join the events of a Mothtrap SDK.
 - The stored events of v0.8.0 and older keep their `source`: `source.protocol` can be `sentry` or `rollbar`. The dashboard shows them as they are.
-- The sizes in section 9 have the constants `MAX_BATCH_BYTES` and `MAX_BATCH_ITEMS` in this server. The copy above uses their old names `MAX_ENVELOPE_BYTES` and `MAX_ENVELOPE_ITEMS`.
+
+### Linked exceptions and exception groups
+
+The worker copies `source`, `exception_id`, `parent_id` and `is_exception_group` of each `exceptions[].mechanism` into `mechanism` of the model (protocol 1.3). It cuts `source` at 128 characters, the limit of the model. It keeps the ids as the SDK sent them, so an id is a position in the list on the wire, newest first. The worker does not add ids to an event with no `exception_id`.
+
+The issue page shows the exceptions in the order of the wire. If an exception has a `source`, the page shows the source and the type of the parent exception. If an exception has `is_exception_group` true, the page marks it as a group.
 
 ### The files of the protocol in this repo
 

@@ -1,11 +1,11 @@
 openapi: 3.1.2
 info:
   title: Mothtrap ingest protocol v1
-  version: 1.2.0
+  version: 1.3.0
   description: |-
-    The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol`, protocol 1.2. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.
+    The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol`, protocol 1.3. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.
 
-    The request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo. An item is an `event` (protocol 1.0) or a `deploy` (protocol 1.2). Only a server key can send a `deploy`.
+    The request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo. An item is an `event` (protocol 1.0) or a `deploy` (protocol 1.2). Only a server key can send a `deploy`. Protocol 1.3 adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups.
 
     A server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.
 
@@ -44,13 +44,13 @@ paths:
         -
           name: protocol
           in: query
-          description: 'The protocol version of a browser request with no custom header, for example `1.2`.'
+          description: 'The protocol version of a browser request with no custom header, for example `1.3`.'
           schema:
             type: string
         -
           name: Mothtrap-Protocol
           in: header
-          description: 'The minor version of the protocol that the SDK speaks, for example `1.2`.'
+          description: 'The minor version of the protocol that the SDK speaks, for example `1.3`.'
           schema:
             type: string
         -
@@ -146,7 +146,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BatchResult'
               example:
-                protocol: '1.2'
+                protocol: '1.3'
                 project_id: 12
                 accepted: 1
                 rejected: 1
@@ -288,7 +288,7 @@ components:
       schema:
         type: integer
     Mothtrap-Protocol:
-      description: 'The highest protocol version of the server, for example `1.2`. Each answer of the endpoint has it.'
+      description: 'The highest protocol version of the server, for example `1.3`. Each answer of the endpoint has it.'
       schema:
         type: string
     Rustybar-Protocol:
@@ -372,7 +372,7 @@ components:
         protocol:
           type: string
           examples:
-            - '1.2'
+            - '1.3'
         project_id:
           type: integer
         accepted:

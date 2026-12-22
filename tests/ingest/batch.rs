@@ -131,8 +131,8 @@ fn assert_error(answer: &Answer, status: StatusCode, code: &str) {
 
 /// Each answer has `Mothtrap-Protocol`, and `Rustybar-Protocol` of v0.4.0 with the same value.
 fn assert_protocol(answer: &Answer) {
-    assert_eq!(answer.header("mothtrap-protocol"), Some("1.2"), "{}", answer.text);
-    assert_eq!(answer.header("rustybar-protocol"), Some("1.2"), "{}", answer.text);
+    assert_eq!(answer.header("mothtrap-protocol"), Some("1.3"), "{}", answer.text);
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.3"), "{}", answer.text);
 }
 
 /// `Mothtrap-Rate-Limits` of an answer. `Rustybar-Rate-Limits` of v0.4.0 has the same value.
@@ -184,7 +184,7 @@ async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {
     assert_eq!(
         answer.json,
         json!({
-            "protocol": "1.2",
+            "protocol": "1.3",
             "project_id": 1,
             "accepted": 1,
             "rejected": 0,
@@ -831,7 +831,7 @@ async fn a_batch_with_no_accepted_item_is_422(laravel: Application) {
     let answer = app.send(server_post(&body)).await;
 
     assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "no_item_accepted");
-    assert_eq!(answer.json["protocol"], "1.2");
+    assert_eq!(answer.json["protocol"], "1.3");
     assert_eq!(answer.json["accepted"], 0);
     assert_eq!(answer.json["rejected"], 1);
     assert_eq!(answer.json["items"][0]["error"]["code"], "unsupported_item_type");

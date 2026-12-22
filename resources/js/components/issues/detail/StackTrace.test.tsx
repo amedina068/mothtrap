@@ -197,6 +197,62 @@ describe('StackTrace', () => {
         ).toBeInTheDocument();
     });
 
+    it('shows the source of a linked exception and marks a group', () => {
+        const exception = (
+            type: string,
+            mechanism: Record<string, unknown>,
+        ): ExceptionValue => ({
+            type,
+            value: null,
+            module: null,
+            mechanism,
+            frames: [],
+        });
+        render(
+            <StackTrace
+                exceptions={[
+                    exception('ExceptionGroup', {
+                        type: 'excepthook',
+                        exception_id: 0,
+                        is_exception_group: true,
+                    }),
+                    exception('ValueError', {
+                        type: 'chained',
+                        source: 'exceptions[0]',
+                        exception_id: 1,
+                        parent_id: 0,
+                    }),
+                    exception('ConnectionError', {
+                        type: 'chained',
+                        source: '__cause__',
+                        exception_id: 2,
+                        parent_id: 0,
+                    }),
+                    exception('OSError', { type: 'chained' }),
+                ]}
+            />,
+        );
+
+        expect(screen.getAllByText('Exception group')).toHaveLength(1);
+        expect(
+            screen.getByText(
+                (_, node) =>
+                    node?.tagName === 'P' &&
+                    node.textContent === 'The exceptions[0] of ExceptionGroup:',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                (_, node) =>
+                    node?.tagName === 'P' &&
+                    node.textContent === 'The __cause__ of ExceptionGroup:',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText('The exception above was caused by:'),
+        ).toBeInTheDocument();
+    });
+
     it('shows one sentence for an event with no trace', () => {
         render(<StackTrace exceptions={[]} />);
 

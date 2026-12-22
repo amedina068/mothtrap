@@ -214,6 +214,9 @@ pub struct Mechanism {
     /// The id of the parent exception in the chain.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<u64>,
+    /// True when the exception is a group of exceptions, for example an `ExceptionGroup` in Python.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_exception_group: Option<bool>,
     /// Free-form data of the mechanism.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<Object>,
