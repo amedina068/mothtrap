@@ -292,6 +292,53 @@ pub fn default_in_app(abs_path: Option<&str>, filename: Option<&str>) -> bool {
     !(vendor || system || internal)
 }
 
+/// The default `in_app` rule of "In-app frames" for a frame of an event of
+/// `platform`. A frame of a `python` event also gets the rule of the Python
+/// library paths.
+pub fn default_in_app_for(platform: &str, abs_path: Option<&str>, filename: Option<&str>) -> bool {
+    if !default_in_app(abs_path, filename) {
+        return false;
+    }
+    match abs_path.or(filename) {
+        Some(path) if platform == "python" => !python_library_path(path),
+        _ => true,
+    }
+}
+
+/// True for a path of the Python standard library or of an installed
+/// package: a `site-packages` or `dist-packages` folder, a `lib/pythonX.Y`
+/// folder (pyenv, uv, Homebrew, conda, a virtual environment), a `Lib`
+/// folder of a Windows path, or a `<frozen ...>` module.
+fn python_library_path(path: &str) -> bool {
+    let drive = matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    let windows = drive || path.contains('\\');
+    let normal = path.replace('\\', "/");
+    let segments: Vec<&str> = normal.split('/').collect();
+
+    let package = segments
+        .iter()
+        .any(|segment| matches!(*segment, "site-packages" | "dist-packages") || segment.starts_with("<frozen"));
+    let library = segments
+        .windows(2)
+        .any(|pair| matches!(pair, [folder, version] if matches!(*folder, "lib" | "lib64") && python_version_folder(version)));
+    let windows_library = windows && segments.contains(&"Lib");
+    package || library || windows_library
+}
+
+/// True for the name of a version folder, for example `python3.12`, or
+/// `python3.13t` of a free-threaded build.
+fn python_version_folder(name: &str) -> bool {
+    let Some(version) = name.strip_prefix("python") else {
+        return false;
+    };
+    let version = version.strip_suffix('t').unwrap_or(version);
+    let Some((major, minor)) = version.split_once('.') else {
+        return false;
+    };
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    digits(major) && digits(minor)
+}
+
 /// Maps the frame objects of a list and keeps at most `MAX_FRAMES`: the
 /// oldest 50 and the newest 200. An item that is not an object is skipped.
 /// It maps only the frames that it keeps, so a list of many frames costs
@@ -695,6 +742,67 @@ mod tests {
         assert!(!default_in_app(Some("<frozen importlib>"), None));
         assert!(!default_in_app(Some("/usr/local/lib/python3.13/x.py"), None));
         assert!(default_in_app(None, None));
+    }
+
+    #[test]
+    fn the_python_rule_marks_the_library_paths_of_each_install_type() {
+        let library = [
+            // pyenv, uv, Homebrew, conda, deadsnakes, Fedora and a virtual environment.
+            "/home/ana/.pyenv/versions/3.12.4/lib/python3.12/json/decoder.py",
+            "/home/ana/.local/share/uv/python/cpython-3.12.4-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py",
+            "/opt/homebrew/Cellar/python@3.12/3.12.4/Frameworks/Python.framework/Versions/3.12/lib/python3.12/ssl.py",
+            "/opt/conda/lib/python3.11/concurrent/futures/thread.py",
+            "/usr/lib64/python3.12/threading.py",
+            "/opt/python/lib/python3.13t/threading.py",
+            "/srv/app/.venv/lib/python3.12/site-packages/django/core/handlers/base.py",
+            // Windows: the python.org installer, pyenv-win, conda and a virtual environment.
+            r"C:\Users\ana\AppData\Local\Programs\Python\Python312\Lib\json\decoder.py",
+            r"C:\Users\ana\.pyenv\pyenv-win\versions\3.12.4\Lib\asyncio\runners.py",
+            r"C:\ProgramData\miniconda3\Lib\threading.py",
+            r"C:\srv\app\.venv\Lib\site-packages\flask\app.py",
+            "C:/Python312/Lib/socket.py",
+            // Frozen modules.
+            "<frozen importlib._bootstrap>",
+            "<frozen runpy>",
+        ];
+        for path in library {
+            assert!(!default_in_app_for("python", Some(path), None), "{path}");
+            assert!(!default_in_app_for("python", None, Some(path)), "{path}");
+        }
+
+        let app = [
+            "/srv/app/shop/views.py",
+            "/srv/app/lib/helpers.py",
+            "/srv/app/lib/python/tools.py",
+            "/srv/app/lib/python3/tools.py",
+            "/srv/app/Lib/tools.py",
+            r"C:\srv\app\shop\views.py",
+            r"C:\srv\app\lib\helpers.py",
+        ];
+        for path in app {
+            assert!(default_in_app_for("python", Some(path), None), "{path}");
+        }
+        assert!(default_in_app_for("python", None, None));
+    }
+
+    #[test]
+    fn the_python_rule_applies_only_to_python_events() {
+        for path in [
+            "/home/ana/.pyenv/versions/3.12.4/lib/python3.12/json/decoder.py",
+            r"C:\Projects\shop\Lib\Cart.php",
+        ] {
+            assert!(!default_in_app_for("python", Some(path), None), "{path}");
+            for platform in ["php", "node", "javascript", "other"] {
+                assert!(default_in_app_for(platform, Some(path), None), "{platform} {path}");
+            }
+        }
+        // The general rule applies to each platform.
+        assert!(!default_in_app_for("php", Some("/srv/app/vendor/x.php"), None));
+        assert!(!default_in_app_for(
+            "python",
+            Some("/usr/local/lib/python3.13/x.py"),
+            None
+        ));
     }
 
     #[test]

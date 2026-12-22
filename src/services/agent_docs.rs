@@ -11,13 +11,18 @@ use crate::services::api_tokens::{ADMIN_MAX_DAYS, INSTANCE_ADMIN, PRODUCT};
 pub const SUMMARY: &str = "A self-hosted error tracker. The Mothtrap SDKs send errors to it. It has a REST API, a JSON CLI in the container, two MCP servers and a client CLI for your computer.";
 
 /// The Mothtrap SDKs: the package and the place where it runs.
-pub const SDKS: [(&str, &str); 5] = [
+pub const SDKS: [(&str, &str); 7] = [
     ("mothtrap/mothtrap-laravel", "Laravel, with the server key"),
     ("mothtrap/mothtrap-php", "PHP, with the server key"),
     ("@mothtrap/vue", "Vue 3 and Inertia, with the browser key"),
     ("@mothtrap/react", "React, with the browser key"),
     ("@mothtrap/browser", "the browser, with the browser key"),
+    ("@mothtrap/node", "Node.js and Express, with the server key"),
+    ("mothtrap", "Python (the PyPI package), with the server key"),
 ];
+
+/// The publish state of the SDK packages. README.md, "Supported SDKs", says the same.
+pub const SDK_REGISTRIES: &str = "The SDK packages are not on Packagist, npm or PyPI yet.";
 
 /// The env variable that holds the API token: the connect lines of the MCP clients and the client
 /// CLI read it. The docs use no other name.
@@ -292,6 +297,7 @@ pub fn llms_txt(site: &str) -> String {
     }
 
     out.extend([
+        format!("- {SDK_REGISTRIES}"),
         format!(
             "- The Mothtrap SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (mts_) is a secret for the back end. The browser key (mtp_) is public."
         ),
@@ -467,6 +473,7 @@ pub fn skill_md(site: &str) -> String {
     }
 
     out.extend([
+        format!("- {SDK_REGISTRIES}"),
         format!("- The Mothtrap SDKs send to {site}/api/ingest/v1/batch (the ingest protocol v1)."),
         format!(
             "- v0.9.0 removed the Sentry and Rollbar routes. [Move an app from the Sentry or Rollbar SDKs]({site}/docs/migrate)."

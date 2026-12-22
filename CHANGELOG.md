@@ -29,10 +29,17 @@ Mothtrap v0.9.0 removes the support for the Sentry and Rollbar SDKs. This is a b
 - The flag `--legacy-keys` of `install` and `project:create`. `project:keys` does not print the Rollbar endpoints.
 - The `doctor` check `legacy_protocols`, also in the MCP tool `run-doctor`.
 
+### Added
+
+- The first-run page and the README show setup snippets for React (`@mothtrap/react`, `init` and `ErrorBoundary`), Node.js (`@mothtrap/node`, `init` and the Express `requestHandler()` and `errorHandler()`) and Python (`mothtrap`, `mothtrap.init(url=..., key=...)` and the Django app and middleware). The React snippet uses the browser key. The Node.js and Python snippets use the server key.
+- `/llms.txt` and `/skill.md` list `@mothtrap/node` and the Python package `mothtrap`. They say that the SDK packages are not on Packagist, npm or PyPI yet.
+
 ### Changed
 
 - The client CLI `mothtrap-cli` v0.2.0 works with v0.9.0. `projects show` prints "-" in its "Sentry DSN" and "Rollbar token" rows.
-- README.md, INSTALL.md, ARCHITECTURE.md, CONTRIBUTING.md and the migration guides describe only the Mothtrap SDKs. The migration guides tell how to move an app to a Mothtrap SDK before the upgrade. `@mothtrap/react` is in the list of SDKs. The SDKs for Node.js and Python are in progress. Until they ship, a Node.js or Python app can send to the protocol v1 directly.
+- README.md, INSTALL.md, ARCHITECTURE.md, CONTRIBUTING.md and the migration guides describe only the Mothtrap SDKs. The migration guides tell how to move an app to a Mothtrap SDK before the upgrade. `@mothtrap/react`, `@mothtrap/node` and the Python package `mothtrap` are in the list of SDKs. The migration guides tell how to move a Node.js app from `@sentry/node` or rollbar.js, and a Python app from `sentry-sdk` or `pyrollbar`.
+- The in-app rule knows the Python library paths. A frame of a `python` event with no `in_app` is not in-app when its path has a `site-packages` or `dist-packages` folder, a `lib/pythonX.Y` folder, a `Lib` folder of a Windows path, or a `<frozen ...>` folder. This covers the installs of pyenv, uv, Homebrew, conda and Windows. The frames of other platforms do not change, and the golden grouping table does not change. `docs/event-model.md`, "In-app frames", gives the rule.
+- After the upgrade, an error of a Python app can make a new issue. This occurs only when the SDK sent no `in_app`, and a frame of the stack trace is in a Python library path that the old rule did not know, for example `~/.pyenv/versions/3.12.4/lib/python3.12/`.
 - The client CLI v0.2.0 has the device login. `/llms.txt`, `/skill.md`, INSTALL.md, README.md and the instructions of the product MCP server show `mothtrap auth login --url <url>` as the first way to log in. `echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url <url> --with-token` is the second way, for CI, with no browser, or on Mothtrap v0.7.0. The docs say that the client CLI needs Mothtrap v0.7.0 or later, and that the device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap v0.8.0 or later. The README part "Device login" says that the client CLI v0.2.0 and later versions have the device login.
 
 ## [0.8.0] - 2026-12-19

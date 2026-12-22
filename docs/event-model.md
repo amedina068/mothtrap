@@ -284,6 +284,15 @@ If a frame has `in_app`, the worker keeps the value. If a frame has no `in_app`,
 - The path starts with `/usr/lib/` or `/usr/local/lib/`.
 - The path starts with `<` (for example `<frozen importlib>`) or with `node:`.
 
+A frame of an event with `platform` `python` is also not in-app when its path matches one of these conditions. The worker reads `\` and `/` as the same separator.
+
+- A folder of the path is `site-packages` or `dist-packages`, also on Windows (`C:\app\.venv\Lib\site-packages\flask\app.py`).
+- A `lib` or `lib64` folder contains a `pythonX.Y` folder, for example `python3.12` or `python3.13t`. This is the standard library and the packages of pyenv, uv, Homebrew, conda and a virtual environment (`/home/ana/.pyenv/versions/3.12.4/lib/python3.12/json/decoder.py`).
+- The path is a Windows path (it starts with a drive letter, or it contains `\`), and a folder of the path is `Lib`. The comparison uses the case. This is the standard library of the python.org installer, pyenv-win and conda (`C:\Python312\Lib\json\decoder.py`).
+- A folder of the path starts with `<frozen`, for example `<frozen importlib._bootstrap>`.
+
+The Python conditions apply only to `python` events, so the frames of other platforms keep their fingerprints. A Windows app with its own `Lib` folder gets frames that are not in-app. Such an app can send `in_app` with the `in_app_include` option of the Python SDK.
+
 All other frames are in-app.
 
 ## PII rules

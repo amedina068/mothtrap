@@ -91,7 +91,10 @@ async fn the_page_shows_the_mothtrap_values_and_the_snippets(app: Application) -
 
     for (index, needle) in [
         (2, format!("VITE_MOTHTRAP_BROWSER_KEY={}", browser.public_key.as_str())),
-        (3, format!("key: \"{}\",", browser.public_key.as_str())),
+        (3, format!("key: '{}'", browser.public_key.as_str())),
+        (4, format!("key: \"{}\",", browser.public_key.as_str())),
+        (5, "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=mts_...".to_owned()),
+        (6, "url=\"http://localhost\", key=\"mts_...\"".to_owned()),
     ] {
         assert!(
             contains(
@@ -242,7 +245,7 @@ async fn a_new_project_with_only_rustybar_keys_gets_the_mothtrap_values(app: App
         .missing("connection.dsn")
         .equals("snippets.groups.0.id", "mothtrap");
     assert!(contains(
-        page.prop("snippets.groups.0.snippets.3.steps.1.code"),
+        page.prop("snippets.groups.0.snippets.4.steps.1.code"),
         &format!("key: \"{}\",", browser.public_key.as_str())
     ));
 
@@ -258,7 +261,7 @@ async fn a_project_with_no_active_browser_key_gets_a_placeholder(app: Applicatio
 
     page.equals("connection.mothtrap.browser_key", json!(null));
     assert!(contains(
-        page.prop("snippets.groups.0.snippets.3.steps.1.code"),
+        page.prop("snippets.groups.0.snippets.4.steps.1.code"),
         "key: \"mtp_...\","
     ));
 

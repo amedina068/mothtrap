@@ -43,7 +43,15 @@ fn the_data_file_has_the_sdks_of_the_plan() {
 
     assert_eq!(
         ids(&data.groups, ""),
-        ["mothtrap/laravel", "mothtrap/php", "mothtrap/vue", "mothtrap/browser",]
+        [
+            "mothtrap/laravel",
+            "mothtrap/php",
+            "mothtrap/vue",
+            "mothtrap/react",
+            "mothtrap/browser",
+            "mothtrap/node",
+            "mothtrap/python",
+        ]
     );
 }
 
@@ -70,8 +78,12 @@ fn the_mothtrap_group_is_the_only_group() {
 fn the_mothtrap_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes() {
     let data = sdk_snippets::data().expect("the data file is valid");
     let mothtrap = group(&data.groups, &["mothtrap"]);
-    let code = |index: usize| -> String {
-        mothtrap.snippets[index]
+    let code = |id: &str| -> String {
+        mothtrap
+            .snippets
+            .iter()
+            .find(|snippet| snippet.id == id)
+            .unwrap_or_else(|| panic!("the snippet {id}"))
             .steps
             .iter()
             .map(|step| step.code.as_str())
@@ -79,7 +91,7 @@ fn the_mothtrap_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes(
             .join("\n")
     };
 
-    let laravel = code(0);
+    let laravel = code("laravel");
     assert!(
         laravel.contains("composer require mothtrap/mothtrap-laravel"),
         "{laravel}"
@@ -91,11 +103,11 @@ fn the_mothtrap_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes(
     assert!(laravel.contains("'driver' => 'mothtrap',"), "{laravel}");
     assert!(laravel.contains("artisan mothtrap:test"), "{laravel}");
 
-    let php = code(1);
+    let php = code("php");
     assert!(php.contains("composer require mothtrap/mothtrap-php"), "{php}");
     assert!(php.contains("Mothtrap\\Mothtrap::init(["), "{php}");
 
-    let vue = code(2);
+    let vue = code("vue");
     assert!(vue.contains("npm install @mothtrap/browser @mothtrap/vue"), "{vue}");
     assert!(
         vue.contains("VITE_MOTHTRAP_BROWSER_KEY={{MOTHTRAP_BROWSER_KEY}}"),
@@ -104,14 +116,57 @@ fn the_mothtrap_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes(
     assert!(vue.contains("app.use(createMothtrap({"), "{vue}");
     assert!(vue.contains("instrumentInertia(router, {"), "{vue}");
 
-    let browser = code(3);
+    let browser = code("browser");
     assert!(browser.contains("npm install @mothtrap/browser"), "{browser}");
     assert!(browser.contains("Mothtrap.init({"), "{browser}");
     assert!(browser.contains("dist/mothtrap.iife.js"), "{browser}");
 
+    let react = code("react");
+    assert!(
+        react.contains("npm install @mothtrap/browser @mothtrap/react"),
+        "{react}"
+    );
+    assert!(
+        react.contains("import { ErrorBoundary, init } from '@mothtrap/react'"),
+        "{react}"
+    );
+    assert!(
+        react.contains("init({ url: '{{MOTHTRAP_URL}}', key: '{{MOTHTRAP_BROWSER_KEY}}' })"),
+        "{react}"
+    );
+    assert!(react.contains("<ErrorBoundary fallback="), "{react}");
+
+    let node = code("node");
+    assert!(node.contains("npm install @mothtrap/node"), "{node}");
+    assert!(
+        node.contains("MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"),
+        "{node}"
+    );
+    assert!(node.contains("import * as Mothtrap from \"@mothtrap/node\";"), "{node}");
+    assert!(node.contains("Mothtrap.init();"), "{node}");
+    assert!(node.contains("app.use(Mothtrap.requestHandler());"), "{node}");
+    assert!(node.contains("app.use(Mothtrap.errorHandler());"), "{node}");
+
+    let python = code("python");
+    assert!(python.contains("pip install mothtrap"), "{python}");
+    assert!(
+        python.contains("mothtrap.init(url=\"{{MOTHTRAP_URL}}\", key=\"{{SERVER_KEY}}\")"),
+        "{python}"
+    );
+    assert!(python.contains("\"mothtrap.integrations.django\","), "{python}");
+    assert!(
+        python.contains("\"mothtrap.integrations.django.MothtrapMiddleware\","),
+        "{python}"
+    );
+
     // The front-end snippets never ask for the server key.
-    assert!(!vue.contains("SERVER_KEY"), "{vue}");
-    assert!(!browser.contains("SERVER_KEY"), "{browser}");
+    for front_end in [&vue, &browser, &react] {
+        assert!(!front_end.contains("SERVER_KEY"), "{front_end}");
+    }
+    // The back-end snippets never ask for the browser key.
+    for back_end in [&laravel, &php, &node, &python] {
+        assert!(!back_end.contains("BROWSER_KEY"), "{back_end}");
+    }
 }
 
 #[test]
@@ -165,9 +220,19 @@ fn render_replaces_each_placeholder() {
         "MOTHTRAP_URL=http://localhost:8080\nMOTHTRAP_KEY=mts_..."
     );
     assert!(
-        rendered.groups[0].snippets[3].steps[1]
+        rendered.groups[0].snippets[4].steps[1]
             .code
             .contains("key: \"rbp_0123456789abcdef0123456789abcdef\",")
+    );
+    assert!(
+        rendered.groups[0].snippets[3].steps[1]
+            .code
+            .contains("key: 'rbp_0123456789abcdef0123456789abcdef'")
+    );
+    assert!(
+        rendered.groups[0].snippets[6].steps[1]
+            .code
+            .contains("url=\"http://localhost:8080\", key=\"mts_...\"")
     );
     assert!(
         rendered

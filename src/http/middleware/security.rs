@@ -36,7 +36,8 @@ pub fn configure(middleware: &mut MiddlewareConfig, config: &Config) {
         .append(record_untrusted_forward)
         .remove::<SecurityHeaders>()
         .remove::<FrameworkTrustHosts>()
-        // The SDKs send events with the host of their DSN, so the ingest routes skip the check.
+        // An SDK can send to an internal host name, for example a Compose service, so the ingest
+        // routes skip the check.
         .prepend(ExceptIngest(TrustHosts::new(
             &config.app.url,
             &trust.hosts(),
