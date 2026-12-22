@@ -4,7 +4,7 @@
 
 Start with these files:
 
-- [README.md](README.md): install, the SDK snippets, the move from Rollbar or Sentry to a Mothtrap SDK, production, Postgres, upgrade and backup.
+- [README.md](README.md): install, the SDK snippets, production, Postgres, upgrade and backup.
 - [INSTALL.md](INSTALL.md): the install steps for an AI agent.
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the dashboard, the Rust ingest and the database work together.
 

@@ -1,6 +1,6 @@
 # Mothtrap
 
-Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it with the ingest protocol v1 (`docs/ingest-v1.md`). v0.9.0 removed the Sentry and Rollbar protocols. One Laravel for Rust binary is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The ingest (`src/ingest/`) receives the events of the SDKs and writes them to the database.
+Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it with the ingest protocol v1 (`docs/ingest-v1.md`). One Laravel for Rust binary is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The ingest (`src/ingest/`) receives the events of the SDKs and writes them to the database.
 
 v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the last PHP commit. To see the old behavior, run `git show php-final:<path>`.
 

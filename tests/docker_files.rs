@@ -353,17 +353,11 @@ fn each_database_attempt_of_the_start_script_has_a_time_limit() {
 
 /// The product and its docs show the `mothtrap <command>` form. The old form stays only in the
 /// changelog, in the INSTALL upgrade note about old MCP configs, in `mothtrap:test` of a customer
-/// Laravel app, and in the upgrade test, which starts the v0.2.0 PHP image. `docs/ingest-v1.md` is a copy of the protocol repo. Its old-form commands, and the
-/// commands of the migration guides, are commands of a customer Laravel app.
+/// Laravel app, and in the upgrade test, which starts the v0.2.0 PHP image. `docs/ingest-v1.md` is
+/// a copy of the protocol repo. Its old-form commands are commands of a customer Laravel app.
 #[test]
 fn the_product_shows_no_php_artisan_command() {
-    const ALLOWED_FILES: [&str; 5] = [
-        "CHANGELOG.md",
-        "docs/ingest-v1.md",
-        "docs/migrate/from-rollbar.md",
-        "docs/migrate/from-sentry.md",
-        "scripts/test-upgrade.sh",
-    ];
+    const ALLOWED_FILES: [&str; 3] = ["CHANGELOG.md", "docs/ingest-v1.md", "scripts/test-upgrade.sh"];
     const ALLOWED_LINES: [(&str, &str); 4] = [
         ("INSTALL.md", "Change the MCP config command from"),
         ("README.md", "artisan mothtrap:test"),

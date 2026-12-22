@@ -289,7 +289,7 @@ The title of each pull request must follow [Conventional Commits](https://www.co
 
 - `feat: add the first-run page of a project`
 - `fix(ingest): refuse an inactive key`
-- `docs: explain the move from Rollbar`
+- `docs: explain the Postgres setup`
 
 Use one of these types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`. The scope in parentheses is optional.
 

@@ -79,7 +79,7 @@ Do these steps before the upgrade:
 1. On the v0.8.0 server, run `docker exec mothtrap mothtrap doctor --json`.
 2. If the `legacy_protocols` check is `warn`, read its `projects` list. These projects got Sentry or Rollbar payloads in the last 7 days.
    The check sees only the last 7 days. An app that sent no error in this time can still use a Sentry or Rollbar SDK. On the v0.8.0 server, the Keys page of each project shows the last use of each Sentry key and Rollbar token.
-3. Move each app of these projects to a Mothtrap SDK. [docs/migrate/from-rollbar.md](migrate/from-rollbar.md) and [docs/migrate/from-sentry.md](migrate/from-sentry.md) give the steps.
+3. Move each app of these projects to a Mothtrap SDK.
 4. Stop each Sentry and Rollbar SDK that sends to Mothtrap. Deploy each app without the old SDK.
 5. Let the worker empty the spool. Run `docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz`, and wait until `ingest.spool.pending_events` is `0`.
 6. Back up the `/data` volume (see [Backup](../README.md#backup)).

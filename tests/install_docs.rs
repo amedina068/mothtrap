@@ -135,20 +135,6 @@ fn the_mail_notes_say_that_localhost_is_the_container() {
     assert!(INSTALL.contains("`MAIL_HOST=localhost` and `127.0.0.1` are the container itself"));
 }
 
-/// v0.9.0 removed the Rollbar route, so the guide tells how to move a Laravel app and not how to
-/// keep a Rollbar SDK on Mothtrap.
-#[test]
-fn move_from_rollbar_names_person_fn_and_code_version() {
-    let guide = include_str!("../docs/migrate/from-rollbar.md");
-    let laravel = section(guide, "## Laravel: from rollbar-laravel");
-
-    assert!(laravel.contains("`person_fn`"), "{laravel}");
-    assert!(laravel.contains("`code_version`"), "{laravel}");
-    assert!(!guide.contains("## Keep a Rollbar SDK"));
-    assert!(guide.contains("v0.9.0"));
-    assert!(README.contains("[docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md)"));
-}
-
 #[test]
 fn install_md_lists_the_app_variables_of_v0_6() {
     for variable in [
@@ -280,14 +266,6 @@ fn the_docs_name_one_token_variable() {
     for (doc, text) in [
         ("README.md", README),
         ("INSTALL.md", INSTALL),
-        (
-            "docs/migrate/from-sentry.md",
-            include_str!("../docs/migrate/from-sentry.md"),
-        ),
-        (
-            "docs/migrate/from-rollbar.md",
-            include_str!("../docs/migrate/from-rollbar.md"),
-        ),
         ("docs/ingest-v1.md", include_str!("../docs/ingest-v1.md")),
         (
             "resources/js/pages/settings/Tokens.tsx",
