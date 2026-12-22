@@ -1,20 +1,20 @@
 <!--
 This page is a copy. Do not change the text between the start marker and the end marker.
-Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.3.0, file protocol/PROTOCOL.md.
+Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.3.1, file protocol/PROTOCOL.md.
 To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
 Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
 -->
 
-> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.3.0/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.3.0` (protocol 1.3). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.3.1/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.3.1` (protocol 1.3). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
 
-<!-- protocol/PROTOCOL.md at protocol-v1.3.0: start -->
+<!-- protocol/PROTOCOL.md at protocol-v1.3.1: start -->
 # The Mothtrap ingest protocol, version 1
 
 Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
 
 This file describes protocol 1.3. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2. No released server has protocol 1.3 yet.
 
-Mothtrap has its own SDKs and its own ingest protocol. This file defines that protocol. Mothtrap server v0.9.0 removed the Sentry and Rollbar routes, so this protocol is the only way to send events to Mothtrap.
+Mothtrap has its own SDKs and its own ingest protocol. This file defines that protocol.
 
 ## Changes in 1.3
 
@@ -1447,7 +1447,7 @@ We read the docs and the public behavior of these SDKs. We copied no code.
 | OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
 
 The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
-<!-- protocol/PROTOCOL.md at protocol-v1.3.0: end -->
+<!-- protocol/PROTOCOL.md at protocol-v1.3.1: end -->
 
 ---
 

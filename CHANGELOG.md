@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/ingest-v1.md` is a copy of the protocol at `protocol-v1.3.1` of `amedina068/mothtrap-protocol`. The contract suite runs at `protocol-v1.3.1`. The new tag has no protocol change. It removes one sentence about the Sentry and Rollbar routes from the introduction. The ingest still speaks protocol 1.3, and `docs/ingest-v1.schema.json` does not change.
+
 ## [0.9.0] - 2026-12-21
 
 Mothtrap v0.9.0 accepts only the Mothtrap SDKs. It removes the Sentry and Rollbar routes, so the only ingest route is `POST /api/ingest/v1/batch` (protocol v1, `docs/ingest-v1.md`). The ingest speaks protocol 1.3 (`protocol-v1.3.0` of `amedina068/mothtrap-protocol`) with linked exceptions and exception groups. The first-run page has setup snippets for React, Node.js and Python.
