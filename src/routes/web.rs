@@ -24,8 +24,6 @@ pub fn routes(route: &mut Router) {
         crate::http::handlers::agent_docs::ingest_openapi,
     );
     route.get("/docs/postman.json", crate::http::handlers::agent_docs::postman);
-    // The guides to move an app from the Sentry or Rollbar SDKs to the Mothtrap SDKs.
-    route.get("/docs/migrate", crate::http::handlers::agent_docs::migrate);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         // The first-run page. It creates the owner, the organization and the first project, and

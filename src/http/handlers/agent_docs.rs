@@ -3,9 +3,6 @@
 //! login, so they stay public. The `OpenAPI` document of the ingest protocol v1 at
 //! `/docs/ingest-v1.json` and the Postman collection at `/docs/postman.json` are public too. They
 //! hold no secret.
-//!
-//! `/docs/migrate` is public too. It links to the guides that move an app from the Sentry or
-//! Rollbar SDKs to the Mothtrap SDKs.
 
 use std::fmt::Write as _;
 use std::sync::LazyLock;
@@ -172,31 +169,6 @@ pub async fn reference() -> Response {
     let page = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Mothtrap API reference</title>\n</head>\n<body>\n<header><h1>Mothtrap API reference</h1></header>\n<main>\n<p>{}</p>\n<p><a href=\"/docs/api.json\">OpenAPI document (JSON)</a></p>\n{rows}</main>\n</body>\n</html>\n",
         escape(description).replace('\n', "<br>"),
-    );
-
-    (StatusCode::OK, [("content-type", "text/html; charset=UTF-8")], page).into_response()
-}
-
-/// The migration guides in the repository. The page at `/docs/migrate` links to them.
-pub const MIGRATION_GUIDES: [(&str, &str); 2] = [
-    (
-        "Move from Rollbar",
-        "https://github.com/amedina068/mothtrap/blob/main/docs/migrate/from-rollbar.md",
-    ),
-    (
-        "Move from Sentry",
-        "https://github.com/amedina068/mothtrap/blob/main/docs/migrate/from-sentry.md",
-    ),
-];
-
-/// `GET /docs/migrate`: a link to each migration guide.
-pub async fn migrate() -> Response {
-    let mut links = String::new();
-    for (title, url) in MIGRATION_GUIDES {
-        let _ = writeln!(links, "<li><a href=\"{}\">{}</a></li>", escape(url), escape(title));
-    }
-    let page = format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Move to the Mothtrap SDKs</title>\n</head>\n<body>\n<header><h1>Move to the Mothtrap SDKs</h1></header>\n<main>\n<p>Mothtrap v0.9.0 and later do not accept the Sentry and Rollbar SDKs. Move each app to a Mothtrap SDK before you upgrade the server.</p>\n<ul>\n{links}</ul>\n</main>\n</body>\n</html>\n"
     );
 
     (StatusCode::OK, [("content-type", "text/html; charset=UTF-8")], page).into_response()

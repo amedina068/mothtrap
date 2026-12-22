@@ -33,7 +33,6 @@ The screenshots show the demo data of `mothtrap demo`.
 ## What Mothtrap is
 
 - **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue, React, the browser, Node.js and Python send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
-- **No Sentry or Rollbar SDKs.** v0.9.0 removed the Sentry and Rollbar routes. To move an app to a Mothtrap SDK, see [Move from Rollbar](#move-from-rollbar) or [Move from Sentry](#move-from-sentry).
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
 - **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
@@ -119,8 +118,6 @@ With a list, the ingest refuses a request from another origin, or a request with
 ### Platforms with no Mothtrap SDK
 
 An app on another platform can send its errors to the ingest protocol v1 directly. `docs/ingest-v1.md` has a `curl` example.
-
-Mothtrap v0.9.0 and later do not accept the Sentry and Rollbar SDKs.
 
 ## Send your first error
 
@@ -525,14 +522,6 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 
 A Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps is planned.
 
-## Move from Rollbar
-
-Mothtrap v0.9.0 and later do not accept the Rollbar SDKs. Move each app from rollbar-laravel, rollbar-php or rollbar.js to a Mothtrap SDK before you upgrade the server. [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) has the steps. The issues of the Rollbar SDK stay in the dashboard. The same error from the Mothtrap SDK makes a new issue.
-
-## Move from Sentry
-
-Mothtrap v0.9.0 and later do not accept the Sentry SDKs. Move each app from sentry-laravel, sentry-php, @sentry/browser, @sentry/vue or @sentry/react to a Mothtrap SDK before you upgrade the server. [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md) has the steps and the option names side by side. The issues of the Sentry SDK stay in the dashboard. The same error from the Mothtrap SDK can make a new issue.
-
 ## Run in production
 
 Point a DNS A record for your domain, for example `errors.example.com`, to the server. Then run the installer on the server:
@@ -908,7 +897,7 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 
 ## Upgrade
 
-To upgrade from v0.8.0, read the section "From v0.8 to v0.9" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v08-to-v09) first. v0.9.0 removes the support for the Sentry and Rollbar SDKs. Move each app to a Mothtrap SDK before the upgrade.
+To upgrade from v0.8.0, read the section "From v0.8 to v0.9" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v08-to-v09) first. v0.9.0 has a breaking change.
 
 To upgrade from v0.7.0, read the section "From v0.7 to v0.8" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v07-to-v08) first. v0.8.0 has no breaking change. It adds one migration for the device login, and the API paths also take slugs and short ids.
 

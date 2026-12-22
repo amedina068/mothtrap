@@ -301,9 +301,6 @@ pub fn llms_txt(site: &str) -> String {
         format!(
             "- The Mothtrap SDKs take the URL {site} and a key of the project. They send to the ingest protocol v1: POST {site}/api/ingest/v1/batch. The server key (mts_) is a secret for the back end. The browser key (mtp_) is public."
         ),
-        format!(
-            "- v0.9.0 removed the Sentry and Rollbar routes. [Move an app from the Sentry or Rollbar SDKs]({site}/docs/migrate)."
-        ),
         String::new(),
         "## For agents".to_owned(),
         String::new(),
@@ -475,9 +472,6 @@ pub fn skill_md(site: &str) -> String {
     out.extend([
         format!("- {SDK_REGISTRIES}"),
         format!("- The Mothtrap SDKs send to {site}/api/ingest/v1/batch (the ingest protocol v1)."),
-        format!(
-            "- v0.9.0 removed the Sentry and Rollbar routes. [Move an app from the Sentry or Rollbar SDKs]({site}/docs/migrate)."
-        ),
         String::new(),
         "## API documents".to_owned(),
         String::new(),
