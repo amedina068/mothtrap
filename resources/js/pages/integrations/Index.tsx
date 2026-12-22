@@ -62,7 +62,7 @@ function AppCard({
     onRemove: (app: GithubAppRow) => void;
 }) {
     return (
-        <div className="flex flex-col gap-4 rounded-lg border border-border p-4">
+        <div className="flex flex-col gap-4 rounded-xl bg-card p-4 shadow-sm ring-1 ring-edge">
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex min-w-0 flex-col gap-1">
                     <h3 className="font-medium wrap-anywhere">{app.slug}</h3>
@@ -132,7 +132,7 @@ function InstallationList({
     onRemove: (installation: GithubInstallationRow) => void;
 }) {
     return (
-        <ul className="flex flex-col divide-y divide-edge rounded-lg border border-border">
+        <ul className="flex flex-col divide-y divide-edge rounded-xl bg-card shadow-sm ring-1 ring-edge">
             {installations.map((installation) => (
                 <li
                     key={installation.id}
@@ -150,7 +150,7 @@ function InstallationList({
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                         {installation.state !== 'active' && (
-                            <Badge variant="warning">
+                            <Badge variant="warning" className="inset-ring-0">
                                 {STATE_LABELS[installation.state]}
                             </Badge>
                         )}

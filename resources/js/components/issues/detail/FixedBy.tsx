@@ -81,7 +81,7 @@ export function FixedBy({ commits }: FixedByProps) {
     return (
         <section
             aria-labelledby={headingId}
-            className="flex min-w-0 flex-col gap-4 rounded-xl bg-card p-4 shadow-sm ring-1 ring-edge sm:p-5"
+            className="flex min-w-0 flex-col gap-4"
         >
             <h2
                 id={headingId}

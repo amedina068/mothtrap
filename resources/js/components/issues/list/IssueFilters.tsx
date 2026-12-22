@@ -108,8 +108,13 @@ export function IssueFilters({
                     </Sheet>
                 )}
             </div>
+            {/* The first option of each control names the filter ("All
+                levels"), so the labels are for screen readers only. The
+                sheet on a phone keeps the visible labels. */}
             {!isMobile && (
-                <div className="flex flex-wrap items-end gap-3">{controls}</div>
+                <div className="flex flex-wrap items-end gap-3 [&_label]:sr-only">
+                    {controls}
+                </div>
             )}
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
                 <FilterChips

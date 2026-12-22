@@ -109,9 +109,9 @@ export function TagSummary({
     return (
         <section
             aria-labelledby={`${id}-title`}
-            className="min-w-0 rounded-xl bg-card shadow-sm ring-1 ring-edge"
+            className="flex min-w-0 flex-col gap-4"
         >
-            <header className="px-4 pt-4 pb-3">
+            <header className="flex flex-col gap-1">
                 <h2
                     id={`${id}-title`}
                     className="text-base font-semibold text-foreground"
@@ -131,13 +131,11 @@ export function TagSummary({
             </header>
 
             {tags.length === 0 ? (
-                <p className="px-4 pb-4 text-sm text-muted-foreground">
-                    No tags.
-                </p>
+                <p className="text-sm text-muted-foreground">No tags.</p>
             ) : (
-                <div className="divide-y divide-border border-t border-border">
+                <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
                     {tags.map((tag, index) => (
-                        <div key={tag.key} className="px-4 py-3">
+                        <div key={tag.key} className="min-w-0">
                             <div className="mb-1.5 flex items-baseline justify-between gap-2">
                                 <h3
                                     id={`${id}-key-${index}`}

@@ -121,7 +121,7 @@ export default function Show({
         >
             <Head title={`${release.version} - ${project.name}`} />
 
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-8">
                 <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex min-w-0 flex-col gap-1">
                         <h1

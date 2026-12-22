@@ -128,7 +128,7 @@ export function BulkBar({
                 <section
                     ref={section}
                     aria-label="Bulk actions"
-                    className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-lg"
+                    className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-popover p-2 shadow-lg ring-1 ring-edge"
                 >
                     {(status === 'unresolved' || status === 'all') && (
                         <>

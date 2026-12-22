@@ -107,8 +107,8 @@ function AllowedOrigins({
                 {origins.map((origin) => (
                     <li key={origin}>
                         <Badge
-                            variant="outline"
-                            className="font-mono break-all"
+                            variant="secondary"
+                            className="font-mono break-all text-foreground"
                         >
                             {origin}
                         </Badge>
@@ -153,8 +153,8 @@ export function KeyList({
                                 </KeyName>
                                 {key.scope && (
                                     <Badge
-                                        variant="outline"
-                                        className="font-mono"
+                                        variant="secondary"
+                                        className="font-mono text-foreground"
                                     >
                                         {key.scope}
                                     </Badge>
@@ -163,6 +163,7 @@ export function KeyList({
                                     variant={
                                         key.is_active ? 'success' : 'secondary'
                                     }
+                                    className="inset-ring-0"
                                 >
                                     {key.is_active ? 'Active' : 'Disabled'}
                                 </Badge>

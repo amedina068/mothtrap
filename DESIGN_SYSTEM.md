@@ -145,6 +145,7 @@ The spacing scale is the Tailwind 4 px scale. Use these named gaps.
 
 - The `main` element of `AppLayout` is the one content container. A page adds no side padding and does not center itself, so the content starts at the same x position on every page.
 - A form or a guide has a maximum width of `max-w-2xl`. A list page uses the full width.
+- Labels are a last resort. If the first option of a filter names the filter ("All levels"), the label is `sr-only`. If each row of a list repeats the same control, the label of that control is `sr-only`.
 - A table row is 48 px (`h-12`). The table heading row is 40 px. The UI has one density.
 - Put a table directly on the page background, not in a card.
 
@@ -169,7 +170,9 @@ If a rounded element is inside another rounded element, make the inner radius eq
 - The shadows are soft, have two layers, and have the gray hue. The dark theme has no shadows (each `--elevation-*` is empty).
 - Pair a shadow with `ring-1 ring-edge`, never with a solid border.
 - Use borders only for table rows and dividers (`border-border`). Fields use `inset-ring-input`.
-- Separate content with white space first, then a divider, then a card. Use a card only for a standalone item or a clickable item.
+- Separate content with white space first, then a background tint, then a divider, then a card. Use a card only for a standalone item or a clickable item.
+- Do not put a card on a raised surface. The main panel of the shell is raised, so the sections of a detail page have no card. A section is a heading and its content, with `gap-10` between sections.
+- To group a small set of values, for example the facts of an issue, use one `bg-muted/60` panel with no border, not one card for each value.
 
 ## Icons
 
@@ -188,7 +191,7 @@ The base components are the shadcn files in `resources/js/components/ui`. Mothtr
 | `Button` | Variants: `default` (primary), `secondary`, `outline`, `ghost`, `destructive`, `link`. Use the sizes `default` (40 px) and `sm` (32 px). `sm`, `xs` and the icon sizes grow to 40 px on touch screens. `loading` disables the button, sets `aria-busy` and shows a spinner. With `asChild`, `loading` cannot disable a link and shows no spinner. Do not use `loading` with `asChild`. |
 | `Input`, `Textarea`, `Select`, `NativeSelect` | 40 px tall, `inset-ring-input`, an inset focus ring. `aria-invalid` makes the edge red. |
 | `Card` | `bg-card`, `shadow-sm`, `ring-1 ring-edge`, `rounded-xl`, no border. |
-| `Badge` | Variants: `default`, `secondary`, `outline`, `destructive`, `destructive-solid`, `success`, `warning`, `info`. |
+| `Badge` | Variants: `default`, `secondary`, `outline`, `destructive`, `destructive-solid`, `success`, `warning`, `info`. A soft badge (`destructive`, `success`, `warning`, `info`) gets `inset-ring-0`, because the tint is the edge. A tag or a chip, for example a channel name or a key scope, uses `secondary` with `text-foreground`, not `outline`. |
 | `Table` | Muted headings, `text-body` cells, 48 px rows. Only a row with a link gets a hover background. `TableEmpty` is one full-width row for an empty table. |
 | `Dialog`, `DropdownMenu`, `Select` list | `bg-popover`, `shadow-lg`, `ring-1 ring-edge`. Menu items grow to 40 px on touch screens. |
 | `Tabs` | Muted triggers and a strong active trigger. The `line` variant underlines the active trigger in `--primary`. |
@@ -238,7 +241,7 @@ Each page task lists the states that apply to its page.
 | Partial | The loaded sections show. A deferred section shows its skeleton. |
 | Read-only | The actions do not show. A short note gives the reason. |
 
-An empty state has a dashed border and no illustration.
+An empty state has a `bg-muted/60` background, no border and no illustration.
 
 ## Feedback
 

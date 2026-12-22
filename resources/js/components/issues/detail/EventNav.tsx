@@ -82,7 +82,7 @@ export function EventNav({
         <nav
             ref={nav}
             aria-label="Events of the issue"
-            className="flex flex-col gap-3 rounded-xl bg-card px-4 py-3 shadow-sm ring-1 ring-edge sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-xl bg-muted/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
         >
             <div className="flex min-w-0 flex-col gap-1">
                 <div className="flex min-w-0 items-center gap-1">

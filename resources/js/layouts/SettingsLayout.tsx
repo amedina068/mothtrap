@@ -23,7 +23,8 @@ const accountNav: NavItem[] = [
 ];
 
 /**
- * The shell, the "Account" label and the account nav above a page.
+ * The shell and the account nav above a page. The breadcrumbs already
+ * name the "Account" area, so the nav has no visible label of its own.
  * Each account page owns its h1, so the focus after a navigation announces
  * the page. The nav is a row above the page, so the h1 starts at the same
  * x position as on every other page.
@@ -41,9 +42,6 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
         >
             <div className="flex flex-col gap-8">
                 <div className="flex flex-col gap-2">
-                    <p className="text-sm font-medium text-muted-foreground">
-                        Account
-                    </p>
                     <nav aria-label="Account" className="-ml-3">
                         <ul className="flex flex-wrap gap-1">
                             {accountNav.map((item) => {

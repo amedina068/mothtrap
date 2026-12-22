@@ -30,7 +30,7 @@ export function StatusBadge({
     return (
         <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
             {status === 'resolved' && (
-                <Badge variant="success" className="max-w-full">
+                <Badge variant="success" className="max-w-full inset-ring-0">
                     <CircleCheck aria-hidden="true" />
                     {resolvedInRelease ? (
                         <>
@@ -71,7 +71,7 @@ export function StatusBadge({
                 </Badge>
             )}
             {status === 'unresolved' && regression && (
-                <Badge variant="destructive">
+                <Badge variant="destructive" className="inset-ring-0">
                     <RotateCcw aria-hidden="true" />
                     Regression
                 </Badge>

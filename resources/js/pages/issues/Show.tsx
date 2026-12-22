@@ -101,7 +101,7 @@ export default function Show({
         >
             <Head title={issue.title} />
 
-            <div className="flex flex-col gap-8">
+            <div className="flex flex-col gap-10">
                 <div className="flex flex-col gap-6">
                     <IssueHeader
                         issue={issue}
