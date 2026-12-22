@@ -6,19 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Mothtrap v0.9.0 removes the support for the Sentry and Rollbar SDKs. This is a breaking change. The only ingest route is `POST /api/ingest/v1/batch` (protocol v1, `docs/ingest-v1.md`). Move each app to a Mothtrap SDK before you upgrade. `docs/UPGRADING.md`, "From v0.8 to v0.9", gives the steps.
+## [0.9.0] - 2026-12-21
 
-- The stored events and issues of Sentry or Rollbar origin stay, and the dashboard still shows them. No table or column is dropped, and v0.9.0 adds no migration. `EXPECTED_MIGRATION` does not change.
-- The same error from a Mothtrap SDK can make a new issue. An old Rollbar issue that occurs again from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
+Mothtrap v0.9.0 accepts only the Mothtrap SDKs. It removes the Sentry and Rollbar routes, so the only ingest route is `POST /api/ingest/v1/batch` (protocol v1, `docs/ingest-v1.md`). The ingest speaks protocol 1.3 (`protocol-v1.3.0` of `amedina068/mothtrap-protocol`) with linked exceptions and exception groups. The first-run page has setup snippets for React, Node.js and Python.
+
+**Breaking change.** A Sentry or Rollbar SDK gets `404` from v0.9.0, and Mothtrap keeps none of its events.
+
+CAUTION: Move each app to a Mothtrap SDK before you upgrade the server. Then stop each Sentry and Rollbar SDK that sends to Mothtrap.
+
+Read these upgrade notes before you upgrade. `docs/UPGRADING.md`, "From v0.8 to v0.9", gives the steps.
+
+- The Sentry routes `/api/{project_id}/envelope/` and `/api/{project_id}/store/`, the Rollbar route `/api/1/item/`, and the helper routes `/api/1/items/` and `/api/1/deploy/` answer the normal `404` of the app.
 - The v0.9.0 worker drops a spool record that a v0.8.0 server wrote for a Sentry or Rollbar route. The record counts as an invalid event. Stop the old SDKs, and let the worker empty the spool before the upgrade.
-- The rows of `project_keys` with `kind` = `sentry` or `rollbar` stay in the database. They open no route.
+- v0.9.0 adds no migration and no app variable. No table or column is dropped, and `EXPECTED_MIGRATION` does not change. Back up the `/data` volume before the upgrade, as for each upgrade. A downgrade is not tested.
+- The server ignores `MOTHTRAP_LEGACY_SUNSET` (and the old name `RUSTYBAR_LEGACY_SUNSET`). Remove it from the environment.
+- The stored events and issues of Sentry or Rollbar origin stay, and the dashboard still shows them.
+- The same error from a Mothtrap SDK can make a new issue. An old Rollbar issue that occurs again from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
+- An error of a Python app can make a new issue. This occurs only when the SDK sent no `in_app`, and a frame is in a Python library path that the old in-app rule did not know, for example `~/.pyenv/versions/3.12.4/lib/python3.12/`.
+- The rows of `project_keys` with `kind` = `sentry` or `rollbar` stay in the database. They open no route. The dashboard, the REST API, the MCP servers and the CLI do not show them.
+- The project `connection` object of the REST API, the MCP tools and the CLI JSON has no `dsn` and no `rollbar` field. A key object has no `dsn`. If a client reads these fields, change the client before the upgrade. The client CLI `mothtrap-cli` v0.2.0 works with no change.
+- `install` and `project:create` do not accept the flag `--legacy-keys`. If a script uses the flag, remove it before the upgrade.
+- The SDKs of protocol 1.2 keep working with no change. Protocol 1.3 does not change the grouping.
 
 ### Removed
 
 - The Sentry routes `/api/{project_id}/envelope/` and `/api/{project_id}/store/`, the Rollbar route `/api/1/item/`, and the helper routes `/api/1/items/` and `/api/1/deploy/`. A request to one of them gets the normal `404` of the app. Closes #18.
 - The deprecation middleware and its headers `Deprecation`, `Sunset` and `Link`. The variable `MOTHTRAP_LEGACY_SUNSET` (and the old name `RUSTYBAR_LEGACY_SUNSET`) is gone. If it is set, the server ignores it.
 - The Sentry and Rollbar CORS headers of the ingest, and the daily log warning for each Sentry key or Rollbar token.
-- The Sentry and Rollbar parsers and normalizers (`crates/ingest-core/src/normalize/sentry.rs`, `rollbar.rs` and `crates/ingest-core/src/envelope.rs`), and the fuzz targets `normalize_sentry` and `normalize_rollbar`. Closes #14.
+- The body reader of the Sentry and Rollbar routes: the decode of `multipart/form-data` and form bodies, and the shared byte budget of the bodies with no checked key.
+- The Sentry and Rollbar parsers and normalizers (`crates/ingest-core/src/normalize/sentry.rs`, `rollbar.rs` and `crates/ingest-core/src/envelope.rs`), and the fuzz targets `normalize_sentry`, `normalize_rollbar` and `envelope_parse`. Closes #14.
 - The grouping bridge between rollbar-php and the protocol v1, in both directions (`docs/event-model.md`, "Migration bridge" of v0.8.0).
 - The PHP 8.4 closure fallback (`Grouping::legacy` and the hashes of v0.3.3). The issue lookup is now the fingerprint, then the secondary hash. The fingerprint still reads each `{closure:...}` name as `{closure}`.
 - The SDK compat suite (`compat/`) and its two CI workflows, `compat.yml` and `compat-weekly.yml`. The contract suite of the protocol v1 stays.
@@ -33,22 +49,39 @@ Mothtrap v0.9.0 removes the support for the Sentry and Rollbar SDKs. This is a b
 
 - The ingest speaks protocol 1.3 (`protocol-v1.3.0` of `amedina068/mothtrap-protocol`). The answers have `Mothtrap-Protocol: 1.3`, and `/api/v1/me` gives `"protocol": "1.3"`. Protocol 1.3 adds four optional fields to `exceptions[].mechanism`: `source`, `exception_id`, `parent_id` and `is_exception_group`. The worker copies them into `mechanism` of the stored event, and the REST API and the MCP tools return them. An event with no `exception_id` is a chain, as before. The grouping does not change. The SDKs of protocol 1.2 keep working with no change.
 - The issue page shows the source of a linked exception and the type of its parent, for example "The `__cause__` of RuntimeError:". It marks an exception group with the badge "Exception group".
-- `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` are copies of the protocol at `protocol-v1.3.0`. `docs/event-model.md` lists `is_exception_group` and describes the link fields. The contract suite runs at `protocol-v1.3.0`.
+- `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` are copies of the protocol at `protocol-v1.3.0`. `docs/event-model.md` lists `is_exception_group` and describes the link fields. The contract suite runs at `protocol-v1.3.0`. The ingest OpenAPI document, the Postman collection and the README example give protocol 1.3.
 - The first-run page and the README show setup snippets for React (`@mothtrap/react`, `init` and `ErrorBoundary`), Node.js (`@mothtrap/node`, `init` and the Express `requestHandler()` and `errorHandler()`) and Python (`mothtrap`, `mothtrap.init(url=..., key=...)` and the Django app and middleware). The React snippet uses the browser key. The Node.js and Python snippets use the server key.
 - `/llms.txt` and `/skill.md` list `@mothtrap/node` and the Python package `mothtrap`. They say that the SDK packages are not on Packagist, npm or PyPI yet.
+- The `laravel` object of the REST API and the MCP tools can have two new keys: `queue_job.max_tries` and `command.expression`. The Laravel panel of the issue page shows them as "Max tries" and "Schedule".
 
 ### Changed
 
-- The demo data has the shape of the Mothtrap SDKs. `demo` seeds events of `mothtrap.php.laravel`, `mothtrap.php`, `mothtrap.javascript.vue`, `mothtrap.javascript.browser`, `mothtrap.javascript.node` and `mothtrap.python`, with the source of the ingest. One demo issue has linked exceptions and an exception group of protocol 1.3. The demo data is in `resources/data/demo-events.json`, so the Docker build does not copy `tests/fixtures/events`. The script tag of the browser snippet loads `@mothtrap/browser@0.4.0`, and its text says that the packages are not on npm yet. "Copy the trace" writes the link of each linked exception as the page shows it, for example "The `__cause__` of RefundError:". An exception with no source keeps "Caused by:". The badges "Unhandled", "App" and "Exception group" have no outline.
-- The client CLI `mothtrap-cli` v0.2.0 works with v0.9.0. `projects show` prints "-" in its "Sentry DSN" and "Rollbar token" rows.
-- README.md, INSTALL.md, ARCHITECTURE.md, CONTRIBUTING.md and the migration guides describe only the Mothtrap SDKs. The migration guides tell how to move an app to a Mothtrap SDK before the upgrade. `@mothtrap/react`, `@mothtrap/node` and the Python package `mothtrap` are in the list of SDKs. The migration guides tell how to move a Node.js app from `@sentry/node` or rollbar.js, and a Python app from `sentry-sdk` or `pyrollbar`.
-- The in-app rule knows the Python library paths. A frame of a `python` event with no `in_app` is not in-app when its path has a `site-packages` or `dist-packages` folder, a `lib/pythonX.Y` folder, a `Lib` folder of a Windows path, or a `<frozen ...>` folder. This covers the installs of pyenv, uv, Homebrew, conda and Windows. The frames of other platforms do not change, and the golden grouping table does not change. `docs/event-model.md`, "In-app frames", gives the rule.
-- After the upgrade, an error of a Python app can make a new issue. This occurs only when the SDK sent no `in_app`, and a frame of the stack trace is in a Python library path that the old rule did not know, for example `~/.pyenv/versions/3.12.4/lib/python3.12/`.
+- The in-app rule knows the Python library paths. A frame of a `python` event with no `in_app` is not in-app when its path has a `site-packages` or `dist-packages` folder, a `lib/pythonX.Y` folder, a `Lib` folder of a Windows path, or a `<frozen ...>` folder. This covers the installs of pyenv, uv, Homebrew, conda and Windows. The frames of other platforms do not change, and the golden grouping table does not change. `docs/event-model.md`, "In-app frames", gives the rule. The upgrade notes above tell when a Python error makes a new issue.
+- The demo data has the shape of the Mothtrap SDKs. `demo` seeds events of `mothtrap.php.laravel`, `mothtrap.php`, `mothtrap.javascript.vue`, `mothtrap.javascript.browser`, `mothtrap.javascript.node` and `mothtrap.python`, with the source of the ingest. One demo issue has linked exceptions and an exception group of protocol 1.3. The demo job event has the `command` and `os` contexts, the job id and the "Failed" breadcrumb, as mothtrap-laravel sends them. The demo data is in `resources/data/demo-events.json`, so the Docker build does not copy `tests/fixtures/events`.
+- The script tag of the browser snippet loads `@mothtrap/browser@0.4.0` with the SHA-384 hash of that release. Its text says that the packages are not on npm yet.
+- "Copy the trace" writes the link of each linked exception as the page shows it, for example "The `__cause__` of RefundError:". An exception with no source keeps "Caused by:".
+- The "Source" row of the issue page shows `mothtrap / batch` for a v1 event. The stored value and the JSON of the REST API stay `rustybar`.
+- The dashboard has fewer borders and cards, after the rules of Refactoring UI. `DESIGN_SYSTEM.md` has the new rules.
+  - The sections of the issue page have no card. The issue facts are one tinted panel, not four cards. The event navigation is a tinted bar.
+  - The tag summary has no card and no dividers, and the tags show in a grid. Tags and chips use the secondary badge, not the outline badge.
+  - An empty state has a muted background, not a dashed border. Soft badges have no inset ring. The badges "Unhandled", "App" and "Exception group" have no outline.
+  - The issue filters and the member rows keep their labels for screen readers only. The account navigation has no visible "Account" label, because the breadcrumbs name the area.
+  - The integration items use the card pattern. The bulk bar uses a ring with its shadow. The release page has the standard gap between the header and the sections.
 - The client CLI v0.2.0 has the device login. `/llms.txt`, `/skill.md`, INSTALL.md, README.md and the instructions of the product MCP server show `mothtrap auth login --url <url>` as the first way to log in. `echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url <url> --with-token` is the second way, for CI, with no browser, or on Mothtrap v0.7.0. The docs say that the client CLI needs Mothtrap v0.7.0 or later, and that the device login, the project slugs and short ids in paths, and `issues assign --to <email>` need Mothtrap v0.8.0 or later. The README part "Device login" says that the client CLI v0.2.0 and later versions have the device login.
+- The client CLI `mothtrap-cli` v0.2.0 works with v0.9.0. `projects show` prints "-" in its "Sentry DSN" and "Rollbar token" rows.
+- README.md, INSTALL.md, ARCHITECTURE.md, AGENTS.md, CONTRIBUTING.md, SECURITY.md, SUPPORT.md and the migration guides describe only the Mothtrap SDKs and the protocol v1. `@mothtrap/react`, `@mothtrap/node` and the Python package `mothtrap` are in the list of SDKs. The migration guides tell how to move an app to a Mothtrap SDK before the upgrade. They tell how to move a Node.js app from `@sentry/node` or rollbar.js, and a Python app from `sentry-sdk` or `pyrollbar`.
+- `docs/event-model.md`, `docs/ingest-v1.md` and `docs/schema.md` do not describe the Sentry and Rollbar input, the grouping bridge and the closure fallback. They describe the stored events and the keys of v0.8.0 and older.
+- `ingest.last_minute.client_discarded` of `/healthz` stays `0`. It counted the Sentry `client_report` items.
 
 ### Fixed
 
-- The Laravel panel of the issue page reads the contexts of the Mothtrap Laravel SDK: `framework`, `job`, `command` and `schedule`. Before, the panel of a Mothtrap event showed only the job name and no Laravel version. Now it shows the Laravel version, the PHP version, the job (name, queue, connection, attempt, max tries and id), the route or the command, and the cron expression of a scheduled task. The stored events of sentry-laravel and rollbar-laravel show as before. The `laravel` object of the REST API and the MCP tools can have two new keys: `queue_job.max_tries` and `command.expression`. The "Source" row of the issue page shows `mothtrap / batch` for a v1 event. The stored value and the JSON of the REST API stay `rustybar`. The demo job event has the `command` and `os` contexts and the job id, as mothtrap-laravel sends them.
+- The Laravel panel of the issue page reads the contexts of the Mothtrap Laravel SDK: `framework`, `job`, `command` and `schedule`. Before, the panel of a Mothtrap event showed only the job name and no Laravel version. Now it shows the Laravel version, the PHP version, the job (name, queue, connection, attempt, max tries and id), the route or the command, and the cron expression of a scheduled task. The stored events of sentry-laravel and rollbar-laravel show as before.
+
+### Internal
+
+- The new fuzz target `normalize_mothtrap` fuzzes the v1 event item, and the weekly fuzz job runs it. The `scrub` target reads a v1 event item.
+- `scripts/test-image.sh`, `scripts/load-test.py`, `scripts/sizing-bench.py` and the QA pack in `qa/` use the protocol v1. `test-image.sh` checks that the removed routes answer `404`.
+- `scripts/test-upgrade.sh` sends the first event to the old image with its DSN. After the upgrade, it checks that the old DSN gets `404`, and that a v1 event with the browser key makes a new issue. `scripts/test-upgrade.sh --from-rust v0.8.0` tests the upgrade from v0.8.0, and CI runs it.
 
 ## [0.8.0] - 2026-12-19
 
@@ -936,7 +969,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/amedina068/mothtrap/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/amedina068/mothtrap/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/amedina068/mothtrap/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/amedina068/mothtrap/compare/v0.5.0...v0.6.0

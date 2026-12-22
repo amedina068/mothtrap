@@ -375,7 +375,7 @@ jobs:
 
       # The v0.2.0 image (PHP) writes the data. The new image starts on the
       # same volume, reads the key file and the encrypted settings, and
-      # accepts the old DSN.
+      # answers 404 to the old DSN.
       - name: Test the upgrade from v0.2.0
         run: scripts/test-upgrade.sh mothtrap:ci ghcr.io/amedina068/rustybar:0.2.0
 
@@ -399,10 +399,15 @@ jobs:
       - name: Test the upgrade from v0.6.0
         run: scripts/test-upgrade.sh --from-rust v0.6.0 mothtrap:ci
 
-      # The last release. It has the API tokens page, GET /api/v1/me and the
-      # REST route for deploys.
+      # The release with the API tokens page, GET /api/v1/me and the REST
+      # route for deploys.
       - name: Test the upgrade from v0.7.0
         run: scripts/test-upgrade.sh --from-rust v0.7.0 mothtrap:ci
+
+      # The last release. It has the device login, and it is the last release
+      # with the Sentry and Rollbar routes.
+      - name: Test the upgrade from v0.8.0
+        run: scripts/test-upgrade.sh --from-rust v0.8.0 mothtrap:ci
 
       - name: Build the binary stage (arm64, no QEMU)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

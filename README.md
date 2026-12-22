@@ -69,7 +69,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 These features are not in Mothtrap yet:
 
-- **v0.9 or later:** cron monitors (check-ins) and user feedback.
+- **v0.10 or later:** cron monitors (check-ins) and user feedback.
 - **Source maps:** debug ids in the ingest protocol v1, and a Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps.
 - **Later:** spike protection, a simple search (`is:unresolved release:1.2`), and these integrations:
   - Ticket creation in Jira.
