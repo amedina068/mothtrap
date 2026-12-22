@@ -340,11 +340,28 @@ async fn demo_seeds_a_demo_organization(app: Application) -> laravel::Result<()>
         assert!(email.ends_with("@example.com"), "{email}");
     }
 
-    // Each stored payload decodes, and its event id is the column value.
+    // Each stored payload decodes, and its event id is the column value. Each payload is an event of
+    // a Mothtrap SDK, with the source of the ingest and the fields of the model.
+    let mut linked = false;
+
     for event in Event::query().get().await? {
-        let payload = event_payload::decode(&event.payload).expect("the payload decodes");
+        let payload = Value::Object(event_payload::decode(&event.payload).expect("the payload decodes"));
         assert_eq!(payload["event_id"], event.event_id.to_string());
+        let sdk = payload["sdk"]["name"].as_str().unwrap_or_default();
+        assert!(sdk.starts_with("mothtrap."), "{sdk}");
+        assert_eq!(
+            payload["source"],
+            json!({ "protocol": "rustybar", "endpoint": "batch" })
+        );
+        let exceptions = payload["exception"]["values"].as_array().cloned().unwrap_or_default();
+        linked |= exceptions.iter().any(|exception| {
+            let mechanism = &exception["mechanism"];
+            mechanism["source"].is_string() && mechanism["parent_id"].is_u64() && mechanism["exception_id"].is_u64()
+        });
+        serde_json::from_value::<ingest_core::model::Event>(payload).expect("a model event");
     }
+
+    assert!(linked, "one demo event has linked exceptions of protocol 1.3");
 
     // The issue pages of the dashboard read the rows in the format of the ingest.
     let owner = User::query()

@@ -1,0 +1,787 @@
+{
+    "laravel-queue-job": {
+        "sdk": {
+            "name": "mothtrap.php.laravel",
+            "version": "0.3.0",
+            "integrations": [
+                "exception_handler",
+                "log_channel",
+                "queue",
+                "console"
+            ],
+            "packages": [
+                {
+                    "name": "composer:mothtrap/mothtrap-laravel",
+                    "version": "0.3.0"
+                },
+                { "name": "composer:mothtrap/mothtrap-php", "version": "0.4.0" }
+            ]
+        },
+        "data": {
+            "level": "error",
+            "platform": "php",
+            "transaction": "App\\Jobs\\SendInvoiceEmail",
+            "server_name": "worker-1",
+            "exceptions": [
+                {
+                    "type": "RuntimeException",
+                    "message": "Invoice 1042 has no customer email.",
+                    "mechanism": {
+                        "type": "laravel.exception_handler",
+                        "handled": true
+                    },
+                    "frames": [
+                        {
+                            "function": "App\\Services\\InvoiceMailer::send",
+                            "file": "app/Services/InvoiceMailer.php",
+                            "abs_path": "/var/www/html/app/Services/InvoiceMailer.php",
+                            "line": 27,
+                            "in_app": true,
+                            "context": {
+                                "pre": [
+                                    "    public function send(Invoice $invoice): void",
+                                    "    {",
+                                    "        if ($invoice->customer->email === null) {"
+                                ],
+                                "line": "            throw new RuntimeException(\"Invoice {$invoice->id} has no customer email.\");",
+                                "post": ["        }", ""]
+                            }
+                        },
+                        {
+                            "function": "App\\Jobs\\SendInvoiceEmail::handle",
+                            "file": "app/Jobs/SendInvoiceEmail.php",
+                            "abs_path": "/var/www/html/app/Jobs/SendInvoiceEmail.php",
+                            "line": 38,
+                            "in_app": true,
+                            "context": {
+                                "pre": [
+                                    "    public function handle(InvoiceMailer $mailer): void",
+                                    "    {",
+                                    "        $invoice = Invoice::findOrFail($this->invoiceId);"
+                                ],
+                                "line": "        $mailer->send($invoice);",
+                                "post": ["    }", "}"]
+                            }
+                        },
+                        {
+                            "function": "Illuminate\\Queue\\CallQueuedHandler::call",
+                            "file": "vendor/laravel/framework/src/Illuminate/Queue/CallQueuedHandler.php",
+                            "abs_path": "/var/www/html/vendor/laravel/framework/src/Illuminate/Queue/CallQueuedHandler.php",
+                            "line": 135,
+                            "in_app": false
+                        },
+                        {
+                            "function": "Illuminate\\Queue\\Worker::process",
+                            "file": "vendor/laravel/framework/src/Illuminate/Queue/Worker.php",
+                            "abs_path": "/var/www/html/vendor/laravel/framework/src/Illuminate/Queue/Worker.php",
+                            "line": 443,
+                            "in_app": false,
+                            "context": {
+                                "pre": [
+                                    "",
+                                    "            $this->raiseBeforeJobEvent($connectionName, $job);",
+                                    ""
+                                ],
+                                "line": "            $job->fire();",
+                                "post": [
+                                    "",
+                                    "            $this->raiseAfterJobEvent($connectionName, $job);"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ],
+            "breadcrumbs": [
+                {
+                    "type": "default",
+                    "category": "queue.job",
+                    "message": "Processing App\\Jobs\\SendInvoiceEmail",
+                    "level": "info"
+                },
+                {
+                    "type": "query",
+                    "category": "db.sql.query",
+                    "message": "select * from \"invoices\" where \"id\" = ? limit 1",
+                    "level": "info",
+                    "data": { "connection": "pgsql", "duration_ms": 1.25 }
+                }
+            ],
+            "user": { "id": 42, "email": "ana@example.com" },
+            "contexts": {
+                "runtime": {
+                    "name": "php",
+                    "version": "8.4.28",
+                    "sapi": "cli"
+                },
+                "framework": { "name": "laravel", "version": "13.17.0" },
+                "job": {
+                    "name": "App\\Jobs\\SendInvoiceEmail",
+                    "queue": "emails",
+                    "connection": "redis",
+                    "attempts": 3,
+                    "max_tries": 3
+                }
+            },
+            "trace": {
+                "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+                "span_id": "00f067aa0ba902b7"
+            },
+            "tags": { "tenant": "acme" }
+        }
+    },
+    "laravel-request": {
+        "sdk": {
+            "name": "mothtrap.php.laravel",
+            "version": "0.3.0",
+            "integrations": [
+                "exception_handler",
+                "log_channel",
+                "queue",
+                "console"
+            ],
+            "packages": [
+                {
+                    "name": "composer:mothtrap/mothtrap-laravel",
+                    "version": "0.3.0"
+                },
+                { "name": "composer:mothtrap/mothtrap-php", "version": "0.4.0" }
+            ]
+        },
+        "data": {
+            "level": "error",
+            "platform": "php",
+            "transaction": "POST /checkout/pay",
+            "server_name": "web-1",
+            "exceptions": [
+                {
+                    "type": "App\\Exceptions\\PaymentDeclined",
+                    "message": "The bank declined card [Filtered].",
+                    "mechanism": {
+                        "type": "laravel.exception_handler",
+                        "handled": false
+                    },
+                    "frames": [
+                        {
+                            "function": "App\\Http\\Controllers\\CheckoutController::pay",
+                            "file": "app/Http/Controllers/CheckoutController.php",
+                            "abs_path": "/var/www/html/app/Http/Controllers/CheckoutController.php",
+                            "line": 51,
+                            "in_app": true,
+                            "context": {
+                                "pre": [
+                                    "    public function pay(PayRequest $request): RedirectResponse",
+                                    "    {"
+                                ],
+                                "line": "        $this->gateway->charge($request->validated());",
+                                "post": [
+                                    "",
+                                    "        return to_route('orders.show', $request->order);"
+                                ]
+                            },
+                            "vars": { "api_key": "[Filtered]", "amount": 12990 }
+                        },
+                        {
+                            "function": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
+                            "file": "vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+                            "abs_path": "/var/www/html/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php",
+                            "line": 46,
+                            "in_app": false
+                        }
+                    ]
+                }
+            ],
+            "breadcrumbs": [
+                {
+                    "type": "http",
+                    "category": "http.client",
+                    "level": "error",
+                    "data": {
+                        "method": "POST",
+                        "url": "https://payments.example.com/v1/charges",
+                        "status_code": 402
+                    }
+                }
+            ],
+            "user": {
+                "id": 42,
+                "email": "ana@example.com",
+                "ip_address": "203.0.113.9"
+            },
+            "request": {
+                "method": "POST",
+                "url": "https://shop.example.com/checkout/pay",
+                "query": { "token": "[Filtered]", "page": "2" },
+                "headers": {
+                    "Accept": "application/json",
+                    "Authorization": "[Filtered]",
+                    "Cookie": "[Filtered]",
+                    "X-Csrf-Token": "[Filtered]"
+                },
+                "body": {
+                    "email": "[Filtered]",
+                    "password": "[Filtered]",
+                    "card_number": "[Filtered]",
+                    "note": "Use card [Filtered] next time"
+                }
+            },
+            "contexts": {
+                "runtime": {
+                    "name": "php",
+                    "version": "8.4.28",
+                    "sapi": "fpm-fcgi"
+                },
+                "framework": {
+                    "name": "laravel",
+                    "version": "13.17.0",
+                    "route_name": "checkout.pay",
+                    "route_uri": "checkout/pay",
+                    "action": "App\\Http\\Controllers\\CheckoutController@pay"
+                },
+                "billing": { "plan": "pro", "stripe_secret": "[Filtered]" }
+            },
+            "extra": { "client_secret": "[Filtered]", "retry": 1 }
+        }
+    },
+    "php-message": {
+        "sdk": {
+            "name": "mothtrap.php",
+            "version": "0.4.0",
+            "packages": [
+                { "name": "composer:mothtrap/mothtrap-php", "version": "0.4.0" }
+            ]
+        },
+        "data": {
+            "level": "warning",
+            "platform": "php",
+            "logger": "billing",
+            "server_name": "billing-1",
+            "message": {
+                "formatted": "Retrying charge 3 of 5 for order 1042",
+                "template": "Retrying charge %d of %d for order %d",
+                "params": [3, 5, 1042]
+            },
+            "contexts": {
+                "runtime": { "name": "php", "version": "8.4.28", "sapi": "cli" }
+            },
+            "tags": { "provider": "stripe" }
+        }
+    },
+    "vue-error": {
+        "sdk": {
+            "name": "mothtrap.javascript.vue",
+            "version": "0.4.0",
+            "integrations": [
+                "vue.error_handler",
+                "onerror",
+                "onunhandledrejection",
+                "breadcrumbs"
+            ],
+            "packages": [
+                { "name": "npm:@mothtrap/vue", "version": "0.4.0" },
+                { "name": "npm:@mothtrap/browser", "version": "0.4.0" }
+            ]
+        },
+        "data": {
+            "level": "error",
+            "platform": "javascript",
+            "exceptions": [
+                {
+                    "type": "TypeError",
+                    "message": "Cannot read properties of undefined (reading 'total')",
+                    "mechanism": {
+                        "type": "vue.error_handler",
+                        "handled": false
+                    },
+                    "frames": [
+                        {
+                            "function": "submitOrder",
+                            "abs_path": "https://shop.example.com/assets/app-9b8c7d.js",
+                            "file": "https://shop.example.com/assets/app-9b8c7d.js",
+                            "line": 1,
+                            "column": 10423,
+                            "in_app": true
+                        },
+                        {
+                            "function": "callWithAsyncErrorHandling",
+                            "abs_path": "https://shop.example.com/assets/vendor-3f2a1c.js",
+                            "file": "https://shop.example.com/assets/vendor-3f2a1c.js",
+                            "line": 1,
+                            "column": 28455,
+                            "in_app": false
+                        }
+                    ]
+                }
+            ],
+            "breadcrumbs": [
+                {
+                    "type": "navigation",
+                    "category": "navigation",
+                    "level": "info",
+                    "data": { "from": "/cart", "to": "/checkout?step=payment" }
+                },
+                {
+                    "type": "http",
+                    "category": "fetch",
+                    "level": "warning",
+                    "data": {
+                        "method": "POST",
+                        "url": "/api/orders",
+                        "status_code": 422
+                    }
+                },
+                {
+                    "type": "debug",
+                    "category": "console",
+                    "message": "Order form invalid",
+                    "level": "info"
+                },
+                {
+                    "type": "user",
+                    "category": "ui.click",
+                    "message": "button#place-order.btn.btn-primary",
+                    "level": "info"
+                }
+            ],
+            "user": { "id": "u_8812", "ip_address": "203.0.113.24" },
+            "request": {
+                "url": "https://shop.example.com/checkout?step=payment",
+                "headers": {
+                    "Referer": "https://shop.example.com/cart",
+                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+                }
+            },
+            "contexts": {
+                "framework": {
+                    "name": "vue",
+                    "version": "3.5.25",
+                    "component": "CheckoutForm",
+                    "lifecycle_hook": "setup function"
+                }
+            },
+            "trace": {
+                "trace_id": "9a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                "span_id": "a1b2c3d4e5f60718"
+            }
+        }
+    },
+    "browser-error": {
+        "sdk": {
+            "name": "mothtrap.javascript.browser",
+            "version": "0.4.0",
+            "integrations": ["onerror", "onunhandledrejection", "breadcrumbs"],
+            "packages": [
+                { "name": "npm:@mothtrap/browser", "version": "0.4.0" }
+            ]
+        },
+        "data": {
+            "level": "error",
+            "platform": "javascript",
+            "exceptions": [
+                {
+                    "type": "ReferenceError",
+                    "message": "dataLayer is not defined",
+                    "mechanism": { "type": "onerror", "handled": false },
+                    "frames": [
+                        {
+                            "function": "track",
+                            "abs_path": "https://shop.example.com/assets/analytics-51ce0a.js",
+                            "file": "https://shop.example.com/assets/analytics-51ce0a.js",
+                            "line": 1,
+                            "column": 812,
+                            "in_app": true
+                        },
+                        {
+                            "function": "HTMLDocument.<anonymous>",
+                            "abs_path": "https://shop.example.com/assets/app-9b8c7d.js",
+                            "file": "https://shop.example.com/assets/app-9b8c7d.js",
+                            "line": 1,
+                            "column": 2290,
+                            "in_app": true
+                        }
+                    ]
+                }
+            ],
+            "breadcrumbs": [
+                {
+                    "type": "navigation",
+                    "category": "navigation",
+                    "level": "info",
+                    "data": { "from": "/", "to": "/checkout" }
+                }
+            ],
+            "request": {
+                "url": "https://shop.example.com/checkout",
+                "headers": {
+                    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_2) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15"
+                }
+            },
+            "tags": { "widget": "payment" }
+        }
+    },
+    "browser-message": {
+        "sdk": {
+            "name": "mothtrap.javascript.browser",
+            "version": "0.4.0",
+            "integrations": ["onerror", "onunhandledrejection", "breadcrumbs"],
+            "packages": [
+                { "name": "npm:@mothtrap/browser", "version": "0.4.0" }
+            ]
+        },
+        "data": {
+            "level": "warning",
+            "platform": "javascript",
+            "message": {
+                "formatted": "Payment widget did not load in 10 seconds"
+            },
+            "request": {
+                "url": "https://shop.example.com/checkout?step=payment",
+                "headers": {
+                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+                }
+            },
+            "tags": { "widget": "payment" }
+        }
+    },
+    "node-rejection": {
+        "sdk": {
+            "name": "mothtrap.javascript.node",
+            "version": "0.4.0",
+            "integrations": [
+                "onuncaughtexception",
+                "onunhandledrejection",
+                "http"
+            ],
+            "packages": [{ "name": "npm:@mothtrap/node", "version": "0.4.0" }]
+        },
+        "data": {
+            "level": "error",
+            "platform": "node",
+            "server_name": "worker-7f9c",
+            "exceptions": [
+                {
+                    "type": "AxiosError",
+                    "message": "Request failed with status code 503",
+                    "mechanism": {
+                        "type": "onunhandledrejection",
+                        "handled": false
+                    },
+                    "frames": [
+                        {
+                            "function": "deliverWebhook",
+                            "module": "src.webhooks:deliver",
+                            "file": "/app/src/webhooks/deliver.js",
+                            "abs_path": "/app/src/webhooks/deliver.js",
+                            "line": 42,
+                            "column": 22,
+                            "in_app": true,
+                            "context": {
+                                "pre": [
+                                    "export async function deliverWebhook(hook, payload) {",
+                                    "  const body = JSON.stringify(payload);"
+                                ],
+                                "line": "  const response = await http.post(hook.url, body, { timeout: 5000 });",
+                                "post": ["  return response.status;", "}"]
+                            }
+                        },
+                        {
+                            "function": "settle",
+                            "module": "axios.lib.core:settle",
+                            "file": "/app/node_modules/axios/lib/core/settle.js",
+                            "abs_path": "/app/node_modules/axios/lib/core/settle.js",
+                            "line": 19,
+                            "column": 12,
+                            "in_app": false
+                        },
+                        {
+                            "function": "process.processTicksAndRejections",
+                            "module": "task_queues",
+                            "file": "node:internal/process/task_queues",
+                            "line": 105,
+                            "column": 5,
+                            "in_app": false
+                        }
+                    ]
+                }
+            ],
+            "breadcrumbs": [
+                {
+                    "type": "http",
+                    "category": "http",
+                    "level": "error",
+                    "data": {
+                        "method": "POST",
+                        "url": "https://hooks.example.com/orders",
+                        "status_code": 503
+                    }
+                }
+            ],
+            "contexts": {
+                "runtime": { "name": "node", "version": "v22.12.0" },
+                "os": { "name": "linux", "version": "6.12.48" }
+            },
+            "tags": { "queue": "webhooks" },
+            "extra": { "hook_id": 318, "attempt": 5 },
+            "fingerprint": ["{{ default }}", "webhook-delivery"]
+        }
+    },
+    "python-exception-group": {
+        "sdk": {
+            "name": "mothtrap.python",
+            "version": "0.1.0",
+            "integrations": ["django", "logging", "excepthook", "threading"],
+            "packages": [{ "name": "pypi:mothtrap", "version": "0.1.0" }]
+        },
+        "data": {
+            "level": "error",
+            "platform": "python",
+            "logger": "django.request",
+            "transaction": "/orders/{order_id}/refund",
+            "server_name": "web-3",
+            "exceptions": [
+                {
+                    "type": "RefundError",
+                    "message": "The refund is larger than the payment.",
+                    "module": "shop.refunds",
+                    "mechanism": {
+                        "type": "django",
+                        "handled": false,
+                        "exception_id": 0
+                    },
+                    "frames": [
+                        {
+                            "function": "refund",
+                            "module": "shop.refunds",
+                            "file": "shop/refunds.py",
+                            "abs_path": "/srv/app/shop/refunds.py",
+                            "line": 48,
+                            "in_app": true,
+                            "context": {
+                                "pre": [
+                                    "    try:",
+                                    "        await try_gateways(order, amount)",
+                                    "    except* GatewayError as group:"
+                                ],
+                                "line": "        raise RefundError(\"The refund is larger than the payment.\") from group",
+                                "post": ["    return order"]
+                            },
+                            "vars": {
+                                "order": "<Order: 1042>",
+                                "amount": "129.90"
+                            }
+                        },
+                        {
+                            "function": "refund_order",
+                            "module": "shop.views",
+                            "file": "shop/views.py",
+                            "abs_path": "/srv/app/shop/views.py",
+                            "line": 64,
+                            "in_app": true,
+                            "context": {
+                                "line": "    order = await refunds.refund(order, amount)"
+                            },
+                            "vars": { "order_id": "1042" }
+                        },
+                        {
+                            "function": "_get_response_async",
+                            "module": "django.core.handlers.base",
+                            "file": "django/core/handlers/base.py",
+                            "abs_path": "/usr/local/lib/python3.13/site-packages/django/core/handlers/base.py",
+                            "line": 253,
+                            "in_app": false
+                        }
+                    ]
+                },
+                {
+                    "type": "ExceptionGroup",
+                    "message": "unhandled errors in a TaskGroup (2 sub-exceptions)",
+                    "mechanism": {
+                        "type": "chained",
+                        "source": "__cause__",
+                        "exception_id": 1,
+                        "parent_id": 0,
+                        "is_exception_group": true
+                    },
+                    "frames": [
+                        {
+                            "function": "try_gateways",
+                            "module": "shop.refunds",
+                            "file": "shop/refunds.py",
+                            "abs_path": "/srv/app/shop/refunds.py",
+                            "line": 31,
+                            "in_app": true,
+                            "context": {
+                                "pre": [
+                                    "async def try_gateways(order, amount):"
+                                ],
+                                "line": "    async with asyncio.TaskGroup() as group:",
+                                "post": [
+                                    "        group.create_task(stripe.refund(order, amount))",
+                                    "        group.create_task(adyen.refund(order, amount))"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "GatewayError",
+                    "message": "Stripe refused the refund: amount_too_large",
+                    "module": "shop.gateways",
+                    "mechanism": {
+                        "type": "chained",
+                        "source": "exceptions[0]",
+                        "exception_id": 2,
+                        "parent_id": 1
+                    },
+                    "frames": [
+                        {
+                            "function": "refund",
+                            "module": "shop.gateways.stripe",
+                            "file": "shop/gateways/stripe.py",
+                            "abs_path": "/srv/app/shop/gateways/stripe.py",
+                            "line": 77,
+                            "in_app": true,
+                            "context": {
+                                "line": "        raise GatewayError(f\"Stripe refused the refund: {error.code}\")"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "TimeoutError",
+                    "message": "Adyen did not answer in 10 seconds.",
+                    "mechanism": {
+                        "type": "chained",
+                        "source": "exceptions[1]",
+                        "exception_id": 3,
+                        "parent_id": 1
+                    },
+                    "frames": [
+                        {
+                            "function": "refund",
+                            "module": "shop.gateways.adyen",
+                            "file": "shop/gateways/adyen.py",
+                            "abs_path": "/srv/app/shop/gateways/adyen.py",
+                            "line": 52,
+                            "in_app": true,
+                            "context": {
+                                "line": "        async with asyncio.timeout(10):"
+                            }
+                        }
+                    ]
+                }
+            ],
+            "breadcrumbs": [
+                {
+                    "type": "query",
+                    "category": "query",
+                    "message": "SELECT \"shop_order\".\"id\", \"shop_order\".\"total\" FROM \"shop_order\" WHERE \"shop_order\".\"id\" = %s",
+                    "level": "info",
+                    "data": { "db.system": "postgresql" }
+                }
+            ],
+            "user": {
+                "id": "5521",
+                "email": "support@example.com",
+                "ip_address": "198.51.100.40"
+            },
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.com/orders/1042/refund",
+                "headers": {
+                    "Content-Type": "application/json",
+                    "Host": "api.example.com",
+                    "User-Agent": "shop-admin/3.1"
+                },
+                "body": { "amount": "129.90", "reason": "duplicate" }
+            },
+            "contexts": {
+                "runtime": { "name": "CPython", "version": "3.13.1" },
+                "framework": { "name": "django", "version": "5.2.9" }
+            },
+            "trace": {
+                "trace_id": "0af7651916cd43dd8448eb211c80319c",
+                "span_id": "b7ad6b7169203331"
+            },
+            "tags": { "region": "us-east-1" }
+        }
+    },
+    "python-chain": {
+        "sdk": {
+            "name": "mothtrap.python",
+            "version": "0.1.0",
+            "integrations": ["django", "logging", "excepthook", "threading"],
+            "packages": [{ "name": "pypi:mothtrap", "version": "0.1.0" }]
+        },
+        "data": {
+            "level": "error",
+            "platform": "python",
+            "logger": "django.request",
+            "transaction": "/prices/convert",
+            "server_name": "web-2",
+            "exceptions": [
+                {
+                    "type": "KeyError",
+                    "message": "'currency'",
+                    "mechanism": {
+                        "type": "django",
+                        "handled": false,
+                        "exception_id": 0
+                    },
+                    "frames": [
+                        {
+                            "function": "convert",
+                            "module": "shop.prices",
+                            "file": "shop/prices.py",
+                            "abs_path": "/srv/app/shop/prices.py",
+                            "line": 22,
+                            "in_app": true,
+                            "context": {
+                                "pre": [
+                                    "    except RateError:",
+                                    "        rates = fallback_rates()"
+                                ],
+                                "line": "    return amount * rates[request.GET[\"currency\"]]",
+                                "post": [""]
+                            },
+                            "vars": { "amount": "19.90" }
+                        }
+                    ]
+                },
+                {
+                    "type": "RateError",
+                    "message": "The rate service answered 503.",
+                    "module": "shop.rates",
+                    "mechanism": {
+                        "type": "chained",
+                        "source": "__context__",
+                        "exception_id": 1,
+                        "parent_id": 0
+                    },
+                    "frames": [
+                        {
+                            "function": "fetch_rates",
+                            "module": "shop.rates",
+                            "file": "shop/rates.py",
+                            "abs_path": "/srv/app/shop/rates.py",
+                            "line": 14,
+                            "in_app": true,
+                            "context": {
+                                "line": "        raise RateError(f\"The rate service answered {response.status_code}.\")"
+                            }
+                        }
+                    ]
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "https://api.example.com/prices/convert?amount=19.90",
+                "headers": { "Host": "api.example.com" }
+            },
+            "contexts": {
+                "runtime": { "name": "CPython", "version": "3.13.1" },
+                "framework": { "name": "django", "version": "5.2.9" }
+            }
+        }
+    }
+}

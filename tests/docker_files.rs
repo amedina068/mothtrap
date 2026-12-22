@@ -298,15 +298,7 @@ fn the_compose_files_offer_postgres_17_behind_a_profile() {
 fn the_build_context_has_no_build_output_and_no_agent_files() {
     let ignore = file(".dockerignore");
 
-    for path in [
-        "target",
-        "node_modules",
-        "storage",
-        "tests",
-        "!tests/fixtures/events",
-        "AGENTS.md",
-        "CLAUDE.md",
-    ] {
+    for path in ["target", "node_modules", "storage", "tests", "AGENTS.md", "CLAUDE.md"] {
         assert!(
             ignore.lines().any(|line| line == path),
             ".dockerignore has no line {path}"

@@ -88,6 +88,6 @@ qa/down.sh --all      # every container and volume with the label qa.council=1
 
 `qa/down.sh` refuses a container or a volume that does not have the label `qa.council=1`.
 
-## Known problem: demo fixtures
+## Demo events
 
-`demo` reads the files in `tests/fixtures/events/`. The `.dockerignore` file keeps `tests/` out of the image, so the demo command fails in every container, also in the published `0.1.0` image. Until the image ships the fixtures, `qa/up.sh` copies them from the checkout into the container before it runs the demo.
+The binary holds the event templates of `demo` (`resources/data/demo-events.json`). The image needs no `tests/` folder. The demo command fails in the published `0.1.0` image.

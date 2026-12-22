@@ -161,4 +161,63 @@ describe('traceText', () => {
             'RuntimeException: Boom',
         );
     });
+
+    it('writes the link of each exception as the page shows it', () => {
+        const linked = (
+            type: string,
+            mechanism: Record<string, unknown>,
+        ): ExceptionValue => ({
+            type,
+            value: 'Boom',
+            module: null,
+            mechanism,
+            frames: [],
+        });
+
+        expect(
+            traceText([
+                linked('ExceptionGroup', {
+                    type: 'excepthook',
+                    exception_id: 0,
+                    is_exception_group: true,
+                }),
+                linked('ValueError', {
+                    type: 'chained',
+                    source: 'exceptions[0]',
+                    exception_id: 1,
+                    parent_id: 0,
+                }),
+                linked('ConnectionError', {
+                    type: 'chained',
+                    source: '__cause__',
+                    exception_id: 2,
+                    parent_id: 0,
+                }),
+                linked('OSError', { type: 'chained' }),
+            ]).split('\n\n'),
+        ).toEqual([
+            'ExceptionGroup: Boom',
+            'The exceptions[0] of ExceptionGroup: ValueError: Boom',
+            'The __cause__ of ExceptionGroup: ConnectionError: Boom',
+            'Caused by: OSError: Boom',
+        ]);
+    });
+
+    it('names the parent exception when its type is not known', () => {
+        expect(
+            traceText([
+                { ...exception, type: null, mechanism: { exception_id: 0 } },
+                {
+                    ...exception,
+                    frames: [],
+                    mechanism: {
+                        type: 'chained',
+                        source: 'cause',
+                        exception_id: 1,
+                        parent_id: 0,
+                    },
+                },
+            ]).split('\n\n')[1],
+        ).toBe('The cause of the parent exception: RuntimeException: Boom');
+    });
 });

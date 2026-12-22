@@ -19,7 +19,7 @@ const event = {
     server_name: 'web-1',
     logger: '',
     fingerprint: ['{{ default }}', 'checkout'],
-    sdk: { name: 'sentry.php', version: '4.10.0' },
+    sdk: { name: 'mothtrap.php', version: '0.4.0' },
     source: null,
 } as unknown as EventSummary;
 
@@ -72,7 +72,7 @@ describe('EventPanel', () => {
             'SDK',
         ]);
         expect(screen.getByText('{{ default }}, checkout')).toBeInTheDocument();
-        expect(screen.getByText('sentry.php 4.10.0')).toBeInTheDocument();
+        expect(screen.getByText('mothtrap.php 0.4.0')).toBeInTheDocument();
         expect(document.querySelector('time')).toHaveAttribute(
             'datetime',
             '2026-12-12T09:30:00.000Z',
