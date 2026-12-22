@@ -27,7 +27,7 @@ function Fact({
         <div
             aria-live={live ? 'polite' : undefined}
             aria-atomic={live ? true : undefined}
-            className="flex min-w-0 flex-col gap-1 rounded-xl bg-card px-4 py-3 shadow-sm ring-1 ring-edge"
+            className="flex min-w-0 flex-col gap-1"
         >
             <dt className="text-sm text-muted-foreground">{label}</dt>
             <dd className="flex min-w-0 flex-col items-start gap-0.5 font-mono font-semibold text-foreground tabular-nums">
@@ -52,7 +52,7 @@ function Release({ value }: { value: string | null }) {
 export function IssueFacts({ issue, counts, live }: IssueFactsProps) {
     return (
         <div className="flex flex-col gap-3">
-            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-xl bg-muted/60 p-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
                 <Fact label="Events" live>
                     {formatNumber(counts.times_seen)}
                 </Fact>

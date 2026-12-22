@@ -49,7 +49,12 @@ export function InvitationList({ invitations, onRevoke }: InvitationListProps) {
                                         {roleLabel(invitation.role)}
                                     </Badge>
                                     {invitation.expired && (
-                                        <Badge variant="warning">Expired</Badge>
+                                        <Badge
+                                            variant="warning"
+                                            className="inset-ring-0"
+                                        >
+                                            Expired
+                                        </Badge>
                                     )}
                                 </p>
                                 <p className="flex flex-wrap gap-x-3 text-muted-foreground sm:text-sm">

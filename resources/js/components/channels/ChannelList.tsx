@@ -51,7 +51,10 @@ export function ChannelList({
                                             {channelTypeLabel(channel.type)}
                                         </Badge>
                                         {!channel.is_active && (
-                                            <Badge variant="warning">
+                                            <Badge
+                                                variant="warning"
+                                                className="inset-ring-0"
+                                            >
                                                 Paused
                                             </Badge>
                                         )}
@@ -72,7 +75,7 @@ export function ChannelList({
                                     {actions?.(channel)}
                                     <Button
                                         size="sm"
-                                        variant="outline"
+                                        variant="ghost"
                                         className={CHANNEL_BUTTON_CLASS}
                                         onClick={() => onEdit(channel)}
                                     >

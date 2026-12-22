@@ -215,7 +215,10 @@ function TokenList({
                         >
                             {token.abilities.length === 0 ? (
                                 <li>
-                                    <Badge variant="outline">
+                                    <Badge
+                                        variant="secondary"
+                                        className="text-foreground"
+                                    >
                                         All product abilities
                                     </Badge>
                                 </li>
@@ -223,8 +226,8 @@ function TokenList({
                                 token.abilities.map((ability) => (
                                     <li key={ability}>
                                         <Badge
-                                            variant="outline"
-                                            className="font-mono"
+                                            variant="secondary"
+                                            className="font-mono text-foreground"
                                         >
                                             {ability}
                                         </Badge>

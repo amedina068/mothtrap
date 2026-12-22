@@ -43,7 +43,7 @@ export function ShortcutsDialog({
                             className="grid grid-cols-[3rem_minmax(0,1fr)] items-baseline gap-x-3 py-2"
                         >
                             <dt>
-                                <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+                                <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
                                     {shortcut.key}
                                 </kbd>
                             </dt>

@@ -32,7 +32,7 @@ export function LevelBadge({ level, compact = false }: LevelBadgeProps) {
     const { variant, icon: Icon } = levelStyle(level);
 
     return (
-        <Badge variant={variant} className="font-mono">
+        <Badge variant={variant} className="font-mono inset-ring-0">
             <Icon aria-hidden="true" />
             <span className="sr-only">Level </span>
             <span className={cn(compact && 'sr-only sm:not-sr-only')}>

@@ -162,7 +162,7 @@ export function LinearSection({
                 ))}
 
             {linear !== null && (
-                <div className="flex flex-col gap-6 rounded-lg border border-border p-4">
+                <div className="flex flex-col gap-6 rounded-xl bg-card p-4 shadow-sm ring-1 ring-edge">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="flex min-w-0 flex-col gap-1">
                             <h3 className="font-medium wrap-anywhere">

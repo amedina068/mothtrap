@@ -67,7 +67,9 @@ export function MemberList({
                             )}
                         </div>
                         {editable ? (
-                            <div className="flex shrink-0 items-end gap-2">
+                            // Each row repeats the same control, so the
+                            // "Role" label is for screen readers only.
+                            <div className="flex shrink-0 items-center gap-2 [&_label]:sr-only">
                                 <RoleSelect
                                     member={member}
                                     roles={roles}
