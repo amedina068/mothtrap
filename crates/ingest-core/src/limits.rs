@@ -102,6 +102,9 @@ pub mod v1 {
     /// `exceptions[].mechanism.type`. Stricter than the model limit
     /// [`super::MAX_MECHANISM_TYPE_CHARS`].
     pub const MAX_MECHANISM_TYPE_CHARS: usize = 64;
+    /// `exceptions[].mechanism.source` (protocol 1.3). Stricter than the model limit
+    /// [`super::MAX_MECHANISM_TYPE_CHARS`].
+    pub const MAX_MECHANISM_SOURCE_CHARS: usize = 64;
     /// Each part of `fingerprint`. Stricter than the model limit
     /// [`super::MAX_FINGERPRINT_PART_CHARS`].
     pub const MAX_FINGERPRINT_PART_CHARS: usize = 200;

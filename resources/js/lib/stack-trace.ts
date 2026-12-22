@@ -111,6 +111,40 @@ export function handledState(exception: ExceptionValue): boolean | null {
     return typeof value === 'boolean' ? value : null;
 }
 
+/** True when the SDK marks the exception as a group (protocol 1.3). */
+export function isExceptionGroup(exception: ExceptionValue): boolean {
+    return exception.mechanism?.is_exception_group === true;
+}
+
+/**
+ * The link of an exception to its parent (protocol 1.3): the attribute of
+ * the parent that holds the exception, for example `__cause__` or
+ * `exceptions[0]`, and the type of the parent. Null when the SDK sent no
+ * source. With no `parent_id`, the parent is the exception above.
+ */
+export function exceptionLink(
+    exceptions: ExceptionValue[],
+    position: number,
+): { source: string; parent: string | null } | null {
+    const mechanism = exceptions[position]?.mechanism;
+    const source =
+        typeof mechanism?.source === 'string' ? mechanism.source : '';
+
+    if (position === 0 || source === '') {
+        return null;
+    }
+
+    const parentId = mechanism?.parent_id;
+    const parent =
+        typeof parentId === 'number'
+            ? exceptions.find(
+                  (exception) => exception.mechanism?.exception_id === parentId,
+              )
+            : exceptions[position - 1];
+
+    return { source, parent: parent ? asText(parent.type) : null };
+}
+
 function exceptionTitle(exception: ExceptionValue): string {
     return (
         [asText(exception.type), asText(exception.value)]

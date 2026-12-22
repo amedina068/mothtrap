@@ -352,7 +352,7 @@ export function ingestFolder(document) {
     }
 
     const deployBody = jsonBody(batchBody(deployExample));
-    const protocol = header('Mothtrap-Protocol', '1.2');
+    const protocol = header('Mothtrap-Protocol', '1.3');
 
     return {
         name: 'Ingest v1',
@@ -389,7 +389,7 @@ export function ingestFolder(document) {
                         [],
                         [
                             { key: 'key', value: '{{browserKey}}' },
-                            { key: 'protocol', value: '1.2' },
+                            { key: 'protocol', value: '1.3' },
                         ],
                     ),
                     description:
@@ -445,7 +445,7 @@ export function ingestFolder(document) {
                     description: [
                         'Postman cannot compress a request body. This request sends the body with no compression, and the `Content-Encoding` header is off. A body that does not decode gets `415 unsupported_encoding`.',
                         'A server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is the other value. To send a gzip body, use curl:',
-                        "```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Mothtrap-Protocol: 1.2' \\\n  --data-binary @-\n```",
+                        "```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Mothtrap-Protocol: 1.3' \\\n  --data-binary @-\n```",
                     ].join('\n\n'),
                 },
                 response: [],

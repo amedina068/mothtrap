@@ -3,7 +3,13 @@ import { ChevronRight } from 'lucide-react';
 import { StackFrame } from '@/components/issues/detail/StackFrame';
 import { Badge } from '@/components/ui/badge';
 import { asText } from '@/lib/format';
-import { frameKey, frameRows, groupKey, handledState } from '@/lib/stack-trace';
+import {
+    frameKey,
+    frameRows,
+    groupKey,
+    handledState,
+    isExceptionGroup,
+} from '@/lib/stack-trace';
 import { cn } from '@/lib/utils';
 import type { ExceptionValue, Frame } from '@/types/issues';
 
@@ -61,6 +67,8 @@ type ExceptionBlockProps = {
     exception: ExceptionValue;
     /** 0 for the raised exception, then 1, 2 for its causes. */
     position: number;
+    /** The link to the parent exception, when the SDK sent its source. */
+    link: { source: string; parent: string | null } | null;
     /** Show every frame, with no groups. */
     all: boolean;
     /** The frames and groups that the user opened or closed. */
@@ -75,6 +83,7 @@ type ExceptionBlockProps = {
 export function ExceptionBlock({
     exception,
     position,
+    link,
     all,
     toggled,
     toggle,
@@ -105,16 +114,26 @@ export function ExceptionBlock({
 
     return (
         <div className="flex min-w-0 flex-col gap-3">
-            {position > 0 && (
-                <p className="text-sm text-muted-foreground">
-                    The exception above was caused by:
-                </p>
-            )}
+            {position > 0 &&
+                (link ? (
+                    <p className="text-sm break-all text-muted-foreground">
+                        {'The '}
+                        <code className="font-mono">{link.source}</code>
+                        {` of ${link.parent ?? 'the parent exception'}:`}
+                    </p>
+                ) : (
+                    <p className="text-sm text-muted-foreground">
+                        The exception above was caused by:
+                    </p>
+                ))}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {type && (
                     <h3 className="min-w-0 font-mono text-[0.8125rem] font-semibold break-all text-foreground">
                         {type}
                     </h3>
+                )}
+                {isExceptionGroup(exception) && (
+                    <Badge variant="secondary">Exception group</Badge>
                 )}
                 <Handled exception={exception} />
             </div>

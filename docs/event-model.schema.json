@@ -134,6 +134,7 @@
         "source": { "type": "string", "maxLength": 128 },
         "exception_id": { "type": "integer", "minimum": 0 },
         "parent_id": { "type": "integer", "minimum": 0 },
+        "is_exception_group": { "type": "boolean" },
         "data": { "type": "object" }
       }
     },

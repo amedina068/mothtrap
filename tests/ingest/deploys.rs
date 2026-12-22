@@ -104,9 +104,9 @@ async fn a_server_key_sends_a_deploy_and_the_worker_stores_it_with_the_release(l
     let answer = app.send(server_post(&batch_of(&[full_deploy()]))).await;
 
     assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
-    assert_eq!(answer.json["protocol"], "1.2");
-    assert_eq!(answer.header("mothtrap-protocol"), Some("1.2"));
-    assert_eq!(answer.header("rustybar-protocol"), Some("1.2"));
+    assert_eq!(answer.json["protocol"], "1.3");
+    assert_eq!(answer.header("mothtrap-protocol"), Some("1.3"));
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.3"));
     assert_eq!(answer.json["items"], json!([{"id": DEPLOY_ID, "status": "accepted"}]));
 
     assert_eq!(app.process().await, 1);

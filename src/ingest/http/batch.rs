@@ -86,7 +86,7 @@ use crate::support::crypto::constant_time_eq;
 
 /// The highest protocol version of this server. Each answer of the v1 routes has it in the
 /// `Mothtrap-Protocol` header and, until v1.0.0, in the `Rustybar-Protocol` header.
-pub const PROTOCOL_VERSION: &str = "1.2";
+pub const PROTOCOL_VERSION: &str = "1.3";
 
 /// The protocol header: the name of protocol 1.1 first, then the name of protocol 1.0. Each answer
 /// has both until v1.0.0. A request can send either one.

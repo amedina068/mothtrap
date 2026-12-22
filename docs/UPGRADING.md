@@ -98,5 +98,6 @@ What changes:
 - **The CLI.** `install` and `project:create` do not accept `--legacy-keys`. If a script uses the flag, remove it before the upgrade. `project:keys` does not print the Rollbar endpoints. `doctor` has no `legacy_protocols` check.
 - **The database.** No migration runs. No table or column is dropped, and `EXPECTED_MIGRATION` does not change.
 - **Node.js and Python.** Move a Node.js app to `@mothtrap/node` and a Python app to the `mothtrap` package. The migration guides give the steps. The packages are not on npm or PyPI yet.
+- **Protocol 1.3.** The ingest speaks protocol 1.3. It adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups. The SDKs of protocol 1.2 keep working with no change. The grouping does not change.
 
 Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.

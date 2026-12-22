@@ -4,7 +4,7 @@ import { CopyButton } from '@/components/common/CopyButton';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { ExceptionBlock } from '@/components/issues/detail/ExceptionBlock';
 import { Button } from '@/components/ui/button';
-import { traceText } from '@/lib/stack-trace';
+import { exceptionLink, traceText } from '@/lib/stack-trace';
 import type { ExceptionValue } from '@/types/issues';
 
 type TraceState = {
@@ -129,6 +129,7 @@ export function StackTrace({
                                 key={position}
                                 exception={exception}
                                 position={position}
+                                link={exceptionLink(exceptions, position)}
                                 all={state.all}
                                 toggled={state.toggled}
                                 toggle={toggle}
