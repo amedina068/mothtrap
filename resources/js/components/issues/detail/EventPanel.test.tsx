@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
     EventMessage,
     EventPanel,
+    sourceText,
 } from '@/components/issues/detail/EventPanel';
 import type { EventSummary } from '@/types/issues';
 
@@ -77,5 +78,42 @@ describe('EventPanel', () => {
             'datetime',
             '2026-12-12T09:30:00.000Z',
         );
+    });
+
+    it('shows the stored protocol rustybar as mothtrap', () => {
+        render(
+            <EventPanel
+                event={{
+                    ...event,
+                    source: { protocol: 'rustybar', endpoint: 'batch' },
+                }}
+            />,
+        );
+
+        expect(screen.getByText('mothtrap / batch')).toBeInTheDocument();
+        expect(screen.queryByText(/rustybar/)).not.toBeInTheDocument();
+    });
+});
+
+describe('sourceText', () => {
+    it('gives the label mothtrap for the stored protocol rustybar', () => {
+        expect(sourceText({ protocol: 'rustybar', endpoint: 'batch' })).toBe(
+            'mothtrap / batch',
+        );
+    });
+
+    it('keeps the other protocols as they are', () => {
+        expect(sourceText({ protocol: 'sentry', endpoint: 'envelope' })).toBe(
+            'sentry / envelope',
+        );
+        expect(sourceText({ protocol: 'rollbar', endpoint: 'item' })).toBe(
+            'rollbar / item',
+        );
+        expect(sourceText({ endpoint: 'batch' })).toBe('batch');
+    });
+
+    it('gives null for an event with no source', () => {
+        expect(sourceText(null)).toBeNull();
+        expect(sourceText({})).toBeNull();
     });
 });

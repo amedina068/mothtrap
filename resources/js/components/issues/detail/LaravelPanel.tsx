@@ -23,6 +23,7 @@ export function laravelRows(laravel: LaravelInfo): [string, unknown][] {
         add('Queue', laravel.queue_job.queue);
         add('Connection', laravel.queue_job.connection);
         add('Attempt', laravel.queue_job.attempts);
+        add('Max tries', laravel.queue_job.max_tries);
         add('Message id', laravel.queue_job.message_id);
     }
 
@@ -31,6 +32,7 @@ export function laravelRows(laravel: LaravelInfo): [string, unknown][] {
         add('Input', laravel.command.input);
         add('Exit code', laravel.command.exit_code);
         add('Scheduled', laravel.command.scheduled ? 'Yes' : null);
+        add('Schedule', laravel.command.expression);
     }
 
     if (laravel.route) {

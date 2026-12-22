@@ -105,6 +105,12 @@
                     "message": "select * from \"invoices\" where \"id\" = ? limit 1",
                     "level": "info",
                     "data": { "connection": "pgsql", "duration_ms": 1.25 }
+                },
+                {
+                    "type": "default",
+                    "category": "queue.job",
+                    "message": "Failed App\\Jobs\\SendInvoiceEmail",
+                    "level": "error"
                 }
             ],
             "user": { "id": 42, "email": "ana@example.com" },
@@ -114,12 +120,15 @@
                     "version": "8.4.28",
                     "sapi": "cli"
                 },
+                "os": { "name": "Linux", "version": "6.8.0-49-generic" },
                 "framework": { "name": "laravel", "version": "13.17.0" },
+                "command": { "name": "queue:work" },
                 "job": {
                     "name": "App\\Jobs\\SendInvoiceEmail",
                     "queue": "emails",
                     "connection": "redis",
                     "attempts": 3,
+                    "id": "5d1c7b8e-2f4a-4e6b-9c3d-8a7f6e5d4c3b",
                     "max_tries": 3
                 }
             },
@@ -231,6 +240,7 @@
                     "version": "8.4.28",
                     "sapi": "fpm-fcgi"
                 },
+                "os": { "name": "Linux", "version": "6.8.0-49-generic" },
                 "framework": {
                     "name": "laravel",
                     "version": "13.17.0",

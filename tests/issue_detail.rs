@@ -136,6 +136,78 @@ async fn the_laravel_queue_job_event(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn the_laravel_panel_reads_the_contexts_of_the_mothtrap_sdk(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let request_issue = create_issue(project.id, NewIssue::default()).await?;
+    create_event(request_issue, fixture("rustybar-laravel-request")).await?;
+
+    // A failed job of mothtrap-laravel: the job context, and the command context of the worker.
+    let mut job_event = fixture("rustybar-laravel-request");
+    let payload = job_event.as_object_mut().unwrap();
+    payload.remove("request");
+    payload.insert("transaction".into(), json!("App\\Jobs\\SendInvoiceEmail"));
+    payload["contexts"]["framework"] = json!({ "name": "laravel", "version": "13.17.0" });
+    payload["contexts"]["command"] = json!({ "name": "queue:work" });
+    payload["contexts"]["job"] = json!({
+        "name": "App\\Jobs\\SendInvoiceEmail",
+        "id": "7f3e9c1a-0b2d-4e5f-8a6b-1c2d3e4f5a6b",
+        "queue": "emails",
+        "connection": "redis",
+        "attempts": 3,
+        "max_tries": 3,
+    });
+    let job_issue = create_issue(project.id, NewIssue::default()).await?;
+    create_event(job_issue, job_event).await?;
+
+    app.get(page_url(project.id, request_issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals(
+            "detail.event.source",
+            json!({ "protocol": "rustybar", "endpoint": "batch" }),
+        )
+        .equals("detail.laravel.kind", "route")
+        .equals(
+            "detail.laravel.route",
+            json!({
+                "method": "POST",
+                "uri": "/checkout/{order}",
+                "name": "checkout.store",
+                "action": "App\\Http\\Controllers\\CheckoutController@store",
+                "url": "https://shop.example.com/checkout/77",
+            }),
+        )
+        .equals(
+            "detail.laravel.versions",
+            json!({ "laravel": "13.2.0", "php": "8.4.2", "sdk": "rustybar.php.laravel 0.1.0" }),
+        );
+
+    app.get(page_url(project.id, job_issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.laravel.kind", "queue_job")
+        .equals(
+            "detail.laravel.queue_job",
+            json!({
+                "job": "App\\Jobs\\SendInvoiceEmail",
+                "queue": "emails",
+                "connection": "redis",
+                "attempts": 3,
+                "max_tries": 3,
+                "message_id": "7f3e9c1a-0b2d-4e5f-8a6b-1c2d3e4f5a6b",
+            }),
+        )
+        .equals("detail.laravel.command", json!({ "name": "queue:work" }))
+        .equals("detail.laravel.route", json!(null))
+        .equals("detail.laravel.versions.laravel", "13.17.0")
+        .equals("detail.laravel.versions.php", "8.4.2");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_other_fixtures(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let detail = |fixture_name: &'static str| {
