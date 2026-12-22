@@ -127,7 +127,7 @@ OTHER_SERVER_KEY=$(jq -r '.data.project.mothtrap.server_key // empty' <<<"$INSTA
 
 # 5. The demo organization: Example Inc with Ana (owner), Ben (admin) and
 #    Cleo (member), 2 projects and about 30 issues. The binary holds the
-#    event fixtures of the demo, so the image needs no tests/ folder.
+#    event templates of the demo, so the image needs no tests/ folder.
 DEMO_JSON=$(mothtrap_cmd demo --email="$OWNER_EMAIL" --password="$OWNER_PASSWORD" --json 2>/dev/null) \
     || fail "demo failed: $DEMO_JSON"
 

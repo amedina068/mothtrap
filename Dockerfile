@@ -124,14 +124,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 # The build reads the migrations, the schema dump, the SDK snippets, the
 # OpenAPI files, the Postman collection, the batch schema of the ingest
-# protocol, the MCP tool lists and the demo events (tests/fixtures/events)
+# protocol, the MCP tool lists and the demo events (resources/data/demo-events.json)
 # at compile time.
 COPY database/ ./database/
 COPY docs/api/ ./docs/api/
 COPY docs/ingest-v1.schema.json ./docs/ingest-v1.schema.json
 COPY resources/data/ ./resources/data/
 COPY resources/mcp/ ./resources/mcp/
-COPY tests/fixtures/events/ ./tests/fixtures/events/
 COPY src/ ./src/
 
 # touch: the new source files must be newer than the build of the empty app.

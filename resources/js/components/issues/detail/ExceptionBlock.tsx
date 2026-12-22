@@ -22,9 +22,13 @@ function Handled({ exception }: { exception: ExceptionValue }) {
 
     return (
         <>
-            <Badge variant={handled ? 'outline' : 'destructive'}>
-                {handled ? 'Handled' : 'Unhandled'}
-            </Badge>
+            {handled ? (
+                <Badge variant="outline">Handled</Badge>
+            ) : (
+                <Badge variant="destructive" className="inset-ring-0">
+                    Unhandled
+                </Badge>
+            )}
             <span className="text-base text-muted-foreground sm:text-sm">
                 {handled
                     ? 'The app caught this error and reported it.'
@@ -133,7 +137,9 @@ export function ExceptionBlock({
                     </h3>
                 )}
                 {isExceptionGroup(exception) && (
-                    <Badge variant="secondary">Exception group</Badge>
+                    <Badge variant="secondary" className="text-foreground">
+                        Exception group
+                    </Badge>
                 )}
                 <Handled exception={exception} />
             </div>

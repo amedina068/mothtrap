@@ -294,12 +294,12 @@ The browser key is public. Each visitor of the page can read it. Never put the s
    });
    ```
 
-3. With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.
+3. With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity. The packages are not on npm yet, so this URL works after the first publish.
 
    ```html
    <script
-     src="https://unpkg.com/@mothtrap/browser@0.2.0/dist/mothtrap.iife.js"
-     integrity="sha384-oSAvvrCVvh23JFibvlqkImLRLHHIM1BxZC7AUkO7N5qK2QLjxSVmyV+YQtsEXtOl"
+     src="https://unpkg.com/@mothtrap/browser@0.4.0/dist/mothtrap.iife.js"
+     integrity="sha384-liy4JtMQ4kBJducfS5/A6LlD8lwIGWC8z2GwGibYD7+penI9zGpTrjyDjI8KuQtw"
      crossorigin="anonymous"
    ></script>
    <script>

@@ -18,9 +18,8 @@ database/*.sqlite
 test-results
 playwright-report
 
-# The tests do not go into the image. The Rust build embeds the demo events.
+# The tests do not go into the image.
 tests
-!tests/fixtures/events
 
 docker-compose*.yml
 Dockerfile

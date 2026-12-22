@@ -3,11 +3,16 @@
 //! issues, hourly counts, events, tags, filter pairs, activity and comments.
 //!
 //! The issues, the events and the hourly counts have the time format of the ingest
-//! (`YYYY-MM-DD HH:MM:SS` in UTC), because the dashboard compares those columns with it. The event
-//! payloads come from the SDK fixtures in `tests/fixtures/events`, compiled into the binary.
+//! (`YYYY-MM-DD HH:MM:SS` in UTC), because the dashboard compares those columns with it. The events
+//! come from the templates in `resources/data/demo-events.json`, compiled into the binary. Each
+//! template is an event of a Mothtrap SDK in the ingest protocol v1. The normalizer of the ingest
+//! turns it into the stored payload, so a demo event has the shape of an event of the ingest.
 
 use std::collections::BTreeMap;
 
+use ingest_core::model::Endpoint;
+use ingest_core::normalize::Received;
+use ingest_core::normalize::mothtrap::{self, Batch};
 use laravel::db::{self, values};
 use laravel::hash::Password;
 use laravel::model::create;
@@ -34,7 +39,11 @@ const DAY: i64 = 86_400;
 const HOUR: i64 = 3_600;
 const MINUTE: i64 = 60;
 
-/// One demo issue: title, culprit, fixture, level, status, events, users, first seen (days ago).
+/// The event templates of the demo: for each name, the `sdk` object of a batch and the `data` object
+/// of one event item (`docs/ingest-v1.md`).
+const EVENT_TEMPLATES: &str = include_str!("../../resources/data/demo-events.json");
+
+/// One demo issue: title, culprit, template, level, status, events, users, first seen (days ago).
 type IssueSpec = (
     &'static str,
     &'static str,
@@ -60,7 +69,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "App\\Exceptions\\PaymentDeclined: The bank declined card [Filtered].",
         "App\\Http\\Controllers\\CheckoutController::pay",
-        "pii-scrubbed",
+        "laravel-request",
         "error",
         "unresolved",
         412,
@@ -80,7 +89,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Symfony\\Component\\HttpKernel\\Exception\\NotFoundHttpException: The route api/v2/carts could not be found.",
         "GET /api/v2/carts",
-        "pii-scrubbed",
+        "laravel-request",
         "warning",
         "unresolved",
         3021,
@@ -120,7 +129,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Retrying charge 4 of 5 for order 1042",
         "billing.retry",
-        "message-only",
+        "php-message",
         "warning",
         "unresolved",
         140,
@@ -140,7 +149,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "TypeError: App\\Models\\Coupon::apply(): Argument #1 ($cart) must be of type App\\Models\\Cart, null given",
         "App\\Http\\Controllers\\CouponController::store",
-        "pii-scrubbed",
+        "laravel-request",
         "error",
         "unresolved",
         264,
@@ -160,7 +169,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Cache store [redis] is not defined.",
         "Illuminate\\Cache\\CacheManager::resolve",
-        "message-only",
+        "php-message",
         "fatal",
         "resolved",
         4,
@@ -170,7 +179,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Low disk space on worker-2: 512 MB free",
         "health.disk",
-        "rollbar-message",
+        "php-message",
         "info",
         "muted",
         820,
@@ -180,7 +189,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Deprecated: strftime() is deprecated",
         "App\\Support\\Dates::legacy",
-        "message-only",
+        "php-message",
         "debug",
         "muted",
         5032,
@@ -190,7 +199,7 @@ const STOREFRONT: [IssueSpec; 16] = [
     (
         "Illuminate\\Validation\\ValidationException: The email field must be a valid email address.",
         "POST /newsletter",
-        "pii-scrubbed",
+        "laravel-request",
         "info",
         "resolved",
         77,
@@ -213,7 +222,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "TypeError: Cannot read properties of undefined (reading 'total')",
         "app/checkout.js in Checkout.pay",
-        "js-browser-breadcrumbs",
+        "vue-error",
         "error",
         "unresolved",
         731,
@@ -223,7 +232,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "UnhandledRejection: Request failed with status code 502",
         "src/api/client.ts in request",
-        "node-unhandled-rejection",
+        "node-rejection",
         "error",
         "unresolved",
         158,
@@ -233,7 +242,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "ChunkLoadError: Loading chunk 412 failed.",
         "webpack/runtime in jsonp",
-        "js-browser-breadcrumbs",
+        "vue-error",
         "warning",
         "unresolved",
         2290,
@@ -243,7 +252,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "ReferenceError: dataLayer is not defined",
         "src/analytics.ts in track",
-        "rollbar-js-trace-telemetry",
+        "browser-error",
         "error",
         "unresolved",
         45,
@@ -253,7 +262,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "RefundError: The refund is larger than the payment.",
         "shop.refunds in issue_refund",
-        "python-chained-exception",
+        "python-exception-group",
         "error",
         "unresolved",
         21,
@@ -263,7 +272,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "KeyError: 'currency'",
         "shop.prices in convert",
-        "rollbar-trace-chain",
+        "python-chain",
         "error",
         "unresolved",
         88,
@@ -273,7 +282,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "SecurityError: Failed to read the 'localStorage' property from 'Window'",
         "src/store/cart.ts in load",
-        "js-browser-breadcrumbs",
+        "vue-error",
         "warning",
         "unresolved",
         66,
@@ -283,7 +292,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "AbortError: The user aborted a request.",
         "src/api/client.ts in request",
-        "node-unhandled-rejection",
+        "node-rejection",
         "info",
         "muted",
         4410,
@@ -293,7 +302,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "Vue warn: Invalid prop: type check failed for prop \"amount\"",
         "src/components/Price.vue",
-        "rollbar-js-trace-telemetry",
+        "vue-error",
         "warning",
         "resolved",
         312,
@@ -303,7 +312,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "Payment widget did not load in 10 seconds",
         "checkout.widget",
-        "rollbar-message",
+        "browser-message",
         "warning",
         "unresolved",
         19,
@@ -313,7 +322,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "NetworkError when attempting to fetch resource.",
         "src/api/client.ts in request",
-        "js-browser-breadcrumbs",
+        "vue-error",
         "error",
         "resolved",
         140,
@@ -323,7 +332,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "RangeError: Maximum call stack size exceeded",
         "src/utils/deepClone.ts in clone",
-        "js-browser-breadcrumbs",
+        "vue-error",
         "fatal",
         "unresolved",
         3,
@@ -333,7 +342,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "TypeError: Failed to fetch dynamically imported module",
         "src/router.ts in lazy",
-        "rollbar-js-trace-telemetry",
+        "browser-error",
         "error",
         "unresolved",
         52,
@@ -343,7 +352,7 @@ const CHECKOUT: [IssueSpec; 14] = [
     (
         "ValueError: invalid literal for int() with base 10: 'abc'",
         "shop.orders in parse_quantity",
-        "rollbar-trace-chain",
+        "python-chain",
         "error",
         "resolved",
         14,
@@ -706,8 +715,11 @@ async fn hourly_counts(
 }
 
 async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now: i64) -> laravel::Result<u64> {
-    let &(title, _, fixture, level, _, times_seen, _, _) = spec;
-    let template: Value = serde_json::from_str(fixture_json(fixture))?;
+    let &(title, _, name, level, _, times_seen, _, _) = spec;
+    let templates: Value = serde_json::from_str(EVENT_TEMPLATES)?;
+    let template = templates
+        .get(name)
+        .ok_or_else(|| laravel::Error::msg(format!("The demo has no event template {name}.")))?;
     let stored = times_seen.min(12);
     let span = ((times.last_seen - times.first_seen) / MINUTE).max(1);
     let mut environments: Vec<&str> = Vec::new();
@@ -722,7 +734,8 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
         let environment = if n % 4 == 3 { "staging" } else { "production" };
         let release = RELEASES[(3 - ((now - time) / DAY) / 4).clamp(0, 3) as usize];
         let event_id = laravel::str::uuid();
-        let payload = payload(&template, title, level, &event_id, time, environment, release, n);
+        let normalized = normalized(template, &event_id, time)?;
+        let payload = payload(&normalized, title, level, &event_id, time, environment, release, n);
         let user_id = payload["user"]["id"].as_str().map(str::to_owned);
         let platform = payload["platform"].as_str().map(str::to_owned);
         let size = event_payload::json(&payload).len() as i32;
@@ -805,13 +818,32 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
     Ok(stored as u64)
 }
 
-/// The fixture with the time, the environment, the release and the error of the demo issue.
+/// The stored payload of one template, as the ingest writes it for a batch of a Mothtrap SDK. Its
+/// source is the source of the ingest: the protocol `rustybar` and the endpoint `batch`.
+fn normalized(template: &Value, event_id: &Uuid, time: i64) -> laravel::Result<Value> {
+    let batch = Batch {
+        sdk: template.get("sdk").cloned(),
+        sent_at: None,
+    };
+    let received = Received {
+        event_id: event_id.to_string(),
+        received_at: chrono::DateTime::from_timestamp(time, 0).unwrap_or_default(),
+        client_ip: None,
+        endpoint: Endpoint::Batch,
+    };
+    let event = mothtrap::normalize(&template["data"], &batch, &received)
+        .map_err(|error| laravel::Error::msg(format!("A demo event template is not valid: {error}")))?;
+
+    Ok(serde_json::to_value(event)?)
+}
+
+/// The stored payload with the time, the environment, the release and the error of the demo issue.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is one field of the demo event, and a struct for one caller adds nothing"
 )]
 fn payload(
-    template: &Value,
+    stored: &Value,
     title: &str,
     level: &str,
     event_id: &Uuid,
@@ -820,7 +852,7 @@ fn payload(
     release: &str,
     n: i64,
 ) -> Value {
-    let mut payload = template.clone();
+    let mut payload = stored.clone();
     let iso = |seconds: i64, millis: i64| {
         format!(
             "{}.{:06}Z",
@@ -944,20 +976,6 @@ async fn activity(times: &IssueTimes<'_>, team: &[User], assignee: Option<&User>
     }
 
     Ok(())
-}
-
-fn fixture_json(name: &str) -> &'static str {
-    match name {
-        "laravel-queue-job" => include_str!("../../tests/fixtures/events/laravel-queue-job.json"),
-        "pii-scrubbed" => include_str!("../../tests/fixtures/events/pii-scrubbed.json"),
-        "message-only" => include_str!("../../tests/fixtures/events/message-only.json"),
-        "rollbar-message" => include_str!("../../tests/fixtures/events/rollbar-message.json"),
-        "js-browser-breadcrumbs" => include_str!("../../tests/fixtures/events/js-browser-breadcrumbs.json"),
-        "node-unhandled-rejection" => include_str!("../../tests/fixtures/events/node-unhandled-rejection.json"),
-        "rollbar-js-trace-telemetry" => include_str!("../../tests/fixtures/events/rollbar-js-trace-telemetry.json"),
-        "python-chained-exception" => include_str!("../../tests/fixtures/events/python-chained-exception.json"),
-        _ => include_str!("../../tests/fixtures/events/rollbar-trace-chain.json"),
-    }
 }
 
 fn timestamp(seconds: i64) -> Timestamp {

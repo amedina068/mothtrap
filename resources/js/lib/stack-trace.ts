@@ -154,14 +154,32 @@ function exceptionTitle(exception: ExceptionValue): string {
 }
 
 /**
+ * The words before a linked exception in the copied trace. They are the
+ * same as on the page: "The __cause__ of ValueError:". An exception with no
+ * source gets "Caused by:".
+ */
+function linkPrefix(exceptions: ExceptionValue[], position: number): string {
+    if (position === 0) {
+        return '';
+    }
+
+    const link = exceptionLink(exceptions, position);
+
+    return link
+        ? `The ${link.source} of ${link.parent ?? 'the parent exception'}: `
+        : 'Caused by: ';
+}
+
+/**
  * The plain text of the whole trace, every frame included, the most recent
- * call first. A cause follows its exception after "Caused by:".
+ * call first. Each exception after the first starts with its link to the
+ * parent exception, or with "Caused by:" when the SDK sent no source.
  */
 export function traceText(exceptions: ExceptionValue[]): string {
     return exceptions
         .map((exception, index) =>
             [
-                `${index > 0 ? 'Caused by: ' : ''}${exceptionTitle(exception)}`,
+                `${linkPrefix(exceptions, index)}${exceptionTitle(exception)}`,
                 ...exception.frames.map(
                     (frame) =>
                         `    at ${frameFunction(frame)} (${frameLocation(frame)})`,

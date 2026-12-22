@@ -160,7 +160,11 @@ export function StackFrame({ frame, open, onToggle }: StackFrameProps) {
                     {frameLocation(frame)}
                 </span>
             </span>{' '}
-            {frame.in_app && <Badge variant="outline">App</Badge>}
+            {frame.in_app && (
+                <Badge variant="secondary" className="text-foreground">
+                    App
+                </Badge>
+            )}
         </>
     );
     const row = cn(
