@@ -47,7 +47,7 @@ export function SecretField({
             {value ? (
                 <CopyField value={value} label={`Copy the ${label}`} />
             ) : (
-                <div className="rounded-md border border-dashed border-input px-3 py-2.5 text-muted-foreground sm:text-sm">
+                <div className="py-1 text-muted-foreground sm:text-sm">
                     {missing}
                 </div>
             )}

@@ -64,8 +64,8 @@ function RuleChannels({
             {named.map((channel) => (
                 <li key={channel.id} className="max-w-full">
                     <Badge
-                        variant="outline"
-                        className="max-w-full break-all whitespace-normal"
+                        variant="secondary"
+                        className="max-w-full break-all whitespace-normal text-foreground"
                     >
                         {channel.name}
                         {!channel.is_active && (
@@ -121,6 +121,7 @@ export function RuleList({
                                 variant={
                                     rule.is_active ? 'success' : 'secondary'
                                 }
+                                className="inset-ring-0"
                             >
                                 {rule.is_active ? 'Active' : 'Paused'}
                             </Badge>

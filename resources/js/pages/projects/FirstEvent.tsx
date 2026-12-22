@@ -123,7 +123,7 @@ function LiveStatus({ firstEvent }: { firstEvent: FirstEventData | null }) {
                 'flex flex-wrap items-center gap-x-3 gap-y-4 rounded-xl p-5',
                 state === 'received' && 'bg-success/10',
                 state === 'paused' && 'bg-warning/10',
-                state === 'waiting' && 'border border-dashed border-input',
+                state === 'waiting' && 'bg-muted/60',
             )}
         >
             {icon}

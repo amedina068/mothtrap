@@ -360,7 +360,7 @@ function Preview({
                     The latest event has no app frames.
                 </p>
             ) : (
-                <ul className="flex flex-col divide-y divide-edge rounded-lg border border-border">
+                <ul className="flex flex-col divide-y divide-edge rounded-lg bg-muted/60">
                     {preview.frames.map((frame, index) => {
                         const url =
                             typeof frame.source_url === 'string' &&

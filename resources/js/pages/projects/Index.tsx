@@ -81,7 +81,7 @@ function ProjectItem({
                                 ? 'destructive'
                                 : 'secondary'
                         }
-                        className="font-mono tabular-nums"
+                        className="font-mono tabular-nums inset-ring-0"
                     >
                         {formatCount(counts.unresolved_count)} unresolved
                     </Badge>

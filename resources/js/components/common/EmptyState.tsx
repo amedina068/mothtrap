@@ -27,7 +27,7 @@ export function EmptyState(props: EmptyStateProps) {
     const Icon = icons[props.variant ?? 'first-run'];
 
     return (
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-input px-6 py-10 text-center">
+        <div className="flex flex-col items-center gap-2 rounded-xl bg-muted/60 px-6 py-10 text-center">
             <Icon aria-hidden className="size-5 text-muted-foreground" />
             <p className="font-medium text-foreground">{props.title}</p>
             {props.description && (
