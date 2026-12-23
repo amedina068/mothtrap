@@ -6,8 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-23
+
+Mothtrap v0.9.1 changes the documents and the agent documents (`/llms.txt`, `/skill.md` and the `/docs` routes). The ingest, the dashboard and the API do not change. v0.9.1 adds no migration and no app variable. To upgrade from v0.9.0, pull the image and start a new container with the same volume.
+
+### Removed
+
+- The page `/docs/migrate` and the migration guides `docs/migrate/from-sentry.md` and `docs/migrate/from-rollbar.md`. A request to `/docs/migrate` gets the normal `404` of the app. `/llms.txt` and `/skill.md` do not link to the guides.
+- The text about the old Sentry and Rollbar SDKs in README.md, SUPPORT.md, CONTRIBUTING.md and docs/UPGRADING.md.
+
 ### Changed
 
+- README.md, INSTALL.md, docs/UPGRADING.md, `/llms.txt` and `/skill.md` say that the SDK packages are on Packagist, npm and PyPI. They give the npm install command of the client CLI: `npm install --global @mothtrap/cli`.
 - `docs/ingest-v1.md` is a copy of the protocol at `protocol-v1.3.1` of `amedina068/mothtrap-protocol`. The contract suite runs at `protocol-v1.3.1`. The new tag has no protocol change. It removes one sentence about the Sentry and Rollbar routes from the introduction. The ingest still speaks protocol 1.3, and `docs/ingest-v1.schema.json` does not change.
 
 ## [0.9.0] - 2026-12-21
@@ -973,7 +983,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/amedina068/mothtrap/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/amedina068/mothtrap/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/amedina068/mothtrap/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/amedina068/mothtrap/compare/v0.6.0...v0.7.0
