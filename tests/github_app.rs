@@ -419,6 +419,17 @@ async fn doctor_reports_the_state_of_the_github_app(app: Application) -> laravel
     let ok = doctor_github(&app).await;
     assert_eq!((ok["status"].clone(), ok["github"].clone()), (json!("ok"), json!("ok")));
     assert!(
+        ok["message"]
+            .as_str()
+            .unwrap()
+            .contains("No organization installed the app yet."),
+        "{ok}"
+    );
+    let (_, organization, _) = workspace(Role::Owner).await?;
+    installation(&github, &organization).await?;
+    let installed = doctor_github(&app).await;
+    assert!(!installed["message"].as_str().unwrap().contains("No organization"));
+    assert!(
         http.sent_to("/app")[0]
             .header("authorization")
             .unwrap()

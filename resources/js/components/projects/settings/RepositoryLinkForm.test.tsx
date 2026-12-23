@@ -64,6 +64,25 @@ describe('the repository picker', () => {
         });
     });
 
+    it('says why it has no list, and links to the Integrations page', () => {
+        render(
+            <RepositoryLinkForm
+                projectId={1}
+                repository={empty}
+                github={null}
+                canUpdate
+            />,
+        );
+
+        const link = screen.getByRole('link', {
+            name: 'connect GitHub on the Integrations page',
+        });
+        expect(link).toHaveAttribute('href', '/integrations');
+        expect(link.parentElement).toHaveTextContent(
+            'Mothtrap has no active GitHub installation for this organization, so only the code links work. To pick the repository from a list, connect GitHub on the Integrations page.',
+        );
+    });
+
     it('keeps the typed input with no installation', () => {
         render(
             <RepositoryLinkForm

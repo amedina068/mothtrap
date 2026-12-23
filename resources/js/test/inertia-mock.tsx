@@ -107,6 +107,13 @@ export function setPageProps(props: Record<string, unknown> = {}): void {
     pageProps = props;
 }
 
+let pageFlash: Record<string, unknown> = {};
+
+/** Sets the flash that `usePage` returns. Call it before render. */
+export function setPageFlash(flash: Record<string, unknown> = {}): void {
+    pageFlash = flash;
+}
+
 /**
  * The page object. `url` is the path of the test window. User 1 is signed
  * in, so a page that reads `auth.user` renders. The props of
@@ -115,6 +122,7 @@ export function setPageProps(props: Record<string, unknown> = {}): void {
 export function usePage() {
     return {
         url: window.location.pathname,
+        flash: pageFlash,
         props: {
             auth: {
                 user: {
@@ -127,6 +135,26 @@ export function usePage() {
             ...pageProps,
         },
     };
+}
+
+const remembered = new Map<string, unknown>();
+
+/** Forgets the values of `useRemember`, as a new history entry does. */
+export function forgetRemembered(): void {
+    remembered.clear();
+}
+
+/** Keeps the value for the next mount, as the history entry does. */
+export function useRemember<T>(initial: T, key = 'default') {
+    const [state, setState] = useState<T>(() =>
+        remembered.has(key) ? (remembered.get(key) as T) : initial,
+    );
+
+    useEffect(() => {
+        remembered.set(key, state);
+    }, [state, key]);
+
+    return [state, setState] as const;
 }
 
 /** The page that a finished visit gives to `onSuccess`. */
@@ -228,7 +256,9 @@ export function useForm<T extends Record<string, unknown>>(initial: T) {
 export function resetInertiaMock(): void {
     setFormState();
     setPageProps();
+    setPageFlash();
     setFlash({});
+    forgetRemembered();
     submitted.length = 0;
     resetVisits();
     router.visit.mockReset();

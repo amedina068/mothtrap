@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label';
 type CheckboxRowProps = {
     id: string;
     label: ReactNode;
+    /** A short help text under the label. */
+    hint?: string;
     checked: boolean;
     onChange: (checked: boolean) => void;
 };
@@ -14,13 +16,15 @@ type CheckboxRowProps = {
 export function CheckboxRow({
     id,
     label,
+    hint,
     checked,
     onChange,
 }: CheckboxRowProps) {
-    return (
+    const row = (
         <div className="flex min-h-10 items-center gap-3">
             <Checkbox
                 id={id}
+                aria-describedby={hint ? `${id}-hint` : undefined}
                 checked={checked}
                 onCheckedChange={(value) => onChange(value === true)}
             />
@@ -30,6 +34,19 @@ export function CheckboxRow({
             >
                 {label}
             </Label>
+        </div>
+    );
+
+    if (!hint) {
+        return row;
+    }
+
+    return (
+        <div>
+            {row}
+            <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+                {hint}
+            </p>
         </div>
     );
 }

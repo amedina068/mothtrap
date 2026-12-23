@@ -139,6 +139,13 @@ function formatter(
     return cached;
 }
 
+/** The hour and the minute in the zone of the browser: "3:50 PM". */
+export function clockTime(milliseconds: number): string {
+    return formatter('clock', { hour: 'numeric', minute: '2-digit' }).format(
+        milliseconds,
+    );
+}
+
 export function formatBytes(bytes: number): string {
     if (bytes < 1024) {
         return `${bytes} B`;

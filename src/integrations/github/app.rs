@@ -20,13 +20,45 @@ use crate::integrations::github::client::{self, Account, Auth, GithubError};
 use crate::models::GithubApp;
 use crate::services::app_url;
 
+/// One permission of the GitHub App.
+pub struct Permission {
+    /// The key in the manifest.
+    pub key: &'static str,
+    /// `read` or `write`.
+    pub access: &'static str,
+    /// The name that GitHub shows.
+    pub name: &'static str,
+    /// Why Mothtrap needs it. The page before GitHub shows it.
+    pub reason: &'static str,
+}
+
 /// The permissions of the GitHub App. The manifest asks for each permission of v0.6 at the start,
 /// because a later change needs each installation to accept it again.
-pub const PERMISSIONS: [(&str, &str); 4] = [
-    ("metadata", "read"),
-    ("contents", "read"),
-    ("issues", "write"),
-    ("pull_requests", "read"),
+pub const PERMISSIONS: [Permission; 4] = [
+    Permission {
+        key: "metadata",
+        access: "read",
+        name: "Metadata",
+        reason: "Lists the repositories that you can pick. GitHub gives it to each app.",
+    },
+    Permission {
+        key: "contents",
+        access: "read",
+        name: "Contents",
+        reason: "Reads the commits and the blame to find suspect commits. Mothtrap never changes your code.",
+    },
+    Permission {
+        key: "issues",
+        access: "write",
+        name: "Issues",
+        reason: "Creates a GitHub issue when a member selects Create ticket.",
+    },
+    Permission {
+        key: "pull_requests",
+        access: "read",
+        name: "Pull requests",
+        reason: "Resolves an issue when a merged pull request names it.",
+    },
 ];
 
 /// The webhook events of the GitHub App. GitHub always sends `installation` and
@@ -48,7 +80,7 @@ pub fn manifest(name: &str, public: bool) -> Value {
     let setup = format!("{root}{SETUP_PATH}");
     let permissions: serde_json::Map<String, Value> = PERMISSIONS
         .iter()
-        .map(|(name, level)| ((*name).to_owned(), json!(level)))
+        .map(|permission| (permission.key.to_owned(), json!(permission.access)))
         .collect();
 
     json!({

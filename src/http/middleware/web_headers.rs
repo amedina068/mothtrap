@@ -33,6 +33,11 @@ const NONCE_LENGTH: usize = 40;
 /// One more origin for the `form-action` source of the CSP of one response. A handler puts it in
 /// the response extensions when its page posts a form to another site, for example the manifest
 /// form of the GitHub App.
+///
+/// The browser reads the CSP only when it loads a document. An Inertia visit keeps the document
+/// and its old CSP, and the browser then blocks the form with no message. So the answer to an
+/// Inertia visit of such a page is `409` with `X-Inertia-Location`, and the client loads the page
+/// as a new document.
 #[derive(Debug, Clone)]
 pub struct FormActionOrigin(pub String);
 
@@ -56,6 +61,11 @@ pub async fn security_headers(mut request: Request, next: Next) -> Response {
     let public = config.app.base_path.join("public");
     let dev_server = DEV_SERVER.get(&public.join("hot"), || dev_server(&public));
     let app = app_origin(&config.app.url);
+    let inertia_visit = request
+        .header("x-inertia")
+        .is_some()
+        .then(|| request.uri().path_and_query().map(ToString::to_string))
+        .flatten();
 
     let response = next.run(request).await;
     let form_action = response
@@ -64,6 +74,10 @@ pub async fn security_headers(mut request: Request, next: Next) -> Response {
         .and_then(|origin| origin_of(&origin.0));
     let policy = policy(&nonce, app.as_deref(), dev_server.as_deref(), form_action.as_deref());
 
+    let response = match inertia_visit {
+        Some(path) if form_action.is_some() => load_document(response, &path),
+        _ => response,
+    };
     let mut response = response.with_headers([
         ("x-frame-options", "DENY"),
         ("x-content-type-options", "nosniff"),
@@ -80,6 +94,18 @@ pub async fn security_headers(mut request: Request, next: Next) -> Response {
     }
 
     response
+}
+
+/// Changes the answer of an Inertia visit into a visit that loads a new document. The cookies of
+/// the answer stay.
+fn load_document(mut response: Response, path: &str) -> Response {
+    *response.status_mut() = StatusCode::CONFLICT;
+    *response.body_mut() = axum::body::Body::empty();
+    for name in ["content-length", "content-type", "x-inertia"] {
+        response.headers_mut().remove(name);
+    }
+
+    response.with_header("x-inertia-location", path)
 }
 
 /// Notes for `security_headers` whether a user is signed in when the handler is done. It runs after

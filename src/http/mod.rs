@@ -11,6 +11,16 @@ pub fn toast_success(message: impl Into<String>) -> laravel::Result<()> {
     laravel::inertia::flash("toast", json!({ "type": "success", "message": message.into() }))
 }
 
+/// Flashes a notice for the GitHub section of the Integrations page: why a step on GitHub did not
+/// finish, and what to do. The page shows it as a banner, because a toast closes before the user
+/// reads the steps. `variant` is a variant of the banner: `info` or `destructive`.
+fn github_notice(variant: &str, title: &str, detail: impl Into<String>) -> laravel::Result<()> {
+    laravel::inertia::flash(
+        "github_notice",
+        json!({ "variant": variant, "title": title, "detail": detail.into() }),
+    )
+}
+
 /// Flashes an error toast for the next page.
 pub fn toast_error(message: impl Into<String>) -> laravel::Result<()> {
     laravel::inertia::flash("toast", json!({ "type": "error", "message": message.into() }))

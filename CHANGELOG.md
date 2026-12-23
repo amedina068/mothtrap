@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **Continue to GitHub** opens GitHub. In v0.6.0 to v0.9.1 the browser blocked the form with no message, because the page kept the content security policy of the page before it. The page now loads as a new document, and only this page can post to GitHub. For v0.9.1, read [the workaround](docs/integrations/github.md#continue-to-github-does-nothing).
+
+### Changed
+
+- The Integrations page shows the GitHub setup as 3 steps, with the state of each step and the next action. Step 3 links to the first project with no repository that the GitHub App can read. A removed or suspended installation does not count as done, and step 2 says how to correct it.
+- The page before GitHub shows the app, what to do on GitHub, and each permission with its reason. It says when GitHub does not open, when the browser blocks GitHub and when the page expires. If the browser is not on the address in `APP_URL`, the button is off.
+- If a step on GitHub does not finish, the Integrations page keeps a notice that says why and what to do. The notices cover an expired setup, a cancelled authorization, an approval request and an installation that Mothtrap cannot accept. They also say how to connect an app that is already installed on GitHub.
+- The Integrations page says when the address of the browser is not `APP_URL`. The project settings link to the Integrations page when the organization has no active GitHub installation.
+- The `github` check of `doctor` names the next step when no app exists or no organization installed it. The states do not change.
+- A link to a section of a page moves the focus to that section.
+
 ## [0.9.1] - 2026-12-23
 
 Mothtrap v0.9.1 changes the documents and the agent documents (`/llms.txt`, `/skill.md` and the `/docs` routes). The ingest and the API do not change. In the dashboard, only one sentence of the browser snippet on the first-run page changes. v0.9.1 adds no migration and no app variable. To upgrade from v0.9.0, pull the image and start a new container with the same volume.

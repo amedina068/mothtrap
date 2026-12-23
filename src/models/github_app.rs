@@ -5,6 +5,7 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::integrations::github::jwt;
 use crate::models::UserId;
 
 /// A GitHub App of the instance: one for each GitHub host. The instance owner creates it from a
@@ -76,6 +77,12 @@ impl GithubApp {
     /// The decrypted credentials.
     pub fn read_credentials(&self) -> Result<Credentials, CredentialsUnreadable> {
         crypt::decrypt(&self.credentials).map_err(|_| CredentialsUnreadable)
+    }
+
+    /// Whether the app works: `APP_KEY` reads the credentials and the private key is valid.
+    pub fn is_readable(&self) -> bool {
+        self.read_credentials()
+            .is_ok_and(|credentials| jwt::is_readable(&credentials.private_key))
     }
 
     /// The host of `web_url`, for example `github.com`.

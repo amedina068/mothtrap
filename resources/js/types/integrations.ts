@@ -31,6 +31,33 @@ export type GithubIntegration = {
     /** False when GitHub cannot send webhooks to APP_URL. */
     reachable: boolean;
     default_name: string;
+    /** APP_URL. GitHub sends the browser back to this address. */
+    return_url: string;
+    /** The projects of the organization. */
+    projects: {
+        total: number;
+        /** The projects with a repository from the GitHub App. */
+        linked: number;
+        /** The first project with no such repository. */
+        next: { id: number; name: string } | null;
+    };
+};
+
+/**
+ * The `github_notice` flash: why a step on GitHub did not finish, and what to
+ * do.
+ */
+export type GithubNotice = {
+    variant: 'info' | 'destructive';
+    title: string;
+    detail: string;
+};
+
+/** One permission that the manifest asks for. */
+export type GithubPermission = {
+    name: string;
+    access: string;
+    reason: string;
 };
 
 /** A team of the Linear workspace. */
