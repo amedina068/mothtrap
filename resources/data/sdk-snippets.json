@@ -127,7 +127,7 @@
                             "code": "import * as Mothtrap from \"@mothtrap/browser\";\n\nMothtrap.init({\n  url: \"{{MOTHTRAP_URL}}\",\n  key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  environment: \"production\",\n  release: \"shop@2.4.0\",\n});"
                         },
                         {
-                            "title": "With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity. The packages are not on npm yet, so this URL works after the first publish.",
+                            "title": "With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.",
                             "language": "html",
                             "code": "<script\n  src=\"https://unpkg.com/@mothtrap/browser@0.4.0/dist/mothtrap.iife.js\"\n  integrity=\"sha384-liy4JtMQ4kBJducfS5/A6LlD8lwIGWC8z2GwGibYD7+penI9zGpTrjyDjI8KuQtw\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Mothtrap.init({\n    url: \"{{MOTHTRAP_URL}}\",\n    key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  });\n</script>"
                         }

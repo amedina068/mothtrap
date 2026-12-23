@@ -17,7 +17,7 @@ Mothtrap v0.9.1 changes the documents and the agent documents (`/llms.txt`, `/sk
 
 ### Changed
 
-- README.md, INSTALL.md, docs/UPGRADING.md, `/llms.txt` and `/skill.md` say that the SDK packages are on Packagist, npm and PyPI. They give the npm install command of the client CLI: `npm install --global @mothtrap/cli`.
+- README.md, INSTALL.md, docs/UPGRADING.md, `/llms.txt` and `/skill.md` say that the SDK packages are on Packagist, npm and PyPI. The browser snippet of the first-run page and the README does not say that the packages are not on npm. They give the npm install command of the client CLI: `npm install --global @mothtrap/cli`.
 - `docs/ingest-v1.md` is a copy of the protocol at `protocol-v1.3.1` of `amedina068/mothtrap-protocol`. The contract suite runs at `protocol-v1.3.1`. The new tag has no protocol change. It removes one sentence about the Sentry and Rollbar routes from the introduction. The ingest still speaks protocol 1.3, and `docs/ingest-v1.schema.json` does not change.
 
 ## [0.9.0] - 2026-12-21
