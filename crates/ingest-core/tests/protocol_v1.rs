@@ -29,9 +29,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
-const PROTOCOL_TAG: &str = "protocol-v1.3.1";
+const PROTOCOL_TAG: &str = "protocol-v1.3.2";
 /// The SHA-256 of `protocol/PROTOCOL.md` at `PROTOCOL_TAG`.
-const PROTOCOL_SHA256: &str = "d1a7e962da0214e5598286da35e25ce2f0371f2143884cee39bea9b9e2acd7a8";
+const PROTOCOL_SHA256: &str = "b0e397312076828df03da26b03f3fb18154fc770383a695cbf07336637d6d86a";
 /// The `$id` of the schema: the URL in the protocol repo.
 const SCHEMA_ID: &str = "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json";
 

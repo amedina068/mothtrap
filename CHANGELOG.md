@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-23
+
+Mothtrap v0.9.2 corrects the setup of the GitHub App. The ingest and the REST API do not change. v0.9.2 adds no migration and no app variable. To upgrade from v0.9.1, pull the image and start a new container with the same volume.
+
 ### Fixed
 
 - **Continue to GitHub** opens GitHub. In v0.6.0 to v0.9.1 the browser blocked the form with no message, because the page kept the content security policy of the page before it. The page now loads as a new document, and only this page can post to GitHub. For v0.9.1, read [the workaround](docs/integrations/github.md#continue-to-github-does-nothing).
@@ -18,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Integrations page says when the address of the browser is not `APP_URL`. The project settings link to the Integrations page when the organization has no active GitHub installation.
 - The `github` check of `doctor` names the next step when no app exists or no organization installed it. The states do not change.
 - A link to a section of a page moves the focus to that section.
+- `docs/ingest-v1.md` is a copy of the protocol at `protocol-v1.3.2` of `amedina068/mothtrap-protocol`. The contract suite runs at `protocol-v1.3.2`. The new tag has no change of the requests and the answers. It has new rules for an SDK when the server is down: the SDK stops for 60 seconds, so the app does not wait. The ingest still speaks protocol 1.3, and `docs/ingest-v1.schema.json` does not change.
 
 ## [0.9.1] - 2026-12-23
 
@@ -996,7 +1001,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/amedina068/mothtrap/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/amedina068/mothtrap/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/amedina068/mothtrap/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/amedina068/mothtrap/compare/v0.7.0...v0.8.0
