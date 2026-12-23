@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.9.1] - 2026-12-23
 
-Mothtrap v0.9.1 changes the documents and the agent documents (`/llms.txt`, `/skill.md` and the `/docs` routes). The ingest, the dashboard and the API do not change. v0.9.1 adds no migration and no app variable. To upgrade from v0.9.0, pull the image and start a new container with the same volume.
+Mothtrap v0.9.1 changes the documents and the agent documents (`/llms.txt`, `/skill.md` and the `/docs` routes). The ingest and the API do not change. In the dashboard, only one sentence of the browser snippet on the first-run page changes. v0.9.1 adds no migration and no app variable. To upgrade from v0.9.0, pull the image and start a new container with the same volume.
 
 ### Removed
 
