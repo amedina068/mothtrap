@@ -236,6 +236,7 @@ struct Users {
     member: E2eUser,
     two_factor: Vec<TwoFactorUser>,
     no_projects: E2eUser,
+    instance_owner: E2eUser,
     resets: Vec<ResetUser>,
     unverified: E2eUser,
 }
@@ -285,6 +286,23 @@ async fn e2e_records(organization: &Organization, owner: &User) -> laravel::Resu
     })
     .await?;
     join(&empty_organization, &no_projects, Role::Owner).await?;
+
+    // The instance owner, in an organization with one project and no GitHub installation: the start
+    // of the GitHub setup. The other organizations do not change.
+    let mut instance_owner = verified_user("Ivo Example", "ivo@example.com", now).await?;
+    update!(instance_owner { is_owner: true }).await?;
+    let setup_organization = create!(Organization {
+        name: "Setup Example",
+        slug: "example-setup",
+    })
+    .await?;
+    join(&setup_organization, &instance_owner, Role::Owner).await?;
+    create!(Project {
+        organization_id: setup_organization.id,
+        name: "Checkout",
+        slug: "checkout",
+    })
+    .await?;
 
     // Users with two-factor authentication on. A login uses up the code of the current window,
     // so a test retry takes the second user. The second user is in the empty organization, so the
@@ -429,6 +447,7 @@ async fn e2e_records(organization: &Organization, owner: &User) -> laravel::Resu
             member: (&member).into(),
             two_factor: two_factor_users,
             no_projects: (&no_projects).into(),
+            instance_owner: (&instance_owner).into(),
             resets,
             unverified: (&unverified).into(),
         },

@@ -21,6 +21,16 @@ Code links need only a repository link. The other tasks need the GitHub App.
 
 ## Set up
 
+The setup has 3 steps. The **Integrations** page shows each step with its state: **Done**, **Next step** or **Not started**.
+
+| Step | Who does it |
+|---|---|
+| 1. Create the GitHub App | The instance owner, one time for each instance. |
+| 2. Install the app on your repositories | An owner or an admin of each Mothtrap organization. |
+| 3. Pick the repository of each project | An owner or an admin of the Mothtrap organization. |
+
+Open Mothtrap at the address in `APP_URL`. GitHub sends the browser back to that address, and the login of another address does not work there.
+
 ### 1. Create the GitHub App
 
 Each instance creates its own GitHub App, because there is no central Mothtrap server. Only the instance owner can create or remove the app. The app holds the credentials for the whole instance.
@@ -29,11 +39,15 @@ Each instance creates its own GitHub App, because there is no central Mothtrap s
 2. As the instance owner, open **Integrations**.
 3. In **Owner of the repositories**, select a GitHub organization or your personal account.
 4. For an organization, type its name in **GitHub organization**. You must be an owner of the organization on GitHub.
-5. Keep the **App name**, or type a new one. App names are unique on github.com.
+5. Keep the **App name**, or type a new one. App names are unique on github.com. You can change the name on GitHub in step 10.
 6. For GitHub Enterprise Server, type the host in **GitHub Enterprise Server host (optional)**. For github.com, leave it empty.
 7. If other GitHub accounts must install the app, select **Allow other GitHub accounts to install the app**.
-8. Click **Create the GitHub App**, then **Continue to GitHub**.
-9. On GitHub, click **Create GitHub App**. GitHub sends you back to Mothtrap.
+8. Click **Create the GitHub App**. The next page shows the app and its permissions. GitHub has no app yet.
+9. Click **Continue to GitHub**. Finish the next step within 10 minutes.
+10. On GitHub, read the app name. If GitHub says that the name is taken, type another name there.
+11. Click **Create GitHub App**. GitHub sends you back to Mothtrap, and step 1 shows **Done**.
+
+If you close GitHub before you click **Create GitHub App**, nothing changes. Start again from the Integrations page.
 
 GitHub makes the app from a manifest. The manifest asks for these permissions:
 
@@ -46,21 +60,22 @@ GitHub makes the app from a manifest. The manifest asks for these permissions:
 
 The app gets the webhook events `push`, `pull_request` and `repository`. GitHub also sends `installation` and `installation_repositories` to each app.
 
-If GitHub refuses the app name, GitHub shows the error. Go back to Mothtrap, change the name and try again.
-
 ### 2. Install the app
 
 An owner or an admin of each Mothtrap organization installs the app on the repositories of that organization.
 
 1. Open **Integrations**. Click **Connect GitHub**.
 2. On GitHub, select the repositories. Click **Install**.
-3. GitHub sends you back to Mothtrap. The Integrations page shows the installation.
+3. If GitHub asks you to authorize the app, authorize it. Mothtrap uses the authorization one time, to make sure that the installation is yours.
+4. GitHub sends you back to Mothtrap. The Integrations page shows the installation.
+
+If you are not an owner of the GitHub organization, GitHub sends a request to the owners. After an owner approves the request, click **Connect GitHub** again.
 
 Mothtrap asks GitHub for the installations of your GitHub user. The installation must be in that list. Thus a member of one organization cannot claim the installation of another organization. One installation links to one Mothtrap organization only.
 
 ### 3. Pick a repository
 
-1. As an owner or an admin, open the project. Click **Settings**.
+1. As an owner or an admin, open **Integrations**. Click **Pick the repository of** the project. For another project, open its **Settings**.
 2. In **Repository**, pick the repository in **Repository on GitHub**.
 3. Keep the **Default branch**, or change it.
 4. If the app is in a folder of a monorepo, type the folder in **Source root (optional)**, for example `apps/shop`.
@@ -227,6 +242,33 @@ Mothtrap supports GitHub Enterprise Server in the data model and in the setup fo
 If you test Mothtrap with a real GitHub Enterprise Server, open an issue with the version and the result.
 
 ## Troubleshooting
+
+### Continue to GitHub does nothing
+
+In v0.6.0 to v0.9.1, the button **Continue to GitHub** does nothing and shows no message. The browser blocks the form, because the page keeps the content security policy of the page before it. The browser console shows `violates the following Content Security Policy directive: "form-action`.
+
+To correct the fault, upgrade to a version after v0.9.1. To create the app in v0.6.0 to v0.9.1, do these steps:
+
+1. On **Integrations**, fill in the form. Click **Create the GitHub App**.
+2. On the next page, the page with the button **Continue to GitHub**, reload the page (F5).
+3. Click **Continue to GitHub** within 10 minutes of step 1.
+
+In a later version, the page can say "The browser did not open GitHub." Click **Reload the page**, then **Continue to GitHub**.
+
+### The setup stops on GitHub
+
+| Problem | Action |
+|---|---|
+| GitHub shows a `404` page after **Continue to GitHub**. | Your GitHub account is not an owner of the organization, or the name of the organization is not correct. Log in to GitHub as an owner, or type the correct name. |
+| GitHub says that the app name is taken. | Type another name on the page of GitHub. |
+| "This page expired." or "The setup of the GitHub App expired." | The setup is valid for 10 minutes. Start again. |
+| "The setup of the GitHub App expired or is not valid." or "Mothtrap did not get the keys of the new GitHub App." | GitHub possibly created the app, but Mothtrap has no keys for it. On GitHub, open **Settings**, **Developer settings**, **GitHub Apps**. Delete the app, then start again. |
+| "You opened Mothtrap on another address than APP_URL." | Open Mothtrap at the address in `APP_URL`, or correct `APP_URL` and restart Mothtrap. |
+| "An owner of the GitHub organization must approve the app." | Ask an owner to approve the request on GitHub. Then click **Connect GitHub** again. |
+| "You did not authorize the app on GitHub." | Click **Connect GitHub**, then authorize the app. |
+| "GitHub did not list this installation for your GitHub account." | Log in to GitHub with the account that installed the app. Then click **Connect GitHub** again. |
+| "This GitHub installation belongs to another organization." | Remove the installation from the other Mothtrap organization, or install the app on another GitHub account. |
+| `doctor` says "No organization installed the app yet." | Do step 2 of the setup. |
 
 ### The webhook needs a public URL
 

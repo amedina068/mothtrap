@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '@/pages/integrations/Index';
-import { resetInertiaMock } from '@/test/inertia-mock';
+import { resetInertiaMock, setPageFlash } from '@/test/inertia-mock';
 import type {
     GithubAppRow,
     GithubInstallationRow,
@@ -48,6 +48,8 @@ function github(overrides: Partial<GithubIntegration> = {}): GithubIntegration {
         installations: [],
         reachable: true,
         default_name: 'Mothtrap errors.example.com',
+        return_url: window.location.origin,
+        projects: { total: 2, linked: 0, next: { id: 7, name: 'Storefront' } },
         ...overrides,
     };
 }
@@ -77,6 +79,13 @@ beforeAll(() => {
 beforeEach(() => {
     resetInertiaMock();
 });
+
+/** The state of each step of the GitHub setup, in order. */
+function steps(): string[] {
+    return screen
+        .getAllByText(/^(Done|Next step|Not started)$/)
+        .map((badge) => badge.textContent ?? '');
+}
 
 describe('the Integrations page', () => {
     it('gives the instance owner the form that creates the app', () => {
@@ -150,6 +159,7 @@ describe('the Integrations page', () => {
             'href',
             '/integrations/github/installations/create?app=1',
         );
+        expect(steps()).toEqual(['Done', 'Next step', 'Not started']);
         expect(
             screen.getByRole('link', { name: 'Open the app on GitHub' }),
         ).toHaveAttribute('rel', 'noopener noreferrer');
@@ -202,6 +212,102 @@ describe('the Integrations page', () => {
         expect(
             screen.queryByRole('link', { name: 'Connect GitHub' }),
         ).toBeNull();
+    });
+});
+
+describe('the steps of the GitHub setup', () => {
+    it('starts with the app', () => {
+        render(
+            <Index
+                linear={null}
+                github={github()}
+                can={{ create_app: true, connect: true }}
+            />,
+        );
+
+        expect(steps()).toEqual(['Next step', 'Not started', 'Not started']);
+        expect(
+            screen.queryByRole('link', { name: /Pick the repository/ }),
+        ).toBeNull();
+    });
+
+    it('sends an admin to the first project with no repository', () => {
+        render(
+            <Index
+                linear={null}
+                github={github({
+                    apps: [app],
+                    installations: [{ ...installation, state: 'active' }],
+                })}
+                can={{ create_app: false, connect: true }}
+            />,
+        );
+
+        expect(steps()).toEqual(['Done', 'Done', 'Next step']);
+        expect(
+            screen.getByText(/0 of 2 projects have a repository/),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', {
+                name: 'Pick the repository of Storefront',
+            }),
+        ).toHaveAttribute('href', '/projects/7/settings#repository-heading');
+    });
+
+    it('is done when a project has a repository', () => {
+        render(
+            <Index
+                linear={null}
+                github={github({
+                    apps: [app],
+                    installations: [{ ...installation, state: 'active' }],
+                    projects: { total: 1, linked: 1, next: null },
+                })}
+                can={{ create_app: false, connect: true }}
+            />,
+        );
+
+        expect(steps()).toEqual(['Done', 'Done', 'Done']);
+        expect(
+            screen.getByText(/1 of 1 project has a repository/),
+        ).toBeInTheDocument();
+    });
+
+    it('shows why a step on GitHub did not finish', () => {
+        setPageFlash({
+            github_notice: {
+                variant: 'destructive',
+                title: 'The setup of the GitHub App expired.',
+                detail: 'Start again.',
+            },
+        });
+        render(
+            <Index
+                linear={null}
+                github={github()}
+                can={{ create_app: true, connect: true }}
+            />,
+        );
+
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            'The setup of the GitHub App expired.Start again.',
+        );
+    });
+
+    it('warns when APP_URL is not the address of the browser', () => {
+        render(
+            <Index
+                linear={null}
+                github={github({ return_url: 'https://errors.example.com' })}
+                can={{ create_app: true, connect: true }}
+            />,
+        );
+
+        expect(
+            screen.getByRole('link', {
+                name: 'the Integrations page on that address',
+            }),
+        ).toHaveAttribute('href', 'https://errors.example.com/integrations');
     });
 });
 

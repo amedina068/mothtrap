@@ -68,7 +68,7 @@ export function CreateGithubAppForm({ defaultName }: CreateGithubAppFormProps) {
                     onChange={(event) =>
                         form.setData('organization', event.target.value)
                     }
-                    hint="The organization owns the app. You must be an owner of it on GitHub."
+                    hint="The name in the GitHub URL of the organization. The organization owns the app, and you must be an owner of it on GitHub."
                     error={form.errors.organization}
                 />
             )}
@@ -79,7 +79,7 @@ export function CreateGithubAppForm({ defaultName }: CreateGithubAppFormProps) {
                 autoComplete="off"
                 value={form.data.name}
                 onChange={(event) => form.setData('name', event.target.value)}
-                hint="App names are unique on github.com. If GitHub refuses the name, change it here."
+                hint="App names are unique on github.com. If the name is taken, you can change it on GitHub in the next step."
                 error={form.errors.name}
             />
             <Field
@@ -96,13 +96,17 @@ export function CreateGithubAppForm({ defaultName }: CreateGithubAppFormProps) {
             <CheckboxRow
                 id="public"
                 label="Allow other GitHub accounts to install the app"
+                hint="Leave it off if one GitHub account has all the repositories. With it off, only the owner of the app can install it."
                 checked={form.data.public}
                 onChange={(checked) => form.setData('public', checked)}
             />
-            <div>
+            <div className="flex flex-col items-start gap-2">
                 <Button type="submit" loading={form.processing}>
                     Create the GitHub App
                 </Button>
+                <p className="text-sm text-muted-foreground">
+                    The next page shows the permissions before you go to GitHub.
+                </p>
             </div>
         </form>
     );

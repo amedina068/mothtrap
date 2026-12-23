@@ -17,15 +17,19 @@ use serde_json::json;
 use crate::actions::github_apps;
 use crate::http::handlers::integrations;
 use crate::http::middleware::FormActionOrigin;
-use crate::http::{toast_error, toast_success};
+use crate::http::{github_notice, toast_success};
 use crate::integrations::github::app as github_app;
 use crate::integrations::github::http::GithubHttp;
 use crate::integrations::github::{DEFAULT_API_URL, DEFAULT_WEB_URL, guard, jwt};
 use crate::models::{GithubApp, User};
-use crate::services::github_state;
+use crate::services::{app_url, github_state};
 
 /// The purpose of the state of the manifest flow.
 const PURPOSE: &str = "github_manifest";
+
+/// What to do when the flow stops after GitHub can have created the app. Mothtrap has no keys for
+/// that app, and its name is taken.
+const DELETE_THEN_START_AGAIN: &str = "If GitHub already created the app, delete it on GitHub: open Settings, Developer settings, GitHub Apps. Then start again.";
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -93,10 +97,7 @@ pub async fn store(
         .first()
         .await?;
 
-    if existing.is_some_and(|app| {
-        app.read_credentials()
-            .is_ok_and(|credentials| jwt::is_readable(&credentials.private_key))
-    }) {
+    if existing.as_ref().is_some_and(is_readable) {
         invalid!(host => "This host already has a GitHub App. Remove it first.");
     }
 
@@ -121,9 +122,19 @@ pub async fn store(
 pub async fn create(Authenticated(user): Authenticated<User>, session: Session) -> laravel::Result<Response> {
     owner_only(&user)?;
 
-    let Some((state, data)) = github_state::peek(&session, PURPOSE, user.id) else {
+    let Some(pending) = github_state::peek(&session, PURPOSE, user.id) else {
+        // Back from GitHub after a setup that finished also comes here.
+        if !has_readable_app().await? {
+            github_notice(
+                "destructive",
+                "The setup of the GitHub App expired.",
+                "Start again. The setup is valid for 10 minutes.",
+            )?;
+        }
+
         return Ok(redirect!(integrations::index).into_response());
     };
+    let data = pending.data;
     let text = |key: &str| data[key].as_str().unwrap_or_default().to_owned();
     let web_url = text("web_url");
     let organization = data["organization"].as_str();
@@ -133,14 +144,24 @@ pub async fn create(Authenticated(user): Authenticated<User>, session: Session) 
     let mut response = inertia::render(
         "integrations/GithubManifest",
         props! {
-            action => github_app::new_app_url(&web_url, organization, &state),
+            action => github_app::new_app_url(&web_url, organization, &pending.value),
             manifest => manifest.to_string(),
             details => json!({
                 "host": crate::models::host_of(&web_url),
                 "organization": organization,
                 "name": text("name"),
                 "reachable": reachable,
+                "return_url": app_url::root(),
             }),
+            permissions => github_app::PERMISSIONS
+                .iter()
+                .map(|permission| json!({
+                    "name": permission.name,
+                    "access": permission.access,
+                    "reason": permission.reason,
+                }))
+                .collect::<Vec<_>>(),
+            expires_in => pending.expires_in,
         },
     )
     .into_response();
@@ -158,12 +179,19 @@ pub async fn callback(
     owner_only(&user)?;
 
     let Some(data) = github_state::take(&session, PURPOSE, query.state.as_deref(), user.id, None) else {
-        toast_error("The GitHub App setup expired or is not valid. Start again.")?;
+        // A reload of this URL after a setup that finished also comes here.
+        if !has_readable_app().await? {
+            github_notice(
+                "destructive",
+                "The setup of the GitHub App expired or is not valid.",
+                format!("The setup is valid for 10 minutes and works one time. {DELETE_THEN_START_AGAIN}"),
+            )?;
+        }
 
         return Ok(redirect!(integrations::index));
     };
     let Some(code) = query.code.filter(|code| is_code(code)) else {
-        toast_error("GitHub sent no valid code. Start again.")?;
+        github_notice("destructive", "GitHub sent no valid code.", DELETE_THEN_START_AGAIN)?;
 
         return Ok(redirect!(integrations::index));
     };
@@ -173,11 +201,15 @@ pub async fn callback(
     match github_app::convert_manifest(&web_url, &api_url, &code).await {
         Ok(conversion) => {
             github_apps::save(conversion, &web_url, &api_url, user.id).await?;
-            toast_success("GitHub App created. Select Connect GitHub to install it on your repositories.")?;
+            toast_success("GitHub App created. Next, install it on your repositories.")?;
         }
         Err(error) => {
             tracing::warn!(error = %error, "The GitHub App manifest conversion failed.");
-            toast_error(format!("GitHub did not create the app. {error}"))?;
+            github_notice(
+                "destructive",
+                "Mothtrap did not get the keys of the new GitHub App.",
+                format!("{error} {DELETE_THEN_START_AGAIN}"),
+            )?;
         }
     }
 
@@ -196,6 +228,17 @@ pub async fn destroy(
     toast_success("GitHub App removed. Delete the app in the settings of GitHub too.")?;
 
     Ok(Redirect::back())
+}
+
+/// Whether the instance has an app that works.
+async fn has_readable_app() -> laravel::Result<bool> {
+    Ok(GithubApp::query().get().await?.iter().any(is_readable))
+}
+
+/// Whether `APP_KEY` reads the credentials and the private key is valid.
+fn is_readable(app: &GithubApp) -> bool {
+    app.read_credentials()
+        .is_ok_and(|credentials| jwt::is_readable(&credentials.private_key))
 }
 
 /// The instance owner only. An admin of an organization gets 403 too.

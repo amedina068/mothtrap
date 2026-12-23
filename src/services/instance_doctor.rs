@@ -16,7 +16,7 @@ use crate::config::trust::Trust;
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::integrations::github::client::{self, GithubError};
 use crate::integrations::github::jwt;
-use crate::models::{GithubApp, User};
+use crate::models::{GithubApp, GithubInstallation, User};
 use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
 use crate::support::utc;
 use crate::support::utc::iso8601;
@@ -590,7 +590,13 @@ async fn github() -> Check {
     };
 
     if apps.is_empty() {
-        return state(Check::ok("github", "No GitHub App is set up."), "not_configured");
+        return state(
+            Check::ok(
+                "github",
+                "No GitHub App is set up. The instance owner can create it on the Integrations page.",
+            ),
+            "not_configured",
+        );
     }
 
     for app in &apps {
@@ -656,13 +662,20 @@ async fn github() -> Check {
         }
     }
 
-    state(
-        Check::ok(
-            "github",
-            "GitHub accepts the GitHub App, and the clock of this server is correct.",
-        ),
-        "ok",
-    )
+    // Not a problem of the server, so the check stays ok. The text names the next step.
+    let not_installed = GithubInstallation::query()
+        .get()
+        .await
+        .is_ok_and(|rows| !rows.iter().any(GithubInstallation::is_active));
+    let mut message = "GitHub accepts the GitHub App, and the clock of this server is correct.".to_owned();
+
+    if not_installed {
+        message.push_str(
+            " No organization installed the app yet. An admin selects Connect GitHub on the Integrations page.",
+        );
+    }
+
+    state(Check::ok("github", message), "ok")
 }
 
 /// The seconds between the clock of this server and the `date` header of GitHub. Positive when

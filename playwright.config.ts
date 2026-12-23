@@ -36,9 +36,17 @@ export default defineConfig({
             name: 'chromium',
             use: {
                 ...devices['Desktop Chrome'],
-                launchOptions: process.env.E2E_CHROMIUM_PATH
-                    ? { executablePath: process.env.E2E_CHROMIUM_PATH }
-                    : {},
+                launchOptions: {
+                    // No test can reach another host, for example GitHub.
+                    // `route` does not see a request that comes from a
+                    // redirect of the server.
+                    args: [
+                        '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+                    ],
+                    ...(process.env.E2E_CHROMIUM_PATH && {
+                        executablePath: process.env.E2E_CHROMIUM_PATH,
+                    }),
+                },
             },
         },
     ],

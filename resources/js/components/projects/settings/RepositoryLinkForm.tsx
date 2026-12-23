@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { ExternalLink } from 'lucide-react';
 
 import { Banner } from '@/components/common/Banner';
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { index as integrationsIndex } from '@/routes/integrations';
 import { destroy, update } from '@/routes/projects/repository';
 import type {
     GithubRepositories,
@@ -143,6 +144,19 @@ function LinkForm({
                     repository, add it to the installation on GitHub, or pick
                     another repository.
                 </Banner>
+            )}
+            {github === null && canUpdate && (
+                <p className="text-sm text-muted-foreground">
+                    With no GitHub App, only the code links work. To pick the
+                    repository from a list,{' '}
+                    <Link
+                        href={integrationsIndex()}
+                        className="rounded-sm underline underline-offset-2 focus-ring"
+                    >
+                        connect GitHub on the Integrations page
+                    </Link>
+                    .
+                </p>
             )}
             {picking && (
                 <SelectField

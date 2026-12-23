@@ -24,6 +24,7 @@ function Shell({ heading = true }: { heading?: boolean }) {
             <button type="button">Outside</button>
             <main id={MAIN_ID} tabIndex={-1}>
                 {heading && <h1>Title</h1>}
+                <h2 id="details">Details</h2>
             </main>
         </>
     );
@@ -46,6 +47,26 @@ describe('useFocusMain', () => {
         const { rerender } = render(<Shell />);
 
         at('/members');
+        rerender(<Shell />);
+
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    it('moves the focus to the section of the link', () => {
+        at('/projects');
+        const { rerender } = render(<Shell />);
+
+        at('/members#details');
+        rerender(<Shell />);
+
+        expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+    });
+
+    it('moves the focus to the h1 when the page has no such section', () => {
+        at('/projects');
+        const { rerender } = render(<Shell />);
+
+        at('/members#other');
         rerender(<Shell />);
 
         expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();

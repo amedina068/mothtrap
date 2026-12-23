@@ -46,7 +46,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see [GitHub](docs/integrations/github.md#code-links)).
-- **GitHub App.** The instance owner creates a GitHub App from a manifest with one click. An admin installs it and picks the repository of a project from a list (see [GitHub](docs/integrations/github.md#set-up)).
+- **GitHub App.** The instance owner creates a GitHub App from a manifest. The Integrations page shows each step. An admin installs it and picks the repository of a project from a list (see [GitHub](docs/integrations/github.md#set-up)).
 - **GitHub tickets.** Create a GitHub issue from an issue, or link the URL of a GitHub issue (see [GitHub](docs/integrations/github.md#tickets)).
 - **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see [GitHub](docs/integrations/github.md#suspect-commits)).
 - **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see [GitHub](docs/integrations/github.md#resolve-by-commit)).
@@ -829,7 +829,7 @@ If Telegram refuses a message, the channel shows the cause and the fix, for exam
 [docs/integrations/github.md](docs/integrations/github.md) is the full guide. It has the setup, the path prefixes, the two ways to resolve by commit, the notes for GitHub Enterprise Server and a troubleshooting table.
 
 - **Code links.** Link the GitHub repository of a project in **Settings**, section **Repository**. Then each app frame of a stack trace opens its file and line on GitHub. A link needs no GitHub token.
-- **The GitHub App.** The instance owner creates the app from **Integrations** with one click. An admin of each organization installs it, then picks the repository of a project from a list.
+- **The GitHub App.** The instance owner creates the app from **Integrations**, which shows each step and the next one. An admin of each organization installs it, then picks the repository of a project from a list.
 - **Suspect commits.** A new issue shows up to 3 commits that can be its cause, with the reason for each one.
 - **Tickets.** A member creates a GitHub issue from an issue, or links the URL of a GitHub issue that exists.
 - **Resolve by commit.** A commit or a merged pull request with `Fixes MOTH-123` resolves the issue. The webhook resolves it in the next release. The deploy scan resolves it in the release of the deploy.

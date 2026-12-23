@@ -25,6 +25,9 @@ import {
  *   `secret` (base32, TOTP, 30 seconds, 6 digits). `loginLink` is a
  *   one-time login link (a path).
  * - noProjects: the owner of an organization with no project.
+ * - instanceOwner: the owner of the instance and of "Setup Example", an
+ *   organization with one project ("Checkout") and no GitHub installation.
+ *   The other users are not the instance owner.
  * - resets: 2 users with a valid password reset `token`. A reset uses up
  *   the token, so a test retry takes the next user.
  * - unverified: a user who did not verify the email address. After the
@@ -51,6 +54,7 @@ export type E2eFixtures = {
         member: E2eUser;
         twoFactor: (E2eUser & { secret: string; loginLink: string })[];
         noProjects: E2eUser;
+        instanceOwner: E2eUser;
         resets: (E2eUser & { token: string })[];
         unverified: E2eUser;
     };

@@ -107,6 +107,13 @@ export function setPageProps(props: Record<string, unknown> = {}): void {
     pageProps = props;
 }
 
+let pageFlash: Record<string, unknown> = {};
+
+/** Sets the flash that `usePage` returns. Call it before render. */
+export function setPageFlash(flash: Record<string, unknown> = {}): void {
+    pageFlash = flash;
+}
+
 /**
  * The page object. `url` is the path of the test window. User 1 is signed
  * in, so a page that reads `auth.user` renders. The props of
@@ -115,6 +122,7 @@ export function setPageProps(props: Record<string, unknown> = {}): void {
 export function usePage() {
     return {
         url: window.location.pathname,
+        flash: pageFlash,
         props: {
             auth: {
                 user: {
@@ -228,6 +236,7 @@ export function useForm<T extends Record<string, unknown>>(initial: T) {
 export function resetInertiaMock(): void {
     setFormState();
     setPageProps();
+    setPageFlash();
     setFlash({});
     submitted.length = 0;
     resetVisits();

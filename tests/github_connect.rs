@@ -180,6 +180,167 @@ async fn the_manifest_form_has_the_urls_of_app_url_and_the_permissions(app: Appl
     Ok(())
 }
 
+/// The browser reads the CSP only when it loads a document. An Inertia visit keeps the old
+/// document, whose CSP has no GitHub host, so the browser blocks the form.
+#[laravel::test(app = public_app)]
+async fn an_inertia_visit_of_the_manifest_page_loads_a_new_document(app: Application) -> laravel::Result<()> {
+    let (owner, _, _) = instance_owner(Role::Owner).await?;
+    let stored = app
+        .post("/integrations/github/app")
+        .acting_as(&owner)
+        .header("x-inertia", "true")
+        .json(app_form(&json!({})))
+        .await;
+    stored.assert_redirect_to("/integrations/github/app/create");
+
+    // With another asset version, the framework answers 409 for each page. So send the same one.
+    let version = app
+        .get("/integrations")
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .page()
+        .version
+        .clone();
+    let visit = app
+        .get("/integrations/github/app/create")
+        .acting_as(&owner)
+        .header("x-inertia", "true")
+        .header("x-inertia-version", &version)
+        .with_cookies_from(&stored)
+        .await;
+    visit
+        .assert_status(409)
+        .assert_header("x-inertia-location", "/integrations/github/app/create")
+        .assert_header_missing("x-inertia");
+    assert_eq!(visit.text(), "");
+
+    // The new document has the host in its CSP, and the state of the setup still works.
+    let page = app
+        .get("/integrations/github/app/create")
+        .acting_as(&owner)
+        .with_cookies_from(&stored)
+        .await;
+    page.assert_ok();
+    let csp = page.header("content-security-policy").unwrap_or_default();
+    assert!(
+        csp.contains("form-action 'self' https://errors.example.com https://github.com;"),
+        "{csp}"
+    );
+
+    // Each other page keeps the strict CSP and stays an Inertia visit.
+    let index = app
+        .get("/integrations")
+        .acting_as(&owner)
+        .header("x-inertia", "true")
+        .header("x-inertia-version", &version)
+        .await;
+    let csp = index.header("content-security-policy").unwrap_or_default();
+    assert!(csp.contains("form-action 'self' https://errors.example.com;"), "{csp}");
+    index.assert_ok();
+
+    Ok(())
+}
+
+/// A GitHub Enterprise Server host goes into the CSP of the page too.
+#[laravel::test(app = public_app)]
+async fn an_enterprise_host_is_in_the_csp_of_the_manifest_page(app: Application) -> laravel::Result<()> {
+    let http = fake_github(&app);
+    http.dns("github.corp.example", &["10.1.2.3"]);
+    let (owner, _, _) = instance_owner(Role::Owner).await?;
+    let stored = app
+        .post("/integrations/github/app")
+        .acting_as(&owner)
+        .json(app_form(&json!({ "host": "github.corp.example" })))
+        .await;
+    let page = app
+        .get("/integrations/github/app/create")
+        .acting_as(&owner)
+        .with_cookies_from(&stored)
+        .await;
+    let csp = page.header("content-security-policy").unwrap_or_default();
+    assert!(
+        csp.contains("form-action 'self' https://errors.example.com https://github.corp.example;"),
+        "{csp}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = public_app)]
+async fn the_manifest_page_explains_the_app_and_expires(app: Application) -> laravel::Result<()> {
+    let (owner, _, _) = instance_owner(Role::Owner).await?;
+    let stored = app
+        .post("/integrations/github/app")
+        .acting_as(&owner)
+        .json(app_form(&json!({})))
+        .await;
+    let page = app
+        .get("/integrations/github/app/create")
+        .acting_as(&owner)
+        .with_cookies_from(&stored)
+        .await
+        .assert_inertia();
+    page.equals("details.return_url", "https://errors.example.com")
+        .equals("permissions.2.name", "Issues")
+        .equals("permissions.2.access", "write");
+    let expires_in = page.prop("expires_in").and_then(Value::as_i64).unwrap();
+    assert!((590..=600).contains(&expires_in), "{expires_in}");
+
+    // An expired setup says so. It does not only go back to the list.
+    app.travel(11.minutes());
+    app.get("/integrations/github/app/create")
+        .acting_as(&owner)
+        .with_cookies_from(&stored)
+        .await
+        .assert_redirect_to("/integrations")
+        .assert_session_has(
+            "inertia.flash_data.github_notice.title",
+            json!("The setup of the GitHub App expired."),
+        );
+
+    Ok(())
+}
+
+/// The page names the next step: the install, then the first project with no picked repository.
+#[laravel::test]
+async fn the_page_counts_the_projects_with_a_picked_repository(app: Application) -> laravel::Result<()> {
+    let github = github_app().await?;
+    let (admin, organization, project) = workspace(Role::Admin).await?;
+    let (_, other, other_project) = workspace(Role::Owner).await?;
+    let progress = async || app.get("/integrations").acting_as(&admin).await.assert_inertia();
+
+    progress()
+        .await
+        .equals("github.projects.total", 1)
+        .equals("github.projects.linked", 0)
+        .equals("github.projects.next.name", project.name.as_str());
+
+    // A typed repository has no installation. The link of another organization does not count.
+    let mut link = linked_repository(&project, None).await?;
+    let other_installation = installation_with_id(&github, &other, 888).await?;
+    linked_repository(&other_project, Some(&other_installation)).await?;
+    progress().await.equals("github.projects.linked", 0);
+
+    let installation = installation(&github, &organization).await?;
+    update!(link {
+        github_installation_id: Some(installation.id)
+    })
+    .await?;
+    progress()
+        .await
+        .equals("github.projects.linked", 1)
+        .equals("github.projects.next", json!(null));
+
+    update!(link {
+        access_lost_at: Some(laravel::now().timestamp())
+    })
+    .await?;
+    progress().await.equals("github.projects.linked", 0);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn with_a_localhost_app_url_the_hook_is_inactive(app: Application) -> laravel::Result<()> {
     let (owner, _, _) = instance_owner(Role::Owner).await?;
@@ -290,7 +451,11 @@ async fn a_wrong_an_expired_or_a_used_state_saves_nothing(app: Application) -> l
         .acting_as(&owner)
         .with_cookies_from(&session)
         .await
-        .assert_redirect_to("/integrations");
+        .assert_redirect_to("/integrations")
+        .assert_session_has(
+            "inertia.flash_data.github_notice.title",
+            json!("The setup of the GitHub App expired or is not valid."),
+        );
     assert_eq!(GithubApp::query().count().await?, 0);
     app.travel_back();
 
@@ -458,8 +623,8 @@ async fn a_forged_or_foreign_installation_is_refused(app: Application) -> larave
     .await
     .assert_redirect_to("/integrations")
     .assert_session_has(
-        "inertia.flash_data.toast",
-        json!({ "type": "error", "message": "GitHub did not list this installation for your GitHub account." }),
+        "inertia.flash_data.github_notice.title",
+        json!("GitHub did not list this installation for your GitHub account."),
     );
     assert_eq!(GithubInstallation::query().count().await?, 0);
 
@@ -475,8 +640,8 @@ async fn a_forged_or_foreign_installation_is_refused(app: Application) -> larave
     .with_cookies_from(&session)
     .await
     .assert_session_has(
-        "inertia.flash_data.toast",
-        json!({ "type": "error", "message": "This GitHub installation belongs to another organization." }),
+        "inertia.flash_data.github_notice.title",
+        json!("This GitHub installation belongs to another organization."),
     );
     assert_eq!(GithubInstallation::query().count().await?, 1);
 
@@ -489,6 +654,40 @@ async fn a_forged_or_foreign_installation_is_refused(app: Application) -> larave
     .await
     .assert_redirect_to("/integrations");
     assert_eq!(http.sent().len(), calls);
+
+    Ok(())
+}
+
+/// GitHub sends the browser back with no installation when an owner must approve the app, and with
+/// an error when the person does not authorize it.
+#[laravel::test]
+async fn an_approval_request_and_a_cancel_say_what_to_do(app: Application) -> laravel::Result<()> {
+    let http = fake_github(&app);
+    github_app().await?;
+    let (admin, _, _) = workspace(Role::Admin).await?;
+    let title = "inertia.flash_data.github_notice.title";
+
+    app.get("/integrations/github/setup?setup_action=request&code=c1")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_to("/integrations")
+        .assert_session_has(
+            title,
+            json!("An owner of the GitHub organization must approve the app."),
+        );
+
+    let (session, state) = start_install(&app, &admin).await;
+    app.get(format!(
+        "/integrations/github/setup?error=access_denied&error_description=x&state={state}"
+    ))
+    .acting_as(&admin)
+    .with_cookies_from(&session)
+    .await
+    .assert_redirect_to("/integrations")
+    .assert_session_has(title, json!("You did not authorize the app on GitHub."));
+
+    assert_eq!(GithubInstallation::query().count().await?, 0);
+    assert!(http.sent().is_empty());
 
     Ok(())
 }

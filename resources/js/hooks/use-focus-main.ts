@@ -9,11 +9,15 @@ let shownPath: string | null = null;
 
 /**
  * After a navigation to a new path, moves the focus to the h1 of the main
- * landmark, or to the landmark when the page has no h1. The first page load,
- * a poll and a filter change keep the path, so they keep the focus.
+ * landmark, or to the landmark when the page has no h1. A link to a section,
+ * for example `/projects/1/settings#repository-heading`, moves it to that
+ * element. The first page load, a poll and a filter change keep the path, so
+ * they keep the focus.
  */
 export function useFocusMain(): void {
-    const path = usePage().url.split(/[?#]/)[0];
+    const { url } = usePage();
+    const path = url.split(/[?#]/)[0];
+    const section = url.split('#')[1];
 
     useEffect(() => {
         const previous = shownPath;
@@ -24,12 +28,16 @@ export function useFocusMain(): void {
         }
 
         const main = document.getElementById(MAIN_ID);
-        const target = main?.querySelector('h1') ?? main;
+        const linked = section ? document.getElementById(section) : null;
+        const target =
+            linked && main?.contains(linked)
+                ? linked
+                : (main?.querySelector('h1') ?? main);
 
         if (target && !target.hasAttribute('tabindex')) {
             target.setAttribute('tabindex', '-1');
         }
 
         target?.focus();
-    }, [path]);
+    }, [path, section]);
 }

@@ -1,5 +1,6 @@
 //! `GET /integrations`: the GitHub App of the instance, the GitHub installations of the
-//! organization and its Linear connection. Each member reads the page. The instance owner creates
+//! organization, the count of the projects with a picked repository, and the Linear connection of the
+//! organization. Each member reads the page. The instance owner creates
 //! or removes the app. An owner or an admin of the organization connects or removes an
 //! installation and the Linear key. No prop holds a secret: the Linear key shows as its last 4
 //! characters only.
@@ -10,6 +11,8 @@ use serde_json::{Value, json};
 
 use crate::integrations::github::{app, jwt};
 use crate::models::{GithubApp, GithubInstallation, OrganizationIntegration, Role, User};
+use crate::queries::repository_links;
+use crate::services::app_url;
 use crate::services::current_organization::Membership;
 use crate::support::utc;
 
@@ -42,6 +45,8 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
                 "installations": installation_rows,
                 "reachable": app::github_can_reach_instance(),
                 "default_name": app::default_name(),
+                "return_url": app_url::root(),
+                "projects": repository_links::progress(membership.organization.id).await?,
             }),
             linear => linear.as_ref().map(linear_row),
             can => json!({

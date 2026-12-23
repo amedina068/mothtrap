@@ -71,13 +71,25 @@ pub fn take(
     .then_some(pending.data)
 }
 
-/// The value and the data of the state of the purpose, with no check and no change. The page of
-/// the manifest form reads it.
-pub fn peek(session: &Session, purpose: &str, user_id: UserId) -> Option<(String, Value)> {
-    let pending: Pending = session.get(&key(purpose))?;
+/// A state that did not expire yet.
+pub struct Peeked {
+    pub value: String,
+    pub data: Value,
+    /// The seconds until the state expires.
+    pub expires_in: i64,
+}
 
-    (pending.user_id == user_id && pending.expires_at > laravel::now().timestamp().as_second())
-        .then_some((pending.value, pending.data))
+/// The state of the purpose, with no check of the value and no change. The page of the manifest
+/// form reads it.
+pub fn peek(session: &Session, purpose: &str, user_id: UserId) -> Option<Peeked> {
+    let pending: Pending = session.get(&key(purpose))?;
+    let expires_in = pending.expires_at - laravel::now().timestamp().as_second();
+
+    (pending.user_id == user_id && expires_in > 0).then_some(Peeked {
+        value: pending.value,
+        data: pending.data,
+        expires_in,
+    })
 }
 
 fn key(purpose: &str) -> String {
