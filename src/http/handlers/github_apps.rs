@@ -20,7 +20,7 @@ use crate::http::middleware::FormActionOrigin;
 use crate::http::{github_notice, toast_success};
 use crate::integrations::github::app as github_app;
 use crate::integrations::github::http::GithubHttp;
-use crate::integrations::github::{DEFAULT_API_URL, DEFAULT_WEB_URL, guard, jwt};
+use crate::integrations::github::{DEFAULT_API_URL, DEFAULT_WEB_URL, guard};
 use crate::models::{GithubApp, User};
 use crate::services::{app_url, github_state};
 
@@ -97,7 +97,7 @@ pub async fn store(
         .first()
         .await?;
 
-    if existing.as_ref().is_some_and(is_readable) {
+    if existing.as_ref().is_some_and(GithubApp::is_readable) {
         invalid!(host => "This host already has a GitHub App. Remove it first.");
     }
 
@@ -232,13 +232,7 @@ pub async fn destroy(
 
 /// Whether the instance has an app that works.
 async fn has_readable_app() -> laravel::Result<bool> {
-    Ok(GithubApp::query().get().await?.iter().any(is_readable))
-}
-
-/// Whether `APP_KEY` reads the credentials and the private key is valid.
-fn is_readable(app: &GithubApp) -> bool {
-    app.read_credentials()
-        .is_ok_and(|credentials| jwt::is_readable(&credentials.private_key))
+    Ok(GithubApp::query().get().await?.iter().any(GithubApp::is_readable))
 }
 
 /// The instance owner only. An admin of an organization gets 403 too.

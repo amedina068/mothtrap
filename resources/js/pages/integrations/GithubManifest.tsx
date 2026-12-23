@@ -1,10 +1,14 @@
 import { Head } from '@inertiajs/react';
 
 import { Banner } from '@/components/common/Banner';
-import { ReturnAddressBanner } from '@/components/integrations/ReturnAddressBanner';
+import {
+    isReturnAddress,
+    ReturnAddressBanner,
+} from '@/components/integrations/ReturnAddressBanner';
 import { Button } from '@/components/ui/button';
 import { useLeaveFor, type LeaveState } from '@/hooks/use-leave-for';
 import AppLayout from '@/layouts/AppLayout';
+import { clockTime } from '@/lib/format';
 import { index } from '@/routes/integrations';
 import type { GithubPermission } from '@/types/integrations';
 
@@ -108,7 +112,9 @@ export default function GithubManifest({
     permissions,
     expires_in,
 }: GithubManifestProps) {
-    const { state, onSubmit } = useLeaveFor(expires_in);
+    // The GitHub URL has the state of the setup, so it names the setup.
+    const { state, deadline, onSubmit } = useLeaveFor(expires_in, action);
+    const canReturn = isReturnAddress(details.return_url);
     const { host, organization, name } = details;
 
     return (
@@ -166,7 +172,7 @@ export default function GithubManifest({
                         <li>
                             Select Create GitHub App. GitHub sends you back to
                             Mothtrap, which saves the keys of the app. Finish
-                            within 10 minutes.
+                            before {clockTime(deadline)}.
                         </li>
                     </ol>
                     <p className="text-muted-foreground sm:text-sm">
@@ -215,13 +221,16 @@ export default function GithubManifest({
                     method="post"
                     action={action}
                     onSubmit={onSubmit}
-                    className="flex flex-wrap gap-3"
+                    className="flex flex-wrap items-center gap-3"
                 >
                     <input type="hidden" name="manifest" value={manifest} />
                     <Button
                         type="submit"
                         loading={state === 'leaving'}
-                        disabled={state === 'expired'}
+                        disabled={state === 'expired' || !canReturn}
+                        aria-describedby={
+                            canReturn ? undefined : 'return-address-hint'
+                        }
                     >
                         {state === 'leaving'
                             ? 'Opening GitHub'
@@ -230,6 +239,14 @@ export default function GithubManifest({
                     <Button asChild variant="outline">
                         <a href={index().url}>Cancel</a>
                     </Button>
+                    {!canReturn && (
+                        <p
+                            id="return-address-hint"
+                            className="text-muted-foreground sm:text-sm"
+                        >
+                            Open Mothtrap at the address in APP_URL to continue.
+                        </p>
+                    )}
                 </form>
             </div>
         </AppLayout>

@@ -137,6 +137,26 @@ export function usePage() {
     };
 }
 
+const remembered = new Map<string, unknown>();
+
+/** Forgets the values of `useRemember`, as a new history entry does. */
+export function forgetRemembered(): void {
+    remembered.clear();
+}
+
+/** Keeps the value for the next mount, as the history entry does. */
+export function useRemember<T>(initial: T, key = 'default') {
+    const [state, setState] = useState<T>(() =>
+        remembered.has(key) ? (remembered.get(key) as T) : initial,
+    );
+
+    useEffect(() => {
+        remembered.set(key, state);
+    }, [state, key]);
+
+    return [state, setState] as const;
+}
+
 /** The page that a finished visit gives to `onSuccess`. */
 export type MockPage = {
     props: Record<string, unknown>;
@@ -238,6 +258,7 @@ export function resetInertiaMock(): void {
     setPageProps();
     setPageFlash();
     setFlash({});
+    forgetRemembered();
     submitted.length = 0;
     resetVisits();
     router.visit.mockReset();

@@ -215,6 +215,25 @@ describe('the Integrations page', () => {
     });
 });
 
+const noProject: Partial<GithubIntegration> = {
+    apps: [app],
+    installations: [{ ...installation, state: 'active' }],
+    projects: { total: 0, linked: 0, next: null },
+};
+
+function showGithub(
+    overrides: Partial<GithubIntegration>,
+    connect = true,
+): ReturnType<typeof render> {
+    return render(
+        <Index
+            linear={null}
+            github={github(overrides)}
+            can={{ create_app: false, connect }}
+        />,
+    );
+}
+
 describe('the steps of the GitHub setup', () => {
     it('starts with the app', () => {
         render(
@@ -271,6 +290,107 @@ describe('the steps of the GitHub setup', () => {
         expect(
             screen.getByText(/1 of 1 project has a repository/),
         ).toBeInTheDocument();
+    });
+
+    it('says what to do when GitHub shows no Install button', () => {
+        showGithub({ apps: [app] });
+
+        expect(
+            screen.getByText(/If GitHub shows no Install button/),
+        ).toBeInTheDocument();
+    });
+
+    it('sends an admin to GitHub for a suspended installation', () => {
+        showGithub({ apps: [app], installations: [installation] });
+
+        expect(steps()).toEqual(['Done', 'Next step', 'Not started']);
+        expect(
+            screen.getByText(
+                'GitHub suspended the installation. Open it on GitHub with the link in the list, then unsuspend it.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Connect GitHub' }),
+        ).toHaveAttribute('data-variant', 'outline');
+        expect(screen.queryByText(/no Install button/)).toBeNull();
+    });
+
+    it('asks an admin to install a removed app again', () => {
+        showGithub({
+            apps: [app],
+            installations: [{ ...installation, state: 'removed' }],
+        });
+
+        expect(
+            screen.getByText(
+                'The app was removed from GitHub. Select Connect GitHub to install it again. Then pick the repository of each project again.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Connect GitHub' }),
+        ).toHaveAttribute('data-variant', 'default');
+    });
+
+    it.each(['suspended', 'removed'] as const)(
+        'sends a member to an admin for a %s installation',
+        (state) => {
+            showGithub(
+                {
+                    apps: [app],
+                    installations: [{ ...installation, state }],
+                },
+                false,
+            );
+
+            expect(
+                screen.getByText(
+                    'No installation is active. Ask an admin of the organization to connect GitHub again.',
+                ),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByRole('link', { name: 'Connect GitHub' }),
+            ).toBeNull();
+        },
+    );
+
+    it('sends an admin with no project to the new project page', () => {
+        showGithub(noProject);
+
+        expect(
+            screen.getByText(
+                'This organization has no project yet. Create a project, then pick its repository.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Create a project' }),
+        ).toHaveAttribute('href', '/projects/create');
+        expect(screen.queryByText(/0 of 0/)).toBeNull();
+    });
+
+    it('sends a member with no project to an admin', () => {
+        showGithub(noProject, false);
+
+        expect(
+            screen.getByText(
+                'This organization has no project yet. Ask an admin of the organization to create one.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('link', { name: 'Create a project' }),
+        ).toBeNull();
+    });
+
+    it('says how to turn the webhook on, before and after the app exists', () => {
+        const { unmount } = showGithub({ reachable: false });
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'restart Mothtrap before you create the app.',
+        );
+        unmount();
+
+        showGithub({ reachable: false, apps: [app] });
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'To get the webhook, set APP_URL to a public https address and restart Mothtrap. Then open the settings of the app on GitHub. Set the callback URL to APP_URL/integrations/github/setup and the webhook URL to APP_URL/api/integrations/github/webhook. Select Active.',
+        );
     });
 
     it('shows why a step on GitHub did not finish', () => {

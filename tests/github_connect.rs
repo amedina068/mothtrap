@@ -322,7 +322,7 @@ async fn the_page_counts_the_projects_with_a_picked_repository(app: Application)
     linked_repository(&other_project, Some(&other_installation)).await?;
     progress().await.equals("github.projects.linked", 0);
 
-    let installation = installation(&github, &organization).await?;
+    let mut installation = installation(&github, &organization).await?;
     update!(link {
         github_installation_id: Some(installation.id)
     })
@@ -332,8 +332,51 @@ async fn the_page_counts_the_projects_with_a_picked_repository(app: Application)
         .equals("github.projects.linked", 1)
         .equals("github.projects.next", json!(null));
 
+    // The webhook changes only the installation, not the link.
+    let now = laravel::now().timestamp();
+    update!(installation {
+        suspended_at: Some(now)
+    })
+    .await?;
+    progress()
+        .await
+        .equals("github.projects.linked", 0)
+        .equals("github.projects.next.name", project.name.as_str());
+    update!(installation {
+        suspended_at: None::<laravel::time::Timestamp>,
+        removed_at: Some(now)
+    })
+    .await?;
+    progress().await.equals("github.projects.linked", 0);
+
+    // A new install does not repair a link that points to the removed installation.
+    let again = installation_with_id(&github, &organization, 999).await?;
+    progress()
+        .await
+        .equals("github.installations.1.state", "active")
+        .equals("github.projects.linked", 0)
+        .equals("github.projects.next.name", project.name.as_str());
     update!(link {
-        access_lost_at: Some(laravel::now().timestamp())
+        github_installation_id: Some(again.id)
+    })
+    .await?;
+    progress().await.equals("github.projects.linked", 1);
+
+    // The other conditions of the features that read the repository.
+    update!(link {
+        web_url: "https://github.corp.example"
+    })
+    .await?;
+    progress().await.equals("github.projects.linked", 0);
+    update!(link {
+        web_url: "https://github.com",
+        github_repository_id: None::<i64>
+    })
+    .await?;
+    progress().await.equals("github.projects.linked", 0);
+    update!(link {
+        github_repository_id: Some(REPOSITORY_ID),
+        access_lost_at: Some(now)
     })
     .await?;
     progress().await.equals("github.projects.linked", 0);
@@ -625,6 +668,29 @@ async fn a_forged_or_foreign_installation_is_refused(app: Application) -> larave
     .assert_session_has(
         "inertia.flash_data.github_notice.title",
         json!("GitHub did not list this installation for your GitHub account."),
+    )
+    .assert_session_has(
+        "inertia.flash_data.github_notice.detail",
+        json!("Log in to GitHub with the account that installed the app. Then select Connect GitHub again. If GitHub shows no Install button, the app is already installed on that account. If no other Mothtrap organization uses it, open its settings on GitHub, select Uninstall, then select Connect GitHub again."),
+    );
+    assert_eq!(GithubInstallation::query().count().await?, 0);
+
+    // GitHub does not give the list.
+    http.on("GET", "/user/installations", FakeAnswer::json(500, &json!({})));
+    let (session, state) = start_install(&app, &admin).await;
+    app.get(format!(
+        "/integrations/github/setup?installation_id={INSTALLATION_ID}&setup_action=install&code=c1&state={state}"
+    ))
+    .acting_as(&admin)
+    .with_cookies_from(&session)
+    .await
+    .assert_session_has(
+        "inertia.flash_data.github_notice.title",
+        json!("GitHub did not confirm the installation."),
+    )
+    .assert_session_has(
+        "inertia.flash_data.github_notice.detail",
+        json!("GitHub answered with the status 500. Select Connect GitHub to try again. If GitHub shows no Install button, the app is already installed on that account. If no other Mothtrap organization uses it, open its settings on GitHub, select Uninstall, then select Connect GitHub again."),
     );
     assert_eq!(GithubInstallation::query().count().await?, 0);
 
@@ -666,6 +732,10 @@ async fn an_approval_request_and_a_cancel_say_what_to_do(app: Application) -> la
     github_app().await?;
     let (admin, _, _) = workspace(Role::Admin).await?;
     let title = "inertia.flash_data.github_notice.title";
+    let detail = "inertia.flash_data.github_notice.detail";
+    // GitHub installs the app before it asks for the authorization, so each of these stops can
+    // leave an app that is installed and that Mothtrap does not know.
+    let if_installed = "If GitHub shows no Install button, the app is already installed on that account. If no other Mothtrap organization uses it, open its settings on GitHub, select Uninstall, then select Connect GitHub again.";
 
     app.get("/integrations/github/setup?setup_action=request&code=c1")
         .acting_as(&admin)
@@ -674,6 +744,32 @@ async fn an_approval_request_and_a_cancel_say_what_to_do(app: Application) -> la
         .assert_session_has(
             title,
             json!("An owner of the GitHub organization must approve the app."),
+        )
+        .assert_session_has(
+            detail,
+            json!(format!("GitHub sent the request to the owners. An approval on GitHub does not connect Mothtrap. Ask an owner of the GitHub organization to log in to Mothtrap as an admin of this organization and select Connect GitHub. {if_installed}")),
+        );
+
+    app.get("/integrations/github/setup?installation_id=777&code=c1&state=old")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_to("/integrations")
+        .assert_session_has(
+            detail,
+            json!(format!("The step expired, or it did not start on this page. Select Connect GitHub and finish within 10 minutes. {if_installed}")),
+        );
+
+    let (session, state) = start_install(&app, &admin).await;
+    app.get(format!("/integrations/github/setup?state={state}"))
+        .acting_as(&admin)
+        .with_cookies_from(&session)
+        .await
+        .assert_redirect_to("/integrations")
+        .assert_session_has(
+            detail,
+            json!(format!(
+                "Select Connect GitHub, select the repositories, then authorize the app. {if_installed}"
+            )),
         );
 
     let (session, state) = start_install(&app, &admin).await;
@@ -684,7 +780,11 @@ async fn an_approval_request_and_a_cancel_say_what_to_do(app: Application) -> la
     .with_cookies_from(&session)
     .await
     .assert_redirect_to("/integrations")
-    .assert_session_has(title, json!("You did not authorize the app on GitHub."));
+    .assert_session_has(title, json!("You did not authorize the app on GitHub."))
+    .assert_session_has(
+        detail,
+        json!(format!("Mothtrap needs the authorization one time, to make sure that the installation is yours. Select Connect GitHub, then authorize the app. {if_installed}")),
+    );
 
     assert_eq!(GithubInstallation::query().count().await?, 0);
     assert!(http.sent().is_empty());

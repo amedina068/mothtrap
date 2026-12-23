@@ -147,7 +147,8 @@ function LinkForm({
             )}
             {github === null && canUpdate && (
                 <p className="text-sm text-muted-foreground">
-                    With no GitHub App, only the code links work. To pick the
+                    Mothtrap has no active GitHub installation for this
+                    organization, so only the code links work. To pick the
                     repository from a list,{' '}
                     <Link
                         href={integrationsIndex()}

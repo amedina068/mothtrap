@@ -12,10 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- The Integrations page shows the GitHub setup as 3 steps, with the state of each step and the next action. Step 3 links to the first project with no repository from the GitHub App.
-- The page before GitHub shows the app, what to do on GitHub, and each permission with its reason. It says when GitHub does not open, when the browser blocks GitHub and when the page expires.
-- If a step on GitHub does not finish, the Integrations page keeps a notice that says why and what to do. The notices cover an expired setup, a cancelled authorization, an approval request and an installation that Mothtrap cannot accept.
-- The Integrations page says when the address of the browser is not `APP_URL`. The project settings link to the Integrations page when no GitHub App can list the repositories.
+- The Integrations page shows the GitHub setup as 3 steps, with the state of each step and the next action. Step 3 links to the first project with no repository that the GitHub App can read. A removed or suspended installation does not count as done, and step 2 says how to correct it.
+- The page before GitHub shows the app, what to do on GitHub, and each permission with its reason. It says when GitHub does not open, when the browser blocks GitHub and when the page expires. If the browser is not on the address in `APP_URL`, the button is off.
+- If a step on GitHub does not finish, the Integrations page keeps a notice that says why and what to do. The notices cover an expired setup, a cancelled authorization, an approval request and an installation that Mothtrap cannot accept. They also say how to connect an app that is already installed on GitHub.
+- The Integrations page says when the address of the browser is not `APP_URL`. The project settings link to the Integrations page when the organization has no active GitHub installation.
 - The `github` check of `doctor` names the next step when no app exists or no organization installed it. The states do not change.
 - A link to a section of a page moves the focus to that section.
 

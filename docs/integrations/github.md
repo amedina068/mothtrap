@@ -69,7 +69,7 @@ An owner or an admin of each Mothtrap organization installs the app on the repos
 3. If GitHub asks you to authorize the app, authorize it. Mothtrap uses the authorization one time, to make sure that the installation is yours.
 4. GitHub sends you back to Mothtrap. The Integrations page shows the installation.
 
-If you are not an owner of the GitHub organization, GitHub sends a request to the owners. After an owner approves the request, click **Connect GitHub** again.
+If you are not an owner of the GitHub organization, GitHub sends a request to the owners. An approval on GitHub does not connect Mothtrap. Ask an owner of the GitHub organization to log in to Mothtrap as an admin of this organization and click **Connect GitHub**. If GitHub shows no **Install** button, read [GitHub shows no Install button](#github-shows-no-install-button).
 
 Mothtrap asks GitHub for the installations of your GitHub user. The installation must be in that list. Thus a member of one organization cannot claim the installation of another organization. One installation links to one Mothtrap organization only.
 
@@ -264,18 +264,31 @@ In a later version, the page can say "The browser did not open GitHub." Click **
 | "This page expired." or "The setup of the GitHub App expired." | The setup is valid for 10 minutes. Start again. |
 | "The setup of the GitHub App expired or is not valid." or "Mothtrap did not get the keys of the new GitHub App." | GitHub possibly created the app, but Mothtrap has no keys for it. On GitHub, open **Settings**, **Developer settings**, **GitHub Apps**. Delete the app, then start again. |
 | "You opened Mothtrap on another address than APP_URL." | Open Mothtrap at the address in `APP_URL`, or correct `APP_URL` and restart Mothtrap. |
-| "An owner of the GitHub organization must approve the app." | Ask an owner to approve the request on GitHub. Then click **Connect GitHub** again. |
-| "You did not authorize the app on GitHub." | Click **Connect GitHub**, then authorize the app. |
-| "GitHub did not list this installation for your GitHub account." | Log in to GitHub with the account that installed the app. Then click **Connect GitHub** again. |
+| "An owner of the GitHub organization must approve the app." | An approval on GitHub does not connect Mothtrap. Ask an owner of the GitHub organization to log in to Mothtrap as an admin of this organization and click **Connect GitHub**. If GitHub shows no **Install** button, read [GitHub shows no Install button](#github-shows-no-install-button). |
+| "You did not authorize the app on GitHub." | Click **Connect GitHub**, then authorize the app. If GitHub shows no **Install** button, read [GitHub shows no Install button](#github-shows-no-install-button). |
+| "GitHub did not list this installation for your GitHub account." | Log in to GitHub with the account that installed the app. Then click **Connect GitHub** again. If GitHub shows no **Install** button, read [GitHub shows no Install button](#github-shows-no-install-button). |
 | "This GitHub installation belongs to another organization." | Remove the installation from the other Mothtrap organization, or install the app on another GitHub account. |
+| Step 2 says "GitHub suspended the installation." | Click **Change the repositories on GitHub** in the list. On GitHub, unsuspend the installation. |
+| Step 2 says "The app was removed from GitHub." | Click **Connect GitHub** to install the app again. Then pick the repository of each project again, because the old links point to the removed installation. |
+| You deleted the GitHub App on GitHub, but step 1 still shows **Done**. | GitHub does not tell Mothtrap that the app is gone. On the Integrations page, click **Remove the GitHub App**. Then create the app again. |
 | `doctor` says "No organization installed the app yet." | Do step 2 of the setup. |
+
+### GitHub shows no Install button
+
+GitHub installs the app before it asks for the authorization. If you cancel the authorization, or if the step expires, the app is installed on GitHub but Mothtrap does not know the installation. **Connect GitHub** then opens a page with no **Install** button.
+
+CAUTION: Make sure that no other Mothtrap organization uses the installation. The uninstall disconnects that organization too.
+
+1. On GitHub, open the list of the installed apps. For an organization, open its **Settings**, then **GitHub Apps**. For a personal account, open **Settings**, **Applications**, **Installed GitHub Apps**.
+2. Next to the app, click **Configure**. Then click **Uninstall**.
+3. In Mothtrap, click **Connect GitHub**. Install the app and authorize it.
 
 ### The webhook needs a public URL
 
 GitHub sends the webhook to `APP_URL/api/integrations/github/webhook`. GitHub must reach this URL from the internet.
 
 - If `APP_URL` is `localhost` or a private address, the manifest turns the webhook off. A host that ends with `.local`, `.test`, `.internal`, `.lan` or `.home.arpa` gets the same result. The Integrations page then says "GitHub cannot reach this instance."
-- If you change `APP_URL` to a public address after you created the app, open the app on GitHub. In **Webhook**, set the URL to the new address and select **Active**.
+- If you change `APP_URL` to a public address after you created the app, open the settings of the app on GitHub. Set the callback URL to `APP_URL/integrations/github/setup`. In **Webhook**, set the URL to `APP_URL/api/integrations/github/webhook` and select **Active**. With the old callback URL, **Connect GitHub** does not come back to Mothtrap.
 - A firewall must allow `POST` requests from the GitHub addresses to the webhook path. GitHub lists its addresses at `https://api.github.com/meta`, in `hooks`.
 - The webhook route accepts at most 600 requests each minute from one address.
 
@@ -290,7 +303,7 @@ On GitHub, open the settings of the app, then **Advanced**, then **Recent Delive
 | `200` | `handled` | The delivery was a `ping`, or it changed an installation or a repository link. | None. |
 | `202` | `queued` | The delivery has fix references for a linked repository. A job resolves the issues. | None. |
 | `202` | `ignored` | Mothtrap does not use this delivery: a push to another branch, a pull request that is not merged, a commit with no fix reference, no project that links to the repository, or another event. | If you expected a resolve, make sure that the branch is the default branch of the repository link. Make sure that the message has a keyword. |
-| `202` | `unclaimed` | No Mothtrap organization claimed the installation of the delivery. | Click **Connect GitHub** on the Integrations page, and install the app from there. |
+| `202` | `unclaimed` | No Mothtrap organization claimed the installation of the delivery. | Click **Connect GitHub** on the Integrations page, and install the app from there. If GitHub shows no **Install** button, read [GitHub shows no Install button](#github-shows-no-install-button). |
 | `200` | `duplicate` | Mothtrap got this delivery id before. A redelivery does nothing. | None. |
 | `401` | `The signature is missing.` or `The signature is not valid.` | The webhook secret of the delivery is not the secret that Mothtrap stores. | If you changed the secret on GitHub, remove the app in Mothtrap and create it again. |
 | `413` | `The body is larger than 2 MiB.` | The push is too large. | None. Path B finds the commits at the next deploy. |

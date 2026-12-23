@@ -16,6 +16,7 @@ import {
     create as connect,
     destroy as destroyInstallation,
 } from '@/routes/integrations/github/installations';
+import { create as createProject } from '@/routes/projects';
 import { edit as projectSettings } from '@/routes/projects/settings';
 import type {
     GithubAppRow,
@@ -209,6 +210,65 @@ function CreateStep({
     );
 }
 
+/** What to do in step 2 when no installation is active. */
+function InstallHelp({
+    installed,
+    suspended,
+    canConnect,
+}: {
+    /** Whether the list shows an installation. */
+    installed: boolean;
+    suspended: boolean;
+    canConnect: boolean;
+}) {
+    if (!canConnect) {
+        return (
+            <StepText>
+                {installed
+                    ? 'No installation is active. Ask an admin of the organization to connect GitHub again.'
+                    : 'No installation yet. Ask an admin of the organization to connect GitHub.'}
+            </StepText>
+        );
+    }
+
+    if (suspended) {
+        return (
+            <StepText>
+                GitHub suspended the installation. Open it on GitHub with the
+                link in the list, then unsuspend it.
+            </StepText>
+        );
+    }
+
+    if (installed) {
+        return (
+            <StepText>
+                The app was removed from GitHub. Select Connect GitHub to
+                install it again. Then pick the repository of each project
+                again.
+            </StepText>
+        );
+    }
+
+    return (
+        <>
+            <StepText>
+                The app exists, but it cannot read a repository yet. On GitHub,
+                select the account and the repositories, then select Install. If
+                GitHub asks you to authorize the app, accept. GitHub then sends
+                you back to this page.
+            </StepText>
+            {/* The same text as IF_INSTALLED in github_installations.rs. */}
+            <StepText>
+                If GitHub shows no Install button, the app is already installed
+                on that account. If no other Mothtrap organization uses it, open
+                its settings on GitHub, select Uninstall, then select Connect
+                GitHub again.
+            </StepText>
+        </>
+    );
+}
+
 /** Step 2: an admin installs the app on the GitHub account with the code. */
 function InstallStep({
     github,
@@ -222,6 +282,9 @@ function InstallStep({
     onRemove: (installation: GithubInstallationRow) => void;
 }) {
     const readable = github.apps.filter((app) => app.readable);
+    const suspended = github.installations.some(
+        (installation) => installation.state === 'suspended',
+    );
 
     return (
         <SetupStep
@@ -242,27 +305,24 @@ function InstallStep({
                     exists.
                 </StepText>
             )}
-            {state === 'next' &&
-                (canConnect ? (
-                    <StepText>
-                        The app exists, but it cannot read a repository yet. On
-                        GitHub, select the account and the repositories, then
-                        select Install. If GitHub asks you to authorize the app,
-                        accept. GitHub then sends you back to this page.
-                    </StepText>
-                ) : (
-                    <StepText>
-                        No installation yet. Ask an admin of the organization to
-                        connect GitHub.
-                    </StepText>
-                ))}
+            {state === 'next' && (
+                <InstallHelp
+                    installed={github.installations.length > 0}
+                    suspended={suspended}
+                    canConnect={canConnect}
+                />
+            )}
             {canConnect && readable.length > 0 && (
                 <div className="flex flex-wrap gap-3">
                     {readable.map((app) => (
                         <Button
                             key={app.id}
                             asChild
-                            variant={state === 'next' ? 'default' : 'outline'}
+                            variant={
+                                state === 'next' && !suspended
+                                    ? 'default'
+                                    : 'outline'
+                            }
                         >
                             <a href={connect({ query: { app: app.id } }).url}>
                                 {state === 'next'
@@ -289,6 +349,30 @@ function RepositoryStep({
     canConnect: boolean;
 }) {
     const { linked, total, next } = projects;
+
+    if (state !== 'later' && total === 0) {
+        return (
+            <SetupStep
+                number={3}
+                title="Pick the repository of each project"
+                state={state}
+            >
+                <StepText>
+                    This organization has no project yet.{' '}
+                    {canConnect
+                        ? 'Create a project, then pick its repository.'
+                        : 'Ask an admin of the organization to create one.'}
+                </StepText>
+                {canConnect && (
+                    <div>
+                        <Button asChild>
+                            <Link href={createProject()}>Create a project</Link>
+                        </Button>
+                    </div>
+                )}
+            </SetupStep>
+        );
+    }
 
     return (
         <SetupStep
@@ -408,10 +492,9 @@ export function GithubSection({
                     role="status"
                     title="GitHub cannot reach this instance."
                 >
-                    You can finish the setup, but GitHub cannot send the
-                    webhook. Resolve by commit uses deploys only. To get the
-                    webhook, set APP_URL to a public https address and restart
-                    Mothtrap before you create the app.
+                    {create === 'done'
+                        ? 'GitHub cannot send the webhook, so resolve by commit uses deploys only. To get the webhook, set APP_URL to a public https address and restart Mothtrap. Then open the settings of the app on GitHub. Set the callback URL to APP_URL/integrations/github/setup and the webhook URL to APP_URL/api/integrations/github/webhook. Select Active.'
+                        : 'You can finish the setup, but GitHub cannot send the webhook. Resolve by commit uses deploys only. To get the webhook, set APP_URL to a public https address and restart Mothtrap before you create the app.'}
                 </Banner>
             )}
 

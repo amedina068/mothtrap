@@ -161,6 +161,28 @@ test.describe('the setup of the GitHub App', () => {
         ).toBeVisible();
     });
 
+    test('keeps the end of the setup after a sidebar link and Back', async ({
+        page,
+    }) => {
+        await page.clock.install();
+        await startSetup(page);
+        const end = page.getByText(/Finish before \d+:\d\d [AP]M\./);
+        const text = (await end.textContent()) ?? '';
+
+        await page.clock.fastForward('06:00');
+        await page.getByRole('link', { name: 'Members' }).click();
+        await expect(
+            page.getByRole('heading', { level: 1, name: 'Members' }),
+        ).toBeVisible();
+        await page.goBack();
+        await expect(end).toHaveText(text);
+        await expect(continueButton(page)).toBeEnabled();
+
+        await page.clock.fastForward('04:01');
+        await expect(page.getByText('This page expired.')).toBeVisible();
+        await expect(continueButton(page)).toBeDisabled();
+    });
+
     test('says what to do when GitHub sends the browser back too late', async ({
         page,
     }) => {

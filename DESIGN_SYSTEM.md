@@ -208,7 +208,7 @@ The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `
 
 - The focus ring is the `focus-ring` utility (2 px of `--ring`, 2 px offset). Fields use `focus-ring-inset`. Do not remove a focus ring without a replacement.
 - Text has 4.5:1 contrast and the ring has 3:1, in both themes. The contrast script proves it.
-- Each page has one `h1` and the landmarks `header`, `nav` and `main`. After a navigation, focus goes to the `h1`.
+- Each page has one `h1` and the landmarks `header`, `nav` and `main`. After a navigation, focus goes to the `h1`. If the link names a section (`#id`) in `main`, focus goes to that section.
 - "Skip to main content" is the first Tab stop of the shell. It moves the focus to `main`.
 - The breadcrumbs are a `nav` with the label "Breadcrumb". The last item is the current page.
 - One polite live region announces toasts, poll changes and the "Paused" state.

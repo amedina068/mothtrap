@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use crate::models::{OrganizationId, Project, ProjectId, ProjectRepository};
+use crate::integrations::github::linked;
+use crate::models::{GithubApp, GithubInstallation, OrganizationId, Project, ProjectId, ProjectRepository};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Progress {
@@ -23,9 +24,14 @@ pub struct NextProject {
     pub name: String,
 }
 
-/// A typed `owner/name` has no installation, so it does not count. A repository that the
-/// installation lost does not count.
-pub async fn progress(organization_id: OrganizationId) -> laravel::Result<Progress> {
+/// Counts the links that `linked::for_project` accepts. `installations` are the rows of the
+/// organization and `apps` are all the apps, so the number of queries does not depend on the number
+/// of projects.
+pub async fn progress(
+    organization_id: OrganizationId,
+    installations: &[GithubInstallation],
+    apps: &[GithubApp],
+) -> laravel::Result<Progress> {
     let projects = Project::query()
         .filter(Project::organization_id.eq(organization_id) & Project::is_live())
         .order_by(Project::id.asc())
@@ -37,7 +43,12 @@ pub async fn progress(organization_id: OrganizationId) -> laravel::Result<Progre
         .get()
         .await?
         .into_iter()
-        .filter(|link| link.github_installation_id.is_some() && link.access_lost_at.is_none())
+        .filter(|link| {
+            installations.iter().any(|installation| {
+                apps.iter()
+                    .any(|app| linked::readable_repository_id(link, organization_id, installation, app).is_some())
+            })
+        })
         .map(|link| link.project_id)
         .collect();
 

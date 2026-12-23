@@ -1,12 +1,17 @@
 import { Banner } from '@/components/common/Banner';
 
+/** Whether the browser is on the address that GitHub sends it back to. */
+export function isReturnAddress(returnUrl: string): boolean {
+    return new URL(returnUrl).origin === window.location.origin;
+}
+
 /**
  * GitHub sends the browser back to APP_URL. The setup keeps its state in the
  * session, and the session cookie belongs to one address. So a setup that
  * starts on another address cannot finish.
  */
 export function ReturnAddressBanner({ returnUrl }: { returnUrl: string }) {
-    if (new URL(returnUrl).origin === window.location.origin) {
+    if (isReturnAddress(returnUrl)) {
         return null;
     }
 

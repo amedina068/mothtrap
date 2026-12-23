@@ -25,6 +25,11 @@ use crate::services::github_state;
 /// The purpose of the state of the install step.
 const PURPOSE: &str = "github_install";
 
+/// What to do when GitHub installed the app and Mothtrap has no row for it. GitHub installs the app
+/// before it asks for the authorization, and it shows no Install button for an installed app. The
+/// Integrations page shows the same text in step 2.
+const IF_INSTALLED: &str = "If GitHub shows no Install button, the app is already installed on that account. If no other Mothtrap organization uses it, open its settings on GitHub, select Uninstall, then select Connect GitHub again.";
+
 #[laravel::query]
 pub struct CreateQuery {
     pub app: Option<i64>,
@@ -96,7 +101,9 @@ pub async fn store(
         github_notice(
             "info",
             "An owner of the GitHub organization must approve the app.",
-            "GitHub sent the request to the owners. After an owner approves it, select Connect GitHub again.",
+            format!(
+                "GitHub sent the request to the owners. An approval on GitHub does not connect Mothtrap. Ask an owner of the GitHub organization to log in to Mothtrap as an admin of this organization and select Connect GitHub. {IF_INSTALLED}"
+            ),
         )?;
 
         return Ok(redirect!(integrations::index));
@@ -112,7 +119,9 @@ pub async fn store(
         github_notice(
             "destructive",
             "Mothtrap did not connect the GitHub installation.",
-            "The step expired, or it did not start on this page. Select Connect GitHub. The step is valid for 10 minutes.",
+            format!(
+                "The step expired, or it did not start on this page. Select Connect GitHub and finish within 10 minutes. {IF_INSTALLED}"
+            ),
         )?;
 
         return Ok(redirect!(integrations::index));
@@ -122,7 +131,9 @@ pub async fn store(
         github_notice(
             "destructive",
             "You did not authorize the app on GitHub.",
-            "Mothtrap needs the authorization one time, to make sure that the installation is yours. Select Connect GitHub, then authorize the app.",
+            format!(
+                "Mothtrap needs the authorization one time, to make sure that the installation is yours. Select Connect GitHub, then authorize the app. {IF_INSTALLED}"
+            ),
         )?;
 
         return Ok(redirect!(integrations::index));
@@ -143,7 +154,7 @@ pub async fn store(
         github_notice(
             "destructive",
             "GitHub sent no installation or no authorization code.",
-            "Select Connect GitHub, select the repositories, then authorize the app.",
+            format!("Select Connect GitHub, select the repositories, then authorize the app. {IF_INSTALLED}"),
         )?;
 
         return Ok(redirect!(integrations::index));
@@ -165,7 +176,7 @@ pub async fn store(
             github_notice(
                 "destructive",
                 "GitHub did not confirm the installation.",
-                format!("{error} Select Connect GitHub to try again."),
+                format!("{error} Select Connect GitHub to try again. {IF_INSTALLED}"),
             )?;
 
             return Ok(redirect!(integrations::index));
@@ -178,7 +189,9 @@ pub async fn store(
         github_notice(
             "destructive",
             "GitHub did not list this installation for your GitHub account.",
-            "Log in to GitHub with the account that installed the app. Then select Connect GitHub again.",
+            format!(
+                "Log in to GitHub with the account that installed the app. Then select Connect GitHub again. {IF_INSTALLED}"
+            ),
         )?;
 
         return Ok(redirect!(integrations::index));

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SLOW_AFTER_MS } from '@/hooks/use-leave-for';
 import GithubManifest from '@/pages/integrations/GithubManifest';
+import { resetInertiaMock } from '@/test/inertia-mock';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
@@ -11,7 +12,10 @@ vi.mock('@/layouts/AppLayout', () => ({
     default: ({ children }: { children: ReactNode }) => <main>{children}</main>,
 }));
 
-function show(organization: string | null = 'acme') {
+function show(
+    organization: string | null = 'acme',
+    returnUrl = window.location.origin,
+) {
     render(
         <GithubManifest
             action="https://github.com/organizations/acme/settings/apps/new?state=s"
@@ -21,7 +25,7 @@ function show(organization: string | null = 'acme') {
                 organization,
                 name: 'Mothtrap errors.example.com',
                 reachable: true,
-                return_url: window.location.origin,
+                return_url: returnUrl,
             }}
             permissions={[
                 {
@@ -36,6 +40,7 @@ function show(organization: string | null = 'acme') {
 }
 
 beforeEach(() => {
+    resetInertiaMock();
     vi.useFakeTimers();
 });
 
@@ -81,5 +86,24 @@ describe('the page before GitHub', () => {
             screen.getByRole('button', { name: 'Continue to GitHub' }),
         ).toBeEnabled();
         document.removeEventListener('submit', submits);
+    });
+
+    it('gives the time of the end of the setup', () => {
+        vi.setSystemTime(new Date(2026, 11, 23, 15, 40));
+        show();
+
+        expect(screen.getByText(/Finish before 3:50 PM\./)).toBeInTheDocument();
+    });
+
+    it('does not continue from another address than APP_URL', () => {
+        show('acme', 'https://errors.example.com');
+
+        const button = screen.getByRole('button', {
+            name: 'Continue to GitHub',
+        });
+        expect(button).toBeDisabled();
+        expect(button).toHaveAccessibleDescription(
+            'Open Mothtrap at the address in APP_URL to continue.',
+        );
     });
 });
