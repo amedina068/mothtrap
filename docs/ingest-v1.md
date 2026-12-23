@@ -1,18 +1,18 @@
 <!--
 This page is a copy. Do not change the text between the start marker and the end marker.
-Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.3.1, file protocol/PROTOCOL.md.
+Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.3.2, file protocol/PROTOCOL.md.
 To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
 Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
 -->
 
-> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.3.1/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.3.1` (protocol 1.3). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.3.2/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.3.2` (protocol 1.3). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
 
-<!-- protocol/PROTOCOL.md at protocol-v1.3.1: start -->
+<!-- protocol/PROTOCOL.md at protocol-v1.3.2: start -->
 # The Mothtrap ingest protocol, version 1
 
 Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
 
-This file describes protocol 1.3. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2. No released server has protocol 1.3 yet.
+This file describes protocol 1.3. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2. Server v0.9.0 is the first server with protocol 1.3.
 
 Mothtrap has its own SDKs and its own ingest protocol. This file defines that protocol.
 
@@ -95,6 +95,7 @@ A server older than v0.5.0 does not allow the header `Mothtrap-Protocol` in its 
 
 The protocol has these goals:
 
+- A Mothtrap outage never affects the app, and an SDK adds no latency to the app. A lost event is acceptable. A slow or broken app is not (section 7).
 - One endpoint, one JSON body shape, one key header. An SDK author can read this file and write a client in one day.
 - The server keeps its event model (`docs/event-model.md`), its grouping and its tables. The protocol is a new input to the same pipeline.
 - The server is liberal and the SDK is strict. The server accepts a missing optional field and fills a default. An SDK must send every field that this file marks "SDK must send".
@@ -109,6 +110,9 @@ These words have one meaning in this file:
 | event | One error or one log message that an app captured. |
 | key | A project key of kind `rustybar` (section 3). It has the scope `server` or `browser`. |
 | SDK | A client library that sends batches, for example `mothtrap/mothtrap-laravel`. |
+| app path | Code that holds a request, a job, a command or an event loop of the app. In PHP, each send of the SDK is on the app path, also in a queue worker. |
+| background sender | Code that sends and does not hold the app. For example: `fetch` in a browser or in Node.js, the worker thread in Python, or a local agent process that gets the events of a PHP app. |
+| outage pause | The time after a failed send in which the SDK opens no connection (section 7). |
 | model | The normalized event that the worker writes into `events.payload`. |
 
 ---
@@ -166,11 +170,12 @@ On `pagehide`, a browser SDK uses `fetch` with `keepalive: true`. The browser li
 
 ### The queue bound
 
-A long-running SDK (a queue worker, Node.js, Python) keeps the items that wait for a send in a queue in memory. A slow server or a loop of errors in the app must not use all the memory of the app. Thus the queue has a bound:
+A long-running SDK (a queue worker, a browser page, Node.js, Python) keeps the items that wait for a send in a queue in memory. A slow server or a loop of errors in the app must not use all the memory of the app. Thus the queue has a bound:
 
-- The bound counts each item that the SDK did not send, and each item of a request that has no answer yet.
-- The app can change the bound with an option. The README of each SDK gives the default.
-- When the queue is full, the SDK drops the new item. It counts the dropped items, as for a rate limit (section 7).
+- The queue has a limit by count and a limit by bytes.
+- The limits count each item that the SDK did not send, each item of a request that has no answer yet, and each item that waits for a retry.
+- The app can change the limits with options. The README of each SDK gives the defaults.
+- When the queue is full, the SDK drops the new item. It never waits. It counts the dropped items, as for a rate limit (section 7).
 - A full queue never throws into the app and never blocks the code of the app. The SDK does not log one error for each dropped item.
 
 The contract scenario `queue_overflow` tests these rules.
@@ -180,8 +185,10 @@ The contract scenario `queue_overflow` tests these rules.
 A server SDK installs a handler for an exception that no code catches. In Node.js, it also installs a handler for a promise rejection that no code handles. The handler does these steps:
 
 1. It captures the error as an event with `mechanism.handled` false. The `mechanism.type` is `onuncaughtexception` or `onunhandledrejection` in Node.js, and `excepthook` in Python.
-2. It sends the queue, with a time limit. The default limit is 2 seconds.
+2. It sends the queue. It waits 2 seconds at most, and 0 seconds during an outage pause (section 7).
 3. It keeps the behavior of the runtime. If the runtime ends the process, the process ends with the exit code of the runtime, for example 1 in Node.js and in Python. If the app has its own handler that keeps the process alive, the SDK does not end the process.
+
+The time limit of step 2 applies to each end of a process, also to an end with no error.
 
 The contract scenarios `uncaught_exit_flush` and `unhandled_rejection` test these steps.
 
@@ -461,9 +468,9 @@ Each error answer has this body:
 | `403` | `key_in_query` | A server key in the query. | Turn off the client. Log one error. |
 | `403` | `server_key_in_browser` | A server key from a browser page. | Turn off the client. Log one error. |
 | `403` | `origin_not_allowed` | The browser key has a list of allowed origins, and the request has no `Origin` header or an origin that is not in the list (section 4). | Turn off the client. Log one error. Do not retry. |
-| `404` | `unknown_version` | The path has a protocol version that the server does not know. A server older than v0.4.0 answers a plain `404`. | Turn off the client. Log "The Mothtrap server is older than v0.4.0". |
+| `404` | `unknown_version` | The path has a protocol version that the server does not know. | Turn off the client. Log one error. |
 | `405` | `method_not_allowed` | Not `POST` or `OPTIONS`. | Turn off the client. |
-| `408` | `body_timeout` | The body did not arrive in 30 seconds. | Retry (section 7). |
+| `408` | `body_timeout` | The body did not arrive in 30 seconds. | Retry or start an outage pause (section 7). |
 | `413` | `body_too_large` | The body is larger than 20 MiB, before or after decompression. | If the batch has more than one item, split it and send the halves one time. Else drop it. |
 | `415` | `unsupported_media_type` | `Content-Type` is not JSON or text. | Drop the batch. Log one error. |
 | `415` | `unsupported_encoding` | An unknown `Content-Encoding`, or a body that does not decode. | Drop the batch. Log one error. |
@@ -472,10 +479,14 @@ Each error answer has this body:
 | `429` | `spool_full` | The spool of the server or the share of the project is full. | Wait for `Retry-After`. |
 | `429` | `too_many_failures` | The client address sent too many keys that are not valid. | Wait for `Retry-After`. |
 | `429` | `busy` | The server holds too many bodies with no checked key. | Wait for `Retry-After`. |
-| `500` | `internal_error` | A fault in the server. | Retry (section 7). |
-| `503` | `cannot_store` | The server cannot write to the spool. | Retry (section 7). |
+| `500` | `internal_error` | A fault in the server. | Retry or start an outage pause (section 7). |
+| `503` | `cannot_store` | The server cannot write to the spool. | Retry or start an outage pause (section 7). |
 
 "Turn off the client" means: the SDK sends nothing more in this process. A PHP SDK stores the state in the Laravel cache for 10 minutes, so that other PHP workers stop too.
+
+A `401`, `403`, `404` or `405` turns off the client only when the body has a Mothtrap error code: a text in `error.code` of the JSON body. A code that the SDK does not know also counts (section 15). With no code, the answer comes from a proxy or from another server. Then the SDK starts an outage pause (section 7), because a proxy can give such an answer for a short time.
+
+A server older than v0.4.0 answers a plain `404` with no code, so it also gets an outage pause. For a `404` with no code, the log line of the pause tells the two usual causes: the URL is wrong, or the Mothtrap server is older than v0.4.0.
 
 ### Item errors
 
@@ -540,23 +551,80 @@ The second example tells an SDK that this server does not accept `check_in` and 
 
 ### The retry rules for SDKs
 
-| Answer | Retry |
-|---|---|
-| A network error before the server answered | Yes |
-| `408`, `500`, `502`, `503`, `504` | Yes |
-| `429` | Yes, after `Retry-After` |
-| `202`, `422` | No. The answer is final for each item. |
-| `400`, `401`, `403`, `404`, `405`, `415` | No |
-| `413` | Split one time, see section 6. |
+The rules depend on the code that sends: the app path or a background sender (section 1). The app path never retries. The last column applies to the app path and to a background sender.
+
+| Answer | A background sender retries | An outage pause starts when no retry remains |
+|---|---|---|
+| A network error or a timeout before the server answered | Yes | Yes |
+| `408`, `500`, `502`, `503`, `504` | Yes | Yes |
+| Another `5xx`, for example `522` from a proxy | No | Yes |
+| `429` | Yes, after `Retry-After` | No |
+| `202` with a valid Mothtrap body, `422` | No. The answer is final for each item. | No |
+| A `2xx` or a `3xx` with no valid Mothtrap body, for example `200` with an HTML page | No | Yes |
+| `400`, `415` | No | No |
+| `401`, `403`, `404`, `405` with a Mothtrap error code | No. The SDK turns off the client (section 6). | No |
+| `401`, `403`, `404`, `405` with no Mothtrap error code | No | Yes |
+| `413` | Split one time, see section 6. | No |
+
+A valid Mothtrap body of a `2xx` is a JSON object with the list `items` (section 6). The SDK does not follow a redirect.
+
+### The limits for an answer
+
+An outage often gives an answer from a proxy. These limits apply to each answer, also to an error answer:
+
+- The SDK reads 64 KiB at most of the body. A larger body is not a valid Mothtrap body and has no Mothtrap error code. The SDK then closes the connection.
+- The SDK ignores a `Retry-After` that is not a non-negative integer or a valid HTTP date.
+- If the answer has no Mothtrap error code (section 6), the SDK uses 1 hour at most from `Retry-After`. This limit applies to each wait: before a retry, for a rate limit and for an outage pause. The entries of `Mothtrap-Rate-Limits` keep their value.
+
+While a `Retry-After` or a `Mothtrap-Rate-Limits` entry is active, the SDK drops new items of the blocked types. It does not queue them. It counts the dropped items. A later protocol version can send these counts to the server.
+
+### The app path
+
+1. The SDK tries one time. It never retries and never sleeps.
+2. The connect timeout is 1 second at most.
+3. The total timeout is 2 seconds at most, for all the batches of one flush together.
+4. The two halves of a batch that got `413` are not a retry. They use the same 2 seconds.
+5. If one flush takes more than 1 second, the SDK starts an outage pause, also when the server accepts the batch. A slow probe also starts a new pause.
+
+These rules apply to a PHP web request, a PHP queue worker and a PHP command. A PHP SDK sends on the thread of the app, so each wait of the SDK is a wait of the app.
+
+### The background sender
+
+A background sender tries at most 3 retries. Then it drops the batch. One request has a total timeout of 10 seconds at most, with the body of the answer included. A timeout is a failed send.
 
 The wait before a retry:
 
-1. If the answer has `Retry-After`, wait that number of seconds. An SDK also accepts an HTTP date.
-2. Else wait 1 second, then 2, 4, 8 and so on, with a maximum of 60 seconds. Use full jitter: a random wait between 0 and that value.
-3. A long-running SDK (queue worker, Node, Python, browser) tries at most 3 retries. Then it drops the batch.
-4. A PHP SDK in a web request sends one time, with no retry. It must not hold the PHP worker. The connect timeout is 1 second and the total timeout is 2 seconds.
+1. If the answer has a valid `Retry-After`, the SDK waits for that time.
+2. Else the SDK waits 1 second, then 2, then 4. It uses full jitter: a random wait between 0 and that value.
 
-While a `Retry-After` or a `Mothtrap-Rate-Limits` entry is active, the SDK drops new items of the blocked types. It does not queue them. It counts the dropped items. A later protocol version can send these counts to the server.
+### The outage pause
+
+1. When a send fails and no retry remains, the SDK starts an outage pause of 60 seconds. The table above gives the answers that start a pause.
+2. When a pause starts, the SDK drops the items that wait in the queue or for a retry, and counts them. It never sends them after the pause.
+3. During the pause, the SDK drops new items, counts them and opens no connection.
+4. After the pause, one send is the probe. The probe is one request with no retry. If its answer starts a pause, the new pause starts at once. Else normal operation starts again.
+5. If the answer has `Retry-After` or `Mothtrap-Rate-Limits`, the longer of the two waits wins. A second start of a pause never makes the active pause shorter, for example when a flush is slow and also fails.
+6. The SDK writes one log line when a pause starts, not one line for each dropped item. This line never goes to a log channel that sends to Mothtrap.
+7. An explicit command of a user, for example `mothtrap:test` or `mothtrap:deploy`, ignores the pause. It shows the status of the answer and the time of the request. On the app path, it shows a warning when the time is more than 1 second, because such a flush starts a pause.
+
+The log line of a pause has this content:
+
+- The host of the Mothtrap URL. The line never has the key.
+- The cause: the HTTP status, a network error, a timeout, or the time of a slow flush.
+- For a `3xx`, the host of its `Location`.
+- The length of the pause.
+- The fact that the SDK drops the events until the end of the pause.
+
+In PHP, a process often lives for one request only. Thus the pause is in a state store that all the processes of the app share, for example the Laravel cache:
+
+- One process only sends the probe. The other processes continue the pause until the result is known. If the process of the probe ends with no result, another process can send a new probe after 15 seconds. Only one process takes it over. This time is longer than each request timeout.
+- If the store is down or slow, the SDK uses the memory of the process. A fault of the store never reaches the app and never adds a wait on each event.
+
+### A fault in the SDK
+
+A fault in the SDK never reaches the app. The SDK throws no exception into the app, changes no exit code, leaves no promise rejection with no handler, and does not capture its own errors again and again.
+
+The contract scenarios `outage_*` and `app_path_*` test the rules of the app path and of the outage pause. The scenarios `retry_*` and `idempotent_retry` test a background sender.
 
 ---
 
@@ -1413,6 +1481,8 @@ These changes need a new major version:
 - A change to the order rules of section 10.
 - A change to the auth rules of section 3.
 
+A change to a rule of SDK behavior that changes no request and no answer adds no version number. For example, the outage pause of section 7 came with the tag `protocol-v1.3.2`, and the protocol is still 1.3. `CHANGELOG.md` lists such a change.
+
 ### Rules for unknown data
 
 - The server drops an unknown field. It does not refuse the event. Thus an SDK of protocol 1.3 works with a server of protocol 1.0, and the new fields have no effect. The server counts the dropped fields in a metric.
@@ -1447,7 +1517,7 @@ We read the docs and the public behavior of these SDKs. We copied no code.
 | OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
 
 The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
-<!-- protocol/PROTOCOL.md at protocol-v1.3.1: end -->
+<!-- protocol/PROTOCOL.md at protocol-v1.3.2: end -->
 
 ---
 

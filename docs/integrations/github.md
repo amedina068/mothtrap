@@ -247,7 +247,7 @@ If you test Mothtrap with a real GitHub Enterprise Server, open an issue with th
 
 In v0.6.0 to v0.9.1, the button **Continue to GitHub** does nothing and shows no message. The browser blocks the form, because the page keeps the content security policy of the page before it. The browser console shows `violates the following Content Security Policy directive: "form-action`.
 
-To correct the fault, upgrade to a version after v0.9.1. To create the app in v0.6.0 to v0.9.1, do these steps:
+To correct the fault, upgrade to v0.9.2 or later. To create the app in v0.6.0 to v0.9.1, do these steps:
 
 1. On **Integrations**, fill in the form. Click **Create the GitHub App**.
 2. On the next page, the page with the button **Continue to GitHub**, reload the page (F5).

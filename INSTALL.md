@@ -99,7 +99,7 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 
 | Variable | Default | Use |
 |---|---|---|
-| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.9.1`, so that a second run does not upgrade. |
+| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.9.2`, so that a second run does not upgrade. |
 | `MOTHTRAP_HTTP_PORT` | `8080` | The first host port to try in localhost mode and in proxy mode. |
 | `MOTHTRAP_PROXY` | none | Proxy mode: `nginx`, `apache`, `caddy` or `auto`. It needs a domain. The option `--proxy=<server>` does the same. |
 | `MOTHTRAP_CONTAINER` | `mothtrap` | The container name. In the next steps, replace `mothtrap` after `docker exec` with this name. |
@@ -112,7 +112,7 @@ For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
-  | MOTHTRAP_VERSION=0.9.1 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
+  | MOTHTRAP_VERSION=0.9.2 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
     bash -s -- --non-interactive
 ```
 

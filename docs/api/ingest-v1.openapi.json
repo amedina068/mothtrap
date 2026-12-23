@@ -471,7 +471,7 @@
                 }
             },
             "RetryLater": {
-                "description": "The server cannot take the batch now. Send it again after `Retry-After`.",
+                "description": "The server cannot take the batch now. Do not send before the end of `Retry-After`. `PROTOCOL.md`, section 7, tells which SDK sends the batch again.",
                 "headers": {
                     "Retry-After": {
                         "$ref": "#/components/headers/Retry-After"
