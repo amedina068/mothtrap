@@ -369,7 +369,7 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    powershell -ExecutionPolicy Bypass -c "irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex"
    ```
 
-   The installers put `mothtrap` in `~/.cargo/bin`. Homebrew, crates.io (`cargo install` and `cargo binstall`) and npm are not available yet.
+   The installers put `mothtrap` in `~/.cargo/bin`. To install it with npm, run `npm install --global @mothtrap/cli`. Homebrew and crates.io (`cargo install` and `cargo binstall`) are not available yet.
 
 2. Log in. On Mothtrap v0.8.0 or later, `mothtrap auth login --url <url>` runs the device login in a terminal. The CLI shows a code and the page `<app_url>/device`. The human approves the login on that page. The CLI stores the URL and the token in the user config file:
 

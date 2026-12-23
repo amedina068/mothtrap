@@ -60,7 +60,7 @@ Install it on Windows (PowerShell):
 
     powershell -ExecutionPolicy Bypass -c "irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex"
 
-The installers put mothtrap in ~/.cargo/bin. Homebrew, crates.io (cargo install and cargo binstall) and npm are not available yet.
+The installers put mothtrap in ~/.cargo/bin. To install it with npm, run npm install --global @mothtrap/cli. Homebrew and crates.io (cargo install and cargo binstall) are not available yet.
 
 Log in. On Mothtrap v0.8.0 or later, auth login runs the device login in a terminal:
 
@@ -117,7 +117,7 @@ For example: docker exec mothtrap mothtrap token:create --name=agent --json. The
 - `@mothtrap/browser`: the browser, with the browser key.
 - `@mothtrap/node`: Node.js and Express, with the server key.
 - `mothtrap`: Python (the PyPI package), with the server key.
-- The SDK packages are not on Packagist, npm or PyPI yet.
+- The SDK packages are on Packagist, npm and PyPI.
 - The Mothtrap SDKs send to http://localhost/api/ingest/v1/batch (the ingest protocol v1).
 
 ## API documents

@@ -88,7 +88,7 @@ These features are not in Mothtrap yet:
 | `@mothtrap/node` | Node.js 18 and later, with Express, Connect and `node:http` helpers | Server key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/node) |
 | `mothtrap` (Python) | Python 3.10 to 3.14, with Django, Flask, FastAPI, Starlette, WSGI and ASGI integrations | Server key | [mothtrap-python](https://github.com/amedina068/mothtrap-python) |
 
-The SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are not on Packagist, npm or PyPI yet. The install commands on this page work after the first publish.
+The SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are on Packagist, npm and PyPI.
 
 The server key (`mts_`) is a secret. Keep it in the back end. The browser key (`mtp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
@@ -291,7 +291,7 @@ The browser key is public. Each visitor of the page can read it. Never put the s
    });
    ```
 
-3. With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity. The packages are not on npm yet, so this URL works after the first publish.
+3. With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.
 
    ```html
    <script
@@ -997,7 +997,7 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    powershell -ExecutionPolicy Bypass -c "irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex"
    ```
 
-   The installers put `mothtrap` in `~/.cargo/bin`. Homebrew, crates.io (`cargo install` and `cargo binstall`) and npm are not available yet.
+   The installers put `mothtrap` in `~/.cargo/bin`. To install it with npm, run `npm install --global @mothtrap/cli`. Homebrew and crates.io (`cargo install` and `cargo binstall`) are not available yet.
 
 2. Log in. On Mothtrap v0.8.0 or later, `mothtrap auth login --url <url>` runs the [device login](#device-login) in a terminal. Approve the login in a browser. The CLI stores the URL and the token in the user config file:
 
