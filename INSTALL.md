@@ -99,7 +99,7 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 
 | Variable | Default | Use |
 |---|---|---|
-| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.9.0`, so that a second run does not upgrade. |
+| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.9.1`, so that a second run does not upgrade. |
 | `MOTHTRAP_HTTP_PORT` | `8080` | The first host port to try in localhost mode and in proxy mode. |
 | `MOTHTRAP_PROXY` | none | Proxy mode: `nginx`, `apache`, `caddy` or `auto`. It needs a domain. The option `--proxy=<server>` does the same. |
 | `MOTHTRAP_CONTAINER` | `mothtrap` | The container name. In the next steps, replace `mothtrap` after `docker exec` with this name. |
@@ -112,7 +112,7 @@ For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
-  | MOTHTRAP_VERSION=0.9.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
+  | MOTHTRAP_VERSION=0.9.1 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
     bash -s -- --non-interactive
 ```
 
@@ -369,7 +369,7 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    powershell -ExecutionPolicy Bypass -c "irm https://github.com/amedina068/mothtrap-cli/releases/latest/download/mothtrap-cli-installer.ps1 | iex"
    ```
 
-   The installers put `mothtrap` in `~/.cargo/bin`. Homebrew, crates.io (`cargo install` and `cargo binstall`) and npm are not available yet.
+   The installers put `mothtrap` in `~/.cargo/bin`. To install it with npm, run `npm install --global @mothtrap/cli`. Homebrew and crates.io (`cargo install` and `cargo binstall`) are not available yet.
 
 2. Log in. On Mothtrap v0.8.0 or later, `mothtrap auth login --url <url>` runs the device login in a terminal. The CLI shows a code and the page `<app_url>/device`. The human approves the login on that page. The CLI stores the URL and the token in the user config file:
 

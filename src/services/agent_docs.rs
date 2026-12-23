@@ -22,7 +22,7 @@ pub const SDKS: [(&str, &str); 7] = [
 ];
 
 /// The publish state of the SDK packages. README.md, "Supported SDKs", says the same.
-pub const SDK_REGISTRIES: &str = "The SDK packages are not on Packagist, npm or PyPI yet.";
+pub const SDK_REGISTRIES: &str = "The SDK packages are on Packagist, npm and PyPI.";
 
 /// The env variable that holds the API token: the connect lines of the MCP clients and the client
 /// CLI read it. The docs use no other name.
@@ -230,7 +230,7 @@ fn client_cli(site: &str) -> Vec<String> {
         String::new(),
         format!("    {CLIENT_INSTALL_POWERSHELL}"),
         String::new(),
-        "The installers put mothtrap in ~/.cargo/bin. Homebrew, crates.io (cargo install and cargo binstall) and npm are not available yet.".to_owned(),
+        "The installers put mothtrap in ~/.cargo/bin. To install it with npm, run npm install --global @mothtrap/cli. Homebrew and crates.io (cargo install and cargo binstall) are not available yet.".to_owned(),
         String::new(),
         format!("Log in. On Mothtrap {CLIENT_FEATURES_SERVER} or later, auth login runs the device login in a terminal:"),
         String::new(),

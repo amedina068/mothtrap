@@ -98,7 +98,7 @@ What changes:
 - **The JSON of the clients.** The project `connection` object of the REST API, the MCP tools and the CLI JSON loses `dsn` and `rollbar`. It keeps `id`, `name`, `slug`, `mothtrap` and `rustybar`. A key object loses `dsn`. A key list shows only the Mothtrap keys. If a client reads `dsn` or `rollbar`, change the client before the upgrade. The client CLI `mothtrap-cli` v0.2.0 works with no change. Its `projects show` command prints "-" for "Sentry DSN" and "Rollbar token".
 - **The CLI.** `install` and `project:create` do not accept `--legacy-keys`. If a script uses the flag, remove it before the upgrade. `project:keys` does not print the Rollbar endpoints. `doctor` has no `legacy_protocols` check.
 - **The database.** No migration runs. No table or column is dropped, and `EXPECTED_MIGRATION` does not change.
-- **Node.js and Python.** Move a Node.js app to `@mothtrap/node` and a Python app to the `mothtrap` package. The migration guides give the steps. The packages are not on npm or PyPI yet.
+- **Node.js and Python.** Move a Node.js app to `@mothtrap/node` and a Python app to the `mothtrap` package. The README of each SDK gives the steps.
 - **Python in-app frames.** The in-app rule knows more Python library paths, for example the paths of pyenv, uv, Homebrew, conda and Windows. An error of a Python app can make a new issue. This occurs only when the SDK sent no `in_app`, and a frame is in a library path that the old rule did not know, for example `~/.pyenv/versions/3.12.4/lib/python3.12/`.
 - **Protocol 1.3.** The ingest speaks protocol 1.3. It adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups. The SDKs of protocol 1.2 keep working with no change. The grouping does not change.
 
