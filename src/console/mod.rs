@@ -47,6 +47,13 @@ fn schedule(schedule: &mut Schedule) {
         .daily_at("03:45")
         .without_overlapping()
         .on_one_runner();
+    // After the prunes, so the statistics show the database that stays.
+    schedule
+        .call(optimize_database)
+        .name("mothtrap:database-optimize")
+        .daily_at("04:00")
+        .without_overlapping()
+        .on_one_runner();
     schedule
         .call(prune_device_authorizations)
         .name("mothtrap:device-authorizations-prune")
@@ -76,6 +83,11 @@ fn schedule(schedule: &mut Schedule) {
         .job(RecordQueueHeartbeat)
         .name("mothtrap:queue-heartbeat")
         .every_minute();
+}
+
+/// Updates the statistics of the SQLite query planner.
+pub async fn optimize_database() -> laravel::Result<()> {
+    crate::actions::optimize_database::optimize_database().await
 }
 
 /// Deletes the expired device logins of the client CLI.

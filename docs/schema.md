@@ -6,9 +6,12 @@ This document lists each table that the ingest (`src/ingest/`) reads or writes. 
 
 - The app owns the schema. Each change to a table is a migration in `database/migrations/`. The ingest never runs DDL.
 - The ingest worker writes only when the `migrations` table has a row for `EXPECTED_MIGRATION` (`src/ingest/store/schema.rs`). If a migration changes a table in this document, set `EXPECTED_MIGRATION` to its name.
-- A migration that only adds an index that the ingest does not use does not change `EXPECTED_MIGRATION`. The ingest does not wait for it. An example is `2026_12_16_000100_index_set_null_foreign_keys`.
+- A migration that only changes indexes does not change `EXPECTED_MIGRATION`. The ingest does not wait for it. With the old indexes, it writes the same rows, and only its queries are slower. Examples are `2026_12_16_000100_index_set_null_foreign_keys` and `2026_12_24_000200_index_the_slow_queries`.
+- SQLite: the scheduler runs `PRAGMA optimize=0x10012` each day at 04:00 (`mothtrap:database-optimize`). It updates the statistics of the query planner. Each query must also have a good plan with no statistics, because a new install has none. `tests/query_plans.rs` checks both.
+- SQLite has one writer. A job that changes many rows commits small batches and waits between them. `events:prune` and the purge of a deleted project remove at most 1,000 events in one transaction, then wait 100 ms.
 - The ingest uses the default database connection of the app (`src/config/database.rs`): `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
-- SQLite: the connection uses WAL mode and foreign keys on.
+- SQLite: the connection uses WAL mode and foreign keys on. `mothtrap migrate` is the one command that runs with the foreign keys off (`app::for_command`), so an upgrade does not check the whole database.
+- SQLite: the connection uses `synchronous = FULL`. The ingest removes a batch from the spool after the commit, so the commit must be on the disk then.
 - SQLite: the framework starts each transaction with `BEGIN` (deferred). The first statement of each batch of the ingest is a write, so the batch takes the write lock at once and waits with the busy timeout. In WAL mode, a deferred transaction that reads and then writes gets `database is locked` at once when another connection wrote after the read. The busy timeout does not apply to this case. Other writers that read before they write have the same risk.
 - Postgres 17 is the second database. MySQL is not supported.
 
@@ -147,7 +150,17 @@ On a regression, Rust sets `level` to the level of the event that opened the iss
 
 ### `events`
 
-One row for each accepted event. Only Rust inserts. The retention job of Laravel deletes old rows in batches of 5,000.
+One row for each accepted event. Only Rust inserts. The retention job of Laravel deletes old rows in batches of 1,000.
+
+The order of the events of an issue is `received_at`, then `id`. The spool can give the database an event after newer events, so the order of the ids is not the order of the receive times. The issue page, the REST API and the MCP tools use this order.
+
+| Index | Columns | Use |
+|---|---|---|
+| `events_project_id_event_id_unique` | `project_id`, `event_id` | The duplicate check of the ingest, and each read of one event by its id. |
+| `events_issue_id_received_at_index` | `issue_id`, `received_at` | The events of an issue in their order, and the threshold rules. |
+| `events_project_id_received_at_index` | `project_id`, `received_at` | The retention job, the first event and the recent event counts. |
+| `events_project_id_user_id_issue_id_index` | `project_id`, `user_id`, `issue_id` | The ingest asks if an issue saw a user before. |
+| `events_project_id_release_received_at_index` | `project_id`, `release`, `received_at` | The numbers of the releases page. The query reads only the index. |
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -179,6 +192,8 @@ One row for each tag of an event. `project_id` and `issue_id` are copies of the 
 | `value` | `varchar` | `character varying(200)` | no | Rust | |
 
 The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter.
+
+The indexes are `(issue_id, key, value)` and `(event_id)`. Postgres also has `(project_id, key, value)`, and it starts there for a rare tag. SQLite does not have this index: SQLite used it for each issue of the list, and read each tag row with that value.
 
 Known limit: for a common tag, Postgres walks the issues of the current status in list order and probes `(issue_id, key, value)` for each issue. Postgres estimates the frequency of a tag over all statuses. So a tag that only issues of another status have looks common, and Postgres walks every issue of the current status. At 800,000 unresolved issues, this took 540 ms. If this limit becomes a problem, create a covering index `(project_id, key, value, issue_id)` with `CREATE INDEX CONCURRENTLY`. Then drop the index `(project_id, key, value)`, because the new index starts with the same columns.
 

@@ -106,7 +106,18 @@ Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
 
 ## From v0.9 to the next version
 
-Back up the `/data` volume first. The upgrade adds migrations. Read the "Unreleased" section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+Back up the `/data` volume first. The "Unreleased" section of [CHANGELOG.md](../CHANGELOG.md) has all the changes.
+
+### The database
+
+- **A longer first start.** On a large database, the first start after the upgrade takes longer. One migration builds two indexes of `events` and removes four indexes. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. Do not stop the container while it runs. If it stops, the next start runs the migration again.
+- **Foreign keys on SQLite.** `mothtrap migrate` does not check all the foreign keys of the database after each migration. A row with no parent from before does not stop the upgrade. The server and the workers keep the foreign keys on.
+- **Disk writes on SQLite.** Each commit goes to the disk before it returns (`PRAGMA synchronous = FULL`), so a power loss does not lose stored events. It can still lose the counts of repeated events from the last 2 seconds. On a slow disk, a write takes longer.
+- **Postgres.** The migration builds and removes the indexes with `CONCURRENTLY`. It does not stop the writes of a server that still runs.
+- **Disk space.** The migration needs free space for the new indexes while the old indexes exist. With 500,000 events, this was less than 100 MB.
+- **Event cursors.** A cursor of `GET /api/v1/issues/{issue}/events` from before the upgrade is not valid after it. Start again from the first page.
+
+### The issues and the PII rules
 
 The rules that put events into issues are new. There is nothing to configure, and the old issues continue. `docs/event-model.md`, "Grouping", gives the rules.
 
@@ -116,7 +127,7 @@ The rules that put events into issues are new. There is nothing to configure, an
 - **More issues than before.** Two services on two ports of one host, two exit codes, two HTTP statuses, two routes with functions that have no name, and two jobs that fail in the framework no longer share an issue.
 - **Fewer issues than before.** Another long id, URL path, email, duration or value of an SQL query in a message does not make a new issue. Some ids, mostly short ones, can still make their own issue, for example `ord_abXkQp` or `K7QX2MPA`.
 - **New PII rules.** The server now filters events with the rules of the newest SDKs. The new rules apply to new events only. The stored events do not change.
-- **An old error with no stack trace can make a new issue one time.** The scrubber runs before the grouping, and an event with no frame groups by its message. Examples are a message that the app sends with `captureMessage` and an exception with no stack trace. If a new PII rule changes that message, Mothtrap does not find the old issue, and the next event opens a new issue. An error with a frame of the app or of a library keeps its old issue. These forms of a message change:
+- **An old error with no exception, or with an exception that has no stack trace, can make a new issue one time.** The scrubber runs before the grouping, and such an event groups by its message. An example is a message that the app sends with `captureMessage`, also when the SDK adds a stack trace to it. If a new PII rule changes that message, Mothtrap does not find the old issue, and the next event opens a new issue. An exception with a frame of the app or of a library keeps its old issue. These forms of a message change:
 
   | Message | Before | After |
   |---|---|---|
@@ -131,6 +142,6 @@ The rules that put events into issues are new. There is nothing to configure, an
   | `prompt_tokens=5 completion_tokens=7` | `prompt_tokens=[Filtered] completion_tokens=[Filtered]` | no change |
 
   A message with a secret in one of the new forms also changes, for example `password: 'x'`, `password: abc123` or `url='https://a.test/?token=x'`. In JSON text, `code` with 3 or fewer digits stays, for example `{"code":404}`. A longer number can be a code of one use from an SMS, so it does not stay. A message with `password=?`, `session=true` or `key=null` keeps its value now.
-- **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors.
+- **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors. If the old issue is muted, the new one is not, so mute it again.
 - **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
 - **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.

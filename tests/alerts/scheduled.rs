@@ -2,6 +2,9 @@
 //! `tests/Feature/Commands/PruneEventsCommandTest.php` and of the unmute test of
 //! `AlertDispatcherTest.php`.
 
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use crate::alerts_support::{issue, signal, workspace};
 use app::actions::prune_events::BATCH;
 use app::jobs::record_queue_heartbeat::RecordQueueHeartbeat;
@@ -10,7 +13,7 @@ use app::queries::issue_list;
 use app::queries::issue_search::IssueFilters;
 use app::services::heartbeats;
 use app::support::utc;
-use laravel::db;
+use laravel::db::{self, Driver};
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, civil, tz};
@@ -104,12 +107,15 @@ async fn it_deletes_the_old_events_of_each_project_and_keeps_the_issues(app: App
     Ok(())
 }
 
+/// One delete has at most 1,000 events, so the ingest does not wait long for the write lock of
+/// SQLite. On SQLite, a pause of 100 ms follows each delete, so a writer that waits gets the lock.
 #[laravel::test]
-async fn it_deletes_in_batches(app: Application) -> laravel::Result<()> {
+async fn it_deletes_in_batches_of_1000_with_a_pause(app: Application) -> laravel::Result<()> {
     let (_, project, _) = workspace(Role::Owner).await?;
     let project = retention(&project, 1).await?;
     let issue = issue(&project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
-    let total = BATCH + 10;
+    assert_eq!(BATCH, 1_000);
+    let total = 2 * BATCH + 500;
 
     db::transaction(async |_| {
         for _ in 0..total {
@@ -120,10 +126,26 @@ async fn it_deletes_in_batches(app: Application) -> laravel::Result<()> {
     })
     .await?;
 
+    let deletes = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&deletes);
+    db::listen(move |query| {
+        let sql = query.sql.to_lowercase().replace(['`', '"'], "");
+        if sql.starts_with("delete from events") {
+            // One placeholder for each event: `?` on SQLite, `$1` on Postgres.
+            sink.lock().expect("the log").push(sql.matches(['?', '$']).count());
+        }
+    });
+    let started = Instant::now();
+
     let data = prune_json(&app).await;
 
+    let took = started.elapsed();
     assert_eq!(data["deleted_events"], total);
     assert_eq!(count("events").await, 0);
+    assert_eq!(*deletes.lock().expect("the log"), [1_000, 1_000, 500]);
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        assert!(took >= Duration::from_millis(300), "three deletes took {took:?}");
+    }
 
     Ok(())
 }

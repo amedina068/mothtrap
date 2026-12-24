@@ -764,17 +764,13 @@ async fn write_event<'a>(
             // The count of the users reads the stored events, so an event with no row cannot count
             // its user: the next event of the same user would count again.
             let new_user = match &event.user_id {
-                Some(user_id) if !over_limit => q(
-                    tx,
-                    pg,
-                    "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1",
-                )
-                .bind(event.project_id)
-                .bind(user_id.as_str())
-                .bind(issue.id)
-                .select_one()
-                .await?
-                .is_none(),
+                Some(user_id) if !over_limit => q(tx, pg, ISSUE_SAW_USER)
+                    .bind(event.project_id)
+                    .bind(user_id.as_str())
+                    .bind(issue.id)
+                    .select_one()
+                    .await?
+                    .is_none(),
                 _ => false,
             };
             let regression = issue.status == "resolved"
@@ -1012,6 +1008,10 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
         level: row.try_get(4)?,
     })
 }
+
+/// The query that asks if an issue saw a user before. It reads one entry of the index of
+/// `(project_id, user_id, issue_id)`. It runs for each event with a user.
+pub const ISSUE_SAW_USER: &str = "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1";
 
 /// The query that finds an issue by its fingerprint. It reads the unique index of
 /// `(project_id, fingerprint)`.

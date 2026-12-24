@@ -132,6 +132,17 @@ pub fn configure() -> ApplicationBuilder {
         })
 }
 
+/// The application for one command of the binary, the first argument of the process. `migrate`
+/// gets SQLite connections with no foreign keys (`config::database`). The
+/// tests run `migrate` in their own process, so they keep the check.
+pub fn for_command(app: ApplicationBuilder, command: Option<&str>) -> ApplicationBuilder {
+    if command != Some("migrate") {
+        return app;
+    }
+
+    app.with_config(|config, _| crate::config::without_foreign_keys(config))
+}
+
 pub fn create() -> Application {
     configure().create()
 }

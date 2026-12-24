@@ -1,6 +1,8 @@
 //! The tools of the product MCP server at `/mcp`. Ported from `ProductToolsTest` and
 //! `ListEventsToolTest` (php-final). Each call goes over HTTP with a real API token.
 
+use std::sync::{Arc, Mutex};
+
 use crate::support::*;
 use app::actions::create_project::create_project;
 use app::models::{IssueId, Organization, OrganizationUser, PersonalAccessToken, Project, Role, User};
@@ -1164,6 +1166,39 @@ async fn get_issue_accepts_the_short_id(app: Application) -> laravel::Result<()>
             json!("The issue_id field must be an issue id or a short id, for example MOTH-48213."),
             "{bad}"
         );
+    }
+
+    Ok(())
+}
+
+/// `get-issue` with an `event_id` reads the event by its project too, so the unique
+/// (`project_id`, `event_id`) index serves it. With the issue id only, the database reads each
+/// event of the issue.
+#[laravel::test]
+async fn get_issue_reads_one_event_by_the_project_and_the_event_id(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let (_, event_id) = create_event(shop.issue, fixture("message-only")).await?;
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&sent);
+    db::listen(move |query| {
+        let sql = query.sql.to_lowercase().replace(['`', '"'], "").replace("events.", "");
+        sink.lock().expect("the log").push(sql);
+    });
+
+    let arguments = json!({ "issue_id": shop.issue, "event_id": event_id });
+    let detail = data(&app, &full, "get-issue", arguments).await;
+
+    assert_eq!(detail["untrusted_event_data"]["event"]["event_id"], json!(event_id));
+    let sent = sent.lock().expect("the log");
+    // The reads of `events` with an event id as a value. The tag summary only joins on `event_id`.
+    let lookups: Vec<&String> = sent
+        .iter()
+        .filter(|sql| sql.contains("from events ") && (sql.contains("event_id = ?") || sql.contains("event_id = $")))
+        .collect();
+    assert!(!lookups.is_empty(), "{sent:#?}");
+    for sql in lookups {
+        assert!(sql.contains("project_id = "), "{sql}");
     }
 
     Ok(())

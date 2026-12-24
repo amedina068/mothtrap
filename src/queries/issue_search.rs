@@ -275,8 +275,9 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
         }
     }
 
-    // An exact match, so % and _ are text. The project id binds the first column of the index
-    // (project_id, key, value), and the issue id the first column of (issue_id, key, value).
+    // An exact match, so % and _ are text. The issue id binds the first column of the index
+    // (issue_id, key, value). On Postgres, the project id binds the first column of
+    // (project_id, key, value). SQLite has no such index.
     for (key, value) in &filters.tags {
         query = query.filter(db::exists(
             db::table("event_tags")

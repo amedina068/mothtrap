@@ -12,7 +12,7 @@ pub struct PurgeProject {
 }
 
 impl PurgeProject {
-    pub const BATCH_SIZE: i64 = 5_000;
+    pub const BATCH_SIZE: i64 = 1_000;
 
     pub const MAX_BATCHES: usize = 100;
 }

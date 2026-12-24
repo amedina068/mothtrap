@@ -4,3 +4,5 @@ mod database;
 pub mod env_names;
 pub mod mothtrap;
 pub mod trust;
+
+pub(crate) use database::without_foreign_keys;

@@ -226,12 +226,7 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
     let event = match args.str("event_id") {
         Some(event_id) => {
             let event = match event_id.to_lowercase().parse::<Uuid>() {
-                Ok(uuid) => {
-                    Event::query()
-                        .filter(Event::issue_id.eq(issue.id) & Event::event_id.eq(uuid))
-                        .first()
-                        .await?
-                }
+                Ok(uuid) => issue_detail::event_of_issue(&issue, uuid).await?,
                 Err(_) => None,
             };
 
@@ -350,7 +345,7 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     let has_pairs = has_pair("issue_environments", "environment", issue.id, environment).await?
         && has_pair("issue_releases", "release", issue.id, release).await?;
     let page = if has_pairs {
-        match keyset_pages::issue_events_by_time(issue.id, environment, release, size, args.str("cursor")).await? {
+        match keyset_pages::issue_events(issue.id, environment, release, size, args.str("cursor")).await? {
             Ok(page) => page,
             Err(_) => return Ok(bad_cursor()),
         }

@@ -112,14 +112,11 @@ async fn the_purge_deletes_the_rows_in_batches(_app: Application) -> laravel::Re
     let (_, _, project) = project_workspace(Role::Owner).await?;
     project_with_events(&project).await?;
 
-    // Two rows a batch and three batches a run. The first run deletes the 4 tags and checks that
-    // none is left, so it has no batch left for the events.
-    assert_eq!(delete_project::purge_rows(project.id, 2, 3).await?, Progress::More);
-    assert_eq!(count("event_tags").await?, 0);
-    assert_eq!(count("events").await?, 4);
-
+    // Two events a batch and three batches a run. The first run deletes the 4 events with their
+    // tags, then finds no more, so it has no batch left for the issues.
     assert_eq!(delete_project::purge_rows(project.id, 2, 3).await?, Progress::More);
     assert_eq!(count("events").await?, 0);
+    assert_eq!(count("event_tags").await?, 0);
     assert_eq!(count("issues").await?, 2);
 
     let mut runs = 0;

@@ -8,12 +8,15 @@
 
 mod ingest_support;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use app::actions::invitations::{self, Joiner};
 use app::actions::issues::{self, IssueStateChange};
+use app::actions::optimize_database;
 use app::models::{IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Role, User};
 use ingest_support::{TestApp, error_event, new_id, send_event};
+use laravel::db;
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -22,17 +25,28 @@ use laravel::testing::prelude::*;
 /// issue and accepts an invitation.
 const ROUNDS: usize = 40;
 
-/// The folder of the SQLite file, one for each test process.
-fn database_dir() -> PathBuf {
+/// The folder of one SQLite file, one for each test and each test process.
+fn folder(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("target/testing")
-        .join(format!("sqlite-write-lock-{}", std::process::id()))
+        .join(format!("{name}-{}", std::process::id()))
+}
+
+fn database_dir() -> PathBuf {
+    folder("sqlite-write-lock")
 }
 
 fn file_sqlite_app() -> Application {
-    let dir = database_dir();
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("make the database folder");
+    app_in(&database_dir())
+}
+
+fn statistics_app() -> Application {
+    app_in(&folder("sqlite-statistics-lock"))
+}
+
+fn app_in(dir: &Path) -> Application {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).expect("make the database folder");
     let url = format!("sqlite://{}?mode=rwc", dir.join("database.sqlite").display());
 
     app::testing::configure_without_refresh()
@@ -134,6 +148,48 @@ async fn app_writes_do_not_fail_while_the_ingest_writes(app: Application) -> lar
 
     drop(ingest);
     let _ = std::fs::remove_dir_all(database_dir());
+
+    Ok(())
+}
+
+/// The daily statistics job waits for a writer. `PRAGMA optimize` reads before it writes, so with
+/// no write lock first, SQLite refuses it at once while another connection writes.
+#[laravel::test(app = statistics_app)]
+async fn the_statistics_job_waits_for_another_writer(app: Application) -> laravel::Result<()> {
+    app.command("migrate --force").await.assert_successful();
+    // `ANALYZE` is due: a table with an index has rows and no statistics.
+    db::query!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) \
+         INSERT INTO cache (key, value, expiration) SELECT 'statistics-' || i, 'x', 0 FROM n"
+    )
+    .statement()
+    .await?;
+
+    let (locked, lock_taken) = tokio::sync::oneshot::channel();
+    // The other writer. It holds the write lock for one second.
+    let writer = db::transaction(async move |_| {
+        db::query!("UPDATE cache SET expiration = 1 WHERE key = 'statistics-1'")
+            .statement()
+            .await?;
+        locked.send(()).expect("the job waits for the lock");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        Ok(())
+    });
+    let job = async {
+        lock_taken.await.expect("the writer has the lock");
+        optimize_database::optimize_database().await
+    };
+
+    let (written, analyzed) = tokio::join!(writer, job);
+
+    written?;
+    analyzed?;
+    let statistics: Option<i64> = db::query!("SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'cache'")
+        .scalar()
+        .await?;
+    assert!(statistics.unwrap_or(0) > 0, "no statistics of cache");
+    let _ = std::fs::remove_dir_all(folder("sqlite-statistics-lock"));
 
     Ok(())
 }

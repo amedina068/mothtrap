@@ -19,4 +19,4 @@ pub mod support;
 pub mod testing;
 mod view;
 
-pub use app::{configure, create};
+pub use app::{configure, create, for_command};
