@@ -33,7 +33,7 @@ use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
 use crate::limits::MAX_FREE_STRING_CHARS;
-use crate::model::{Event, FILTERED};
+use crate::model::{Event, FILTERED, FrameNotes};
 use crate::normalize::cut;
 
 mod cards;
@@ -147,14 +147,23 @@ impl Scrubber {
     ///
     /// Returns `ScrubError` when the scrubbed event does not match the
     /// model. The caller must drop the event. It must not store the input.
-    pub fn scrub(&self, event: Event) -> Result<Event, ScrubError> {
-        let mut event = if !self.defaults && self.words.is_empty() && self.patterns.is_empty() {
+    pub fn scrub(&self, mut event: Event) -> Result<Event, ScrubError> {
+        event = if !self.defaults && self.words.is_empty() && self.patterns.is_empty() {
             event
         } else {
             let mut value = serde_json::to_value(&event).map_err(ScrubError::Read)?;
+            let notes: Vec<FrameNotes> = event
+                .frames_mut()
+                .map(|frame| std::mem::take(&mut frame.notes))
+                .collect();
             drop(event);
             self.scrub_value(&mut value);
-            read_back(value)?
+            let mut event = read_back(value)?;
+            // The JSON has no notes. The scrubber keeps each frame and the order of the frames.
+            for (frame, notes) in event.frames_mut().zip(notes) {
+                frame.notes = notes;
+            }
+            event
         };
         cut_body(&mut event);
         Ok(event)

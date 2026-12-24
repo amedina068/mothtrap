@@ -26,7 +26,6 @@ export type ProjectSettings = {
     scrub_rules: string[];
     /** The key names that the default rules do not filter. */
     scrub_allow: string[];
-    grouping_version: number;
 };
 
 /** Why the server did not store an event. */

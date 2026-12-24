@@ -1,6 +1,5 @@
 //! The settings of a project: the name, the platform, the retention, the rate limit, the PII
-//! rules, the hidden environments, the repository link and the delete. The grouping version is
-//! read-only.
+//! rules, the hidden environments, the repository link and the delete.
 
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
@@ -113,7 +112,6 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
                 "scrub_defaults": project.scrub_defaults,
                 "scrub_rules": scrub_rules,
                 "scrub_allow": scrub_allow,
-                "grouping_version": project.grouping_version,
             }),
             platforms => platforms::options(),
             environments,

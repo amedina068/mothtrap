@@ -43,7 +43,7 @@ The screenshots show the demo data of `mothtrap demo`.
 ## Features
 
 - **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/node` and `mothtrap` (Python). Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
-- **Grouping.** Events with the same exception type and the same in-app frames become one issue. Line numbers do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
+- **Grouping.** Events with the same cause become one issue: the same exception type and the same in-app frames. Line numbers, release folders, bundle names and the depth of a recursion do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see [GitHub](docs/integrations/github.md#code-links)).
 - **GitHub App.** The instance owner creates a GitHub App from a manifest. The Integrations page shows each step. An admin installs it and picks the repository of a project from a list (see [GitHub](docs/integrations/github.md#set-up)).

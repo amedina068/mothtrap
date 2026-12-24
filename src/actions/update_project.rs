@@ -1,7 +1,7 @@
 //! The writes of the settings of a project: the name, the platform, the retention, the rate
 //! limit, the limit for each issue, the PII rules and the hidden environments. The settings page writes all the general
 //! settings with `update_settings`. The REST API and the admin MCP tool `set-setting` change only
-//! the fields of the request with `patch_settings`. The grouping version is read-only.
+//! the fields of the request with `patch_settings`.
 //!
 //! `projects.scrub_rules` is a JSON array of key words. The ingest adds each word to the
 //! sensitive key words of the default PII rules (docs/event-model.md, "PII rules").

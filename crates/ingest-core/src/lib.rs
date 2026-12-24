@@ -28,6 +28,7 @@ pub mod grouping;
 pub mod limits;
 pub mod model;
 pub mod normalize;
+pub mod scope;
 pub mod scrub;
 pub mod signature;
 pub mod surrogates;

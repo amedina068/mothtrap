@@ -108,8 +108,15 @@ Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
 
 Back up the `/data` volume first. The upgrade adds migrations. Read the "Unreleased" section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
 
-- **New PII rules.** The server now filters events with the rules of the newest SDKs. The new rules apply to new events only. The stored events and the titles of the existing issues do not change.
-- **An old error can make a new issue one time.** The scrubber runs before the grouping, and some errors group by their message. If a new rule changes the message, the next event of that error opens a new issue. An error with a frame of the app keeps its issue, because Mothtrap groups it by its frames. These forms of a message change:
+The rules that put events into issues are new. There is nothing to configure, and the old issues continue. `docs/event-model.md`, "Grouping", gives the rules.
+
+- **The old issues.** The next event of an old error goes to its old issue. The issue keeps its id, status, mute, comments, assignee, count and links. It takes the title and the culprit of that event. An event of a browser key changes no title and no culprit, because each visitor of the page can read the key.
+- **An old issue with two causes.** The first cause that comes keeps the issue. The other cause makes a new issue with its alert.
+- **Some old issues with one cause.** The new rules can join them. Then one of them gets the new events, and the others get no more events. Resolve the others.
+- **More issues than before.** Two services on two ports of one host, two exit codes, two HTTP statuses, two routes with functions that have no name, and two jobs that fail in the framework no longer share an issue.
+- **Fewer issues than before.** Another long id, URL path, email, duration or value of an SQL query in a message does not make a new issue. Some ids, mostly short ones, can still make their own issue, for example `ord_abXkQp` or `K7QX2MPA`.
+- **New PII rules.** The server now filters events with the rules of the newest SDKs. The new rules apply to new events only. The stored events do not change.
+- **An old error with no stack trace can make a new issue one time.** The scrubber runs before the grouping, and an event with no frame groups by its message. Examples are a message that the app sends with `captureMessage` and an exception with no stack trace. If a new PII rule changes that message, Mothtrap does not find the old issue, and the next event opens a new issue. An error with a frame of the app or of a library keeps its old issue. These forms of a message change:
 
   | Message | Before | After |
   |---|---|---|
@@ -126,3 +133,4 @@ Back up the `/data` volume first. The upgrade adds migrations. Read the "Unrelea
   A message with a secret in one of the new forms also changes, for example `password: 'x'`, `password: abc123` or `url='https://a.test/?token=x'`. In JSON text, `code` with 3 or fewer digits stays, for example `{"code":404}`. A longer number can be a code of one use from an SMS, so it does not stay. A message with `password=?`, `session=true` or `key=null` keeps its value now.
 - **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors.
 - **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
+- **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.

@@ -50,7 +50,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .equals("project.id", project.id)
         .equals("project.name", "Checkout")
         .equals("project.slug", "checkout")
-        .equals("project.grouping_version", 1)
+        .missing("project.grouping_version")
         .equals("project.event_retention_days", 90)
         .equals("project.issue_limit_per_minute", 100)
         .equals("project.scrub_defaults", true)
@@ -87,7 +87,6 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         project.scrub_allow,
         Some(json!(["token_type", "session-kind", "user[token_type]"]))
     );
-    assert_eq!(project.grouping_version, 1);
 
     app.get(&settings)
         .acting_as(&user)

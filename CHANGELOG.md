@@ -17,11 +17,13 @@ After the upgrade, expect more alerts from these rules:
 
 Each rule sends at most 10 alerts one by one in 5 minutes for the events of the server keys, and 10 for the events of the browser keys. Then one message for each kind of key has the count of the others, so a storm sends fewer messages than v0.9.2. A regression always sends its own alert.
 
+The rules that put events into issues are new, and there is nothing to configure. After the upgrade, the old errors continue in their issues, with the same status, mute, comments, assignee and count. If an old issue mixed two causes, the first cause that comes keeps the issue and gives it its title, and the other cause makes a new issue with its alert. If the new rules join some old issues of one cause, one of them gets the new events, and the others stay as they are. `docs/UPGRADING.md` has the full list.
+
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
 
-The default PII rules are now the rules of the newest SDKs. They change the message of some errors, and the message can be a part of the grouping. Thus an old error can make a new issue one time after the upgrade. Read [From v0.9 to the next version](docs/UPGRADING.md#from-v09-to-the-next-version) for the errors that change.
+The default PII rules are now the rules of the newest SDKs. They change the message of some errors, and the message can be a part of the grouping. Thus an old error with no stack trace can make a new issue one time after the upgrade. Read [From v0.9 to the next version](docs/UPGRADING.md#from-v09-to-the-next-version) for the errors that change.
 
-A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade.
+A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade. After a downgrade, each error that had an event after the upgrade makes a new issue with its alert, because v0.9.2 does not know the new rules. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
 ### Added
 
@@ -38,6 +40,11 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 
 ### Changed
 
+- One cause is one issue. The new grouping rules apply to all the projects after the upgrade, and the old issues continue. These cases change:
+  - These errors no longer share an issue: the errors of functions with no name in one file (Express routes, PHP closures, timers, lambdas), of two files with the same name, of two jobs or scheduled commands that fail in the framework with different messages, of two services on two ports of one host, of two exit codes or HTTP statuses, and a PHP memory limit and time limit in one file.
+  - These errors no longer make more issues: a recursion of another depth, a function that a source map cannot name, a PHP closure after an upgrade to PHP 8.4, and a message with another long id, URL path, email, duration, quoted sentence or value of an SQL query. A counter of 2 digits or more in a name also counts as data, for example `job42` and `web-12.example.com`. Some ids, mostly short ones, can still make their own issue, for example `ord_abXkQp` or `K7QX2MPA`.
+  - The issue of an exception group shows a cause of the group, not only `ExceptionGroup`.
+- `grouping_version` of a project in the REST API and in the MCP tools is now the version of the rules of the server: `2` for each project. The settings page does not show it.
 - The default PII rules filter more secrets, also when an app uses an old SDK or its own client. New are:
   - keys such as `db_pass`, `passphrase`, `userOTPCode`, `security_code` and `credentials`
   - private keys, known forms of access tokens, `Basic` credentials and an email address with `%40`
@@ -48,6 +55,7 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 - The default PII rules keep more usual values: `author`, `token_count`, `session_lifetime`, `boarding_pass`, `country.code`, `errors[].code`, `sort.key`, `cache.key`, `className`, `businessName`, `secretary`, `authentic`, `possession`, `password=?` and `prompt_tokens=5`. A UUID, a time in milliseconds and a date with a time are no longer card numbers.
 - The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.
 - A threshold rule with a minimum level counts only the events of that level or more severe. Before, the rule compared its level with the issue and counted all the events.
+- The entry scripts of Laravel and Django (`artisan`, `public/index.php`, `frankenphp-worker.php`, `manage.py`, `wsgi.py`, `asgi.py`) and the native frames with no file (`JSON.parse`) are not app frames in the new events. The culprit of a new issue is thus the function of the app, or the transaction, for example the name of the job. An `in_app` value from the SDK wins.
 - A link to an event that the retention deleted opens the newest event of the issue with a notice. Before, the page was 404. The REST API still answers 404.
 
 ### Fixed
