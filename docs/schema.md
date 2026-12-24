@@ -108,6 +108,8 @@ In the last two cases, an event with no release is not a regression.
 
 On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'` and one `issue_activity` row with `type = 'regressed'`. This is the only change of `status` that Rust makes. The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
 
+The level of an issue: the insert sets the level of the first event. When a later event is more severe, Rust sets `level` to the level of that event, in the same transaction. A less severe event does not change it. A resolve or a regression does not change it either. Each rise writes one signal (see `issue_signals`), so an issue has at most 5 rises. Until v0.9.2, `level` stayed the level of the first event. The upgrade does not change the old rows. The next event that is more severe raises the level.
+
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
 | `id` | `integer` | `bigint` | no | Rust | |
@@ -117,7 +119,7 @@ On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_re
 | `grouping_version` | `integer` | `smallint` | no | Rust | The `projects.grouping_version` at insert. |
 | `title` | `varchar` | `character varying(1024)` | no | Rust | Set at insert. For an exception: `Type: message`. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Rust | Set at insert. The function or the route of the top in-app frame. |
-| `level` | `varchar` | `character varying(16)` | no | Rust | Set at insert. `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |
+| `level` | `varchar` | `character varying(16)` | no | Rust | The level of the most severe event of the issue. Rust raises it, and never lowers it (see "The level of an issue"). `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |
 | `platform` | `varchar` | `character varying(32)` | yes | Rust | Set at insert. The platform of the event, for example `php` or `javascript`. |
 | `status` | `varchar` | `character varying(20)` | no | Laravel, Rust | `unresolved`, `resolved`, or `muted`. Default `unresolved`. Rust writes only the regression change. |
 | `is_regression` | `tinyint(1)` | `boolean` | no | Laravel, Rust | Rust sets true on a regression. Laravel sets false when a user resolves the issue. |
@@ -252,7 +254,8 @@ Rust writes a signal in these cases:
 
 - `new_issue`: Rust inserted a new issue.
 - `regression`: see the regression rule of `issues`.
-- `threshold`: an active `alert_rules` row with `trigger = 'threshold'` matches. Rust writes at most one threshold signal for each rule and each issue in each window. Laravel applies `cooldown_minutes`.
+- `threshold`: an active `alert_rules` row with `trigger = 'threshold'` matches. Rust writes at most one threshold signal for each rule and each issue in each window. It writes no signal while the issue is below the `min_level` of the rule. Laravel applies `cooldown_minutes`.
+- `escalation`: an event raised the level of an issue. If the same event is a regression, Rust writes only the `regression` signal, with `previous_level` in `data`.
 
 Laravel decides if a signal sends a notification, for example not for a muted issue.
 
@@ -261,10 +264,10 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 | `id` | `integer` | `bigint` | no | Rust | |
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `issue_id` | `integer` | `bigint` | no | Rust | |
-| `kind` | `varchar` | `character varying(32)` | no | Rust | `new_issue`, `regression`, or `threshold`. |
-| `event_id` | `varchar` | `uuid` | yes | Rust | The event that made the signal. |
+| `kind` | `varchar` | `character varying(32)` | no | Rust | `new_issue`, `regression`, `threshold`, or `escalation`. |
+| `event_id` | `varchar` | `uuid` | yes | Rust | The event that made the signal. For a `threshold` rule with an environment, it is an event of that environment. |
 | `alert_rule_id` | `integer` | `bigint` | yes | Rust | Set only for `threshold`. The foreign key to `alert_rules` sets null on a delete of the rule. The index `issue_signals_alert_rule_id_index` serves that delete. |
-| `data` | `text` | `json` | yes | Rust | For `threshold`: `{"count": 120, "window_minutes": 60}`. Rust stops the count at `threshold_count`, so `count` is the threshold that the issue reached. |
+| `data` | `text` | `json` | yes | Rust | For `threshold`: `{"count": 120, "window_minutes": 60}`. Rust stops the count at `threshold_count`, so `count` is the threshold that the issue reached. For the other kinds: `{"level": "fatal"}`, the level of the issue after the event. If the event raised the level, `data` also has `previous_level`. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | |
 | `processed_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `attempts` | `integer` | `smallint` | no | Laravel | The send attempts of the dispatcher. Default `0`. |
@@ -349,15 +352,15 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 | `threshold_count` | `integer` | `integer` | yes | Laravel | Rust reads it. Set for `threshold`. |
 | `threshold_window_minutes` | `integer` | `integer` | yes | Laravel | Rust reads it. Set for `threshold`. |
 | `environment` | `varchar` | `character varying(64)` | yes | Laravel | Rust reads it. When set, only the events of this environment count. |
-| `min_level` | `varchar` | `character varying(16)` | yes | Laravel | Rust does not read it. When set, the Laravel dispatcher matches only the issues of this level or of a more severe level. |
-| `cooldown_minutes` | `integer` | `integer` | no | Laravel | Default `60`. |
+| `min_level` | `varchar` | `character varying(16)` | yes | Laravel | Rust reads it for a threshold rule. When set, the rule matches only the issues of this level or of a more severe level. A `new_issue` rule also matches one time when an issue rises to this level. |
+| `cooldown_minutes` | `integer` | `integer` | no | Laravel | Default `60`. Only a threshold rule uses it, for each issue (see `alert_rule_issues`). `0` turns off the cooldown and the limit of 10 alerts. |
 | `is_active` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. Default true. |
-| `last_fired_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The dispatcher sets it when it sends a notification. |
+| `last_fired_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The dispatcher sets it when it sends a notification. The dashboard shows it. The cooldown does not use it. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | Rust reads it to reload the cache. |
 
 ## Tables that only Laravel uses
 
-Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), `device_authorizations` (the device logins of the client CLI, with the SHA-256 of each device code, deleted after they expire), `project_repositories` (the repository link of the code links, one row for each project at most), `github_apps` (the GitHub App of each GitHub host, with encrypted credentials), `github_installations` (the installations of a GitHub App, one organization for each), `github_webhook_deliveries` (the GitHub webhook deliveries of the last 7 days), `issue_tickets` (the tickets of an issue in GitHub or Linear, unique for each issue, provider and canonical reference), `organization_integrations` (the Linear key of an organization, encrypted, unique for each organization and provider), `issue_suspect_commits` (up to 3 suspect commits of an issue, from the GitHub API), `issue_suspect_lookups` (the state of the last suspect commit lookup of an issue), `issue_commit_references` (the commits whose message names an issue in a fix reference, unique for each issue and commit), `deploy_commit_scans` (the scan state of each deploy with a commit, for resolve by commit), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them. The foreign keys of `issue_suspect_commits.issue_id`, `issue_suspect_lookups.issue_id` and `issue_commit_references.issue_id` delete the rows with the issue. The foreign key of `deploy_commit_scans.deploy_id` deletes the row with the deploy. The ingest never reads `deploy_commit_scans`, so the scan state is not a column of `deploys`.
+Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `alert_rule_issues` (the time of the last threshold alert of each rule for each issue, for the cooldown), `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), `device_authorizations` (the device logins of the client CLI, with the SHA-256 of each device code, deleted after they expire), `project_repositories` (the repository link of the code links, one row for each project at most), `github_apps` (the GitHub App of each GitHub host, with encrypted credentials), `github_installations` (the installations of a GitHub App, one organization for each), `github_webhook_deliveries` (the GitHub webhook deliveries of the last 7 days), `issue_tickets` (the tickets of an issue in GitHub or Linear, unique for each issue, provider and canonical reference), `organization_integrations` (the Linear key of an organization, encrypted, unique for each organization and provider), `issue_suspect_commits` (up to 3 suspect commits of an issue, from the GitHub API), `issue_suspect_lookups` (the state of the last suspect commit lookup of an issue), `issue_commit_references` (the commits whose message names an issue in a fix reference, unique for each issue and commit), `deploy_commit_scans` (the scan state of each deploy with a commit, for resolve by commit), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them. The foreign keys of `issue_suspect_commits.issue_id`, `issue_suspect_lookups.issue_id` and `issue_commit_references.issue_id` delete the rows with the issue. The foreign key of `deploy_commit_scans.deploy_id` deletes the row with the deploy. The ingest never reads `deploy_commit_scans`, so the scan state is not a column of `deploys`.
 
 These foreign keys set null on a delete, with an index for that delete: `issue_comments.user_id` (`issue_comments_user_id_index`), `organization_invitations.invited_by_user_id` (`organization_invitations_invited_by_user_id_index`), `github_apps.created_by_user_id`, `github_installations.created_by_user_id`, `issue_tickets.created_by_user_id`, `organization_integrations.created_by_user_id` and `project_repositories.github_installation_id`.

@@ -27,6 +27,7 @@ pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
     project_name, touch_key,
 };
+use crate::models::Level;
 use crate::support::transaction;
 
 /// The format of a time column (`docs/schema.md`, "Value formats").
@@ -122,17 +123,50 @@ pub struct BatchResult {
     pub threshold_signals: usize,
 }
 
-/// The state of an issue that the regression rule reads.
+/// The state of an issue that the regression rule and the level rule read.
 struct IssueState {
     id: i64,
     status: String,
     resolved_in_release: Option<String>,
     resolved_in_next_release: bool,
+    level: String,
 }
 
-/// The issues of a batch: (project id, issue id) and the id of the last event. The threshold
-/// rules read them.
-type Touched = BTreeMap<(i64, i64), String>;
+/// The level of an issue after an event.
+struct IssueLevel {
+    level: String,
+    /// The level before the event, when the event raised it.
+    previous: Option<String>,
+}
+
+impl IssueLevel {
+    /// The `data` of a signal: `{"level": "fatal", "previous_level": "warning"}`. The dispatcher
+    /// reads the signal later, when the issue can have a higher level.
+    fn data(&self) -> String {
+        match &self.previous {
+            Some(previous) => serde_json::json!({ "level": self.level, "previous_level": previous }),
+            None => serde_json::json!({ "level": self.level }),
+        }
+        .to_string()
+    }
+}
+
+/// The severity of a level text. An unknown text is `None`, below each level.
+fn severity(level: &str) -> Option<u8> {
+    Level::parse(level).map(Level::severity)
+}
+
+/// The last event of an issue in a batch, and the level of the issue after it.
+#[derive(Default)]
+struct Touch {
+    event_id: String,
+    level: String,
+    /// The last event of each environment, for a threshold rule with an environment.
+    by_environment: BTreeMap<String, String>,
+}
+
+/// The issues of a batch, by (project id, issue id). The threshold rules read them.
+type Touched = BTreeMap<(i64, i64), Touch>;
 
 /// The distinct (issue, value) pairs of a batch for `issue_environments` and `issue_releases`.
 /// Each pair is one `INSERT ... ON CONFLICT DO NOTHING`, so a batch writes one statement for each
@@ -510,12 +544,19 @@ async fn write_event<'a>(
             ),
         },
     };
-    let issue_id = match issue {
+    let (issue_id, level) = match issue {
         IssueOf::New(id) => {
-            let signal = Signal::new(event.project_id, id, "new_issue", &event.event_id);
+            let level = IssueLevel {
+                level: event.level.clone(),
+                previous: None,
+            };
+            let signal = Signal {
+                data: Some(level.data()),
+                ..Signal::new(event.project_id, id, "new_issue", &event.event_id)
+            };
             insert_signal(tx, pg, signal, now_text).await?;
             state.result.new_issues += 1;
-            id
+            (id, level.level)
         }
         IssueOf::Existing(issue) => {
             let new_user = match &event.user_id {
@@ -540,13 +581,25 @@ async fn write_event<'a>(
                     release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
                 );
             let regressed = update_issue(tx, pg, event, issue.id, new_user, regression, now_text).await?;
-            if regressed {
-                let signal = Signal::new(event.project_id, issue.id, "regression", &event.event_id);
+            let level = raise_level(tx, pg, event, &issue).await?;
+            // One event writes one signal. The regression signal also carries the previous level.
+            let kind = match (regressed, &level.previous) {
+                (true, _) => Some("regression"),
+                (false, Some(_)) => Some("escalation"),
+                (false, None) => None,
+            };
+            if let Some(kind) = kind {
+                let signal = Signal {
+                    data: Some(level.data()),
+                    ..Signal::new(event.project_id, issue.id, kind, &event.event_id)
+                };
                 insert_signal(tx, pg, signal, now_text).await?;
+            }
+            if regressed {
                 insert_regression_activity(tx, pg, issue.id, event, now_text).await?;
                 state.result.regressions += 1;
             }
-            issue.id
+            (issue.id, level.level)
         }
     };
 
@@ -595,9 +648,12 @@ async fn write_event<'a>(
         .hourly
         .entry((issue_id, event.project_id, event.received_hour.clone()))
         .or_default() += 1;
-    state
-        .touched
-        .insert((event.project_id, issue_id), event.event_id.clone());
+    let touch = state.touched.entry((event.project_id, issue_id)).or_default();
+    touch.event_id.clone_from(&event.event_id);
+    touch.level = level;
+    if let Some(environment) = &event.environment {
+        touch.by_environment.insert(environment.clone(), event.event_id.clone());
+    }
     state.pairs.add(event.project_id, issue_id, event);
     state.result.inserted += 1;
     Ok(())
@@ -687,17 +743,18 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
         status: row.try_get(1)?,
         resolved_in_release: row.try_get(2)?,
         resolved_in_next_release: row.try_get(3)?,
+        level: row.try_get(4)?,
     })
 }
 
 /// The query that finds an issue by its fingerprint. It reads the unique index of
 /// `(project_id, fingerprint)`.
-pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release \
+pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
      FROM issues WHERE project_id = ? AND fingerprint = ?";
 
 /// The query that finds an issue by its secondary hash. It reads the index of
 /// `(project_id, secondary_hash)`.
-pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release \
+pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
      FROM issues WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1";
 
 /// The issue of the event: the issue with the fingerprint, else the issue with the secondary hash.
@@ -825,6 +882,42 @@ async fn update_issue(
     .update()
     .await?;
     Ok(false)
+}
+
+/// Raises the level of the issue to the level of the event when the event is more severe. The level
+/// never decreases, so an issue has the level of its most severe event.
+///
+/// Call it after `update_issue`. On Postgres, that UPDATE locks the row, so the read here sees the
+/// level that another writer committed, and only one writer reports each rise.
+async fn raise_level(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    issue: &IssueState,
+) -> laravel::Result<IssueLevel> {
+    let same = |level: String| IssueLevel { level, previous: None };
+    if severity(&event.level) <= severity(&issue.level) {
+        return Ok(same(issue.level.clone()));
+    }
+
+    let current = q(tx, pg, "SELECT level FROM issues WHERE id = ?")
+        .bind(issue.id)
+        .scalar::<String>()
+        .await?
+        .unwrap_or_else(|| issue.level.clone());
+    if severity(&event.level) <= severity(&current) {
+        return Ok(same(current));
+    }
+
+    q(tx, pg, "UPDATE issues SET level = ? WHERE id = ?")
+        .bind(event.level.as_str())
+        .bind(issue.id)
+        .update()
+        .await?;
+    Ok(IssueLevel {
+        level: event.level.clone(),
+        previous: Some(current),
+    })
 }
 
 /// Counts one event on an issue in its own transaction, with the regression rule already

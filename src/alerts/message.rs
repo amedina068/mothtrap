@@ -16,8 +16,8 @@ pub const KIND_TEST: &str = "test";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertMessage {
-    /// `issue.new`, `issue.regression`, `issue.threshold` or `test`. The webhook also sends it in
-    /// the `X-Mothtrap-Event` header.
+    /// `issue.new`, `issue.regression`, `issue.threshold`, `issue.escalation` or `test`. The
+    /// webhook also sends it in the `X-Mothtrap-Event` header.
     #[serde(rename = "type")]
     pub kind: String,
     pub delivery_id: String,
@@ -26,7 +26,9 @@ pub struct AlertMessage {
     pub issue: Option<IssuePart>,
     pub event: Option<EventPart>,
     pub rule: Option<RulePart>,
-    /// The data of the signal, for example `{"count": 120, "window_minutes": 60}` for a threshold.
+    /// The data of the signal: `{"count": 120, "window_minutes": 60}` for a threshold, and
+    /// `{"level": "fatal", "previous_level": "warning"}` for an escalation. The last threshold alert
+    /// before the limit of the rule also has `rule_limit`.
     pub data: Value,
 }
 
@@ -122,6 +124,7 @@ impl AlertMessage {
             "new_issue" => "issue.new",
             "regression" => "issue.regression",
             "threshold" => "issue.threshold",
+            "escalation" => "issue.escalation",
             other => other,
         }
     }
@@ -145,6 +148,11 @@ impl AlertMessage {
                 "{} events in {} minutes in {project}",
                 data_text(&self.data, "count"),
                 data_text(&self.data, "window_minutes"),
+            ),
+            "issue.escalation" => format!(
+                "Level raised from {} to {} in {project}",
+                data_text(&self.data, "previous_level"),
+                data_text(&self.data, "level"),
             ),
             _ => format!("Alert in {project}"),
         }
@@ -174,6 +182,7 @@ impl AlertMessage {
             ("Release", event.and_then(|event| event.release.clone())),
             ("Events", Some(text::number_format(issue.times_seen))),
             ("Rule", self.rule.as_ref().map(|rule| rule.name.clone())),
+            ("Limit", self.data.get("rule_limit").map(limit_text)),
         ]
         .into_iter()
         .filter_map(|(label, value)| value.filter(|value| !value.is_empty()).map(|value| (label, value)))
@@ -188,6 +197,17 @@ impl AlertMessage {
     pub fn level(&self) -> Option<&str> {
         self.issue.as_ref().map(|issue| issue.level.as_str())
     }
+}
+
+/// The text of `rule_limit`: the alert is the last one before the limit of its rule.
+fn limit_text(limit: &Value) -> String {
+    let alerts = data_text(limit, "alerts");
+
+    format!(
+        "This is alert {alerts} of {alerts} for the rule in {} minutes. The rule sends no alert for more issues until \
+         the cooldown of an earlier alert ends.",
+        data_text(limit, "cooldown_minutes"),
+    )
 }
 
 /// The URL of the issue page.

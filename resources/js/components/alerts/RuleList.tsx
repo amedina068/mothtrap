@@ -179,8 +179,8 @@ export function RuleList({
                             {rule.trigger === 'threshold' && (
                                 <span className="text-muted-foreground">
                                     {' '}
-                                    (at most one in {rule.cooldown_minutes}{' '}
-                                    minutes)
+                                    (at most one for each issue in{' '}
+                                    {rule.cooldown_minutes} minutes)
                                 </span>
                             )}
                         </Detail>

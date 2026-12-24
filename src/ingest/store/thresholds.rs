@@ -4,9 +4,12 @@
 use chrono::{DateTime, Duration, Utc};
 use laravel::db::Transaction;
 
-use super::{Signal, ThresholdRule, Touched, db_time, insert_signal, q};
+use super::{Signal, ThresholdRule, Touched, db_time, insert_signal, q, severity};
+use crate::models::Level;
 
-/// Writes at most one threshold signal for each rule and each issue in each window.
+/// Writes at most one threshold signal for each rule and each issue in each window. An issue below
+/// the minimum level of the rule gets no signal. Else that signal uses the window, and the issue
+/// sends no alert when it gets worse in the same window.
 pub(super) async fn thresholds(
     tx: &mut Transaction<'_>,
     pg: bool,
@@ -16,11 +19,23 @@ pub(super) async fn thresholds(
     now_text: &str,
 ) -> laravel::Result<usize> {
     let mut written = 0;
-    for ((project_id, issue_id), event_id) in touched {
+    for ((project_id, issue_id), touch) in touched {
         for rule in rules {
             if rule.project_id != *project_id || rule.count <= 0 || rule.window_minutes <= 0 {
                 continue;
             }
+            if severity(&touch.level) < rule.min_level.map(Level::severity) {
+                continue;
+            }
+            // The dispatcher compares the environment of this event with the environment of the
+            // rule. A batch with no event of the environment does not change the count.
+            let event_id = match &rule.environment {
+                Some(environment) => touch.by_environment.get(environment),
+                None => Some(&touch.event_id),
+            };
+            let Some(event_id) = event_id else {
+                continue;
+            };
             let since = db_time(&(*now - Duration::minutes(rule.window_minutes)));
             let fired = q(
                 tx,

@@ -249,3 +249,23 @@ describe('RuleForm', () => {
         expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 });
+
+describe('the hints of the rule form', () => {
+    it('says that the cooldown applies to each issue', () => {
+        renderForm({ rule: { ...rule, trigger: 'threshold' } });
+
+        expect(
+            screen.getByText('at most one alert for each issue', {
+                exact: false,
+            }),
+        ).toBeInTheDocument();
+    });
+
+    it('says that a minimum level also alerts for an issue that gets worse', () => {
+        renderForm({ rule });
+
+        expect(
+            screen.getByText('when an issue gets worse', { exact: false }),
+        ).toBeInTheDocument();
+    });
+});

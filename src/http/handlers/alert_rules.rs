@@ -94,7 +94,7 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
 pub struct SaveAlertRule {
     #[validate(required, max_length(255))]
     name: String,
-    #[validate(required)]
+    #[validate(required, one_of("new_issue", "regression", "threshold"))]
     trigger: SignalKind,
     #[validate(required_if(trigger, "threshold"), min_value(1), max_value(10_000_000))]
     threshold_count: Option<i32>,

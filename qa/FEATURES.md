@@ -612,7 +612,7 @@ QA steps:
 
 1. Open "Alerts" of "Storefront". Expected: "Alert rules" with 3 rules. Each card shows the name, "Active" or "Paused", a description, the channels, and the last alert.
 2. Click "New rule". Expected: a dialog with "Name", "Send when" ("A new issue", "A resolved issue comes back", "An issue gets many events"), "Environment", "Level" and "Channels". All active channels are checked.
-3. Select "An issue gets many events". Expected: the fields "Events", "In minutes" and "Cooldown (minutes)" show.
+3. Select "An issue gets many events". Expected: the fields "Events", "In minutes" and "Cooldown (minutes)" show. The text below the cooldown says that it applies to each issue.
 4. Set "Events" to 0. Expected: an error.
 5. Create a rule "QA threshold" with 3 events in 10 minutes for "On-call email". Expected: "Alert rule created."
 6. Click "Pause". Expected: the badge "Paused". Click "Resume". Expected: "Active".

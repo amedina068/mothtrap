@@ -217,7 +217,7 @@ export function RuleForm({
                                     min={0}
                                     max={10080}
                                     required
-                                    hint="The rule sends at most one alert in this time."
+                                    hint="In this time, the rule sends at most one alert for each issue, and at most 10 alerts in total. With 0, the rule has no limit."
                                     value={form.data.cooldown_minutes}
                                     error={errors.cooldown_minutes}
                                     onChange={(event) =>
@@ -267,6 +267,12 @@ export function RuleForm({
                             label="Level"
                             value={form.data.min_level}
                             error={errors.min_level}
+                            hint={
+                                form.data.min_level !== '' &&
+                                form.data.trigger !== 'threshold'
+                                    ? 'The rule also sends one alert when an issue gets worse and reaches this level.'
+                                    : undefined
+                            }
                             onChange={(event) =>
                                 form.setData('min_level', event.target.value)
                             }

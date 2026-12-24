@@ -4,8 +4,9 @@ use laravel::time::Timestamp;
 
 use crate::models::{IssueId, ProjectId, SignalKind};
 
-/// The ingest inserts a signal for a new issue, a regression or a threshold. The alert dispatcher
-/// of the app writes `processed_at` and `attempts`.
+/// The ingest inserts a signal for a new issue, a regression, a threshold or an escalation (an
+/// event raised the level of the issue). The alert dispatcher of the app writes `processed_at` and
+/// `attempts`.
 #[model]
 pub struct IssueSignal {
     pub id: i64,

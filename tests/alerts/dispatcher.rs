@@ -7,7 +7,7 @@ use app::alerts::webhook_http::FakeAnswer;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::mail::alert_mail::AlertMail;
 use app::models::{
-    AlertRule, IssueSignal, IssueStatus, Level, NotificationChannel, Organization, Project, Role, SignalKind,
+    AlertRule, Issue, IssueSignal, IssueStatus, Level, NotificationChannel, Organization, Project, Role, SignalKind,
 };
 use laravel::model::update;
 use laravel::testing::prelude::*;
@@ -348,29 +348,80 @@ async fn a_threshold_signal_uses_its_rule_and_the_cooldown(app: Application) -> 
     Ok(())
 }
 
-#[laravel::test]
-async fn two_signals_of_one_threshold_rule_in_one_pass_send_one_alert(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
-    let s = setup().await?;
+/// A threshold rule with a cooldown of 60 minutes that sends to the email channel.
+async fn spike_rule(s: &Setup) -> laravel::Result<AlertRule> {
     let mut spike = rule(&s.project, "Spike", SignalKind::Threshold, &[&s.email]).await?;
     update!(spike {
-        threshold_count: Some(100),
+        threshold_count: Some(20),
         threshold_window_minutes: Some(60),
-        cooldown_minutes: 30,
+        cooldown_minutes: 60,
     })
     .await?;
-    let first = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
-    let second = issue(&s.project, "Bang", Level::Error, IssueStatus::Unresolved).await?;
-    for issue in [&first, &second] {
-        signal(
-            issue,
-            SignalKind::Threshold,
-            None,
-            Some(spike.id),
-            Some(json!({ "count": 120, "window_minutes": 60 })),
-        )
-        .await?;
+
+    Ok(spike)
+}
+
+/// The signal that the ingest writes when `issue` passes the threshold of `rule`.
+async fn threshold_signal(issue: &Issue, rule: &AlertRule) -> laravel::Result<IssueSignal> {
+    signal(
+        issue,
+        SignalKind::Threshold,
+        None,
+        Some(rule.id),
+        Some(json!({ "count": 20, "window_minutes": 60 })),
+    )
+    .await
+}
+
+#[laravel::test]
+async fn the_cooldown_of_one_issue_does_not_stop_the_alert_of_another_issue(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let spike = spike_rule(&s).await?;
+    let noisy = issue(&s.project, "Small loop", Level::Error, IssueStatus::Unresolved).await?;
+    let payment = issue(&s.project, "Payment failed", Level::Error, IssueStatus::Unresolved).await?;
+
+    threshold_signal(&noisy, &spike).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    app.travel(75.seconds());
+    threshold_signal(&payment, &spike).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    let payment_id = payment.id;
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message.issue.as_ref().is_some_and(|issue| issue.id == payment_id)
+    });
+
+    // Each issue has a cooldown of its own.
+    for issue in [&noisy, &payment] {
+        threshold_signal(issue, &spike).await?;
     }
+    assert_eq!(
+        dispatch_json(&app).await,
+        json!({ "signals": 2, "notifications": 0, "skipped": 2, "failed": 0 })
+    );
+
+    // The cooldown of the first issue ends 75 seconds before the cooldown of the second issue.
+    app.travel(59.minutes());
+    for issue in [&noisy, &payment] {
+        threshold_signal(issue, &spike).await?;
+    }
+    assert_eq!(
+        dispatch_json(&app).await,
+        json!({ "signals": 2, "notifications": 1, "skipped": 1, "failed": 0 })
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn two_signals_of_one_issue_in_one_pass_send_one_threshold_alert(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let spike = spike_rule(&s).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    threshold_signal(&issue, &spike).await?;
+    threshold_signal(&issue, &spike).await?;
 
     // Both signals are in one pass, so the cooldown must use the alert of the first signal.
     assert_eq!(
@@ -378,10 +429,6 @@ async fn two_signals_of_one_threshold_rule_in_one_pass_send_one_alert(app: Appli
         json!({ "signals": 2, "notifications": 1, "skipped": 1, "failed": 0 })
     );
     queue.assert_pushed_times::<SendAlertNotification>(1);
-    let first_id = first.id;
-    queue.assert_pushed_where::<SendAlertNotification>(|job| {
-        job.message.issue.as_ref().is_some_and(|issue| issue.id == first_id)
-    });
 
     Ok(())
 }
@@ -436,6 +483,173 @@ async fn a_pass_stops_when_it_loses_the_lock(_app: Application) -> laravel::Resu
 
     assert_eq!(dispatcher::run_holding(&other, 500).await?.notifications, 1);
     other.release().await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_burst_of_issues_stops_at_the_limit_of_the_threshold_rule(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let spike = spike_rule(&s).await?;
+    let mut issues = Vec::new();
+    for number in 1..=13 {
+        let issue = issue(
+            &s.project,
+            &format!("Burst {number}"),
+            Level::Error,
+            IssueStatus::Unresolved,
+        )
+        .await?;
+        threshold_signal(&issue, &spike).await?;
+        issues.push(issue);
+    }
+
+    assert_eq!(
+        dispatch_json(&app).await,
+        json!({ "signals": 13, "notifications": 10, "skipped": 3, "failed": 0 })
+    );
+    // Only the last alert before the limit says that the limit is reached.
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message.issue.as_ref().is_some_and(|issue| issue.title == "Burst 9")
+            && job.message.data == json!({ "count": 20, "window_minutes": 60 })
+            && job.message.facts().iter().all(|(label, _)| *label != "Limit")
+    });
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message
+            .issue
+            .as_ref()
+            .is_some_and(|issue| issue.title == "Burst 10")
+            && job.message.data
+                == json!({
+                    "count": 20,
+                    "window_minutes": 60,
+                    "rule_limit": { "alerts": 10, "cooldown_minutes": 60 },
+                })
+            && job.message.facts().iter().any(|(label, _)| *label == "Limit")
+    });
+
+    // The limit holds for the full cooldown, not for one pass.
+    app.travel(59.minutes());
+    threshold_signal(&issues[10], &spike).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+
+    app.travel(2.minutes());
+    threshold_signal(&issues[10], &spike).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn each_threshold_rule_has_its_own_cooldown_and_zero_minutes_has_no_limit(
+    app: Application,
+) -> laravel::Result<()> {
+    let _queue = queue::fake();
+    let s = setup().await?;
+    let spike = spike_rule(&s).await?;
+    let mut open = spike_rule(&s).await?;
+    update!(open { cooldown_minutes: 0 }).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+
+    threshold_signal(&issue, &spike).await?;
+    for _ in 0..12 {
+        threshold_signal(&issue, &open).await?;
+    }
+    assert_eq!(dispatch_json(&app).await["notifications"], 13);
+
+    Ok(())
+}
+
+/// The ingest writes an escalation signal for each rise. `raise` is the levels before and after.
+async fn escalation(issue: &Issue, raise: (&str, &str)) -> laravel::Result<IssueSignal> {
+    signal(
+        issue,
+        SignalKind::Escalation,
+        None,
+        None,
+        Some(json!({ "level": raise.1, "previous_level": raise.0 })),
+    )
+    .await
+}
+
+#[laravel::test]
+async fn an_escalation_alerts_only_the_rules_whose_level_it_reaches(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    for (name, trigger, min_level) in [
+        ("All levels", SignalKind::NewIssue, None),
+        ("Info", SignalKind::NewIssue, Some(Level::Info)),
+        ("Error", SignalKind::NewIssue, Some(Level::Error)),
+        ("Fatal", SignalKind::NewIssue, Some(Level::Fatal)),
+        ("Regression", SignalKind::Regression, Some(Level::Error)),
+        ("Spike", SignalKind::Threshold, Some(Level::Error)),
+    ] {
+        let mut rule = rule(&s.project, name, trigger, &[&s.email]).await?;
+        update!(rule { min_level }).await?;
+    }
+    let mut issue = issue(&s.project, "Boom", Level::Fatal, IssueStatus::Unresolved).await?;
+
+    // Both signals wait when the issue is `fatal` already. Each rule matches one of them.
+    escalation(&issue, ("warning", "error")).await?;
+    escalation(&issue, ("error", "fatal")).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 2);
+    for (rule, headline) in [
+        ("Error", "Level raised from warning to error in Checkout"),
+        ("Fatal", "Level raised from error to fatal in Checkout"),
+    ] {
+        queue.assert_pushed_where::<SendAlertNotification>(|job| {
+            job.message.kind == "issue.escalation"
+                && job.message.headline() == headline
+                && job.message.rule.as_ref().is_some_and(|matched| matched.name == rule)
+        });
+    }
+
+    // A resolved issue came back as a warning, and then it got worse.
+    update!(issue { is_regression: true }).await?;
+    escalation(&issue, ("warning", "error")).await?;
+    dispatch_json(&app).await;
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message
+            .rule
+            .as_ref()
+            .is_some_and(|matched| matched.name == "Error, Regression")
+    });
+
+    // A muted issue sends nothing.
+    update!(issue {
+        status: IssueStatus::Muted
+    })
+    .await?;
+    escalation(&issue, ("warning", "fatal")).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+
+    Ok(())
+}
+
+/// A dispatcher that stops for more than 2 minutes loses its lock, but it still has the signals that
+/// it read. Both passes here read the signal before one of them sends it.
+#[laravel::test]
+async fn two_dispatchers_with_the_same_signal_send_one_alert(_app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "All", SignalKind::NewIssue, &[&s.email]).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let signal = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+    let lock = cache::lock(LOCK, 120.seconds())?;
+    assert!(lock.acquire().await?);
+
+    let (first, second) = tokio::join!(dispatcher::run_holding(&lock, 500), dispatcher::run_holding(&lock, 500));
+    let (first, second) = (first?, second?);
+
+    assert_eq!(first.signals + second.signals, 2, "both passes read the signal");
+    assert_eq!(first.notifications + second.notifications, 1);
+    assert_eq!(first.failed + second.failed, 0);
+    queue.assert_pushed_times::<SendAlertNotification>(1);
+    let marked = fresh(&signal).await;
+    assert!(marked.processed_at.is_some());
+    assert_eq!(marked.attempts, 1);
+    lock.release().await?;
 
     Ok(())
 }
