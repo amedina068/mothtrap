@@ -28,9 +28,10 @@ struct Group {
     title: String,
     culprit: Option<String>,
     level: Level,
+    platform: Option<String>,
 }
 
-const GROUP_COLUMNS: [&str; 7] = [
+const GROUP_COLUMNS: [&str; 8] = [
     "id",
     "fingerprint",
     "secondary_hash",
@@ -38,6 +39,7 @@ const GROUP_COLUMNS: [&str; 7] = [
     "title",
     "culprit",
     "level",
+    "platform",
 ];
 
 /// Deletes the issues of the project, and returns how many it found. Ids of another project and of
@@ -117,6 +119,7 @@ async fn keep_group(project_id: ProjectId, group: &Group, actor: &User, now: civ
             title: group.title.as_str(),
             culprit: group.culprit.as_deref(),
             level: group.level.as_str(),
+            platform: group.platform.as_deref(),
             discarded_by_user_id: actor.id,
             created_at: now,
         })

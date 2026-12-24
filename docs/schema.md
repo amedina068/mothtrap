@@ -254,6 +254,7 @@ The errors that a user deleted with "Delete and discard". Laravel inserts the ro
 | `title` | `varchar` | `character varying(1024)` | no | Laravel | A copy of the column of the deleted issue. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Laravel | A copy of the column of the deleted issue. |
 | `level` | `varchar` | `character varying(16)` | no | Laravel | A copy of the column of the deleted issue. |
+| `platform` | `varchar` | `character varying(32)` | yes | Laravel | A copy of the column of the deleted issue. An event of a browser key gives the new hashes only to a group with `javascript`. |
 | `discarded_by_user_id` | `integer` | `bigint` | yes | Laravel | The foreign key to `users` sets null on a delete of the user. |
 | `events` | `integer` | `bigint` | no | Rust | The events that Rust counted and did not store. Default `0`. |
 | `last_event_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time of the newest one. |

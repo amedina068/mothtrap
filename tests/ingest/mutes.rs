@@ -36,7 +36,7 @@ async fn mute_until_worse(app: &TestApp, usual: i64, at: &str) {
 }
 
 async fn set_mute(app: &TestApp, condition: &str, target: i64, usual: Option<i64>, at: &str) {
-    let usual = usual.map_or("NULL".to_owned(), |usual| usual.to_string());
+    let usual = usual.map_or_else(|| "NULL".to_owned(), |usual| usual.to_string());
     app.exec(&format!(
         "UPDATE issues SET status = 'muted', mute_condition = '{condition}', mute_target = {target}, \
          mute_usual = {usual}, mute_baseline = times_seen, muted_at = '{at}' WHERE title LIKE 'NoiseError%'"

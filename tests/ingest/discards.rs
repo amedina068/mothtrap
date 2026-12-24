@@ -9,6 +9,7 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 
 use crate::ingest_support::*;
+use crate::old_issues::{add_browser_key, old_issue, visitor_sends};
 
 fn noise(count: usize) -> Vec<Value> {
     (0..count)
@@ -147,6 +148,28 @@ async fn a_discard_matches_the_secondary_hash_and_only_its_project(laravel: Appl
     app.send(batch_request(OTHER_PROJECT_KEY, &noise(1))).await;
     app.process().await;
     assert_eq!(app.count("SELECT COUNT(*) FROM issues WHERE project_id = 2").await, 1);
+
+    Ok(())
+}
+
+/// The owner discarded the group before an upgrade, so it has the hashes of the old rules.
+#[laravel::test]
+async fn an_old_discarded_group_continues_and_a_visitor_cannot_take_it(laravel: Application) -> laravel::Result<()> {
+    let app = TestApp::new(&laravel).await;
+    add_browser_key(&app).await;
+    let (user, project) = owner().await?;
+    let event = noise(1).remove(0);
+    let (mut app, id) = old_issue(app, &event).await;
+    issues::delete(&project, &[IssueId::new(id)], &user, true).await?;
+
+    let version = "SELECT grouping_version FROM discarded_groups";
+    visitor_sends(&mut app, &event).await;
+    assert_eq!(app.count(version).await, 1);
+
+    send(&mut app, &noise(1)).await;
+    assert_eq!(app.count(version).await, 2);
+    assert_eq!(app.count("SELECT events FROM discarded_groups").await, 2);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 0);
 
     Ok(())
 }

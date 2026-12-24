@@ -24,7 +24,7 @@ use laravel::db::{DatabaseError, Transaction};
 use super::{IssueState, NewEvent, WriteError, backend, connection, issue_by_hashes, issue_state, q, sql};
 
 /// The platform of the events of a browser.
-const BROWSER: &str = "javascript";
+pub(super) const BROWSER: &str = "javascript";
 
 /// The query for an old issue by its fingerprint.
 pub const OLD_ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \

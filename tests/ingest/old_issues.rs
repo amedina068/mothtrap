@@ -23,7 +23,7 @@ fn again(event: &Value) -> Value {
 
 /// Sends the event, then gives its issue the hashes of v0.9.2 and starts the ingest again, as an
 /// upgrade does. Returns the id of the issue.
-async fn old_issue(mut app: TestApp, event: &Value) -> (TestApp, i64) {
+pub async fn old_issue(mut app: TestApp, event: &Value) -> (TestApp, i64) {
     send_event(&app, event).await;
     app.process().await;
     let id = app.count("SELECT MAX(id) FROM issues").await;
@@ -223,21 +223,25 @@ async fn an_old_issue_of_another_project_stays(laravel: Application) {
 const BROWSER_KEY: &str = "mtp_9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b";
 
 /// Sends an event with the browser key, as each visitor of the web page can do.
-async fn visitor_sends(app: &mut TestApp, event: &Value) {
+pub async fn visitor_sends(app: &mut TestApp, event: &Value) {
     let answer = app.send(batch_request(BROWSER_KEY, &[again(event)])).await;
     assert_eq!(answer.status, StatusCode::ACCEPTED);
     app.process().await;
 }
 
-/// An old issue of the event, which is muted, in a project with a browser key.
-async fn muted_issue(laravel: &Application, event: &Value) -> (TestApp, i64) {
-    let app = TestApp::new(laravel).await;
+pub async fn add_browser_key(app: &TestApp) {
     app.exec(&format!(
         "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES
         (1, 'Browser key', 'rustybar', '{BROWSER_KEY}', 'browser', true, '2026-12-11 09:00:00', '2026-12-11 09:00:00')"
     ))
     .await;
     app.reload().await;
+}
+
+/// An old issue of the event, which is muted, in a project with a browser key.
+async fn muted_issue(laravel: &Application, event: &Value) -> (TestApp, i64) {
+    let app = TestApp::new(laravel).await;
+    add_browser_key(&app).await;
     let (app, id) = old_issue(app, event).await;
     app.exec("UPDATE issues SET status = 'muted'").await;
     (app, id)
@@ -283,20 +287,25 @@ async fn a_visitor_does_not_take(laravel: &Application, event: &Value, fake: &Va
 #[laravel::test]
 async fn a_visitor_cannot_take_an_error_with_a_copy(laravel: Application) {
     let event = with_frames("php", &json!([]));
-    a_visitor_does_not_take(&laravel, &event, &event).await;
+    Box::pin(a_visitor_does_not_take(&laravel, &event, &event)).await;
 }
 
 #[laravel::test]
 async fn a_visitor_cannot_take_a_library_error_of_the_server(laravel: Application) {
     let event = with_frames("php", &json!([frame("/srv/app/vendor/db/Connection.php", false)]));
-    a_visitor_does_not_take(&laravel, &event, &with_frames("php", &json!([]))).await;
+    Box::pin(a_visitor_does_not_take(
+        &laravel,
+        &event,
+        &with_frames("php", &json!([])),
+    ))
+    .await;
 }
 
 #[laravel::test]
 async fn a_visitor_cannot_take_an_error_of_the_app_with_a_file_of_the_same_name(laravel: Application) {
     let event = with_frames("php", &json!([frame("/srv/app/Services/Pay.php", true)]));
     let fake = with_frames("php", &json!([frame("/other/Pay.php", true)]));
-    a_visitor_does_not_take(&laravel, &event, &fake).await;
+    Box::pin(a_visitor_does_not_take(&laravel, &event, &fake)).await;
 }
 
 /// The second hash has all the frames, so the visitor can select which of them are of the app.

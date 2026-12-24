@@ -14,6 +14,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.string("title").length(1024);
             table.string("culprit").length(1024).nullable();
             table.string("level").length(16);
+            table.string("platform").length(32).nullable();
             table
                 .foreign_id("discarded_by_user_id")
                 .nullable()

@@ -16,6 +16,7 @@ pub struct DiscardedGroup {
     pub title: String,
     pub culprit: Option<String>,
     pub level: Level,
+    pub platform: Option<String>,
     pub discarded_by_user_id: Option<UserId>,
     #[default]
     pub events: i64,

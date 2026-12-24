@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use ingest_core::grouping::{Old, Version};
 use laravel::db::Transaction;
 
+use super::old_issues::BROWSER;
 use super::{BatchState, NewEvent, q};
 
 /// Counts the event on its discarded group, and returns true. Returns false when no group matches.
@@ -78,11 +79,11 @@ async fn take_old_group(
     let (fingerprint, secondary_hash) = old.hashes();
     let hashes = [
         (
-            "SELECT id FROM discarded_groups WHERE project_id = ? AND fingerprint = ? AND grouping_version < ?",
+            "SELECT id, platform FROM discarded_groups WHERE project_id = ? AND fingerprint = ? AND grouping_version < ?",
             Some(fingerprint),
         ),
         (
-            "SELECT id FROM discarded_groups WHERE project_id = ? AND secondary_hash = ? AND grouping_version < ? \
+            "SELECT id, platform FROM discarded_groups WHERE project_id = ? AND secondary_hash = ? AND grouping_version < ? \
              ORDER BY id LIMIT 1",
             secondary_hash,
         ),
@@ -93,9 +94,14 @@ async fn take_old_group(
             .bind(event.project_id)
             .bind(hash.as_str())
             .bind(Version::CURRENT.number())
-            .scalar::<i64>()
+            .select_one()
             .await?;
-        let Some(group) = group else { continue };
+        let Some(row) = group else { continue };
+        let (group, platform): (i64, Option<String>) = (row.try_get(0)?, row.try_get(1)?);
+        // A visitor can read the browser key, so such an event only counts on a group of the server.
+        if event.browser && platform.as_deref() != Some(BROWSER) {
+            return Ok(Some(group));
+        }
         // On Postgres, another writer can give the hash to a group first. The event then counts on the
         // group that this batch found, and the next event finds the other one.
         q(
