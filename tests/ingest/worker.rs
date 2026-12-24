@@ -358,6 +358,29 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
     }
 }
 
+#[laravel::test]
+async fn an_allowed_key_keeps_its_value_but_not_a_token(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec(r#"UPDATE projects SET scrub_allow = '["token_type","iban"]', scrub_rules = '["iban"]' WHERE id = 1"#)
+            .await;
+        app.reload().await;
+        let id = new_id();
+        let event = json!({
+            "event_id": id,
+            "message": "Sign in failed",
+            "extra": {"token_type": "refresh", "token": "abc", "iban": "DE00", "data": {"Token-Type": "Bearer abcdef123456"}}
+        });
+        send_event(&app, &event).await;
+        app.process().await;
+
+        let extra = app.payload(&id.clone()).await["extra"].clone();
+        assert_eq!(extra["token_type"], "refresh");
+        assert_eq!(extra["token"], "[Filtered]");
+        assert_eq!(extra["iban"], "[Filtered]", "a key word of the project wins");
+        assert_eq!(extra["data"]["Token-Type"], "Bearer [Filtered]");
+    }
+}
+
 /// A project word that is a part of a typed context field (`sim` in `simulator`) made the scrubber
 /// fail open: the worker stored the raw event. Now the event is stored with the PII rules.
 #[laravel::test]

@@ -30,6 +30,7 @@ fn valid_settings() -> serde_json::Value {
         "issue_limit_per_minute": 50,
         "scrub_defaults": true,
         "scrub_rules": ["IBAN", "phone", "iban"],
+        "scrub_allow": ["Token_Type", "session-kind", "token_type", "user[token_type]"],
     })
 }
 
@@ -54,6 +55,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .equals("project.issue_limit_per_minute", 100)
         .equals("project.scrub_defaults", true)
         .equals("project.scrub_rules", json!([]))
+        .equals("project.scrub_allow", json!([]))
         .has_count("platforms", 8)
         .equals("platforms.0", json!({ "value": "laravel", "label": "Laravel" }))
         .equals("environments.0.name", "production")
@@ -81,12 +83,20 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
     assert_eq!(project.rate_limit_per_minute, Some(600));
     assert_eq!(project.issue_limit_per_minute, Some(50));
     assert_eq!(project.scrub_rules, Some(json!(["iban", "phone"])));
+    assert_eq!(
+        project.scrub_allow,
+        Some(json!(["token_type", "session-kind", "user[token_type]"]))
+    );
 
     app.get(&settings)
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("project.scrub_rules", json!(["iban", "phone"]));
+        .equals("project.scrub_rules", json!(["iban", "phone"]))
+        .equals(
+            "project.scrub_allow",
+            json!(["token_type", "session-kind", "user[token_type]"]),
+        );
 
     Ok(())
 }
@@ -120,6 +130,11 @@ async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: 
 
     let project = fresh(&project).await?;
     assert_eq!(project.scrub_rules, None);
+    assert_eq!(
+        project.scrub_allow,
+        Some(json!(["token_type", "session-kind", "user[token_type]"])),
+        "a form with no field keeps the names"
+    );
     assert_eq!(project.platform.as_deref(), Some("vue"));
     assert_eq!(project.rate_limit_per_minute, None);
     assert_eq!(
@@ -127,6 +142,16 @@ async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: 
         "an empty field turns the limit off"
     );
     assert!(!project.scrub_defaults);
+
+    let mut form = valid_settings();
+    form["scrub_allow"] = json!([]);
+    app.patch(&settings)
+        .acting_as(&user)
+        .json(form)
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect();
+    assert_eq!(fresh(&project).await?.scrub_allow, None);
 
     Ok(())
 }
@@ -147,6 +172,7 @@ async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()>
             "issue_limit_per_minute": 0,
             "scrub_defaults": true,
             "scrub_rules": ["a b"],
+            "scrub_allow": ["token type"],
         }))
         .header("x-inertia", "true")
         .await
@@ -157,11 +183,18 @@ async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()>
             "rate_limit_per_minute",
             "issue_limit_per_minute",
             "scrub_rules.0",
+            "scrub_allow.0",
         ])
-        .assert_invalid_messages(&[(
-            "scrub_rules.0",
-            "A PII key word can have letters, numbers, \"_\", \"-\" and \".\" only.",
-        )]);
+        .assert_invalid_messages(&[
+            (
+                "scrub_rules.0",
+                "A PII key word can have letters, numbers, \"_\", \"-\" and \".\" only.",
+            ),
+            (
+                "scrub_allow.0",
+                "An allowed key can have letters, numbers, \"_\", \"-\", \".\", \"[\" and \"]\" only.",
+            ),
+        ]);
 
     let too_many: Vec<String> = (0..51).map(|index| format!("word{index}")).collect();
     app.patch(&settings)
@@ -172,10 +205,11 @@ async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()>
             "event_retention_days": 3651,
             "scrub_defaults": true,
             "scrub_rules": too_many,
+            "scrub_allow": too_many,
         }))
         .header("x-inertia", "true")
         .await
-        .assert_invalid(&["event_retention_days", "scrub_rules"]);
+        .assert_invalid(&["event_retention_days", "scrub_rules", "scrub_allow"]);
 
     assert_eq!(fresh(&project).await?.name, "Checkout");
 
@@ -297,6 +331,7 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
             issue_limit_per_minute: Some(100),
             scrub_defaults: true,
             scrub_rules: vec!["iban".to_owned()],
+            scrub_allow: Some(vec!["token_type".to_owned()]),
         },
     )
     .await?;
@@ -313,6 +348,7 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
     assert_eq!(stored.platform.as_deref(), Some("laravel"));
     assert_eq!(stored.rate_limit_per_minute, Some(1000));
     assert!(stored.scrub_defaults);
+    assert_eq!(stored.scrub_allow, Some(json!(["token_type"])));
     assert_eq!(project.event_retention_days, 30);
 
     let patch = SettingsPatch {

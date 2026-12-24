@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { FieldShell } from '@/components/common/Field';
 import { Button } from '@/components/ui/button';
@@ -14,14 +14,19 @@ type PiiRulesProps = {
     onRulesChange: (rules: string[]) => void;
     /** The first server error of the key words. */
     error?: string;
+    allowed: string[];
+    onAllowedChange: (names: string[]) => void;
+    /** The first server error of the allowed keys. */
+    allowedError?: string;
     disabled?: boolean;
 };
 
 const code = 'font-mono text-[0.8125rem] text-foreground';
 
 /**
- * The PII rules of a project: the default rules of the ingest, and extra
- * key words. A key that contains a key word gets the value "[Filtered]".
+ * The PII rules of a project: the default rules of the ingest, extra key
+ * words, and the keys that the default rules do not filter. A key that
+ * contains a key word gets the value "[Filtered]".
  */
 export function PiiRules({
     useDefaults,
@@ -29,21 +34,11 @@ export function PiiRules({
     onDefaultsChange,
     onRulesChange,
     error,
+    allowed,
+    onAllowedChange,
+    allowedError,
     disabled = false,
 }: PiiRulesProps) {
-    // The text of the next key word. It is not a server value.
-    const [draft, setDraft] = useState('');
-
-    function addRule(): void {
-        const value = draft.trim().toLowerCase();
-
-        if (value && !rules.includes(value)) {
-            onRulesChange([...rules, value]);
-        }
-
-        setDraft('');
-    }
-
     return (
         <div className="flex flex-col gap-6">
             <div className="flex items-start gap-3">
@@ -68,15 +63,15 @@ export function PiiRules({
                         Filter the values of sensitive keys (password, token,
                         secret, session, signature, dsn and more), cookies, the
                         Authorization header and card numbers. In text, also
-                        filter email addresses, Bearer tokens, JSON Web Tokens,
-                        Mothtrap keys, password hashes and URL passwords. In
-                        URLs, filter path parts that look like tokens. The
-                        Mothtrap SDKs use the same rules.
+                        filter email addresses, private keys, known forms of
+                        tokens, password hashes and URL passwords. In URLs,
+                        filter path parts that look like tokens. The Mothtrap
+                        SDKs use the same rules.
                     </p>
                 </div>
             </div>
 
-            <FieldShell
+            <KeyList
                 id="new-rule"
                 label="Extra key words"
                 hint={
@@ -87,79 +82,153 @@ export function PiiRules({
                         <code className={code}>phone</code>.
                     </>
                 }
+                items={rules}
+                onChange={onRulesChange}
+                emptyText="No extra key words."
+                addLabel="Add the word"
+                placeholder="iban"
                 error={error}
-            >
-                {(control) => (
-                    <div className="grid gap-3">
-                        {rules.length > 0 ? (
-                            <ul className="flex flex-wrap gap-2">
-                                {rules.map((rule) => (
-                                    <li
-                                        key={rule}
-                                        className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-2.5 font-mono text-[0.8125rem] text-foreground"
-                                    >
-                                        <span className="truncate">{rule}</span>
-                                        {!disabled && (
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon-xs"
-                                                aria-label={`Remove ${rule}`}
-                                                onClick={() =>
-                                                    onRulesChange(
-                                                        rules.filter(
-                                                            (item) =>
-                                                                item !== rule,
-                                                        ),
-                                                    )
-                                                }
-                                            >
-                                                <X aria-hidden />
-                                            </Button>
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        ) : (
-                            <p className="text-sm text-muted-foreground">
-                                No extra key words.
-                            </p>
-                        )}
+                disabled={disabled}
+            />
 
-                        <div className="flex gap-2">
-                            <Input
-                                {...control}
-                                value={draft}
-                                onChange={(event) =>
-                                    setDraft(event.target.value)
-                                }
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter') {
-                                        event.preventDefault();
-                                        addRule();
-                                    }
-                                }}
-                                maxLength={64}
-                                placeholder="iban"
-                                autoComplete="off"
-                                spellCheck={false}
-                                disabled={disabled}
-                                className="font-mono"
-                            />
-                            {!disabled && (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    disabled={!draft.trim()}
-                                    onClick={addRule}
-                                >
-                                    Add the word
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-                )}
-            </FieldShell>
+            <KeyList
+                id="new-allowed-key"
+                label="Allowed keys"
+                hint={
+                    <>
+                        The default rules do not filter a key with exactly this
+                        name, for example{' '}
+                        <code className={code}>token_type</code>. For a form or
+                        a URL, write the full name, for example{' '}
+                        <code className={code}>user[token_type]</code>. The name
+                        applies everywhere: the data, the URLs and the text of
+                        an event. Do not add a key that can have a secret. Card
+                        numbers, email addresses and known tokens in the value
+                        are still filtered. An extra key word wins over an
+                        allowed key.
+                    </>
+                }
+                items={allowed}
+                onChange={onAllowedChange}
+                emptyText="No allowed keys."
+                addLabel="Add the key"
+                placeholder="token_type"
+                error={allowedError}
+                disabled={disabled}
+            />
         </div>
+    );
+}
+
+type KeyListProps = {
+    id: string;
+    label: string;
+    hint: ReactNode;
+    items: string[];
+    onChange: (items: string[]) => void;
+    emptyText: string;
+    addLabel: string;
+    placeholder: string;
+    error?: string;
+    disabled: boolean;
+};
+
+/** A list of key names with an input for the next name. */
+function KeyList({
+    id,
+    label,
+    hint,
+    items,
+    onChange,
+    emptyText,
+    addLabel,
+    placeholder,
+    error,
+    disabled,
+}: KeyListProps) {
+    // The text of the next name. It is not a server value.
+    const [draft, setDraft] = useState('');
+
+    function addItem(): void {
+        const value = draft.trim().toLowerCase();
+
+        if (value && !items.includes(value)) {
+            onChange([...items, value]);
+        }
+
+        setDraft('');
+    }
+
+    return (
+        <FieldShell id={id} label={label} hint={hint} error={error}>
+            {(control) => (
+                <div className="grid gap-3">
+                    {items.length > 0 ? (
+                        <ul className="flex flex-wrap gap-2">
+                            {items.map((item) => (
+                                <li
+                                    key={item}
+                                    className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-2.5 font-mono text-[0.8125rem] text-foreground"
+                                >
+                                    <span className="truncate">{item}</span>
+                                    {!disabled && (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            aria-label={`Remove ${item}`}
+                                            onClick={() =>
+                                                onChange(
+                                                    items.filter(
+                                                        (other) =>
+                                                            other !== item,
+                                                    ),
+                                                )
+                                            }
+                                        >
+                                            <X aria-hidden />
+                                        </Button>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            {emptyText}
+                        </p>
+                    )}
+
+                    <div className="flex gap-2">
+                        <Input
+                            {...control}
+                            value={draft}
+                            onChange={(event) => setDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    addItem();
+                                }
+                            }}
+                            maxLength={64}
+                            placeholder={placeholder}
+                            autoComplete="off"
+                            spellCheck={false}
+                            disabled={disabled}
+                            className="font-mono"
+                        />
+                        {!disabled && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={!draft.trim()}
+                                onClick={addItem}
+                            >
+                                {addLabel}
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            )}
+        </FieldShell>
     );
 }

@@ -24,6 +24,8 @@ export type ProjectSettings = {
     issue_limit_per_minute: number | null;
     scrub_defaults: boolean;
     scrub_rules: string[];
+    /** The key names that the default rules do not filter. */
+    scrub_allow: string[];
 };
 
 /** Why the server did not store an event. */

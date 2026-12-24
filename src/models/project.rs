@@ -15,6 +15,8 @@ pub struct Project {
     #[default]
     pub scrub_defaults: bool,
     pub scrub_rules: Option<serde_json::Value>,
+    /// The key names that the default PII rules do not filter.
+    pub scrub_allow: Option<serde_json::Value>,
     pub rate_limit_per_minute: Option<i32>,
     /// The events of one issue each minute that keep their details. The other events of the issue
     /// only count. `None` means no limit.
@@ -51,6 +53,7 @@ impl ProjectFactory {
             name,
             platform: None::<String>,
             scrub_rules: None::<serde_json::Value>,
+            scrub_allow: None::<serde_json::Value>,
             rate_limit_per_minute: 1000,
             issue_limit_per_minute: 100,
         })

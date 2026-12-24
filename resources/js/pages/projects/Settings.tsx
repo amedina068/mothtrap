@@ -48,13 +48,13 @@ function SettingsForm({
         issue_limit_per_minute: String(project.issue_limit_per_minute ?? ''),
         scrub_defaults: project.scrub_defaults,
         scrub_rules: project.scrub_rules,
+        scrub_allow: project.scrub_allow,
     });
     const errors: Partial<Record<string, string>> = form.errors;
-    const ruleError =
-        errors.scrub_rules ??
-        Object.entries(errors).find(([key]) =>
-            key.startsWith('scrub_rules.'),
-        )?.[1];
+    // The first error of a list, or of one of its items.
+    const listError = (name: string): string | undefined =>
+        errors[name] ??
+        Object.entries(errors).find(([key]) => key.startsWith(`${name}.`))?.[1];
     const disabled = !canUpdate;
 
     return (
@@ -152,7 +152,12 @@ function SettingsForm({
                     onRulesChange={(rules) =>
                         form.setData('scrub_rules', rules)
                     }
-                    error={ruleError}
+                    error={listError('scrub_rules')}
+                    allowed={form.data.scrub_allow}
+                    onAllowedChange={(names) =>
+                        form.setData('scrub_allow', names)
+                    }
+                    allowedError={listError('scrub_allow')}
                     disabled={disabled}
                 />
             </Section>

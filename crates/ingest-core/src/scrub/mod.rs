@@ -15,9 +15,12 @@
 //!
 //! The scrubber ignores an item that it cannot read.
 //!
-//! The default rules have the same key words and text rules as the
-//! scrubber of the Mothtrap SDKs (`mothtrap-php/src/Scrubber.php`). The
-//! text rules are in the module `text`.
+//! The names that default rule 3 does not filter are in
+//! `projects.scrub_allow`.
+//!
+//! The default rules are the same as the rules of the Mothtrap SDKs
+//! (`mothtrap-php/src/Scrubber.php`). The key rules are in the module `keys`.
+//! The rules for a text are in `text`, `fields`, `json` and `cards`.
 //!
 //! The scrubber fails closed. If it cannot read the scrubbed event back
 //! into the model, `scrub` returns an error, and the worker drops the
@@ -33,47 +36,14 @@ use crate::limits::MAX_FREE_STRING_CHARS;
 use crate::model::{Event, FILTERED, FrameNotes};
 use crate::normalize::cut;
 
+mod cards;
+mod fields;
+mod json;
+mod keys;
 mod text;
+mod work;
 
-/// The words of default rule 3. The scrubber compares them with the key
-/// after `normal_key`.
-const SENSITIVE_WORDS: [&str; 20] = [
-    "password",
-    "passwd",
-    "pwd",
-    "secret",
-    "token",
-    "api_key",
-    "apikey",
-    "access_key",
-    "auth",
-    "credentials",
-    "cookie",
-    "session",
-    "csrf",
-    "xsrf",
-    "private_key",
-    "client_secret",
-    "credit_card",
-    "card_number",
-    "cvv",
-    "ssn",
-];
-
-/// More words of default rule 3, the same as `SDK_WORDS` of the SDKs. A
-/// key that contains one of them is sensitive. `PHPSESSID` matches
-/// `sessid`, and `SENTRY_DSN` matches `dsn`.
-const SDK_WORDS: [&str; 5] = ["signature", "jwt", "bearer", "sessid", "dsn"];
-
-/// Short words of default rule 3. They match only a whole part of the key.
-/// The parts are split at `_`, `.`, `[` and `]`. So `otp_code` matches and
-/// `footprint` does not.
-const PART_WORDS: [&str; 4] = ["sig", "otp", "pin", "sid"];
-
-/// Very common words of default rule 3. They match only the whole key or
-/// its last part after `.`, `[` or `]`. So `user[code]` and `redis.key`
-/// match, and `status_code` and `exit_code` do not.
-const KEY_WORDS: [&str; 2] = ["code", "key"];
+use keys::{Secret, exact_key, normal_key};
 
 /// The headers of default rule 1.
 const SENSITIVE_HEADERS: [&str; 4] = ["authorization", "proxy-authorization", "cookie", "set-cookie"];
@@ -107,6 +77,8 @@ pub struct Scrubber {
     defaults: bool,
     words: Vec<String>,
     patterns: Vec<Regex>,
+    /// The names of `projects.scrub_allow` in the form of `exact_key`.
+    allowed: Vec<String>,
 }
 
 impl Scrubber {
@@ -117,6 +89,7 @@ impl Scrubber {
             defaults,
             words: Vec::new(),
             patterns: Vec::new(),
+            allowed: Vec::new(),
         };
         let Some(Value::Array(items)) = rules else {
             return scrubber;
@@ -144,6 +117,21 @@ impl Scrubber {
             }
         }
         scrubber
+    }
+
+    /// Adds the JSON of `projects.scrub_allow`: a list of exact key names
+    /// that default rule 3 does not filter. The text rules still apply to
+    /// their values, and a key word of the project wins over the list. The
+    /// scrubber ignores an item that it cannot read.
+    #[must_use]
+    pub fn with_allowed(mut self, names: Option<&Value>) -> Self {
+        let names = names.and_then(Value::as_array).into_iter().flatten();
+        self.allowed = names
+            .filter_map(Value::as_str)
+            .map(exact_key)
+            .filter(|name| !name.is_empty())
+            .collect();
+        self
     }
 
     /// The default rules only.
@@ -193,7 +181,7 @@ impl Scrubber {
                 }
             }
             if let Some(params) = message.get_mut("params") {
-                self.deep(params);
+                self.deep(params, "");
             }
         }
 
@@ -211,7 +199,7 @@ impl Scrubber {
                         self.text_value(description);
                     }
                     if let Some(data) = mechanism.get_mut("data") {
-                        self.deep(data);
+                        self.deep(data, "");
                     }
                 }
                 if let Some(stacktrace) = exception.get_mut("stacktrace") {
@@ -229,14 +217,14 @@ impl Scrubber {
                     self.text_value(message);
                 }
                 if let Some(data) = crumb.get_mut("data") {
-                    self.deep(data);
+                    self.deep(data, "");
                     self.crumb_url(data);
                 }
             }
         }
 
         if let Some(data) = root.get_mut("user").and_then(|u| u.get_mut("data")) {
-            self.deep(data);
+            self.deep(data, "");
         }
 
         if let Some(Value::Object(request)) = root.get_mut("request") {
@@ -244,7 +232,7 @@ impl Scrubber {
         }
 
         if let Some(extra) = root.get_mut("extra") {
-            self.deep(extra);
+            self.deep(extra, "");
         }
 
         if let Some(Value::Object(contexts)) = root.get_mut("contexts") {
@@ -262,7 +250,7 @@ impl Scrubber {
                     if not_string && self.sensitive_key(key) {
                         removed.push(key.clone());
                     } else {
-                        self.entry(key, value);
+                        self.entry(key, value, name);
                     }
                 }
                 for key in removed {
@@ -276,7 +264,7 @@ impl Scrubber {
         if let Some(frames) = stacktrace.get_mut("frames").and_then(Value::as_array_mut) {
             for frame in frames {
                 if let Some(vars) = frame.get_mut("vars") {
-                    self.deep(vars);
+                    self.deep(vars, "");
                 }
             }
         }
@@ -289,7 +277,7 @@ impl Scrubber {
                 if self.defaults && SENSITIVE_HEADERS.contains(&lower.as_str()) {
                     *value = Value::String(FILTERED.into());
                 } else {
-                    self.entry(name, value);
+                    self.entry(name, value, "");
                     if URL_HEADERS.contains(&lower.as_str())
                         && let Value::String(url) = value
                         && let Cow::Owned(scrubbed) = self.url(url)
@@ -327,11 +315,11 @@ impl Scrubber {
                     *body = scrubbed;
                 }
             }
-            Some(value) => self.deep(value),
+            Some(value) => self.deep(value, ""),
             None => {}
         }
         if let Some(value) = request.get_mut("env") {
-            self.deep(value);
+            self.deep(value, "");
         }
         if let Some(Value::String(query)) = request.get_mut("query_string")
             && let Cow::Owned(scrubbed) = self.query_string(query)
@@ -353,21 +341,28 @@ impl Scrubber {
     /// rule 4 only. It returns `None` when the string does not change.
     ///
     /// A JSON body that does not parse, for example a body that the SDK
-    /// cut, gets `filter_json_keys` and then rule 4.
+    /// cut, gets `json::keys` and then rules 5 and 4. A body that parses also
+    /// gets these rules on its keys, and rule 4 on its numbers.
     fn body_string(&self, body: &str, form: bool) -> Option<String> {
         let trimmed = body.trim_start();
-        if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        if trimmed.starts_with(['{', '[']) && !trimmed.starts_with(FILTERED) {
             if let Ok(mut value) = serde_json::from_str::<Value>(body) {
-                self.deep(&mut value);
-                return serde_json::to_string(&value).ok();
+                self.deep(&mut value, "");
+                if self.defaults {
+                    self.keys_and_numbers(&mut value);
+                }
+                let json = serde_json::to_string(&value).ok()?;
+                // The body can have each line of a private key in its own
+                // string.
+                return if self.defaults && json.contains("PRIVATE KEY") {
+                    Some(text::private_keys(&json).into_owned())
+                } else {
+                    Some(json)
+                };
             }
-            let filtered = self.filter_json_keys(body);
-            return match self.text(&filtered) {
+            return match text::replace(json::keys(body, "", true, 0, self), |body| self.text(body, "")) {
                 Cow::Owned(scrubbed) => Some(scrubbed),
-                Cow::Borrowed(_) => match filtered {
-                    Cow::Owned(filtered) => Some(filtered),
-                    Cow::Borrowed(_) => None,
-                },
+                Cow::Borrowed(_) => None,
             };
         }
         if form || is_pairs(body) {
@@ -376,53 +371,36 @@ impl Scrubber {
                 Cow::Borrowed(_) => None,
             };
         }
-        match self.text(body) {
+        match self.text(body, "") {
             Cow::Owned(scrubbed) => Some(scrubbed),
             Cow::Borrowed(_) => None,
         }
     }
 
-    /// Applies rule 3 to JSON text that does not parse. Each `"key": value`
-    /// with a sensitive key gets `"key": "[Filtered]"`. The value can be a
-    /// string, an object, an array or a scalar, and it can end at the end
-    /// of the text with no closing quote or bracket.
-    fn filter_json_keys<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        let bytes = text.as_bytes();
-        let mut output: Option<String> = None;
-        let mut copied = 0;
-        let mut index = 0;
-        while index < bytes.len() {
-            if bytes.get(index) != Some(&b'"') {
-                index += 1;
-                continue;
+    /// Applies the text rules to each key and rule 4 to each number of JSON
+    /// text that is a body. So an email address as a key does not stay.
+    fn keys_and_numbers(&self, value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                for value in map.values_mut() {
+                    self.keys_and_numbers(value);
+                }
+                if map.keys().any(|key| matches!(self.text(key, ""), Cow::Owned(_))) {
+                    *map = std::mem::take(map)
+                        .into_iter()
+                        .map(|(key, value)| (self.text(&key, "").into_owned(), value))
+                        .collect();
+                }
             }
-            let key_end = json_string_end(bytes, index);
-            let colon = skip_space(bytes, key_end);
-            if bytes.get(colon) != Some(&b':') {
-                index = key_end;
-                continue;
+            Value::Array(items) => {
+                for item in items {
+                    self.keys_and_numbers(item);
+                }
             }
-            let key = text.get(index..key_end).map(json_key).unwrap_or_default();
-            if !self.sensitive_key(&key) {
-                index = colon + 1;
-                continue;
+            Value::Number(number) if matches!(cards::filter_cards(&number.to_string()), Cow::Owned(_)) => {
+                *value = Value::String(FILTERED.into());
             }
-            let value_start = skip_space(bytes, colon + 1);
-            let value_end = json_value_end(bytes, value_start);
-            let out = output.get_or_insert_with(|| String::with_capacity(text.len()));
-            out.push_str(text.get(copied..value_start).unwrap_or_default());
-            out.push('"');
-            out.push_str(FILTERED);
-            out.push('"');
-            copied = value_end;
-            index = value_end.max(value_start + 1);
-        }
-        match output {
-            Some(mut out) => {
-                out.push_str(text.get(copied..).unwrap_or_default());
-                Cow::Owned(out)
-            }
-            None => Cow::Borrowed(text),
+            _ => {}
         }
     }
 
@@ -441,9 +419,7 @@ impl Scrubber {
             None => (rest, None),
         };
         let path = if self.defaults {
-            text::url_path(path, &|key| self.sensitive_key(key), &|part| {
-                self.text(part).into_owned()
-            })
+            text::url_path(path, self, &|part| self.text(part, "").into_owned())
         } else {
             Cow::Borrowed(path)
         };
@@ -496,57 +472,87 @@ impl Scrubber {
     /// `MAX_DEPTH` levels, and a body string that the scrubber parses comes
     /// from `serde_json`, which refuses more than 128 levels. So the depth
     /// has a limit, and the stack cannot overflow.
-    fn deep(&self, value: &mut Value) {
+    ///
+    /// `parent` is the key that has the value. An array gives its own key to
+    /// its items.
+    fn deep(&self, value: &mut Value, parent: &str) {
         match value {
             Value::Object(map) => {
                 for (key, value) in map.iter_mut() {
-                    self.entry(key, value);
+                    self.entry(key, value, parent);
                 }
             }
             Value::Array(items) => {
                 for item in items {
-                    self.deep(item);
+                    self.deep(item, parent);
                 }
             }
-            Value::String(_) => self.text_value(value),
+            Value::String(text) => {
+                if let Cow::Owned(scrubbed) = self.text(text, parent) {
+                    *text = scrubbed;
+                }
+            }
             _ => {}
         }
     }
 
-    fn entry(&self, key: &str, value: &mut Value) {
-        if self.sensitive_key(key) {
-            *value = Value::String(FILTERED.into());
+    fn entry(&self, key: &str, value: &mut Value, parent: &str) {
+        if self.rule(key, parent) == Secret::No {
+            // A list in PHP can be an object with the keys `0`, `1` and more.
+            let is_list = key.bytes().all(|byte| byte.is_ascii_digit());
+            self.deep(value, if is_list { parent } else { key });
         } else {
-            self.deep(value);
+            *value = Value::String(FILTERED.into());
         }
     }
 
+    /// Rule 3 for a key. `parent` is the key of the object that has this key,
+    /// or an empty text.
+    ///
+    /// A key word of the project wins over the allow list, and the allow list
+    /// wins over the default rules.
+    fn rule(&self, key: &str, parent: &str) -> Secret {
+        if keys::has_word(key, &self.words) {
+            return Secret::Yes;
+        }
+        if !self.defaults {
+            return Secret::No;
+        }
+        let rule = keys::default_rule(key, parent);
+        if rule != Secret::No && self.allowed.contains(&exact_key(key)) {
+            return Secret::No;
+        }
+        rule
+    }
+
     fn sensitive_key(&self, key: &str) -> bool {
-        let key = normal_key(key);
-        (self.defaults && default_sensitive(&key)) || self.words.iter().any(|word| key.contains(word.as_str()))
+        self.rule(key, "") != Secret::No
+    }
+
+    /// True when the key ends with a word such as `password`, or with a key
+    /// word of the project.
+    fn is_strong(&self, key: &str) -> bool {
+        keys::is_strong(key, &self.words)
+    }
+
+    /// True when the key is sensitive and contains a word such as `password`.
+    fn has_strong(&self, key: &str) -> bool {
+        keys::has_strong(key, &self.words) && self.rule(key, "") == Secret::Yes
     }
 
     fn text_value(&self, value: &mut Value) {
         if let Value::String(text) = value
-            && let Cow::Owned(scrubbed) = self.text(text)
+            && let Cow::Owned(scrubbed) = self.text(text, "")
         {
             *text = scrubbed;
         }
     }
 
-    /// Applies rule 5, rule 4 and the project patterns to one string.
-    fn text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+    /// Applies rule 5, rule 4 and the project patterns to one string. `parent`
+    /// is the key that has the string.
+    fn text<'a>(&self, text: &'a str, parent: &str) -> Cow<'a, str> {
         let mut result = if self.defaults {
-            match text::values(text, &|key| self.sensitive_key(key)) {
-                Cow::Borrowed(text) => filter_cards(text),
-                Cow::Owned(text) => {
-                    let cards = match filter_cards(&text) {
-                        Cow::Owned(cards) => Some(cards),
-                        Cow::Borrowed(_) => None,
-                    };
-                    Cow::Owned(cards.unwrap_or(text))
-                }
-            }
+            text::values(text, parent, self)
         } else {
             Cow::Borrowed(text)
         };
@@ -580,7 +586,7 @@ impl Scrubber {
                 scrubbed.push('=');
                 scrubbed.push_str(FILTERED);
             } else if let Some(value) = value {
-                let text = self.text(value);
+                let text = self.text(value, "");
                 scrubbed.push('=');
                 if matches!(text, Cow::Owned(_)) {
                     changed = true;
@@ -612,18 +618,8 @@ impl Scrubber {
             .next()
             .map(|(_, decoded)| decoded.into_owned())
             .unwrap_or_default();
-        decoded != value && matches!(self.text(&decoded), Cow::Owned(_))
+        decoded != value && matches!(self.text(&decoded, ""), Cow::Owned(_))
     }
-}
-
-/// Default rule 3 for a key in the form of `normal_key`.
-fn default_sensitive(key: &str) -> bool {
-    SENSITIVE_WORDS.iter().chain(&SDK_WORDS).any(|word| key.contains(word))
-        || key.split(['_', '.', '[', ']']).any(|part| PART_WORDS.contains(&part))
-        || key
-            .rsplit(['.', '[', ']'])
-            .find(|part| !part.is_empty())
-            .is_some_and(|last| KEY_WORDS.contains(&last))
 }
 
 /// Reads the event back into the model after the scrubber changed it.
@@ -641,77 +637,6 @@ fn cut_body(event: &mut Event) {
     }
 }
 
-/// The index after the JSON string that starts at `start` (a `"`). A
-/// string with no closing quote ends at the end of the text.
-fn json_string_end(bytes: &[u8], start: usize) -> usize {
-    let mut index = start + 1;
-    while let Some(&byte) = bytes.get(index) {
-        match byte {
-            b'\\' => index += 2,
-            b'"' => return index + 1,
-            _ => index += 1,
-        }
-    }
-    bytes.len()
-}
-
-/// The index after the JSON value that starts at `start`. An object or an
-/// array ends at its closing bracket, or at the end of the text. A scalar
-/// ends before `,`, `}`, `]` or white space.
-fn json_value_end(bytes: &[u8], start: usize) -> usize {
-    match bytes.get(start) {
-        None => start,
-        Some(b'"') => json_string_end(bytes, start),
-        Some(b'{' | b'[') => {
-            let mut depth = 0_usize;
-            let mut index = start;
-            while let Some(&byte) = bytes.get(index) {
-                match byte {
-                    b'"' => {
-                        index = json_string_end(bytes, index);
-                        continue;
-                    }
-                    b'{' | b'[' => depth += 1,
-                    b'}' | b']' => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            return index + 1;
-                        }
-                    }
-                    _ => {}
-                }
-                index += 1;
-            }
-            bytes.len()
-        }
-        Some(_) => {
-            let mut index = start;
-            while let Some(&byte) = bytes.get(index) {
-                if matches!(byte, b',' | b'}' | b']') || byte.is_ascii_whitespace() {
-                    break;
-                }
-                index += 1;
-            }
-            index
-        }
-    }
-}
-
-/// The index of the first byte at or after `start` that is not white space.
-fn skip_space(bytes: &[u8], start: usize) -> usize {
-    let mut index = start;
-    while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
-        index += 1;
-    }
-    index
-}
-
-/// The text of a JSON key, from the key with its quotes. A key with escapes
-/// is decoded. A key that does not decode keeps its raw text.
-fn json_key(quoted: &str) -> String {
-    serde_json::from_str::<String>(quoted).unwrap_or_else(|_| quoted.trim_matches('"').to_owned())
-}
-
 /// True when the text is `k=v` pairs joined by `&`: each part has `=`, and
 /// each key is not empty and has no white space.
 fn is_pairs(text: &str) -> bool {
@@ -722,106 +647,10 @@ fn is_pairs(text: &str) -> bool {
         })
 }
 
-/// The form of a key for rule 3: lowercase, with `_` in place of each `-`
-/// and each space. So `X-Api-Key` and `Client Secret` match. A key that is
-/// already in this form, for example `password_hash`, is not copied.
-fn normal_key(key: &str) -> Cow<'_, str> {
-    let normal = |byte: u8| byte.is_ascii() && !byte.is_ascii_uppercase() && byte != b'-' && byte != b' ';
-    if key.bytes().all(normal) {
-        return Cow::Borrowed(key);
-    }
-    let lower = key.to_lowercase();
-    if lower.contains(['-', ' ']) {
-        Cow::Owned(lower.replace(['-', ' '], "_"))
-    } else {
-        Cow::Owned(lower)
-    }
-}
-
-/// Rule 4: a run of 13 to 19 digits that passes the Luhn check becomes
-/// `[Filtered]`. One space or one hyphen between two digits is part of the
-/// run.
-pub fn filter_cards(text: &str) -> Cow<'_, str> {
-    let bytes = text.as_bytes();
-    let mut output: Option<String> = None;
-    let mut copied = 0;
-    let mut i = 0;
-    while let Some(&first) = bytes.get(i) {
-        if !first.is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        // The digits of the run. A run of more than 19 digits is not a card
-        // number, so the scanner counts its digits but keeps only 20.
-        let mut digits = [0_u8; 20];
-        let mut count = 0_usize;
-        let mut end = i;
-        while let Some(&byte) = bytes.get(end) {
-            if byte.is_ascii_digit() {
-                if let Some(slot) = digits.get_mut(count) {
-                    *slot = byte - b'0';
-                }
-                count += 1;
-                end += 1;
-            } else if (byte == b' ' || byte == b'-') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit) {
-                end += 1;
-            } else {
-                break;
-            }
-        }
-        if (13..=19).contains(&count) && luhn(digits.get(..count).unwrap_or_default()) {
-            let out = output.get_or_insert_with(|| String::with_capacity(text.len()));
-            out.push_str(&text[copied..start]);
-            out.push_str(FILTERED);
-            copied = end;
-        }
-        i = end;
-    }
-    match output {
-        Some(mut out) => {
-            out.push_str(&text[copied..]);
-            Cow::Owned(out)
-        }
-        None => Cow::Borrowed(text),
-    }
-}
-
-fn luhn(digits: &[u8]) -> bool {
-    let sum: u32 = digits
-        .iter()
-        .rev()
-        .enumerate()
-        .map(|(index, &digit)| {
-            let digit = u32::from(digit);
-            if index % 2 == 1 {
-                let doubled = digit * 2;
-                if doubled > 9 { doubled - 9 } else { doubled }
-            } else {
-                digit
-            }
-        })
-        .sum();
-    sum.is_multiple_of(10)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn card_numbers_are_filtered() {
-        assert_eq!(filter_cards("card 4111111111111111 ok"), "card [Filtered] ok");
-        assert_eq!(filter_cards("4242-4242-4242-4242"), "[Filtered]");
-        assert_eq!(filter_cards("4242 4242 4242 4242."), "[Filtered].");
-        // The Luhn check fails.
-        assert_eq!(filter_cards("4111111111111112"), "4111111111111112");
-        // Too short.
-        assert_eq!(filter_cards("order 1042"), "order 1042");
-        // Two separators break the run.
-        assert_eq!(filter_cards("4111  1111111111111"), "4111  1111111111111");
-    }
 
     fn event(json: Value) -> Event {
         let Value::Object(fields) = json else {
@@ -1000,21 +829,6 @@ mod tests {
         assert_eq!(scrubbed["tags"]["customer"], "ana@example.com");
         assert_eq!(scrubbed["user"]["id"], "token-42");
         assert_eq!(scrubbed["user"]["email"], "ana@example.com");
-    }
-
-    #[test]
-    fn the_default_words_include_the_secret_words() {
-        for word in [
-            "secret",
-            "access_key",
-            "private_key",
-            "client_secret",
-            "session",
-            "csrf",
-            "xsrf",
-        ] {
-            assert!(SENSITIVE_WORDS.contains(&word), "{word}");
-        }
     }
 
     #[test]
@@ -1401,17 +1215,12 @@ mod tests {
     }
 
     #[test]
-    fn filter_json_keys_leaves_text_with_no_sensitive_key() {
+    fn json_text_with_no_sensitive_key_is_not_copied() {
         let scrubber = Scrubber::defaults();
-        assert!(matches!(
-            scrubber.filter_json_keys(r#"{"a": "b", "c": [1, 2"#),
-            Cow::Borrowed(_)
-        ));
-        assert_eq!(
-            scrubber.filter_json_keys(r#"{"password": 1}"#),
-            r#"{"password": "[Filtered]"}"#
-        );
-        assert_eq!(scrubber.filter_json_keys(r#"{"token":"#), r#"{"token":"[Filtered]""#);
+        let keys = |text| json::keys(text, "", true, 0, &scrubber);
+        assert!(matches!(keys(r#"{"a": "b", "c": [1, 2"#), Cow::Borrowed(_)));
+        assert_eq!(keys(r#"{"password": 1}"#), r#"{"password": "[Filtered]"}"#);
+        assert_eq!(keys(r#"{"token":"#), r#"{"token":"[Filtered]""#);
     }
 
     #[test]
