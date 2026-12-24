@@ -1182,20 +1182,23 @@ async fn get_issue_reads_one_event_by_the_project_and_the_event_id(app: Applicat
     let sent = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&sent);
     db::listen(move |query| {
-        sink.lock()
-            .expect("the log")
-            .push(query.sql.to_lowercase().replace(['`', '"'], ""));
+        let sql = query.sql.to_lowercase().replace(['`', '"'], "").replace("events.", "");
+        sink.lock().expect("the log").push(sql);
     });
 
     let arguments = json!({ "issue_id": shop.issue, "event_id": event_id });
     let detail = data(&app, &full, "get-issue", arguments).await;
 
-    assert_eq!(detail["event"]["event_id"], json!(event_id));
+    assert_eq!(detail["untrusted_event_data"]["event"]["event_id"], json!(event_id));
     let sent = sent.lock().expect("the log");
-    let lookups: Vec<&String> = sent.iter().filter(|sql| sql.contains("events.event_id = ")).collect();
+    // `event_tags` has an `event_id` too, so the lookups are the reads of `events` only.
+    let lookups: Vec<&String> = sent
+        .iter()
+        .filter(|sql| sql.contains("from events ") && sql.contains("event_id = "))
+        .collect();
     assert!(!lookups.is_empty(), "{sent:#?}");
     for sql in lookups {
-        assert!(sql.contains("events.project_id = "), "{sql}");
+        assert!(sql.contains("project_id = "), "{sql}");
     }
 
     Ok(())
