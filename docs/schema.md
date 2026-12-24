@@ -55,7 +55,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 | `name` | `varchar` | `character varying(255)` | no | Laravel | |
 | `slug` | `varchar` | `character varying(255)` | no | Laravel | Unique in an organization. |
 | `platform` | `varchar` | `character varying(32)` | yes | Laravel | |
-| `grouping_version` | `integer` | `smallint` | no | Laravel | Rust reads it. The version of the grouping rules for new issues. Default `1`. |
+| `grouping_version` | `integer` | `smallint` | no | Laravel | Rust reads it. The version of the grouping rules for the next events: `1` or `2`. The app writes `2` for a new project. The column default is `1`, so an older project keeps its rules. |
 | `scrub_defaults` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. When true, Rust applies the default PII rules. Default true. |
 | `scrub_rules` | `text` | `json` | yes | Laravel | Rust reads it. The extra PII rules of the project: a JSON array of lowercase key words, for example `["iban","phone"]`. A value under a key that contains one of the words becomes `[Filtered]`, as with PII rule 3. Rust also reads the items `{"type": "key", "value": "iban"}` (the same rule) and `{"type": "pattern", "value": "ACC-[0-9]+"}` (each match of the regular expression, in the places of PII rule 4). Rust ignores an item that it cannot read. |
 | `rate_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. The events that the project accepts each minute. Null means no project limit. The column has no default. `actions::create_project` gives each new project `1000`. |

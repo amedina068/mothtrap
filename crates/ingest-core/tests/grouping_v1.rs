@@ -11,8 +11,10 @@
 mod support;
 
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
 use ingest_core::finish::finish;
+use ingest_core::grouping::Version;
 use ingest_core::scrub::Scrubber;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -21,9 +23,11 @@ use support::{Builds, FILES, Random, event, fixtures, random_event, sent};
 /// The number of random events behind each random hash of the file.
 const RANDOM_EVENTS: usize = 2_000;
 
+static SCRUBBER: LazyLock<Scrubber> = LazyLock::new(|| Scrubber::new(true, None));
+
 fn hashes(data: &Value, sdk: &Value, builds: Option<&Builds>) -> Value {
     let event = event(data, sdk, builds).expect("the event has a valid form");
-    let (_, grouping) = finish(event, &Scrubber::new(true, None)).expect("the event has a row");
+    let (_, grouping) = finish(event, &SCRUBBER, Version::One).expect("the event has a row");
     json!([grouping.fingerprint, grouping.secondary_hash])
 }
 

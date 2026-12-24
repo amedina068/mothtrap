@@ -161,6 +161,7 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
     assert_eq!(project.platform.as_deref(), Some("laravel"));
     // The browser key is public, so a new project has a limit. Each key has no own limit.
     assert_eq!(project.rate_limit_per_minute, Some(1000));
+    assert_eq!(project.grouping_version, 2, "a new project has the latest version");
 
     // A new project gets one server key and one browser key, and no Sentry or Rollbar key.
     let mut keys: Vec<(KeyKind, Option<KeyScope>, String, String)> = ProjectKey::query()

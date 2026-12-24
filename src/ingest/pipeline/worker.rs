@@ -329,11 +329,12 @@ pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps)
     let project = snapshot.project(project_id).ok_or(DropReason::NoProject)?;
     symbolicate::symbolicate(&mut event, maps);
 
-    let (event, grouping) = finish::finish(event, &project.scrubber).map_err(|error| match error {
-        FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
-        FinishError::TooLarge => DropReason::TooLarge,
-    })?;
-    let new = new_event(&event, grouping, project_id, project.grouping_version, &received_at)?;
+    let (event, grouping) =
+        finish::finish(event, &project.scrubber, project.grouping).map_err(|error| match error {
+            FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
+            FinishError::TooLarge => DropReason::TooLarge,
+        })?;
+    let new = new_event(&event, grouping, project_id, project.grouping.number(), &received_at)?;
     Ok(NewEvent {
         key_id,
         browser,

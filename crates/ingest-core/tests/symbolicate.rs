@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ingest_core::grouping;
+use ingest_core::grouping::{self, Version};
 use ingest_core::model::{Event, Frame};
 use ingest_core::symbolicate::{self, Maps, NoMaps, SourceMap};
 use serde_json::{Value, json};
@@ -208,8 +208,8 @@ fn the_grouping_of_symbolicated_events_is_the_same_across_bundle_names() {
     );
 
     assert_eq!(
-        grouping::group(&first).fingerprint,
-        grouping::group(&second).fingerprint
+        grouping::group(&first, Version::One).fingerprint,
+        grouping::group(&second, Version::One).fingerprint
     );
 }
 

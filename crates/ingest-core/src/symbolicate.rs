@@ -11,7 +11,7 @@ use sourcemap::DecodedMap;
 pub use sourcemap::SourceMap;
 
 use crate::limits::{MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_PATH_CHARS, MAX_SYMBOL_CHARS};
-use crate::model::{Event, Frame, Stacktrace};
+use crate::model::{Event, Frame, FrameNotes, Stacktrace};
 use crate::normalize::cut;
 use crate::normalize::mothtrap::javascript_module;
 
@@ -295,6 +295,8 @@ fn apply(frame: &mut Frame, original: Original, caller_name: Option<String>) {
     }
     if let Some(name) = caller_name.filter(|name| !name.is_empty()) {
         frame.function = Some(name);
+    } else {
+        frame.notes.build_name = true;
     }
     let (pre, line, post) = match original.context {
         Some(context) => (Some(context.pre), Some(context.line), Some(context.post)),
@@ -319,6 +321,7 @@ fn raw_frame(frame: &Frame) -> Frame {
         context_line: None,
         post_context: None,
         vars: None,
+        notes: FrameNotes::default(),
     }
 }
 
@@ -377,6 +380,7 @@ mod tests {
             context_line: None,
             post_context: None,
             vars: None,
+            notes: FrameNotes::default(),
         };
         assert_eq!(
             frame_url(&frame("https://a.test/app.js?v=1")),

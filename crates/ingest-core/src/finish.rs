@@ -4,7 +4,7 @@
 //! know the repeats of a loop (`signature`). Thus the two always give one event the same issue, and
 //! a new version of the grouping changes only one place.
 
-use crate::grouping::{self, Grouping};
+use crate::grouping::{self, Grouping, Version};
 use crate::model::Event;
 use crate::scrub::{ScrubError, Scrubber};
 use crate::trim;
@@ -23,14 +23,17 @@ pub enum FinishError {
 /// Scrubs, trims and groups a normalized event. The source maps come before this step, so the
 /// source lines of a map pass the scrubber, and the grouping reads the original frames.
 ///
+/// The grouping runs before the trim steps, because version 2 reads the source lines that they can
+/// remove. Version 1 reads no field that they change.
+///
 /// # Errors
 ///
 /// Returns `FinishError` when the worker must drop the event.
-pub fn finish(event: Event, scrubber: &Scrubber) -> Result<(Event, Grouping), FinishError> {
+pub fn finish(event: Event, scrubber: &Scrubber, version: Version) -> Result<(Event, Grouping), FinishError> {
     let mut event = scrubber.scrub(event)?;
+    let grouping = grouping::group(&event, version);
     if !trim::fit(&mut event) {
         return Err(FinishError::TooLarge);
     }
-    let grouping = grouping::group(&event);
     Ok((event, grouping))
 }

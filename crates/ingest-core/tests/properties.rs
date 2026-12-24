@@ -4,7 +4,7 @@
 
 #![expect(clippy::unwrap_used, reason = "the test helpers stop the test on the first failure")]
 
-use ingest_core::grouping::group;
+use ingest_core::grouping::{self, Grouping, Version};
 use ingest_core::limits::MAX_EVENT_BYTES;
 use ingest_core::model::{Endpoint, Event, FILTERED};
 use ingest_core::normalize::mothtrap::{self, Batch};
@@ -14,6 +14,11 @@ use ingest_core::{time, trim};
 use proptest::collection::{btree_map, vec};
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
+
+/// The version of the existing projects.
+fn group(event: &Event) -> Grouping {
+    grouping::group(event, Version::One)
+}
 
 /// The words of the default rule 3, as in `scrub.rs`.
 const SENSITIVE_WORDS: [&str; 20] = [

@@ -270,6 +270,55 @@ async fn grouping_ignores_line_numbers_and_splits_functions(laravel: Application
 }
 
 #[laravel::test]
+async fn a_change_of_the_grouping_version_does_not_touch_the_old_issues(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let error = || error_event(&new_id(), "KeyError", "refund", 10);
+        let named = || {
+            let mut event = error_event(&new_id(), "KeyError", "checkout", 10);
+            event["fingerprint"] = json!(["checkout"]);
+            event
+        };
+        send_event(&app, &error()).await;
+        send_event(&app, &named()).await;
+        app.process().await;
+        app.exec("UPDATE issues SET status = 'resolved', resolved_at = '2026-12-11 10:00:00' WHERE culprit = 'refund'")
+            .await;
+        let old = "SELECT COUNT(*) FROM issues WHERE culprit = 'refund' AND status = 'resolved' AND times_seen = 1 \
+                   AND grouping_version = 1";
+        assert_eq!(app.count(old).await, 1);
+
+        app.exec("UPDATE projects SET grouping_version = 2, updated_at = '2026-12-11 10:00:01'")
+            .await;
+        app.reload().await;
+        for _ in 0..2 {
+            send_event(&app, &error()).await;
+            send_event(&app, &named()).await;
+        }
+        app.process().await;
+
+        // The next event of the old error makes one new issue. The old issue keeps its state.
+        assert_eq!(app.count(old).await, 1);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 3);
+        assert_eq!(
+            app.count("SELECT times_seen FROM issues WHERE grouping_version = 2")
+                .await,
+            2
+        );
+        // The app selects the issue of its own fingerprint, so this issue continues.
+        assert_eq!(
+            app.count("SELECT times_seen FROM issues WHERE culprit = 'checkout'")
+                .await,
+            3
+        );
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM events JOIN issues ON issues.id = issue_id WHERE status = 'resolved'")
+                .await,
+            1
+        );
+    }
+}
+
+#[laravel::test]
 async fn the_secondary_hash_joins_an_event_with_other_in_app_flags(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;

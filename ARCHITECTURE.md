@@ -341,7 +341,7 @@ The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rule
 A loop sends the same error many times. It must not use the limit that the other issues need, and it must not fill the database.
 
 1. **At the door.** The handler counts the events of each project in the clock minute. Up to `projects.issue_limit_per_minute` events, no signature can be over the limit, so the handler does no more work. Above this count, it makes the signature of each event on the blocking thread of the decode (`ingest_core::signature`, `http::issue_limit`).
-2. **The signature.** The door calls the functions of the worker: the normalizer, then the scrub, the trim and the grouping (`ingest_core::finish`). The signature has the project, the key, the fingerprint, the secondary hash, the level, the release, the dist and the environment. A source map can change the event in the worker. So the signature of a script event also has each fact that the grouping can read after the map. Two events with one signature always go into one issue. An event that the door cannot read, or that has more than 64 KiB, has no signature and takes the usual path.
+2. **The signature.** The door calls the functions of the worker: the normalizer, then the scrub, the grouping with the version of the project, and the trim (`ingest_core::finish`). The signature has the project, the key, the fingerprint, the secondary hash, the level, the release, the dist and the environment. A source map can change the event in the worker. So the signature of a script event also has each fact that the grouping can read after the map. Two events with one signature always go into one issue. An event that the door cannot read, or that has more than 64 KiB, has no signature and takes the usual path.
 3. **The work.** The signatures of one key can use 500 ms of CPU time in one second (`http::sign_budget`). Over this budget, an event has no signature. Each event of a browser key needs a token of the client address, so the handler refuses the events over the free tokens before this work.
 4. After `projects.issue_limit_per_minute` events of one signature in one clock minute, each next event is a repeat. It takes no token of the project and of the key. A repeat of a browser key takes a token of the client address, or of the key and the project when the request has no address bucket. The answer is `accepted`.
 5. The server keeps the first repeat of a signature in memory, and 8 bytes for the id of each other repeat. The `ingest-counts` tick runs every 2 seconds. It writes one spool record for each signature, with the ids in `others`. The memory holds at most 20,000 signatures and 16 MiB. One project gets at most one tenth of each, and only an event with a token adds a signature. Over these limits, an event takes the usual path.
@@ -382,17 +382,22 @@ The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `inte
 
 ### Grouping
 
-The ingest computes the fingerprint in this order:
+`projects.grouping_version` selects the rules of a project. A new project gets version 2. A project from before version 2 keeps version 1 until an admin changes it on the settings page. `crates/ingest-core/src/grouping/mod.rs` has version 1 and the common parts, and `grouping/version_2.rs` has version 2.
 
-1. The SDK `fingerprint`. `{{ default }}` expands to the default hash.
-2. The exception type plus the in-app frames (module or file basename, and function). Line numbers do not count. A second hash of all frames goes in `secondary_hash`. A match on either hash joins the existing issue.
-3. The exception type plus the normalized message. Numbers, UUIDs, hex ids, IPs and timestamps become placeholders.
+In the two versions, the ingest finds the issue of an event in this order: the fingerprint, then the secondary hash. The SDK `fingerprint` wins, and `{{ default }}` expands to the default hash.
 
-The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule.
+**Version 1.** The ingest computes the default hash in this order:
 
-The ingest finds the issue of an event in this order: the fingerprint, then the secondary hash. An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
+1. The exception type plus the in-app frames (module or file basename, and function). Line numbers do not count. A second hash of all frames goes in `secondary_hash`. A match on either hash joins the existing issue.
+2. The exception type plus the normalized message. Numbers, UUIDs, hex ids, IPs and timestamps become placeholders.
 
-Each project stores its `grouping_version`. A new version does not split the existing issues.
+The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule. The hashes of version 1 never change, because the existing issues have them. `tests/fixtures/grouping/version-1.json` pins them.
+
+**Version 2.** The goal is one issue for one cause. If a rule helps one case and harms another, version 2 makes two issues for one cause, not one issue for two causes. `docs/event-model.md`, "Grouping version 2", gives the rules.
+
+**A change of the version.** The hash of version 2 has a different start, so it is never a hash of version 1. A change does not reopen, delete or join an old issue. The next event of an old error makes a new issue. An issue with a fingerprint of the app continues, because the app and not the version selects it. When an admin changes the version back, the events go into the issues of the old version again.
+
+An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
 
 ---
 

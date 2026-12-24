@@ -305,6 +305,38 @@ pub fn default_in_app_for(platform: &str, abs_path: Option<&str>, filename: Opti
     }
 }
 
+/// The entry scripts of Laravel, by the end of their path.
+const PHP_ENTRY_SCRIPTS: [&str; 3] = ["artisan", "public/index.php", "frankenphp-worker.php"];
+
+/// The entry scripts of Django and of the Python servers.
+const PYTHON_ENTRY_SCRIPTS: [&str; 3] = ["manage.py", "wsgi.py", "asgi.py"];
+
+/// True for the code of an entry script that only starts the framework. Such a frame is in each
+/// stack, so it tells nothing about the fault. A function of the app in the same file, for example
+/// a route in `wsgi.py`, stays a frame of the app.
+pub(crate) fn is_entry_script(platform: &str, path: &str, function: Option<&str>) -> bool {
+    let function = function.unwrap_or("");
+    let is_file = |file: &&str| {
+        let folder = path
+            .len()
+            .checked_sub(file.len() + 1)
+            .and_then(|end| path.as_bytes().get(end));
+        path == *file || (path.ends_with(*file) && matches!(folder, Some(b'/' | b'\\')))
+    };
+    match platform {
+        // PHP names the frame of a file with the statement that loads it.
+        "php" => {
+            matches!(function, "" | "require" | "require_once" | "include" | "include_once")
+                && PHP_ENTRY_SCRIPTS.iter().any(is_file)
+        }
+        "python" => PYTHON_ENTRY_SCRIPTS
+            .iter()
+            .find(|file| is_file(file))
+            .is_some_and(|file| matches!(function, "" | "<module>") || (*file == "manage.py" && function == "main")),
+        _ => false,
+    }
+}
+
 /// True for a path of the Python standard library or of an installed
 /// package: a `site-packages` or `dist-packages` folder, a `lib/pythonX.Y`
 /// folder (pyenv, uv, Homebrew, conda, a virtual environment), a `Lib`
@@ -715,6 +747,7 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
+    use crate::model::FrameNotes;
     use serde_json::json;
 
     #[test]
@@ -825,6 +858,7 @@ mod tests {
                 context_line: None,
                 post_context: None,
                 vars: None,
+                notes: FrameNotes::default(),
             }
         });
         assert_eq!(kept.len(), 250);

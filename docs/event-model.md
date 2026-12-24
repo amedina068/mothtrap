@@ -277,7 +277,7 @@ A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.m
 - The map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
 - The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
-- `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
+- `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays. Version 2 of the grouping does not read such a name, because it changes with each build.
 - `pre_context`, `context_line` and `post_context` come from `sourcesContent`: 5 lines on each side.
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
@@ -302,7 +302,45 @@ A frame of an event with `platform` `python` is also not in-app when its path ma
 
 The Python conditions apply only to `python` events, so the frames of other platforms keep their fingerprints. A Windows app with its own `Lib` folder gets frames that are not in-app. Such an app can send `in_app` with the `in_app_include` option of the Python SDK.
 
+A frame is also not in-app in these two cases:
+
+- **An entry script.** The file only starts the framework, so it is in each stack and tells nothing about the fault. For `php`, the files are `artisan`, `public/index.php` and `frankenphp-worker.php`. For `python`, the files are `manage.py`, `wsgi.py` and `asgi.py`. The rule applies to the code outside each function, and to `main` in `manage.py`. A function in the same file stays in-app, for example a route in `wsgi.py` or a closure in `public/index.php`.
+- **A native frame.** The frame has no `file`, no `abs_path` and no `module`, for example `JSON.parse`.
+
+A native frame is never the culprit of an issue. Version 1 of the grouping still reads the frames of these two cases as in-app frames, so its hashes do not change.
+
 All other frames are in-app.
+
+## Grouping version 2
+
+`ARCHITECTURE.md`, "Grouping", tells how the ingest finds an issue. This section gives the default hash of version 2.
+
+If the event has an in-app frame, the hash has these parts for each exception, newest frame first:
+
+- The type. An anonymous PHP class has no path: `RuntimeException@anonymous`.
+- For each in-app frame, the place and the function. A repeated frame counts one time, so the depth of a recursion does not change the hash. Line numbers do not count.
+- The place is the module, or the path of the file relative to the project. A path has no number or commit of a release folder (`releases/20261224/`), and no content hash of a JavaScript bundle. The Python module `__main__` is not a place, so the path counts.
+- A function with no name in the code gives its source line, and the line that opens the function when the event has it. Examples are `<anonymous>`, a PHP closure, `<lambda>`, `Timeout._onTimeout`, a method of an anonymous class, the code outside each function, and a minified name that a source map did not resolve. A source line of more than 300 bytes is the output of a build, so it does not count.
+- If the newest in-app frame has no function name and no source line, the normalized message. The same applies to each PHP fatal error with no function name, because a memory limit and a time limit can stop the same line.
+
+`secondary_hash` has the same parts with all the frames.
+
+If the event has exceptions but no in-app frame, the hash has the type, the normalized message and the newest frame of each exception. There is no `secondary_hash`. Thus two failed jobs with the same library frames are two issues.
+
+If the event has no exception, the hash has the normalized message.
+
+If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
+
+The normalized message has a placeholder for each number, UUID, hex id, IP address and time, as in version 1. It also has a placeholder for each quoted text, URL, email, host name and duration. These texts stay, because they can be code:
+
+- The property of a V8 message: `Cannot read properties of undefined (reading 'price')`.
+- A name with dots that is not clearly a host name: `this.socket.io`, `config.app`. A name of two parts is a host name only with `.com`.
+
+Known limits:
+
+- With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue.
+- When you edit the source line of a function with no name, the next event makes a new issue.
+- When two functions with no name have the same type of error, the same source line, the same line that opens the function and the same file, their errors are one issue.
 
 ## PII rules
 

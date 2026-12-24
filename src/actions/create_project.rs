@@ -7,6 +7,7 @@
 //! A browser key is public by design, so a new project accepts at most 1,000 events each minute.
 //! The keys get no own limit, so a higher project limit applies to every key.
 
+use ingest_core::grouping::Version;
 use laravel::model::create;
 use laravel::prelude::*;
 
@@ -21,6 +22,10 @@ pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
 /// than a person reads, and ten loops at the same time still fit in the project limit. The
 /// migration gives the same value to the older projects.
 pub const DEFAULT_ISSUE_LIMIT_PER_MINUTE: i32 = 100;
+
+/// The rules that put the events of a new project into issues. The column default is 1, so the
+/// projects from before version 2 keep their rules and their issues.
+pub const GROUPING_VERSION: i16 = Version::LATEST.number() as i16;
 
 pub const DEFAULT_ALERT_RULE: &str = "New issues";
 
@@ -66,6 +71,7 @@ pub async fn create_project_with_keys(
             platform: platform.clone(),
             rate_limit_per_minute: DEFAULT_RATE_LIMIT_PER_MINUTE,
             issue_limit_per_minute: DEFAULT_ISSUE_LIMIT_PER_MINUTE,
+            grouping_version: GROUPING_VERSION,
         })
         .await?;
 

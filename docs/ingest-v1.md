@@ -1529,6 +1529,12 @@ The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 
 
 Until v1.0.0, this server also accepts the names of protocol 1.0: the keys `rbs_` and `rbp_`, the request header `Rustybar-Protocol` and the SDK names `rustybar.*`. Each answer has `Mothtrap-Protocol` and `Rustybar-Protocol`, and `Mothtrap-Rate-Limits` and `Rustybar-Rate-Limits` with the same value. The stored values keep the names of protocol 1.0: `project_keys.kind` is `rustybar`, and `source.protocol` of a v1 event is `rustybar`. The events that this server stored before v0.5.0 keep `contexts.rustybar`.
 
+### The grouping versions of this server
+
+Section 14 describes version 1 of the grouping. The code is now in `crates/ingest-core/src/grouping/`. A new project of this server has version 2, which reads the same fields of the event. `docs/event-model.md`, "Grouping version 2", gives its rules. The `fingerprint` of an event wins in the two versions.
+
+When a frame has no `in_app`, this server also reads an entry script (`artisan`, `public/index.php`, `frankenphp-worker.php`, `manage.py`, `wsgi.py`, `asgi.py`) and a native frame with no file as not in-app. If the SDK sends `in_app`, the server keeps the value.
+
 ### The Sentry and Rollbar routes
 
 Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. Mothtrap v0.9.0 removed this support:

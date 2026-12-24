@@ -1,6 +1,5 @@
 //! The settings of a project: the name, the platform, the retention, the rate limit, the PII
-//! rules, the hidden environments, the repository link and the delete. The grouping version is
-//! read-only.
+//! rules, the grouping version, the hidden environments, the repository link and the delete.
 
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
@@ -49,6 +48,9 @@ pub struct UpdateSettings {
         ),
     )]
     pub scrub_rules: Vec<String>,
+    /// A form of an older page does not send the field. Then the stored version stays.
+    #[validate(required, min_value(1), max_value(2))]
+    pub grouping_version: Sometimes<i16>,
 }
 
 #[laravel::input]
@@ -250,6 +252,10 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>)
         Sometimes::Present(limit) => limit,
         Sometimes::Missing => project.issue_limit_per_minute,
     };
+    let grouping_version = match form.grouping_version {
+        Sometimes::Present(version) => version,
+        Sometimes::Missing => project.grouping_version,
+    };
     update_project::update_settings(
         &mut project,
         Settings {
@@ -260,6 +266,7 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>)
             issue_limit_per_minute,
             scrub_defaults: form.scrub_defaults,
             scrub_rules: form.scrub_rules,
+            grouping_version,
         },
     )
     .await?;

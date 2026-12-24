@@ -30,7 +30,7 @@ use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
 use crate::limits::MAX_FREE_STRING_CHARS;
-use crate::model::{Event, FILTERED};
+use crate::model::{Event, FILTERED, FrameNotes};
 use crate::normalize::cut;
 
 mod text;
@@ -164,9 +164,15 @@ impl Scrubber {
             event
         } else {
             let mut value = serde_json::to_value(&event).map_err(ScrubError::Read)?;
+            let notes: Vec<FrameNotes> = event.frames().map(|frame| frame.notes).collect();
             drop(event);
             self.scrub_value(&mut value);
-            read_back(value)?
+            let mut event = read_back(value)?;
+            // The JSON has no notes. The scrubber keeps each frame and the order of the frames.
+            for (frame, notes) in event.frames_mut().zip(notes) {
+                frame.notes = notes;
+            }
+            event
         };
         cut_body(&mut event);
         Ok(event)

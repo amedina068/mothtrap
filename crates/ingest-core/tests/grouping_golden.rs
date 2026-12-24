@@ -10,8 +10,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ingest_core::grouping::{Grouping, group};
+use ingest_core::grouping::{self, Grouping, Version};
 use ingest_core::model::Event;
+
+/// The version of the existing projects.
+fn group(event: &Event) -> Grouping {
+    grouping::group(event, Version::One)
+}
 
 /// One row: the file, the fingerprint and the secondary hash.
 type Row = (&'static str, &'static str, Option<&'static str>);
