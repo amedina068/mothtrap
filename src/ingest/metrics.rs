@@ -96,18 +96,22 @@ pub enum Dropped {
     /// The database returned an unknown error for the event many times.
     /// The worker moved the event to the dead-letter folder.
     DbUnknown,
+    /// The process stopped two times while the worker read the event. The worker moved the event
+    /// to the dead-letter folder.
+    Crashed,
     /// The project already has an event with this `event_id`.
     Duplicate,
 }
 
 impl Dropped {
-    pub const ALL: [Dropped; 7] = [
+    pub const ALL: [Dropped; 8] = [
         Dropped::Damaged,
         Dropped::NoProject,
         Dropped::Invalid,
         Dropped::TooLarge,
         Dropped::DbRefused,
         Dropped::DbUnknown,
+        Dropped::Crashed,
         Dropped::Duplicate,
     ];
 
@@ -119,6 +123,7 @@ impl Dropped {
             Dropped::TooLarge => "too_large",
             Dropped::DbRefused => "db_refused",
             Dropped::DbUnknown => "db_unknown",
+            Dropped::Crashed => "crashed",
             Dropped::Duplicate => "duplicate",
         }
     }

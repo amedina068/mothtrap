@@ -49,8 +49,11 @@ fn sqlite(env: &Env) -> ConnectionConfig {
 ///
 /// The framework checks each foreign key of the whole database after each migration on SQLite,
 /// unless the keys are off on the connection already. With 500,000 events, one check used 10
-/// seconds of processor time, and one old row with no parent stopped the upgrade. The framework
-/// runs the migrations with the keys off in all cases, so only the check goes.
+/// seconds of processor time, and one old row with no parent stopped the upgrade.
+///
+/// A migration in a transaction runs with the keys off in all cases, so it loses only the check. A
+/// migration on the connection has the keys off only here, so it must not need a cascade. The tests
+/// run `migrate` with the keys on, so they do not find such a migration.
 pub fn without_foreign_keys(config: &mut Config) {
     let database = config.section_mut::<Database>();
 

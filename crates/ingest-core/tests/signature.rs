@@ -251,7 +251,10 @@ fn one_signature_is_always_one_issue() {
             scope.spawn(move || {
                 std::iter::once(event.clone())
                     .chain(variants(&event))
-                    .map(|data| (signature(&data), [issue(&data, None), issue(&data, Some(map))], data))
+                    .map(|data| {
+                        let result = [issue(&data, None), issue(&data, Some(map))];
+                        (signature(&data), result, data)
+                    })
                     .collect::<Vec<_>>()
             })
         };

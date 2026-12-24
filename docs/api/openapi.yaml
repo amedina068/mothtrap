@@ -452,6 +452,7 @@ paths:
                             - 'null'
                         grouping_version:
                           type: integer
+                          description: The version of the grouping rules that this server uses for each new event. You cannot change it.
                         created_at:
                           type:
                             - string
@@ -740,6 +741,7 @@ paths:
                           - 'null'
                       grouping_version:
                         type: integer
+                        description: The version of the grouping rules that this server uses for each new event. You cannot change it.
                       created_at:
                         type:
                           - string

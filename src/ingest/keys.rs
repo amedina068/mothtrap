@@ -26,7 +26,6 @@ const LAST_USED_INTERVAL: Duration = Duration::seconds(60);
 #[derive(Debug, Clone)]
 pub struct Project {
     pub id: i64,
-    pub grouping_version: i64,
     pub scrubber: Scrubber,
     pub rate_limit_per_minute: Option<i64>,
     /// The events of one issue each minute that keep their details. `None` means no limit.
@@ -116,14 +115,11 @@ impl KeyCache {
         let projects = projects
             .into_iter()
             .map(|row| {
-                let rules = row
-                    .scrub_rules
-                    .as_deref()
-                    .and_then(|text| serde_json::from_str(text).ok());
+                let rules = json_column(row.scrub_rules.as_deref());
+                let allowed = json_column(row.scrub_allow.as_deref());
                 let project = Project {
                     id: row.id,
-                    grouping_version: row.grouping_version,
-                    scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref()),
+                    scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref()).with_allowed(allowed.as_ref()),
                     rate_limit_per_minute: row.rate_limit_per_minute,
                     issue_limit_per_minute: row.issue_limit_per_minute,
                 };
@@ -178,4 +174,9 @@ impl KeyCache {
         }
         Ok(due.len())
     }
+}
+
+/// The value of a JSON column. A text that is not JSON gives `None`.
+fn json_column(text: Option<&str>) -> Option<serde_json::Value> {
+    text.and_then(|text| serde_json::from_str(text).ok())
 }

@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds the migrations below. They create empty tables, and add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default. One of them changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
+The upgrade adds database migrations. They create empty tables, add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default, and add the empty column `projects.scrub_allow`. They change no old row. One migration changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
 
 After the upgrade, each project has a limit for each issue of 100 events each minute. Over the limit, Mothtrap counts the events of the issue but does not store their details. To store each event as before, clear the field **Limit for each issue** on the settings page of the project.
 
@@ -17,11 +17,15 @@ After the upgrade, expect more alerts from these rules:
 
 Each rule sends at most 10 alerts one by one in 5 minutes for the events of the server keys, and 10 for the events of the browser keys. Then one message for each kind of key has the count of the others, so a storm sends fewer messages than v0.9.2. A regression always sends its own alert.
 
+The rules that put events into issues are new, and there is nothing to configure. After the upgrade, the old errors continue in their issues, with the same status, mute, comments, assignee and count. If an old issue mixed two causes, the first cause that comes keeps the issue and gives it its title, and the other cause makes a new issue with its alert. An event of a browser key changes no title. If the new rules join some old issues of one cause, one of them gets the new events, and the others stay as they are. `docs/UPGRADING.md` has the full list.
+
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
+
+The default PII rules are now the rules of the newest SDKs. They change the message of some errors, and the message can be a part of the grouping. Thus an old error with no exception, or with an exception that has no stack trace, can make a new issue one time after the upgrade. Read [From v0.9 to the next version](docs/UPGRADING.md#from-v09-to-the-next-version) for the errors that change.
 
 A cursor of `GET /api/v1/issues/{issue}/events` from before the upgrade is not valid after it. Start again from the first page.
 
-A downgrade to v0.9.2 works on SQLite with no change of the database. A delete of a project is slow after the downgrade, because the upgrade removes an index of the tags. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade.
+A downgrade to v0.9.2 works on SQLite with no change of the database. A delete of a project is slow after the downgrade, because the upgrade removes an index of the tags. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade. After a downgrade, each error that had an event after the upgrade makes a new issue with its alert, because v0.9.2 does not know the new rules. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
 ### Added
 
@@ -33,32 +37,48 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. A delete o
 - An alert for a rise of the level and an alert of a threshold rule open the event of the alert, not the newest event of the issue. The webhook body has the new key `event.url` for these alerts. `issue.url` does not change.
 - The activity of an issue shows each rise of the level, with a link to the event.
 - The rule form explains the environment and the level for each trigger.
+- **Allowed keys** on the settings page of a project: exact key names that the default PII rules do not filter, for example `token_type`. Card numbers, email addresses and known tokens in the value are still filtered. An extra key word of the project wins over an allowed key.
 
 ### Changed
 
 - The events of an issue are in the order of the receive time, then the id. This applies to the links **older**, **newer** and **oldest** of the issue page, to the tag summary and to `GET /api/v1/issues/{issue}/events`. Before, they used the order of the ids, so a late event from the spool showed as the newest.
 - `events:prune` and the delete of a project remove at most 1,000 events in one transaction. On SQLite, they wait 100 ms between two transactions, so the ingest can write.
 - On SQLite, the scheduler updates the statistics of the query planner each day at 04:00.
+- One cause is one issue. The new grouping rules apply to all the projects after the upgrade, and the old issues continue. These cases change:
+  - These errors no longer share an issue: the errors of functions with no name in one file (Express routes, PHP closures, timers, lambdas), of two files with the same name, of two jobs or scheduled commands that fail in the framework with different messages, of two services on two ports of one host, of two exit codes or HTTP statuses, and a PHP memory limit and time limit in one file.
+  - These errors no longer make more issues: a recursion of another depth, a function that a source map cannot name, a PHP closure after an upgrade to PHP 8.4, and a message with another long id, URL path, email, duration, quoted sentence or value of an SQL query. A counter of 2 digits or more in a name also counts as data, for example `job42` and `web-12.example.com`. Some ids, mostly short ones, can still make their own issue, for example `ord_abXkQp` or `K7QX2MPA`.
+  - The issue of an exception group shows a cause of the group, not only `ExceptionGroup`.
+- `grouping_version` of a project in the REST API and in the MCP tools is now the version of the rules of the server: `2` for each project. The settings page does not show it.
+- The default PII rules filter more secrets, also when an app uses an old SDK or its own client. New are:
+  - keys such as `db_pass`, `passphrase`, `userOTPCode`, `security_code` and `credentials`
+  - private keys, known forms of access tokens, `Basic` credentials and an email address with `%40`
+  - `key: 'value'`, `password: value` with a digit, `:key => "value"`, `--password value`, `<password>value</password>` and request headers in a text
+  - a secret in the value of a usual key, for example `url='https://a.test/?api_key=x'`
+  - a value in quotes that was cut before the closing quote, and a value with `,`, `;` or a bracket
+  - an object, a list or a number in JSON text, and JSON in a string of JSON.
+- The default PII rules keep more usual values: `author`, `token_count`, `session_lifetime`, `boarding_pass`, `country.code`, `errors[].code`, `sort.key`, `cache.key`, `className`, `businessName`, `secretary`, `authentic`, `possession`, `password=?` and `prompt_tokens=5`. A UUID, a time in milliseconds and a date with a time are no longer card numbers.
 - The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.
 - A threshold rule with a minimum level counts only the events of that level or more severe. Before, the rule compared its level with the issue and counted all the events.
+- The entry scripts of Laravel and Django (`artisan`, `public/index.php`, `frankenphp-worker.php`, `manage.py`, `wsgi.py`, `asgi.py`) and the native frames with no file (`JSON.parse`) are not app frames in the new events. The culprit of a new issue is thus the function of the app, or the transaction, for example the name of the job. An `in_app` value from the SDK wins.
 - A link to an event that the retention deleted opens the newest event of the issue with a notice. Before, the page was 404. The REST API still answers 404.
 
 ### Fixed
 
-The times are from a SQLite database with 500,000 events and one issue with 150,000 events.
-
 - The ingest became very slow when one user had many events, for example a service account. With 75,000 events of one user, each event of that user on a new issue took about 100 ms to write. Now it takes less than 1 ms.
-- The issue page of a large issue is fast. The tag summary takes about 20 ms, not 750 ms. The links to the other events take less than 1 ms, not 85 to 250 ms.
+- The issue page of a large issue is fast. The times here and in the next point are from a SQLite database with 500,000 events and one issue with 150,000 events. The tag summary takes about 20 ms, not 750 ms. The links to the other events take less than 1 ms, not 85 to 250 ms.
 - The tag filter of the issue list is fast on SQLite. A filter with one tag takes about 25 ms, not 300 to 700 ms. A filter with three tags takes less than 10 ms, not 3.5 seconds.
 - The event list of the REST API and of the MCP tool `list-events` starts at the cursor. Before, each page read the events before it.
 - The MCP tool `get-issue` with an `event_id` reads one event. Before, it read each event of the issue.
 - The releases page reads the numbers of the releases from an index only.
+- An event cannot stop the server again and again. If the process stops two times while the worker reads or prepares one event, the worker moves that event to the dead-letter folder and continues. `/healthz` counts it under `crashed`. A stop during a call to the database does not count. `mothtrap doctor` warns when the folder has events, and `docs/ingest-health.md` tells how to send them again. Before, the worker read the same event after each restart.
+- The server rejects an event that the worker cannot read: an event with more than 128 levels, with a number that is too large, for example `1e999`, or with the key `$serde_json::private::RawValue`. The answer for the item is `invalid_item`. If an object starts with this key, the server refuses the full batch with `invalid_json`. Before, the answer was `accepted`, and then the worker dropped the event.
+- An event with half of an emoji is stored. Some SDKs cut a long text in the middle of an emoji. Before, the server answered `202 accepted`, and then the worker dropped the event. The server now reads such a half as `\ufffd`, the replacement character.
 - The cooldown of a threshold rule applies to each issue. Before, one noisy issue stopped the alerts of the rule for all the other issues until the cooldown ended.
 - A rule with a minimum level sends an alert for an issue that starts below the level and then gets worse. Before, the rule never sent an alert for that issue.
 - A threshold rule with an environment sends its alert when the last event of a batch is from another environment. Before, the dispatcher refused that alert, and the rule was silent until the next window.
 - Two alert dispatchers that read the same signal send one alert. Before, a dispatcher that stopped for more than 2 minutes and lost its lock could send the same alert again.
 - One project that sends large batches cannot use all the decode slots of the server. It gets at most half of them. Before, the events of the other projects got `429 busy`, first on a server with 1 or 2 CPUs.
-- A power loss on SQLite does not lose accepted events. Each commit now goes to the disk (`PRAGMA synchronous = FULL`). Before, the server could remove a batch from the spool before the database had it on the disk. A commit can take longer on a slow disk.
+- A power loss on SQLite does not lose stored events. Each commit now goes to the disk (`PRAGMA synchronous = FULL`). Before, the server could remove a batch from the spool before the database had it on the disk. A power loss can still lose the counts of repeated events from the last 2 seconds. A commit can take longer on a slow disk.
 - `mothtrap migrate` on SQLite does not check all the foreign keys of the database after each migration. Before, one old row with no parent stopped the upgrade, and a large database made the check slow.
 
 ## [0.9.2] - 2026-12-23

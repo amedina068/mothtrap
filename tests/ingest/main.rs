@@ -7,6 +7,7 @@ mod abuse;
 mod batch;
 mod deploys;
 mod http;
+mod old_issues;
 mod php84_closures;
 mod refused;
 mod source_maps;

@@ -401,6 +401,29 @@ async fn the_spool_check_reads_the_size_and_the_limit(app: Application) {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+#[laravel::test(app = spool_app)]
+async fn the_spool_check_warns_about_the_dead_letter_folder(app: Application) {
+    let _http = healthy();
+    let folder = spool_folder(&app);
+    let dead_letter = folder.join("dead-letter");
+    std::fs::create_dir(&dead_letter).unwrap();
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    assert_eq!(check(&json, "spool")["status"], "ok");
+
+    for (name, count) in [("1-a.record", "1 event "), ("2-b.record", "2 events ")] {
+        std::fs::write(dead_letter.join(name), "x").unwrap();
+        let (_, json, _) = run_json(&app, &["doctor"]).await;
+        let check = check(&json, "spool");
+        assert_eq!(check["status"], "warn");
+        let message = check["message"].as_str().unwrap();
+        assert!(message.contains(count), "{message}");
+        assert!(message.contains(&*dead_letter.to_string_lossy()), "{message}");
+    }
+
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[laravel::test(app = missing_spool_app)]
 async fn fix_creates_a_missing_spool_folder(app: Application) {
     let _http = healthy();

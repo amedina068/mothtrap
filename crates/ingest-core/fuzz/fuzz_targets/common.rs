@@ -1,9 +1,10 @@
 //! The helpers of the fuzz targets.
 
+use ingest_core::grouping;
 use ingest_core::model::{Endpoint, Event};
 use ingest_core::normalize::Received;
 use ingest_core::scrub::Scrubber;
-use ingest_core::{grouping, time, trim};
+use ingest_core::{time, trim};
 
 /// The facts of a request, as the HTTP handler gives them.
 pub fn received(endpoint: Endpoint) -> Received {

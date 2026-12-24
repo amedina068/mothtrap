@@ -18,6 +18,10 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Request};
 use chrono::{DateTime, Utc};
 use http_body_util::BodyExt;
+use ingest_core::grouping::{self, Version};
+use ingest_core::model::Endpoint;
+use ingest_core::normalize::Received;
+use ingest_core::normalize::mothtrap::{self, Batch};
 use laravel::db::{self, AssertSqlSafe, Driver};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -337,6 +341,31 @@ pub fn error_event(id: &str, ty: &str, function: &str, line: u64) -> Value {
         "tags": {"tenant": "acme"},
         "user": {"id": "42"}
     })
+}
+
+/// The two hashes of v0.9.2 for the event.
+pub fn old_hashes(event: &Value) -> (String, Option<String>) {
+    let received = Received {
+        event_id: new_id(),
+        received_at: time(T0),
+        client_ip: None,
+        endpoint: Endpoint::Batch,
+    };
+    let batch = Batch {
+        sdk: None,
+        sent_at: None,
+    };
+    let normalized = mothtrap::normalize(event, &batch, &received).expect("a valid event");
+    grouping::hashes(&normalized, Version::One)
+}
+
+/// The SQL that gives an issue the hashes of v0.9.2 for the event.
+pub fn old_hashes_sql(event: &Value, issue: i64) -> String {
+    let (fingerprint, secondary) = old_hashes(event);
+    let secondary = secondary.map_or_else(|| "NULL".to_owned(), |hash| format!("'{hash}'"));
+    format!(
+        "UPDATE issues SET fingerprint = '{fingerprint}', secondary_hash = {secondary}, grouping_version = 1 WHERE id = {issue}"
+    )
 }
 
 /// A random event id: a lowercase UUID v4 with hyphens, as the protocol v1 needs it.

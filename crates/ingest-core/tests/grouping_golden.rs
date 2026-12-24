@@ -10,8 +10,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ingest_core::grouping::{Grouping, group};
+use ingest_core::grouping::{self, Grouping, Version};
 use ingest_core::model::Event;
+
+/// The hashes of version 1, with the title and the culprit.
+fn group(event: &Event) -> Grouping {
+    let (fingerprint, secondary_hash) = grouping::hashes(event, Version::One);
+    Grouping {
+        fingerprint,
+        secondary_hash,
+        ..grouping::group(event)
+    }
+}
 
 /// One row: the file, the fingerprint and the secondary hash.
 type Row = (&'static str, &'static str, Option<&'static str>);

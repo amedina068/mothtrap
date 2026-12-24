@@ -2,6 +2,7 @@
 //! computes the grouping, and writes the events to the database in batches.
 //! One batch is one transaction.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{self, BatchResult, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::finish::{self, FinishError};
-use ingest_core::grouping::Grouping;
+use ingest_core::grouping::{Grouping, Old};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
@@ -25,7 +26,7 @@ use crate::ingest::keys::Snapshot;
 use crate::ingest::losses::Reason;
 use crate::ingest::metrics::Dropped;
 use crate::ingest::pipeline::recent_ids::RecentIds;
-use crate::ingest::pipeline::spool::{Position, Reader, Record};
+use crate::ingest::pipeline::spool::{Attempt, Position, Reader, Record};
 use crate::ingest::source_maps::{Need, SourceMaps};
 use crate::support::event_payload;
 
@@ -59,6 +60,9 @@ const PING_TIMEOUT: Duration = Duration::from_secs(2);
 /// The attempts of one record with an unknown database error. Then the
 /// worker moves the record to the dead-letter folder.
 const MAX_UNKNOWN_ATTEMPTS: u32 = 5;
+/// The tries of one record that stops the process, or that panics. Then the worker moves the
+/// record to the dead-letter folder.
+const MAX_CRASHES: u32 = 2;
 /// The time limit of one database write. A connection that hangs must not stop the worker: after
 /// the limit, the write is `Unavailable`, and the worker tries again after the backoff.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -274,7 +278,7 @@ pub struct Normalized {
 /// This is the CPU work of the worker. It does no I/O.
 pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<Prepared, DropReason> {
     match parse(bytes, snapshot)? {
-        Parsed::Event(normalized) => finish(normalized, snapshot, &mut NoMaps).map(Prepared::Event),
+        Parsed::Event(normalized) => finish(normalized, snapshot, &mut NoMaps, false).map(Prepared::Event),
         Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
     }
 }
@@ -316,8 +320,14 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
 }
 
 /// Applies the source maps to one normalized event, then scrubs and groups it
-/// (`ingest_core::finish`).
-pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps) -> Result<NewEvent, DropReason> {
+/// (`ingest_core::finish`). `old_issues` is true when the project can have an issue with a hash of the
+/// old rules.
+pub fn finish(
+    normalized: Normalized,
+    snapshot: &Snapshot,
+    maps: &mut impl Maps,
+    old_issues: bool,
+) -> Result<NewEvent, DropReason> {
     let Normalized {
         project_id,
         key_id,
@@ -333,12 +343,13 @@ pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps)
         FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
         FinishError::TooLarge => DropReason::TooLarge,
     })?;
-    let new = new_event(&event, grouping, project_id, project.grouping_version, &received_at)?;
+    let new = new_event(&event, grouping, project_id, &received_at)?;
     Ok(NewEvent {
         key_id,
         browser,
         others,
         issue_limit: project.issue_limit_per_minute,
+        old: old_issues.then(|| Old::new(event)),
         ..new
     })
 }
@@ -360,7 +371,6 @@ fn new_event(
     event: &Event,
     grouping: Grouping,
     project_id: i64,
-    grouping_version: i64,
     received_at: &DateTime<Utc>,
 ) -> Result<NewEvent, DropReason> {
     // The shared codec of `events.payload`, the same one that the pages read with.
@@ -388,7 +398,7 @@ fn new_event(
             .collect(),
         fingerprint: grouping.fingerprint,
         secondary_hash: grouping.secondary_hash,
-        grouping_version,
+        old: None,
         title: grouping.title,
         culprit: grouping.culprit,
         key_id: 0,
@@ -522,18 +532,25 @@ pub struct Worker {
     /// or that is cancelled leaves it true, and the next step rewinds the reader first.
     /// Otherwise the next ack would also acknowledge the records that no step wrote.
     unfinished: bool,
+    /// The records of a work that did not end: the process stopped, or the work panicked. The
+    /// worker reads these records one by one, so it finds the record that is the cause.
+    crashed: Option<Attempt>,
     /// The uploaded source maps and their cache.
     maps: Arc<SourceMaps>,
     /// The stored events of each issue and key in the last two minutes, for the limit of the issue.
     stored: StoredCounts,
     /// The ids of the last two minutes, for the retries of the SDKs.
     recent: RecentIds,
+    /// If each project has issues with a hash of the old rules. The worker asks the database one time
+    /// for each project. A new issue never has such a hash, so `false` stays correct.
+    old_issues: BTreeMap<i64, bool>,
 }
 
 impl Worker {
     pub fn new(state: AppState, reader: Reader, batch_size: usize, maps: SourceMaps) -> Self {
         let dead_letter = DeadLetter::new(state.spool().dir(), dead_letter::DEFAULT_MAX_BYTES);
         Self {
+            crashed: Attempt::read(state.spool().dir()),
             maps: Arc::new(maps),
             state,
             reader: Arc::new(Mutex::new(reader)),
@@ -543,6 +560,7 @@ impl Worker {
             unfinished: false,
             stored: StoredCounts::default(),
             recent: RecentIds::default(),
+            old_issues: BTreeMap::new(),
         }
     }
 
@@ -574,7 +592,7 @@ impl Worker {
         // The flag goes on before the read: a step that is cancelled while it waits for the
         // read leaves the read to end on its blocking thread, and the reader moves on.
         self.unfinished = true;
-        let batch_size = self.batch_size;
+        let batch_size = if self.crashed.is_some() { 1 } else { self.batch_size };
         let records = self.on_reader(move |reader| reader.read(batch_size)).await??;
         if records.is_empty() {
             self.unfinished = false;
@@ -638,14 +656,29 @@ impl Worker {
     }
 
     async fn write(&mut self, records: Vec<Record>) -> Progress {
+        let (first, last) = (records[0].end, records[records.len() - 1].end);
+        let tries = self.crashed.map_or(0, |crashed| crashed.tries_of(last));
+        if tries >= MAX_CRASHES {
+            self.give_up(&records[0]).await;
+            return Progress::finished(records.len());
+        }
+        let attempt = Attempt {
+            first,
+            last,
+            tries: tries + 1,
+        };
+        let bound = self.crashed.replace(attempt).map(|crashed| crashed.last);
         let snapshot = self.state.keys().snapshot();
         let parsed = {
             let snapshot = Arc::clone(&snapshot);
+            let dir = self.state.spool().dir().to_owned();
             tokio::task::spawn_blocking(move || {
-                let parsed = records
-                    .iter()
-                    .map(|record| parse(&record.bytes, &snapshot))
-                    .collect::<Vec<_>>();
+                let parsed = attempt.during(&dir, || {
+                    records
+                        .iter()
+                        .map(|record| parse(&record.bytes, &snapshot))
+                        .collect::<Vec<_>>()
+                });
                 (records, parsed)
             })
             .await
@@ -655,6 +688,9 @@ impl Worker {
             Err(error) => return Progress::stopped(0, error),
         };
 
+        // --- No mark is on the disk from here to the next CPU step. Put each call to the database
+        // here: a stop of the server during a wait must not count against an event.
+        //
         // The rows of the source maps come from the database before the CPU step, so the CPU step
         // reads only the files of the maps.
         let needs: Vec<Need> = parsed
@@ -667,22 +703,28 @@ impl Worker {
         if !needs.is_empty() {
             self.maps.prefetch(&needs).await;
         }
+        let old_issues = self.projects_with_old_issues(&parsed).await;
+        // --- The mark is on the disk again in this CPU step.
         let finished = {
             let maps = Arc::clone(&self.maps);
+            let dir = self.state.spool().dir().to_owned();
             tokio::task::spawn_blocking(move || {
-                let mut batch = maps.batch();
-                let prepared = parsed
-                    .into_iter()
-                    .map(|result| match result? {
-                        Parsed::Event(normalized) => {
-                            let release = normalized.event.release.clone();
-                            let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
-                            finish(normalized, &snapshot, &mut resolver).map(Prepared::Event)
-                        }
-                        Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
-                    })
-                    .collect::<Vec<_>>();
-                (prepared, batch.into_used())
+                attempt.during(&dir, || {
+                    let mut batch = maps.batch();
+                    let prepared = parsed
+                        .into_iter()
+                        .map(|result| match result? {
+                            Parsed::Event(normalized) => {
+                                let release = normalized.event.release.clone();
+                                let old = old_issues.contains(&normalized.project_id);
+                                let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
+                                finish(normalized, &snapshot, &mut resolver, old).map(Prepared::Event)
+                            }
+                            Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
+                        })
+                        .collect::<Vec<_>>();
+                    (prepared, batch.into_used())
+                })
             })
             .await
         };
@@ -690,6 +732,12 @@ impl Worker {
             Ok(result) => result,
             Err(error) => return Progress::stopped(0, error),
         };
+        // The work ended. The records of the old mark after these ones still go one by one.
+        self.crashed = bound.filter(|bound| *bound > last).map(|bound| Attempt {
+            first,
+            last: bound,
+            tries: 0,
+        });
         if !used.is_empty() {
             self.maps.touch(used, &self.state.now()).await;
         }
@@ -746,6 +794,82 @@ impl Worker {
             }
         }
         done
+    }
+
+    /// The projects of the events that have issues with a hash of the old rules. When the database
+    /// does not answer, a project counts as one of them, and the next batch asks again.
+    async fn projects_with_old_issues(&mut self, parsed: &[Result<Parsed, DropReason>]) -> BTreeSet<i64> {
+        let mut found = BTreeSet::new();
+        for result in parsed {
+            let Ok(Parsed::Event(Normalized { project_id, .. })) = result else {
+                continue;
+            };
+            if found.contains(project_id) {
+                continue;
+            }
+            let old = match self.old_issues.get(project_id) {
+                Some(old) => *old,
+                None => match within(WRITE_TIMEOUT, store::has_old_issues(*project_id)).await {
+                    Ok(old) => {
+                        self.old_issues.insert(*project_id, old);
+                        old
+                    }
+                    Err(_) => true,
+                },
+            };
+            if old {
+                found.insert(*project_id);
+            }
+        }
+        found
+    }
+
+    /// Moves a record that stopped the process `MAX_CRASHES` times to the dead-letter folder and
+    /// counts it as lost. If the move fails, the worker still drops the record. Else the record
+    /// stops the process again after each restart.
+    async fn give_up(&mut self, record: &Record) {
+        let now = self.state.now();
+        let meta = split_record(&record.bytes).map(|(meta, _)| meta);
+        let (project_id, event_id) = meta
+            .as_ref()
+            .map_or((0, String::new()), |meta| (meta.project_id, meta.event_id.clone()));
+        let (dead_letter, id, bytes) = (self.dead_letter.clone(), event_id.clone(), record.bytes.clone());
+        let written = tokio::task::spawn_blocking(move || {
+            let written = dead_letter.write(&now, &id, &bytes);
+            let spool = dead_letter.dir().parent().unwrap_or_else(|| dead_letter.dir());
+            if let Err(error) = Attempt::clear(spool) {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "The worker cannot delete its mark in the spool folder."
+                );
+            }
+            written
+        })
+        .await
+        .unwrap_or_else(|error| Err(io::Error::other(error)));
+        match written {
+            Ok(path) => tracing::error!(
+                project_id,
+                event_id,
+                tries = MAX_CRASHES,
+                file = %path.display(),
+                "The process stopped each time that the worker read this event. The worker moved the event to the dead-letter folder. Report it as a bug of Mothtrap."
+            ),
+            Err(error) => tracing::error!(
+                project_id,
+                event_id,
+                tries = MAX_CRASHES,
+                error = &error as &dyn std::error::Error,
+                "The process stopped each time that the worker read this event. The worker cannot write the event to the dead-letter folder, so it dropped the event. Report it as a bug of Mothtrap."
+            ),
+        }
+        self.crashed = None;
+        self.state.metrics().drop_events(Dropped::Crashed, 1, &now);
+        if let Some(meta) = meta.filter(|meta| meta.item == RecordItem::Event) {
+            self.state
+                .losses()
+                .add(meta.project_id, Reason::NotStored, meta.events(), now);
+        }
     }
 
     /// Writes the events of a batch. `indexes[i]` is the record of

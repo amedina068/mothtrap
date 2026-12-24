@@ -31,7 +31,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **User** | A person who logs in. The `is_owner` flag marks the person who runs the instance. A user belongs to one or more organizations. |
 | **Organization** | The tenant. It owns the projects, the teams and the notification channels. Each member has the role `owner`, `admin` or `member` (pivot `organization_user`). |
 | **Team** | A group of users in an organization. A project can belong to a team. |
-| **Project** | Receives the events of one app. It has the grouping version, the PII rules, a rate limit and the event retention. |
+| **Project** | Receives the events of one app. It has the PII rules, a rate limit and the event retention. |
 | **ProjectKey** | A Mothtrap key (`kind = rustybar`, scope `server` with the prefix `mts_` or `browser` with the prefix `mtp_`. A key of v0.4.0 keeps its prefix `rbs_` or `rbp_`. The stored kind keeps the old name), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. Since v0.9.0, a Sentry key or a Rollbar token stays in the database, but it opens no route. The dashboard, the REST API, the MCP servers and the CLI do not show it. |
 | **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), the level of its most severe event, counters and the first and last release. Its short id is the prefix of `MOTHTRAP_ISSUE_PREFIX`, a dash and the issue id, for example `MOTH-48213`. |
 | **Event** | One accepted error. The normalized payload is a compressed JSON blob. The searchable fields are columns. |
@@ -81,7 +81,7 @@ teams                         team_user
 ```
 projects
 ├── id, organization_id (FK), team_id (FK, nullable), name, slug, platform
-├── grouping_version, scrub_defaults (bool), scrub_rules (json)
+├── grouping_version, scrub_defaults (bool), scrub_rules (json), scrub_allow (json)
 └── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90)
 
 project_event_losses          (primary key: project_id, hour, reason; written by Rust)
@@ -328,7 +328,7 @@ SDK ──HTTP──> app :8000 ──/api/ingest/v1/batch──> ingest handler
    A `deploy` item of protocol 1.2 (server key only) takes another path. The handler checks it with `ingest_core::deploy::parse` and writes a spool record of version 3 with `item = deploy`. The worker writes each deploy in a short transaction of its own (`store::write_deploy`): the release and the environment when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of a deploy with a commit (`commit_source = 'deploy'`). A duplicate client id changes nothing. When the deploy names another repository than the repository link, the worker logs a warning and keeps the deploy.
    The REST route `POST /api/v1/projects/{project}/releases/{version}/deploys` (`releases:write`) takes the same path with no spool. `actions::deploys::record` checks the body with `ingest_core::deploy::parse_strict`, which also refuses an optional field that breaks its rule. Then it makes the row with `NewDeploy::new`, writes it with `store::write_deploy` and calls the same warning. The `id` of the body is the client id, so a replay writes nothing and answers 200. The router has one name for each path segment, so the route reads the version from the `{release}` segment of the `GET` deploy list.
 4. The worker applies the uploaded source maps to the JavaScript frames (see "Source maps").
-5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
+5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project. The default rules do not filter the keys in `scrub_allow`.
 6. The worker computes the fingerprint (see "Grouping").
 7. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
 8. The worker writes an `issue_signals` row for a new issue, a regression, a rise of the issue level or a threshold match. The level of an issue is the level of its most severe event. A regression sets it to the level of the event that opened the issue. An event that does not open a resolved issue does not change it. A threshold rule with a `min_level` counts only the events of that level or more severe, because the browser key is public and one forged `fatal` event raises the level of an issue.
@@ -341,7 +341,7 @@ The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rule
 A loop sends the same error many times. It must not use the limit that the other issues need, and it must not fill the database.
 
 1. **At the door.** The handler counts the events of each project in the clock minute. Up to `projects.issue_limit_per_minute` events, no signature can be over the limit, so the handler does no more work. Above this count, it makes the signature of each event on the blocking thread of the decode (`ingest_core::signature`, `http::issue_limit`).
-2. **The signature.** The door calls the functions of the worker: the normalizer, then the scrub, the trim and the grouping (`ingest_core::finish`). The signature has the project, the key, the fingerprint, the secondary hash, the level, the release, the dist and the environment. A source map can change the event in the worker. So the signature of a script event also has each fact that the grouping can read after the map. Two events with one signature always go into one issue. An event that the door cannot read, or that has more than 64 KiB, has no signature and takes the usual path.
+2. **The signature.** The door calls the functions of the worker: the normalizer, then the scrub, the grouping and the trim (`ingest_core::finish`). The signature has the project, the key, the fingerprint, the secondary hash, the level, the release, the dist and the environment. A source map can change the event in the worker. So the signature of a script event also has each fact that the grouping can read after the map. Two events with one signature always go into one issue. An event that the door cannot read, or that has more than 64 KiB, has no signature and takes the usual path.
 3. **The work.** The signatures of one key can use 500 ms of CPU time in one second (`http::sign_budget`). Over this budget, an event has no signature. Each event of a browser key needs a token of the client address, so the handler refuses the events over the free tokens before this work.
 4. After `projects.issue_limit_per_minute` events of one signature in one clock minute, each next event is a repeat. It takes no token of the project and of the key. A repeat of a browser key takes a token of the client address, or of the key and the project when the request has no address bucket. The answer is `accepted`.
 5. The server keeps the first repeat of a signature in memory, and 8 bytes for the id of each other repeat. The `ingest-counts` tick runs every 2 seconds. It writes one spool record for each signature, with the ids in `others`. The memory holds at most 20,000 signatures and 16 MiB. One project gets at most one tenth of each, and only an event with a token adds a signature. Over these limits, an event takes the usual path.
@@ -382,17 +382,26 @@ The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `inte
 
 ### Grouping
 
-The ingest computes the fingerprint in this order:
+The goal is one issue for one cause. If a rule helps one case and harms another, Mothtrap makes two issues for one cause, not one issue for two causes. `docs/event-model.md`, "Grouping", gives the rules. The code is in `crates/ingest-core/src/grouping/`.
 
-1. The SDK `fingerprint`. `{{ default }}` expands to the default hash.
-2. The exception type plus the in-app frames (module or file basename, and function). Line numbers do not count. A second hash of all frames goes in `secondary_hash`. A match on either hash joins the existing issue.
-3. The exception type plus the normalized message. Numbers, UUIDs, hex ids, IPs and timestamps become placeholders.
+The ingest finds the issue of an event in this order:
 
-The function name of a frame counts with each PHP 8.4 closure name `{closure:…}` read as `{closure}`. `docs/event-model.md`, "PHP 8.4 closure names", gives the rule.
+1. The fingerprint. The SDK `fingerprint` wins, and `{{ default }}` in it expands to the default hash.
+2. The secondary hash: the hash of all the frames. An event joins its issue when only the in-app flags changed.
+3. The hashes of the old rules, when the project has an issue from before the rules of today (`issues.grouping_version` is less than the version of the server).
+4. If no issue matches, the event makes a new issue.
 
-The ingest finds the issue of an event in this order: the fingerprint, then the secondary hash. An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
+An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
 
-Each project stores its `grouping_version`. A new version does not split the existing issues.
+**A change of the rules.** The issues have the hashes in the database, so a change of a hash needs a new internal version (`grouping::Version`). The owner never sees the version and never selects it. All the projects use the rules of the server after the upgrade.
+
+- The old rules stay in the code, and they never change. `tests/fixtures/grouping/pinned.jsonl` pins the hashes of each version.
+- When an event has a new hash, the ingest computes its old hash and looks for the old issue (`ingest/store/old_issues.rs`). The old issue takes the new hash and the new version. It keeps its id, so it keeps its status, mute, comments, assignee, counts and links. It takes the title and the culprit of the event, because an issue with two causes can have the title of the other one. An event of a browser key can take only an old issue with the platform `javascript`, because each visitor can read the key. It does not change the title and the culprit. On another old issue, the event changes no hash and no title. It counts, and it can open a resolved issue again, as before the upgrade.
+- One old issue can have two causes. The first event takes the issue. The event of the other cause then finds no old issue, and it makes a new one.
+- The condition `grouping_version < ?` in the `UPDATE` lets only one writer take the issue. When two writers give one hash to two old issues on Postgres, the unique index refuses the second one. That event then goes to the first issue.
+- The worker asks the database one time for each project if it has old issues, and keeps the answer in memory. A project with no old issue never runs the old rules. An event of a known issue never runs them.
+
+`projects.grouping_version` has no reader now. The column stays, because v0.9.2 reads it after a downgrade.
 
 ---
 

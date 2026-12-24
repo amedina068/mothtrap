@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ingest_core::grouping;
+use ingest_core::grouping::{self, Version};
 use ingest_core::model::{Event, Frame};
 use ingest_core::symbolicate::{self, Maps, NoMaps, SourceMap};
 use serde_json::{Value, json};
@@ -208,9 +208,42 @@ fn the_grouping_of_symbolicated_events_is_the_same_across_bundle_names() {
     );
 
     assert_eq!(
-        grouping::group(&first).fingerprint,
-        grouping::group(&second).fingerprint
+        grouping::hashes(&first, Version::One),
+        grouping::hashes(&second, Version::One)
     );
+}
+
+/// A map can have no original source, and a source with all its code on one line opens no scope. Then
+/// the name in the bundle tells the function, but only when a person wrote it.
+#[test]
+fn a_name_that_a_person_wrote_counts_when_the_source_gives_no_scope() {
+    let one_line = "class UsersService { findProfile() { query(); } findInvoices() { query(); } }";
+    let hash = |source: Option<&str>, function: &str| {
+        let mut builder = sourcemap::SourceMapBuilder::new(None);
+        builder.add(0, 0, 0, 0, Some("src/users.js"), None, false);
+        builder.set_source_contents(0, source);
+        let mut bytes = Vec::new();
+        builder.into_sourcemap().to_writer(&mut bytes).unwrap();
+        let map = Arc::new(symbolicate::parse(&bytes).unwrap());
+
+        let mut event = js_event(json!({ "exception": { "values": [{
+            "type": "Error",
+            "value": "No row",
+            "stacktrace": { "frames": [
+                { "abs_path": URL, "filename": URL, "lineno": 1, "colno": 1, "in_app": true, "function": function },
+            ] },
+        }] } }));
+        let mut maps = ByName(HashMap::from([("~/build/assets/app-3f9c2a1b.js".to_owned(), map)]));
+        assert_eq!(symbolicate::symbolicate(&mut event, &mut maps), 1);
+        grouping::group(&event).fingerprint
+    };
+    for source in [None, Some(one_line)] {
+        let [profile, invoices] =
+            ["UsersService.findProfile", "UsersService.findInvoices"].map(|name| hash(source, name));
+        assert_ne!(profile, invoices, "{source:?}");
+        assert_eq!(hash(source, "t"), hash(source, "nt"), "{source:?}");
+    }
+    assert_eq!(hash(Some(one_line), "e.abc"), hash(Some(one_line), "xyz"));
 }
 
 #[test]
@@ -229,6 +262,43 @@ fn a_frame_on_a_line_with_no_mapping_stays_minified() {
     let mut maps = ByName(HashMap::from([(URL.to_owned(), map())]));
 
     assert_eq!(symbolicate::symbolicate(&mut event, &mut maps), 0);
+}
+
+/// A map with the name `~/app.js` serves each host. A visitor can send one frame for each host, and
+/// each frame has the scope with one read of the source.
+#[test]
+fn the_frames_of_2500_hosts_read_the_source_one_time() {
+    struct EachHost(Arc<SourceMap>);
+    impl Maps for EachHost {
+        fn map_for(&mut self, _url: &str, _debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+            Some(Arc::clone(&self.0))
+        }
+    }
+    // One read of this source needs more than a tenth of the work of an event.
+    let source = format!("function pay() {{\n{}  boom();\n}}\n", "  a();\n".repeat(9_000));
+    let map = json!({
+        "version": 3, "sources": ["pay.ts"], "sourcesContent": [source], "names": [], "mappings": "AAyyRA",
+    });
+    let map = Arc::new(symbolicate::parse(map.to_string().as_bytes()).unwrap());
+    let line = map.lookup_token(0, 0).unwrap().get_src_line();
+    assert_eq!(source.lines().nth(line as usize), Some("  boom();"), "line {line}");
+
+    let mut event = js_event(json!({}));
+    let stack = event.exception.as_mut().unwrap().values[0].stacktrace.as_mut().unwrap();
+    let frame = stack.frames[6].clone();
+    stack.frames = (0..2_500)
+        .map(|host| Frame {
+            abs_path: Some(format!("https://h{host}.test/app.js")),
+            lineno: Some(1),
+            colno: Some(1),
+            ..frame.clone()
+        })
+        .collect();
+
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut EachHost(map)), 2_500);
+    for frame in frames(&event) {
+        assert_eq!(frame.notes.scope.as_ref().unwrap().parts, ["pay"]);
+    }
 }
 
 /// The parse of a map of about 5 MB and 100 lookups. Run it with
