@@ -108,11 +108,11 @@ Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
 
 The rules that put events into issues are new. There is nothing to configure, and the old issues continue. `docs/event-model.md`, "Grouping", gives the rules.
 
-- **The old issues.** The next event of an old error goes to its old issue. The issue keeps its id, status, mute, comments, assignee, count and links. It takes the title and the culprit of that event.
+- **The old issues.** The next event of an old error goes to its old issue. The issue keeps its id, status, mute, comments, assignee, count and links. It takes the title and the culprit of that event. An event of a browser key changes no title and no culprit, because each visitor of the page can read the key.
 - **An old issue with two causes.** The first cause that comes keeps the issue. The other cause makes a new issue with its alert.
 - **Some old issues with one cause.** The new rules can join them. Then one of them gets the new events, and the others get no more events. Resolve the others.
 - **More issues than before.** Two services on two ports of one host, two exit codes, two HTTP statuses, two routes with functions that have no name, and two jobs that fail in the framework no longer share an issue.
-- **Fewer issues than before.** Another id, URL path, email, duration or value of an SQL query in a message does not make a new issue.
+- **Fewer issues than before.** Another long id, URL path, email, duration or value of an SQL query in a message does not make a new issue. Some ids, mostly short ones, can still make their own issue, for example `ord_abXkQp` or `K7QX2MPA`.
 - **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
 Read the Unreleased section of [CHANGELOG.md](../CHANGELOG.md) for the full list.

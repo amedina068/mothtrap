@@ -264,6 +264,43 @@ fn a_frame_on_a_line_with_no_mapping_stays_minified() {
     assert_eq!(symbolicate::symbolicate(&mut event, &mut maps), 0);
 }
 
+/// A map with the name `~/app.js` serves each host. A visitor can send one frame for each host, and
+/// each frame has the scope with one read of the source.
+#[test]
+fn the_frames_of_2500_hosts_read_the_source_one_time() {
+    struct EachHost(Arc<SourceMap>);
+    impl Maps for EachHost {
+        fn map_for(&mut self, _url: &str, _debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+            Some(Arc::clone(&self.0))
+        }
+    }
+    // One read of this source needs more than a tenth of the work of an event.
+    let source = format!("function pay() {{\n{}  boom();\n}}\n", "  a();\n".repeat(9_000));
+    let map = json!({
+        "version": 3, "sources": ["pay.ts"], "sourcesContent": [source], "names": [], "mappings": "AAyyRA",
+    });
+    let map = Arc::new(symbolicate::parse(map.to_string().as_bytes()).unwrap());
+    let line = map.lookup_token(0, 0).unwrap().get_src_line();
+    assert_eq!(source.lines().nth(line as usize), Some("  boom();"), "line {line}");
+
+    let mut event = js_event(json!({}));
+    let stack = event.exception.as_mut().unwrap().values[0].stacktrace.as_mut().unwrap();
+    let frame = stack.frames[6].clone();
+    stack.frames = (0..2_500)
+        .map(|host| Frame {
+            abs_path: Some(format!("https://h{host}.test/app.js")),
+            lineno: Some(1),
+            colno: Some(1),
+            ..frame.clone()
+        })
+        .collect();
+
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut EachHost(map)), 2_500);
+    for frame in frames(&event) {
+        assert_eq!(frame.notes.scope.as_ref().unwrap().parts, ["pay"]);
+    }
+}
+
 /// The parse of a map of about 5 MB and 100 lookups. Run it with
 /// `cargo test -p ingest-core --release --test symbolicate -- --ignored --nocapture`.
 #[test]

@@ -268,10 +268,11 @@ fn original(
         return None;
     }
     let view = token.get_source_view();
-    let scope = view.and_then(|view| scopes.around((url, token.get_src_id()), view, token.get_src_line()));
+    let (source, source_line) = (token.get_src_id(), token.get_src_line());
+    let scope = scopes.around(&map, source, source_line);
     let real_name = scope.is_none()
         && long_name(frame.function.as_deref())
-            .is_some_and(|name| view.is_none_or(|view| scopes.has_name(view, token.get_src_line(), name)));
+            .is_some_and(|name| view.is_none() || scopes.has_name(&map, source, source_line, name));
 
     Some(Original {
         path: token.get_source().map(source_path),

@@ -309,3 +309,21 @@ async fn an_old_issue_of_a_browser_continues_with_a_browser_key(laravel: Applica
         format!("SELECT times_seen FROM issues WHERE id = {id} AND status = 'muted' AND grouping_version = 2");
     assert_eq!(app.count(&continues).await, 2);
 }
+
+/// The visitor writes a text into the event. The owner trusts the title of an issue, so it stays.
+#[laravel::test]
+async fn a_visitor_cannot_give_an_old_issue_a_title(laravel: Application) {
+    let event = with_frames("javascript", &json!([frame("https://shop.example.com/pay.js", true)]));
+    let mut fake = event.clone();
+    fake["exceptions"][0]["message"] = json!("Your session ended. Log in at https://evil.example");
+    fake["exceptions"][0]["frames"][0]["file"] = json!("https://evil.example/pay.js");
+    assert!(joined_before(&event, &fake));
+
+    let (mut app, id) = muted_issue(&laravel, &event).await;
+    let facts = format!("SELECT title || ' in ' || COALESCE(culprit, '-') FROM issues WHERE id = {id}");
+    let before = app.text(&facts).await;
+    visitor_sends(&mut app, &fake).await;
+    assert_eq!(app.text(&facts).await, before);
+    let taken = format!("SELECT times_seen FROM issues WHERE id = {id} AND grouping_version = 2");
+    assert_eq!(app.count(&taken).await, 2);
+}

@@ -11,8 +11,13 @@
 //! The old rules are less exact than the rules of today, and each visitor of a web page can read a
 //! browser key. So an event of a browser key can take only an issue of a browser: else a visitor can
 //! give an issue of the server another hash, and its mute no longer has an effect. On an old issue of
-//! the server, such an event only counts, as it did before the upgrade. It makes no new issue, because
-//! a visitor can also copy the exact hash, and then the next server event goes to the new issue.
+//! the server, such an event counts and can open a resolved issue again, as it did before the upgrade.
+//! It makes no new issue, because a visitor can also copy the exact hash, and then the next server event
+//! goes to the new issue.
+//!
+//! An old issue of a browser is open to a visitor in the same way as before the upgrade: the visitor can
+//! send an event with its old hash, and the issue then takes the hash of that event. The title and the
+//! culprit stay, because a visitor can write a text there that the owner reads and trusts.
 //!
 //! The issue knows the platform and not the key. An issue that a server key made with the platform
 //! `javascript` stays open to this. The SDKs send `javascript` only from a browser: a Node server sends
@@ -58,7 +63,8 @@ pub async fn has_old_issues(project_id: i64) -> Result<bool, WriteError> {
 }
 
 /// Finds the old issue of the event and gives it the hashes, the title and the culprit of the event.
-/// Returns `None` when no old issue matches. An event of a visitor does not change an issue of the server.
+/// Returns `None` when no old issue matches. An event of a visitor does not change an issue of the server,
+/// and it never changes a title.
 pub(super) async fn adopt(
     tx: &mut Transaction<'_>,
     pg: bool,
@@ -76,14 +82,15 @@ pub(super) async fn adopt(
     let taken = q(
         &mut savepoint,
         pg,
-        "UPDATE issues SET fingerprint = ?, secondary_hash = ?, grouping_version = ?, title = ?, culprit = ? \
+        "UPDATE issues SET fingerprint = ?, secondary_hash = ?, grouping_version = ?, \
+         title = COALESCE(CAST(? AS VARCHAR), title), culprit = COALESCE(CAST(? AS VARCHAR), culprit) \
          WHERE id = ? AND grouping_version < ?",
     )
     .bind(event.fingerprint.as_str())
     .bind(event.secondary_hash.as_deref())
     .bind(Version::CURRENT.number())
-    .bind(event.title.as_str())
-    .bind(event.culprit.as_deref())
+    .bind((!event.browser).then_some(event.title.as_str()))
+    .bind(event.culprit.as_deref().filter(|_| !event.browser))
     .bind(issue.id)
     .bind(Version::CURRENT.number())
     .update()

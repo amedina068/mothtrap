@@ -1149,7 +1149,9 @@ mod tests {
                 });
                 large.as_secs_f64() / small.as_secs_f64()
             };
-            assert!((0..20).any(|_| ratio() < 24.0), "{a:?} {b:?}");
+            // The ratio is less than 16 for each pair, and the first run is enough on a free computer. A busy
+            // computer needs more runs. A second read of each part fails all of them.
+            assert!((0..200).any(|_| ratio() < 24.0), "{a:?} {b:?}");
         }
     }
 

@@ -5,27 +5,16 @@
 //! The reader has no parser. It goes up from the line and reads the lines with less space at their
 //! start: in a formatted file, these lines open the functions and the classes around the line.
 
-use std::collections::HashMap;
+mod lines;
 
-use sourcemap::SourceView;
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
+use lines::{Above, Work, indent};
+use sourcemap::{SourceMap, SourceView};
 
 use crate::limits::MAX_SYMBOL_CHARS;
 use crate::normalize::cut;
-
-/// The work for one frame: one unit for each line, for each space at its start and for each
-/// `BYTES_OF_ONE_UNIT` of its text. It is about 4,000 lines of usual code. The limit is a count and not
-/// a time, so a slow server gives the same hash.
-const MAX_WORK: usize = 32 * 1024;
-
-/// The work for one event. An event can have 2,500 frames, and a visitor of a web page can send it.
-/// When it is used up, the older frames have no scope, and their source line tells the function.
-const MAX_EVENT_WORK: usize = 8 * MAX_WORK;
-
-const BYTES_OF_ONE_UNIT: usize = 64;
-const BYTES_OF_A_NAME_UNIT: usize = 16;
-
-/// The text before a line where the reader searches a name.
-const MAX_SEARCH_BYTES: usize = 64 * 1024;
 
 /// The most functions and classes of one frame.
 const MAX_PARTS: usize = 16;
@@ -81,14 +70,17 @@ impl Scope {
     }
 }
 
-/// The text of the line, with the lines before it that start the call: a formatter writes `app.post(`,
+/// The text of the line, with the lines above it that start the call: a formatter writes `app.post(`,
 /// `'/cart',` and `async (req, res) => {` on three lines.
-fn statement<'a>(before: impl Iterator<Item = &'a str>, text: &str) -> String {
-    /// The most lines before the line.
+fn statement(mut above: Above<'_>, text: &str, work: &mut Work) -> String {
+    /// The most lines above the line.
     const MAX_LINES: usize = 3;
 
     let mut whole = text.to_owned();
-    for line in before.take(MAX_LINES).map(str::trim) {
+    for _ in 0..MAX_LINES {
+        let Some(line) = above.next(work).map(str::trim) else {
+            break;
+        };
         if !line.ends_with([',', '(']) || line.len() > MAX_SYMBOL_CHARS {
             break;
         }
@@ -110,60 +102,79 @@ enum Opened {
     NoName,
 }
 
+/// A line of a source: the address of the map, the number of the source in the map, and the line.
+type Place = (usize, u32, u32);
+
 /// Reads the scopes of the frames of one event. It reads each line one time, because a recursion has
 /// the same line in many frames.
+///
+/// The key is the map and not the URL of the script. One map can serve each host, and a visitor can send
+/// a frame for each of 2,500 hosts.
 #[derive(Default)]
 pub struct Scopes {
-    /// By the URL of the script, the number of the source in its map, and the line.
-    found: HashMap<(String, u32, u32), Option<Scope>>,
-    work: usize,
+    found: HashMap<Place, Option<Scope>>,
+    names: HashMap<(Place, String), bool>,
+    /// The maps of the keys. A `Weak` keeps the address of a map that the cache of the worker drops, so
+    /// no other map gets it during the event.
+    maps: HashMap<usize, Weak<SourceMap>>,
+    work: Work,
 }
 
 impl Scopes {
     /// The scope of a line, which counts from 0. `None` when no function and no class is around it.
-    pub fn around(&mut self, (url, source): (&str, u32), view: &SourceView, line: u32) -> Option<Scope> {
-        let key = (url.to_owned(), source, line);
-        if let Some(scope) = self.found.get(&key) {
+    pub fn around(&mut self, map: &Arc<SourceMap>, source: u32, line: u32) -> Option<Scope> {
+        let place = self.place(map, source, line);
+        if let Some(scope) = self.found.get(&place) {
             return scope.clone();
         }
-        if self.work >= MAX_EVENT_WORK {
+        if !self.work.next_frame() {
             return None;
         }
-        let (scope, work) = around(view, line).unwrap_or_default();
-        self.work += work;
-        self.found.insert(key, scope.clone());
+        let view = map.get_source_view(source)?;
+        let scope = around(view, line, &mut self.work);
+        self.found.insert(place, scope.clone());
         scope
     }
 
     /// True when the source has the name as a full word, in the line or in the text before it.
-    pub fn has_name(&mut self, view: &SourceView, line: u32, name: &str) -> bool {
-        if self.work >= MAX_EVENT_WORK {
+    pub fn has_name(&mut self, map: &Arc<SourceMap>, source: u32, line: u32, name: &str) -> bool {
+        let key = (self.place(map, source, line), name.to_owned());
+        if let Some(found) = self.names.get(&key) {
+            return *found;
+        }
+        if !self.work.next_frame() {
             return false;
         }
-        // A search needs less time for a byte than the reader of the scopes.
-        self.work += MAX_SEARCH_BYTES.min(view.source().len()) / 4 + 1;
-        has_name(view, line, name)
+        let texts = map
+            .get_source_view(source)
+            .and_then(|view| lines::near(view, line, &mut self.work));
+        let found = texts.is_some_and(|texts| texts.iter().any(|text| has_word(text, name)));
+        self.names.insert(key, found);
+        found
+    }
+
+    fn place(&mut self, map: &Arc<SourceMap>, source: u32, line: u32) -> Place {
+        let address = Arc::as_ptr(map).addr();
+        self.maps.entry(address).or_insert_with(|| Arc::downgrade(map));
+        (address, source, line)
     }
 }
 
-/// The scope of a line, and the work of the read.
-fn around(view: &SourceView, line: u32) -> Option<(Option<Scope>, usize)> {
-    let (before, own) = split_at_line(view, line)?;
+/// The scope of a line.
+fn around(view: &SourceView, line: u32, work: &mut Work) -> Option<Scope> {
+    let (own, mut above) = lines::at(view, line, work)?;
     let mut inner = indent(own);
     let mut parts = Vec::new();
     let mut named = false;
     // The last line of a signature with several lines, for example `): Promise<Cart> {`. The line that
     // starts it does not end with a brace.
     let mut end = None;
-    let mut work = 0;
 
-    let mut lines = before.lines().rev();
-    while let Some(raw) = lines.next() {
+    while inner > 0
+        && parts.len() < MAX_PARTS
+        && let Some(raw) = above.next(work)
+    {
         let space = indent(raw);
-        work += space + 1 + raw.len() / BYTES_OF_ONE_UNIT;
-        if inner == 0 || work > MAX_WORK || parts.len() == MAX_PARTS {
-            break;
-        }
         if space >= inner {
             continue;
         }
@@ -179,8 +190,7 @@ fn around(view: &SourceView, line: u32) -> Option<(Option<Scope>, usize)> {
             continue;
         }
         inner = space;
-        // The search for the name reads the line some times more.
-        work += text.len() / BYTES_OF_A_NAME_UNIT;
+        work.search_name(text);
         let end = end.take();
         if (end.is_some() || opens_block(text))
             && let Some(opened) = opened(text, end)
@@ -188,7 +198,7 @@ fn around(view: &SourceView, line: u32) -> Option<(Option<Scope>, usize)> {
             let (function, part) = match opened {
                 Opened::Function(name) => (true, name),
                 Opened::Other(name) => (false, name),
-                Opened::NoName => (false, statement(lines.clone(), text)),
+                Opened::NoName => (false, statement(above.clone(), text, work)),
             };
             if parts.is_empty() {
                 named = function && !holds_function(own);
@@ -197,24 +207,7 @@ fn around(view: &SourceView, line: u32) -> Option<(Option<Scope>, usize)> {
         }
     }
     parts.reverse();
-    Some(((!parts.is_empty()).then_some(Scope { parts, named }), work))
-}
-
-fn has_name(view: &SourceView, line: u32, name: &str) -> bool {
-    let Some((before, own)) = split_at_line(view, line) else {
-        return false;
-    };
-    let start = before.floor_char_boundary(before.len().saturating_sub(MAX_SEARCH_BYTES));
-    let own = own.get(..own.floor_char_boundary(MAX_SEARCH_BYTES)).unwrap_or(own);
-    has_word(own, name) || has_word(before.get(start..).unwrap_or_default(), name)
-}
-
-/// The text before the line, and the line.
-fn split_at_line(view: &SourceView, line: u32) -> Option<(&str, &str)> {
-    let own = view.get_line(line)?;
-    // The line is a part of the source, so the difference of the addresses is its place.
-    let start = own.as_ptr().addr() - view.source().as_ptr().addr();
-    Some((view.source().get(..start)?, own))
+    (!parts.is_empty()).then_some(Scope { parts, named })
 }
 
 /// True when the text has the name as a full word.
@@ -224,14 +217,6 @@ fn has_word(text: &str, name: &str) -> bool {
         let after = text.get(start + name.len()..).and_then(|text| text.chars().next());
         !before.is_some_and(is_name_char) && !after.is_some_and(is_name_char)
     })
-}
-
-/// The bytes of space at the start of a line.
-fn indent(line: &str) -> usize {
-    line.bytes()
-        .take(MAX_WORK)
-        .take_while(|byte| matches!(byte, b' ' | b'\t'))
-        .count()
 }
 
 fn is_comment(text: &str) -> bool {
@@ -320,18 +305,34 @@ fn opened(text: &str, end: Option<&str>) -> Option<Opened> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    use super::lines::{MAX_EVENT_WORK, MAX_SEARCH_BYTES, MAX_WORK};
     use super::*;
+    use crate::symbolicate::parse;
 
-    const FILE: (&str, u32) = ("https://shop.example.com/app.js", 0);
+    /// A map with one source.
+    fn map(source: &str) -> Arc<SourceMap> {
+        let map =
+            json!({ "version": 3, "names": [], "sources": ["a.ts"], "sourcesContent": [source], "mappings": "AAAA" });
+        Arc::new(parse(map.to_string().as_bytes()).unwrap())
+    }
 
-    /// The scope of the line with the mark `!`.
-    fn scope(source: &str) -> Option<Scope> {
+    /// The number of the line with the mark `!`.
+    fn marked(source: &str) -> u32 {
         let line = source.lines().take_while(|line| !line.contains('!')).count();
-        Scopes::default().around(
-            FILE,
-            &SourceView::from_string(source.to_owned()),
-            u32::try_from(line).ok()?,
-        )
+        u32::try_from(line).unwrap()
+    }
+
+    /// The scope of the line with the mark `!`, and the work of its read.
+    fn read(source: &str) -> (Option<Scope>, usize) {
+        let mut scopes = Scopes::default();
+        let scope = scopes.around(&map(source), 0, marked(source));
+        (scope, scopes.work.units())
+    }
+
+    fn scope(source: &str) -> Option<Scope> {
+        read(source).0
     }
 
     fn name(source: &str) -> Option<String> {
@@ -438,13 +439,9 @@ mod tests {
     fn a_large_file_has_a_limit() {
         for line in ["  a();\n", "\n", &format!("{}\n", " ".repeat(5_000)), "      }) {\n"] {
             let source = format!("function a() {{\n{}  x!;", line.repeat(2_000_000 / line.len()));
-            let view = SourceView::from_string(source);
-            let last = u32::try_from(view.line_count() - 1).unwrap();
-            let start = std::time::Instant::now();
-            for _ in 0..50 {
-                assert_eq!(Scopes::default().around(FILE, &view, last), None);
-            }
-            assert!(start.elapsed().as_secs() < 5, "{line:?}: {:?}", start.elapsed());
+            let (scope, work) = read(&source);
+            assert_eq!(scope, None);
+            assert!(work < 2 * MAX_WORK, "{line:?}: {work}");
         }
     }
 
@@ -461,25 +458,101 @@ mod tests {
         assert_eq!(name(&source(300)), None);
     }
 
+    /// Each place where the reader reads a line has a long line here. `lines` has the only way to the text
+    /// of a line, and this test fails when a way has no cost.
+    #[test]
+    fn each_read_of_a_line_counts() {
+        const LONG: usize = 256 * 1024;
+        let long = "a".repeat(LONG);
+        let wide = "\u{3000}".repeat(LONG / 3);
+        for (place, source) in [
+            ("the line of the frame", format!("function pay() {{\n  x!{long}")),
+            ("a line of the function", format!("function pay() {{\n  {long}\n  x!;")),
+            ("a comment", format!("function pay() {{\n// {long}\n  x!;")),
+            (
+                "the end of a signature",
+                format!("function pay(\n) {{ // {long}\n  x!;"),
+            ),
+            (
+                "the line that opens the function",
+                format!("function pay(a = '{long}') {{\n  x!;"),
+            ),
+            ("the line above a call", format!("{long}(\non(() => {{\n  x!;")),
+            (
+                "the second line above a call",
+                format!("{long}(\na,\non(() => {{\n  x!;"),
+            ),
+            (
+                "the third line above a call",
+                format!("{long}(\na,\nb,\non(() => {{\n  x!;"),
+            ),
+            ("the space above a call", format!("x{wide}\na,\non(() => {{\n  x!;")),
+        ] {
+            let (_, work) = read(&source);
+            assert!(work >= LONG / 64, "{place}: {work}");
+        }
+
+        let source = format!("{long}\nx!{long}");
+        let mut scopes = Scopes::default();
+        scopes.has_name(&map(&source), 0, 1, "pay");
+        assert!(scopes.work.units() >= 2 * MAX_SEARCH_BYTES / 64);
+    }
+
+    /// Nobody reads a line that uses up the work of its frame.
+    #[test]
+    fn a_very_long_line_ends_the_frame() {
+        let long = "a".repeat(3 * MAX_WORK * 64);
+        assert_eq!(scope(&format!("function pay() {{\n  x!{long}")), None);
+        let (scope, work) = read(&format!("{long}(\n{long}(\non(() => {{\n  x!;"));
+        assert_eq!(scope.unwrap().parts, ["on(() => {"]);
+        assert!(work < 4 * MAX_WORK, "{work}");
+    }
+
     #[test]
     fn the_frames_of_one_event_share_one_limit() {
         let lines = 40_000;
-        let source = format!("function pay() {{\n{}}}\n", "  a();\n".repeat(lines));
-        let view = SourceView::from_string(source);
+        let map = map(&format!("function pay() {{\n{}}}\n", "  a();\n".repeat(lines)));
         let mut scopes = Scopes::default();
-        let near = scopes.around(FILE, &view, 2);
+        let near = scopes.around(&map, 0, 2);
         assert_eq!(near.as_ref().and_then(Scope::name).as_deref(), Some("pay"));
+        assert!(scopes.has_name(&map, 0, 2, "pay"));
 
         // 2,500 frames deep in the file use up the work...
         for line in 20_000..22_500 {
-            assert_eq!(scopes.around(FILE, &view, line), None);
-            assert!(!scopes.has_name(&view, line, "refund"));
+            assert_eq!(scopes.around(&map, 0, line), None);
+            assert!(!scopes.has_name(&map, 0, line, "refund"));
         }
-        assert!(scopes.work < MAX_EVENT_WORK + MAX_SEARCH_BYTES, "{}", scopes.work);
+        let work = scopes.work.units();
+        assert!(work < MAX_EVENT_WORK + 2 * MAX_WORK, "{work}");
 
         // ...a known line still has its scope, and a new line has none.
-        assert_eq!(scopes.around(FILE, &view, 2), near);
-        assert_eq!(scopes.around(FILE, &view, 3), None);
-        assert!(!scopes.has_name(&view, 3, "pay"));
+        assert_eq!(scopes.around(&map, 0, 2), near);
+        assert!(scopes.has_name(&map, 0, 2, "pay"));
+        assert_eq!(scopes.around(&map, 0, 3), None);
+        assert!(!scopes.has_name(&map, 0, 3, "pay"));
+        assert_eq!(scopes.work.units(), work);
+    }
+
+    /// The worker gives the same map for each host, and the cache of the worker can drop a map during the
+    /// event.
+    #[test]
+    fn a_line_of_a_map_has_one_read() {
+        let mut scopes = Scopes::default();
+        let cart = map("function pay() {\n  x!;");
+        scopes.around(&cart, 0, 1);
+        scopes.has_name(&cart, 0, 1, "pay");
+        let work = scopes.work.units();
+        for _ in 0..2_500 {
+            assert_eq!(scopes.around(&Arc::clone(&cart), 0, 1).unwrap().parts, ["pay"]);
+            assert!(scopes.has_name(&Arc::clone(&cart), 0, 1, "pay"));
+        }
+        assert_eq!(scopes.work.units(), work);
+
+        drop(cart);
+        for index in 0..100 {
+            let name = format!("load{index}");
+            let other = map(&format!("function {name}() {{\n  x!;"));
+            assert_eq!(scopes.around(&other, 0, 1).unwrap().parts, [name]);
+        }
     }
 }
