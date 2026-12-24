@@ -18,6 +18,9 @@ pub struct Project {
     pub scrub_defaults: bool,
     pub scrub_rules: Option<serde_json::Value>,
     pub rate_limit_per_minute: Option<i32>,
+    /// The events of one issue each minute that keep their details. The other events of the issue
+    /// only count. `None` means no limit.
+    pub issue_limit_per_minute: Option<i32>,
     #[default]
     pub event_retention_days: i16,
     /// Set by a delete. The dashboard hides the project, and the `PurgeProject` job removes it.
@@ -51,6 +54,7 @@ impl ProjectFactory {
             platform: None::<String>,
             scrub_rules: None::<serde_json::Value>,
             rate_limit_per_minute: 1000,
+            issue_limit_per_minute: 100,
         })
     }
 }

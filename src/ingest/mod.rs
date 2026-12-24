@@ -7,33 +7,42 @@
 //! A handler checks the key, decodes the body, applies the rate limits, writes the event to the
 //! disk spool, and answers. The handler never writes to the database. The `ingest-worker` tick
 //! (`pipeline::worker`) reads the spool and writes the events to the database in batches. The
-//! `ingest-keys` tick reloads the key cache and writes `project_keys.last_used_at`.
+//! `ingest-keys` tick reloads the key cache and writes `project_keys.last_used_at`. The
+//! `ingest-counts` tick puts the repeats of the loops into the spool (`http::issue_limit`), and the
+//! `ingest-losses` tick writes the counts of the lost events (`losses`).
 //!
 //! A handler checks the key before it decodes the body. The decompression and the parse run on
-//! the blocking threads, and a semaphore limits the decodes that run at the same time
-//! (`AppState::decode`). The normalization, the PII scrub and the grouping of the worker also run
-//! on a blocking thread. `ingest-core` has that code.
+//! the blocking threads, and the slots limit the decodes that run at the same time, for the server
+//! and for each project (`decode`). The normalization, the PII scrub and the grouping of the worker
+//! also run on a blocking thread. `ingest-core` has that code.
 
 pub mod config;
 pub mod dead_letter;
+pub mod decode;
 pub mod http;
 pub mod keys;
+pub mod losses;
 pub mod metrics;
 pub mod pipeline;
 pub mod server_key_use;
 pub mod source_maps;
 pub mod store;
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use tokio::sync::Semaphore;
 
 use crate::ingest::config::Settings;
+use crate::ingest::decode::DecodeSlots;
+use crate::ingest::http::issue_limit::{Held, IssueLimiter, Signature};
 use crate::ingest::http::ratelimit::{FailureLimiter, RateLimiter};
+use crate::ingest::http::sign_budget::SignBudget;
 use crate::ingest::keys::KeyCache;
+use crate::ingest::losses::Losses;
 use crate::ingest::metrics::Metrics;
 use crate::ingest::pipeline::spool::Spool;
 use crate::ingest::pipeline::worker::{Runner, Worker, WorkerError};
@@ -45,10 +54,22 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const WORKER_TICK: &str = "ingest-worker";
 /// The name of the tick that reloads the key cache and writes `last_used_at`.
 pub const KEYS_TICK: &str = "ingest-keys";
+/// The name of the tick that puts the repeats of the loops into the spool.
+pub const COUNTS_TICK: &str = "ingest-counts";
+/// The name of the tick that writes the lost events. It is not a part of `ingest-counts`: this write
+/// can wait for the database, and the repeats must not wait with it.
+pub const LOSSES_TICK: &str = "ingest-losses";
+/// The name of the tick that starts to wait for the stop signal of the process.
+pub const STOP_TICK: &str = "ingest-stop";
 /// The time between two runs of the worker tick. A run writes until the spool is empty.
 pub const WORKER_INTERVAL: Duration = Duration::from_millis(50);
 /// The time between two checks of the key cache.
 pub const RELOAD_INTERVAL: Duration = Duration::from_secs(5);
+/// The time between two writes of the counts in memory. A process that is killed loses at most the
+/// counts of this time.
+pub const COUNTS_INTERVAL: Duration = Duration::from_secs(2);
+/// The time between two writes of the counts after the stop signal.
+const STOP_INTERVAL: Duration = Duration::from_millis(500);
 
 /// The source of the time. Tests use a fixed time.
 pub trait Clock: Send + Sync {
@@ -82,24 +103,17 @@ impl Clock for FixedClock {
     }
 }
 
-/// Why `AppState::decode` did not run the work.
-#[derive(Debug, PartialEq, Eq)]
-pub enum DecodeError {
-    /// No decode slot was free in time. The handler answers 429.
-    Busy,
-    /// The blocking task stopped with a panic.
-    Failed,
-}
-
 struct Inner {
     keys: KeyCache,
     limiter: RateLimiter,
+    issue_limiter: IssueLimiter,
+    losses: Losses,
     failures: FailureLimiter,
     default_rate_limit: Option<i64>,
     browser_rate_limit: Option<i64>,
     server_key_use: ServerKeyUse,
-    decode_slots: Arc<Semaphore>,
-    decode_wait: Duration,
+    decode_slots: DecodeSlots,
+    sign_budget: SignBudget,
     body_timeout: Duration,
     spool: Spool,
     metrics: Metrics,
@@ -136,6 +150,16 @@ impl AppState {
         &self.inner.limiter
     }
 
+    /// The limit for each issue at the door.
+    pub fn issue_limiter(&self) -> &IssueLimiter {
+        &self.inner.issue_limiter
+    }
+
+    /// The events that the ingest refused or dropped.
+    pub fn losses(&self) -> &Losses {
+        &self.inner.losses
+    }
+
     pub fn spool(&self) -> &Spool {
         &self.inner.spool
     }
@@ -165,22 +189,14 @@ impl AppState {
         }
     }
 
-    /// Runs the CPU work of a request (the decompression and the parse) on the blocking threads,
-    /// so the request threads stay free. A request waits at most `decode_wait` for one of the
-    /// decode slots.
-    pub async fn decode<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Result<T, DecodeError> {
-        let slots = Arc::clone(&self.inner.decode_slots);
-        let permit = tokio::time::timeout(self.inner.decode_wait, slots.acquire_owned())
-            .await
-            .map_err(|_| DecodeError::Busy)?
-            .map_err(|_| DecodeError::Busy)?;
-        tokio::task::spawn_blocking(move || {
-            let result = work();
-            drop(permit);
-            result
-        })
-        .await
-        .map_err(|_| DecodeError::Failed)
+    /// The slots of the CPU work of the requests.
+    pub fn decode_slots(&self) -> &DecodeSlots {
+        &self.inner.decode_slots
+    }
+
+    /// The budget of the signature work of each key.
+    pub fn sign_budget(&self) -> &SignBudget {
+        &self.inner.sign_budget
     }
 
     /// The time that a handler waits for one read of a request body.
@@ -203,6 +219,7 @@ impl AppState {
 pub struct Ingest {
     state: AppState,
     runner: tokio::sync::Mutex<Runner>,
+    watches_stop: AtomicBool,
     /// The temporary spool folder of a test app. It is removed with the service.
     _temp_dir: Option<tempfile::TempDir>,
 }
@@ -245,12 +262,14 @@ impl Ingest {
             inner: Arc::new(Inner {
                 keys,
                 limiter: RateLimiter::default(),
+                issue_limiter: IssueLimiter::default(),
+                losses: Losses::default(),
                 failures: FailureLimiter::default(),
                 default_rate_limit: settings.default_rate_limit,
                 browser_rate_limit: settings.browser_rate_limit,
                 server_key_use: ServerKeyUse::default(),
-                decode_slots: Arc::new(Semaphore::new(settings.decode_slots)),
-                decode_wait: settings.decode_wait,
+                decode_slots: DecodeSlots::new(settings.decode_slots, settings.decode_wait),
+                sign_budget: SignBudget::new(settings.sign_budget),
                 body_timeout: settings.body_timeout,
                 spool,
                 metrics: Metrics::default(),
@@ -262,6 +281,7 @@ impl Ingest {
         Ok(Self {
             state,
             runner: tokio::sync::Mutex::new(Runner::new(worker, settings.schema_poll)),
+            watches_stop: AtomicBool::new(false),
             _temp_dir: None,
         })
     }
@@ -305,9 +325,87 @@ impl Ingest {
     }
 
     /// Writes the spooled events until the spool is empty, with no wait and no schema check.
-    /// Returns the number of records. The tests use it.
+    /// Returns the number of records. The tests use it. It also writes the counts in memory, as the
+    /// `ingest-counts` and `ingest-losses` ticks do.
     pub async fn process(&self) -> Result<usize, WorkerError> {
-        self.runner.lock().await.worker().run_until_idle().await
+        self.flush_counts().await;
+        let count = self.runner.lock().await.worker().run_until_idle().await?;
+        self.flush_losses().await;
+        Ok(count)
+    }
+
+    /// Waits for the stop signal of the process in its own task. The first call starts the task.
+    ///
+    /// The framework waits for the open requests before it runs the ticks of the shutdown. When a
+    /// request is open for longer than `SERVER_SHUTDOWN_TIMEOUT`, these ticks do not run, and the
+    /// counts in memory are lost. So the task writes the counts at once, and each later event goes
+    /// into the spool. The task writes again until the process ends, for the requests that were open.
+    pub fn watch_stop(ingest: &Arc<Self>) {
+        if ingest.watches_stop.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let stop = match stop_signal() {
+            Ok(stop) => stop,
+            Err(error) => {
+                tracing::warn!(%error, "The ingest cannot wait for the stop signal. It writes the counts only at the end of a clean stop.");
+                return;
+            }
+        };
+        let ingest = Arc::clone(ingest);
+        laravel::task::spawn(async move {
+            stop.await;
+            ingest.state.issue_limiter().close();
+            // Two loops: a write to the database can wait, and the repeats must not wait with it.
+            let counts = async {
+                loop {
+                    ingest.flush_counts().await;
+                    tokio::time::sleep(STOP_INTERVAL).await;
+                }
+            };
+            let losses = async {
+                loop {
+                    ingest.flush_losses().await;
+                    tokio::time::sleep(STOP_INTERVAL).await;
+                }
+            };
+            tokio::join!(counts, losses)
+        });
+    }
+
+    /// The body of the `ingest-counts` tick: puts each held record of the loops into the spool. The
+    /// records of a project that the spool does not take stay in memory for the next run. It also
+    /// runs at shutdown.
+    pub async fn flush_counts(&self) {
+        let limiter = self.state.issue_limiter();
+        let mut projects: BTreeMap<i64, Vec<(Signature, Held)>> = BTreeMap::new();
+        for (signature, held) in limiter.take_held() {
+            projects
+                .entry(held.meta.project_id)
+                .or_default()
+                .push((signature, held));
+        }
+        for (project_id, held) in projects {
+            let records = held
+                .iter()
+                .map(|(_, held)| held.meta.record(&held.data))
+                .collect::<serde_json::Result<Vec<_>>>();
+            let written = match records {
+                Ok(records) => self.state.spool().append(project_id, records).await,
+                Err(error) => Err(std::io::Error::from(error).into()),
+            };
+            if let Err(error) = written {
+                tracing::warn!(%error, project_id, "The spool does not take the counts of the repeated events. The ingest tries again.");
+                limiter.restore(held);
+            }
+        }
+    }
+
+    /// The body of the `ingest-losses` tick: writes the counts of the lost events to the database. It
+    /// also runs at shutdown.
+    pub async fn flush_losses(&self) {
+        if let Err(error) = self.state.losses().flush().await {
+            tracing::warn!(%error, "The ingest cannot write the counts of the lost events. It tries again.");
+        }
     }
 
     /// The body of the `ingest-keys` tick: loads the key cache again when a key, a project or a
@@ -329,6 +427,35 @@ impl Ingest {
             tracing::warn!(%error, "The ingest cannot write the server keys that a browser page used.");
         }
     }
+}
+
+/// Registers the handlers of the signals that stop the server, and returns the wait for the first
+/// signal.
+#[cfg(unix)]
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let (mut terminate, mut interrupt, mut quit) = (
+        signal(SignalKind::terminate())?,
+        signal(SignalKind::interrupt())?,
+        signal(SignalKind::quit())?,
+    );
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+            _ = quit.recv() => {}
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    Ok(async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    })
 }
 
 /// The IP address of the client as text, or `None` when the server does not know it. The kernel

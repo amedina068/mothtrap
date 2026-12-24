@@ -37,6 +37,7 @@ function row(overrides: Partial<IssueRow> = {}): IssueRow {
         resolved_in_next_release: false,
         muted_until: null,
         times_seen: 1240,
+        times_sampled: 0,
         users_seen: 86,
         first_seen: '2026-12-01T10:00:00Z',
         last_seen: '2026-12-12T09:30:00Z',
@@ -62,6 +63,26 @@ describe('IssueTable', () => {
 
         expect(screen.getByText('MOTH-7')).toBeInTheDocument();
         expect(screen.getByText('MOTH-8')).toBeInTheDocument();
+    });
+
+    it('says that the users of a sampled issue are at least a number', () => {
+        const { rerender } = render(
+            <IssueTable
+                projectId={2}
+                issues={[row({ times_sampled: 900 })]}
+                filters={filters()}
+            />,
+        );
+
+        expect(screen.getByText('at least 86 users')).toBeInTheDocument();
+        expect(
+            screen.getByRole('cell', { name: 'at least 86' }),
+        ).toBeInTheDocument();
+
+        rerender(
+            <IssueTable projectId={2} issues={[row()]} filters={filters()} />,
+        );
+        expect(screen.queryByText(/at least/)).not.toBeInTheDocument();
     });
 
     it('names the table by the status and the sort, and marks the sorted column', () => {

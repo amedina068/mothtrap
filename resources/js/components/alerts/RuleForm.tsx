@@ -26,7 +26,7 @@ import type { ProjectRef } from '@/types/projects';
 /** What a selected minimum level does for each trigger. */
 const LEVEL_HINTS: Record<AlertTrigger, string> = {
     new_issue:
-        'The rule also sends one alert when an issue gets worse and reaches this level, for at most 10 issues in 60 minutes.',
+        'The rule also sends one alert when an issue gets worse and reaches this level.',
     regression:
         'If the issue comes back below this level, the rule sends the alert when the issue reaches the level.',
     threshold: 'The rule counts only the events of this level or more severe.',
@@ -235,7 +235,7 @@ export function RuleForm({
                                     min={0}
                                     max={10080}
                                     required
-                                    hint="In this time, the rule sends at most one alert for each issue, and at most 10 alerts in total. With 0, the rule has no limit."
+                                    hint="In this time, the rule sends at most one alert for each issue. With 0, the rule has no cooldown."
                                     value={form.data.cooldown_minutes}
                                     error={errors.cooldown_minutes}
                                     onChange={(event) =>

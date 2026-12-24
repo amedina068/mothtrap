@@ -441,6 +441,7 @@ async fn the_issue_times_are_utc_with_a_z_and_an_issue_can_have_no_event(app: Ap
         .equals("detail.issue.last_seen", "2026-12-11T09:00:00Z")
         .equals("detail.issue.resolved_at", json!(null))
         .equals("detail.issue.times_seen", 12)
+        .equals("detail.issue.times_sampled", 0)
         .equals("detail.issue.users_seen", 4)
         .equals("detail.issue.assignee", json!(null))
         .equals("detail.event", json!(null))
@@ -470,14 +471,14 @@ async fn a_poll_reloads_only_the_counts(app: Application) -> laravel::Result<()>
 
     db::table("issues")
         .filter(col("id").eq(issue))
-        .update(db::values! { times_seen: 7, users_seen: 2, last_seen: at("2026-12-13 10:00:00") })
+        .update(db::values! { times_seen: 7, times_sampled: 4, users_seen: 2, last_seen: at("2026-12-13 10:00:00") })
         .await?;
 
     page.reload_only(&["counts"])
         .await
         .equals(
             "counts",
-            json!({ "times_seen": 7, "users_seen": 2, "last_seen": "2026-12-13T10:00:00Z" }),
+            json!({ "times_seen": 7, "times_sampled": 4, "users_seen": 2, "last_seen": "2026-12-13T10:00:00Z" }),
         )
         .missing("detail")
         .missing("members")

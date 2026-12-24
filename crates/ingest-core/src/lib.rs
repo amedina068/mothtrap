@@ -23,11 +23,13 @@
 )]
 
 pub mod deploy;
+pub mod finish;
 pub mod grouping;
 pub mod limits;
 pub mod model;
 pub mod normalize;
 pub mod scrub;
+pub mod signature;
 pub mod symbolicate;
 pub mod time;
 pub mod trim;

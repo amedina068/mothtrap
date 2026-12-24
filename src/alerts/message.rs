@@ -8,16 +8,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alerts::text;
-use crate::models::{Issue, IssueId, NotificationChannel, Project, ProjectId};
+use crate::models::{AlertRule, Issue, IssueId, NotificationChannel, Project, ProjectId, SignalKind};
+use crate::queries::issue_search::Sort;
 use crate::support::utc;
 
 /// The `type` of the test button.
 pub const KIND_TEST: &str = "test";
 
+/// The `type` of the message with the count of the alerts that a rule held.
+pub const KIND_HELD: &str = "alert.held";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertMessage {
-    /// `issue.new`, `issue.regression`, `issue.threshold`, `issue.escalation` or `test`. The
-    /// webhook also sends it in the `X-Mothtrap-Event` header.
+    /// `issue.new`, `issue.regression`, `issue.threshold`, `issue.escalation`, `alert.held` or
+    /// `test`. The webhook also sends it in the `X-Mothtrap-Event` header.
     #[serde(rename = "type")]
     pub kind: String,
     pub delivery_id: String,
@@ -28,7 +32,9 @@ pub struct AlertMessage {
     pub rule: Option<RulePart>,
     /// The data of the signal: `{"count": 120, "window_minutes": 60}` for a threshold, and
     /// `{"level": "fatal", "previous_level": "warning"}` for an escalation and for a regression that
-    /// raised the level. The last alert before the limit of the rule also has `rule_limit`.
+    /// raised the level. The message of the held alerts has no issue, and its data is
+    /// `{"count": 290, "window_minutes": 5, "url": "https://...", "issues": [...]}`. `issues` has at
+    /// most 5 `HeldIssue`.
     pub data: Value,
 }
 
@@ -49,6 +55,30 @@ pub struct IssuePart {
     pub first_seen: Option<String>,
     pub last_seen: Option<String>,
     pub url: String,
+}
+
+/// An issue that the message of the held alerts names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldIssue {
+    pub id: IssueId,
+    pub title: String,
+    pub level: String,
+    pub url: String,
+}
+
+impl HeldIssue {
+    /// The title in one line of a list.
+    pub fn short_title(&self) -> String {
+        text::limit(&text::one_line(&self.title), 120)
+    }
+}
+
+/// The alerts that a rule held in one window.
+pub struct HeldAlerts<'a> {
+    pub count: i32,
+    pub window_minutes: i64,
+    /// The issues to name, the highest level first.
+    pub issues: &'a [Issue],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -77,17 +107,6 @@ pub struct SignalParts<'a> {
     pub release: Option<String>,
     pub data: Value,
 }
-
-/// A line of its own in a message, with a link.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Notice {
-    pub text: String,
-    /// The issue list of the project.
-    pub url: String,
-}
-
-/// The text of the link of a notice.
-pub const NOTICE_LINK: &str = "See all the issues of the project";
 
 impl AlertMessage {
     /// The message of a signal. `rule_name` holds the names of the matched rules.
@@ -125,6 +144,57 @@ impl AlertMessage {
             }),
             rule: rule_name.map(|name| RulePart { name }),
             data: signal.data,
+        }
+    }
+
+    /// The one message for the alerts that a rule held in a window: their count, some of their issues,
+    /// and a link to the issue list of the project. The list has the environment of the rule, and it
+    /// starts with the newest issue for a rule for new issues.
+    pub fn held(project: &Project, rule: &AlertRule, held: &HeldAlerts<'_>) -> Self {
+        let mut query = form_urlencoded::Serializer::new(String::new());
+        if rule.trigger == SignalKind::NewIssue {
+            query.append_pair("sort", Sort::FirstSeen.as_str());
+        }
+        if let Some(environment) = &rule.environment {
+            query.append_pair("environment", environment);
+        }
+        let query = query.finish();
+        let list = format!("/projects/{}/issues", project.id);
+        let list = if query.is_empty() {
+            list
+        } else {
+            format!("{list}?{query}")
+        };
+        let issues: Vec<HeldIssue> = held
+            .issues
+            .iter()
+            .map(|issue| HeldIssue {
+                id: issue.id,
+                title: issue.title.clone(),
+                level: enum_name(&issue.level),
+                url: issue_url(project.id, issue.id),
+            })
+            .collect();
+
+        Self {
+            kind: KIND_HELD.to_owned(),
+            delivery_id: laravel::str::uuid().to_string(),
+            created_at: utc::iso(laravel::now().timestamp()),
+            project: Some(ProjectPart {
+                id: project.id,
+                name: project.name.clone(),
+            }),
+            issue: None,
+            event: None,
+            rule: Some(RulePart {
+                name: rule.name.clone(),
+            }),
+            data: serde_json::json!({
+                "count": held.count,
+                "window_minutes": held.window_minutes,
+                "url": crate::services::app_url::to(&list),
+                "issues": issues,
+            }),
         }
     }
 
@@ -183,6 +253,10 @@ impl AlertMessage {
                 data_text(&self.data, "previous_level"),
                 data_text(&self.data, "level"),
             ),
+            KIND_HELD if self.data.get("count").and_then(Value::as_i64) == Some(1) => {
+                format!("1 more alert in {project}")
+            }
+            KIND_HELD => format!("{} more alerts in {project}", data_text(&self.data, "count")),
             _ => format!("Alert in {project}"),
         }
     }
@@ -194,13 +268,25 @@ impl AlertMessage {
             return format!("The channel \"{channel}\" works. Real alerts will look like this.");
         }
 
+        if self.kind == KIND_HELD {
+            let (count, minutes) = (data_text(&self.data, "count"), data_text(&self.data, "window_minutes"));
+            let alerts = if count == "1" { "alert" } else { "alerts" };
+
+            return format!("The rule sent many alerts in {minutes} minutes. This message replaces {count} {alerts}.");
+        }
+
         text::limit(self.issue.as_ref().map_or("", |issue| issue.title.as_str()), 250)
     }
 
     /// The facts under the summary, as label and value pairs. An empty value is left out.
     pub fn facts(&self) -> Vec<(&'static str, String)> {
         let Some(issue) = &self.issue else {
-            return Vec::new();
+            return self
+                .rule
+                .iter()
+                .map(|rule| ("Rule", rule.name.clone()))
+                .filter(|(_, name)| !name.is_empty())
+                .collect();
         };
         let event = self.event.as_ref();
 
@@ -217,38 +303,37 @@ impl AlertMessage {
         .collect()
     }
 
-    /// The page that the alert opens: the event, else the issue.
+    /// The issues that the message of the held alerts names.
+    pub fn held_issues(&self) -> Vec<HeldIssue> {
+        self.data
+            .get("issues")
+            .filter(|_| self.kind == KIND_HELD)
+            .and_then(|issues| Vec::deserialize(issues).ok())
+            .unwrap_or_default()
+    }
+
+    /// The page that the alert opens: the event, else the issue. The message of the held alerts opens
+    /// the issue list.
     pub fn url(&self) -> Option<&str> {
         self.event
             .as_ref()
             .and_then(|event| event.url.as_deref())
             .or_else(|| self.issue.as_ref().map(|issue| issue.url.as_str()))
+            .or_else(|| {
+                self.data
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .filter(|_| self.kind == KIND_HELD)
+            })
     }
 
-    /// The notice that this alert is the last one before the limit of its rule. The senders show it
-    /// as a line of its own, because it is not a fact of the issue.
-    pub fn notice(&self) -> Option<Notice> {
-        let limit = self.data.get("rule_limit")?;
-        // The issue list is the parent of the issue page, `/projects/{project}/issues/{issue}`.
-        let (url, _) = self.issue.as_ref()?.url.rsplit_once('/')?;
-        let alerts = data_text(limit, "alerts");
-        let minutes = data_text(limit, "cooldown_minutes");
-        let text = if self.kind == "issue.threshold" {
-            format!(
-                "This is alert {alerts} of {alerts} for this rule in {minutes} minutes. The rule sends no alert for \
-                 more issues until the cooldown of an earlier alert ends."
-            )
+    /// The label of the link to `url`.
+    pub fn url_label(&self) -> &'static str {
+        if self.kind == KIND_HELD {
+            "Open the issue list"
         } else {
-            format!(
-                "This is alert {alerts} of {alerts} for issues that got worse in {minutes} minutes. The rule sends no \
-                 alert for more issues that get worse until an earlier alert is {minutes} minutes old."
-            )
-        };
-
-        Some(Notice {
-            text,
-            url: url.to_owned(),
-        })
+            "Open the issue"
+        }
     }
 
     /// The level of the issue, for the color of a Discord embed.

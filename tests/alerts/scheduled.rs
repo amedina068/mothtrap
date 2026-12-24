@@ -128,6 +128,37 @@ async fn it_deletes_in_batches(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The counts of the events with no details stay for the longest window of a threshold rule, and the
+/// lost events stay for 30 days.
+#[laravel::test]
+async fn it_deletes_the_old_counts_of_a_storm(app: Application) -> laravel::Result<()> {
+    let (_, project, _) = workspace(Role::Owner).await?;
+    let issue = issue(&project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let now = laravel::now().timestamp().as_second();
+    let days_ago = |days: i64| utc::civil(Timestamp::from_second(now - days * 86_400).unwrap());
+    for days in [7, 9] {
+        db::table("issue_sampled_counts")
+            .insert(db::values! {
+                issue_id: issue.id, bucket: days_ago(days), level: "error", environment: "", count: 5,
+            })
+            .await?;
+    }
+    for days in [29, 31] {
+        db::table("project_event_losses")
+            .insert(db::values! {
+                project_id: project.id, hour: days_ago(days), reason: "invalid", count: 5, last_at: days_ago(days),
+            })
+            .await?;
+    }
+
+    prune_json(&app).await;
+
+    assert_eq!(count("issue_sampled_counts").await, 1);
+    assert_eq!(count("project_event_losses").await, 1);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn it_deletes_old_processed_signals_only(app: Application) -> laravel::Result<()> {
     let (_, project, _) = workspace(Role::Owner).await?;

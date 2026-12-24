@@ -1,12 +1,13 @@
 //! Deletes the events that are older than the retention of their project, in batches of 5,000.
 //! The issues and the hourly counts stay, so the charts and the counters do not change. It also
-//! deletes the processed issue signals that are older than 30 days.
+//! deletes the processed issue signals that are older than 30 days, the counts of the events with no
+//! details after the longest window of a threshold rule, and the lost events after 30 days.
 //!
 //! On SQLite, the prune ends with a checkpoint that empties the WAL file. The deletes of a large
 //! prune fill the WAL file, and without the checkpoint the file kept that size.
 
 use laravel::db::{self, Driver};
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil};
 use serde::Serialize;
 
 use crate::models::{Project, ProjectId};
@@ -17,6 +18,13 @@ pub const BATCH: i64 = 5000;
 
 /// Processed signals older than this many days are deleted.
 pub const SIGNAL_DAYS: i64 = 30;
+
+/// The rows of `issue_sampled_counts` older than this many days are deleted. The longest window of a
+/// threshold rule is 7 days.
+pub const SAMPLED_DAYS: i64 = 8;
+
+/// The rows of `project_event_losses` older than this many days are deleted.
+pub const LOSS_DAYS: i64 = 30;
 
 /// The seconds of one day. The retention counts days of 24 hours in UTC.
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -54,17 +62,29 @@ pub async fn prune_events() -> laravel::Result<PruneResult> {
         }
     }
 
-    let signal_cutoff = utc::civil(Timestamp::from_second(
-        laravel::now().timestamp().as_second() - SIGNAL_DAYS * SECONDS_PER_DAY,
-    )?);
+    let signal_cutoff = days_ago(SIGNAL_DAYS)?;
     result.deleted_signals =
         db::query!("DELETE FROM issue_signals WHERE processed_at IS NOT NULL AND processed_at < {signal_cutoff}")
             .delete()
             .await?;
+    let sampled_cutoff = days_ago(SAMPLED_DAYS)?;
+    db::query!("DELETE FROM issue_sampled_counts WHERE bucket < {sampled_cutoff}")
+        .delete()
+        .await?;
+    let loss_cutoff = days_ago(LOSS_DAYS)?;
+    db::query!("DELETE FROM project_event_losses WHERE hour < {loss_cutoff}")
+        .delete()
+        .await?;
 
     checkpoint_sqlite_wal().await;
 
     Ok(result)
+}
+
+fn days_ago(days: i64) -> laravel::Result<civil::DateTime> {
+    Ok(utc::civil(Timestamp::from_second(
+        laravel::now().timestamp().as_second() - days * SECONDS_PER_DAY,
+    )?))
 }
 
 /// Copies the WAL into the SQLite database and sets the WAL file to zero bytes

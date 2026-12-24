@@ -29,7 +29,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -59,6 +59,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 | `scrub_defaults` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. When true, Rust applies the default PII rules. Default true. |
 | `scrub_rules` | `text` | `json` | yes | Laravel | Rust reads it. The extra PII rules of the project: a JSON array of lowercase key words, for example `["iban","phone"]`. A value under a key that contains one of the words becomes `[Filtered]`, as with PII rule 3. Rust also reads the items `{"type": "key", "value": "iban"}` (the same rule) and `{"type": "pattern", "value": "ACC-[0-9]+"}` (each match of the regular expression, in the places of PII rule 4). Rust ignores an item that it cannot read. |
 | `rate_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. The events that the project accepts each minute. Null means no project limit. The column has no default. `actions::create_project` gives each new project `1000`. |
+| `issue_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. The events of one issue and one key in one clock minute that keep their details (see "The limit of an issue"). Null means no limit. Default `100`. |
 | `event_retention_days` | `integer` | `smallint` | no | Laravel | The retention job of Laravel reads it. Default `90`. |
 | `deleted_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The ingest does not read it. A project delete sets it and deletes the keys of the project in the same transaction. The `PurgeProject` job then deletes the rows of the project in batches, and the project row last. The dashboard hides a project with a value, and the alert dispatcher sends nothing for its signals. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
@@ -88,6 +89,8 @@ A Mothtrap key (`kind = rustybar`), a Sentry public key (`kind = sentry`) or a R
 One row for each group of events. Rust inserts the row for a new fingerprint and updates the counters. Laravel changes the state when a user acts.
 
 On a new event for an existing issue, Rust sets `last_seen`, adds 1 to `times_seen`, sets `last_release` when the event has a release, and sets `updated_at`.
+
+The limit of an issue: when an issue has `projects.issue_limit_per_minute` stored events of one key in one clock minute, Rust only counts the other events of that key and minute. A counted event has no `events` row and no `event_tags` rows. It adds 1 to `times_seen`, `times_sampled`, `issue_hourly_counts` and `issue_sampled_counts`, and it sets `last_seen` and the filter pairs. It does not change `users_seen`, because that count reads the stored events. Rust always stores an event that opens the issue, raises its level or fires a threshold rule.
 
 Regression: when `status = 'resolved'`, Rust decides if a new event is a regression. The rule compares releases by the time that the project first saw them, not by their version text. A version such as `cc-1.0.10` does not sort reliably. Rust inserts the `releases` row of a release in the batch of its first event, so a higher `releases.id` means a release that the project saw later. "First seen after X" means "the `releases.id` is higher than the id of X".
 
@@ -134,6 +137,7 @@ On a regression, Rust sets `level` to the level of the event that opened the iss
 | `first_seen` | `datetime` | `timestamp(0) without time zone` | no | Rust | Set at insert. |
 | `last_seen` | `datetime` | `timestamp(0) without time zone` | no | Rust | |
 | `times_seen` | `integer` | `bigint` | no | Rust | The count of events. Default `0`. |
+| `times_sampled` | `integer` | `bigint` | no | Rust | The events of `times_seen` that Rust counted and did not store. Default `0`. |
 | `users_seen` | `integer` | `integer` | no | Rust | The count of distinct users. Default `0`. Rust adds 1 when the event has a `user_id` and no other event of the issue has that `user_id`. An event with no `user_id` does not count. When the retention job deletes the events, a user can count again. |
 | `first_release` | `varchar` | `character varying(200)` | yes | Rust | Set at insert. |
 | `last_release` | `varchar` | `character varying(200)` | yes | Rust | |
@@ -192,6 +196,32 @@ ON CONFLICT (issue_id, hour) DO UPDATE SET count = issue_hourly_counts.count + e
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `hour` | `datetime` | `timestamp(0) without time zone` | no | Rust | The start of the hour in UTC, for example `2026-12-11 10:00:00`. |
 | `count` | `integer` | `integer` | no | Rust | Default `0`. |
+
+### `issue_sampled_counts`
+
+The events that Rust counted and did not store, for each issue, 10 seconds, level and environment. The primary key is `(issue_id, bucket, level, environment)`. A threshold rule adds these counts to the stored events, so a rule fires at the same count with and without a limit. A row counts only when its full 10 seconds are in the window of the rule. An issue that loops for a full day adds at most 8,640 rows for each level and environment. The prune job removes the rows after 8 days, because the longest window is 7 days. The index on `bucket` serves that delete.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `issue_id` | `integer` | `bigint` | no | Rust | Foreign key to `issues`, cascade on delete. |
+| `bucket` | `datetime` | `timestamp(0) without time zone` | no | Rust | The start of the 10 seconds in UTC, for example `2026-12-11 10:00:20`. |
+| `level` | `varchar` | `character varying(16)` | no | Rust | The level of the events. |
+| `environment` | `varchar` | `character varying(64)` | no | Rust | The environment of the events. An empty text means that the events have no environment. |
+| `count` | `integer` | `bigint` | no | Rust | |
+
+### `project_event_losses`
+
+The events that the ingest refused or dropped, for each project, hour and reason. The primary key is `(project_id, hour, reason)`. Rust counts in memory and adds the counts to the rows every 2 seconds and at shutdown. Thus a storm writes at most 7 rows for each project and hour. The issue list shows the counts of the last 24 hours. The prune job removes the rows after 30 days. The index on `hour` serves that delete.
+
+If Rust refuses a request before it reads the body, the request counts as 1 event. An SDK can send a refused event again, so an event can be in this table and in `events`.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `project_id` | `integer` | `bigint` | no | Rust | Foreign key to `projects`, cascade on delete. |
+| `hour` | `datetime` | `timestamp(0) without time zone` | no | Rust | The start of the hour in UTC. |
+| `reason` | `varchar` | `character varying(32)` | no | Rust | `key_limit`, `project_limit`, `address_limit`, `server_busy` (the spool is full or no decode slot is free), `too_large`, `invalid` or `not_stored` (the disk or the database refused the event). |
+| `count` | `integer` | `bigint` | no | Rust | |
+| `last_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | The time of the newest event of the row. |
 
 ### `issue_environments`
 
@@ -269,7 +299,7 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 | `kind` | `varchar` | `character varying(32)` | no | Rust | `new_issue`, `regression`, `threshold`, or `escalation`. |
 | `event_id` | `varchar` | `uuid` | yes | Rust | The event that made the signal. For a `threshold` signal, it is the last event of the batch that the rule counts. |
 | `alert_rule_id` | `integer` | `bigint` | yes | Rust | Set only for `threshold`. The foreign key to `alert_rules` sets null on a delete of the rule. The index `issue_signals_alert_rule_id_index` serves that delete. |
-| `data` | `text` | `json` | yes | Rust | For `threshold`: `{"count": 120, "window_minutes": 60, "level": "fatal"}`. Rust stops the count at `threshold_count`, so `count` is the threshold that the issue reached. `level` is the level of the event in `event_id`. For the other kinds: `{"level": "fatal"}`, the level of the issue after the event. If the event raised the level, `data` also has `previous_level`. |
+| `data` | `text` | `json` | yes | Rust | For `threshold`: `{"count": 120, "window_minutes": 60, "level": "fatal"}`. Rust stops the count at `threshold_count`, so `count` is the threshold that the issue reached. `level` is the level of the event in `event_id`. For the other kinds: `{"level": "fatal"}`, the level of the issue after the event. If the event raised the level, `data` also has `previous_level`. For each kind, `data` has `"browser_key": true` when the event came from a browser key. Laravel uses it for the windows of `alert_rule_windows` and does not send it to a channel. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | |
 | `processed_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `attempts` | `integer` | `smallint` | no | Laravel | The send attempts of the dispatcher. Default `0`. |
@@ -355,7 +385,7 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 | `threshold_window_minutes` | `integer` | `integer` | yes | Laravel | Rust reads it. Set for `threshold`. |
 | `environment` | `varchar` | `character varying(64)` | yes | Laravel | Rust reads it. When set, only the events of this environment count. |
 | `min_level` | `varchar` | `character varying(16)` | yes | Laravel | When set, a threshold rule counts only the events of this level or of a more severe level (Rust reads it). A rule with another trigger matches only the issues of this level or of a more severe level. A `new_issue` rule also matches one time when an issue rises to this level. |
-| `cooldown_minutes` | `integer` | `integer` | no | Laravel | Default `60`. Only a threshold rule uses it, for each issue (see `alert_rule_issues`). `0` turns off the cooldown and the limit of 10 alerts. |
+| `cooldown_minutes` | `integer` | `integer` | no | Laravel | Default `60`. Only a threshold rule uses it, for each issue (see `alert_rule_issues`). `0` turns off the cooldown. The window of `alert_rule_windows` applies to each rule. |
 | `is_active` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. Default true. |
 | `last_fired_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The dispatcher sets it when it sends a notification. The dashboard shows it. The cooldown does not use it. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
@@ -363,6 +393,6 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 
 ## Tables that only Laravel uses
 
-Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `alert_rule_issues` (the time of the last threshold alert of each rule for each issue, for the cooldown), `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), `device_authorizations` (the device logins of the client CLI, with the SHA-256 of each device code, deleted after they expire), `project_repositories` (the repository link of the code links, one row for each project at most), `github_apps` (the GitHub App of each GitHub host, with encrypted credentials), `github_installations` (the installations of a GitHub App, one organization for each), `github_webhook_deliveries` (the GitHub webhook deliveries of the last 7 days), `issue_tickets` (the tickets of an issue in GitHub or Linear, unique for each issue, provider and canonical reference), `organization_integrations` (the Linear key of an organization, encrypted, unique for each organization and provider), `issue_suspect_commits` (up to 3 suspect commits of an issue, from the GitHub API), `issue_suspect_lookups` (the state of the last suspect commit lookup of an issue), `issue_commit_references` (the commits whose message names an issue in a fix reference, unique for each issue and commit), `deploy_commit_scans` (the scan state of each deploy with a commit, for resolve by commit), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them. The foreign keys of `issue_suspect_commits.issue_id`, `issue_suspect_lookups.issue_id` and `issue_commit_references.issue_id` delete the rows with the issue. The foreign key of `deploy_commit_scans.deploy_id` deletes the row with the deploy. The ingest never reads `deploy_commit_scans`, so the scan state is not a column of `deploys`.
+Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `alert_rule_issues` (the time of the last threshold alert of each rule for each issue, for the cooldown), `alert_rule_windows` (the current windows of each rule, one for the server keys and one for the browser keys: the start, the sent alerts, the held alerts and at most 5 held issues), `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), `device_authorizations` (the device logins of the client CLI, with the SHA-256 of each device code, deleted after they expire), `project_repositories` (the repository link of the code links, one row for each project at most), `github_apps` (the GitHub App of each GitHub host, with encrypted credentials), `github_installations` (the installations of a GitHub App, one organization for each), `github_webhook_deliveries` (the GitHub webhook deliveries of the last 7 days), `issue_tickets` (the tickets of an issue in GitHub or Linear, unique for each issue, provider and canonical reference), `organization_integrations` (the Linear key of an organization, encrypted, unique for each organization and provider), `issue_suspect_commits` (up to 3 suspect commits of an issue, from the GitHub API), `issue_suspect_lookups` (the state of the last suspect commit lookup of an issue), `issue_commit_references` (the commits whose message names an issue in a fix reference, unique for each issue and commit), `deploy_commit_scans` (the scan state of each deploy with a commit, for resolve by commit), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them. The foreign keys of `issue_suspect_commits.issue_id`, `issue_suspect_lookups.issue_id` and `issue_commit_references.issue_id` delete the rows with the issue. The foreign key of `deploy_commit_scans.deploy_id` deletes the row with the deploy. The ingest never reads `deploy_commit_scans`, so the scan state is not a column of `deploys`.
 
 These foreign keys set null on a delete, with an index for that delete: `issue_comments.user_id` (`issue_comments_user_id_index`), `organization_invitations.invited_by_user_id` (`organization_invitations_invited_by_user_id_index`), `github_apps.created_by_user_id`, `github_installations.created_by_user_id`, `issue_tickets.created_by_user_id`, `organization_integrations.created_by_user_id` and `project_repositories.github_installation_id`.

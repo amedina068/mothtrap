@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::http::access::ProjectIssue;
 use crate::models::{IssueCommitReference, User};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{issue_charts, issue_detail, issue_list};
+use crate::queries::{event_losses, issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 use crate::services::project_access::{self, ProjectMember};
 use crate::services::suspect_commits::{self, Viewer};
@@ -79,7 +79,9 @@ pub async fn index(
             members => inertia::defer(async move || issue_list::members(organization_id).await)
                 .group("options")
                 .rescue(),
-            can => json!({ "update": member.can_update_issues() }),
+            // Not deferred: the notice is above the list, so a late notice moves the rows.
+            losses => inertia::lazy(async move || event_losses::lately(project_id).await),
+            can => json!({ "update": member.can_update_issues(), "manage": member.role >= project_access::MANAGE }),
             // The client polls `fresh` with `since` set to this `as_of`.
             as_of => issue_list::as_of(),
             fresh => inertia::optional(async move || {
@@ -118,7 +120,8 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
         None => None,
     };
 
-    let counts = issue_detail::counts(&issue);
+    let counts = issue_detail::page_counts(&issue);
+    let first_counts = counts.clone();
     let detail_issue = issue.clone();
     let suspects_issue = issue.clone();
     let viewer = if member.role >= project_access::MANAGE {
@@ -133,7 +136,11 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
         "issues/Show",
         props! {
             project => json!({ "id": member.project.id, "name": member.project.name }),
-            detail => inertia::lazy(async move || issue_detail::for_issue(&detail_issue, event).await),
+            detail => inertia::lazy(async move || {
+                let mut detail = issue_detail::for_issue(&detail_issue, event).await?;
+                detail["issue"]["times_sampled"] = first_counts["times_sampled"].clone();
+                Ok::<_, laravel::Error>(detail)
+            }),
             counts => inertia::optional(async move || Ok::<_, laravel::Error>(counts)),
             chart => inertia::defer(async move || issue_charts::for_issue(issue_id).await)
                 .group("chart")

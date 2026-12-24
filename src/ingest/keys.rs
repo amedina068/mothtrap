@@ -29,6 +29,8 @@ pub struct Project {
     pub grouping_version: i64,
     pub scrubber: Scrubber,
     pub rate_limit_per_minute: Option<i64>,
+    /// The events of one issue each minute that keep their details. `None` means no limit.
+    pub issue_limit_per_minute: Option<i64>,
 }
 
 #[derive(Default)]
@@ -123,6 +125,7 @@ impl KeyCache {
                     grouping_version: row.grouping_version,
                     scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref()),
                     rate_limit_per_minute: row.rate_limit_per_minute,
+                    issue_limit_per_minute: row.issue_limit_per_minute,
                 };
                 (row.id, Arc::new(project))
             })

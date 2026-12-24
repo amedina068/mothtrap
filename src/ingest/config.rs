@@ -32,6 +32,9 @@ pub const DEFAULT_SPOOL_PROJECT_MAX_PERCENT: u64 = 50;
 pub const DEFAULT_SCHEMA_POLL: Duration = Duration::from_secs(2);
 /// The time that a request waits for a decode slot. Then it gets 429.
 pub const DEFAULT_DECODE_WAIT: Duration = Duration::from_secs(1);
+/// Half of one CPU for the signatures of one key. A loop of 240 events of 40 KB each second needs
+/// about 300 ms.
+pub const DEFAULT_SIGN_BUDGET: Duration = Duration::from_millis(500);
 /// The time that the ingest waits for one read of a request body. Then the request gets 408.
 pub const DEFAULT_BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -119,6 +122,8 @@ pub struct Settings {
     pub decode_slots: usize,
     /// The time that a request waits for a decode slot.
     pub decode_wait: Duration,
+    /// The CPU time that the signatures of one key can use in one second.
+    pub sign_budget: Duration,
     /// The time that the ingest waits for one read of a request body.
     pub body_timeout: Duration,
     /// The time between two schema checks while the worker waits for the schema. A test sets 0,
@@ -142,6 +147,7 @@ impl Settings {
             spool_project_max_percent: DEFAULT_SPOOL_PROJECT_MAX_PERCENT,
             decode_slots: cpus * 2,
             decode_wait: DEFAULT_DECODE_WAIT,
+            sign_budget: DEFAULT_SIGN_BUDGET,
             body_timeout: DEFAULT_BODY_TIMEOUT,
             schema_poll: DEFAULT_SCHEMA_POLL,
             source_map_dir: PathBuf::from(DEFAULT_SOURCE_MAP_DIR),

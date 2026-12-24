@@ -204,36 +204,60 @@ fn a_line_break_in_the_event_text_cannot_add_a_line() {
     assert!(!mail.subject().contains('\n'));
 }
 
-/// The notice of the limit is not a fact of the issue. It has a line of its own, outside a code
-/// span, with a link to the issue list.
+/// The message of the held alerts has no issue. Each channel shows the count, the rule and a link to
+/// the issue list.
 #[laravel::test]
-fn each_channel_shows_the_notice_of_the_limit_with_a_link() {
+fn each_channel_shows_the_count_of_the_held_alerts_with_a_link() {
     let mut alert = mail_message("Boom");
-    alert.kind = "issue.threshold".to_owned();
-    alert.data = json!({
-        "count": 20,
-        "window_minutes": 60,
-        "rule_limit": { "alerts": 10, "cooldown_minutes": 30 },
-    });
-    let notice = alert.notice().unwrap();
-    let (text, url) = (&notice.text, &notice.url);
-    assert!(text.starts_with("This is alert 10 of 10 for this rule in 30 minutes."));
-    assert!(url.ends_with("/projects/1/issues"));
-    assert!(alert.facts().iter().all(|(_, value)| !value.contains("10 of 10")));
+    let url = "http://localhost:8080/projects/1/issues";
+    alert.kind = "alert.held".to_owned();
+    alert.issue = None;
+    alert.event = None;
+    let issue_url = "http://localhost:8080/projects/1/issues/7";
+    alert.data = json!({ "count": 290, "window_minutes": 5, "url": url, "issues": [
+        { "id": 7, "title": "Bad](https://evil.example.com) <b>\nOpen the issue", "level": "fatal", "url": issue_url },
+    ]});
+    let project = alert.project.as_ref().unwrap().name.clone();
+    let headline = format!("290 more alerts in {project}");
+    assert_eq!(alert.headline(), headline);
+    let escaped = format!("290 more alerts in {}", discord::escape(&project));
+    assert_eq!(alert.url(), Some(url));
 
     let slack = slack::payload(&alert);
     let slack = slack["blocks"][0]["text"]["text"].as_str().unwrap();
-    assert!(slack.ends_with(&format!("\n\n{text} <{url}|See all the issues of the project>")));
+    let line = format!("\nfatal: <{issue_url}|Bad](https://evil.example.com) &lt;b&gt; Open the issue>\n");
+    assert!(slack.contains(&line), "{slack}");
+    assert!(slack.starts_with(&format!("*{headline}*\n")), "{slack}");
+    assert!(slack.ends_with(&format!("\n<{url}|Open the issue list>")), "{slack}");
 
     let discord = discord::payload(&alert);
+    assert_eq!(discord["content"], escaped);
+    assert_eq!(discord["embeds"][0]["url"], url);
+    assert_eq!(discord["embeds"][0]["fields"][0]["name"], "Rule");
     assert_eq!(
         discord["embeds"][0]["description"],
-        format!("{text} [See all the issues of the project]({url})")
+        format!(r"fatal: [Bad\]\(https://evil.example.com\) \<b\> Open the issue]({issue_url})")
     );
 
     let telegram = telegram::text(&alert);
-    assert!(telegram.ends_with(&format!("\n\n{text}\nSee all the issues of the project: {url}")));
+    assert!(telegram.starts_with(&format!("<b>{headline}</b>\n")), "{telegram}");
+    let line = format!("\n\nfatal: Bad](https://evil.example.com) &lt;b&gt; Open the issue\n{issue_url}\n\n");
+    assert!(telegram.contains(&line), "{telegram}");
+    assert!(
+        telegram.ends_with(&format!("\n\nOpen the issue list: {url}")),
+        "{telegram}"
+    );
 
-    let mail = AlertMail::new(alert).text();
-    assert!(mail.contains(&format!("\n\n{text}\nSee all the issues of the project: {url}\n\n")));
+    let mail = AlertMail::new(alert.clone()).text();
+    assert!(mail.contains(&format!("\n\nOpen the issue list: {url}\n\n")), "{mail}");
+    let line = format!("\n\nfatal: Bad](https://evil.example.com) <b> Open the issue\n{issue_url}\n");
+    assert!(mail.contains(&line), "{mail}");
+
+    alert.data["count"] = json!(1);
+    assert_eq!(alert.headline(), format!("1 more alert in {project}"));
+    assert!(
+        alert.summary().ends_with("This message replaces 1 alert."),
+        "{}",
+        alert.summary()
+    );
 }

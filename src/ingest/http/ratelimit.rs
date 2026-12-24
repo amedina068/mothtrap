@@ -138,6 +138,44 @@ impl RateLimiter {
         Ok((count, tightest(&buckets.states(limits, now, false))))
     }
 
+    /// The take of the repeats of a loop (`issue_limit`). A repeat takes only a token of the client
+    /// address. Each person can copy a browser key, so its repeats must always have a limit: when
+    /// the address has no bucket, they take the tokens of the key and the project.
+    pub fn take_repeats(
+        &self,
+        limits: &Limits<'_>,
+        browser: bool,
+        max: u32,
+        now: DateTime<Utc>,
+    ) -> Result<(u32, Option<Quota>), Quota> {
+        let has_bucket = || {
+            let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
+            limits
+                .address
+                .is_some_and(|(address, limit)| buckets.address_tokens(address, limit, now, true).is_some())
+        };
+        if browser && !has_bucket() {
+            return self.take(limits, max, now);
+        }
+        let address_only = Limits {
+            key: (limits.key.0, None),
+            project: (limits.project.0, None),
+            address: limits.address,
+        };
+        self.take(&address_only, max, now)
+    }
+
+    /// The bucket that limits all the events of a browser key, repeats too, with no take: the bucket
+    /// of the client address. When the address has no bucket, it is the tightest of the others.
+    pub fn page_quota(&self, limits: &Limits<'_>, now: DateTime<Utc>) -> Option<Quota> {
+        let address_only = Limits {
+            key: (limits.key.0, None),
+            project: (limits.project.0, None),
+            address: limits.address,
+        };
+        self.quota(&address_only, now).or_else(|| self.quota(limits, now))
+    }
+
     /// The tightest bucket of `limits` now, with no take. `None` when no bucket has a limit. A
     /// bucket with `remaining == 0` refuses the next event.
     pub fn quota(&self, limits: &Limits<'_>, now: DateTime<Utc>) -> Option<Quota> {
@@ -657,5 +695,34 @@ mod tests {
         assert_eq!(limiter.take(&browser("203.0.113.7", 1), 5, t0()), Ok((5, None)));
         assert_eq!(limiter.buckets.lock().unwrap().addresses.len(), MAX_ADDRESSES);
         assert!(limiter.take(&browser("10.0.0.0", 1), 1, t0()).is_err());
+
+        // The repeats of a page with no bucket take the tokens of the key and the project.
+        let page = Limits {
+            key: (1, Some(3)),
+            ..browser("203.0.113.7", 1)
+        };
+        assert_eq!(limiter.take_repeats(&page, true, 10, t0()).unwrap().0, 3);
+        assert!(limiter.take_repeats(&page, true, 10, t0()).is_err());
+    }
+
+    #[test]
+    fn the_repeats_take_the_tokens_of_the_address_only() {
+        let limiter = RateLimiter::default();
+        let page = |address| Limits {
+            key: (1, Some(3)),
+            project: (9, Some(3)),
+            address,
+        };
+
+        let one = page(Some(("203.0.113.7", 5)));
+        assert_eq!(limiter.take_repeats(&one, true, 10, t0()).unwrap().0, 5);
+        assert!(limiter.take_repeats(&one, true, 1, t0()).is_err());
+        // The key and the project keep their tokens.
+        assert_eq!(limiter.take(&page(None), 10, t0()).unwrap().0, 3);
+
+        // A server key has no address, and its repeats have no limit.
+        assert_eq!(limiter.take_repeats(&page(None), false, 10, t0()), Ok((10, None)));
+        // A page with no address, or with the address limit off, has the limit of the key.
+        assert!(limiter.take_repeats(&page(None), true, 1, t0()).is_err());
     }
 }

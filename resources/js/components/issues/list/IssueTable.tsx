@@ -237,7 +237,10 @@ function IssueTableRow({
                 </div>
                 <p className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground tabular-nums lg:hidden">
                     <span>{plural(issue.times_seen, 'event')}</span>
-                    <span>{plural(issue.users_seen, 'user')}</span>
+                    <span>
+                        {issue.times_sampled > 0 && 'at least '}
+                        {plural(issue.users_seen, 'user')}
+                    </span>
                     {issue.assignee && (
                         <span className="min-w-0 truncate font-sans">
                             {issue.assignee.name}
@@ -254,6 +257,11 @@ function IssueTableRow({
                 {formatCount(issue.times_seen)}
             </TableCell>
             <TableCell className={cn(WIDE, 'text-right font-mono')}>
+                {issue.times_sampled > 0 && (
+                    <span className="block text-xs text-muted-foreground">
+                        at least
+                    </span>
+                )}{' '}
                 {formatCount(issue.users_seen)}
             </TableCell>
             <TableCell>

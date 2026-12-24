@@ -581,7 +581,6 @@ fn a_long_message_stays_under_the_limit_of_telegram() {
         let mut alert = message(&long, &long, &long, &long, &long);
         alert.project.as_mut().unwrap().name = long.clone();
         alert.issue.as_mut().unwrap().url = format!("http://localhost:8080/{long}/7");
-        alert.data = json!({ "rule_limit": { "alerts": 10, "cooldown_minutes": 10080 } });
 
         let text = telegram::text(&alert);
         let shown = visible(&text);
@@ -593,14 +592,6 @@ fn a_long_message_stays_under_the_limit_of_telegram() {
         );
         assert_whole_entities(&text);
         assert!(text.contains("Open the issue: http://localhost:8080/"), "{unit}");
-        assert!(
-            text.contains("\n\nThis is alert 10 of 10 for issues that got worse in 10080 minutes."),
-            "{unit}"
-        );
-        assert!(
-            text.contains("\nSee all the issues of the project: http://localhost:8080/"),
-            "{unit}"
-        );
         assert!(text.contains("..."), "{unit}");
     }
 

@@ -31,7 +31,7 @@ paths:
       operationId: ingest.v1.batch
       summary: 'Send a batch of items'
       description: |-
-        Sends 1 to 100 items. The server checks the key before it reads the body. The answer gives one result for each item, in the order of the request. `accepted` means that the item is in the spool. The worker writes it later.
+        Sends 1 to 100 items. The server checks the key before it reads the body. The answer gives one result for each item, in the order of the request. `accepted` means that the server has the item: it is in the spool, or it is a repeat of an issue over the limit for each issue. The server counts a repeat in memory for at most 2 seconds and does not store its details. The worker writes to the database later.
         The server also accepts the path `/batch/`.
       parameters:
         -

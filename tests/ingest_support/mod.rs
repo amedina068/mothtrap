@@ -77,6 +77,8 @@ impl TestApp {
         let clock = Arc::new(FixedClock::new(time(T0)));
         let mut settings = Settings::new(dir.path().join("spool"));
         settings.source_map_dir = dir.path().join("source-maps");
+        // The clock of the test stays in one second, so the budget of one second is for the full test.
+        settings.sign_budget = std::time::Duration::from_secs(3600);
         Self::open(app.clone(), backend, dir, clock, settings).await
     }
 
