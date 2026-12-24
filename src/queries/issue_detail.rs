@@ -115,6 +115,14 @@ pub fn counts(issue: &Issue) -> Value {
     })
 }
 
+/// `counts` for the issue page, with the events that have no details. The REST API and the MCP tools
+/// keep their shape.
+pub fn page_counts(issue: &Issue) -> Value {
+    let mut counts = counts(issue);
+    counts["times_sampled"] = json!(issue.times_sampled);
+    counts
+}
+
 /// Each comment of the issue, oldest first, with no limit. The REST API lists them.
 pub async fn comments(issue_id: IssueId) -> laravel::Result<Vec<IssueComment>> {
     IssueComment::query()

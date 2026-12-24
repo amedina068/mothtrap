@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use laravel::mail::{Mailable, Message};
 
-use crate::alerts::message::{AlertMessage, NOTICE_LINK};
+use crate::alerts::message::AlertMessage;
 use crate::alerts::text;
 
 pub struct AlertMail {
@@ -45,11 +45,7 @@ impl AlertMail {
         }
 
         if let Some(url) = self.alert.url().filter(|url| !url.is_empty()) {
-            let _ = write!(body, "\nOpen the issue: {url}\n");
-        }
-
-        if let Some(notice) = self.alert.notice() {
-            let _ = write!(body, "\n{}\n{NOTICE_LINK}: {}\n", notice.text, notice.url);
+            let _ = write!(body, "\n{}: {url}\n", self.alert.url_label());
         }
 
         body.push_str("\nYou get this email because a Mothtrap alert rule sends to this address.\n");

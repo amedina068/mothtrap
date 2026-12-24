@@ -1,9 +1,11 @@
+import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
 import type { LivePoll } from '@/hooks/use-live-poll';
 import { formatNumber } from '@/lib/format';
+import { edit as settingsEdit } from '@/routes/projects/settings';
 import type { IssueCounts, IssueSummary } from '@/types/issues';
 
 type IssueFactsProps = {
@@ -45,6 +47,37 @@ function Release({ value }: { value: string | null }) {
     ) : null;
 }
 
+/** Says that some events only count, how many, and where the limit is. */
+function SampledNote({
+    projectId,
+    counts,
+}: {
+    projectId: number;
+    counts: IssueCounts;
+}) {
+    if (counts.times_sampled <= 0) {
+        return null;
+    }
+
+    return (
+        <p className="text-muted-foreground sm:text-sm">
+            This issue is sampled.{' '}
+            <span className="font-medium text-foreground tabular-nums">
+                {formatNumber(counts.times_sampled)} of{' '}
+                {formatNumber(counts.times_seen)}
+            </span>{' '}
+            events came over the limit for each issue. They count here and in
+            the chart, but their details are not stored.{' '}
+            <Link
+                href={settingsEdit(projectId)}
+                className="font-medium text-foreground underline underline-offset-4"
+            >
+                Open the project settings
+            </Link>
+        </p>
+    );
+}
+
 /**
  * The counts, the first and last seen times and their releases. The page
  * polls the counts, and a change of a count is announced.
@@ -68,6 +101,7 @@ export function IssueFacts({ issue, counts, live }: IssueFactsProps) {
                     <Release value={issue.last_release} />
                 </Fact>
             </dl>
+            <SampledNote projectId={issue.project_id} counts={counts} />
             {live.status === 'error' && (
                 <div className="flex flex-wrap items-center gap-3">
                     <p

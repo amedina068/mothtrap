@@ -11,7 +11,7 @@ use laravel::db::{self, Driver};
 /// The name of the last migration that changed a table that the ingest reads or writes. When a
 /// migration changes such a table, set this name to that migration. `tests/database.rs` checks
 /// that the migration file exists.
-pub const EXPECTED_MIGRATION: &str = "2026_12_18_001400_create_source_maps_table";
+pub const EXPECTED_MIGRATION: &str = "2026_12_23_000300_create_project_event_losses_table";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SchemaError {

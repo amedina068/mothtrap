@@ -10,6 +10,7 @@ import { FreshPill } from '@/components/issues/list/FreshPill';
 import { IssueFilters } from '@/components/issues/list/IssueFilters';
 import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
 import { IssueTable, SELECT_ALL_ID } from '@/components/issues/list/IssueTable';
+import { LossNotice } from '@/components/issues/list/LossNotice';
 import {
     focusedIssueId,
     moveRowFocus,
@@ -40,7 +41,7 @@ import { index as issuesIndex } from '@/routes/projects/issues';
 import type { ListVisit, Page } from '@/types/common';
 import type { FilterOptions, IssueRow, StatusCounts } from '@/types/issues';
 import type { Member } from '@/types/members';
-import type { ProjectRef } from '@/types/projects';
+import type { EventLoss, ProjectRef } from '@/types/projects';
 
 type IssuesIndexProps = {
     project: ProjectRef;
@@ -50,7 +51,9 @@ type IssuesIndexProps = {
     statusCounts?: StatusCounts;
     filters_options?: FilterOptions;
     members?: Member[];
-    can: { update: boolean };
+    /** The events that the server lost in the last 24 hours. */
+    losses: EventLoss[];
+    can: { update: boolean; manage: boolean };
     /** The server time of the rows. The poll sends it back as `since`. */
     as_of: string;
     /** Optional: the poll loads it. The issues with an event after `as_of`. */
@@ -94,6 +97,7 @@ export default function Index({
     statusCounts,
     filters_options,
     members,
+    losses,
     can,
     as_of,
     fresh,
@@ -352,6 +356,12 @@ export default function Index({
                         The errors of {project.name}, grouped by fingerprint.
                     </p>
                 </header>
+
+                <LossNotice
+                    projectId={project.id}
+                    losses={losses}
+                    canManage={can.manage}
+                />
 
                 <FreshPill
                     count={fresh ?? 0}

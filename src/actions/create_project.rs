@@ -17,6 +17,11 @@ use crate::support::transaction;
 
 pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
 
+/// The events of one issue each minute that keep their details. 100 examples of one error are more
+/// than a person reads, and ten loops at the same time still fit in the project limit. The
+/// migration gives the same value to the older projects.
+pub const DEFAULT_ISSUE_LIMIT_PER_MINUTE: i32 = 100;
+
 pub const DEFAULT_ALERT_RULE: &str = "New issues";
 
 /// A new project and its server key. The database holds only the digest of the server key, so
@@ -60,6 +65,7 @@ pub async fn create_project_with_keys(
             slug,
             platform: platform.clone(),
             rate_limit_per_minute: DEFAULT_RATE_LIMIT_PER_MINUTE,
+            issue_limit_per_minute: DEFAULT_ISSUE_LIMIT_PER_MINUTE,
         })
         .await?;
 

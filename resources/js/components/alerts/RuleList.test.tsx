@@ -90,17 +90,16 @@ describe('RuleList', () => {
     it('shows the cooldown of a threshold rule only', () => {
         renderList(threshold);
         expect(
-            screen.getByText(
-                '(at most one for each issue and 10 in total in 120 minutes)',
-                { exact: false },
-            ),
+            screen.getByText('(at most one for each issue in 120 minutes)', {
+                exact: false,
+            }),
         ).toBeInTheDocument();
     });
 
     it('shows no time for a cooldown of 0', () => {
         renderList({ ...threshold, cooldown_minutes: 0 });
         expect(
-            screen.getByText('(no cooldown and no limit)', { exact: false }),
+            screen.getByText('(no cooldown)', { exact: false }),
         ).toBeInTheDocument();
         expect(
             screen.queryByText('in 0 minutes', { exact: false }),

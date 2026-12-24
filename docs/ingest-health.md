@@ -81,8 +81,8 @@ The counters start at 0 when the process starts. `last_minute` counts the last 6
 | `spool.max_bytes` | integer | The spool limit (`MOTHTRAP_SPOOL_MAX_MB` × 1,048,576). The default is 512 MiB. |
 | `spool.pending_events` | integer | The events in the spool that the worker did not write to the database. |
 | `spool.full` | boolean | True when `bytes` is equal to or more than `max_bytes`. Then the routes answer `429`. |
-| `accepted` | integer | The events that a route wrote to the spool. |
-| `processed` | integer | The events that the worker wrote to the database. |
+| `accepted` | integer | The events that a route accepted. A route writes an event to the spool, or only counts it when its issue is over the limit for each issue. |
+| `processed` | integer | The events that the worker wrote to the database, with the events that it only counted. |
 | `dropped` | integer | The events that the worker did not write, for all the reasons. It is the sum of `events_dropped_total`. Each dropped event counts one time. |
 | `duplicates` | integer | The events with an `event_id` that the project already has. It is the same counter as `events_dropped_total.duplicate`. `dropped` includes them. |
 | `rate_limited` | integer | The requests that got `429`: a key or a project over its limit, a full spool, a project over its share of the spool, an address with too many keys that are not valid, or no free decode slot. |

@@ -106,7 +106,7 @@ async fn the_list_with_the_default_filters(app: Application) -> laravel::Result<
         .equals("issues.meta.total", json!(null))
         .equals("issues.meta.per_page", 50)
         .equals("workspace.project.id", project.id)
-        .equals("can", json!({ "update": true }))
+        .equals("can", json!({ "update": true, "manage": false }))
         .has("as_of")
         .missing("fresh")
         .missing("issues_total")
@@ -831,6 +831,52 @@ async fn a_search_for_the_short_id_of_another_project_shows_no_result(app: Appli
         .assert_ok()
         .assert_inertia()
         .has_count("issues.data", 0);
+
+    Ok(())
+}
+
+async fn lose(project_id: ProjectId, hour: &str, reason: &str, count: i64) -> laravel::Result<()> {
+    db::table("project_event_losses")
+        .insert(db::values! {
+            project_id: project_id,
+            hour: hour.parse::<laravel::time::civil::DateTime>().unwrap(),
+            reason: reason,
+            count: count,
+        })
+        .await?;
+
+    Ok(())
+}
+
+/// The notice has the losses of the last 24 hours, one count for each reason, and nothing of another
+/// project.
+#[laravel::test]
+async fn the_list_shows_the_events_that_the_server_lost_lately(app: Application) -> laravel::Result<()> {
+    let (owner, _, project) = workspace(Role::Owner).await?;
+    let other = other_project().await?;
+    app.travel_to(NOW.parse::<Timestamp>().unwrap());
+
+    app.get(list(project.id, ""))
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .equals("losses", json!([]))
+        .equals("can.manage", true);
+
+    lose(project.id, "2026-12-13 09:00:00", "invalid", 3).await?;
+    lose(project.id, "2026-12-13 09:00:00", "project_limit", 40).await?;
+    lose(project.id, "2026-12-12 11:00:00", "project_limit", 2).await?;
+    lose(project.id, "2026-12-12 09:00:00", "project_limit", 1000).await?;
+    lose(other.id, "2026-12-13 09:00:00", "key_limit", 9).await?;
+
+    app.get(list(project.id, ""))
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .equals(
+            "losses",
+            json!([{ "reason": "project_limit", "count": 42 }, { "reason": "invalid", "count": 3 }]),
+        );
 
     Ok(())
 }

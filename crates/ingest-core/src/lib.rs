@@ -28,6 +28,7 @@ pub mod limits;
 pub mod model;
 pub mod normalize;
 pub mod scrub;
+pub mod signature;
 pub mod symbolicate;
 pub mod time;
 pub mod trim;

@@ -51,6 +51,12 @@ pub fn configure() -> ApplicationBuilder {
                 .every(5.seconds(), async |ingest: Inject<Ingest>| ingest.refresh_keys().await)
                 .name(crate::ingest::KEYS_TICK)
                 .when(laravel::foundation::Host::is_server);
+            // The counts that a storm keeps in memory. A clean shutdown writes them.
+            ticks
+                .every(2.seconds(), async |ingest: Inject<Ingest>| ingest.flush_counts().await)
+                .name(crate::ingest::COUNTS_TICK)
+                .when(laravel::foundation::Host::is_server)
+                .run_on_shutdown();
             // The server, the queue worker and the long-running commands log the old variable
             // names one time, at start.
             ticks

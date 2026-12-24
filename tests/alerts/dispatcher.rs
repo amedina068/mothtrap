@@ -3,6 +3,7 @@
 
 use crate::alerts_support::{channel, event, fake_http, issue, rule, signal, workspace};
 use app::alerts::dispatcher::{self, DispatchResult, LOCK};
+use app::alerts::message::AlertMessage;
 use app::alerts::webhook_http::FakeAnswer;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::mail::alert_mail::AlertMail;
@@ -10,6 +11,7 @@ use app::models::{
     AlertRule, Issue, IssueSignal, IssueStatus, Level, NotificationChannel, Organization, Project, Role, SignalKind,
 };
 use laravel::model::update;
+use laravel::queue::QueueFake;
 use laravel::testing::prelude::*;
 use laravel::{cache, db, mail, queue};
 use serde_json::{Value, json};
@@ -487,8 +489,163 @@ async fn a_pass_stops_when_it_loses_the_lock(_app: Application) -> laravel::Resu
     Ok(())
 }
 
+/// The messages with the count of the held alerts.
+fn held_messages(queue: &QueueFake) -> Vec<AlertMessage> {
+    queue
+        .pushed::<SendAlertNotification>()
+        .into_iter()
+        .map(|job| job.message.clone())
+        .filter(|message| message.kind == "alert.held")
+        .collect()
+}
+
+/// `count` new issues, each with its signal.
+async fn new_issues(s: &Setup, count: usize) -> laravel::Result<()> {
+    for number in 1..=count {
+        let issue = issue(
+            &s.project,
+            &format!("New {number}"),
+            Level::Error,
+            IssueStatus::Unresolved,
+        )
+        .await?;
+        signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
-async fn a_burst_of_issues_stops_at_the_limit_of_the_threshold_rule(app: Application) -> laravel::Result<()> {
+async fn a_storm_of_300_new_issues_sends_11_messages(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    new_issues(&s, 300).await?;
+
+    assert_eq!(
+        dispatch_json(&app).await,
+        json!({ "signals": 300, "notifications": 10, "skipped": 290, "failed": 0 })
+    );
+    // The window is open, so the count waits.
+    app.travel(4.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    assert_eq!(held_messages(&queue).len(), 0);
+
+    app.travel(2.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    let held = held_messages(&queue);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].headline(), "290 more alerts in Checkout");
+    assert_eq!(held[0].rule.as_ref().unwrap().name, "New issues");
+    assert!(
+        held[0]
+            .url()
+            .unwrap()
+            .ends_with(&format!("/projects/{}/issues", s.project.id))
+    );
+    queue.assert_pushed_times::<SendAlertNotification>(11);
+
+    // The count goes out one time, and the next alert goes out on its own.
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    new_issues(&s, 1).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    assert_eq!(held_messages(&queue).len(), 1);
+
+    Ok(())
+}
+
+/// The alerts of a slow day never wait: each window starts with the first alert after the last one.
+#[laravel::test]
+async fn a_window_with_no_held_alert_ends_with_no_message(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+
+    for _ in 0..3 {
+        new_issues(&s, 10).await?;
+        assert_eq!(dispatch_json(&app).await["notifications"], 10);
+        app.travel(6.minutes());
+    }
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    assert_eq!(held_messages(&queue).len(), 0);
+
+    Ok(())
+}
+
+/// The alerts that come between the end of the window and the next pass are in the count too.
+#[laravel::test]
+async fn a_long_storm_sends_a_count_for_each_window_and_loses_no_alert(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+
+    for _ in 0..3 {
+        new_issues(&s, 40).await?;
+        dispatch_json(&app).await;
+        app.travel(6.minutes());
+    }
+    dispatch_json(&app).await;
+
+    let held = held_messages(&queue);
+    let counts: Vec<i64> = held
+        .iter()
+        .filter_map(|message| message.data["count"].as_i64())
+        .collect();
+    let alone = queue.pushed::<SendAlertNotification>().len() - held.len();
+    assert_eq!(alone, 30);
+    assert_eq!(counts, [30, 30, 30]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn each_rule_has_its_own_window(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "All", SignalKind::NewIssue, &[&s.email]).await?;
+    new_issues(&s, 12).await?;
+    dispatch_json(&app).await;
+
+    // The second rule did not send yet, so its alert goes out, with only its name.
+    rule(&s.project, "Second", SignalKind::NewIssue, &[&s.webhook]).await?;
+    new_issues(&s, 1).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    let jobs = queue.pushed::<SendAlertNotification>();
+    let last = jobs.last().unwrap();
+    assert_eq!(last.channel_id, s.webhook.id);
+    assert_eq!(last.message.rule.as_ref().unwrap().name, "Second");
+
+    app.travel(6.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    assert_eq!(held_messages(&queue)[0].data["count"], 3);
+
+    Ok(())
+}
+
+/// A person turned off the rule, so its count goes to nobody, and it does not come back later.
+#[laravel::test]
+async fn a_rule_that_is_off_sends_no_count(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let mut rule = rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    new_issues(&s, 12).await?;
+    dispatch_json(&app).await;
+    update!(rule { is_active: false }).await?;
+
+    app.travel(6.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    update!(rule { is_active: true }).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    assert_eq!(held_messages(&queue).len(), 0);
+
+    Ok(())
+}
+
+/// A held alert starts the cooldown of its issue: the count told the person about it.
+#[laravel::test]
+async fn a_burst_of_a_threshold_rule_sends_the_count_and_keeps_the_cooldown_of_each_issue(
+    app: Application,
+) -> laravel::Result<()> {
     let queue = queue::fake();
     let s = setup().await?;
     let spike = spike_rule(&s).await?;
@@ -509,32 +666,15 @@ async fn a_burst_of_issues_stops_at_the_limit_of_the_threshold_rule(app: Applica
         dispatch_json(&app).await,
         json!({ "signals": 13, "notifications": 10, "skipped": 3, "failed": 0 })
     );
-    // Only the last alert before the limit says that the limit is reached.
-    queue.assert_pushed_where::<SendAlertNotification>(|job| {
-        job.message.issue.as_ref().is_some_and(|issue| issue.title == "Burst 9")
-            && job.message.data == json!({ "count": 20, "window_minutes": 60 })
-            && job.message.notice().is_none()
-    });
-    queue.assert_pushed_where::<SendAlertNotification>(|job| {
-        job.message
-            .issue
-            .as_ref()
-            .is_some_and(|issue| issue.title == "Burst 10")
-            && job.message.data
-                == json!({
-                    "count": 20,
-                    "window_minutes": 60,
-                    "rule_limit": { "alerts": 10, "cooldown_minutes": 60 },
-                })
-            && job.message.notice().is_some()
-    });
+    app.travel(6.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    assert_eq!(held_messages(&queue)[0].data["count"], 3);
 
-    // The limit holds for the full cooldown, not for one pass.
-    app.travel(59.minutes());
+    app.travel(50.minutes());
     threshold_signal(&issues[10], &spike).await?;
     assert_eq!(dispatch_json(&app).await["notifications"], 0);
 
-    app.travel(2.minutes());
+    app.travel(6.minutes());
     threshold_signal(&issues[10], &spike).await?;
     assert_eq!(dispatch_json(&app).await["notifications"], 1);
 
@@ -542,9 +682,7 @@ async fn a_burst_of_issues_stops_at_the_limit_of_the_threshold_rule(app: Applica
 }
 
 #[laravel::test]
-async fn each_threshold_rule_has_its_own_cooldown_and_zero_minutes_has_no_limit(
-    app: Application,
-) -> laravel::Result<()> {
+async fn each_threshold_rule_has_its_own_cooldown_and_zero_minutes_has_none(app: Application) -> laravel::Result<()> {
     let _queue = queue::fake();
     let s = setup().await?;
     let spike = spike_rule(&s).await?;
@@ -558,10 +696,10 @@ async fn each_threshold_rule_has_its_own_cooldown_and_zero_minutes_has_no_limit(
     threshold_signal(&issue, &other).await?;
     assert_eq!(dispatch_json(&app).await["notifications"], 2);
 
-    for _ in 0..12 {
+    for _ in 0..8 {
         threshold_signal(&issue, &open).await?;
     }
-    assert_eq!(dispatch_json(&app).await["notifications"], 12);
+    assert_eq!(dispatch_json(&app).await["notifications"], 8);
 
     Ok(())
 }
@@ -711,7 +849,7 @@ async fn a_regression_that_raised_the_level_says_so(app: Application) -> laravel
 
 /// After the upgrade from v0.9.2, many old issues can get worse in the same minute.
 #[laravel::test]
-async fn the_alerts_for_a_rise_stop_at_the_limit_of_the_rule(app: Application) -> laravel::Result<()> {
+async fn the_alerts_for_a_rise_use_the_window_of_the_rule(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let s = setup().await?;
     let mut new_issues = rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
@@ -719,7 +857,6 @@ async fn the_alerts_for_a_rise_stop_at_the_limit_of_the_rule(app: Application) -
         min_level: Some(Level::Error)
     })
     .await?;
-    let mut last = None;
     for number in 1..=13 {
         let issue = issue(
             &s.project,
@@ -729,36 +866,21 @@ async fn the_alerts_for_a_rise_stop_at_the_limit_of_the_rule(app: Application) -
         )
         .await?;
         escalation(&issue, ("warning", "fatal")).await?;
-        last = Some(issue);
     }
-    let last = last.unwrap();
 
     assert_eq!(
         dispatch_json(&app).await,
         json!({ "signals": 13, "notifications": 10, "skipped": 3, "failed": 0 })
     );
-    queue.assert_pushed_where::<SendAlertNotification>(|job| {
-        job.message.issue.as_ref().is_some_and(|issue| issue.title == "Old 10")
-            && job.message.data["rule_limit"] == json!({ "alerts": 10, "cooldown_minutes": 60 })
-            && job
-                .message
-                .notice()
-                .is_some_and(|notice| notice.text.contains("issues that got worse") && notice.url.ends_with("/issues"))
-    });
-
-    // The limit is only for a rise. A new issue always alerts.
-    signal(&last, SignalKind::NewIssue, None, None, None).await?;
+    app.travel(6.minutes());
     assert_eq!(dispatch_json(&app).await["notifications"], 1);
-
-    app.travel(61.minutes());
-    escalation(&last, ("warning", "fatal")).await?;
-    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    assert_eq!(held_messages(&queue)[0].data["count"], 3);
 
     Ok(())
 }
 
-/// An issue rises to the level of a regression rule one time for each resolve, so that rule has no
-/// limit. v0.9.2 also sent one alert for each issue that came back.
+/// An issue rises to the level of a regression rule one time for each resolve, so each issue gives
+/// one alert.
 #[laravel::test]
 async fn a_regression_rule_alerts_for_each_issue_that_came_back_and_got_worse(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
@@ -768,7 +890,7 @@ async fn a_regression_rule_alerts_for_each_issue_that_came_back_and_got_worse(ap
         min_level: Some(Level::Fatal)
     })
     .await?;
-    for number in 1..=11 {
+    for number in 1..=9 {
         let mut issue = issue(
             &s.project,
             &format!("Back {number}"),
@@ -790,10 +912,9 @@ async fn a_regression_rule_alerts_for_each_issue_that_came_back_and_got_worse(ap
 
     assert_eq!(
         dispatch_json(&app).await,
-        json!({ "signals": 22, "notifications": 11, "skipped": 11, "failed": 0 })
+        json!({ "signals": 18, "notifications": 9, "skipped": 9, "failed": 0 })
     );
-    let jobs = queue.pushed::<SendAlertNotification>();
-    assert!(jobs.iter().all(|job| job.message.notice().is_none()));
+    assert_eq!(held_messages(&queue).len(), 0);
 
     Ok(())
 }
@@ -927,7 +1048,7 @@ async fn a_failed_send_keeps_the_error_on_the_channel(app: Application) -> larav
 async fn the_job_retries_a_failed_send(app: Application) -> laravel::Result<()> {
     fake_http(&app).answer(FakeAnswer::Status(500, String::new()));
     let s = setup().await?;
-    let message = app::alerts::message::AlertMessage::test(&s.webhook);
+    let message = AlertMessage::test(&s.webhook);
 
     app.job(SendAlertNotification {
         channel_id: s.webhook.id,
@@ -943,7 +1064,7 @@ async fn the_job_retries_a_failed_send(app: Application) -> laravel::Result<()> 
 async fn the_job_skips_a_deleted_or_inactive_channel(app: Application) -> laravel::Result<()> {
     let http = fake_http(&app);
     let s = setup().await?;
-    let message = app::alerts::message::AlertMessage::test(&s.webhook);
+    let message = AlertMessage::test(&s.webhook);
     let mut webhook = s.webhook.clone();
     update!(webhook { is_active: false }).await?;
 

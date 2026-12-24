@@ -94,8 +94,8 @@ type RuleListProps = {
 /** The limits of a threshold rule. With a cooldown of 0, it has none. */
 function cooldownText(minutes: number): string {
     return minutes > 0
-        ? `at most one for each issue and 10 in total in ${minutes} minutes`
-        : 'no cooldown and no limit';
+        ? `at most one for each issue in ${minutes} minutes`
+        : 'no cooldown';
 }
 
 /** The alert rules of a project, one card for each rule. */

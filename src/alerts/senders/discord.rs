@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::alerts::message::{AlertMessage, NOTICE_LINK};
+use crate::alerts::message::AlertMessage;
 use crate::alerts::text;
 
 /// The embed color of a level.
@@ -38,14 +38,6 @@ pub fn payload(message: &AlertMessage) -> Value {
 
     if let Some(url) = message.url() {
         embed.insert("url".to_owned(), json!(url));
-    }
-
-    if let Some(notice) = message.notice() {
-        // The text and the URL are from Mothtrap, not from an event, so the masked link is safe.
-        embed.insert(
-            "description".to_owned(),
-            json!(format!("{} [{NOTICE_LINK}]({})", notice.text, notice.url)),
-        );
     }
 
     embed.insert("color".to_owned(), json!(color(message.level().unwrap_or("info"))));

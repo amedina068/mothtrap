@@ -243,10 +243,13 @@ async fn the_same_error_1000_times_is_one_issue(laravel: Application) {
             let answer = send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
             assert_eq!(answer.status, StatusCode::ACCEPTED);
         }
-        assert_eq!(app.process().await, 1000);
+        app.process().await;
         assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
         assert_eq!(app.count("SELECT times_seen FROM issues").await, 1000);
-        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1000);
+        // The limit of the issue: 100 events with their details in each minute.
+        let stored = app.count("SELECT COUNT(*) FROM events").await;
+        assert!((100..1000).contains(&stored), "{stored} events are stored");
+        assert_eq!(app.count("SELECT times_sampled FROM issues").await, 1000 - stored);
         assert_eq!(app.count("SELECT SUM(count) FROM issue_hourly_counts").await, 1000);
     }
 }
@@ -1015,6 +1018,8 @@ fn plain_event() -> app::ingest::store::NewEvent {
         grouping_version: 1,
         title: String::new(),
         culprit: None,
+        repeat: 1,
+        issue_limit: None,
     }
 }
 

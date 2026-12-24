@@ -20,10 +20,25 @@ export type ProjectSettings = {
     platform: string | null;
     event_retention_days: number;
     rate_limit_per_minute: number | null;
+    /** The events of one issue each minute that keep their details. */
+    issue_limit_per_minute: number | null;
     scrub_defaults: boolean;
     scrub_rules: string[];
     grouping_version: number;
 };
+
+/** Why the server did not store an event. */
+export type LossReason =
+    | 'key_limit'
+    | 'project_limit'
+    | 'address_limit'
+    | 'server_busy'
+    | 'too_large'
+    | 'invalid'
+    | 'not_stored';
+
+/** The events of one reason that the server lost in the last 24 hours. */
+export type EventLoss = { reason: LossReason; count: number };
 
 /** An environment of a project, from the `environments` prop. */
 export type ProjectEnvironment = {

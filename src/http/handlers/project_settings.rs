@@ -5,7 +5,7 @@
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::validation::invalid;
+use laravel::validation::{Sometimes, invalid};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -33,6 +33,9 @@ pub struct UpdateSettings {
     pub event_retention_days: i16,
     #[validate(min_value(1), max_value(1_000_000))]
     pub rate_limit_per_minute: Option<i32>,
+    /// A form of an older page does not send the field. Then the stored limit stays.
+    #[validate(min_value(1), max_value(1_000_000))]
+    pub issue_limit_per_minute: Sometimes<Option<i32>>,
     #[validate(required)]
     pub scrub_defaults: bool,
     #[validate(
@@ -98,6 +101,7 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
                 "platform": project.platform,
                 "event_retention_days": project.event_retention_days,
                 "rate_limit_per_minute": project.rate_limit_per_minute,
+                "issue_limit_per_minute": project.issue_limit_per_minute,
                 "scrub_defaults": project.scrub_defaults,
                 "scrub_rules": scrub_rules,
                 "grouping_version": project.grouping_version,
@@ -242,6 +246,10 @@ async fn github_repositories(organization_id: OrganizationId, manage: bool) -> l
 /// `PATCH /projects/{project}/settings`.
 pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redirect> {
     let mut project = manager.into_project();
+    let issue_limit_per_minute = match form.issue_limit_per_minute {
+        Sometimes::Present(limit) => limit,
+        Sometimes::Missing => project.issue_limit_per_minute,
+    };
     update_project::update_settings(
         &mut project,
         Settings {
@@ -249,6 +257,7 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>)
             platform: form.platform.map(|platform| platform.as_str().to_owned()),
             event_retention_days: form.event_retention_days,
             rate_limit_per_minute: form.rate_limit_per_minute,
+            issue_limit_per_minute,
             scrub_defaults: form.scrub_defaults,
             scrub_rules: form.scrub_rules,
         },

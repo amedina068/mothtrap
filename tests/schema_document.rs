@@ -9,7 +9,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 
 /// The tables that the ingest reads or writes. Each one must have a section in the document.
-const INGEST_TABLES: [&str; 13] = [
+const INGEST_TABLES: [&str; 15] = [
     "migrations",
     "projects",
     "project_keys",
@@ -17,6 +17,8 @@ const INGEST_TABLES: [&str; 13] = [
     "events",
     "event_tags",
     "issue_hourly_counts",
+    "issue_sampled_counts",
+    "project_event_losses",
     "issue_environments",
     "issue_releases",
     "issue_signals",

@@ -6,6 +6,7 @@ pub mod body;
 pub mod cors;
 pub mod except_ingest;
 pub mod health;
+pub mod issue_limit;
 pub mod ratelimit;
 pub(crate) mod refusal;
 

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
-use crate::ingest::store::{self, BatchResult, NewDeploy, NewEvent, ThresholdRule, WriteError};
+use crate::ingest::store::{self, BatchResult, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
@@ -20,6 +20,7 @@ use tokio::task::JoinError;
 use crate::ingest::AppState;
 use crate::ingest::dead_letter::{self, DeadLetter};
 use crate::ingest::keys::Snapshot;
+use crate::ingest::losses::Reason;
 use crate::ingest::metrics::Dropped;
 use crate::ingest::pipeline::spool::{Position, Reader, Record};
 use crate::ingest::source_maps::{Need, SourceMaps};
@@ -82,6 +83,19 @@ pub struct Meta {
     /// Version 3: the item type of a v1 batch item. An event record has no `item` field.
     #[serde(default, skip_serializing_if = "RecordItem::is_event")]
     pub item: RecordItem,
+    /// The events that this record counts. A held record of a loop has more than 1
+    /// (`http::issue_limit`). An older binary does not know the field and counts one event.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub repeat: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes the field by reference")]
+fn is_one(count: &u32) -> bool {
+    *count == 1
 }
 
 /// The item type of a spool record.
@@ -124,6 +138,7 @@ impl Meta {
             sdk: None,
             sent_at: None,
             item: RecordItem::Event,
+            repeat: 1,
         }
     }
 
@@ -212,6 +227,8 @@ pub struct Normalized {
     pub project_id: i64,
     pub received_at: DateTime<Utc>,
     pub event: Event,
+    /// The events that the record counts.
+    pub repeat: u32,
 }
 
 /// Normalizes, scrubs and groups one event record with no source map, or reads one deploy record.
@@ -253,6 +270,7 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
         project_id: meta.project_id,
         received_at,
         event,
+        repeat: meta.repeat,
     }))
 }
 
@@ -264,6 +282,7 @@ pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps)
         project_id,
         received_at,
         mut event,
+        repeat,
     } = normalized;
     let project = snapshot.project(project_id).ok_or(DropReason::NoProject)?;
     symbolicate::symbolicate(&mut event, maps);
@@ -276,7 +295,10 @@ pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps)
     if !trim::fit(&mut event) {
         return Err(DropReason::TooLarge);
     }
-    new_event(&mut event, project_id, project.grouping_version, &received_at)
+    let mut new = new_event(&mut event, project_id, project.grouping_version, &received_at)?;
+    new.repeat = i64::from(repeat);
+    new.issue_limit = project.issue_limit_per_minute;
+    Ok(new)
 }
 
 /// The row of a deploy record. The HTTP handler checked the deploy, so a deploy that breaks a rule
@@ -327,10 +349,21 @@ fn new_event(
         grouping_version,
         title: grouping.title,
         culprit: grouping.culprit,
+        repeat: 1,
+        issue_limit: None,
     })
 }
 
 impl DropReason {
+    /// The loss that the project shows. A project that is gone shows nothing.
+    fn loss(&self) -> Option<Reason> {
+        match self {
+            DropReason::Damaged | DropReason::Invalid(_) => Some(Reason::Invalid),
+            DropReason::NoProject => None,
+            DropReason::TooLarge => Some(Reason::TooLarge),
+        }
+    }
+
     fn metric(&self) -> Dropped {
         match self {
             DropReason::Damaged => Dropped::Damaged,
@@ -365,9 +398,10 @@ pub enum WorkerError {
 async fn write_in_time(
     events: &[NewEvent],
     rules: &[ThresholdRule],
+    stored: &StoredCounts,
     now: &DateTime<Utc>,
 ) -> Result<BatchResult, WriteError> {
-    within(WRITE_TIMEOUT, store::write_batch(events, rules, now)).await
+    within(WRITE_TIMEOUT, store::write_batch(events, rules, stored, now)).await
 }
 
 /// The result of `write`, or `Unavailable` when it does not end before `limit`. The time limit
@@ -444,6 +478,8 @@ pub struct Worker {
     unfinished: bool,
     /// The uploaded source maps and their cache.
     maps: Arc<SourceMaps>,
+    /// The stored events of each issue in its last minute, for the limit of the issue.
+    stored: StoredCounts,
 }
 
 impl Worker {
@@ -457,6 +493,7 @@ impl Worker {
             dead_letter,
             unknown: None,
             unfinished: false,
+            stored: StoredCounts::default(),
         }
     }
 
@@ -653,6 +690,13 @@ impl Worker {
                 "The worker dropped an event."
             );
             metrics.drop_events(reason.metric(), 1, &now);
+            if let (Some(meta), Some(loss)) = (&meta, reason.loss())
+                && meta.item == RecordItem::Event
+            {
+                self.state
+                    .losses()
+                    .add(meta.project_id, loss, meta.repeat as usize, now);
+            }
         }
         done
     }
@@ -673,9 +717,9 @@ impl Worker {
         }
         let snapshot = self.state.keys().snapshot();
         let rules = &snapshot.rules;
-        let batch_error = match write_in_time(events, rules, now).await {
+        let batch_error = match write_in_time(events, rules, &self.stored, now).await {
             Ok(result) => {
-                self.count_written(&result, now);
+                self.count_written(result, now);
                 return all;
             }
             Err(error @ WriteError::Unavailable(_)) => {
@@ -698,23 +742,17 @@ impl Worker {
 
         // Write the batch again, one event in each transaction.
         tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
-        let mut total = BatchResult::default();
         for (event, &index) in events.iter().zip(indexes) {
-            match write_in_time(std::slice::from_ref(event), rules, now).await {
-                Ok(one) => {
-                    total.inserted += one.inserted;
-                    total.duplicates += one.duplicates;
-                }
+            match write_in_time(std::slice::from_ref(event), rules, &self.stored, now).await {
+                Ok(result) => self.count_written(result, now),
                 Err(error) => {
                     let target = Target::of_event(event);
                     if let Some(error) = self.handle_write_error(error, &records[index], &target, now).await {
-                        self.count_written(&total, now);
                         return Progress::stopped(index, error);
                     }
                 }
             }
         }
-        self.count_written(&total, now);
         all
     }
 
@@ -744,9 +782,11 @@ impl Worker {
         None
     }
 
-    fn count_written(&self, result: &BatchResult, now: &DateTime<Utc>) {
+    /// Counts the result of a transaction that committed.
+    fn count_written(&mut self, result: BatchResult, now: &DateTime<Utc>) {
+        self.stored.add(result.stored);
         let metrics = self.state.metrics();
-        metrics.processed.add(result.inserted as u64, now);
+        metrics.processed.add((result.inserted + result.sampled) as u64, now);
         metrics.drop_events(Dropped::Duplicate, result.duplicates as u64, now);
     }
 
@@ -774,6 +814,7 @@ impl Worker {
                     tracing::warn!(?reason, "The database refused an event. The worker dropped it.");
                 });
                 self.state.metrics().drop_events(Dropped::DbRefused, 1, now);
+                self.lose(record, event, now);
                 None
             }
             WriteError::Unknown { .. } => {
@@ -825,6 +866,7 @@ impl Worker {
                     );
                 });
                 self.state.metrics().drop_events(Dropped::DbUnknown, 1, now);
+                self.lose(record, event, now);
                 None
             }
             Err(io_error) => {
@@ -836,6 +878,17 @@ impl Worker {
                 });
                 Some(error)
             }
+        }
+    }
+
+    /// Counts an event that the database did not store as lost. A deploy is not an event.
+    fn lose(&self, record: &Record, event: &Target<'_>, now: &DateTime<Utc>) {
+        if let Some((meta, _)) = split_record(&record.bytes)
+            && meta.item == RecordItem::Event
+        {
+            self.state
+                .losses()
+                .add(event.project_id, Reason::NotStored, meta.repeat as usize, *now);
         }
     }
 

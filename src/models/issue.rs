@@ -35,6 +35,10 @@ pub struct Issue {
     pub last_seen: Timestamp,
     #[default]
     pub times_seen: i64,
+    /// The events of `times_seen` that have no row in `events`, because the issue was over its
+    /// limit (`projects.issue_limit_per_minute`).
+    #[default]
+    pub times_sampled: i64,
     #[default]
     pub users_seen: i32,
     pub first_release: Option<String>,

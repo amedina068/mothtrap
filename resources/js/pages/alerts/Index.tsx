@@ -99,7 +99,9 @@ export default function Index({
                         <p className="text-muted-foreground sm:text-sm">
                             A rule sends a message to its channels when an issue
                             of {project.name} matches it. A muted issue sends no
-                            alert.
+                            alert. A rule sends at most 10 alerts one by one in
+                            5 minutes. Then one message has the count of the
+                            other alerts and a link to the issue list.
                         </p>
                         {!can.manage && (
                             <p className="text-muted-foreground sm:text-sm">

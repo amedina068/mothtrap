@@ -7,7 +7,9 @@
 //! A handler checks the key, decodes the body, applies the rate limits, writes the event to the
 //! disk spool, and answers. The handler never writes to the database. The `ingest-worker` tick
 //! (`pipeline::worker`) reads the spool and writes the events to the database in batches. The
-//! `ingest-keys` tick reloads the key cache and writes `project_keys.last_used_at`.
+//! `ingest-keys` tick reloads the key cache and writes `project_keys.last_used_at`. The
+//! `ingest-counts` tick writes the counts that a storm keeps in memory (`http::issue_limit`,
+//! `losses`).
 //!
 //! A handler checks the key before it decodes the body. The decompression and the parse run on
 //! the blocking threads, and a semaphore limits the decodes that run at the same time
@@ -18,12 +20,14 @@ pub mod config;
 pub mod dead_letter;
 pub mod http;
 pub mod keys;
+pub mod losses;
 pub mod metrics;
 pub mod pipeline;
 pub mod server_key_use;
 pub mod source_maps;
 pub mod store;
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -32,8 +36,10 @@ use chrono::{DateTime, Utc};
 use tokio::sync::Semaphore;
 
 use crate::ingest::config::Settings;
+use crate::ingest::http::issue_limit::{Held, IssueLimiter, Signature};
 use crate::ingest::http::ratelimit::{FailureLimiter, RateLimiter};
 use crate::ingest::keys::KeyCache;
+use crate::ingest::losses::Losses;
 use crate::ingest::metrics::Metrics;
 use crate::ingest::pipeline::spool::Spool;
 use crate::ingest::pipeline::worker::{Runner, Worker, WorkerError};
@@ -45,10 +51,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const WORKER_TICK: &str = "ingest-worker";
 /// The name of the tick that reloads the key cache and writes `last_used_at`.
 pub const KEYS_TICK: &str = "ingest-keys";
+/// The name of the tick that writes the repeats of the loops and the lost events.
+pub const COUNTS_TICK: &str = "ingest-counts";
 /// The time between two runs of the worker tick. A run writes until the spool is empty.
 pub const WORKER_INTERVAL: Duration = Duration::from_millis(50);
 /// The time between two checks of the key cache.
 pub const RELOAD_INTERVAL: Duration = Duration::from_secs(5);
+/// The time between two writes of the counts in memory. A process that is killed loses at most the
+/// counts of this time.
+pub const COUNTS_INTERVAL: Duration = Duration::from_secs(2);
 
 /// The source of the time. Tests use a fixed time.
 pub trait Clock: Send + Sync {
@@ -94,6 +105,8 @@ pub enum DecodeError {
 struct Inner {
     keys: KeyCache,
     limiter: RateLimiter,
+    issue_limiter: IssueLimiter,
+    losses: Losses,
     failures: FailureLimiter,
     default_rate_limit: Option<i64>,
     browser_rate_limit: Option<i64>,
@@ -134,6 +147,16 @@ impl AppState {
 
     pub fn limiter(&self) -> &RateLimiter {
         &self.inner.limiter
+    }
+
+    /// The limit for each issue at the door.
+    pub fn issue_limiter(&self) -> &IssueLimiter {
+        &self.inner.issue_limiter
+    }
+
+    /// The events that the ingest refused or dropped.
+    pub fn losses(&self) -> &Losses {
+        &self.inner.losses
     }
 
     pub fn spool(&self) -> &Spool {
@@ -245,6 +268,8 @@ impl Ingest {
             inner: Arc::new(Inner {
                 keys,
                 limiter: RateLimiter::default(),
+                issue_limiter: IssueLimiter::default(),
+                losses: Losses::default(),
                 failures: FailureLimiter::default(),
                 default_rate_limit: settings.default_rate_limit,
                 browser_rate_limit: settings.browser_rate_limit,
@@ -305,9 +330,53 @@ impl Ingest {
     }
 
     /// Writes the spooled events until the spool is empty, with no wait and no schema check.
-    /// Returns the number of records. The tests use it.
+    /// Returns the number of records. The tests use it. It also writes the counts in memory, as the
+    /// `ingest-counts` tick does.
     pub async fn process(&self) -> Result<usize, WorkerError> {
-        self.runner.lock().await.worker().run_until_idle().await
+        self.spool_held().await;
+        let count = self.runner.lock().await.worker().run_until_idle().await?;
+        self.write_losses().await;
+        Ok(count)
+    }
+
+    /// The body of the `ingest-counts` tick: puts the held repeats of the loops into the spool, and
+    /// writes the counts of the lost events to the database. It also runs at shutdown.
+    pub async fn flush_counts(&self) {
+        self.spool_held().await;
+        self.write_losses().await;
+    }
+
+    /// Puts each held record into the spool. The records of a project that the spool does not take
+    /// stay in memory for the next run.
+    async fn spool_held(&self) {
+        let limiter = self.state.issue_limiter();
+        let mut projects: BTreeMap<i64, Vec<(Signature, Held)>> = BTreeMap::new();
+        for (signature, held) in limiter.take_held() {
+            projects
+                .entry(held.meta.project_id)
+                .or_default()
+                .push((signature, held));
+        }
+        for (project_id, held) in projects {
+            let records = held
+                .iter()
+                .map(|(_, held)| held.meta.record(&held.data))
+                .collect::<serde_json::Result<Vec<_>>>();
+            let written = match records {
+                Ok(records) => self.state.spool().append(project_id, records).await,
+                Err(error) => Err(std::io::Error::from(error).into()),
+            };
+            if let Err(error) = written {
+                tracing::warn!(%error, project_id, "The spool does not take the counts of the repeated events. The ingest tries again.");
+                limiter.restore(held);
+            }
+        }
+    }
+
+    async fn write_losses(&self) {
+        if let Err(error) = self.state.losses().flush().await {
+            tracing::warn!(%error, "The ingest cannot write the counts of the lost events. It tries again.");
+        }
     }
 
     /// The body of the `ingest-keys` tick: loads the key cache again when a key, a project or a

@@ -25,6 +25,14 @@
 //! threads and checks the shape of the batch. It writes one spool record for each accepted item.
 //! The worker normalizes the events and writes the deploys later.
 //!
+//! A loop does not use the rate limit that the other issues need. After the first events of an
+//! issue in a minute, the handler accepts each repeat with no token of the key and of the project,
+//! and only counts it (`issue_limit`). A repeat still takes a token of the client address of a
+//! browser key, because that limit stops one client.
+//!
+//! Each refusal after the key check counts in `losses`, so the project shows it. When the handler
+//! does not read the body, it cannot know the events of the batch, so the refusal counts as one.
+//!
 //! The item types: `event`, and `deploy` from protocol 1.2. Only a server key can send a deploy. A
 //! browser key gets the item code `item_type_not_allowed`. The handler checks each deploy with
 //! `ingest_core::deploy::parse`, so a deploy that breaks a rule gets `invalid_item` with the path
@@ -61,6 +69,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
+use chrono::{DateTime, Utc};
 use ingest_core::deploy;
 use ingest_core::limits::{MAX_EVENT_BYTES, http};
 use ingest_core::model::{Endpoint, Protocol};
@@ -72,12 +81,14 @@ use serde_json::{Value, json};
 use crate::actions::project_keys::{browser_prefix, digest, server_prefix};
 use crate::ingest::http::body::{self, BodyError};
 use crate::ingest::http::cors;
+use crate::ingest::http::issue_limit::Signature;
 use crate::ingest::http::ratelimit::{FAILURES_PER_MINUTE, Limits, Quota, Scope};
 use crate::ingest::http::refusal::{
     Answers, BUSY_RETRY, Refusal, SPOOL_FULL_RETRY, UNKNOWN_ADDRESS, blocked_unread, full_unread, rate_limited,
     refuse_unread,
 };
 use crate::ingest::keys::Snapshot;
+use crate::ingest::losses::Reason;
 use crate::ingest::pipeline::spool::SpoolError;
 use crate::ingest::pipeline::worker::{Meta, RecordItem, Source};
 use crate::ingest::store::KeyRow;
@@ -640,15 +651,23 @@ fn read_error(problem: &BodyError) -> Response {
 
 /// The result of one item.
 enum ItemResult {
-    /// An accepted item: its type, its id and the bytes of `data`.
-    Accepted { item: RecordItem, id: String, data: Bytes },
+    /// An accepted item: its type, its id and the bytes of `data`. `signature` is set for a repeat
+    /// of a loop: the server counts it and does not store it.
+    Accepted {
+        item: RecordItem,
+        id: String,
+        data: Bytes,
+        signature: Option<Signature>,
+    },
     /// A rejected item: the id that the SDK sent, the code and the JSON pointer of the problem.
-    /// `unsupported` is the type of an `unsupported_item_type` item.
+    /// `unsupported` is the type of an `unsupported_item_type` item. `lost` is set when the item is a
+    /// lost event.
     Rejected {
         id: Option<String>,
         code: Code,
         path: String,
         unsupported: Option<String>,
+        lost: Option<Reason>,
     },
 }
 
@@ -738,11 +757,17 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
     };
     let given_id = present("id").map(|raw| serde_json::from_str::<String>(raw.get()));
     let shown_id = given_id.as_ref().and_then(|id| id.as_ref().ok()).cloned();
+    let is_deploy = serde_json::from_str::<String>(ty.get()).is_ok_and(|ty| ty == DEPLOY_TYPE);
     let reject = |code: Code, field: &str| ItemResult::Rejected {
         id: shown_id.clone(),
         code,
         path: format!("/items/{index}/{field}"),
         unsupported: None,
+        lost: (!is_deploy).then_some(if code == Code::ItemTooLarge {
+            Reason::TooLarge
+        } else {
+            Reason::Invalid
+        }),
     };
 
     let kind = match serde_json::from_str::<String>(ty.get()) {
@@ -755,6 +780,7 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
                 code: Code::UnsupportedItemType,
                 path: format!("/items/{index}/type"),
                 unsupported: Some(ty),
+                lost: None,
             });
         }
         Err(_) => return Ok(reject(Code::InvalidItem, "type")),
@@ -783,6 +809,7 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
         item: kind,
         id,
         data: body.slice_ref(data.get().as_bytes()),
+        signature: None,
     })
 }
 
@@ -859,22 +886,111 @@ fn unsupported_entry(items: &[ItemResult]) -> Vec<String> {
     )]
 }
 
-/// Refuses the accepted items after the first `taken` with the item code `rate_limited`.
-fn refuse_over_limit(items: &mut [ItemResult], taken: usize) {
-    let mut events = 0;
+/// The loss of an event over the limit of a bucket.
+fn limit_reason(scope: Scope) -> Reason {
+    match scope {
+        Scope::Key => Reason::KeyLimit,
+        Scope::Project => Reason::ProjectLimit,
+        Scope::Address => Reason::AddressLimit,
+    }
+}
+
+/// The tokens that the items of a batch got: a count, and the bucket that refused the others.
+struct Tokens {
+    count: usize,
+    reason: Option<Reason>,
+}
+
+impl Tokens {
+    fn of(taken: &Result<(u32, Option<Quota>), Quota>) -> Self {
+        let (count, bucket) = match taken {
+            Ok((count, bucket)) => (*count, *bucket),
+            Err(bucket) => (0, Some(*bucket)),
+        };
+        Self {
+            count: usize::try_from(count).unwrap_or(usize::MAX),
+            reason: bucket.map(|bucket| limit_reason(bucket.scope)),
+        }
+    }
+}
+
+/// Refuses the accepted items that got no token with the item code `rate_limited`. `usual` has the
+/// tokens of the items that go into the spool, and `repeats` has the tokens of the repeats.
+fn refuse_over_limit(items: &mut [ItemResult], usual: &Tokens, repeats: &Tokens) {
+    let (mut usual_seen, mut repeats_seen) = (0, 0);
     for (index, item) in items.iter_mut().enumerate() {
-        if let ItemResult::Accepted { id, .. } = item {
-            events += 1;
-            if events > taken {
+        if let ItemResult::Accepted {
+            id,
+            signature,
+            item: kind,
+            ..
+        } = item
+        {
+            let (seen, tokens) = if signature.is_some() {
+                (&mut repeats_seen, repeats)
+            } else {
+                (&mut usual_seen, usual)
+            };
+            *seen += 1;
+            if *seen > tokens.count {
+                let lost = tokens.reason.filter(|_| *kind == RecordItem::Event);
                 let id = std::mem::take(id);
                 *item = ItemResult::Rejected {
                     id: Some(id),
                     code: Code::RateLimited,
                     path: format!("/items/{index}"),
                     unsupported: None,
+                    lost,
                 };
             }
         }
+    }
+}
+
+/// Gives each accepted event its signature. It runs on the blocking thread of the decode.
+fn sign(state: &AppState, project_id: i64, items: &mut [ItemResult]) {
+    for item in items {
+        if let ItemResult::Accepted {
+            item: RecordItem::Event,
+            data,
+            signature,
+            ..
+        } = item
+        {
+            *signature = state.issue_limiter().signature(project_id, data);
+        }
+    }
+}
+
+/// Counts each event of the batch on its signature. The signature stays only on a repeat. Returns
+/// the count of the repeats.
+fn mark_repeats(state: &AppState, items: &mut [ItemResult], limit: Option<i64>, now: DateTime<Utc>) -> usize {
+    let Some(limit) = limit else { return 0 };
+    let mut repeats = 0;
+    for item in items {
+        if let ItemResult::Accepted { signature, .. } = item {
+            *signature = signature.filter(|signature| state.issue_limiter().is_repeat(*signature, limit, now));
+            repeats += usize::from(signature.is_some());
+        }
+    }
+    repeats
+}
+
+/// Counts the rejected events of the batch as lost.
+fn lose_items(state: &AppState, project_id: i64, items: &[ItemResult]) {
+    for item in items {
+        if let ItemResult::Rejected { lost: Some(reason), .. } = item {
+            state.losses().add(project_id, *reason, 1, state.now());
+        }
+    }
+}
+
+/// The loss of a body that the server cannot read.
+fn refusal_reason(response: &Response) -> Reason {
+    if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        Reason::TooLarge
+    } else {
+        Reason::Invalid
     }
 }
 
@@ -904,7 +1020,10 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
     };
     let echo = allowed_origin(&key, &parts.headers).ok().flatten();
     let limits = limits(state, &snapshot, &key, client_ip.as_deref());
-    let response = after_key_check(state, &parts, body, &key, &limits, client_ip.as_deref()).await;
+    let issue_limit = snapshot
+        .project(key.project_id)
+        .and_then(|project| project.issue_limit_per_minute);
+    let response = after_key_check(state, &parts, body, &key, &limits, issue_limit, client_ip.as_deref()).await;
     // Each answer after the key check has the state of the tightest bucket.
     let response = with_quota(response, state.limiter().quota(&limits, state.now()));
     with_allowed_origin(response, echo)
@@ -918,52 +1037,80 @@ async fn after_key_check(
     body: Body,
     key: &KeyRow,
     limits: &Limits<'_>,
+    issue_limit: Option<i64>,
     client_ip: Option<&str>,
 ) -> Response {
     let address = client_ip.unwrap_or(UNKNOWN_ADDRESS);
     let limit = http::MAX_BATCH_BYTES;
+    let lose = |reason: Reason, events: usize| state.losses().add(key.project_id, reason, events, state.now());
     // Step 6: the spool and the rate limits, before the read. The peek takes no token.
     if let Some(answer) = state.spool().room(key.project_id).err().as_ref().and_then(full_spool) {
+        lose(Reason::ServerBusy, 1);
         return full_unread(state, &ANSWERS, body, limit, answer).await;
     }
     if let Some(bucket) = state.limiter().quota(limits, state.now())
         && bucket.remaining == 0
     {
+        lose(limit_reason(bucket.scope), 1);
         return full_unread(state, &ANSWERS, body, limit, over_rate_limit(bucket)).await;
     }
     // The headers of the body, before the read.
     if !media_type_ok(&parts.headers) {
+        lose(Reason::Invalid, 1);
         let refusal = Refusal::Other(error(Code::UnsupportedMediaType));
         return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
     }
     if let Err(problem) = body::check_encoding(&parts.headers) {
+        lose(Reason::Invalid, 1);
         let refusal = Refusal::Other(read_error(&problem));
         return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await;
     }
 
     let raw = match body::read(body, limit, state.body_timeout()).await {
         Ok(raw) => raw,
-        Err(problem) => return read_error(&problem),
+        Err(problem) => {
+            let response = read_error(&problem);
+            // A client that stopped in the middle of the body is not a fault of the event.
+            if !matches!(problem, BodyError::Read | BodyError::Timeout) {
+                lose(refusal_reason(&response), 1);
+            }
+            return response;
+        }
     };
     let headers = parts.headers.clone();
     let browser = key.scope.as_deref() == Some("browser");
+    let (signer, project_id) = (state.clone(), key.project_id);
     let (prepared, decoded) = match state
         .decode(move || {
             let mut decoded = 0;
-            let prepared = prepare(&headers, raw, &mut decoded, browser);
+            let mut prepared = prepare(&headers, raw, &mut decoded, browser);
+            if issue_limit.is_some()
+                && let Ok(prepared) = &mut prepared
+            {
+                sign(&signer, project_id, &mut prepared.items);
+            }
             (prepared, decoded)
         })
         .await
     {
         Ok(result) => result,
-        Err(DecodeError::Busy) => return rate_limited(state, busy()),
-        Err(DecodeError::Failed) => return error(Code::InternalError),
+        Err(DecodeError::Busy) => {
+            lose(Reason::ServerBusy, 1);
+            return rate_limited(state, busy());
+        }
+        Err(DecodeError::Failed) => {
+            lose(Reason::NotStored, 1);
+            return error(Code::InternalError);
+        }
     };
     let now = state.now();
     state.metrics().decoded_bytes.add(decoded, &now);
     let Prepared { batch, mut items } = match prepared {
         Ok(prepared) => prepared,
-        Err(response) => return response,
+        Err(response) => {
+            lose(refusal_reason(&response), 1);
+            return response;
+        }
     };
     let unsupported = unsupported_entry(&items);
     let events = items
@@ -972,6 +1119,7 @@ async fn after_key_check(
         .count();
 
     if events == 0 {
+        lose_items(state, key.project_id, &items);
         state.metrics().items_dropped.add(items.len() as u64, &now);
         state.keys().mark_used(key.id, now);
         let (_, mut answer) = summary(key.project_id, &items);
@@ -980,18 +1128,35 @@ async fn after_key_check(
         return with_rate_limits(response, &unsupported);
     }
 
-    // The partial take: the first events that fit are accepted, the others are refused.
-    let (taken, bucket) = match state
-        .limiter()
-        .take(limits, u32::try_from(events).unwrap_or(u32::MAX), now)
-    {
-        Ok(taken) => taken,
-        Err(bucket) => {
-            state.metrics().items_dropped.add((items.len() - events) as u64, &now);
-            return rate_limited(state, with_rate_limits(over_rate_limit(bucket), &unsupported));
-        }
+    let repeats = mark_repeats(state, &mut items, issue_limit, now);
+    // The partial take: the first events that fit are accepted, the others are refused. A repeat
+    // takes only a token of the client address.
+    let take = |limits: &Limits<'_>, count: usize| match count {
+        0 => Ok((0, None)),
+        count => state
+            .limiter()
+            .take(limits, u32::try_from(count).unwrap_or(u32::MAX), now),
     };
-    refuse_over_limit(&mut items, usize::try_from(taken).unwrap_or(usize::MAX));
+    let address_only = Limits {
+        key: (key.id, None),
+        project: (key.project_id, None),
+        address: limits.address,
+    };
+    let usual = take(limits, events - repeats);
+    let repeated = take(&address_only, repeats);
+    let bucket = match (&usual, &repeated) {
+        (Ok((0, _)), Err(bucket)) | (Err(bucket), Err(_) | Ok((0, _))) => {
+            state.metrics().items_dropped.add((items.len() - events) as u64, &now);
+            let answer = over_rate_limit(*bucket);
+            refuse_over_limit(&mut items, &Tokens::of(&usual), &Tokens::of(&repeated));
+            lose_items(state, key.project_id, &items);
+            return rate_limited(state, with_rate_limits(answer, &unsupported));
+        }
+        (Ok((_, bucket)), _) => *bucket,
+        (Err(bucket), _) => Some(*bucket),
+    };
+    refuse_over_limit(&mut items, &Tokens::of(&usual), &Tokens::of(&repeated));
+    lose_items(state, key.project_id, &items);
     let (accepted, answer) = summary(key.project_id, &items);
     state.metrics().items_dropped.add((items.len() - accepted) as u64, &now);
 
@@ -1001,6 +1166,9 @@ async fn after_key_check(
         project_id: key.project_id,
         key_id: key.id,
     };
+    let meta = |id: String| Meta::new(&source, id, &now, client_ip.map(str::to_owned));
+    let mut held = Vec::new();
+    let mut accepted_events = 0;
     let records = items
         .into_iter()
         .filter_map(|item| match item {
@@ -1008,37 +1176,59 @@ async fn after_key_check(
                 item: RecordItem::Event,
                 id,
                 data,
-            } => Some(
-                Meta::new(&source, id, &now, client_ip.map(str::to_owned))
-                    .with_batch(batch.clone())
-                    .record(&data),
-            ),
+                signature,
+            } => {
+                accepted_events += 1;
+                if let Some(signature) = signature {
+                    held.push((signature, id, data));
+                    return None;
+                }
+                Some(meta(id).with_batch(batch.clone()).record(&data))
+            }
             ItemResult::Accepted {
                 item: RecordItem::Deploy,
                 id,
                 data,
-            } => Some(
-                Meta::new(&source, id, &now, client_ip.map(str::to_owned))
-                    .deploy()
-                    .record(&data),
-            ),
+                ..
+            } => Some(meta(id).deploy().record(&data)),
             ItemResult::Rejected { .. } => None,
         })
         .collect::<serde_json::Result<Vec<_>>>();
     let records = match records {
         Ok(records) => records,
-        Err(problem) => return cannot_store(&problem),
+        Err(problem) => {
+            lose(Reason::NotStored, accepted_events);
+            return cannot_store(&problem);
+        }
     };
-    match state.spool().append(key.project_id, records).await {
+    let written = if records.is_empty() {
+        Ok(())
+    } else {
+        state.spool().append(key.project_id, records).await
+    };
+    match written {
         Ok(()) => {
+            // After the append: when the spool refuses the batch, the SDK sends the repeats again.
+            let received_at = ingest_core::time::to_model(&now);
+            for (signature, id, data) in held {
+                state
+                    .issue_limiter()
+                    .hold(signature, &received_at, &data, || meta(id).with_batch(batch.clone()));
+            }
             state.metrics().accepted.add(accepted as u64, &now);
             state.keys().mark_used(key.id, now);
             let response = with_protocol((StatusCode::ACCEPTED, axum::Json(answer)).into_response());
             with_rate_limits(with_quota(response, bucket), &unsupported)
         }
         Err(problem) => match full_spool(&problem) {
-            Some(answer) => rate_limited(state, answer),
-            None => cannot_store(&problem),
+            Some(answer) => {
+                lose(Reason::ServerBusy, accepted_events);
+                rate_limited(state, answer)
+            }
+            None => {
+                lose(Reason::NotStored, accepted_events);
+                cannot_store(&problem)
+            }
         },
     }
 }

@@ -158,7 +158,8 @@ async fn projects_count() -> laravel::Result<u64> {
     Project::query().filter(Project::is_live()).count().await
 }
 
-/// The events received in the last `minutes` minutes, in all the projects.
+/// The events received in the last `minutes` minutes, in all the projects. An event that only counts
+/// on its issue has no row in `events`, so `issue_sampled_counts` gives the count of these events.
 ///
 /// `events` has no index on `received_at` alone. The filter on the project ids lets the
 /// (`project_id`, `received_at`) index serve the count, so the count reads only the new events, not
@@ -172,7 +173,17 @@ pub async fn events_since(minutes: i64) -> laravel::Result<u64> {
         return Ok(0);
     }
 
-    events_since_query(&project_ids, utc::civil(since)).count().await
+    let since = utc::civil(since);
+    let stored = events_since_query(&project_ids, since).count().await?;
+    let sampled: i64 =
+        db::query!("SELECT CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM issue_sampled_counts WHERE minute >= {since}")
+            .select_as::<i64>()
+            .await?
+            .first()
+            .copied()
+            .unwrap_or(0);
+
+    Ok(stored + sampled.unsigned_abs())
 }
 
 /// The query of `events_since`. `tests/issue_search_explain.rs` checks its plan.

@@ -6,17 +6,16 @@
 //! - its trigger is the kind of the signal (a threshold signal names its rule),
 //! - its environment is empty or is the environment of the event,
 //! - its `min_level` is empty or the issue level is as severe or more severe,
-//! - for a threshold rule, the cooldown since the last alert of the rule for this issue has passed,
-//!   and the rule is below `RULE_LIMIT`.
+//! - for a threshold rule, the cooldown since the last alert of the rule for this issue has passed.
 //!
 //! An event can raise the level of an issue. The signal then has `previous_level`, and each
 //! `new_issue` rule whose `min_level` is between the two levels matches one time. A `regression`
-//! rule matches too when the issue is a regression. A `new_issue` rule sends the alerts for a rise
-//! for at most `RULE_LIMIT` issues in `RISE_MINUTES`.
+//! rule matches too when the issue is a regression.
 //!
-//! The first alert of an issue and each alert of a `regression` rule have no limit. The ingest
-//! writes one `new_issue` signal for each issue. An issue comes back, and then rises to the level
-//! of a rule, one time for each resolve.
+//! A storm of alerts gives few messages. The first alert of a rule starts a window of
+//! `WINDOW_MINUTES`. The first `WINDOW_ALERTS` alerts of the window go out one by one. The rule holds
+//! each later alert: it only counts it in `alert_rule_windows`. The first pass after the end of the
+//! window sends one message with that count and a link to the issue list, and removes the window.
 //!
 //! A muted issue sends no alert, and a resolved issue sends no alert for a rise. Each signal gets
 //! `processed_at`, also when no rule matches. A signal that fails 5 times also gets `processed_at`.
@@ -36,12 +35,12 @@ use laravel::cache;
 use laravel::db::{self, Values, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::alerts::json::php_decoded;
-use crate::alerts::message::{AlertMessage, SignalParts};
+use crate::alerts::message::{AlertMessage, RulePart, SignalParts};
 use crate::jobs::send_alert_notification::SendAlertNotification;
 use crate::models::{
     AlertRule, AlertRuleChannel, Issue, IssueId, IssueStatus, Level, NotificationChannel, Project, ProjectId,
@@ -56,15 +55,13 @@ pub const BATCH: usize = 500;
 /// After this many failed passes, a signal gets `processed_at`.
 pub const MAX_ATTEMPTS: i16 = 5;
 
-/// The most issues that one threshold rule alerts for in one cooldown. Each issue has its own
-/// cooldown, so without this limit a fault that touches 300 issues sends 300 alerts at once.
-///
-/// The alerts of a `new_issue` rule for a rise of the level have the same limit in `RISE_MINUTES`.
-pub const RULE_LIMIT: usize = 10;
+/// The alerts of one rule that go out one by one in one window. A deploy with some new faults still
+/// gives one alert for each fault, and a person can read 10 messages.
+pub const WINDOW_ALERTS: i32 = 10;
 
-/// The minutes of the limit of the alerts for a rise. Only a threshold rule has a cooldown in the
-/// form, so the other rules use this time.
-pub const RISE_MINUTES: i32 = 60;
+/// The minutes of a window. The message with the count of the held alerts comes at its end, so this
+/// is also the longest wait of a held alert.
+pub const WINDOW_MINUTES: i64 = 5;
 
 /// The cache lock that lets one dispatcher run at a time. It ends by itself if the process dies.
 pub const LOCK: &str = "mothtrap:alert-dispatcher";
@@ -154,12 +151,11 @@ impl SignalLevels {
     }
 }
 
-/// The alerts that a rule with a limit sent in the time of its limit.
-enum Sent {
-    /// The rule sent an alert for this issue.
-    ThisIssue,
-    /// The rule sent alerts for this count of other issues.
-    Others(usize),
+/// A window that ended, with the alerts that its rule held.
+#[derive(Debug, Clone, db::FromRow)]
+struct HeldWindow {
+    alert_rule_id: i64,
+    held: i32,
 }
 
 /// The result of one signal.
@@ -168,7 +164,8 @@ enum Outcome {
     Taken,
     /// No rule matched, or the issue or the project is gone. Nothing committed.
     Skipped,
-    /// The jobs and the signal committed, and the queue has the jobs.
+    /// The jobs and the signal committed, and the queue has the jobs. The count is 0 when each
+    /// matched rule holds the alert, and for the suspect commit job alone.
     Queued(u64),
     /// The jobs and the signal committed, but the queue refused a job after the commit.
     PushFailed(laravel::Error),
@@ -194,6 +191,19 @@ pub async fn run(limit: usize) -> laravel::Result<DispatchResult> {
 pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<DispatchResult> {
     let mut result = DispatchResult::default();
     let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
+
+    // Before the signals, so an alert of this pass starts a new window. A failure here does not stop
+    // the signals, and the next pass tries again.
+    match send_held().await {
+        Ok(sent) => result.notifications += sent,
+        Err(error) => {
+            result.failed += 1;
+            tracing::error!(
+                error = %format_args!("{error:#}"),
+                "The alert dispatcher could not send the count of the held alerts. It tries again."
+            );
+        }
+    }
 
     let signals: Vec<SignalRow> = db::query!(
         "SELECT id, project_id, issue_id, kind, event_id, alert_rule_id, data, attempts FROM issue_signals \
@@ -236,7 +246,7 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
                 result.skipped += 1;
                 mark(&signal, true).await;
             }
-            // `Queued(0)` is only the suspect commit job: no alert went out.
+            // `Queued(0)`: no alert went out on its own.
             Ok(Outcome::Taken | Outcome::Queued(0)) => {
                 result.skipped += 1;
             }
@@ -415,41 +425,19 @@ async fn dispatch(
     }
 
     let mut sending: Vec<&ActiveRule> = Vec::new();
-    let mut limited_ids: Vec<i64> = Vec::new();
+    let mut cooldown_ids: Vec<i64> = Vec::new();
 
     for active in matched {
         let rule = &active.rule;
-        let Some(minutes) = limit_minutes(rule, kind) else {
-            sending.push(active);
-            continue;
-        };
 
-        match sent(rule, issue.id, minutes).await? {
-            Sent::ThisIssue if kind == SignalKind::Threshold => continue,
-            Sent::ThisIssue => {}
-            Sent::Others(count) if count >= RULE_LIMIT => {
-                tracing::warn!(
-                    rule = rule.id,
-                    issue = issue.id.get(),
-                    limit = RULE_LIMIT,
-                    minutes,
-                    "An alert rule is at its limit. The issue sends no alert."
-                );
+        if kind == SignalKind::Threshold && rule.cooldown_minutes > 0 {
+            if in_cooldown(rule, issue.id).await? {
                 continue;
             }
-            Sent::Others(count) => {
-                if count + 1 == RULE_LIMIT
-                    && let Value::Object(data) = &mut data
-                {
-                    data.insert(
-                        "rule_limit".to_owned(),
-                        json!({ "alerts": RULE_LIMIT, "cooldown_minutes": minutes }),
-                    );
-                }
-            }
+
+            cooldown_ids.push(rule.id);
         }
 
-        limited_ids.push(rule.id);
         sending.push(active);
     }
 
@@ -459,21 +447,6 @@ async fn dispatch(
         return Ok(Outcome::Skipped);
     }
 
-    let mut channels: Vec<i64> = Vec::new();
-
-    for rule in &sending {
-        for channel in &rule.channels {
-            if !channels.contains(channel) {
-                channels.push(*channel);
-            }
-        }
-    }
-
-    let rule_name = sending
-        .iter()
-        .map(|rule| rule.rule.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
     let rule_ids: Vec<i64> = sending.iter().map(|rule| rule.rule.id).collect();
     // The issue page opens on the newest event, and that event can be a `warning` of an issue that
     // is `fatal` now. Link to the event of the signal while the database still has it.
@@ -493,9 +466,8 @@ async fn dispatch(
         },
         issue,
         project,
-        Some(rule_name),
+        None,
     );
-    let count = channels.len() as u64;
     let (signal_id, attempts) = (signal.id, signal.attempts.saturating_add(1));
     let now = utc::now();
 
@@ -512,8 +484,29 @@ async fn dispatch(
         .await?;
 
         if claimed == 0 {
-            return Ok(false);
+            return Ok(None);
         }
+
+        // The rules that send this alert on its own. The other rules hold it.
+        let mut names: Vec<&str> = Vec::new();
+        let mut channels: Vec<i64> = Vec::new();
+
+        for active in &sending {
+            if holds(active.rule.id, now).await? {
+                continue;
+            }
+
+            names.push(&active.rule.name);
+
+            for channel in &active.channels {
+                if !channels.contains(channel) {
+                    channels.push(*channel);
+                }
+            }
+        }
+
+        let mut message = message.clone();
+        message.rule = Some(RulePart { name: names.join(", ") });
 
         for channel_id in &channels {
             SendAlertNotification {
@@ -531,7 +524,7 @@ async fn dispatch(
                 .await?;
         }
 
-        for rule_id in &limited_ids {
+        for rule_id in &cooldown_ids {
             db::query!(
                 "INSERT INTO alert_rule_issues (alert_rule_id, issue_id, last_fired_at) \
                  VALUES ({rule_id}, {issue_id}, {now}) ON CONFLICT (alert_rule_id, issue_id) \
@@ -545,47 +538,138 @@ async fn dispatch(
             suspect_commits::queue(issue_id, event_id).await?;
         }
 
-        Ok(true)
+        Ok(Some(channels.len() as u64))
     })
     .await;
 
     match committed {
-        Ok(true) => Ok(Outcome::Queued(count)),
-        Ok(false) => Ok(Outcome::Taken),
+        Ok(Some(count)) => Ok(Outcome::Queued(count)),
+        Ok(None) => Ok(Outcome::Taken),
         Err(error) if error.is::<db::AfterCommitError>() => Ok(Outcome::PushFailed(error)),
         Err(error) => Err(error),
     }
 }
 
-/// The minutes of the limit of a rule for a signal that it matches, or `None` when the alert has no
-/// limit: the first alert of an issue, and each alert of a `regression` rule. An issue rises to the
-/// level of that rule one time for each resolve, so these alerts cannot flood a channel.
-fn limit_minutes(rule: &AlertRule, kind: SignalKind) -> Option<i32> {
-    match (rule.trigger, kind) {
-        (_, SignalKind::Threshold) => (rule.cooldown_minutes > 0).then_some(rule.cooldown_minutes),
-        (SignalKind::NewIssue, SignalKind::Escalation | SignalKind::Regression) => Some(RISE_MINUTES),
-        _ => None,
-    }
+/// Whether a threshold rule sent an alert for the issue in its cooldown.
+async fn in_cooldown(rule: &AlertRule, issue_id: IssueId) -> laravel::Result<bool> {
+    let rule_id = rule.id;
+    let start = minutes_ago(i64::from(rule.cooldown_minutes))?;
+
+    Ok(db::query!(
+        "SELECT issue_id FROM alert_rule_issues \
+         WHERE alert_rule_id = {rule_id} AND issue_id = {issue_id} AND last_fired_at > {start}"
+    )
+    .select_one()
+    .await?
+    .is_some())
 }
 
-/// Reads the alerts that a rule sent in the last `minutes`. `alert_rule_issues` has one row for
-/// each issue, so the count of the rows is the count of the issues.
-async fn sent(rule: &AlertRule, issue_id: IssueId, minutes: i32) -> laravel::Result<Sent> {
-    let rule_id = rule.id;
-    let start = utc::civil(Timestamp::from_second(
-        laravel::now().timestamp().as_second() - i64::from(minutes) * 60,
-    )?);
-    let alerted: Vec<i64> = db::query!(
-        "SELECT issue_id FROM alert_rule_issues WHERE alert_rule_id = {rule_id} AND last_fired_at > {start}"
+/// Counts one alert in the window of the rule. Returns true when the rule holds the alert, because
+/// the window already sent `WINDOW_ALERTS` alerts. The first alert after a window starts the next
+/// one. A window with held alerts stays until `send_held` sent their count.
+async fn holds(rule_id: i64, now: civil::DateTime) -> laravel::Result<bool> {
+    let end = minutes_ago(WINDOW_MINUTES)?;
+    let held = db::query!(
+        "INSERT INTO alert_rule_windows (alert_rule_id, started_at, sent, held) VALUES ({rule_id}, {now}, 1, 0) \
+         ON CONFLICT (alert_rule_id) DO UPDATE SET \
+         started_at = CASE WHEN alert_rule_windows.held = 0 AND alert_rule_windows.started_at <= {end} \
+         THEN excluded.started_at ELSE alert_rule_windows.started_at END, \
+         sent = CASE WHEN alert_rule_windows.held = 0 AND alert_rule_windows.started_at <= {end} THEN 1 \
+         WHEN alert_rule_windows.sent < {WINDOW_ALERTS} THEN alert_rule_windows.sent + 1 \
+         ELSE alert_rule_windows.sent END, \
+         held = CASE WHEN alert_rule_windows.held = 0 AND alert_rule_windows.started_at <= {end} THEN 0 \
+         WHEN alert_rule_windows.sent < {WINDOW_ALERTS} THEN 0 \
+         ELSE alert_rule_windows.held + 1 END \
+         RETURNING held"
+    )
+    .insert_returning()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("The window of the alert rule has no row."))?
+    .try_get::<i32>(0)?;
+
+    Ok(held > 0)
+}
+
+/// Sends one message for each window that ended with held alerts. Returns the queued notifications.
+async fn send_held() -> laravel::Result<u64> {
+    let end = minutes_ago(WINDOW_MINUTES)?;
+    let windows: Vec<HeldWindow> = db::query!(
+        "SELECT alert_rule_id, held FROM alert_rule_windows WHERE held > 0 AND started_at <= {end} \
+         ORDER BY alert_rule_id"
+    )
+    .select_as::<HeldWindow>()
+    .await?;
+    let mut sent = 0;
+
+    for window in windows {
+        sent += send_window(&window, end).await?;
+    }
+
+    Ok(sent)
+}
+
+/// Queues the message of one window and removes the window, in one transaction. A rule that is off,
+/// or that has no active channel, sends nothing: a person turned it off after the alerts came.
+async fn send_window(window: &HeldWindow, end: civil::DateTime) -> laravel::Result<u64> {
+    let (rule_id, held, active) = (window.alert_rule_id, window.held, true);
+    let rule = AlertRule::find(rule_id).await?.filter(|rule| rule.is_active);
+    let project = match &rule {
+        Some(rule) => {
+            Project::query()
+                .filter(Project::id.eq(rule.project_id) & Project::is_live())
+                .first()
+                .await?
+        }
+        None => None,
+    };
+    let channels: Vec<i64> = db::query!(
+        "SELECT c.id FROM alert_rule_channel l JOIN notification_channels c ON c.id = l.notification_channel_id \
+         WHERE l.alert_rule_id = {rule_id} AND c.is_active = {active} ORDER BY c.id"
     )
     .select_as::<i64>()
     .await?;
+    let message = rule
+        .zip(project)
+        .filter(|_| !channels.is_empty())
+        .map(|(rule, project)| AlertMessage::held(&project, rule.name, held, WINDOW_MINUTES));
 
-    Ok(if alerted.contains(&issue_id.get()) {
-        Sent::ThisIssue
-    } else {
-        Sent::Others(alerted.len())
+    if message.is_none() {
+        tracing::warn!(
+            rule = rule_id,
+            held,
+            "The alert rule is off or has no active channel. Mothtrap does not send the count of its held alerts."
+        );
+    }
+
+    transaction::write(async |_| {
+        // Only one dispatcher can remove the row, and only that one sends.
+        let removed = db::query!(
+            "DELETE FROM alert_rule_windows WHERE alert_rule_id = {rule_id} AND held = {held} AND started_at <= {end}"
+        )
+        .delete()
+        .await?;
+        let Some(message) = message.as_ref().filter(|_| removed > 0) else {
+            return Ok(0);
+        };
+
+        for channel_id in &channels {
+            SendAlertNotification {
+                channel_id: *channel_id,
+                message: message.clone(),
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(channels.len() as u64)
     })
+    .await
+}
+
+fn minutes_ago(minutes: i64) -> laravel::Result<civil::DateTime> {
+    Ok(utc::civil(Timestamp::from_second(
+        laravel::now().timestamp().as_second() - minutes * 60,
+    )?))
 }
 
 /// Whether the project has a linked repository, from the answers of this pass or from the database.

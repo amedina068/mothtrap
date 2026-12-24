@@ -39,13 +39,14 @@ function SettingsForm({
     platforms: PlatformOption[];
     canUpdate: boolean;
 }) {
-    // The number fields keep their text. An empty rate limit is null on
-    // the server.
+    // The number fields keep their text. An empty limit is null on the
+    // server.
     const form = useForm({
         name: project.name,
         platform: project.platform ?? 'other',
         event_retention_days: String(project.event_retention_days),
         rate_limit_per_minute: String(project.rate_limit_per_minute ?? ''),
+        issue_limit_per_minute: String(project.issue_limit_per_minute ?? ''),
         scrub_defaults: project.scrub_defaults,
         scrub_rules: project.scrub_rules,
     });
@@ -114,6 +115,25 @@ function SettingsForm({
                         }
                         hint="Over the limit, the SDK gets 429 with Retry-After."
                         error={form.errors.rate_limit_per_minute}
+                        disabled={disabled}
+                    />
+                    <Field
+                        name="issue_limit_per_minute"
+                        id="issue-limit"
+                        label="Limit for each issue (events each minute)"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        placeholder="No limit"
+                        value={form.data.issue_limit_per_minute}
+                        onChange={(event) =>
+                            form.setData(
+                                'issue_limit_per_minute',
+                                event.target.value,
+                            )
+                        }
+                        hint="Over the limit, Mothtrap counts the events of the issue but does not store their details. They do not use the rate limit. Keep this limit lower than the rate limit."
+                        error={form.errors.issue_limit_per_minute}
                         disabled={disabled}
                     />
                 </div>

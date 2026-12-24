@@ -98,6 +98,8 @@ export type IssueSummary = {
     first_seen: string;
     last_seen: string;
     times_seen: number;
+    /** The events of `times_seen` that only count: their details are not stored. */
+    times_sampled: number;
     users_seen: number;
     first_release: string | null;
     last_release: string | null;
@@ -107,7 +109,7 @@ export type IssueSummary = {
 /** The values that change with each new event. The issue page polls them. */
 export type IssueCounts = Pick<
     IssueSummary,
-    'times_seen' | 'users_seen' | 'last_seen'
+    'times_seen' | 'times_sampled' | 'users_seen' | 'last_seen'
 >;
 
 export type EventSummary = {

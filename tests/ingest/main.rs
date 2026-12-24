@@ -11,4 +11,5 @@ mod php84_closures;
 mod refused;
 mod source_maps;
 mod startup;
+mod storm;
 mod worker;

@@ -107,6 +107,7 @@ async fn the_form_creates_the_owner_the_organization_and_the_project(app: Applic
     response.assert_redirect_to(format!("/projects/{}/first-event", project.id));
     assert_eq!(project.slug, "backend");
     assert_eq!(project.rate_limit_per_minute, Some(1000));
+    assert_eq!(project.issue_limit_per_minute, Some(100));
     assert_eq!(
         ProjectKey::query()
             .filter(ProjectKey::project_id.eq(project.id))

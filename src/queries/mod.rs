@@ -4,6 +4,7 @@ pub mod alert_rules;
 pub mod channels;
 pub mod deploys;
 pub mod environments;
+pub mod event_losses;
 pub mod first_event;
 pub mod issue_charts;
 pub mod issue_detail;

@@ -1,5 +1,5 @@
 //! The writes of the settings of a project: the name, the platform, the retention, the rate
-//! limit, the PII rules and the hidden environments. The settings page writes all the general
+//! limit, the limit for each issue, the PII rules and the hidden environments. The settings page writes all the general
 //! settings with `update_settings`. The REST API and the admin MCP tool `set-setting` change only
 //! the fields of the request with `patch_settings`. The grouping version is read-only.
 //!
@@ -19,6 +19,8 @@ pub struct Settings {
     pub platform: Option<String>,
     pub event_retention_days: i16,
     pub rate_limit_per_minute: Option<i32>,
+    /// `None` stores no limit for each issue.
+    pub issue_limit_per_minute: Option<i32>,
     pub scrub_defaults: bool,
     pub scrub_rules: Vec<String>,
 }
@@ -33,6 +35,7 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
         platform,
         event_retention_days: settings.event_retention_days,
         rate_limit_per_minute: settings.rate_limit_per_minute,
+        issue_limit_per_minute: settings.issue_limit_per_minute,
         scrub_defaults: settings.scrub_defaults,
         scrub_rules,
     })

@@ -22,6 +22,7 @@ const issue: IssueSummary = {
     first_seen: '2026-12-01T10:00:00Z',
     last_seen: '2026-12-12T09:30:00Z',
     times_seen: 12,
+    times_sampled: 0,
     users_seen: 3,
     first_release: null,
     last_release: null,

@@ -11,12 +11,13 @@
 
 pub mod error;
 mod load;
+mod losses;
 pub mod schema;
 pub mod source_maps;
 pub mod sql;
 mod thresholds;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
@@ -27,6 +28,7 @@ pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
     project_name, touch_key,
 };
+pub use crate::ingest::store::losses::write_losses;
 use crate::models::Level;
 use crate::support::transaction;
 
@@ -58,6 +60,53 @@ pub struct NewEvent {
     pub grouping_version: i64,
     pub title: String,
     pub culprit: Option<String>,
+    /// The events that this one counts: more than 1 for the repeats of a loop, which the ingest
+    /// held as one record.
+    pub repeat: i64,
+    /// The events of the issue in one minute that keep their details. `None` means no limit.
+    pub issue_limit: Option<i64>,
+}
+
+impl NewEvent {
+    /// The start of the minute of `received_at`, in the database format.
+    fn received_minute(&self) -> String {
+        format!("{}:00", self.received_at.get(..16).unwrap_or(&self.received_at))
+    }
+}
+
+/// The stored events of each issue in the last minute of the issue. The worker keeps them in
+/// memory between two batches, so the limit of an issue needs no query. After a restart, an issue
+/// can store its limit one more time in the minute.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoredCounts {
+    /// The start of the minute and the stored events, by issue id.
+    issues: HashMap<i64, (String, i64)>,
+}
+
+impl StoredCounts {
+    /// The most issues in memory. Over it, only the issues of the newest minute stay.
+    const MAX_ISSUES: usize = 10_000;
+
+    fn get(&self, issue_id: i64, minute: &str) -> i64 {
+        self.issues
+            .get(&issue_id)
+            .filter(|(at, _)| at == minute)
+            .map_or(0, |(_, count)| *count)
+    }
+
+    fn set(&mut self, issue_id: i64, minute: String, count: i64) {
+        self.issues.insert(issue_id, (minute, count));
+    }
+
+    /// Takes the counts of a batch that committed.
+    pub fn add(&mut self, batch: StoredCounts) {
+        self.issues.extend(batch.issues);
+        if self.issues.len() > Self::MAX_ISSUES
+            && let Some(newest) = self.issues.values().map(|(minute, _)| minute).max().cloned()
+        {
+            self.issues.retain(|_, (minute, _)| *minute == newest);
+        }
+    }
 }
 
 /// One deploy that the worker writes (protocol 1.2). The times are in the database format.
@@ -115,6 +164,10 @@ impl NewDeploy {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchResult {
     pub inserted: usize,
+    /// The events that the batch counted with no details, because their issue is over its limit.
+    pub sampled: usize,
+    /// The new counts of the issues with a limit. The worker keeps them after the commit.
+    pub stored: StoredCounts,
     /// The events that the database already had (the same project and event id). The worker
     /// drops them.
     pub duplicates: usize,
@@ -148,9 +201,21 @@ fn severity(level: &str) -> Option<u8> {
     Level::parse(level).map(Level::severity)
 }
 
-/// The events that a batch wrote for each issue, by (project id, issue id), in the order of the
+/// An event that a batch counted on an issue. `stored` is false when the event has no row in
+/// `events`.
+#[derive(Clone, Copy)]
+struct Counted<'a> {
+    event: &'a NewEvent,
+    stored: bool,
+}
+
+/// The events that a batch counted for each issue, by (project id, issue id), in the order of the
 /// batch. The threshold rules read them.
-type Touched<'a> = BTreeMap<(i64, i64), Vec<&'a NewEvent>>;
+type Touched<'a> = BTreeMap<(i64, i64), Vec<Counted<'a>>>;
+
+/// The key of a row of `issue_sampled_counts`: the issue, the minute, the level and the
+/// environment.
+type SampledKey<'a> = (i64, String, &'a str, &'a str);
 
 /// The distinct (issue, value) pairs of a batch for `issue_environments` and `issue_releases`.
 /// Each pair is one `INSERT ... ON CONFLICT DO NOTHING`, so a batch writes one statement for each
@@ -256,17 +321,19 @@ pub fn driver_name() -> &'static str {
 
 /// Writes a batch of events in one transaction: the events and their tags, the issues and their
 /// counters, the hourly counts, the new releases and environments, the issue filter pairs, and
-/// the signals. The error has a class (`WriteError`), so the worker can drop an event that the
+/// the signals. `stored` has the stored events of each issue before the batch: an issue over its
+/// limit only counts its events. The error has a class (`WriteError`), so the worker can drop an event that the
 /// database refuses.
 pub async fn write_batch(
     events: &[NewEvent],
     rules: &[ThresholdRule],
+    stored: &StoredCounts,
     now: &DateTime<Utc>,
 ) -> Result<BatchResult, WriteError> {
     let result = async {
         let (connection, pg) = connection()?;
         connection
-            .transaction(async |tx| write_in_transaction(tx, pg, events, rules, now).await)
+            .transaction(async |tx| write_in_transaction(tx, pg, events, rules, stored, now).await)
             .await
     }
     .await;
@@ -394,6 +461,19 @@ struct BatchState<'a> {
     touched: Touched<'a>,
     hourly: BTreeMap<(i64, i64, String), i64>,
     pairs: Pairs<'a>,
+    /// The stored events of each issue before the batch.
+    before: &'a StoredCounts,
+    sampled: BTreeMap<SampledKey<'a>, i64>,
+}
+
+impl BatchState<'_> {
+    /// The stored events of the issue in the minute, with the events of this batch.
+    fn stored(&self, issue_id: i64, minute: &str) -> i64 {
+        self.result
+            .stored
+            .get(issue_id, minute)
+            .max(self.before.get(issue_id, minute))
+    }
 }
 
 async fn write_in_transaction(
@@ -401,6 +481,7 @@ async fn write_in_transaction(
     pg: bool,
     events: &[NewEvent],
     rules: &[ThresholdRule],
+    stored: &StoredCounts,
     now: &DateTime<Utc>,
 ) -> laravel::Result<BatchResult> {
     // The framework starts a deferred transaction. The batch takes the SQLite write lock now,
@@ -414,6 +495,8 @@ async fn write_in_transaction(
         touched: Touched::new(),
         hourly: BTreeMap::new(),
         pairs: Pairs::default(),
+        before: stored,
+        sampled: BTreeMap::new(),
     };
 
     // The releases and the environments first, so the regression rule can compare the release
@@ -429,7 +512,9 @@ async fn write_in_transaction(
 
     let mut result = state.result;
     if !rules.is_empty() {
-        result.threshold_signals = thresholds::thresholds(tx, pg, &state.touched, rules, now, &now_text).await?;
+        let fired = thresholds::thresholds(tx, pg, &state.touched, rules, now, &now_text).await?;
+        result.threshold_signals = fired.len();
+        store_fired(tx, pg, &fired).await?;
     }
 
     Ok(result)
@@ -494,8 +579,31 @@ async fn ensure_environments(
     Ok(())
 }
 
+/// Stores each event that fired a threshold rule and has no row yet, so the alert links to an event
+/// with its details. One event can fire two rules.
+async fn store_fired(tx: &mut Transaction<'_>, pg: bool, fired: &[(i64, Counted<'_>)]) -> laravel::Result<()> {
+    let mut done = HashSet::new();
+    for (issue_id, counted) in fired {
+        if counted.stored || !done.insert((counted.event.project_id, counted.event.event_id.as_str())) {
+            continue;
+        }
+        insert_event(tx, pg, counted.event, *issue_id).await?;
+        q(
+            tx,
+            pg,
+            "UPDATE issues SET times_sampled = times_sampled - 1 WHERE id = ?",
+        )
+        .bind(*issue_id)
+        .update()
+        .await?;
+    }
+    Ok(())
+}
+
 /// Writes one event: the duplicate check, the issue (new, updated or regressed), the event row
-/// and its tags. The hourly counts and the filter pairs wait in `state` until the end of the
+/// and its tags. When the issue is over its limit, the event gets no row, and it only counts. An
+/// event that makes, opens or raises the issue always gets its row, because the alert and the
+/// activity link to it. The hourly counts and the filter pairs wait in `state` until the end of the
 /// batch.
 async fn write_event<'a>(
     tx: &mut Transaction<'_>,
@@ -512,7 +620,10 @@ async fn write_event<'a>(
         .is_some();
     if duplicate {
         state.result.duplicates += 1;
-        return Ok(());
+        // The first event of a held record can be a duplicate, and its repeats still count.
+        if event.repeat == 1 {
+            return Ok(());
+        }
     }
 
     // On Postgres, another writer can add the issue after the read of this batch and commit
@@ -528,7 +639,8 @@ async fn write_event<'a>(
             ),
         },
     };
-    let issue_id = match issue {
+    let minute = event.received_minute();
+    let (issue_id, stored) = match issue {
         IssueOf::New(id) => {
             let signal = Signal {
                 data: Some(level_data(&event.level, None)),
@@ -536,11 +648,16 @@ async fn write_event<'a>(
             };
             insert_signal(tx, pg, signal, now_text).await?;
             state.result.new_issues += 1;
-            id
+            (id, true)
         }
         IssueOf::Existing(issue) => {
+            let over_limit = event
+                .issue_limit
+                .is_some_and(|limit| state.stored(issue.id, &minute) >= limit);
+            // The count of the users reads the stored events, so an event with no row cannot count
+            // its user: the next event of the same user would count again.
             let new_user = match &event.user_id {
-                Some(user_id) => q(
+                Some(user_id) if !over_limit => q(
                     tx,
                     pg,
                     "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1",
@@ -551,7 +668,7 @@ async fn write_event<'a>(
                 .select_one()
                 .await?
                 .is_none(),
-                None => false,
+                _ => false,
             };
             let regression = issue.status == "resolved"
                 && is_regression(
@@ -581,14 +698,51 @@ async fn write_event<'a>(
                 insert_activity(tx, pg, issue.id, "regressed", &data, now_text).await?;
                 state.result.regressions += 1;
             }
+            let changed = regressed || previous.is_some();
             if let Some(previous) = previous {
                 let data = serde_json::json!({ "from": previous, "to": event.level, "event_id": event.event_id });
                 insert_activity(tx, pg, issue.id, "level_raised", &data, now_text).await?;
             }
-            issue.id
+            (issue.id, !over_limit || changed)
         }
     };
 
+    if stored && !duplicate {
+        insert_event(tx, pg, event, issue_id).await?;
+        state.result.inserted += 1;
+        if event.issue_limit.is_some() {
+            let count = state.stored(issue_id, &minute) + 1;
+            state.result.stored.set(issue_id, minute.clone(), count);
+        }
+    }
+    let sampled = event.repeat - i64::from(stored || duplicate);
+    if sampled > 0 {
+        let environment = event.environment.as_deref().unwrap_or_default();
+        *state
+            .sampled
+            .entry((issue_id, minute, event.level.as_str(), environment))
+            .or_default() += sampled;
+        state.result.sampled += usize::try_from(sampled).unwrap_or(usize::MAX);
+    }
+
+    *state
+        .hourly
+        .entry((issue_id, event.project_id, event.received_hour.clone()))
+        .or_default() += event.repeat;
+    state
+        .touched
+        .entry((event.project_id, issue_id))
+        .or_default()
+        .push(Counted {
+            event,
+            stored: stored || duplicate,
+        });
+    state.pairs.add(event.project_id, issue_id, event);
+    Ok(())
+}
+
+/// Inserts the row of an event and its tags.
+async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issue_id: i64) -> laravel::Result<()> {
     let event_row = q(
         tx,
         pg,
@@ -629,18 +783,6 @@ async fn write_event<'a>(
         }
         insert.statement().await?;
     }
-
-    *state
-        .hourly
-        .entry((issue_id, event.project_id, event.received_hour.clone()))
-        .or_default() += 1;
-    state
-        .touched
-        .entry((event.project_id, issue_id))
-        .or_default()
-        .push(event);
-    state.pairs.add(event.project_id, issue_id, event);
-    state.result.inserted += 1;
     Ok(())
 }
 
@@ -666,7 +808,8 @@ static TAG_INSERTS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Writes the hourly counts and the issue filter pairs of the batch.
+/// Writes the hourly counts, the counts of the events with no details and the issue filter pairs of
+/// the batch.
 async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>) -> laravel::Result<()> {
     for ((issue_id, project_id, hour), count) in &state.hourly {
         q(
@@ -681,6 +824,32 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
         .bind(hour.as_str())
         .bind(*count)
         .statement()
+        .await?;
+    }
+
+    for ((issue_id, minute, level, environment), count) in &state.sampled {
+        q(
+            tx,
+            pg,
+            "INSERT INTO issue_sampled_counts (issue_id, minute, level, environment, count) \
+             VALUES (?, ?ts, ?, ?, ?) ON CONFLICT (issue_id, minute, level, environment) \
+             DO UPDATE SET count = issue_sampled_counts.count + excluded.count",
+        )
+        .bind(*issue_id)
+        .bind(minute.as_str())
+        .bind(*level)
+        .bind(*environment)
+        .bind(*count)
+        .statement()
+        .await?;
+        q(
+            tx,
+            pg,
+            "UPDATE issues SET times_sampled = times_sampled + ? WHERE id = ?",
+        )
+        .bind(*count)
+        .bind(*issue_id)
+        .update()
         .await?;
     }
 
@@ -788,7 +957,7 @@ async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now:
         "INSERT INTO issues (project_id, fingerprint, secondary_hash, grouping_version, title, \
          culprit, level, platform, status, is_regression, first_seen, last_seen, times_seen, \
          users_seen, first_release, last_release, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unresolved', ?, ?ts, ?ts, 1, ?, ?, ?, ?ts, ?ts) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unresolved', ?, ?ts, ?ts, ?, ?, ?, ?, ?ts, ?ts) \
          ON CONFLICT (project_id, fingerprint) DO NOTHING RETURNING id",
     )
     .bind(event.project_id)
@@ -802,6 +971,7 @@ async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now:
     .bind(false)
     .bind(event.received_at.as_str())
     .bind(event.received_at.as_str())
+    .bind(event.repeat)
     .bind(i64::from(event.user_id.is_some()))
     .bind(event.release.as_deref())
     .bind(event.release.as_deref())
@@ -831,13 +1001,14 @@ async fn update_issue(
             pg,
             "UPDATE issues SET \
              last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
-             times_seen = times_seen + 1, users_seen = users_seen + ?, \
+             times_seen = times_seen + ?, users_seen = users_seen + ?, \
              last_release = COALESCE(?, last_release), updated_at = ?ts, \
              status = 'unresolved', resolved_at = NULL, is_regression = ?, regressed_at = ?ts, level = ? \
              WHERE id = ? AND status = 'resolved'",
         )
         .bind(event.received_at.as_str())
         .bind(event.received_at.as_str())
+        .bind(event.repeat)
         .bind(i64::from(new_user))
         .bind(event.release.as_deref())
         .bind(now)
@@ -856,12 +1027,13 @@ async fn update_issue(
         pg,
         "UPDATE issues SET \
          last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
-         times_seen = times_seen + 1, users_seen = users_seen + ?, \
+         times_seen = times_seen + ?, users_seen = users_seen + ?, \
          last_release = COALESCE(?, last_release), updated_at = ?ts \
          WHERE id = ?",
     )
     .bind(event.received_at.as_str())
     .bind(event.received_at.as_str())
+    .bind(event.repeat)
     .bind(i64::from(new_user))
     .bind(event.release.as_deref())
     .bind(now)
@@ -1027,6 +1199,8 @@ mod tests {
             grouping_version: 1,
             title: String::new(),
             culprit: None,
+            repeat: 1,
+            issue_limit: None,
         }
     }
 

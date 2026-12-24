@@ -27,6 +27,7 @@ fn valid_settings() -> serde_json::Value {
         "platform": "vue",
         "event_retention_days": 30,
         "rate_limit_per_minute": 600,
+        "issue_limit_per_minute": 50,
         "scrub_defaults": true,
         "scrub_rules": ["IBAN", "phone", "iban"],
     })
@@ -50,6 +51,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .equals("project.slug", "checkout")
         .equals("project.grouping_version", 1)
         .equals("project.event_retention_days", 90)
+        .equals("project.issue_limit_per_minute", 100)
         .equals("project.scrub_defaults", true)
         .equals("project.scrub_rules", json!([]))
         .has_count("platforms", 8)
@@ -77,6 +79,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
     assert_eq!(project.platform.as_deref(), Some("vue"));
     assert_eq!(project.event_retention_days, 30);
     assert_eq!(project.rate_limit_per_minute, Some(600));
+    assert_eq!(project.issue_limit_per_minute, Some(50));
     assert_eq!(project.scrub_rules, Some(json!(["iban", "phone"])));
     assert_eq!(project.grouping_version, 1);
 
@@ -108,6 +111,7 @@ async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: 
             "platform": null,
             "event_retention_days": 30,
             "rate_limit_per_minute": null,
+            "issue_limit_per_minute": null,
             "scrub_defaults": false,
             "scrub_rules": [],
         }))
@@ -119,6 +123,10 @@ async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: 
     assert_eq!(project.scrub_rules, None);
     assert_eq!(project.platform.as_deref(), Some("vue"));
     assert_eq!(project.rate_limit_per_minute, None);
+    assert_eq!(
+        project.issue_limit_per_minute, None,
+        "an empty field turns the limit off"
+    );
     assert!(!project.scrub_defaults);
 
     Ok(())
@@ -137,6 +145,7 @@ async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()>
             "platform": "cobol",
             "event_retention_days": 0,
             "rate_limit_per_minute": 0,
+            "issue_limit_per_minute": 0,
             "scrub_defaults": true,
             "scrub_rules": ["a b"],
         }))
@@ -147,6 +156,7 @@ async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()>
             "platform",
             "event_retention_days",
             "rate_limit_per_minute",
+            "issue_limit_per_minute",
             "scrub_rules.0",
         ])
         .assert_invalid_messages(&[(
@@ -285,6 +295,7 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
             platform: Some("laravel".to_owned()),
             event_retention_days: 90,
             rate_limit_per_minute: Some(1000),
+            issue_limit_per_minute: Some(100),
             scrub_defaults: true,
             scrub_rules: vec!["iban".to_owned()],
         },
@@ -320,6 +331,25 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
     assert_eq!(stored.rate_limit_per_minute, None);
     assert!(!stored.scrub_defaults);
     assert_eq!(stored.event_retention_days, 30);
+
+    Ok(())
+}
+
+/// A page that was open before the upgrade does not know the field.
+#[laravel::test]
+async fn a_form_with_no_issue_limit_keeps_the_stored_limit(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = project_workspace(Role::Admin).await?;
+    let mut form = valid_settings();
+    form.as_object_mut().unwrap().remove("issue_limit_per_minute");
+
+    app.patch(format!("/projects/{}/settings", project.id))
+        .acting_as(&user)
+        .json(form)
+        .header("x-inertia", "true")
+        .await
+        .assert_redirect();
+
+    assert_eq!(fresh(&project).await?.issue_limit_per_minute, Some(100));
 
     Ok(())
 }
