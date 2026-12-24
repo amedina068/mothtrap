@@ -261,11 +261,31 @@ describe('the hints of the rule form', () => {
         ).toBeInTheDocument();
     });
 
-    it('says that a minimum level also alerts for an issue that gets worse', () => {
-        renderForm({ rule });
+    it.each([
+        ['new_issue', 'when an issue gets worse and reaches this level'],
+        ['regression', 'If the issue comes back below this level'],
+        ['threshold', 'counts only the events of this level'],
+    ] as const)('explains a minimum level for %s', (trigger, text) => {
+        renderForm({
+            rule: { ...rule, trigger, environment: null, min_level: 'error' },
+        });
 
+        expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
         expect(
-            screen.getByText('when an issue gets worse', { exact: false }),
-        ).toBeInTheDocument();
+            screen.queryByText('from another environment', { exact: false }),
+        ).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['new_issue', 'the event that starts the issue or raises its level'],
+        ['regression', 'the event that opens the issue again'],
+        ['threshold', 'counts only the events of this environment'],
+    ] as const)('explains an environment for %s', (trigger, text) => {
+        renderForm({
+            rule: { ...rule, trigger, environment: 'production' },
+            environments: ['production'],
+        });
+
+        expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
     });
 });

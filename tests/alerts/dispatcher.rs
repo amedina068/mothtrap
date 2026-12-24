@@ -513,7 +513,7 @@ async fn a_burst_of_issues_stops_at_the_limit_of_the_threshold_rule(app: Applica
     queue.assert_pushed_where::<SendAlertNotification>(|job| {
         job.message.issue.as_ref().is_some_and(|issue| issue.title == "Burst 9")
             && job.message.data == json!({ "count": 20, "window_minutes": 60 })
-            && job.message.facts().iter().all(|(label, _)| *label != "Limit")
+            && job.message.notice().is_none()
     });
     queue.assert_pushed_where::<SendAlertNotification>(|job| {
         job.message
@@ -526,7 +526,7 @@ async fn a_burst_of_issues_stops_at_the_limit_of_the_threshold_rule(app: Applica
                     "window_minutes": 60,
                     "rule_limit": { "alerts": 10, "cooldown_minutes": 60 },
                 })
-            && job.message.facts().iter().any(|(label, _)| *label == "Limit")
+            && job.message.notice().is_some()
     });
 
     // The limit holds for the full cooldown, not for one pass.
@@ -548,15 +548,20 @@ async fn each_threshold_rule_has_its_own_cooldown_and_zero_minutes_has_no_limit(
     let _queue = queue::fake();
     let s = setup().await?;
     let spike = spike_rule(&s).await?;
+    let other = spike_rule(&s).await?;
     let mut open = spike_rule(&s).await?;
     update!(open { cooldown_minutes: 0 }).await?;
     let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
 
+    // The alert of the first rule does not start the cooldown of the second rule.
     threshold_signal(&issue, &spike).await?;
+    threshold_signal(&issue, &other).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 2);
+
     for _ in 0..12 {
         threshold_signal(&issue, &open).await?;
     }
-    assert_eq!(dispatch_json(&app).await["notifications"], 13);
+    assert_eq!(dispatch_json(&app).await["notifications"], 12);
 
     Ok(())
 }
@@ -616,13 +621,157 @@ async fn an_escalation_alerts_only_the_rules_whose_level_it_reaches(app: Applica
             .is_some_and(|matched| matched.name == "Error, Regression")
     });
 
-    // A muted issue sends nothing.
-    update!(issue {
-        status: IssueStatus::Muted
+    // A muted issue and a resolved issue send nothing.
+    for status in [IssueStatus::Muted, IssueStatus::Resolved] {
+        update!(issue { status }).await?;
+        escalation(&issue, ("warning", "fatal")).await?;
+        assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    }
+
+    Ok(())
+}
+
+/// The issue page opens on the newest event, which can be a `warning`. An alert for a rise or for a
+/// threshold opens the event of the signal.
+#[laravel::test]
+async fn an_alert_about_one_event_links_to_that_event(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let mut new_issues = rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    update!(new_issues {
+        min_level: Some(Level::Error)
     })
     .await?;
-    escalation(&issue, ("warning", "fatal")).await?;
-    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    rule(&s.project, "Regressions", SignalKind::Regression, &[&s.email]).await?;
+    let spike = spike_rule(&s).await?;
+    let issue = issue(&s.project, "Boom", Level::Fatal, IssueStatus::Unresolved).await?;
+    let event = event(&issue, None, None).await?;
+    let page = app::alerts::message::issue_url(issue.project_id, issue.id);
+    let event_page = format!("{page}?event={}", event.event_id);
+    let raise = json!({ "level": "fatal", "previous_level": "warning" });
+    let count = json!({ "count": 20, "window_minutes": 60, "level": "fatal" });
+    let known = Some(event.event_id);
+    let deleted = Some(laravel::str::uuid());
+
+    for (kind, event_id, rule_id, data, link) in [
+        (SignalKind::Escalation, known, None, Some(&raise), &event_page),
+        (SignalKind::Regression, known, None, Some(&raise), &event_page),
+        (SignalKind::Threshold, known, Some(spike.id), Some(&count), &event_page),
+        // The page of a deleted event is 404, so the alert links to the issue.
+        (SignalKind::Escalation, deleted, None, Some(&raise), &page),
+        (SignalKind::Regression, known, None, None, &page),
+        (SignalKind::NewIssue, known, None, None, &page),
+    ] {
+        signal(&issue, kind, event_id, rule_id, data.cloned()).await?;
+        assert_eq!(dispatch_json(&app).await["notifications"], 1, "{kind:?}");
+        let jobs = queue.pushed::<SendAlertNotification>();
+        let message = &jobs.last().unwrap().message;
+        assert_eq!(message.url(), Some(link.as_str()), "{kind:?}");
+        // The webhook receivers can use `issue.url` as a key, so it does not change.
+        assert_eq!(message.issue.as_ref().unwrap().url, page);
+        if kind == SignalKind::Threshold {
+            assert_eq!(message.data, json!({ "count": 20, "window_minutes": 60 }));
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_regression_that_raised_the_level_says_so(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let mut new_issues = rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    update!(new_issues {
+        min_level: Some(Level::Error)
+    })
+    .await?;
+    let issue = issue(&s.project, "Boom", Level::Fatal, IssueStatus::Unresolved).await?;
+    let raise = json!({ "level": "fatal", "previous_level": "warning" });
+    signal(&issue, SignalKind::Regression, None, None, Some(raise.clone())).await?;
+    // The level did not increase, so a rule for new issues has nothing to say.
+    signal(
+        &issue,
+        SignalKind::Regression,
+        None,
+        None,
+        Some(json!({ "level": "fatal" })),
+    )
+    .await?;
+
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message.kind == "issue.regression"
+            && job.message.data == raise
+            && job.message.headline() == "Regression in Checkout, level raised from warning to fatal"
+    });
+
+    Ok(())
+}
+
+/// After the upgrade from v0.9.2, many old issues can get worse in the same minute.
+#[laravel::test]
+async fn the_alerts_for_a_rise_stop_at_the_limit_of_the_rule(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let mut new_issues = rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    update!(new_issues {
+        min_level: Some(Level::Error)
+    })
+    .await?;
+    let mut last = None;
+    for number in 1..=13 {
+        let issue = issue(
+            &s.project,
+            &format!("Old {number}"),
+            Level::Fatal,
+            IssueStatus::Unresolved,
+        )
+        .await?;
+        escalation(&issue, ("warning", "fatal")).await?;
+        last = Some(issue);
+    }
+    let last = last.unwrap();
+
+    assert_eq!(
+        dispatch_json(&app).await,
+        json!({ "signals": 13, "notifications": 10, "skipped": 3, "failed": 0 })
+    );
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message.issue.as_ref().is_some_and(|issue| issue.title == "Old 10")
+            && job.message.data["rule_limit"] == json!({ "alerts": 10, "cooldown_minutes": 60 })
+            && job
+                .message
+                .notice()
+                .is_some_and(|notice| notice.text.contains("issues that got worse") && notice.url.ends_with("/issues"))
+    });
+
+    // The limit is only for a rise. A new issue always alerts.
+    signal(&last, SignalKind::NewIssue, None, None, None).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    app.travel(61.minutes());
+    escalation(&last, ("warning", "fatal")).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    Ok(())
+}
+
+/// A pass read the signal, then another dispatcher sent it. A late mark of the first pass must not
+/// open the signal again.
+#[laravel::test]
+async fn a_late_mark_does_not_change_a_processed_signal(app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "All", SignalKind::NewIssue, &[&s.email]).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let read = signal(&issue, SignalKind::NewIssue, None, None, None).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    dispatcher::write_mark(read.id, read.attempts, false).await?;
+
+    assert!(fresh(&read).await.processed_at.is_some());
+    assert_eq!(dispatch_json(&app).await["signals"], 0);
 
     Ok(())
 }

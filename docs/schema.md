@@ -29,7 +29,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -108,7 +108,9 @@ In the last two cases, an event with no release is not a regression.
 
 On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'` and one `issue_activity` row with `type = 'regressed'`. This is the only change of `status` that Rust makes. The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
 
-The level of an issue: the insert sets the level of the first event. When a later event is more severe, Rust sets `level` to the level of that event, in the same transaction. A less severe event does not change it. A resolve or a regression does not change it either. Each rise writes one signal (see `issue_signals`), so an issue has at most 5 rises. Until v0.9.2, `level` stayed the level of the first event. The upgrade does not change the old rows. The next event that is more severe raises the level.
+The level of an issue: the insert sets the level of the first event. When a later event is more severe, Rust sets `level` to the level of that event, in the same transaction. A less severe event does not change it. Each rise writes one signal (see `issue_signals`) and one `issue_activity` row with `type = 'level_raised'`.
+
+On a regression, Rust sets `level` to the level of the event that opened the issue, also when that level is lower. Thus a resolve clears a level that one wrong event raised. While an issue is resolved, an event that does not open it does not change `level`, so the later regression can still be a rise. Between two regressions, an issue has at most 5 rises. Until v0.9.2, `level` stayed the level of the first event. The upgrade does not change the old rows. The next event that is more severe raises the level.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -119,7 +121,7 @@ The level of an issue: the insert sets the level of the first event. When a late
 | `grouping_version` | `integer` | `smallint` | no | Rust | The `projects.grouping_version` at insert. |
 | `title` | `varchar` | `character varying(1024)` | no | Rust | Set at insert. For an exception: `Type: message`. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Rust | Set at insert. The function or the route of the top in-app frame. |
-| `level` | `varchar` | `character varying(16)` | no | Rust | The level of the most severe event of the issue. Rust raises it, and never lowers it (see "The level of an issue"). `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |
+| `level` | `varchar` | `character varying(16)` | no | Rust | The level of the most severe event since the insert or since the last regression (see "The level of an issue"). `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |
 | `platform` | `varchar` | `character varying(32)` | yes | Rust | Set at insert. The platform of the event, for example `php` or `javascript`. |
 | `status` | `varchar` | `character varying(20)` | no | Laravel, Rust | `unresolved`, `resolved`, or `muted`. Default `unresolved`. Rust writes only the regression change. |
 | `is_regression` | `tinyint(1)` | `boolean` | no | Laravel, Rust | Rust sets true on a regression. Laravel sets false when a user resolves the issue. |
@@ -254,7 +256,7 @@ Rust writes a signal in these cases:
 
 - `new_issue`: Rust inserted a new issue.
 - `regression`: see the regression rule of `issues`.
-- `threshold`: an active `alert_rules` row with `trigger = 'threshold'` matches. Rust writes at most one threshold signal for each rule and each issue in each window. It writes no signal while the issue is below the `min_level` of the rule. Laravel applies `cooldown_minutes`.
+- `threshold`: an active `alert_rules` row with `trigger = 'threshold'` matches. Rust writes at most one threshold signal for each rule and each issue in each window. A rule with an `environment` or a `min_level` counts only the events that match both. Rust does not use the level of the issue here, because one event can raise it for a long time. Laravel applies `cooldown_minutes`.
 - `escalation`: an event raised the level of an issue. If the same event is a regression, Rust writes only the `regression` signal, with `previous_level` in `data`.
 
 Laravel decides if a signal sends a notification, for example not for a muted issue.
@@ -265,9 +267,9 @@ Laravel decides if a signal sends a notification, for example not for a muted is
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `issue_id` | `integer` | `bigint` | no | Rust | |
 | `kind` | `varchar` | `character varying(32)` | no | Rust | `new_issue`, `regression`, `threshold`, or `escalation`. |
-| `event_id` | `varchar` | `uuid` | yes | Rust | The event that made the signal. For a `threshold` rule with an environment, it is an event of that environment. |
+| `event_id` | `varchar` | `uuid` | yes | Rust | The event that made the signal. For a `threshold` signal, it is the last event of the batch that the rule counts. |
 | `alert_rule_id` | `integer` | `bigint` | yes | Rust | Set only for `threshold`. The foreign key to `alert_rules` sets null on a delete of the rule. The index `issue_signals_alert_rule_id_index` serves that delete. |
-| `data` | `text` | `json` | yes | Rust | For `threshold`: `{"count": 120, "window_minutes": 60}`. Rust stops the count at `threshold_count`, so `count` is the threshold that the issue reached. For the other kinds: `{"level": "fatal"}`, the level of the issue after the event. If the event raised the level, `data` also has `previous_level`. |
+| `data` | `text` | `json` | yes | Rust | For `threshold`: `{"count": 120, "window_minutes": 60, "level": "fatal"}`. Rust stops the count at `threshold_count`, so `count` is the threshold that the issue reached. `level` is the level of the event in `event_id`. For the other kinds: `{"level": "fatal"}`, the level of the issue after the event. If the event raised the level, `data` also has `previous_level`. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | |
 | `processed_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `attempts` | `integer` | `smallint` | no | Laravel | The send attempts of the dispatcher. Default `0`. |
@@ -352,7 +354,7 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 | `threshold_count` | `integer` | `integer` | yes | Laravel | Rust reads it. Set for `threshold`. |
 | `threshold_window_minutes` | `integer` | `integer` | yes | Laravel | Rust reads it. Set for `threshold`. |
 | `environment` | `varchar` | `character varying(64)` | yes | Laravel | Rust reads it. When set, only the events of this environment count. |
-| `min_level` | `varchar` | `character varying(16)` | yes | Laravel | Rust reads it for a threshold rule. When set, the rule matches only the issues of this level or of a more severe level. A `new_issue` rule also matches one time when an issue rises to this level. |
+| `min_level` | `varchar` | `character varying(16)` | yes | Laravel | When set, a threshold rule counts only the events of this level or of a more severe level (Rust reads it). A rule with another trigger matches only the issues of this level or of a more severe level. A `new_issue` rule also matches one time when an issue rises to this level. |
 | `cooldown_minutes` | `integer` | `integer` | no | Laravel | Default `60`. Only a threshold rule uses it, for each issue (see `alert_rule_issues`). `0` turns off the cooldown and the limit of 10 alerts. |
 | `is_active` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. Default true. |
 | `last_fired_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The dispatcher sets it when it sends a notification. The dashboard shows it. The cooldown does not use it. |

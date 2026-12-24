@@ -106,7 +106,8 @@ impl IssueStatus {
     }
 }
 
-/// The `type` of an `issue_activity` row that the app writes. The ingest writes `regressed`.
+/// The `type` of an `issue_activity` row that the app writes. The ingest writes `regressed` and
+/// `level_raised`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityKind {
     Resolved,

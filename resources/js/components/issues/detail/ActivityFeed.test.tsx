@@ -16,7 +16,10 @@ const form = {
     reset: vi.fn(),
 };
 
-vi.mock('@inertiajs/react', () => ({ useForm: () => form }));
+vi.mock('@inertiajs/react', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@inertiajs/react')>()),
+    useForm: () => form,
+}));
 
 const activity: ActivityItem[] = [
     {
@@ -215,6 +218,38 @@ describe('ActivityFeed', () => {
                 data: { release: null },
             }),
         ).toBe('reopened the issue as a regression: a new event came');
+    });
+
+    it('links a rise of the level to its event', () => {
+        const rise: ActivityItem = {
+            key: 'activity-9',
+            type: 'level_raised',
+            user: null,
+            body: null,
+            data: { from: 'warning', to: 'fatal', event_id: 'abc' },
+            created_at: '2026-12-13T10:02:00Z',
+        };
+        const feed = (item: ActivityItem) => (
+            <ActivityFeed
+                activity={[item]}
+                projectId={2}
+                issueId={7}
+                canComment={false}
+            />
+        );
+        const { rerender } = render(feed(rise));
+
+        expect(screen.getByRole('listitem')).toHaveTextContent(
+            'Mothtrap raised the level from warning to fatal',
+        );
+        expect(
+            screen.getByRole('link', { name: 'View the event' }),
+        ).toHaveAttribute('href', '/projects/2/issues/7?event=abc');
+
+        // The retention deleted the event.
+        rerender(feed({ ...rise, data: { ...rise.data, event_id: null } }));
+        expect(screen.getByRole('listitem')).toHaveTextContent('to fatal');
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
     it('describes a mute with no end and an unknown type', () => {

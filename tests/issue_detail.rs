@@ -3,8 +3,9 @@
 
 mod support;
 
-use app::models::{IssueId, ProjectId, Role};
+use app::models::{IssueActivity, IssueId, ProjectId, Role, UserId};
 use laravel::db::{self, col};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
@@ -571,6 +572,35 @@ async fn the_activity_lists_the_comments_and_the_changes_newest_first(app: Appli
         .equals("activity.1.type", "resolved")
         .equals("activity.1.data", json!(null))
         .equals("activity.1.body", json!(null));
+
+    Ok(())
+}
+
+/// The page of a deleted event is 404, so the activity gives no event to link to.
+#[laravel::test]
+async fn a_rise_of_the_level_names_its_event_until_the_event_is_deleted(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (_, stored) = create_event(issue, fixture("message-only")).await?;
+    for event_id in [stored.as_str(), "00000000-0000-4000-8000-000000000000"] {
+        create!(IssueActivity {
+            issue_id: issue,
+            user_id: None::<UserId>,
+            activity_type: "level_raised",
+            data: Some(json!({ "from": "warning", "to": "fatal", "event_id": event_id })),
+        })
+        .await?;
+    }
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals(
+            "activity.0.data",
+            json!({ "from": "warning", "to": "fatal", "event_id": null }),
+        )
+        .equals("activity.1.data.event_id", stored);
 
     Ok(())
 }

@@ -11,13 +11,14 @@
 //!
 //! An event can raise the level of an issue. The signal then has `previous_level`, and each
 //! `new_issue` rule whose `min_level` is between the two levels matches one time. A `regression`
-//! rule matches too when the issue is a regression.
+//! rule matches too when the issue is a regression. The alerts for a rise have the same limit: a
+//! rule sends them for at most `RULE_LIMIT` issues in `RISE_MINUTES`.
 //!
-//! The other rules need no cooldown. The ingest writes one `new_issue` signal for each issue, one
-//! `regression` signal for each resolve, and one signal for each rise of the level.
+//! The first alert of an issue and the alert of a regression have no limit. The ingest writes one
+//! `new_issue` signal for each issue and one `regression` signal for each resolve.
 //!
-//! A muted issue sends no alert. Each signal gets `processed_at`, also when no rule matches. A
-//! signal that fails 5 times also gets `processed_at`.
+//! A muted issue sends no alert, and a resolved issue sends no alert for a rise. Each signal gets
+//! `processed_at`, also when no rule matches. A signal that fails 5 times also gets `processed_at`.
 //!
 //! The jobs, the times of the last alert and `processed_at` of a signal commit in one transaction.
 //! The transaction starts with `processed_at`, so only one dispatcher can send a signal. The queue
@@ -56,7 +57,13 @@ pub const MAX_ATTEMPTS: i16 = 5;
 
 /// The most issues that one threshold rule alerts for in one cooldown. Each issue has its own
 /// cooldown, so without this limit a fault that touches 300 issues sends 300 alerts at once.
+///
+/// The alerts for a rise of the level have the same limit in `RISE_MINUTES`.
 pub const RULE_LIMIT: usize = 10;
+
+/// The minutes of the limit of the alerts for a rise. Only a threshold rule has a cooldown in the
+/// form, so the other rules use this time.
+pub const RISE_MINUTES: i32 = 60;
 
 /// The cache lock that lets one dispatcher run at a time. It ends by itself if the process dies.
 pub const LOCK: &str = "mothtrap:alert-dispatcher";
@@ -98,7 +105,7 @@ struct SignalRow {
     attempts: i16,
 }
 
-#[derive(Debug, Clone, Default, db::FromRow)]
+#[derive(Debug, Clone, db::FromRow)]
 struct EventRow {
     environment: Option<String>,
     release: Option<String>,
@@ -118,7 +125,7 @@ struct SignalLevels {
 }
 
 impl SignalLevels {
-    /// A threshold signal and a signal of v0.9.2 have no level, so they use the level of the issue.
+    /// A signal of v0.9.2 has no level, so it uses the level of the issue.
     fn of(signal: &SignalRow, issue: &Issue) -> Self {
         let read = |key: &str| {
             let text = signal.data.as_ref()?.get(key)?.as_str()?;
@@ -146,14 +153,12 @@ impl SignalLevels {
     }
 }
 
-/// The state of the cooldown of a threshold rule for one issue.
-enum Cooldown {
-    /// The rule can send. In this cooldown, it sent `sent` alerts for other issues.
-    Open { sent: usize },
+/// The alerts that a rule with a limit sent in the time of its limit.
+enum Sent {
     /// The rule sent an alert for this issue.
-    Issue,
-    /// The rule sent `RULE_LIMIT` alerts for other issues.
-    Rule,
+    ThisIssue,
+    /// The rule sent alerts for this count of other issues.
+    Others(usize),
 }
 
 /// The result of one signal.
@@ -279,7 +284,7 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
 /// here, so a failed write only logs: the next pass reads the signal again. The write does not touch
 /// a signal that another dispatcher processed, because that signal would then send again.
 async fn mark(signal: &SignalRow, done: bool) {
-    if let Err(error) = write_mark(signal, done).await {
+    if let Err(error) = write_mark(signal.id, signal.attempts, done).await {
         tracing::warn!(
             signal = signal.id,
             error = %format_args!("{error:#}"),
@@ -288,10 +293,11 @@ async fn mark(signal: &SignalRow, done: bool) {
     }
 }
 
-async fn write_mark(signal: &SignalRow, done: bool) -> laravel::Result<()> {
-    let attempts = signal.attempts.saturating_add(1);
+/// Marks the signal `id`, which had `attempts` when the pass read it. The tests use it to show that
+/// a signal that another dispatcher processed after that read stays processed.
+pub async fn write_mark(id: i64, attempts: i16, done: bool) -> laravel::Result<()> {
+    let attempts = attempts.saturating_add(1);
     let processed_at = done.then(utc::now);
-    let id = signal.id;
 
     db::query!(
         "UPDATE issue_signals SET processed_at = {processed_at}, attempts = {attempts} \
@@ -379,7 +385,7 @@ async fn dispatch(
         return Ok(Outcome::Skipped);
     };
 
-    if issue.status == IssueStatus::Muted {
+    if issue.status == IssueStatus::Muted || (issue.status == IssueStatus::Resolved && kind == SignalKind::Escalation) {
         return Ok(Outcome::Skipped);
     }
 
@@ -390,55 +396,71 @@ async fn dispatch(
     // rule of a new project.
     let matched: Vec<&ActiveRule> = rules
         .iter()
-        .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &levels, &event))
+        .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &levels, event.as_ref()))
         .collect();
+    let raised = levels.previous.is_some();
     let mut data = match kind {
         SignalKind::Threshold | SignalKind::Escalation => signal.data.clone().map_or(Value::Null, php_decoded),
+        SignalKind::Regression if raised => signal.data.clone().map_or(Value::Null, php_decoded),
         // The level is for the dispatcher. The webhook body of these signals has no data.
         SignalKind::NewIssue | SignalKind::Regression => Value::Null,
     };
 
-    // A threshold signal names its rule, so at most one rule matches it.
-    let threshold_rule = matched
-        .first()
-        .filter(|_| kind == SignalKind::Threshold)
-        .map(|rule| &rule.rule);
+    if kind == SignalKind::Threshold
+        && let Value::Object(data) = &mut data
+    {
+        // The level of the counted event is for the dispatcher only.
+        data.remove("level");
+    }
 
-    if let Some(rule) = threshold_rule {
-        match cooldown(rule, issue.id).await? {
-            Cooldown::Open { sent } => {
-                if sent + 1 == RULE_LIMIT
-                    && let Value::Object(data) = &mut data
-                {
-                    data.insert(
-                        "rule_limit".to_owned(),
-                        json!({ "alerts": RULE_LIMIT, "cooldown_minutes": rule.cooldown_minutes }),
-                    );
-                }
-            }
-            Cooldown::Issue => return Ok(Outcome::Skipped),
-            Cooldown::Rule => {
+    let mut sending: Vec<&ActiveRule> = Vec::new();
+    let mut limited_ids: Vec<i64> = Vec::new();
+
+    for active in matched {
+        let rule = &active.rule;
+        let Some(minutes) = limit_minutes(rule, kind) else {
+            sending.push(active);
+            continue;
+        };
+
+        match sent(rule, issue.id, minutes).await? {
+            Sent::ThisIssue if kind == SignalKind::Threshold => continue,
+            Sent::ThisIssue => {}
+            Sent::Others(count) if count >= RULE_LIMIT => {
                 tracing::warn!(
                     rule = rule.id,
                     issue = issue.id.get(),
                     limit = RULE_LIMIT,
-                    "A threshold rule is at its limit for one cooldown. The issue sends no alert."
+                    minutes,
+                    "An alert rule is at its limit. The issue sends no alert."
                 );
-
-                return Ok(Outcome::Skipped);
+                continue;
+            }
+            Sent::Others(count) => {
+                if count + 1 == RULE_LIMIT
+                    && let Value::Object(data) = &mut data
+                {
+                    data.insert(
+                        "rule_limit".to_owned(),
+                        json!({ "alerts": RULE_LIMIT, "cooldown_minutes": minutes }),
+                    );
+                }
             }
         }
+
+        limited_ids.push(rule.id);
+        sending.push(active);
     }
 
     let find_suspects = kind == SignalKind::NewIssue && project_finds_suspects(project.id, finds_suspects).await?;
 
-    if matched.is_empty() && !find_suspects {
+    if sending.is_empty() && !find_suspects {
         return Ok(Outcome::Skipped);
     }
 
     let mut channels: Vec<i64> = Vec::new();
 
-    for rule in &matched {
+    for rule in &sending {
         for channel in &rule.channels {
             if !channels.contains(channel) {
                 channels.push(*channel);
@@ -446,16 +468,24 @@ async fn dispatch(
         }
     }
 
-    let rule_name = matched
+    let rule_name = sending
         .iter()
         .map(|rule| rule.rule.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let rule_ids: Vec<i64> = matched.iter().map(|rule| rule.rule.id).collect();
+    let rule_ids: Vec<i64> = sending.iter().map(|rule| rule.rule.id).collect();
+    // The issue page opens on the newest event, and that event can be a `warning` of an issue that
+    // is `fatal` now. Link to the event of the signal while the database still has it.
+    let links_event = event.is_some() && (raised || kind == SignalKind::Threshold);
+    let event = event.unwrap_or(EventRow {
+        environment: None,
+        release: None,
+    });
     let message = AlertMessage::from_signal(
         SignalParts {
             kind: &signal.kind,
             event_id: signal.event_id.map(|id| id.to_string()),
+            links_event,
             environment: event.environment,
             release: event.release,
             data,
@@ -469,7 +499,6 @@ async fn dispatch(
     let now = utc::now();
 
     let (issue_id, event_id) = (issue.id, signal.event_id);
-    let threshold_rule_id = threshold_rule.map(|rule| rule.id);
 
     let committed = transaction::write(async |_| {
         // The lock of a dispatcher that stopped for more than 2 minutes can go to another
@@ -501,7 +530,7 @@ async fn dispatch(
                 .await?;
         }
 
-        if let Some(rule_id) = threshold_rule_id {
+        for rule_id in &limited_ids {
             db::query!(
                 "INSERT INTO alert_rule_issues (alert_rule_id, issue_id, last_fired_at) \
                  VALUES ({rule_id}, {issue_id}, {now}) ON CONFLICT (alert_rule_id, issue_id) \
@@ -527,17 +556,22 @@ async fn dispatch(
     }
 }
 
-/// Reads the cooldown of a threshold rule for an issue. A cooldown of 0 minutes has no limit.
-/// `alert_rule_issues` has one row for each issue, and an issue sends at most one alert in a
-/// cooldown, so the count of the rows is the count of the alerts.
-async fn cooldown(rule: &AlertRule, issue_id: IssueId) -> laravel::Result<Cooldown> {
-    if rule.cooldown_minutes <= 0 {
-        return Ok(Cooldown::Open { sent: 0 });
+/// The minutes of the limit of a rule for a signal that it matches, or `None` when the rule has no
+/// limit: the first alert of an issue and the alert of a regression.
+fn limit_minutes(rule: &AlertRule, kind: SignalKind) -> Option<i32> {
+    match (rule.trigger, kind) {
+        (_, SignalKind::Threshold) => (rule.cooldown_minutes > 0).then_some(rule.cooldown_minutes),
+        (_, SignalKind::Escalation) | (SignalKind::NewIssue, SignalKind::Regression) => Some(RISE_MINUTES),
+        _ => None,
     }
+}
 
+/// Reads the alerts that a rule sent in the last `minutes`. `alert_rule_issues` has one row for
+/// each issue, so the count of the rows is the count of the issues.
+async fn sent(rule: &AlertRule, issue_id: IssueId, minutes: i32) -> laravel::Result<Sent> {
     let rule_id = rule.id;
     let start = utc::civil(Timestamp::from_second(
-        laravel::now().timestamp().as_second() - i64::from(rule.cooldown_minutes) * 60,
+        laravel::now().timestamp().as_second() - i64::from(minutes) * 60,
     )?);
     let alerted: Vec<i64> = db::query!(
         "SELECT issue_id FROM alert_rule_issues WHERE alert_rule_id = {rule_id} AND last_fired_at > {start}"
@@ -546,11 +580,9 @@ async fn cooldown(rule: &AlertRule, issue_id: IssueId) -> laravel::Result<Cooldo
     .await?;
 
     Ok(if alerted.contains(&issue_id.get()) {
-        Cooldown::Issue
-    } else if alerted.len() >= RULE_LIMIT {
-        Cooldown::Rule
+        Sent::ThisIssue
     } else {
-        Cooldown::Open { sent: alerted.len() }
+        Sent::Others(alerted.len())
     })
 }
 
@@ -582,7 +614,7 @@ fn matches(
     signal: &SignalRow,
     issue: &Issue,
     levels: &SignalLevels,
-    event: &EventRow,
+    event: Option<&EventRow>,
 ) -> bool {
     let triggered = match (rule.trigger, kind) {
         (SignalKind::NewIssue, SignalKind::NewIssue) | (SignalKind::Regression, SignalKind::Regression) => {
@@ -598,24 +630,21 @@ fn matches(
         && rule
             .environment
             .as_ref()
-            .is_none_or(|environment| event.environment.as_ref() == Some(environment))
+            .is_none_or(|environment| event.and_then(|event| event.environment.as_ref()) == Some(environment))
 }
 
-/// The environment and the release of the event of the signal. The retention job can delete the
-/// event, then both are `None`.
-async fn event(signal: &SignalRow) -> laravel::Result<EventRow> {
+/// The event of the signal, or `None` when the retention job deleted it.
+async fn event(signal: &SignalRow) -> laravel::Result<Option<EventRow>> {
     let Some(event_id) = signal.event_id else {
-        return Ok(EventRow::default());
+        return Ok(None);
     };
     let project_id = signal.project_id;
 
-    let row = db::query!(
+    Ok(db::query!(
         "SELECT environment, \"release\" FROM events WHERE project_id = {project_id} AND event_id = {event_id} LIMIT 1"
     )
     .select_as::<EventRow>()
     .await?
     .into_iter()
-    .next();
-
-    Ok(row.unwrap_or_default())
+    .next())
 }

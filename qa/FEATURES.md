@@ -606,7 +606,7 @@ QA steps:
 
 - Role: every user can see them. Owner and admin manage them.
 - Location: `<url>/projects/<id>/alerts`.
-- Must do: send a notification to the selected channels when a new issue starts, when a resolved issue comes back, or when an issue gets many events in a time window. A muted issue sends no alert.
+- Must do: send a notification to the selected channels when a new issue starts, when a resolved issue comes back, or when an issue gets many events in a time window. A rule with a level also sends an alert when an issue gets worse and reaches that level. A threshold rule sends one alert for each issue in its cooldown, for at most 10 issues. A muted issue sends no alert.
 
 QA steps:
 
@@ -645,7 +645,7 @@ QA steps:
 
 - Role: the people who get the alerts.
 - Location: the channels of the rule. On a council instance, the email goes to the container log.
-- Must do: send one alert for each new issue, for each regression, and for each threshold match, with a link to the issue.
+- Must do: send one alert for each new issue, for each regression, for each issue that gets worse and reaches the level of a rule, and for each threshold match. Each alert has a link to the issue. An alert for an issue that gets worse opens the event that raised the level. The tenth alert of a rule at its limit says so, with a link to the issue list.
 
 QA steps:
 

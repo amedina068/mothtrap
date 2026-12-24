@@ -812,7 +812,7 @@ paths:
         -
           name: level
           in: query
-          description: 'One level: fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event.'
+          description: 'One level: fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event since it was new or came back.'
           schema:
             type: string
         -

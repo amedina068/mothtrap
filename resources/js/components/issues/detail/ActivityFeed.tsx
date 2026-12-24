@@ -1,7 +1,10 @@
+import { Link } from '@inertiajs/react';
+
 import { Time } from '@/components/common/Time';
 import { CommentForm } from '@/components/issues/detail/CommentForm';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { asText, formatTime } from '@/lib/format';
+import { show as issueShow } from '@/routes/projects/issues';
 import type { ActivityItem } from '@/types/issues';
 
 /** The name of a ticket of each provider in the activity. */
@@ -33,6 +36,8 @@ export function describeActivity(item: ActivityItem): string {
             return asText(data.release)
                 ? `reopened the issue as a regression: a new event came from ${asText(data.release)}`
                 : 'reopened the issue as a regression: a new event came';
+        case 'level_raised':
+            return `raised the level from ${asText(data.from) ?? 'a lower level'} to ${asText(data.to) ?? 'a higher level'}`;
         case 'unresolved':
             return 'unresolved the issue';
         case 'muted':
@@ -64,6 +69,42 @@ export function describeActivity(item: ActivityItem): string {
         default:
             return item.type.replaceAll('_', ' ');
     }
+}
+
+/**
+ * The link to the event that raised the level. There is no link when the
+ * retention deleted the event.
+ */
+function RaisingEventLink({
+    item,
+    projectId,
+    issueId,
+}: {
+    item: ActivityItem;
+    projectId: number;
+    issueId: number;
+}) {
+    const eventId =
+        item.type === 'level_raised' ? asText(item.data?.event_id) : null;
+
+    if (eventId === null) {
+        return null;
+    }
+
+    return (
+        <>
+            {' '}
+            <Link
+                href={issueShow(
+                    { project: projectId, issue: issueId },
+                    { query: { event: eventId } },
+                )}
+                className="rounded-sm text-foreground underline underline-offset-2 focus-ring"
+            >
+                View the event
+            </Link>
+        </>
+    );
 }
 
 type ActivityFeedProps = {
@@ -121,6 +162,11 @@ export function ActivityFeed({
                                             {item.type === 'comment'
                                                 ? 'commented'
                                                 : describeActivity(item)}
+                                            <RaisingEventLink
+                                                item={item}
+                                                projectId={projectId}
+                                                issueId={issueId}
+                                            />
                                         </span>
                                         <Time
                                             value={item.created_at}

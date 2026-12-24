@@ -53,6 +53,7 @@ fn message(title: &str, culprit: &str, environment: &str, release: &str, rule: &
             event_id: Some("e-1".to_owned()),
             environment: Some(environment.to_owned()),
             release: Some(release.to_owned()),
+            url: None,
         }),
         rule: Some(RulePart { name: rule.to_owned() }),
         data: json!([]),
@@ -578,7 +579,9 @@ fn a_long_message_stays_under_the_limit_of_telegram() {
     for unit in ["&", "<", "x", "日", "😀", "𝐀"] {
         let long = unit.repeat(10_000);
         let mut alert = message(&long, &long, &long, &long, &long);
-        alert.project.as_mut().unwrap().name = long;
+        alert.project.as_mut().unwrap().name = long.clone();
+        alert.issue.as_mut().unwrap().url = format!("http://localhost:8080/{long}/7");
+        alert.data = json!({ "rule_limit": { "alerts": 10, "cooldown_minutes": 10080 } });
 
         let text = telegram::text(&alert);
         let shown = visible(&text);
@@ -589,8 +592,13 @@ fn a_long_message_stays_under_the_limit_of_telegram() {
             shown.encode_utf16().count()
         );
         assert_whole_entities(&text);
+        assert!(text.contains("Open the issue: http://localhost:8080/"), "{unit}");
         assert!(
-            text.contains("Open the issue: http://localhost:8080/projects/1/issues/7"),
+            text.contains("\n\nThis is alert 10 of 10 for issues that got worse in 10080 minutes."),
+            "{unit}"
+        );
+        assert!(
+            text.contains("\nSee all the issues of the project: http://localhost:8080/"),
             "{unit}"
         );
         assert!(text.contains("..."), "{unit}");

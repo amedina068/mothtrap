@@ -116,7 +116,8 @@ pub async fn comments(issue_id: IssueId) -> laravel::Result<Vec<IssueComment>> {
 }
 
 /// The comments and the activity of the issue, newest first, at most 100 rows. A `commented`
-/// activity row does not show, because its comment shows.
+/// activity row does not show, because its comment shows. A `level_raised` row has a null `event_id`
+/// when the retention job deleted the event, because its page is 404.
 pub async fn activity(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     let comments = IssueComment::query()
         .filter(IssueComment::issue_id.eq(issue_id))
@@ -124,12 +125,13 @@ pub async fn activity(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
         .limit(ACTIVITY_LIMIT)
         .get()
         .await?;
-    let rows = IssueActivity::query()
+    let mut rows = IssueActivity::query()
         .filter(IssueActivity::issue_id.eq(issue_id) & IssueActivity::activity_type.ne("commented"))
         .order_by(IssueActivity::id.desc())
         .limit(ACTIVITY_LIMIT)
         .get()
         .await?;
+    hide_deleted_events(issue_id, &mut rows).await?;
     let user_ids: Vec<UserId> = comments
         .iter()
         .filter_map(|comment| comment.user_id)
@@ -171,6 +173,40 @@ pub async fn activity(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     items.truncate(ACTIVITY_LIMIT as usize);
 
     Ok(items.into_iter().map(|item| item.3).collect())
+}
+
+/// Sets `event_id` to null in each `level_raised` row whose event is not in the database.
+async fn hide_deleted_events(issue_id: IssueId, rows: &mut [IssueActivity]) -> laravel::Result<()> {
+    let event_id = |row: &IssueActivity| -> Option<Uuid> {
+        let data = row.data.as_ref().filter(|_| row.activity_type == "level_raised")?;
+        data.get("event_id")?.as_str()?.parse().ok()
+    };
+    let ids: Vec<Uuid> = rows.iter().filter_map(event_id).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+
+    let Some(project_id) = Issue::query()
+        .filter(Issue::id.eq(issue_id))
+        .value(Issue::project_id)
+        .await?
+    else {
+        return Ok(());
+    };
+    let stored: Vec<Uuid> = Event::query()
+        .filter(Event::project_id.eq(project_id) & Event::event_id.is_in(ids))
+        .pluck(Event::event_id)
+        .await?;
+
+    for row in rows {
+        if event_id(row).is_some_and(|id| !stored.contains(&id))
+            && let Some(Value::Object(data)) = &mut row.data
+        {
+            data.insert("event_id".to_owned(), Value::Null);
+        }
+    }
+
+    Ok(())
 }
 
 /// The fields of an issue in a list and after a change, as `IssueDetail::issue()`.
