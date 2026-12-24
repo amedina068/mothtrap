@@ -23,7 +23,7 @@ use crate::scrub::Scrubber;
 use crate::symbolicate;
 
 /// An event with more bytes has no signature, so the door does little work for a large event. A normal
-/// event of a loop has 2 to 40 KiB. The worst event of 64 KiB that the tests know needs 4 ms.
+/// event of a loop has 2 to 40 KiB. The worst known event of 64 KiB needs 50 ms, and the scrubber uses most of it.
 pub const MAX_SIGNED_BYTES: usize = 64 * 1024;
 
 /// The facts of an event that the worker reads to select the issue, the level, the release and the

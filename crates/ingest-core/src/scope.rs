@@ -12,14 +12,17 @@ use sourcemap::SourceView;
 use crate::limits::MAX_SYMBOL_CHARS;
 use crate::normalize::cut;
 
-/// The work for one frame: one unit for each line, and one for each space at its start. It is about
-/// 4,000 lines of usual code. The limit is a count and not a time, so a slow server gives the same
-/// hash.
+/// The work for one frame: one unit for each line, for each space at its start and for each
+/// `BYTES_OF_ONE_UNIT` of its text. It is about 4,000 lines of usual code. The limit is a count and not
+/// a time, so a slow server gives the same hash.
 const MAX_WORK: usize = 32 * 1024;
 
 /// The work for one event. An event can have 2,500 frames, and a visitor of a web page can send it.
 /// When it is used up, the older frames have no scope, and their source line tells the function.
 const MAX_EVENT_WORK: usize = 8 * MAX_WORK;
+
+const BYTES_OF_ONE_UNIT: usize = 64;
+const BYTES_OF_A_NAME_UNIT: usize = 16;
 
 /// The text before a line where the reader searches a name.
 const MAX_SEARCH_BYTES: usize = 64 * 1024;
@@ -157,14 +160,14 @@ fn around(view: &SourceView, line: u32) -> Option<(Option<Scope>, usize)> {
     let mut lines = before.lines().rev();
     while let Some(raw) = lines.next() {
         let space = indent(raw);
-        work += space + 1;
+        work += space + 1 + raw.len() / BYTES_OF_ONE_UNIT;
         if inner == 0 || work > MAX_WORK || parts.len() == MAX_PARTS {
             break;
         }
         if space >= inner {
             continue;
         }
-        let text = raw.trim();
+        let text = raw.trim_ascii();
         if text.is_empty() || is_comment(text) {
             continue;
         }
@@ -176,6 +179,8 @@ fn around(view: &SourceView, line: u32) -> Option<(Option<Scope>, usize)> {
             continue;
         }
         inner = space;
+        // The search for the name reads the line some times more.
+        work += text.len() / BYTES_OF_A_NAME_UNIT;
         let end = end.take();
         if (end.is_some() || opens_block(text))
             && let Some(opened) = opened(text, end)
@@ -234,7 +239,7 @@ fn is_comment(text: &str) -> bool {
 }
 
 fn opens_block(text: &str) -> bool {
-    let code = text.split(" //").next().unwrap_or(text).trim_end();
+    let code = text.split(" //").next().unwrap_or(text).trim_ascii_end();
     code.ends_with('{') || code.ends_with("=>")
 }
 
@@ -441,6 +446,19 @@ mod tests {
             }
             assert!(start.elapsed().as_secs() < 5, "{line:?}: {:?}", start.elapsed());
         }
+    }
+
+    /// A source map can have lines of many kilobytes.
+    #[test]
+    fn a_long_line_is_more_work() {
+        let source = |lines: usize| {
+            format!(
+                "function pay() {{\n{}  x!;",
+                format!("//{}\n", "a".repeat(10_000)).repeat(lines)
+            )
+        };
+        assert_eq!(name(&source(100)).as_deref(), Some("pay"));
+        assert_eq!(name(&source(300)), None);
     }
 
     #[test]

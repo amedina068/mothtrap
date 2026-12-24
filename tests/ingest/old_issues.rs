@@ -5,10 +5,6 @@
 
 use crate::ingest_support::*;
 use app::ingest::store;
-use ingest_core::grouping::{self, Version};
-use ingest_core::model::Endpoint;
-use ingest_core::normalize::Received;
-use ingest_core::normalize::mothtrap::{self, Batch};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -32,23 +28,7 @@ async fn old_issue(mut app: TestApp, event: &Value) -> (TestApp, i64) {
     app.process().await;
     let id = app.count("SELECT MAX(id) FROM issues").await;
 
-    let received = Received {
-        event_id: new_id(),
-        received_at: time(T0),
-        client_ip: None,
-        endpoint: Endpoint::Batch,
-    };
-    let batch = Batch {
-        sdk: None,
-        sent_at: None,
-    };
-    let normalized = mothtrap::normalize(event, &batch, &received).unwrap();
-    let (fingerprint, secondary) = grouping::hashes(&normalized, Version::One);
-    let secondary = secondary.map_or_else(|| "NULL".to_owned(), |hash| format!("'{hash}'"));
-    app.exec(&format!(
-        "UPDATE issues SET fingerprint = '{fingerprint}', secondary_hash = {secondary}, grouping_version = 1 WHERE id = {id}"
-    ))
-    .await;
+    app.exec(&old_hashes_sql(event, id)).await;
     app.exec("DELETE FROM issue_signals").await;
     (app.restart().await, id)
 }
@@ -65,15 +45,13 @@ async fn an_old_issue_continues_and_keeps_its_state(laravel: Application) {
     let event = error_in("shop/views.py");
     let (mut app, id) = old_issue(TestApp::new(&laravel).await, &event).await;
     assert!(store::has_old_issues(1).await.unwrap());
-    app.exec("UPDATE issues SET status = 'muted', title = 'The old title', times_seen = 40")
-        .await;
+    app.exec("UPDATE issues SET status = 'muted', times_seen = 40").await;
 
     send_and_process(&mut app, &[again(&event), again(&event)]).await;
 
     assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
     let same = format!(
-        "SELECT COUNT(*) FROM issues WHERE id = {id} AND status = 'muted' AND title = 'The old title' \
-         AND times_seen = 42 AND grouping_version = 2"
+        "SELECT COUNT(*) FROM issues WHERE id = {id} AND status = 'muted' AND times_seen = 42 AND grouping_version = 2"
     );
     assert_eq!(app.count(&same).await, 1);
     // A muted issue sends no alert, and no page shows a change.
@@ -105,7 +83,8 @@ async fn a_resolved_old_issue_comes_back_as_a_regression(laravel: Application) {
 
 #[laravel::test]
 async fn the_first_cause_of_a_mixed_issue_keeps_it(laravel: Application) {
-    let (orders, carts) = (error_in("orders/views.py"), error_in("carts/views.py"));
+    let (orders, mut carts) = (error_in("orders/views.py"), error_in("carts/views.py"));
+    carts["exceptions"][0]["message"] = json!("No cart");
     let (mut app, id) = old_issue(TestApp::new(&laravel).await, &orders).await;
 
     send_and_process(
@@ -126,6 +105,11 @@ async fn the_first_cause_of_a_mixed_issue_keeps_it(laravel: Application) {
             .await,
         2
     );
+    // The old title came from an order, and the issue now has the carts.
+    let titles = format!(
+        "SELECT COUNT(*) FROM issues WHERE (id = {id} AND title LIKE '%No cart') OR (id <> {id} AND title NOT LIKE '%No cart')"
+    );
+    assert_eq!(app.count(&titles).await, 2);
     assert_eq!(
         app.count("SELECT COUNT(*) FROM issue_signals WHERE kind = 'new_issue'")
             .await,
@@ -207,4 +191,121 @@ async fn an_old_issue_of_another_project_stays(laravel: Application) {
             .await,
         1
     );
+}
+
+const BROWSER_KEY: &str = "mtp_9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b";
+
+/// Sends an event with the browser key, as each visitor of the web page can do.
+async fn visitor_sends(app: &mut TestApp, event: &Value) {
+    let answer = app.send(batch_request(BROWSER_KEY, &[again(event)])).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
+    app.process().await;
+}
+
+/// An old issue of the event, which is muted, in a project with a browser key.
+async fn muted_issue(laravel: &Application, event: &Value) -> (TestApp, i64) {
+    let app = TestApp::new(laravel).await;
+    app.exec(&format!(
+        "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) VALUES
+        (1, 'Browser key', 'rustybar', '{BROWSER_KEY}', 'browser', true, '2026-12-11 09:00:00', '2026-12-11 09:00:00')"
+    ))
+    .await;
+    app.reload().await;
+    let (app, id) = old_issue(app, event).await;
+    app.exec("UPDATE issues SET status = 'muted'").await;
+    (app, id)
+}
+
+fn with_frames(platform: &str, frames: &Value) -> Value {
+    let mut event = error_event(&new_id(), "PDOException", "save", 10);
+    event["platform"] = json!(platform);
+    event["exceptions"][0]["frames"] = frames.clone();
+    event
+}
+
+fn frame(file: &str, in_app: bool) -> Value {
+    json!({ "file": file, "function": "save", "line": 1, "in_app": in_app })
+}
+
+/// True when v0.9.2 puts the two events into one issue.
+fn joined_before(a: &Value, b: &Value) -> bool {
+    let ((a, a_all), (b, b_all)) = (old_hashes(a), old_hashes(b));
+    a == b || (a_all.is_some() && a_all == b_all)
+}
+
+/// The visitor sends `fake`, which has an old hash of `event`. It counts on the server issue, as before
+/// the upgrade, and the issue keeps its hash for the next server event.
+async fn a_visitor_does_not_take(laravel: &Application, event: &Value, fake: &Value) {
+    assert!(joined_before(event, fake));
+    let (mut app, id) = muted_issue(laravel, event).await;
+    visitor_sends(&mut app, fake).await;
+    let untouched = format!(
+        "SELECT COUNT(*) FROM issues WHERE id = {id} AND status = 'muted' AND grouping_version = 1 AND times_seen = 2"
+    );
+    assert_eq!(app.count(&untouched).await, 1);
+
+    send_and_process(&mut app, &[again(event)]).await;
+    let continues =
+        format!("SELECT times_seen FROM issues WHERE id = {id} AND status = 'muted' AND grouping_version = 2");
+    assert_eq!(app.count(&continues).await, 3);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 0);
+}
+
+/// The visitor knows all the facts of the error, so the event has the hash of today too.
+#[laravel::test]
+async fn a_visitor_cannot_take_an_error_with_a_copy(laravel: Application) {
+    let event = with_frames("php", &json!([]));
+    a_visitor_does_not_take(&laravel, &event, &event).await;
+}
+
+#[laravel::test]
+async fn a_visitor_cannot_take_a_library_error_of_the_server(laravel: Application) {
+    let event = with_frames("php", &json!([frame("/srv/app/vendor/db/Connection.php", false)]));
+    a_visitor_does_not_take(&laravel, &event, &with_frames("php", &json!([]))).await;
+}
+
+#[laravel::test]
+async fn a_visitor_cannot_take_an_error_of_the_app_with_a_file_of_the_same_name(laravel: Application) {
+    let event = with_frames("php", &json!([frame("/srv/app/Services/Pay.php", true)]));
+    let fake = with_frames("php", &json!([frame("/other/Pay.php", true)]));
+    a_visitor_does_not_take(&laravel, &event, &fake).await;
+}
+
+/// The second hash has all the frames, so the visitor can select which of them are of the app.
+#[laravel::test]
+async fn a_visitor_cannot_move_a_muted_issue_onto_another_error(laravel: Application) {
+    let frames = |controller: bool| {
+        json!([
+            frame("/srv/app/Http/OrderController.php", controller),
+            frame("/srv/app/Services/OrderService.php", controller),
+            frame("/srv/app/Repo/OrderRepo.php", true),
+        ])
+    };
+    let (event, fake) = (with_frames("php", &frames(true)), with_frames("php", &frames(false)));
+    assert!(joined_before(&event, &fake));
+    let (mut app, id) = muted_issue(&laravel, &event).await;
+    visitor_sends(&mut app, &fake).await;
+
+    let other = with_frames(
+        "php",
+        &json!([
+            frame("/srv/app/vendor/queue/Worker.php", false),
+            frame("/srv/app/Repo/OrderRepo.php", true)
+        ]),
+    );
+    send_and_process(&mut app, &[other, again(&event)]).await;
+    let muted = format!("SELECT times_seen FROM issues WHERE id = {id} AND status = 'muted'");
+    assert_eq!(app.count(&muted).await, 3);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 2);
+}
+
+#[laravel::test]
+async fn an_old_issue_of_a_browser_continues_with_a_browser_key(laravel: Application) {
+    let event = with_frames("javascript", &json!([frame("https://shop.example.com/pay.js", true)]));
+    let (mut app, id) = muted_issue(&laravel, &event).await;
+    visitor_sends(&mut app, &event).await;
+    let continues =
+        format!("SELECT times_seen FROM issues WHERE id = {id} AND status = 'muted' AND grouping_version = 2");
+    assert_eq!(app.count(&continues).await, 2);
 }

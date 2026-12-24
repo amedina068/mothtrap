@@ -17,11 +17,11 @@ After the upgrade, expect more alerts from these rules:
 
 Each rule sends at most 10 alerts one by one in 5 minutes for the events of the server keys, and 10 for the events of the browser keys. Then one message for each kind of key has the count of the others, so a storm sends fewer messages than v0.9.2. A regression always sends its own alert.
 
-The rules that put events into issues are new, and there is nothing to configure. After the upgrade, the old errors continue in their issues, with the same status, mute, comments, assignee and count. If an old issue mixed two causes, the first cause that comes keeps the issue, and the other cause makes a new issue with its alert.
+The rules that put events into issues are new, and there is nothing to configure. After the upgrade, the old errors continue in their issues, with the same status, mute, comments, assignee and count. If an old issue mixed two causes, the first cause that comes keeps the issue and gives it its title, and the other cause makes a new issue with its alert. If the new rules join some old issues of one cause, one of them gets the new events, and the others stay as they are. `docs/UPGRADING.md` has the full list.
 
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
 
-A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade. After a downgrade, an old error can make a new issue, because v0.9.2 does not know the new rules.
+A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade. After a downgrade, each error that had an event after the upgrade makes a new issue with its alert, because v0.9.2 does not know the new rules. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
 ### Added
 
@@ -37,8 +37,8 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 ### Changed
 
 - One cause is one issue. The new grouping rules apply to all the projects after the upgrade, and the old issues continue. These cases change:
-  - These errors no longer share an issue: the errors of functions with no name in one file (Express routes, PHP closures, timers, lambdas), of two files with the same name, of two jobs or scheduled commands that fail in the framework with different messages, and a PHP memory limit and time limit in one file.
-  - These errors no longer make more issues: a recursion of another depth, a function that a source map cannot name, a PHP closure after an upgrade to PHP 8.4, and a message with another id, URL path, email, duration or quoted sentence.
+  - These errors no longer share an issue: the errors of functions with no name in one file (Express routes, PHP closures, timers, lambdas), of two files with the same name, of two jobs or scheduled commands that fail in the framework with different messages, of two services on two ports of one host, of two exit codes or HTTP statuses, and a PHP memory limit and time limit in one file.
+  - These errors no longer make more issues: a recursion of another depth, a function that a source map cannot name, a PHP closure after an upgrade to PHP 8.4, and a message with another long id, URL path, email, duration, quoted sentence or value of an SQL query. A counter of 2 digits or more in a name also counts as data, for example `job42` and `web-12.example.com`. An id of less than 6 characters, or an id that looks like a word, can still make its own issue.
   - The issue of an exception group shows a cause of the group, not only `ExceptionGroup`.
 - `grouping_version` of a project in the REST API and in the MCP tools is now the version of the rules of the server: `2` for each project. The settings page does not show it.
 - The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.

@@ -384,6 +384,46 @@ fn a_release_folder_is_not_a_part_of_the_place() {
     assert!(!same_issue(&at("src/orders/pay.php"), &at("src/users/pay.php")));
 }
 
+/// The package managers put the version of a library into its path.
+#[test]
+fn the_version_of_a_library_is_not_a_part_of_the_place() {
+    let at = |path: &str| {
+        error(
+            "node",
+            "boom",
+            &json!([{ "file": path, "function": "Client.end", "line": 3, "in_app": false }]),
+        )
+    };
+    let first = at("node_modules/.pnpm/pg@8.11.3/node_modules/pg/lib/client.js");
+    for path in [
+        "node_modules/.pnpm/pg@8.11.5_pg-native@3.0.1/node_modules/pg/lib/client.js",
+        "node_modules/pg/lib/client.js",
+        ".yarn/cache/pg-npm-8.11.5-6f2ab1.zip/node_modules/pg/lib/client.js",
+    ] {
+        assert!(same_issue(&first, &at(path)), "{path}");
+    }
+    let other = at("node_modules/.pnpm/pg@8.11.3/node_modules/pg/lib/query.js");
+    assert!(!same_issue(&first, &other));
+}
+
+/// A build gives the name `t` to many functions, so the message tells the fault.
+#[test]
+fn a_short_name_of_a_bundle_needs_the_message() {
+    let with = |file: &str, function: &str, message: &str| {
+        error(
+            "javascript",
+            message,
+            &json!([{ "file": file, "function": function, "line": 1, "column": 9 }]),
+        )
+    };
+    let bundle = "https://shop.example.com/assets/app-BSAFX8RB.js";
+    let (a, b) = ("e.map is not a function", "e.pop is not a function");
+    assert!(!same_issue(&with(bundle, "t", a), &with(bundle, "t", b)));
+    assert!(same_issue(&with(bundle, "load", a), &with(bundle, "load", b)));
+    // The code of a server has the names that a person gave.
+    assert!(same_issue(&with("src/db.js", "up", a), &with("src/db.js", "up", b)));
+}
+
 #[test]
 fn an_anonymous_class_of_an_old_sdk_has_no_path() {
     let class = |folder: &str| {

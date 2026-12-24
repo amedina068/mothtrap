@@ -320,10 +320,10 @@ If the event has an in-app frame, the hash has these parts for each exception, n
 
 - The type. An anonymous PHP class has no path: `RuntimeException@anonymous`.
 - For each in-app frame, the place and the function. A repeated frame counts one time, so the depth of a recursion does not change the hash. Line numbers do not count.
-- The place is the module, or the path of the file relative to the project. A path has no number or commit of a release folder (`releases/20261224/`). A JavaScript bundle at a URL has no content hash in its name. A file of a server keeps its full name. The Python modules `__main__` and `__mp_main__` are not a place, so the path counts.
+- The place is the module, or the path of the file relative to the project. A path has no number or commit of a release folder (`releases/20261224/`). A JavaScript bundle at a URL has no content hash in its name. A file of a server keeps its full name. The path of a library starts at its last `node_modules/`, so it does not have the version that pnpm and Yarn put there. The Python modules `__main__` and `__mp_main__` are not a place, so the path counts.
 - The function is the name in the frame. If a source map gives the original source, the function is the names of the function and the classes around the line, for example `CartStore.load`.
 - A function with no name in the code gives its source line, and the line that opens the function when the event has it. Examples are `<anonymous>`, a PHP closure, `<lambda>`, `Timeout._onTimeout`, a method of an anonymous class, the code outside each function, and a minified name that a source map did not resolve. A source line of more than 300 bytes is the output of a build, so it does not count.
-- If the newest in-app frame has no function name and no source line, the normalized message. The same applies to each PHP fatal error with no function name, because a memory limit and a time limit can stop the same line.
+- If the newest in-app frame has no function name and no source line, the normalized message. The same applies to a function name of 1 or 2 characters in a script of a browser with no source map, because a build gives such a name to many functions. It also applies to each PHP fatal error with no function name, because a memory limit and a time limit can stop the same line.
 
 `secondary_hash` has the same parts with all the frames.
 
@@ -333,23 +333,41 @@ If the event has no exception, the hash has the normalized message.
 
 If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
 
-The normalized message has a placeholder for each number, UUID, id, IP address, time, duration and email, and for the path of a URL. It has at most about 2,048 characters, so a difference after them does not count. An id is a random text, for example a ULID, a nanoid or the end of `cus_NffrFeUfNV2Hib`. These texts stay, because they can be the cause:
+The normalized message has a placeholder for each number, UUID, id, IP address, time, duration and email, and for the path of a URL. It has at most about 2,048 characters, so a difference after them does not count. An id is a random text, for example a ULID, a nanoid or the end of `cus_NffrFeUfNV2Hib`.
+
+The data that a library writes into its message also gets a placeholder. The column, the table and the name of the key stay:
+
+- The values of an SQL statement: `where "email" = <value>`, `values <value>`, `in <value>`. In a message of Laravel, the values have no quotes.
+- The parameters of a query: `[parameters: <value>]` of SQLAlchemy, `with params <value>` of Doctrine and the last line `params:` of Drizzle.
+- The row of a database error: `Key (email)=(<value>)`, `Failing row contains (<value>)`, `Duplicate entry <value> for key`, `Incorrect integer value: <value>` and `invalid input syntax for type uuid: <value>`.
+- The input of a validation error: `'input': <value>` and `input_value=<value>` of Pydantic.
+
+These texts stay, because they can be the cause:
 
 - A quoted text with no space: `column "price"`, `'config/mail.yml'`, `{"error":"card_declined"}`. A quoted text with a space is data, so it gets a placeholder.
 - The property of a JavaScript message: `(reading 'price')`, `(evaluating 'order.total')`, `can't access property "total"`.
-- A host name, also the host of a URL: `https://pay.example.com/<path>`.
-- An HTTP status of an error: `returned 404`, `status code 500`.
-- A name with a digit: `base64_decode`, `Http2Session`, `sha256`.
+- A host name, also the host of a URL: `https://pay.example.com/<path>`. A counter in it is data.
+- A port below 32768 in a URL, after an IP address, after a host name with a `:`, and after the word "port": `127.0.0.1:5432`, `localhost:6379`. The system gives the higher ports to the clients, so they get a placeholder. In a text with no scheme, a host name is `localhost` or has a known end such as `.com`, `.internal` or `.local`. For another name, for example `redis:6379`, the name stays and the port gets a placeholder.
+- A number of 1 to 3 digits after a word that means a code: `exit code 137`, `error #418`, `signal 9`, `[Errno 111]`, `exit_code=1`. A longer number after such a word is data, for example the code of a coupon.
+- An HTTP status of an error: `returned 404`, `failed with 500`, `Response [403]`, `404 Not Found`. A count such as `with 500 items` is data.
+- One digit in a name: `Http2Session`, `S3`, `utf8mb4`, `HTTP/2`, `address_2`, `worker-3`, `db1.example.com`.
+- The size in the name of a technology: `sha256`, `sha-256`, `base64_decode`, `Int32Array`, `utf-16`, `x86_64`.
+
+A number of 2 digits or more in another name is a counter, so it gets a placeholder. `job42`, `user_1234`, `web-12.example.com` and `ip-10-0-3-17` become `job<num>`, `user_<num>`, `web-<num>.example.com` and `ip-<num>-<num>-<num>-<num>`. The random parts of the name of a Kubernetes pod are one id: `api-7d9f8b6c5-x2x4z` becomes `api-<id>`.
 
 Known limits:
 
-- With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. Two functions can also have the same short name in one bundle. Then two errors are one issue.
+- With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.
+- When a function moves to another file, its next error makes a new issue.
+- When a library update adds, removes or renames a library frame, an error with no in-app frame makes a new issue.
 - When you edit the source line of a function with no name, the next event makes a new issue.
 - When two functions with no name have the same type of error, the same source line, the same line that opens the function and the same file, their errors are one issue. The event has 5 lines above the source line, so a route that opens more than 5 lines above does not count when there is no source map.
 - A browser key is public, so a visitor can send an event with the type and the message of a server error. When the server error has no in-app frame, or no frame at all, the two events go into one issue.
 - The code outside each function of one script has no function name. Two errors with the same type and the same source line in one script are one issue.
 - Two errors with no in-app frame, with the same library frames and the same message, are one issue. For example, two jobs that fail with the same message in the framework.
-- A message with a variable name of one word makes one issue for each name, for example `User 'ana' has no role`. Send a `fingerprint` to join them.
+- A message with a variable name of one word makes one issue for each name, for example `User 'ana' has no role`. The same applies to a host name that a visitor sends, for example in the header `Host`. Send a `fingerprint` to join them.
+- One digit stays, so a counter from 0 to 9 at the end of a name can make 10 issues, for example `worker-3` and `worker-7`. Two names that differ only in a number of 2 digits or more are one name, for example the columns `address_10` and `address_11`, or the codes `E0277` and `E0308` with the same text.
+- Two paths of one host are one issue when the message is the only fact, for example `Request to https://api.example.com/<path> failed`.
 
 ## PII rules
 

@@ -8,7 +8,8 @@
 //! - A source map with the original source gives the function and the classes around it
 //!   (`crate::scope`), so the names of the build do not count.
 //! - A function with no name gives its source line, and the line that opens the function. If the
-//!   newest frame has no name and no source line, the message goes into the hash.
+//!   newest frame has no name and no source line, the message goes into the hash. The same applies to
+//!   a name of 1 or 2 characters in a script of a browser: a build gives it to many functions.
 //! - An event with no frame of the app gives the message and all the frames of each exception. It
 //!   has no second hash, so its library frames never join it to an issue.
 //!
@@ -104,7 +105,7 @@ fn app_error(value: &Exception) -> (Vec<String>, Vec<String>) {
 
     for frame in frames_of(value).iter().rev() {
         let code = Code::of(frame);
-        if frame.in_app && seen_app.is_empty() && needs_message(value, &code) {
+        if frame.in_app && seen_app.is_empty() && needs_message(value, frame, &code) {
             let message = message_part(value);
             app.push(message.clone());
             all.push(message);
@@ -122,11 +123,16 @@ fn app_error(value: &Exception) -> (Vec<String>, Vec<String>) {
 
 /// True when the newest frame of the app does not tell the fault: its function has no name, and
 /// the event has no source line of it. The line of a PHP fatal error is not enough: a memory limit
-/// and a time limit can stop the same line.
-fn needs_message(value: &Exception, code: &Code<'_>) -> bool {
+/// and a time limit can stop the same line. A short name of a bundle with no source map is the name of
+/// many functions.
+fn needs_message(value: &Exception, frame: &Frame, code: &Code<'_>) -> bool {
     let mechanism = value.mechanism.as_ref();
     let fatal = mechanism.is_some_and(|mechanism| mechanism.ty == PHP_SHUTDOWN);
-    matches!(code, Code::Line { line, .. } if fatal || line.is_none())
+    let url = frame.abs_path.as_deref().or(frame.filename.as_deref());
+    match code {
+        Code::Line { line, .. } => fatal || line.is_none(),
+        Code::Name(name) => name.len() < 3 && frame.notes.scope.is_none() && url.is_some_and(is_web_url),
+    }
 }
 
 /// The parts of one exception of an event with no frame of the app. The errors of a library often
@@ -289,8 +295,18 @@ fn place(frame: &Frame) -> Option<Cow<'_, str>> {
     }
     let module = script.filter(|path| is_web_url(path)).and_then(javascript_module);
     module
-        .map_or_else(|| path.map(Cow::Borrowed), |module| Some(Cow::Owned(module)))
+        .map_or_else(
+            || path.map(plain_library).map(Cow::Borrowed),
+            |module| Some(Cow::Owned(module)),
+        )
         .map(plain_release)
+}
+
+/// The path of a library file from its last `node_modules`. The folders before it can have the version
+/// of the library: `node_modules/.pnpm/pg@8.11.3/node_modules/pg/lib/client.js`.
+fn plain_library(path: &str) -> &str {
+    const FOLDER: &str = "node_modules/";
+    path.rfind(FOLDER).and_then(|start| path.get(start..)).unwrap_or(path)
 }
 
 fn is_web_url(path: &str) -> bool {

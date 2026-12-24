@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, and from v0.8 to v0.9. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, and from v0.9.2 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -103,3 +103,16 @@ What changes:
 - **Protocol 1.3.** The ingest speaks protocol 1.3. It adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups. The SDKs of protocol 1.2 keep working with no change. The grouping does not change.
 
 Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.9.2 to the next version
+
+The rules that put events into issues are new. There is nothing to configure, and the old issues continue. `docs/event-model.md`, "Grouping", gives the rules.
+
+- **The old issues.** The next event of an old error goes to its old issue. The issue keeps its id, status, mute, comments, assignee, count and links. It takes the title and the culprit of that event.
+- **An old issue with two causes.** The first cause that comes keeps the issue. The other cause makes a new issue with its alert.
+- **Some old issues with one cause.** The new rules can join them. Then one of them gets the new events, and the others get no more events. Resolve the others.
+- **More issues than before.** Two services on two ports of one host, two exit codes, two HTTP statuses, two routes with functions that have no name, and two jobs that fail in the framework no longer share an issue.
+- **Fewer issues than before.** Another id, URL path, email, duration or value of an SQL query in a message does not make a new issue.
+- **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
+
+Read the Unreleased section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
