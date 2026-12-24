@@ -60,7 +60,11 @@ impl DeadLetter {
             .collect();
         let micros = now.timestamp_micros().max(0);
         let path = self.dir.join(format!("{micros:020}-{id}.{EXTENSION}"));
-        fs::write(&path, record)?;
+        if let Err(error) = fs::write(&path, record) {
+            // A full disk leaves a part of the record. Nobody can send that part again.
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
         // The record is on the disk. A prune error must not make the worker write it again.
         if let Err(error) = self.prune() {
             tracing::warn!(
@@ -165,6 +169,24 @@ mod tests {
             .write(&t0, "00000000-0000-4000-8000-000000000001", &[b'x'; 10])
             .unwrap();
         assert_eq!(fs::read(path).unwrap(), vec![b'x'; 10]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_leaves_no_cut_file() {
+        let spool = tempfile::tempdir().unwrap();
+        let dead = DeadLetter::new(spool.path(), 100);
+        let t0 = Utc.timestamp_opt(1_796_983_200, 0).unwrap();
+        let id = "00000000-0000-4000-8000-000000000001";
+        // `/dev/full` opens, and each write to it fails as on a full disk.
+        fs::create_dir_all(dead.dir()).unwrap();
+        let path = dead.dir().join(format!("{:020}-{id}.record", t0.timestamp_micros()));
+        std::os::unix::fs::symlink("/dev/full", &path).unwrap();
+
+        let error = dead.write(&t0, id, &[b'x'; 10]).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!(dead.count(), 0, "{:?}", names(dead.dir()));
     }
 
     #[test]
