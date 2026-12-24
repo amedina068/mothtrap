@@ -657,7 +657,7 @@ async fn an_alert_about_one_event_links_to_that_event(app: Application) -> larav
         (SignalKind::Escalation, known, None, Some(&raise), &event_page),
         (SignalKind::Regression, known, None, Some(&raise), &event_page),
         (SignalKind::Threshold, known, Some(spike.id), Some(&count), &event_page),
-        // The page of a deleted event is 404, so the alert links to the issue.
+        // No page shows a deleted event, so the alert links to the issue.
         (SignalKind::Escalation, deleted, None, Some(&raise), &page),
         (SignalKind::Regression, known, None, None, &page),
         (SignalKind::NewIssue, known, None, None, &page),
@@ -753,6 +753,47 @@ async fn the_alerts_for_a_rise_stop_at_the_limit_of_the_rule(app: Application) -
     app.travel(61.minutes());
     escalation(&last, ("warning", "fatal")).await?;
     assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    Ok(())
+}
+
+/// An issue rises to the level of a regression rule one time for each resolve, so that rule has no
+/// limit. v0.9.2 also sent one alert for each issue that came back.
+#[laravel::test]
+async fn a_regression_rule_alerts_for_each_issue_that_came_back_and_got_worse(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let mut regressions = rule(&s.project, "Regressions", SignalKind::Regression, &[&s.email]).await?;
+    update!(regressions {
+        min_level: Some(Level::Fatal)
+    })
+    .await?;
+    for number in 1..=11 {
+        let mut issue = issue(
+            &s.project,
+            &format!("Back {number}"),
+            Level::Fatal,
+            IssueStatus::Unresolved,
+        )
+        .await?;
+        update!(issue { is_regression: true }).await?;
+        signal(
+            &issue,
+            SignalKind::Regression,
+            None,
+            None,
+            Some(json!({ "level": "warning" })),
+        )
+        .await?;
+        escalation(&issue, ("warning", "fatal")).await?;
+    }
+
+    assert_eq!(
+        dispatch_json(&app).await,
+        json!({ "signals": 22, "notifications": 11, "skipped": 11, "failed": 0 })
+    );
+    let jobs = queue.pushed::<SendAlertNotification>();
+    assert!(jobs.iter().all(|job| job.message.notice().is_none()));
 
     Ok(())
 }

@@ -505,7 +505,7 @@ QA steps:
 8. Read "Request", "User", the contexts and "Event". Expected: the values of the event. Scrubbed values show "[Filtered]".
 9. Read the sidebar "Events" chart. Expected: "24h" and "14d" toggles with a total.
 10. Read "Tags". Expected: the top values of each tag with a percentage, also for the environment and the release.
-11. Open `?event=00000000000000000000000000000000`. Expected: 404.
+11. Open `?event=00000000000000000000000000000000`. Expected: the issue page with its newest event and the notice "The event of this link is deleted. This is the newest event." Open `?event=abc`. Expected: 404.
 
 ### F-26 Issue states: resolve, resolve in the next release, mute, unresolve
 

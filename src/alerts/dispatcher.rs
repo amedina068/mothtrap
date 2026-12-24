@@ -11,11 +11,12 @@
 //!
 //! An event can raise the level of an issue. The signal then has `previous_level`, and each
 //! `new_issue` rule whose `min_level` is between the two levels matches one time. A `regression`
-//! rule matches too when the issue is a regression. The alerts for a rise have the same limit: a
-//! rule sends them for at most `RULE_LIMIT` issues in `RISE_MINUTES`.
+//! rule matches too when the issue is a regression. A `new_issue` rule sends the alerts for a rise
+//! for at most `RULE_LIMIT` issues in `RISE_MINUTES`.
 //!
-//! The first alert of an issue and the alert of a regression have no limit. The ingest writes one
-//! `new_issue` signal for each issue and one `regression` signal for each resolve.
+//! The first alert of an issue and each alert of a `regression` rule have no limit. The ingest
+//! writes one `new_issue` signal for each issue. An issue comes back, and then rises to the level
+//! of a rule, one time for each resolve.
 //!
 //! A muted issue sends no alert, and a resolved issue sends no alert for a rise. Each signal gets
 //! `processed_at`, also when no rule matches. A signal that fails 5 times also gets `processed_at`.
@@ -58,7 +59,7 @@ pub const MAX_ATTEMPTS: i16 = 5;
 /// The most issues that one threshold rule alerts for in one cooldown. Each issue has its own
 /// cooldown, so without this limit a fault that touches 300 issues sends 300 alerts at once.
 ///
-/// The alerts for a rise of the level have the same limit in `RISE_MINUTES`.
+/// The alerts of a `new_issue` rule for a rise of the level have the same limit in `RISE_MINUTES`.
 pub const RULE_LIMIT: usize = 10;
 
 /// The minutes of the limit of the alerts for a rise. Only a threshold rule has a cooldown in the
@@ -556,12 +557,13 @@ async fn dispatch(
     }
 }
 
-/// The minutes of the limit of a rule for a signal that it matches, or `None` when the rule has no
-/// limit: the first alert of an issue and the alert of a regression.
+/// The minutes of the limit of a rule for a signal that it matches, or `None` when the alert has no
+/// limit: the first alert of an issue, and each alert of a `regression` rule. An issue rises to the
+/// level of that rule one time for each resolve, so these alerts cannot flood a channel.
 fn limit_minutes(rule: &AlertRule, kind: SignalKind) -> Option<i32> {
     match (rule.trigger, kind) {
         (_, SignalKind::Threshold) => (rule.cooldown_minutes > 0).then_some(rule.cooldown_minutes),
-        (_, SignalKind::Escalation) | (SignalKind::NewIssue, SignalKind::Regression) => Some(RISE_MINUTES),
+        (SignalKind::NewIssue, SignalKind::Escalation | SignalKind::Regression) => Some(RISE_MINUTES),
         _ => None,
     }
 }

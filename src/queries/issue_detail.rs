@@ -43,6 +43,15 @@ pub async fn selected_event(issue: &Issue, event_id: &str) -> laravel::Result<Ev
         .or_abort(404)
 }
 
+/// Whether `event_id` is a valid id that the project of the issue has no event for. An event of
+/// another issue of the project is not deleted.
+pub async fn is_deleted_event(issue: &Issue, event_id: &str) -> laravel::Result<bool> {
+    match event_id.to_lowercase().parse() {
+        Ok(event_id) => Ok(event_in_project(issue.project_id, event_id).await?.is_none()),
+        Err(_) => Ok(false),
+    }
+}
+
 /// The event of the project with this event id, or `None`.
 pub async fn event_in_project(project_id: ProjectId, event_id: Uuid) -> laravel::Result<Option<Event>> {
     Event::query()
@@ -117,7 +126,7 @@ pub async fn comments(issue_id: IssueId) -> laravel::Result<Vec<IssueComment>> {
 
 /// The comments and the activity of the issue, newest first, at most 100 rows. A `commented`
 /// activity row does not show, because its comment shows. A `level_raised` row has a null `event_id`
-/// when the retention job deleted the event, because its page is 404.
+/// when the retention job deleted the event, because no page shows it.
 pub async fn activity(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     let comments = IssueComment::query()
         .filter(IssueComment::issue_id.eq(issue_id))

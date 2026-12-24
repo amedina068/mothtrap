@@ -11,7 +11,7 @@ The upgrade adds one migration, `2026_12_23_000100_create_alert_rule_issues_tabl
 After the upgrade, expect more alerts from these rules:
 
 - A threshold rule can send up to 10 alerts in one cooldown, one for each issue. v0.9.2 sent 1. The rule can also alert one more time for an issue that it alerted for before the upgrade, because v0.9.2 did not store the issue of the last alert.
-- A rule with a minimum level sends an alert for an old issue that gets worse. Each rule sends these alerts for at most 10 issues in 60 minutes. An issue over the limit sends no alert later for the same rise.
+- A rule "A new issue" with a minimum level sends an alert for an old issue that gets worse. Each rule sends these alerts for at most 10 issues in 60 minutes. The alert of an issue over the limit is lost, not late, and the dispatcher logs it. A rule "A resolved issue comes back" has no such limit.
 
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
 
@@ -30,6 +30,7 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 - The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.
 - A threshold rule with a minimum level counts only the events of that level or more severe. Before, the rule compared its level with the issue and counted all the events.
 - A threshold rule alerts for at most 10 issues in one cooldown. The tenth alert says that the rule is at its limit and links to the issue list (`data.rule_limit` in the webhook body). The dispatcher logs each issue over the limit. A cooldown of 0 minutes has no limit, as before. The card of the rule shows the limit.
+- A link to an event that the retention deleted opens the newest event of the issue with a notice. Before, the page was 404. The REST API still answers 404.
 
 ### Fixed
 

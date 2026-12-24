@@ -1,4 +1,4 @@
-use laravel::inertia::{self, Page, props};
+use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde_json::json;
 
@@ -92,11 +92,28 @@ pub async fn index(
 
 /// `GET /projects/{project}/issues/{issue}`: the issue page. `?event=<uuid>` picks an event of the
 /// issue. The page polls `counts` with a partial reload, and that reload runs only the counts.
-pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request) -> laravel::Result<Page> {
+///
+/// An alert links to its event, and the retention can delete that event later. The link then opens
+/// the newest event with a notice. An event of another project gets the same answer as an event
+/// that does not exist, so the answer does not tell that the other project has it.
+pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request) -> laravel::Result<Response> {
     let issue_id = issue.id;
     let params = QueryParams::parse(request.uri().query());
 
     let event = match params.text("event") {
+        // A partial reload keeps the event on the page, so it does not go to the newest event.
+        Some(event_id)
+            if request.header("x-inertia-partial-component").is_none()
+                && issue_detail::is_deleted_event(&issue, event_id).await? =>
+        {
+            let message = match issue_detail::latest_event(issue_id).await? {
+                Some(_) => "The event of this link is deleted. This is the newest event.",
+                None => "The event of this link is deleted.",
+            };
+            inertia::flash("toast", json!({ "type": "warning", "message": message }))?;
+
+            return Ok(Redirect::to(format!("/projects/{}/issues/{issue_id}", issue.project_id)).into_response());
+        }
         Some(event_id) => Some(issue_detail::selected_event(&issue, event_id).await?),
         None => None,
     };
@@ -135,7 +152,8 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
                 .group("tickets")
                 .rescue(),
         },
-    ))
+    )
+    .into_response())
 }
 
 /// Whether the request is a partial reload of the issue list.
