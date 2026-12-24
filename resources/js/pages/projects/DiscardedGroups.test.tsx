@@ -9,6 +9,7 @@ const run = vi.hoisted(() => vi.fn());
 vi.mock('@inertiajs/react', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@inertiajs/react')>()),
     Head: () => null,
+    usePage: () => ({ url: '/projects/2/discarded-groups' }),
 }));
 vi.mock('@/layouts/AppLayout', () => ({
     default: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -30,7 +31,13 @@ const group = {
 const project = { id: 2, name: 'Shop' };
 
 function show(data: (typeof group)[], manage: boolean): void {
-    const meta = { current_page: 1, last_page: 1, per_page: 25, total: 1 };
+    const meta = {
+        from: 1,
+        to: data.length,
+        total: data.length,
+        prev_cursor: null,
+        next_cursor: null,
+    };
     render(
         <DiscardedGroups
             project={project}

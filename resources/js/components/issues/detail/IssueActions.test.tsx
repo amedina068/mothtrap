@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IssueActions } from '@/components/issues/detail/IssueActions';
@@ -83,7 +83,7 @@ describe('IssueActions', () => {
         });
     });
 
-    it('has the other mutes in the menu', async () => {
+    it('mutes with no end from the menu', async () => {
         show();
         openMenu('More mute options');
         fireEvent.click(
@@ -93,7 +93,10 @@ describe('IssueActions', () => {
             status: 'muted',
             muted_until: null,
         });
+    });
 
+    it('asks for the number of events of a mute', async () => {
+        show();
         openMenu('More mute options');
         fireEvent.click(
             await screen.findByRole('menuitem', { name: 'Until more events…' }),
@@ -102,7 +105,7 @@ describe('IssueActions', () => {
             target: { value: '250' },
         });
         fireEvent.submit(screen.getByLabelText('Number of events'));
-        expect(mutation.changeIssueState.mock.calls[1][3]).toEqual({
+        expect(mutation.changeIssueState.mock.calls[0][3]).toEqual({
             status: 'muted',
             mute_condition: 'events',
             mute_count: 250,
@@ -134,6 +137,22 @@ describe('IssueActions', () => {
             method: 'delete',
         });
         expect(options.data).toEqual({ discard: true });
+    });
+
+    it('gives the focus back to the menu button after a cancel', async () => {
+        show(true);
+        openMenu('Delete');
+        fireEvent.click(
+            await screen.findByRole('menuitem', { name: /^Delete…/ }),
+        );
+        fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+        await waitFor(() =>
+            expect(
+                screen.getByRole('button', { name: 'Delete' }),
+            ).toHaveFocus(),
+        );
+        expect(mutation.run).not.toHaveBeenCalled();
     });
 
     it('has no delete for a member who cannot delete', () => {

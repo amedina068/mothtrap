@@ -7,9 +7,10 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use app::actions::issues::{self, IssueStateChange};
-use app::models::{IssueId, Organization, Project, Role, User, UserId};
+use app::models::{IssueActivity, IssueId, Organization, Project, Role, User, UserId};
 use app::support::utc;
 use laravel::db::{self, col, values};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use support::*;
@@ -413,14 +414,13 @@ async fn a_mute_of_a_new_loop_uses_the_last_minutes(app: Application) -> laravel
 async fn the_page_says_why_a_muted_issue_came_back(app: Application) -> laravel::Result<()> {
     let s = setup(&app).await?;
     let ended = json!({ "condition": "worse", "count": 480, "usual": 40, "muted_at": "2026-12-01T10:00:00Z" });
-    db::table("issue_activity")
-        .insert(values! {
-            issue_id: s.issue,
-            r#type: "unmuted",
-            data: ended.to_string(),
-            created_at: utc::now(),
-        })
-        .await?;
+    create!(IssueActivity {
+        issue_id: s.issue,
+        user_id: None::<UserId>,
+        activity_type: "unmuted",
+        data: Some(ended),
+    })
+    .await?;
     app.get(s.page())
         .acting_as(&s.user)
         .await

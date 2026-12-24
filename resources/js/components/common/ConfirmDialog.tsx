@@ -30,6 +30,11 @@ type ConfirmDialogProps = {
     /** Extra content under the description, for example a field. */
     children?: ReactNode;
     /**
+     * The button that gets the focus on close. Give it when a menu item opens
+     * the dialog: the item is gone when the dialog closes.
+     */
+    openerRef?: RefObject<HTMLElement | null>;
+    /**
      * Gets the focus on close when the element that opened the dialog is
      * gone, for example the delete button of a deleted row. Give it
      * `tabIndex={-1}`, for example on the page h1. The visit that removes
@@ -57,6 +62,7 @@ export function ConfirmDialog({
     destructive = true,
     confirmDisabled = false,
     children,
+    openerRef,
     fallbackFocus,
 }: ConfirmDialogProps) {
     const returnFocus = useRef<Element | null>(null);
@@ -77,7 +83,7 @@ export function ConfirmDialog({
                 onCloseAutoFocus={(event) => {
                     event.preventDefault();
 
-                    const opener = returnFocus.current;
+                    const opener = openerRef?.current ?? returnFocus.current;
 
                     if (opener instanceof HTMLElement && opener.isConnected) {
                         opener.focus();

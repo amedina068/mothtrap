@@ -1,6 +1,6 @@
 import type { UrlMethodPair } from '@inertiajs/core';
 import { ChevronDown, Trash2 } from 'lucide-react';
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/button';
@@ -63,6 +63,7 @@ export function DeleteIssuesMenu({
     fallbackFocus,
 }: DeleteIssuesMenuProps) {
     const { run, processing } = useMutation();
+    const menuButton = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(false);
     const [discard, setDiscard] = useState(false);
     const words = deleteWords(issues, discard);
@@ -90,6 +91,7 @@ export function DeleteIssuesMenu({
             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                     <Button
+                        ref={menuButton}
                         size="sm"
                         variant="outline"
                         className={`text-destructive ${TOUCH}`}
@@ -125,6 +127,7 @@ export function DeleteIssuesMenu({
                 confirmLabel={words.confirm}
                 processing={processing('delete')}
                 onConfirm={confirm}
+                openerRef={menuButton}
                 fallbackFocus={fallbackFocus}
             />
         </>
