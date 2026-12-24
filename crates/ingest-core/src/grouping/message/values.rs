@@ -10,9 +10,18 @@ struct Value {
     end: &'static [&'static str],
     /// The first characters that the value can have. Empty for each character.
     first: &'static [char],
+    /// A text of the library in the last bytes before the value. Without it, `value: "smtp"` can be the
+    /// cause.
+    near: &'static str,
 }
 
-const VALUES: [Value; 12] = [
+const VALUES: [Value; 14] = [
+    // Postgres: `invalid input syntax for type uuid: "a"` and `invalid input value for enum status: "a"`.
+    Value {
+        first: &['"'],
+        near: "invalid input ",
+        ..value(": ", &[])
+    },
     // Pydantic and FastAPI.
     value("'input': ", &[]),
     value("\"input\":", &[]),
@@ -32,29 +41,32 @@ const VALUES: [Value; 12] = [
     value("\nLINE <num>: ", &["^"]),
     // MySQL.
     value("Duplicate entry ", &[" for key "]),
-    // MySQL: `Incorrect integer value: 'a' for column 'age'`.
+    // MySQL: `Incorrect integer value: 'a' for column 'age'` and `Truncated incorrect DOUBLE value: 'a'`.
     Value {
-        before: " value: ",
-        end: &[],
         first: &['\'', '"'],
+        near: "ncorrect ",
+        ..value(" value: ", &[])
+    },
+    // Mongoose: `Cast to ObjectId failed for value "a" (type string) at path "_id"`.
+    Value {
+        first: &['\'', '"'],
+        near: "Cast to ",
+        ..value(" for value ", &[" (type ", " at path "])
     },
     // MongoDB. The name of the index comes before it.
     Value {
-        before: "dup key: ",
-        end: &[],
         first: &['{'],
+        ..value("dup key: ", &[])
     },
     // SQLAlchemy, Doctrine and Django.
     value("[parameters: ", &[]),
     Value {
-        before: " with params ",
-        end: &[],
         first: &['[', '{'],
+        ..value(" with params ", &[])
     },
     Value {
-        before: "PARAMS = ",
-        end: &[],
         first: &['(', '[', '{'],
+        ..value("PARAMS = ", &[])
     },
 ];
 
@@ -63,12 +75,17 @@ const fn value(before: &'static str, end: &'static [&'static str]) -> Value {
         before,
         end,
         first: &[],
+        near: "",
     }
 }
 
-/// The start of the Postgres errors `invalid input syntax for type uuid: "a"` and `invalid input value
-/// for enum status: "a"`.
-const INVALID_INPUT: &str = "invalid input ";
+impl Value {
+    fn starts(&self, before: &str, rest: &str) -> bool {
+        before.ends_with(self.before)
+            && (self.first.is_empty() || rest.starts_with(self.first))
+            && window(before).contains(self.near)
+    }
+}
 
 /// Drizzle writes the values of a query in the last line.
 const LAST_LINE: &str = "\nparams: ";
@@ -85,13 +102,7 @@ pub(super) fn length(before: &str, rest: &str, no_end: &mut NoEnd) -> Option<usi
     if before.ends_with(LAST_LINE) {
         return Some(rest.len());
     }
-    if before.ends_with(": ") && rest.starts_with('"') && window(before).contains(INVALID_INPUT) {
-        return Some(literal(rest));
-    }
-    let value = VALUES.iter().find(|value| before.ends_with(value.before))?;
-    if !value.first.is_empty() && !rest.starts_with(value.first) {
-        return None;
-    }
+    let value = VALUES.iter().find(|value| value.starts(before, rest))?;
     if !value.end.is_empty() && !no_end.0.contains(&value.before) {
         let mut places = rest.char_indices().map(|(index, _)| index);
         let ends = |index: &usize| {

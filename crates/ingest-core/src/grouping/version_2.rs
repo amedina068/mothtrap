@@ -15,8 +15,8 @@
 //!
 //! A repeated frame counts one time, so the depth of a recursion does not change the hash.
 //!
-//! The issues of the projects have these hashes. If a change of this file or of `message.rs` changes
-//! a hash, it needs a new version of the grouping. `tests/grouping_pinned.rs` tests it.
+//! The issues of the projects have these hashes. If a change of this file or of a file of `message/`
+//! changes a hash, it needs a new version of the grouping. `tests/grouping_pinned.rs` tests it.
 
 use std::borrow::Cow;
 use std::collections::HashSet;

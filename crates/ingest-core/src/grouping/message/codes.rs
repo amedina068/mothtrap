@@ -12,7 +12,7 @@ const CODES: [&str; 10] = [
 
 /// The words that can come before an HTTP status and before other numbers. After them, only a status
 /// of an error stays.
-const BEFORE_STATUS: [&str; 8] = [
+const BEFORE_STATUS: [&str; 15] = [
     "http",
     "response",
     "returned",
@@ -21,6 +21,13 @@ const BEFORE_STATUS: [&str; 8] = [
     "received",
     "got",
     "with",
+    "con",
+    "respondió",
+    "respondio",
+    "devolvió",
+    "devolvio",
+    "recibió",
+    "recibio",
 ];
 
 /// The systems give the higher ports to the clients, so they change with each connection.
@@ -46,8 +53,8 @@ const TOP_LEVELS: [&str; 16] = [
     "mx",
 ];
 
-/// The words that end in `s` and name no things: `code 1 is` and not `200 rows`.
-const NO_THINGS: [&str; 6] = ["is", "was", "has", "does", "as", "this"];
+/// The words that end in `s` and name no things: `code 1 is` and `500 status`, and not `200 rows`.
+const NO_THINGS: [&str; 7] = ["is", "was", "has", "does", "as", "this", "status"];
 
 /// The length of the number at the start of `rest` when it tells the cause.
 pub(super) fn length(before: &str, rest: &str) -> Option<usize> {

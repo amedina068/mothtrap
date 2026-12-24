@@ -333,13 +333,14 @@ If the event has no exception, the hash has the normalized message.
 
 If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
 
-The normalized message has a placeholder for each number, UUID, id, IP address, time, duration and email, and for the path of a URL. It has at most about 2,048 characters, so a difference after them does not count. An id is a random text, for example a ULID, a nanoid or the end of `cus_NffrFeUfNV2Hib`.
+The normalized message has a placeholder for each number, UUID, id, IP address, time, duration and email, and for the path of a URL. The query of a path with no host goes away: `/v1/search?q=shoes` becomes `/v1/search`. The message has at most about 2,048 characters, so a difference after them does not count. An id is a random text, for example a ULID, a nanoid or the end of `cus_NffrFeUfNV2Hib`.
 
 The data that a library writes into its message also gets a placeholder. The column, the table and the name of the key stay:
 
 - The values of an SQL statement: `where "email" = <value>`, `values <value>`, `in <value>`. In a message of Laravel, the values have no quotes.
-- The parameters of a query: `[parameters: <value>]` of SQLAlchemy, `with params <value>` of Doctrine and the last line `params:` of Drizzle.
+- The parameters of a query: `[parameters: <value>]` of SQLAlchemy, `with params <value>` of Doctrine, `PARAMS = <value>` of Django and the last line `params:` of Drizzle.
 - The row of a database error: `Key (email)=(<value>)`, `Failing row contains (<value>)`, `Duplicate entry <value> for key`, `Incorrect integer value: <value>` and `invalid input syntax for type uuid: <value>`.
+- The value of a Mongoose cast error: `Cast to ObjectId failed for value <value>`.
 - The input of a validation error: `'input': <value>` and `input_value=<value>` of Pydantic.
 
 These texts stay, because they can be the cause:
@@ -349,7 +350,7 @@ These texts stay, because they can be the cause:
 - A host name, also the host of a URL: `https://pay.example.com/<path>`. A counter in it is data.
 - A port below 32768 in a URL, after an IP address, after a host name with a `:`, and after the word "port": `127.0.0.1:5432`, `localhost:6379`. The system gives the higher ports to the clients, so they get a placeholder. In a text with no scheme, a host name is `localhost` or has a known end such as `.com`, `.internal` or `.local`. For another name, for example `redis:6379`, the name stays and the port gets a placeholder.
 - A number of 1 to 3 digits after a word that means a code: `exit code 137`, `error #418`, `signal 9`, `[Errno 111]`, `exit_code=1`. A longer number after such a word is data, for example the code of a coupon.
-- An HTTP status of an error: `returned 404`, `failed with 500`, `Response [403]`, `404 Not Found`. A count such as `with 500 items` is data.
+- An HTTP status of an error: `returned 404`, `failed with 500`, `500 status`, `Response [403]`, `404 Not Found`, and in Spanish `respondió 404` and `falló con 500`. A count such as `with 500 items` is data.
 - One digit in a name: `Http2Session`, `S3`, `utf8mb4`, `HTTP/2`, `address_2`, `worker-3`, `db1.example.com`.
 - The size in the name of a technology: `sha256`, `sha-256`, `base64_decode`, `Int32Array`, `utf-16`, `x86_64`.
 

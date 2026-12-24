@@ -321,7 +321,7 @@ static PLACEHOLDERS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
 
 /// Replaces the variable parts of a message: times, UUIDs, IP addresses, hex
 /// ids and numbers. Version 1 uses this function and its patterns, so they must
-/// not change. Version 2 has its own rules in `message.rs`.
+/// not change. Version 2 has its own rules in `message/`.
 pub fn normalize_message(message: &str) -> String {
     let mut text = message.to_owned();
     for (pattern, placeholder) in PLACEHOLDERS.iter() {

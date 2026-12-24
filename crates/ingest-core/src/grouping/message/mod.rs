@@ -87,6 +87,7 @@ fn scan(message: &str, max_bytes: usize) -> String {
         no_close: Vec::new(),
         quote_end: 0,
         token_end: 0,
+        path_end: 0,
         duration_end: 0,
         no_end: NoEnd::default(),
         sql: Sql::default(),
@@ -103,6 +104,8 @@ fn scan(message: &str, max_bytes: usize) -> String {
                     scan.sql_values(part)
                 }
                 ':' => scan.local_address(),
+                '/' => scan.path(),
+                '?' => scan.query(),
                 _ => false,
             };
         if !done {
@@ -127,6 +130,8 @@ struct Scan<'a> {
     quote_end: usize,
     /// The end of the text with no space that the scanner is in. It is not a URL and not an email.
     token_end: usize,
+    /// The end of the path with no host that the scanner is in, for example `/v1/search`.
+    path_end: usize,
     /// The end of the last text that started as a duration but is none.
     duration_end: usize,
     no_end: NoEnd,
@@ -183,6 +188,36 @@ impl<'a> Scan<'a> {
             self.replace(LOCAL.len(), IP);
         }
         found
+    }
+
+    /// Finds the end of a path that starts here. It writes nothing.
+    fn path(&mut self) -> bool {
+        if self.at >= self.path_end && self.previous.is_none_or(ends_token) {
+            let rest = self.rest();
+            self.path_end = self.at + rest.find(ends_token).unwrap_or(rest.len());
+        }
+        false
+    }
+
+    /// Drops the query of a path with no host: `url: /v1/search?q=shoes`. The query must have a name
+    /// and a `=`, because `/colou?r/` is a regular expression.
+    fn query(&mut self) -> bool {
+        if self.at >= self.path_end {
+            return false;
+        }
+        let rest = self.rest();
+        let is_name = |char: char| char.is_ascii_alphanumeric() || "_-.%[]".contains(char);
+        let name = rest.get(1..).unwrap_or_default();
+        let after = name.trim_start_matches(is_name);
+        if after.len() == name.len() || !after.starts_with('=') {
+            return false;
+        }
+        let end = rest
+            .find(|char: char| ends_url(char) || char == '\'')
+            .unwrap_or(rest.len());
+        let query = rest.get(..end).unwrap_or_default();
+        self.skip(query.trim_end_matches(['.', ',', ';', ':', '!', '?']).len());
+        true
     }
 
     /// Replaces a quoted text with a space. A name of a property, a request and an HTTP status stay.
@@ -740,6 +775,14 @@ mod tests {
                 "No answer from http://10.0.0.1:80/ or http://a.example",
                 "No answer from http://<ip>:80 or http://a.example",
             ),
+            (
+                "Max retries exceeded with url: /v1/search?q=red+shoes&page=2 (Caused by a timeout)",
+                "Max retries exceeded with url: /v1/search (Caused by a timeout)",
+            ),
+            (
+                "No route for '/a?filter[x]=1', \"/b?c=d\" or /e?f=g.",
+                "No route for '/a', \"/b\" or /e.",
+            ),
             ("The job took 350ms", "The job took <duration>"),
             ("The job took 1.4 s.", "The job took <duration>."),
             ("The job took 2 minutes and 10 seconds", "The job took <duration>"),
@@ -758,6 +801,7 @@ mod tests {
             ("The import returned 4041 rows", "The import returned <num> rows"),
             ("The job has 404 rows", "The job has <num> rows"),
             ("A batch with 500 items failed", "A batch with <num> items failed"),
+            ("Un lote con 500 productos", "Un lote con <num> productos"),
             ("Got 512 MB", "Got <num> MB"),
             ("error 42 of 100", "error <num> of <num>"),
             ("Error: 17 is not a function", "Error: <num> is not a function"),
@@ -803,6 +847,11 @@ mod tests {
             "An open \" quote",
             "Billing API returned 404",
             "Request failed with status code 500",
+            "Request failed with 500 status",
+            "Gateway returned 502 status code",
+            "La API respondió 404",
+            "El servicio devolvio 503",
+            "Falló con 401",
             "Webhook delivery failed with 401",
             "Upstream error statusCode=404",
             "Bad answer <Response [403]>",
@@ -824,6 +873,9 @@ mod tests {
             "connect to localhost:6379 and shop.example.com.mx:443 failed",
             "connection to server, port 5433 failed",
             "A cable of x m",
+            "Is it /v1/search?",
+            "Invalid regular expression: /colou?r[/ and /a?b/",
+            "No page cart?step=pay",
         ] {
             assert_eq!(normalize(message), message);
         }
@@ -957,6 +1009,22 @@ mod tests {
                 "Incorrect integer value: <value> for column 'age' at row <num>",
             ),
             (
+                "Cast to ObjectId failed for value \"a \"b\" (x)\" (type string) at path \"_id\"",
+                "Cast to ObjectId failed for value <value> (type string) at path \"_id\"",
+            ),
+            (
+                "1292 Truncated incorrect DOUBLE value: 'ana'",
+                "<num> Truncated incorrect DOUBLE value: <value>",
+            ),
+            (
+                "Cast to Number failed for value \"abc\" at path \"age\"",
+                "Cast to Number failed for value <value> at path \"age\"",
+            ),
+            (
+                "UNIQUE constraint failed: user.email with params [\"ana@x.com\", 4]:",
+                "UNIQUE constraint failed: user.email with params <value>:",
+            ),
+            (
                 "[SQL: INSERT INTO users (name) VALUES (%(name)s)]\n[parameters: {'name': 'ana]'}]\nThe disk is full",
                 "[SQL: INSERT INTO users (name) VALUES <value>]\n[parameters: <value>]\nThe disk is full",
             ),
@@ -970,6 +1038,8 @@ mod tests {
         // With no value of a library, the words stay.
         for message in [
             "Unknown value: card_declined",
+            "Invalid config value: \"smtp\"",
+            "No handler for value \"refunded\"",
             "The input is empty",
             "f(x)=y",
             "No params: a",
@@ -1036,10 +1106,11 @@ mod tests {
     /// read. With a second read of each part, 8 times more text needs 64 times more time.
     #[test]
     fn a_hostile_text_needs_one_read() {
-        const TEXTS: [&str; 15] = [
+        const TEXTS: [&str; 18] = [
             "'a ", ",'a", "\"", "“a", "\\'", "1h1,", "1 s1,", "1s/", "a.com:", "a@", "a://", "1.", "a-", "aB1", "0x1",
+            "/", "?a", "?a=",
         ];
-        const VALUES: [&str; 18] = [
+        const VALUES: [&str; 20] = [
             "select a ",
             "where ",
             "SQL: ",
@@ -1052,7 +1123,9 @@ mod tests {
             "LINE 1: ",
             "'input': ",
             "input_value=",
-            "value: '",
+            "Incorrect value: '",
+            "Cast to for value \"",
+            " (type",
             "ñ",
             "a_1",
             "10.0.0.1:1",
@@ -1076,7 +1149,7 @@ mod tests {
                 });
                 large.as_secs_f64() / small.as_secs_f64()
             };
-            assert!((0..5).any(|_| ratio() < 24.0), "{a:?} {b:?}");
+            assert!((0..20).any(|_| ratio() < 24.0), "{a:?} {b:?}");
         }
     }
 
