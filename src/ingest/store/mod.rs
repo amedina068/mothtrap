@@ -105,6 +105,23 @@ pub struct StoredCounts {
     issues: BTreeMap<(i64, i64), Minutes>,
 }
 
+/// True when the clock of the server went back: `minute` is more than `LATE_MINUTES` older than
+/// `newest`. Then the memory of the two minutes must start again. If it does not, it waits until the
+/// clock passes `newest`. The two texts start with a database time, down to the minute.
+pub(crate) fn clock_went_back(minute: &str, newest: &str) -> bool {
+    /// A record that waited for the spool is late by some seconds, not by minutes.
+    const LATE_MINUTES: i64 = 3;
+    let time = |text: &str| {
+        let minute = text.get(..16).unwrap_or(text);
+        chrono::NaiveDateTime::parse_from_str(minute, "%Y-%m-%d %H:%M").ok()
+    };
+
+    minute < newest
+        && time(minute)
+            .zip(time(newest))
+            .is_some_and(|(minute, newest)| (newest - minute).num_minutes() > LATE_MINUTES)
+}
+
 /// The start of a minute and the stored events in it.
 type MinuteCount = (String, i64);
 
@@ -124,7 +141,7 @@ impl Minutes {
         match &self.before {
             Some((at, count)) if at == minute => *count,
             // Older than the two minutes: the count is gone, so the issue stores no more events.
-            Some((at, _)) if minute < at.as_str() => i64::MAX,
+            Some((at, _)) if minute < at.as_str() && !clock_went_back(minute, &self.newest.0) => i64::MAX,
             _ => 0,
         }
     }
@@ -132,6 +149,9 @@ impl Minutes {
     fn set(&mut self, minute: String, count: i64) {
         if self.newest.0 == minute {
             self.newest.1 = count;
+        } else if clock_went_back(&minute, &self.newest.0) {
+            self.newest = (minute, count);
+            self.before = None;
         } else if minute > self.newest.0 {
             self.before = Some(std::mem::replace(&mut self.newest, (minute, count)));
         } else if self.before.as_ref().is_none_or(|(at, _)| *at <= minute) {

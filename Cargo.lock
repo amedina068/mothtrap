@@ -2660,6 +2660,7 @@ dependencies = [
  "qrcode",
  "reqwest",
  "ring",
+ "rustix",
  "ruzstd",
  "serde",
  "serde_json",

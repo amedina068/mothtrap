@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ingest::pipeline::worker::id_hash;
-use crate::ingest::store::NewEvent;
+use crate::ingest::store::{NewEvent, clock_went_back};
 
 /// The most ids of one minute.
 const MAX_IDS: usize = 250_000;
@@ -68,6 +68,10 @@ impl RecentIds {
             if minute > self.minute.as_str() {
                 minute.clone_into(&mut self.minute);
                 self.before = std::mem::take(&mut self.newest);
+            } else if clock_went_back(minute, &self.minute) {
+                minute.clone_into(&mut self.minute);
+                self.newest = Minute::default();
+                self.before = Minute::default();
             }
             self.newest.add(event.project_id, id_hash(&event.event_id));
             for id in &event.others {

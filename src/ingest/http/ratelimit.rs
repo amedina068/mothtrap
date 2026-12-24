@@ -165,6 +165,17 @@ impl RateLimiter {
         self.take(&address_only, max, now)
     }
 
+    /// The bucket that limits all the events of a browser key, repeats too, with no take: the bucket
+    /// of the client address. When the address has no bucket, it is the tightest of the others.
+    pub fn page_quota(&self, limits: &Limits<'_>, now: DateTime<Utc>) -> Option<Quota> {
+        let address_only = Limits {
+            key: (limits.key.0, None),
+            project: (limits.project.0, None),
+            address: limits.address,
+        };
+        self.quota(&address_only, now).or_else(|| self.quota(limits, now))
+    }
+
     /// The tightest bucket of `limits` now, with no take. `None` when no bucket has a limit. A
     /// bucket with `remaining == 0` refuses the next event.
     pub fn quota(&self, limits: &Limits<'_>, now: DateTime<Utc>) -> Option<Quota> {

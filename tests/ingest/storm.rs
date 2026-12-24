@@ -606,3 +606,87 @@ async fn the_stop_signal_writes_the_held_counts_at_once(laravel: Application) {
     app.process().await;
     assert_eq!(loop_counts(&app).await, (33, 28, 5));
 }
+
+/// A clock that goes back must not stop the details of an active issue until it catches up.
+#[laravel::test]
+async fn an_issue_stores_its_examples_after_the_clock_goes_back(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(5)).await;
+    for minute in [30, 31, 32] {
+        app.set_time(&format!("2026-12-11T10:{minute}:00Z"));
+        accepted(&app, &a_loop(10)).await;
+        app.process().await;
+    }
+    assert_eq!(loop_counts(&app).await, (30, 15, 15));
+
+    for (minute, counts) in [(32, (40, 20, 20)), (33, (50, 25, 25))] {
+        app.set_time(&format!("2026-12-11T09:{minute}:00Z"));
+        accepted(&app, &a_loop(10)).await;
+        app.process().await;
+        assert_eq!(loop_counts(&app).await, counts);
+    }
+
+    // The limit and the retries work with the new time.
+    let again = a_loop(10);
+    for _ in 0..2 {
+        accepted(&app, &again).await;
+        app.process().await;
+        assert_eq!(loop_counts(&app).await, (60, 35, 25));
+    }
+}
+
+/// The write of the losses waits for the database. The held repeats must not wait with it, because
+/// a process that is killed loses them.
+#[laravel::test]
+async fn the_held_counts_do_not_wait_for_the_write_of_the_losses(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(5)).await;
+    set_project_limit(&app, 1, 15).await;
+    accepted(&app, &a_loop(10)).await;
+    assert_eq!(accepted(&app, &a_loop(10)).await, 10, "10 repeats");
+    let others: Vec<Value> = (0..10).map(rare).collect();
+    assert_eq!(accepted(&app, &others).await, 5, "5 lost events");
+    let pending = app.ingest.state().spool().pending();
+
+    app.ingest.flush_counts().await;
+    assert_eq!(app.ingest.state().spool().pending(), pending + 1);
+    assert_eq!(losses(&app, "2026-12-11 10:00:00").await, []);
+    app.ingest.flush_losses().await;
+    assert_eq!(losses(&app, "2026-12-11 10:00:00").await, [("project_limit", 5)]);
+}
+
+/// With no budget for the signatures, the server knows no repeat. The loop takes tokens as before.
+#[laravel::test]
+async fn over_the_budget_of_the_signatures_a_loop_takes_tokens(laravel: Application) {
+    let mut app = TestApp::new(&laravel)
+        .await
+        .with_settings(|settings| settings.sign_budget = std::time::Duration::ZERO)
+        .await;
+    set_issue_limit(&app, Some(5)).await;
+    set_project_limit(&app, 1, 60).await;
+
+    assert_eq!(accepted(&app, &a_loop(50)).await, 50);
+    assert_eq!(accepted(&app, &a_loop(50)).await, 10);
+    app.process().await;
+    assert_eq!(loop_counts(&app).await, (60, 55, 5), "the worker still has the limit");
+}
+
+/// The server does no work for the events of a page over the free tokens of its address. It accepts
+/// the first events of the batch.
+#[laravel::test]
+async fn a_page_gets_the_first_events_that_fit_its_tokens(laravel: Application) {
+    let mut app = TestApp::new(&laravel)
+        .await
+        .with_settings(|settings| settings.browser_rate_limit = Some(30))
+        .await;
+    set_issue_limit(&app, Some(5)).await;
+    add_browser_key(&app).await;
+
+    let mut events = a_loop(100);
+    events[50] = rare(1);
+    assert_eq!(accepted_from_page(&app, "203.0.113.9", &events).await, 30);
+    assert_eq!(accepted_from_page(&app, "203.0.113.9", &events).await, 0);
+    app.process().await;
+    assert_eq!(loop_counts(&app).await, (30, 25, 5));
+    assert_eq!(losses(&app, "2026-12-11 10:00:00").await, [("address_limit", 71)]);
+}

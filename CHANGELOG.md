@@ -19,7 +19,7 @@ Each rule sends at most 10 alerts one by one in 5 minutes for the events of the 
 
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
 
-A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts.
+A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade.
 
 ### Added
 
@@ -44,6 +44,7 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 - A rule with a minimum level sends an alert for an issue that starts below the level and then gets worse. Before, the rule never sent an alert for that issue.
 - A threshold rule with an environment sends its alert when the last event of a batch is from another environment. Before, the dispatcher refused that alert, and the rule was silent until the next window.
 - Two alert dispatchers that read the same signal send one alert. Before, a dispatcher that stopped for more than 2 minutes and lost its lock could send the same alert again.
+- One project that sends large batches cannot use all the decode slots of the server. It gets at most half of them. Before, the events of the other projects got `429 busy`, first on a server with 1 or 2 CPUs.
 
 ## [0.9.2] - 2026-12-23
 

@@ -65,6 +65,11 @@ pub fn configure() -> ApplicationBuilder {
                 .name(crate::ingest::COUNTS_TICK)
                 .when(laravel::foundation::Host::is_server)
                 .run_on_shutdown();
+            ticks
+                .every(2.seconds(), async |ingest: Inject<Ingest>| ingest.flush_losses().await)
+                .name(crate::ingest::LOSSES_TICK)
+                .when(laravel::foundation::Host::is_server)
+                .run_on_shutdown();
             // The server, the queue worker and the long-running commands log the old variable
             // names one time, at start.
             ticks

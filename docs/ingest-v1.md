@@ -1602,6 +1602,7 @@ Each project has a limit of events for each issue in one clock minute. The defau
 - A repeat takes no token from the bucket of the key and of the project. A repeat of a browser key takes a token from the bucket of the client address. If the request has no address bucket, the repeat of a browser key takes a token from the key and the project.
 - The server keeps a repeat in memory for at most 2 seconds, not in the spool. So `accepted` can mean "counted in memory". A clean stop writes these counts. A process that is killed loses at most the counts of 2 seconds.
 - The server knows a repeat only after it saw the limit of events of the project in the minute, and then the limit of events of the issue. So one loop can take tokens for two times the limit.
+- The server does not look for repeats in an event of more than 64 KiB, or when the events of one key need more than 500 ms of CPU time in one second. These events take tokens as other events do.
 - Each key has its own count, so the events of a browser key do not use the stored events of a server key.
 - An SDK can send a batch again when it got no answer. The worker remembers the ids of the counted events for this minute and the minute before it, at most 50,000 ids for each project and 250,000 for all the projects in each minute. A retry in that time does not change a counter. Over these limits, or after a restart, a retry of an event with no stored details counts two times.
 

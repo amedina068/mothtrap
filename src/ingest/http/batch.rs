@@ -80,6 +80,8 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::actions::project_keys::{browser_prefix, digest, server_prefix};
+use crate::ingest::AppState;
+use crate::ingest::decode::DecodeError;
 use crate::ingest::http::body::{self, BodyError};
 use crate::ingest::http::cors;
 use crate::ingest::http::issue_limit::{Plan, Signature, Signed};
@@ -93,7 +95,6 @@ use crate::ingest::losses::Reason;
 use crate::ingest::pipeline::spool::SpoolError;
 use crate::ingest::pipeline::worker::{Meta, RecordItem, Source};
 use crate::ingest::store::KeyRow;
-use crate::ingest::{AppState, DecodeError};
 use crate::support::crypto::constant_time_eq;
 
 /// The highest protocol version of this server. Each answer of the v1 routes has it in the
@@ -944,14 +945,7 @@ fn refuse_over_limit(items: &mut [ItemResult], usual: &Tokens, repeats: &Tokens,
     let (mut usual_seen, mut repeats_seen) = (0, 0);
     let mut granted: HashMap<Signature, i64> = HashMap::new();
     for (index, item) in items.iter_mut().enumerate() {
-        let ItemResult::Accepted {
-            id,
-            signature,
-            repeat,
-            item: kind,
-            ..
-        } = item
-        else {
+        let ItemResult::Accepted { signature, repeat, .. } = item else {
             continue;
         };
         let refused = if *repeat {
@@ -977,15 +971,7 @@ fn refuse_over_limit(items: &mut [ItemResult], usual: &Tokens, repeats: &Tokens,
             }
         };
         if let Some(reason) = refused {
-            let lost = reason.filter(|_| *kind == RecordItem::Event);
-            let id = std::mem::take(id);
-            *item = ItemResult::Rejected {
-                id: Some(id),
-                code: Code::RateLimited,
-                path: format!("/items/{index}"),
-                unsupported: None,
-                lost,
-            };
+            refuse_item(index, item, reason);
         }
     }
 }
@@ -994,17 +980,35 @@ fn refuse_over_limit(items: &mut [ItemResult], usual: &Tokens, repeats: &Tokens,
 struct Signer {
     state: AppState,
     project: Arc<Project>,
+    /// The limit for each issue.
     limit: i64,
-    key_id: i64,
+    /// The id of the key and its rate limit.
+    key: (i64, Option<i64>),
+    /// The rate limit of the project.
+    project_limit: Option<i64>,
+    /// The rate limit of the client address, for a browser key.
+    address_limit: Option<i64>,
+    browser: bool,
     client_ip: Option<String>,
 }
 
 impl Signer {
-    /// Gives the events of the batch their signature. An event of a project with fewer events than
-    /// the limit in this minute cannot be a repeat, so it gets none. It runs on the blocking thread
-    /// of the decode.
+    /// Gives the events of the batch their signature. It runs on the blocking thread of the decode.
+    ///
+    /// The work of a signature has these limits:
+    ///
+    /// - An event of a project with fewer events than the limit in this minute cannot be a repeat, so
+    ///   it gets no signature.
+    /// - Each event of a browser key needs a token, a repeat too. So the events over the free tokens
+    ///   are refused here, before the work.
+    /// - Over the budget of the key (`SignBudget`), an event gets no signature.
     fn sign(&self, batch: &Batch, items: &mut [ItemResult]) {
         let now = self.state.now();
+        if self.browser
+            && let Some(bucket) = self.state.limiter().page_quota(&self.limits(), now)
+        {
+            refuse_over_quota(items, bucket);
+        }
         let mut events: Vec<_> = items
             .iter_mut()
             .filter_map(|item| match item {
@@ -1022,16 +1026,56 @@ impl Signer {
         let before = limiter.count_project(self.project.id, events.len(), now);
         let first = usize::try_from(self.limit.saturating_sub(before)).unwrap_or(0);
         for (id, data, signature) in events.iter_mut().skip(first) {
-            let received = Received {
-                event_id: id.clone(),
-                received_at: now,
-                client_ip: self.client_ip.clone(),
-                endpoint: Endpoint::Batch,
+            let sign = || {
+                let received = Received {
+                    event_id: id.clone(),
+                    received_at: now,
+                    client_ip: self.client_ip.clone(),
+                    endpoint: Endpoint::Batch,
+                };
+                signature::sign(data, batch, &received, &self.project.scrubber)
             };
-            **signature = signature::sign(data, batch, &received, &self.project.scrubber)
-                .map(|signature| limiter.signature(self.project.id, self.key_id, &signature));
+            let Some(signed) = self.state.sign_budget().run(self.key.0, self.state.now(), sign) else {
+                break;
+            };
+            **signature = signed.map(|signature| limiter.signature(self.project.id, self.key.0, &signature));
         }
     }
+
+    fn limits(&self) -> Limits<'_> {
+        Limits {
+            key: self.key,
+            project: (self.project.id, self.project_limit),
+            address: self.client_ip.as_deref().zip(self.address_limit),
+        }
+    }
+}
+
+/// Refuses the accepted items after the free tokens of the bucket. One item always stays: the take
+/// gives the answer of an empty bucket.
+fn refuse_over_quota(items: &mut [ItemResult], bucket: Quota) {
+    let free = usize::try_from(bucket.remaining).unwrap_or(usize::MAX).max(1);
+    let accepted = items
+        .iter_mut()
+        .enumerate()
+        .filter(|(_, item)| matches!(item, ItemResult::Accepted { .. }));
+    for (index, item) in accepted.skip(free) {
+        refuse_item(index, item, Some(limit_reason(bucket.scope)));
+    }
+}
+
+/// Changes an accepted item to the rejection `rate_limited`. `reason` is the bucket with no token.
+fn refuse_item(index: usize, item: &mut ItemResult, reason: Option<Reason>) {
+    let ItemResult::Accepted { id, item: kind, .. } = item else {
+        return;
+    };
+    *item = ItemResult::Rejected {
+        id: Some(std::mem::take(id)),
+        code: Code::RateLimited,
+        path: format!("/items/{index}"),
+        unsupported: None,
+        lost: reason.filter(|_| *kind == RecordItem::Event),
+    };
 }
 
 /// Marks the repeats of the batch. Returns their count and the plan of the limiter.
@@ -1126,7 +1170,10 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
             state: state.clone(),
             limit: project.issue_limit_per_minute?,
             project: Arc::clone(project),
-            key_id: key.id,
+            key: limits.key,
+            project_limit: limits.project.1,
+            address_limit: limits.address.map(|(_, limit)| limit),
+            browser: key.scope.as_deref() == Some("browser"),
             client_ip: client_ip.clone(),
         })
     });
@@ -1188,7 +1235,8 @@ async fn after_key_check(
     let browser = key.scope.as_deref() == Some("browser");
     let issue_limit = signer.as_ref().map(|signer| signer.limit);
     let (prepared, decoded) = match state
-        .decode(move || {
+        .decode_slots()
+        .run(key.project_id, move || {
             let mut decoded = 0;
             let mut prepared = prepare(&headers, raw, &mut decoded, browser);
             if let (Some(signer), Ok(prepared)) = (&signer, &mut prepared) {

@@ -1,6 +1,6 @@
 //! The events that the ingest refused or dropped, for each project, hour and reason.
 //!
-//! A refusal adds to a counter in memory. The `ingest-counts` tick adds the counters to the table
+//! A refusal adds to a counter in memory. The `ingest-losses` tick adds the counters to the table
 //! `project_event_losses` every 2 seconds and at shutdown. Thus a storm of refused requests writes
 //! at most one row for each project, hour and reason, not one row for each request. When the
 //! database does not answer, the counters stay in memory and the next tick writes them.

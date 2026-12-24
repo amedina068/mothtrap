@@ -8,16 +8,17 @@
 //! disk spool, and answers. The handler never writes to the database. The `ingest-worker` tick
 //! (`pipeline::worker`) reads the spool and writes the events to the database in batches. The
 //! `ingest-keys` tick reloads the key cache and writes `project_keys.last_used_at`. The
-//! `ingest-counts` tick writes the counts that a storm keeps in memory (`http::issue_limit`,
-//! `losses`).
+//! `ingest-counts` tick puts the repeats of the loops into the spool (`http::issue_limit`), and the
+//! `ingest-losses` tick writes the counts of the lost events (`losses`).
 //!
 //! A handler checks the key before it decodes the body. The decompression and the parse run on
-//! the blocking threads, and a semaphore limits the decodes that run at the same time
-//! (`AppState::decode`). The normalization, the PII scrub and the grouping of the worker also run
-//! on a blocking thread. `ingest-core` has that code.
+//! the blocking threads, and the slots limit the decodes that run at the same time, for the server
+//! and for each project (`decode`). The normalization, the PII scrub and the grouping of the worker
+//! also run on a blocking thread. `ingest-core` has that code.
 
 pub mod config;
 pub mod dead_letter;
+pub mod decode;
 pub mod http;
 pub mod keys;
 pub mod losses;
@@ -34,11 +35,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use tokio::sync::Semaphore;
 
 use crate::ingest::config::Settings;
+use crate::ingest::decode::DecodeSlots;
 use crate::ingest::http::issue_limit::{Held, IssueLimiter, Signature};
 use crate::ingest::http::ratelimit::{FailureLimiter, RateLimiter};
+use crate::ingest::http::sign_budget::SignBudget;
 use crate::ingest::keys::KeyCache;
 use crate::ingest::losses::Losses;
 use crate::ingest::metrics::Metrics;
@@ -52,8 +54,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const WORKER_TICK: &str = "ingest-worker";
 /// The name of the tick that reloads the key cache and writes `last_used_at`.
 pub const KEYS_TICK: &str = "ingest-keys";
-/// The name of the tick that writes the repeats of the loops and the lost events.
+/// The name of the tick that puts the repeats of the loops into the spool.
 pub const COUNTS_TICK: &str = "ingest-counts";
+/// The name of the tick that writes the lost events. It is not a part of `ingest-counts`: this write
+/// can wait for the database, and the repeats must not wait with it.
+pub const LOSSES_TICK: &str = "ingest-losses";
 /// The name of the tick that starts to wait for the stop signal of the process.
 pub const STOP_TICK: &str = "ingest-stop";
 /// The time between two runs of the worker tick. A run writes until the spool is empty.
@@ -98,15 +103,6 @@ impl Clock for FixedClock {
     }
 }
 
-/// Why `AppState::decode` did not run the work.
-#[derive(Debug, PartialEq, Eq)]
-pub enum DecodeError {
-    /// No decode slot was free in time. The handler answers 429.
-    Busy,
-    /// The blocking task stopped with a panic.
-    Failed,
-}
-
 struct Inner {
     keys: KeyCache,
     limiter: RateLimiter,
@@ -116,8 +112,8 @@ struct Inner {
     default_rate_limit: Option<i64>,
     browser_rate_limit: Option<i64>,
     server_key_use: ServerKeyUse,
-    decode_slots: Arc<Semaphore>,
-    decode_wait: Duration,
+    decode_slots: DecodeSlots,
+    sign_budget: SignBudget,
     body_timeout: Duration,
     spool: Spool,
     metrics: Metrics,
@@ -193,22 +189,14 @@ impl AppState {
         }
     }
 
-    /// Runs the CPU work of a request (the decompression and the parse) on the blocking threads,
-    /// so the request threads stay free. A request waits at most `decode_wait` for one of the
-    /// decode slots.
-    pub async fn decode<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Result<T, DecodeError> {
-        let slots = Arc::clone(&self.inner.decode_slots);
-        let permit = tokio::time::timeout(self.inner.decode_wait, slots.acquire_owned())
-            .await
-            .map_err(|_| DecodeError::Busy)?
-            .map_err(|_| DecodeError::Busy)?;
-        tokio::task::spawn_blocking(move || {
-            let result = work();
-            drop(permit);
-            result
-        })
-        .await
-        .map_err(|_| DecodeError::Failed)
+    /// The slots of the CPU work of the requests.
+    pub fn decode_slots(&self) -> &DecodeSlots {
+        &self.inner.decode_slots
+    }
+
+    /// The budget of the signature work of each key.
+    pub fn sign_budget(&self) -> &SignBudget {
+        &self.inner.sign_budget
     }
 
     /// The time that a handler waits for one read of a request body.
@@ -280,8 +268,8 @@ impl Ingest {
                 default_rate_limit: settings.default_rate_limit,
                 browser_rate_limit: settings.browser_rate_limit,
                 server_key_use: ServerKeyUse::default(),
-                decode_slots: Arc::new(Semaphore::new(settings.decode_slots)),
-                decode_wait: settings.decode_wait,
+                decode_slots: DecodeSlots::new(settings.decode_slots, settings.decode_wait),
+                sign_budget: SignBudget::new(settings.sign_budget),
                 body_timeout: settings.body_timeout,
                 spool,
                 metrics: Metrics::default(),
@@ -338,19 +326,12 @@ impl Ingest {
 
     /// Writes the spooled events until the spool is empty, with no wait and no schema check.
     /// Returns the number of records. The tests use it. It also writes the counts in memory, as the
-    /// `ingest-counts` tick does.
+    /// `ingest-counts` and `ingest-losses` ticks do.
     pub async fn process(&self) -> Result<usize, WorkerError> {
-        self.spool_held().await;
+        self.flush_counts().await;
         let count = self.runner.lock().await.worker().run_until_idle().await?;
-        self.write_losses().await;
+        self.flush_losses().await;
         Ok(count)
-    }
-
-    /// The body of the `ingest-counts` tick: puts the held repeats of the loops into the spool, and
-    /// writes the counts of the lost events to the database. It also runs at shutdown.
-    pub async fn flush_counts(&self) {
-        self.spool_held().await;
-        self.write_losses().await;
     }
 
     /// Waits for the stop signal of the process in its own task. The first call starts the task.
@@ -374,16 +355,27 @@ impl Ingest {
         laravel::task::spawn(async move {
             stop.await;
             ingest.state.issue_limiter().close();
-            loop {
-                ingest.flush_counts().await;
-                tokio::time::sleep(STOP_INTERVAL).await;
-            }
+            // Two loops: a write to the database can wait, and the repeats must not wait with it.
+            let counts = async {
+                loop {
+                    ingest.flush_counts().await;
+                    tokio::time::sleep(STOP_INTERVAL).await;
+                }
+            };
+            let losses = async {
+                loop {
+                    ingest.flush_losses().await;
+                    tokio::time::sleep(STOP_INTERVAL).await;
+                }
+            };
+            tokio::join!(counts, losses)
         });
     }
 
-    /// Puts each held record into the spool. The records of a project that the spool does not take
-    /// stay in memory for the next run.
-    async fn spool_held(&self) {
+    /// The body of the `ingest-counts` tick: puts each held record of the loops into the spool. The
+    /// records of a project that the spool does not take stay in memory for the next run. It also
+    /// runs at shutdown.
+    pub async fn flush_counts(&self) {
         let limiter = self.state.issue_limiter();
         let mut projects: BTreeMap<i64, Vec<(Signature, Held)>> = BTreeMap::new();
         for (signature, held) in limiter.take_held() {
@@ -408,7 +400,9 @@ impl Ingest {
         }
     }
 
-    async fn write_losses(&self) {
+    /// The body of the `ingest-losses` tick: writes the counts of the lost events to the database. It
+    /// also runs at shutdown.
+    pub async fn flush_losses(&self) {
         if let Err(error) = self.state.losses().flush().await {
             tracing::warn!(%error, "The ingest cannot write the counts of the lost events. It tries again.");
         }
