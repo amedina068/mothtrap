@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, and from v0.9 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, and from v0.9 to v0.10. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -104,9 +104,9 @@ What changes:
 
 Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
 
-## From v0.9 to the next version
+## From v0.9 to v0.10
 
-Back up the `/data` volume first. The "Unreleased" section of [CHANGELOG.md](../CHANGELOG.md) has all the changes.
+Back up the `/data` volume first. The section 0.10.0 of [CHANGELOG.md](../CHANGELOG.md) has all the changes.
 
 ### The database
 

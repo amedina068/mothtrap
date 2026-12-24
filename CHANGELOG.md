@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+
 The upgrade adds database migrations. They create empty tables, add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default, and add the empty column `projects.scrub_allow`. They change no old row. One migration changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
 
 After the upgrade, each project has a limit for each issue of 100 events each minute. Over the limit, Mothtrap counts the events of the issue but does not store their details. To store each event as before, clear the field **Limit for each issue** on the settings page of the project.
@@ -21,7 +23,7 @@ The rules that put events into issues are new, and there is nothing to configure
 
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
 
-The default PII rules are now the rules of the newest SDKs. They change the message of some errors, and the message can be a part of the grouping. Thus an old error with no exception, or with an exception that has no stack trace, can make a new issue one time after the upgrade. Read [From v0.9 to the next version](docs/UPGRADING.md#from-v09-to-the-next-version) for the errors that change.
+The default PII rules are now the rules of the newest SDKs. They change the message of some errors, and the message can be a part of the grouping. Thus an old error with no exception, or with an exception that has no stack trace, can make a new issue one time after the upgrade. Read [From v0.9 to v0.10](docs/UPGRADING.md#from-v09-to-v010) for the errors that change.
 
 A cursor of `GET /api/v1/issues/{issue}/events` from before the upgrade is not valid after it. Start again from the first page.
 
@@ -1076,7 +1078,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/amedina068/mothtrap/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/amedina068/mothtrap/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/amedina068/mothtrap/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/amedina068/mothtrap/compare/v0.8.0...v0.9.0
