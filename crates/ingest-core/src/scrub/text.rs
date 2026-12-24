@@ -17,6 +17,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, NoExpand, Regex};
 
+use super::work::{Source, Work};
 use super::{Scrubber, cards, fields};
 use crate::model::FILTERED;
 
@@ -309,10 +310,17 @@ fn base64(text: &str) -> Option<Vec<u8>> {
 /// about the start line stays. The body of a key ends at the next `BEGIN`
 /// line, so the loop reads each part one time.
 pub(super) fn private_keys(text: &str) -> Cow<'_, str> {
+    let work = Work::of(text);
+    let bytes = Source::new(text, &work);
     let mut edits = Edits::new(text);
     let mut start = 0;
     while let Some(begin) = PEM_BEGIN.find_at(text, start) {
         let line = PEM_LINE.find_at(text, begin.end());
+        bytes.count(line.map_or(text.len(), |line| line.end()) - start);
+        if bytes.is_over() {
+            edits.replace(start, text.len(), FILTERED);
+            break;
+        }
         let end = match line {
             Some(line) if line.as_str().starts_with("-----END") => line.end(),
             line => {
@@ -333,16 +341,21 @@ pub(super) fn private_keys(text: &str) -> Cow<'_, str> {
 
 /// Filters each email address with `%40` in place of `@`.
 fn encoded_emails(text: &str) -> Cow<'_, str> {
+    let work = Work::of(text);
+    let bytes = Source::new(text, &work);
     let mut edits = Edits::new(text);
     let mut start = 0;
     while let Some(found) = text.get(start..).and_then(|rest| rest.find("%40")) {
         let at = start + found;
-        let before = text.get(start..at).unwrap_or_default();
-        let name = before
-            .bytes()
-            .rev()
-            .take_while(|byte| byte.is_ascii_alphanumeric() || b"._%+-".contains(byte))
-            .count();
+        let name = bytes.back(start, at, |byte| {
+            byte.is_ascii_alphanumeric() || b"._%+-".contains(&byte)
+        });
+        let host = at + "%40".len();
+        bytes.count(found + bytes.run(host, |byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte)));
+        if bytes.is_over() {
+            edits.replace(start, text.len(), FILTERED);
+            break;
+        }
         start = at + "%40".len();
         if name == 0 {
             continue;

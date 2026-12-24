@@ -6,7 +6,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use ingest_core::model::{Event, FILTERED};
 use ingest_core::scrub::Scrubber;
@@ -654,91 +653,6 @@ fn a_key_word_of_the_project_wins_over_the_allow_list() {
     );
 }
 
-/// The parts of the rules. A hostile text repeats one part, or two parts.
-const PARTS: [&str; 44] = [
-    "\\",
-    "\"",
-    "\\\"",
-    "'",
-    "`",
-    "[",
-    "{",
-    "]",
-    "}",
-    "(",
-    ")",
-    " ",
-    "\t",
-    "\n",
-    "\0",
-    "1",
-    "4 ",
-    "0 ",
-    "a",
-    "é",
-    "=",
-    ":",
-    "=>",
-    ":=",
-    "&",
-    ",",
-    ";",
-    "<",
-    "</a>",
-    "<a>",
-    "@",
-    "%40",
-    ".",
-    "-",
-    "--",
-    "://",
-    "a:",
-    "token:",
-    "password=",
-    "\"password\":",
-    "eyJa.",
-    "basic ",
-    "-----BEGIN PRIVATE KEY-----",
-    "$2",
-];
-
-const STARTS: [&str; 6] = [
-    "",
-    "password=\"",
-    "{\"password\":[",
-    "{\"a\":\"",
-    "token:",
-    "authorization: digest ",
-];
-
-/// Each of these texts took a time that grew with the square of its size in a first version of a
-/// rule, or it nests a value in a value.
-const FOUND: [&str; 20] = [
-    "token:1a[Filtered]",
-    "x-api-key:[Filtered]",
-    "x-api-key:$argon2id$",
-    "authorization:[Filtered]",
-    "authorization: digest ",
-    "cookie:x; a=[Filtered]",
-    "--token)=(",
-    "token:token:1a",
-    // A value in a value.
-    "a=",
-    "a=\"",
-    "url=https://a/?",
-    "url='https://a/?token=",
-    "{\"url\":\"https:\\/\\/a\\/?",
-    // A quote that can be the end of the text around the key.
-    "token=\" ",
-    "token=\\\" token=\" ",
-    "\"token=' ",
-    // The usual words in a key.
-    "secretary",
-    "authentic",
-    "possession_",
-    "dssn=",
-];
-
 /// JSON text in a string of other JSON text, as the escapes that `\\u` makes. Each level adds five
 /// characters for one quote.
 fn json_in_json(levels: usize, text: &str) -> String {
@@ -862,78 +776,4 @@ fn a_password_with_marks_is_not_a_placeholder() {
         ("password={password}", "password={password}"),
         ("password=%s", "password=%s"),
     ]);
-}
-
-/// The parts of a long key.
-const KEYS: [&str; 16] = [
-    "authors",
-    "authoring",
-    "author",
-    "authentic",
-    "tokens_count",
-    "session",
-    "secretar",
-    "possession",
-    "assessid",
-    "password",
-    "pass_code",
-    "sIDx",
-    "aB",
-    "dssn",
-    "key.",
-    "[code]",
-];
-
-/// The processor time of this thread. Other work on the computer does not change it. A system with
-/// no `/proc` gives the time of the clock.
-fn processor_time(started: Instant) -> Duration {
-    fs::read_to_string("/proc/thread-self/schedstat")
-        .ok()
-        .and_then(|text| text.split(' ').next()?.parse().ok())
-        .map_or_else(|| started.elapsed(), Duration::from_nanos)
-}
-
-/// A server reads the events of unknown people, so no text can take a time that grows with the
-/// square of its size. The limit is large, because the test build is slow.
-#[test]
-fn no_hostile_text_takes_a_long_time() {
-    let scrubber = Scrubber::defaults();
-    let clock = Instant::now();
-    let mut slow = Vec::new();
-    let mut check = |text: String, name: &str| {
-        let input = event(json!({"request": {"data": text}}));
-        let started = processor_time(clock);
-        assert!(scrubber.scrub(input).is_ok());
-        let time = processor_time(clock).saturating_sub(started);
-        if time > Duration::from_secs(2) {
-            slow.push(format!("{name:?} {time:?}"));
-        }
-    };
-    for unit in FOUND {
-        check(unit.repeat(128 * 1024 / unit.len()), unit);
-    }
-    for start in STARTS {
-        for (index, part) in PARTS.iter().enumerate() {
-            let second = PARTS[(index * 7 + start.len()) % PARTS.len()];
-            for unit in [(*part).to_owned(), format!("{part}{second}")] {
-                check(format!("{start}{}", unit.repeat(32 * 1024 / unit.len())), &unit);
-            }
-        }
-    }
-    for unit in KEYS {
-        let key = unit.repeat(32 * 1024 / unit.len());
-        check(format!("{key}=x"), unit);
-        check(format!("--{key} x"), unit);
-        check(format!("{{\"{key}\": 1}}"), unit);
-        check(format!("<{key}>x</{key}>"), unit);
-        // A key can have the full size of an item. With a time that grows with the square of the
-        // size, this key took more than a minute.
-        let key = unit.repeat(256 * 1024 / unit.len());
-        let input = event(json!({"extra": {key: "x"}}));
-        let started = processor_time(clock);
-        assert!(scrubber.scrub(input).is_ok());
-        let time = processor_time(clock).saturating_sub(started);
-        assert!(time < Duration::from_secs(8), "{unit} {time:?}");
-    }
-    assert!(slow.is_empty(), "{}", slow.join("\n"));
 }

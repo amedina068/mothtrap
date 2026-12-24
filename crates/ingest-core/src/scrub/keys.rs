@@ -344,6 +344,8 @@ fn ends_word(rest: &str) -> bool {
         .take(LONGEST_WORD + 1)
         .take_while(u8::is_ascii_lowercase)
         .count();
+    #[cfg(test)]
+    super::work::peak::count_key(word + 1);
     let word = rest.get(..word).unwrap_or_default();
     word.is_empty()
         || PART_WORDS.contains(&word)

@@ -41,6 +41,7 @@ mod fields;
 mod json;
 mod keys;
 mod text;
+mod work;
 
 use keys::{Secret, exact_key, normal_key};
 

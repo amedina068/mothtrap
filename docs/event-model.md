@@ -342,6 +342,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - `Authorization: value`, `Cookie: value`, `Set-Cookie: value`, and `X-Api-Key: value`, when the value has a digit or 16 or more characters.
    - The value of a key that is not sensitive. So `url='https://a.test/?token=x'` becomes `url='https://a.test/?token=[Filtered]'`.
    - JSON in a text, and JSON in a string of that JSON. The scrubber gives it the same result as an object. It reads 4 levels of JSON in a string of JSON. A deeper string with quotes becomes `[Filtered]`.
+   - The rest of a text that takes too much work. The searches of a rule can read a text 16 times. A usual text needs 5 or fewer. After the limit, the scrubber puts `[Filtered]` in place of the text that it did not check.
    - A symbol before the key, for example `$pin = '4821'`.
 
    When a value has no clear end, the scrubber filters more and not less. For example, the first quote in `password=\"secret="x"` has no end, so the scrubber also filters `x`.

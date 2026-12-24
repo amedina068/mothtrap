@@ -7,6 +7,7 @@ use super::Scrubber;
 use super::fields;
 use super::keys::{MAX_PARENT, Secret};
 use super::text::Edits;
+use super::work::{Source, Work};
 use crate::model::FILTERED;
 
 /// The maximum number of JSON strings in JSON strings. A deeper one becomes
@@ -25,7 +26,8 @@ const MAX_STATUS_DIGITS: usize = 3;
 pub(super) fn is_json(text: &str) -> bool {
     let text = text.trim_start();
     if text.starts_with('"') {
-        let bytes = text.as_bytes();
+        let work = Work::of(text);
+        let bytes = Source::new(text, &work);
         let next = skip_space(bytes, string_end(bytes, 0));
         return bytes.get(next).is_none_or(|byte| b":,".contains(byte));
     }
@@ -35,8 +37,7 @@ pub(super) fn is_json(text: &str) -> bool {
 /// The index after the JSON at the start of the text. Other text can come
 /// after it, for example `{"id":5} password="x"`. There, a quote is not a
 /// quote of JSON. The JSON can be many objects, for example one on each line.
-pub(super) fn end(text: &str) -> usize {
-    let bytes = text.as_bytes();
+pub(super) fn end(bytes: Source<'_>) -> usize {
     let mut depth = 0_usize;
     let mut index = 0;
     // The last byte that is not white space.
@@ -59,6 +60,7 @@ pub(super) fn end(text: &str) -> usize {
                 // `user[token]=x` and `"user[token]"` are keys.
                 let is_key = matches!(bytes.get(index + 1), Some(b'"' | b'='));
                 if !is_key && next.is_some_and(|byte| !b"{[,".contains(byte)) {
+                    bytes.count(index);
                     return index + 1;
                 }
                 depth = 0;
@@ -71,6 +73,7 @@ pub(super) fn end(text: &str) -> usize {
         }
         index += 1;
     }
+    bytes.count(bytes.len());
     bytes.len()
 }
 
@@ -88,8 +91,9 @@ pub(super) fn end(text: &str) -> usize {
 /// `depth` is the number of JSON strings around the text.
 pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, scrubber: &Scrubber) -> Cow<'a, str> {
     // A body is JSON up to its end, also when it is not correct JSON.
-    let end = if body { text.len() } else { end(text) };
-    let bytes = text.as_bytes().get(..end).unwrap_or_default();
+    let work = Work::of(text);
+    let source = Source::new(text, &work);
+    let bytes = source.before(if body { text.len() } else { end(source) });
     let mut edits = Edits::new(text);
     // The key of each object and array around the index.
     let mut parents: Vec<Cow<'_, str>> = Vec::new();
@@ -98,11 +102,8 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
     // The last key. It is the parent of the next object or array.
     let mut last = parent.clone();
     let mut index = 0;
-    while let Some(found) = bytes
-        .get(index..)
-        .and_then(|rest| rest.iter().position(|byte| b"\"{}[]".contains(byte)))
-    {
-        index += found;
+    while let Some(found) = bytes.find(index, bytes.len(), |byte| b"\"{}[]".contains(&byte)) {
+        index = found;
         match bytes.get(index) {
             Some(b'{' | b'[') => {
                 if parents.len() < MAX_DEPTH {
@@ -127,6 +128,9 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
         }
         let end = string_end(bytes, index);
         let colon = skip_space(bytes, end);
+        if bytes.is_over() {
+            break;
+        }
         let quoted = text.get(index..end).unwrap_or_default();
         if bytes.get(colon) != Some(&b':') {
             if let Some(filtered) = string(quoted, &last, depth, scrubber) {
@@ -163,6 +167,9 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
                 }
                 end = value_end(bytes, next);
             }
+            if bytes.is_over() {
+                break;
+            }
             let value = text.get(start..end).unwrap_or_default();
             let status = secret == Secret::Common
                 && value.trim_start_matches('-').len() <= MAX_STATUS_DIGITS
@@ -184,6 +191,10 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
             key
         };
         index = colon + 1;
+    }
+    if bytes.is_over() {
+        // The rules did not read the text after this index.
+        edits.replace(index, text.len(), FILTERED);
     }
     edits.finish()
 }
@@ -267,16 +278,23 @@ fn key_text(quoted: &str) -> Cow<'_, str> {
 
 /// The index after the JSON string that starts at `start` (a `"`). A
 /// string with no closing quote ends at the end of the text.
-fn string_end(bytes: &[u8], start: usize) -> usize {
+fn string_end(bytes: Source<'_>, start: usize) -> usize {
+    if bytes.is_over() {
+        return bytes.len();
+    }
     let mut index = start + 1;
     while let Some(&byte) = bytes.get(index) {
-        match byte {
-            b'\\' => index += 2,
-            b'"' => return index + 1,
-            _ => index += 1,
+        index += match byte {
+            b'\\' => 2,
+            _ => 1,
+        };
+        if byte == b'"' {
+            break;
         }
     }
-    bytes.len()
+    let end = index.min(bytes.len());
+    bytes.count(end.saturating_sub(start));
+    end
 }
 
 /// The index after the JSON value that starts at `start`. An object or an
@@ -284,7 +302,7 @@ fn string_end(bytes: &[u8], start: usize) -> usize {
 /// ends before `,`, `}`, `]` or white space. A value that is not JSON ends at
 /// the end of the line at the latest. The `]` of `user[token]` is a part of
 /// it.
-fn value_end(bytes: &[u8], start: usize) -> usize {
+fn value_end(bytes: Source<'_>, start: usize) -> usize {
     match bytes.get(start) {
         None => start,
         Some(b'"') => string_end(bytes, start),
@@ -301,6 +319,7 @@ fn value_end(bytes: &[u8], start: usize) -> usize {
                     b'}' | b']' => {
                         depth = depth.saturating_sub(1);
                         if depth == 0 {
+                            bytes.count(index - start);
                             return index + 1;
                         }
                     }
@@ -308,6 +327,7 @@ fn value_end(bytes: &[u8], start: usize) -> usize {
                 }
                 index += 1;
             }
+            bytes.count(bytes.len() - start);
             bytes.len()
         }
         Some(_) => {
@@ -329,7 +349,7 @@ fn value_end(bytes: &[u8], start: usize) -> usize {
 /// The index after a value with no `"` at its start. With `word`, the value
 /// ends at white space, and not only at the end of the line. A `'` or a `` ` ``
 /// or a `\"` starts a string that is a part of the value, and a `"` ends the value.
-fn scalar_end(bytes: &[u8], start: usize, word: bool) -> usize {
+fn scalar_end(bytes: Source<'_>, start: usize, word: bool) -> usize {
     let mut index = start;
     let mut open = 0_usize;
     while let Some(&byte) = bytes.get(index) {
@@ -358,14 +378,12 @@ fn scalar_end(bytes: &[u8], start: usize, word: bool) -> usize {
         }
         index += 1;
     }
-    index.min(bytes.len())
+    let end = index.min(bytes.len());
+    bytes.count(end.saturating_sub(start));
+    end
 }
 
 /// The index of the first byte at or after `start` that is not white space.
-fn skip_space(bytes: &[u8], start: usize) -> usize {
-    let mut index = start;
-    while bytes.get(index).is_some_and(u8::is_ascii_whitespace) {
-        index += 1;
-    }
-    index
+fn skip_space(bytes: Source<'_>, start: usize) -> usize {
+    start + bytes.run(start, |byte| byte.is_ascii_whitespace())
 }
