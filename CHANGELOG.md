@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds four migrations. They create four empty tables and add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default. They read no old row, so they do not depend on the size of the database. Each migration runs in one transaction. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
+The upgrade adds five migrations. They create four empty tables, add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default, and add the empty column `projects.scrub_allow`. They change no old row. On PostgreSQL, the time does not depend on the size of the database. On SQLite, the server checks all the foreign keys after the migrations. For 400,000 events, this check takes some seconds. Each migration runs in one transaction. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
 
 After the upgrade, each project has a limit for each issue of 100 events each minute. Over the limit, Mothtrap counts the events of the issue but does not store their details. To store each event as before, clear the field **Limit for each issue** on the settings page of the project.
 
@@ -18,6 +18,8 @@ After the upgrade, expect more alerts from these rules:
 Each rule sends at most 10 alerts one by one in 5 minutes for the events of the server keys, and 10 for the events of the browser keys. Then one message for each kind of key has the count of the others, so a storm sends fewer messages than v0.9.2. A regression always sends its own alert.
 
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
+
+The default PII rules are now the rules of the newest SDKs. They change the message of some errors, and the message can be a part of the grouping. Thus an old error can make a new issue one time after the upgrade. Read [From v0.9 to the next version](docs/UPGRADING.md#from-v09-to-the-next-version) for the errors that change.
 
 A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade.
 
@@ -32,14 +34,27 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 - The activity of an issue shows each rise of the level, with a link to the event.
 - The rule form explains the environment and the level for each trigger.
 
+- **Allowed keys** on the settings page of a project: exact key names that the default PII rules do not filter, for example `token_type`. Card numbers, email addresses and known tokens in the value are still filtered. An extra key word of the project wins over an allowed key.
+
 ### Changed
 
+- The default PII rules filter more secrets, also when an app uses an old SDK or its own client. New are:
+  - keys such as `db_pass`, `passphrase`, `userOTPCode`, `security_code` and `credentials`
+  - private keys, known forms of access tokens, `Basic` credentials and an email address with `%40`
+  - `key: 'value'`, `password: value` with a digit, `:key => "value"`, `--password value`, `<password>value</password>` and request headers in a text
+  - a secret in the value of a usual key, for example `url='https://a.test/?api_key=x'`
+  - a value in quotes that was cut before the closing quote, and a value with `,`, `;` or a bracket
+  - an object, a list or a number in JSON text, and JSON in a string of JSON.
+- The default PII rules keep more usual values: `author`, `token_count`, `session_lifetime`, `boarding_pass`, `country.code`, `errors[].code`, `sort.key`, `cache.key`, `className`, `businessName`, `secretary`, `authentic`, `possession`, `password=?` and `prompt_tokens=5`. A UUID, a time in milliseconds and a date with a time are no longer card numbers.
 - The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.
 - A threshold rule with a minimum level counts only the events of that level or more severe. Before, the rule compared its level with the issue and counted all the events.
 - A link to an event that the retention deleted opens the newest event of the issue with a notice. Before, the page was 404. The REST API still answers 404.
 
 ### Fixed
 
+- An event cannot stop the server again and again. If the process stops two times while the worker reads or prepares one event, the worker moves that event to the dead-letter folder and continues. `/healthz` counts it under `crashed`. A stop during a call to the database does not count. `mothtrap doctor` warns when the folder has events, and `docs/ingest-health.md` tells how to send them again. Before, the worker read the same event after each restart.
+- The server rejects an event that the worker cannot read: an event with more than 128 levels, with a number that is too large, for example `1e999`, or with the key `$serde_json::private::RawValue`. The answer for the item is `invalid_item`. If an object starts with this key, the server refuses the full batch with `invalid_json`. Before, the answer was `accepted`, and then the worker dropped the event.
+- An event with half of an emoji is stored. Some SDKs cut a long text in the middle of an emoji. Before, the server answered `202 accepted`, and then the worker dropped the event. The server now reads such a half as `\ufffd`, the replacement character.
 - The cooldown of a threshold rule applies to each issue. Before, one noisy issue stopped the alerts of the rule for all the other issues until the cooldown ended.
 - A rule with a minimum level sends an alert for an issue that starts below the level and then gets worse. Before, the rule never sent an alert for that issue.
 - A threshold rule with an environment sends its alert when the last event of a batch is from another environment. Before, the dispatcher refused that alert, and the rule was silent until the next window.

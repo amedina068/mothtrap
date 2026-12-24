@@ -291,6 +291,40 @@ async fn a_gzip_batch_is_decoded(laravel: Application) {
     assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
 }
 
+/// An SDK that cuts a text in the middle of an emoji sends half of a surrogate pair. The worker
+/// dropped such an event after the answer `202`.
+#[laravel::test]
+async fn an_event_with_half_of_an_emoji_is_stored(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let id = new_id();
+    let body = r#"{"sdk":{"name":"js\udc00","version":"1"},"items":[{"id":"ID","type":"event","data":{
+            "level": "error",
+            "message": {"formatted": "Jos\u00e9 \ud83d"},
+            "extra": {"cut\uD83D": "\ude00 end", "pair": "\ud83d\ude00", "text": "\\ud83d"}
+        }}]}"#
+        .replace("ID", &id);
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &bearer(SERVER_KEY)),
+            ],
+            body.into_bytes(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    app.process().await;
+
+    let stored = app.payload(&id).await;
+    assert_eq!(stored["message"]["formatted"], "Jos\u{e9} \u{fffd}");
+    assert_eq!(stored["sdk"]["name"], "js\u{fffd}");
+    assert_eq!(
+        stored["extra"],
+        json!({"cut\u{fffd}": "\u{fffd} end", "pair": "\u{1f600}", "text": "\\ud83d"})
+    );
+}
+
 #[laravel::test]
 async fn the_spool_record_has_version_2_with_the_batch_fields(laravel: Application) {
     let mut app = with_keys(&laravel).await;
@@ -821,6 +855,48 @@ async fn item_errors_reject_only_their_item(laravel: Application) {
         ]
     );
     assert_eq!(app.process().await, 1);
+}
+
+/// The worker cannot read these events. Before, the answer was `accepted`, and then the worker
+/// dropped them.
+#[laravel::test]
+async fn an_event_that_the_worker_cannot_read_is_rejected(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let deep = |levels: usize| format!(r#"{{"extra":{}1{}}}"#, "[".repeat(levels), "]".repeat(levels));
+    for (data, status) in [
+        (deep(200), "rejected"),
+        (r#"{"extra":{"n":1e999}}"#.to_owned(), "rejected"),
+        (
+            r#"{"extra":{"a":{"b":1,"$serde_json::private::RawValue":"x"}}}"#.to_owned(),
+            "rejected",
+        ),
+        (deep(100), "accepted"),
+        (
+            r#"{"message":"a \u00e9","extra":{"n":-1.5e10,"b":[true,null]}}"#.to_owned(),
+            "accepted",
+        ),
+    ] {
+        let body =
+            format!(r#"{{"items":[{{"type":"event","data":{data}}},{{"type":"event","data":{{"message":"x"}}}}]}}"#);
+        let authorization = format!("Bearer {SERVER_KEY}");
+        let answer = app
+            .send(post_with(
+                BATCH_URI,
+                &[("content-type", "application/json"), ("authorization", &authorization)],
+                body.into_bytes(),
+            ))
+            .await;
+        let item = &answer.json["items"][0];
+        assert_eq!(item["status"], status, "{}", answer.text);
+        if status == "rejected" {
+            assert_eq!(item["error"]["code"], "invalid_item");
+            assert_eq!(item["error"]["path"], "/items/0/data");
+        }
+    }
+    // The answer is true: the worker writes each accepted event.
+    let mut app = app;
+    app.process().await;
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 7);
 }
 
 #[laravel::test]

@@ -30,6 +30,7 @@ pub mod model;
 pub mod normalize;
 pub mod scrub;
 pub mod signature;
+pub mod surrogates;
 pub mod symbolicate;
 pub mod time;
 pub mod trim;

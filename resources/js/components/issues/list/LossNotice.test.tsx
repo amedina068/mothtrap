@@ -79,7 +79,7 @@ describe('LossNotice', () => {
     it.each([
         ['address_limit', 'set TRUSTED_PROXIES'],
         ['server_busy', 'Run mothtrap status on the server'],
-        ['not_stored', 'make sure that the disk has free space'],
+        ['not_stored', 'Run mothtrap doctor on the server'],
     ] as const)('names the next action of %s', (reason, next) => {
         render(
             <LossNotice

@@ -116,14 +116,12 @@ impl KeyCache {
         let projects = projects
             .into_iter()
             .map(|row| {
-                let rules = row
-                    .scrub_rules
-                    .as_deref()
-                    .and_then(|text| serde_json::from_str(text).ok());
+                let rules = json_column(row.scrub_rules.as_deref());
+                let allowed = json_column(row.scrub_allow.as_deref());
                 let project = Project {
                     id: row.id,
                     grouping_version: row.grouping_version,
-                    scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref()),
+                    scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref()).with_allowed(allowed.as_ref()),
                     rate_limit_per_minute: row.rate_limit_per_minute,
                     issue_limit_per_minute: row.issue_limit_per_minute,
                 };
@@ -178,4 +176,9 @@ impl KeyCache {
         }
         Ok(due.len())
     }
+}
+
+/// The value of a JSON column. A text that is not JSON gives `None`.
+fn json_column(text: Option<&str>) -> Option<serde_json::Value> {
+    text.and_then(|text| serde_json::from_str(text).ok())
 }
