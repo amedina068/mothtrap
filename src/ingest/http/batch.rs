@@ -68,14 +68,14 @@ use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, ORIGIN, VAR
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, Utc};
 use ingest_core::deploy;
 use ingest_core::limits::{MAX_EVENT_BYTES, http};
 use ingest_core::model::{Endpoint, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, Received};
-use ingest_core::signature;
+use ingest_core::{signature, surrogates};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
@@ -717,10 +717,22 @@ fn batch_fields(wire: &WireBatch<'_>) -> Batch {
     Batch { sdk, sent_at }
 }
 
+/// The body with U+FFFD in place of each half of a surrogate pair. An SDK that cuts an emoji sends
+/// such a half, and the worker cannot read it. A body with no half is not copied.
+fn with_no_half_pairs(data: Bytes) -> Bytes {
+    if surrogates::first_half(&data).is_none() {
+        return data;
+    }
+    let mut data = BytesMut::from(data);
+    surrogates::replace_halves(&mut data);
+    data.freeze()
+}
+
 /// Decodes the body and checks the shape of the batch. It runs on a blocking thread. `browser` is
 /// true for a browser key, which cannot send a deploy.
 fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64, browser: bool) -> Result<Prepared, Response> {
     let data = body::decode(headers, raw, http::MAX_BATCH_BYTES, decoded).map_err(|problem| read_error(&problem))?;
+    let data = with_no_half_pairs(data);
     // The first parse checks only the JSON syntax. Thus a body that is JSON but not a batch gets
     // `invalid_batch`, not `invalid_json`.
     let whole: &RawValue = serde_json::from_slice(&data).map_err(|_| error(Code::InvalidJson))?;

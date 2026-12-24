@@ -291,6 +291,40 @@ async fn a_gzip_batch_is_decoded(laravel: Application) {
     assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
 }
 
+/// An SDK that cuts a text in the middle of an emoji sends half of a surrogate pair. The worker
+/// dropped such an event after the answer `202`.
+#[laravel::test]
+async fn an_event_with_half_of_an_emoji_is_stored(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let id = new_id();
+    let body = r#"{"sdk":{"name":"js\udc00","version":"1"},"items":[{"id":"ID","type":"event","data":{
+            "level": "error",
+            "message": {"formatted": "Jos\u00e9 \ud83d"},
+            "extra": {"cut\uD83D": "\ude00 end", "pair": "\ud83d\ude00", "text": "\\ud83d"}
+        }}]}"#
+        .replace("ID", &id);
+    let answer = app
+        .send(post_with(
+            URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &bearer(SERVER_KEY)),
+            ],
+            body.into_bytes(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    app.process().await;
+
+    let stored = app.payload(&id).await;
+    assert_eq!(stored["message"]["formatted"], "Jos\u{e9} \u{fffd}");
+    assert_eq!(stored["sdk"]["name"], "js\u{fffd}");
+    assert_eq!(
+        stored["extra"],
+        json!({"cut\u{fffd}": "\u{fffd} end", "pair": "\u{1f600}", "text": "\\ud83d"})
+    );
+}
+
 #[laravel::test]
 async fn the_spool_record_has_version_2_with_the_batch_fields(laravel: Application) {
     let mut app = with_keys(&laravel).await;

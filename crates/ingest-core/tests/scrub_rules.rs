@@ -293,6 +293,49 @@ fn the_value_of_a_key_in_a_text_is_filtered() {
     ]);
 }
 
+/// The value of a key that has no secret can have a key that has one.
+#[test]
+fn a_secret_in_the_value_of_a_usual_key_is_filtered() {
+    for (text, expected) in [
+        (
+            "message='Unauthorized', url='https://x.test/?api_key=Xa1&password=Yb2'",
+            "message='Unauthorized', url='https://x.test/?api_key=[Filtered]&password=[Filtered]'",
+        ),
+        (
+            r#"{"url":"https://x.test/?token=Xa1&b=2"}"#,
+            r#"{"url":"https://x.test/?token=[Filtered]&b=2"}"#,
+        ),
+        (
+            r"{'url': 'https://x.test/?token=Xa1&b=2'}",
+            r"{'url': 'https://x.test/?token=[Filtered]&b=2'}",
+        ),
+        (
+            "url=https://x.test/?token=Xa1&b=2",
+            "url=https://x.test/?token=[Filtered]&b=2",
+        ),
+        (
+            r#"call(url="https://x.test/?a=1&password=Yb2")"#,
+            r#"call(url="https://x.test/?a=1&password=[Filtered]")"#,
+        ),
+        (
+            "URL('https://x.test/?token=Xa1&b=2')",
+            "URL('https://x.test/?token=[Filtered]&b=2')",
+        ),
+        (
+            r#"{"url":"https:\/\/x.test\/?token=Xa1&b=2"}"#,
+            r#"{"url":"https:\/\/x.test\/?token=[Filtered]&b=2"}"#,
+        ),
+        (
+            r#"{"a":"{\"url\":\"https:\\/\\/x.test\\/?token=Xa1&b=2\"}"}"#,
+            r#"{"a":"{\"url\":\"https:\\/\\/x.test\\/?token=[Filtered]&b=2\"}"}"#,
+        ),
+        (r#"data="password=x""#, r#"data="password=[Filtered]""#),
+        (r#"a="b="c=password=x""#, r#"a="b="c=password=[Filtered]""#),
+    ] {
+        assert_eq!(message(text), expected, "{text}");
+    }
+}
+
 #[test]
 fn a_header_in_a_text_is_filtered() {
     check(&[
@@ -603,8 +646,8 @@ const STARTS: [&str; 6] = [
 ];
 
 /// Each of these texts took a time that grew with the square of its size in a first version of a
-/// rule.
-const FOUND: [&str; 8] = [
+/// rule, or it nests a value in a value.
+const FOUND: [&str; 13] = [
     "token:1a[Filtered]",
     "x-api-key:[Filtered]",
     "x-api-key:$argon2id$",
@@ -613,6 +656,12 @@ const FOUND: [&str; 8] = [
     "cookie:x; a=[Filtered]",
     "--token)=(",
     "token:token:1a",
+    // A value in a value.
+    "a=",
+    "a=\"",
+    "url=https://a/?",
+    "url='https://a/?token=",
+    "{\"url\":\"https:\\/\\/a\\/?",
 ];
 
 /// A server reads the events of unknown people, so no text can take a time that grows with the

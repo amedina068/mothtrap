@@ -34,6 +34,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 - `event_id` is a lowercase UUID with hyphens, 36 characters. It is the same value as `events.event_id`.
 - A length limit counts characters, not bytes.
 - No string and no object key contains the NUL character (`U+0000`). The worker removes it from the input before it reads the fields. A Postgres text column refuses NUL.
+- The server reads half of a surrogate pair in the JSON of a batch, for example `\ud83d` alone, as `U+FFFD`. An SDK that cuts a text in the middle of an emoji sends such a half.
 - The order of the keys in an object has no meaning.
 
 ## The fields
@@ -337,6 +338,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - `key=value`, `key: 'value'`, `"key": "value"`, `'key' => 'value'`, `Key (key)=(value)`, `--key value`, and `<key>value</key>`. Only the value changes: `password=x` becomes `password=[Filtered]`. If the text ends before the closing quote, the scrubber filters the value up to the end of the text.
    - `key: value` with no quotes is often prose. The scrubber filters the value only when the key ends with a word such as `password`, `secret`, `token`, or `api_key`, and the value has 6 or more characters with a letter and a digit. After `token`, the value must have 16 or more characters. So `Invalid token: expired` stays.
    - `Authorization: value`, `Cookie: value`, `Set-Cookie: value`, and `X-Api-Key: value`, when the value has a digit or 16 or more characters.
+   - The value of a key that is not sensitive. So `url='https://a.test/?token=x'` becomes `url='https://a.test/?token=[Filtered]'`.
    - JSON in a text, and JSON in a string of that JSON. The scrubber gives it the same result as an object.
 
    These values stay when they have no quotes: `?`, `$1`, `:name`, `%s`, `{name}`, `none`, `null`, `nil`, `undefined`, `true`, `false`, and only digits after `tokens`. `code`, `key`, and `clave` are usual words, so `code: 'E1'`, `code: 5`, and `{"code":404}` in a text also stay. `code=x` and `"code": "x"` do not stay.

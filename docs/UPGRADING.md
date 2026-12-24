@@ -118,6 +118,6 @@ Back up the `/data` volume first. The upgrade adds migrations. Read the "Unrelea
   | `Key (session_id)=(5) is not present` | no change | `Key (session_id)=([Filtered]) is not present` |
   | `prompt_tokens=5 completion_tokens=7` | `prompt_tokens=[Filtered] completion_tokens=[Filtered]` | no change |
 
-  A message with a secret in one of the new forms also changes, for example `password: 'x'` or `password: abc123`. A message with `password=?`, `session=true` or `key=null` keeps its value now.
+  A message with a secret in one of the new forms also changes, for example `password: 'x'`, `password: abc123` or `url='https://a.test/?token=x'`. A message with `password=?`, `session=true` or `key=null` keeps its value now.
 - **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors.
 - **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. The change applies to new events.

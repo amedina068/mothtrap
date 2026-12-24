@@ -42,6 +42,7 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
   - keys such as `db_pass`, `passphrase`, `userOTPCode`, `security_code` and `credentials`
   - private keys, known forms of access tokens, `Basic` credentials and an email address with `%40`
   - `key: 'value'`, `password: value` with a digit, `:key => "value"`, `--password value`, `<password>value</password>` and request headers in a text
+  - a secret in the value of a usual key, for example `url='https://a.test/?api_key=x'`
   - a value in quotes that was cut before the closing quote, and a value with `,`, `;` or a bracket
   - an object, a list or a number in JSON text, and JSON in a string of JSON.
 - The default PII rules keep more usual values: `author`, `token_count`, `session_lifetime`, `boarding_pass`, `country.code`, `errors[].code`, `sort.key`, `cache.key`, `password=?` and `prompt_tokens=5`. A UUID, a time in milliseconds and a date with a time are no longer card numbers.
@@ -51,6 +52,7 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 
 ### Fixed
 
+- An event with half of an emoji is stored. Some SDKs cut a long text in the middle of an emoji. Before, the server answered `202 accepted`, and then the worker dropped the event. The server now reads such a half as `\ufffd`, the replacement character.
 - The cooldown of a threshold rule applies to each issue. Before, one noisy issue stopped the alerts of the rule for all the other issues until the cooldown ended.
 - A rule with a minimum level sends an alert for an issue that starts below the level and then gets worse. Before, the rule never sent an alert for that issue.
 - A threshold rule with an environment sends its alert when the last event of a batch is from another environment. Before, the dispatcher refused that alert, and the rule was silent until the next window.
