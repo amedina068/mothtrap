@@ -1191,10 +1191,10 @@ async fn get_issue_reads_one_event_by_the_project_and_the_event_id(app: Applicat
 
     assert_eq!(detail["untrusted_event_data"]["event"]["event_id"], json!(event_id));
     let sent = sent.lock().expect("the log");
-    // `event_tags` has an `event_id` too, so the lookups are the reads of `events` only.
+    // The reads of `events` with an event id as a value. The tag summary only joins on `event_id`.
     let lookups: Vec<&String> = sent
         .iter()
-        .filter(|sql| sql.contains("from events ") && sql.contains("event_id = "))
+        .filter(|sql| sql.contains("from events ") && (sql.contains("event_id = ?") || sql.contains("event_id = $")))
         .collect();
     assert!(!lookups.is_empty(), "{sent:#?}");
     for sql in lookups {
