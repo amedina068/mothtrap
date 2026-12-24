@@ -46,6 +46,7 @@ fn resolve_in(release: Option<&str>, next_release: bool) -> IssueStateChange {
         in_release: release.map(str::to_owned),
         in_next_release: next_release,
         muted_until: None,
+        mute_count: None,
         changes_assignee: false,
         assignee_id: None,
     }

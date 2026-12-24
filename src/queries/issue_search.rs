@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::models::{Level, ProjectId};
+use crate::models::{Issue, Level, ProjectId};
 use crate::services::short_ids;
 use crate::support::like;
 
@@ -247,13 +247,17 @@ impl IssueFilters {
     }
 }
 
-/// The issues of the project that match the filters, with no order and no columns.
+/// The issues of the project that match the filters, with no order and no columns. A deleted issue
+/// matches nothing.
 pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
     let mut query = db::table("issues").filter(col("issues.project_id").eq(project_id));
 
-    if filters.status != StatusFilter::All {
-        query = query.filter(col("issues.status").eq(filters.status.as_str()));
-    }
+    // The index (project_id, status, last_seen) answers both filters, so a count reads no issue row.
+    query = if filters.status == StatusFilter::All {
+        query.filter(col("issues.status").ne(Issue::DELETED_STATUS))
+    } else {
+        query.filter(col("issues.status").eq(filters.status.as_str()))
+    };
 
     if !filters.levels.is_empty() {
         query = query.filter(col("issues.level").is_in(&filters.levels));

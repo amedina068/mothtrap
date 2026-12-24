@@ -9,9 +9,11 @@
 //! the write lock with its first statement and does no other work than its SQL. The CPU work
 //! (normalize, scrub, group, gzip) runs before, on a blocking thread.
 
+mod discards;
 pub mod error;
 mod load;
 mod losses;
+mod mutes;
 pub mod old_issues;
 pub mod schema;
 pub mod source_maps;
@@ -26,6 +28,7 @@ use chrono::{DateTime, Utc};
 use ingest_core::grouping::{Old, Version};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
+use self::mutes::{Ended, HourCounts, Mute};
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
@@ -259,6 +262,8 @@ pub struct BatchResult {
     pub inserted: usize,
     /// The events that the batch counted with no details, because their issue is over its limit.
     pub sampled: usize,
+    /// The events of a discarded group, which the batch only counted.
+    pub discarded: usize,
     /// The new counts of the issues with a limit. The worker keeps them after the commit.
     pub stored: StoredCounts,
     /// The events that the worker or the database already had (the same project and event id). The
@@ -266,6 +271,8 @@ pub struct BatchResult {
     pub duplicates: usize,
     pub new_issues: usize,
     pub regressions: usize,
+    /// The muted issues that a count opened.
+    pub ended_mutes: usize,
     pub threshold_signals: usize,
 }
 
@@ -276,17 +283,23 @@ struct IssueState {
     resolved_in_release: Option<String>,
     resolved_in_next_release: bool,
     level: String,
+    /// The count that ends the mute of a muted issue.
+    mute: Option<Mute>,
 }
 
 /// The `data` of a signal: `{"level": "fatal", "previous_level": "warning"}`. The dispatcher reads
 /// the signal later, when the issue can have another level. `previous` is the level before the
-/// event, when the event raised it.
+/// event, when the event raised it. `ended` is the mute that the event ended: the signal then has
+/// `{"mute": {"condition": "events", "count": 100}}`.
 ///
 /// A signal of a browser key also has `BROWSER_KEY`. The dispatcher removes it from the messages.
-fn level_data(event: &NewEvent, previous: Option<&str>) -> String {
+fn level_data(event: &NewEvent, previous: Option<&str>, ended: Option<&Ended>) -> String {
     let mut data = serde_json::json!({ "level": event.level });
     if let Some(previous) = previous {
         data["previous_level"] = previous.into();
+    }
+    if let Some(ended) = ended {
+        data["mute"] = ended.data();
     }
     mark_browser(&mut data, event);
     data.to_string()
@@ -569,9 +582,24 @@ struct BatchState<'a> {
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
+    now: DateTime<Utc>,
+    /// The events of each group of `discarded_groups`, and the time of the newest one.
+    discarded: BTreeMap<i64, (i64, String)>,
+    /// The events of the last hour of each muted issue that needs them.
+    hours: HourCounts,
 }
 
 impl BatchState<'_> {
+    /// The events with no details that the batch counted on the issue since `start` and did not write
+    /// yet.
+    fn sampled_since(&self, issue_id: i64, start: &str) -> i64 {
+        self.sampled
+            .range((issue_id, start.to_owned(), "", "")..)
+            .take_while(|((id, ..), _)| *id == issue_id)
+            .map(|(_, count)| count)
+            .sum()
+    }
+
     /// The stored events of the issue and the key of the event in the minute, with the events of
     /// this batch.
     fn stored(&self, issue_id: i64, event: &NewEvent, minute: &str) -> i64 {
@@ -603,6 +631,9 @@ async fn write_in_transaction(
         pairs: Pairs::default(),
         before: stored,
         sampled: BTreeMap::new(),
+        now: *now,
+        discarded: BTreeMap::new(),
+        hours: HourCounts::new(),
     };
 
     // The releases and the environments first, so the regression rule can compare the release
@@ -615,6 +646,7 @@ async fn write_in_transaction(
     }
 
     write_counts(tx, pg, &state).await?;
+    discards::write_counts(tx, pg, &state.discarded).await?;
 
     let mut result = state.result;
     if !rules.is_empty() {
@@ -707,10 +739,10 @@ async fn store_fired(tx: &mut Transaction<'_>, pg: bool, fired: &[(i64, Counted<
 }
 
 /// Writes one event: the duplicate check, the issue (new, updated or regressed), the event row
-/// and its tags. When the issue is over its limit, the event gets no row, and it only counts. An
-/// event that makes, opens or raises the issue always gets its row, because the alert and the
-/// activity link to it. The hourly counts and the filter pairs wait in `state` until the end of the
-/// batch.
+/// and its tags. When the issue is over its limit, the event gets no row, and it only counts. An event
+/// that makes, opens or raises the issue always gets its row, because the alert and the activity link
+/// to it. An event of a discarded group only counts on the group. The hourly counts and the filter
+/// pairs wait in `state` until the end of the batch.
 async fn write_event<'a>(
     tx: &mut Transaction<'_>,
     pg: bool,
@@ -737,6 +769,7 @@ async fn write_event<'a>(
     // first. The insert then adds no row, and the event counts on that issue.
     let issue = match find_issue(tx, pg, event).await? {
         Some(issue) => IssueOf::Existing(issue),
+        None if discards::discard(tx, pg, event, count, state).await? => return Ok(()),
         None => match insert_issue(tx, pg, event, count, now_text).await? {
             Some(id) => IssueOf::New(id),
             None => IssueOf::Existing(
@@ -750,7 +783,7 @@ async fn write_event<'a>(
     let (issue_id, stored) = match issue {
         IssueOf::New(id) => {
             let signal = Signal {
-                data: Some(level_data(event, None)),
+                data: Some(level_data(event, None, None)),
                 ..Signal::new(event.project_id, id, "new_issue", &event.event_id)
             };
             insert_signal(tx, pg, signal, now_text).await?;
@@ -784,23 +817,33 @@ async fn write_event<'a>(
                     event.release.as_deref(),
                     release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
                 );
+            let ended = match &issue.mute {
+                Some(mute) if issue.status == "muted" => mute.ended_by(tx, pg, event, count, new_user, state).await?,
+                _ => None,
+            };
             let change = IssueChange {
                 count,
                 new_user,
-                regression,
+                opens: match &ended {
+                    Some(ended) => Some(Opens::Mute(&ended.mute)),
+                    None => regression.then_some(Opens::Regression),
+                },
             };
-            let regressed = update_issue(tx, pg, event, issue.id, change, now_text).await?;
+            let opened = update_issue(tx, pg, event, issue.id, change, now_text).await?;
+            let ended = ended.filter(|_| opened);
+            let regressed = opened && ended.is_none();
             let previous = if regressed {
                 // The UPDATE gave the issue the level of this event.
                 (severity(&event.level) > severity(&issue.level)).then_some(issue.level)
             } else {
                 raise_level(tx, pg, event, &issue).await?
             };
-            // One event writes one signal. The regression signal also carries the previous level.
-            if regressed || previous.is_some() {
-                let kind = if regressed { "regression" } else { "escalation" };
+            // One event writes one signal. The regression signal also carries the previous level. For
+            // the alert rules, an issue whose mute ended comes back, as a regression does.
+            if opened || previous.is_some() {
+                let kind = if opened { "regression" } else { "escalation" };
                 let signal = Signal {
-                    data: Some(level_data(event, previous.as_deref())),
+                    data: Some(level_data(event, previous.as_deref(), ended.as_ref())),
                     ..Signal::new(event.project_id, issue.id, kind, &event.event_id)
                 };
                 insert_signal(tx, pg, signal, now_text).await?;
@@ -810,7 +853,13 @@ async fn write_event<'a>(
                 insert_activity(tx, pg, issue.id, "regressed", &data, now_text).await?;
                 state.result.regressions += 1;
             }
-            let changed = regressed || previous.is_some();
+            if let Some(ended) = &ended {
+                let mut data = ended.data();
+                data["event_id"] = event.event_id.as_str().into();
+                insert_activity(tx, pg, issue.id, "unmuted", &data, now_text).await?;
+                state.result.ended_mutes += 1;
+            }
+            let changed = opened || previous.is_some();
             if let Some(previous) = previous {
                 let data = serde_json::json!({ "from": previous, "to": event.level, "event_id": event.event_id });
                 insert_activity(tx, pg, issue.id, "level_raised", &data, now_text).await?;
@@ -1010,17 +1059,20 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
         resolved_in_release: row.try_get(2)?,
         resolved_in_next_release: row.try_get(3)?,
         level: row.try_get(4)?,
+        mute: Mute::read(row, row.try_get(0)?, 5)?,
     })
 }
 
 /// The query that finds an issue by its fingerprint. It reads the unique index of
 /// `(project_id, fingerprint)`.
-pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
+pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
+     mute_condition, mute_target, mute_baseline, muted_at, times_seen, users_seen \
      FROM issues WHERE project_id = ? AND fingerprint = ?";
 
 /// The query that finds an issue by its secondary hash. It reads the index of
 /// `(project_id, secondary_hash)`.
-pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
+pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
+     mute_condition, mute_target, mute_baseline, muted_at, times_seen, users_seen \
      FROM issues WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1";
 
 /// The issue of the event: the issue with the fingerprint, else the issue with the secondary hash,
@@ -1113,33 +1165,65 @@ async fn insert_issue(
 
 /// What an event changes on its issue.
 #[derive(Debug, Clone, Copy)]
-struct IssueChange {
+struct IssueChange<'a> {
     /// The events to add to `times_seen`.
     count: i64,
     /// The event has a user that the issue did not have.
     new_user: bool,
-    /// The event comes after the fix of a resolved issue.
-    regression: bool,
+    opens: Option<Opens<'a>>,
 }
 
-/// Counts the event on the issue. When `regression` is true and the issue is still `resolved`,
-/// it also opens the issue again and sets its level to the level of the event. A resolve then
-/// clears a level that one wrong event raised. The status guard keeps a status that a user set
-/// after the issue read. Returns true when the issue regressed.
+/// Why an event opens its issue.
+#[derive(Debug, Clone, Copy)]
+enum Opens<'a> {
+    /// The event comes after the fix of a resolved issue.
+    Regression,
+    /// The event reaches the count that ends the mute.
+    Mute(&'a Mute),
+}
+
+/// Counts the event on the issue. For a regression of an issue that is still `resolved`, it also
+/// opens the issue again and sets its level to the level of the event. A resolve then clears a level
+/// that one wrong event raised. For the end of a mute that did not change, it opens the issue and
+/// removes the mute. The status guards keep a status and a mute that a user set after the issue read.
+/// Returns true when the issue opened.
 async fn update_issue(
     tx: &mut Transaction<'_>,
     pg: bool,
     event: &NewEvent,
     issue_id: i64,
-    change: IssueChange,
+    change: IssueChange<'_>,
     now: &str,
 ) -> laravel::Result<bool> {
-    let IssueChange {
-        count,
-        new_user,
-        regression,
-    } = change;
-    if regression {
+    let IssueChange { count, new_user, opens } = change;
+    if let Some(Opens::Mute(mute)) = opens {
+        let opened = q(
+            tx,
+            pg,
+            "UPDATE issues SET \
+             last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
+             times_seen = times_seen + ?, users_seen = users_seen + ?, \
+             last_release = COALESCE(?, last_release), updated_at = ?ts, status = 'unresolved', \
+             mute_condition = NULL, mute_target = NULL, mute_baseline = NULL, muted_at = NULL \
+             WHERE id = ? AND status = 'muted' AND mute_condition = ? AND mute_target = ? AND mute_baseline = ?",
+        )
+        .bind(event.received_at.as_str())
+        .bind(event.received_at.as_str())
+        .bind(count)
+        .bind(i64::from(new_user))
+        .bind(event.release.as_deref())
+        .bind(now)
+        .bind(issue_id)
+        .bind(mute.condition.as_str())
+        .bind(mute.target)
+        .bind(mute.baseline)
+        .update()
+        .await?;
+        if opened > 0 {
+            return Ok(true);
+        }
+    }
+    if matches!(opens, Some(Opens::Regression)) {
         let regressed = q(
             tx,
             pg,
@@ -1237,6 +1321,7 @@ pub async fn raise_on_issue(event: &NewEvent, issue_id: i64, read_level: &str) -
         resolved_in_release: None,
         resolved_in_next_release: false,
         level: read_level.to_owned(),
+        mute: None,
     };
     connection
         .transaction(async |tx| raise_level(tx, pg, event, &issue).await)
@@ -1250,7 +1335,7 @@ pub async fn count_on_issue(event: &NewEvent, issue_id: i64, regression: bool, n
     let change = IssueChange {
         count: 1,
         new_user: false,
-        regression,
+        opens: regression.then_some(Opens::Regression),
     };
     let (connection, pg) = connection()?;
     connection

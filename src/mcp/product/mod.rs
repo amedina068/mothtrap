@@ -18,8 +18,9 @@ mod tools;
 pub fn ability(tool: &str) -> Option<&'static str> {
     Some(match tool {
         "list-projects" => PROJECTS_READ,
-        "list-issues" | "get-issue" | "list-events" | "get-event" => ISSUES_READ,
-        "resolve-issue" | "unresolve-issue" | "mute-issue" | "assign-issue" | "comment-issue" => ISSUES_WRITE,
+        "list-issues" | "get-issue" | "list-events" | "get-event" | "list-discarded-groups" => ISSUES_READ,
+        "resolve-issue" | "unresolve-issue" | "mute-issue" | "assign-issue" | "comment-issue" | "delete-issue"
+        | "stop-discard" => ISSUES_WRITE,
         "list-releases" | "list-deploys" => RELEASES_READ,
         _ => return None,
     })
@@ -79,6 +80,15 @@ pub fn forbidden() -> ToolOutput {
         "forbidden",
         "You cannot change this issue.",
         "Ask an owner of the organization to add you as a member.",
+    )
+}
+
+/// The refusal of `delete-issue` and `stop-discard` for a role below admin.
+pub fn needs_admin() -> ToolOutput {
+    error(
+        "forbidden",
+        "Only an admin or an owner of the organization can delete an issue or stop a discard.",
+        "Ask an admin or an owner to do it, or use `mute-issue`.",
     )
 }
 

@@ -8,17 +8,18 @@ use laravel::str::Uuid;
 use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Map, Value, json};
 
-use super::{error, forbidden, issue_not_found, ok, project_not_found};
+use super::{error, forbidden, issue_not_found, needs_admin, ok, project_not_found};
 use crate::actions::issues::change_state::{NOT_A_MEMBER, member_by_email};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::mcp::ToolOutput;
 use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
 use crate::models::{
-    Event, Issue, IssueComment, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Release,
+    Event, Issue, IssueComment, IssueId, IssueStatus, MuteCondition, OrganizationId, OrganizationUser, Project,
+    ProjectId, Release,
 };
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{deploys, issue_detail, keyset_pages, release_summary};
+use crate::queries::{deploys, discarded_groups, issue_detail, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
 use crate::services::suspect_commits::{self, Viewer};
@@ -46,6 +47,9 @@ pub(super) async fn run(token: &ApiToken, name: &str, arguments: &Map<String, Va
         "mute-issue" => mute_issue(token, &args).await,
         "assign-issue" => assign_issue(token, &args).await,
         "comment-issue" => comment_issue(token, &args).await,
+        "delete-issue" => delete_issue(token, &args).await,
+        "list-discarded-groups" => list_discarded_groups(token, &args).await,
+        "stop-discard" => stop_discard(token, &args).await,
         "list-releases" => list_releases(token, &args).await,
         "list-deploys" => list_deploys(token, &args).await,
         _ => return Ok(error("unknown_tool", &format!("The tool {name} does not exist."), "")),
@@ -446,7 +450,7 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
     let Some(event) = event else {
         return Ok(not_found());
     };
-    let Some(issue) = Issue::find(event.issue_id).await? else {
+    let Some(issue) = Issue::find_live(event.issue_id).await? else {
         return Ok(not_found());
     };
 
@@ -461,7 +465,7 @@ async fn change(token: &ApiToken, issue_id: IssueId, input: StateChangeInput) ->
     let change = IssueStateChange::from_input(&input)?;
 
     issues::change_one(&project, issue.id, &token.user, &change).await?;
-    let issue = Issue::find(issue.id).await?.or_abort(404)?;
+    let issue = Issue::find_live(issue.id).await?.or_abort(404)?;
 
     Ok(ok(json!({ "issue": issue_detail::issue_fields(&issue).await? })))
 }
@@ -472,6 +476,8 @@ fn state_input(status: Option<IssueStatus>) -> StateChangeInput {
         in_release: None,
         in_next_release: Sometimes::Missing,
         muted_until: None,
+        mute_condition: None,
+        mute_count: None,
         assignee_id: Sometimes::Missing,
     }
 }
@@ -517,7 +523,7 @@ async fn unresolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<T
 }
 
 async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    let rules: [(&str, &[Rule]); 4] = [
+    let rules: [(&str, &[Rule]); 6] = [
         ("issue_id", &[Rule::Required, Rule::Integer]),
         ("until", &[Rule::Prohibited]),
         (
@@ -530,6 +536,15 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
             ],
         ),
         ("muted_until", &[Rule::Date, Rule::AfterNow]),
+        (
+            "mute_condition",
+            &[
+                Rule::Str,
+                Rule::In(&["events", "events_per_hour", "users"]),
+                Rule::Prohibits("for_hours"),
+            ],
+        ),
+        ("mute_count", &[Rule::Integer]),
     ];
 
     if let Err(message) = args.validate_with(&rules, &[("until.prohibited", "Use muted_until.")]) {
@@ -545,6 +560,8 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
         }
         None => args.str("muted_until").map(str::to_owned),
     };
+    input.mute_condition = args.str("mute_condition").and_then(MuteCondition::parse);
+    input.mute_count = args.i64("mute_count");
 
     change(token, issue_id, input).await
 }
@@ -608,6 +625,114 @@ async fn comment_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
             "created_at": utc::iso_opt(created.created_at),
         },
     })))
+}
+
+/// Without `confirm: true`, the tool says what goes away and deletes nothing.
+async fn delete_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
+    let rules: [(&str, &[Rule]); 3] = [
+        ("issue_id", &[Rule::Required, Rule::Integer]),
+        ("discard", &[Rule::Boolean]),
+        ("confirm", &[Rule::Boolean]),
+    ];
+
+    if let Err(output) = args.check(&rules) {
+        return Ok(output);
+    }
+
+    let issue_id = IssueId::new(args.i64("issue_id").unwrap_or_default());
+    let Some((issue, project, role)) = project_access::find_issue(&token.user, issue_id).await? else {
+        return Ok(issue_not_found(issue_id));
+    };
+    if role < project_access::MANAGE {
+        return Ok(needs_admin());
+    }
+    let discard = args.bool("discard").unwrap_or(false);
+
+    if args.bool("confirm") != Some(true) {
+        let then = if discard {
+            "Mothtrap counts the next events of the group and does not store them, until stop-discard."
+        } else {
+            "The next event of the group makes a new issue."
+        };
+
+        return Ok(ok(json!({
+            "status": "preview",
+            "issue_id": issue.id,
+            "short_id": short_ids::format(issue.id),
+            "events": issue.times_seen,
+            "discard": discard,
+            "message": format!(
+                "Nothing is deleted yet. The issue goes away with its events, comments, activity and ticket links. \
+                 Nobody can get them back. {then}"
+            ),
+            "next": "Show this to the human. If the human agrees, call delete-issue again with confirm: true.",
+        })));
+    }
+
+    issues::delete(&project, &[issue.id], &token.user, discard).await?;
+
+    Ok(ok(
+        json!({ "status": "deleted", "issue_id": issue.id, "discard": discard }),
+    ))
+}
+
+async fn list_discarded_groups(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
+    let rules: [(&str, &[Rule]); 3] = [
+        ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+        ("per_page", &[Rule::Integer]),
+        ("cursor", &[Rule::Str]),
+    ];
+
+    if let Err(output) = args.check(&rules) {
+        return Ok(output);
+    }
+
+    let reference = args.str("project").unwrap_or_default();
+    let Some(project) = project_access::find_by_reference(&token.user, reference).await? else {
+        return Ok(project_not_found(reference));
+    };
+    let Ok(page) = discarded_groups::keyset(project.id, per_page(args), args.str("cursor")).await? else {
+        return Ok(bad_cursor());
+    };
+    let data = discarded_groups::fields(&page.items).await?;
+
+    Ok(ok(with_first(
+        "project",
+        json!({ "id": project.id, "slug": project.slug }),
+        page_value(page, data)?,
+    )))
+}
+
+async fn stop_discard(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
+    let rules: [(&str, &[Rule]); 2] = [
+        ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+        ("group_id", &[Rule::Required, Rule::Integer]),
+    ];
+
+    if let Err(output) = args.check(&rules) {
+        return Ok(output);
+    }
+
+    let reference = args.str("project").unwrap_or_default();
+    let Some(project) = project_access::find_by_reference(&token.user, reference).await? else {
+        return Ok(project_not_found(reference));
+    };
+    let group_id = args.i64("group_id").unwrap_or_default();
+
+    match crate::actions::discarded_groups::stop(&project, group_id, &token.user).await {
+        Ok(group) => Ok(ok(json!({
+            "status": "stopped",
+            "group_id": group.id,
+            "events": group.events,
+        }))),
+        Err(error) if error.status() == StatusCode::FORBIDDEN => Ok(needs_admin()),
+        Err(error) if error.status() == StatusCode::NOT_FOUND => Ok(super::error(
+            "group_not_found",
+            &format!("The project has no discarded group with the id {group_id}."),
+            "Call `list-discarded-groups` to read the ids. Then call this tool again.",
+        )),
+        Err(error) => Err(error),
+    }
 }
 
 async fn list_releases(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {

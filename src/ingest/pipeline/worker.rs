@@ -878,7 +878,8 @@ impl Worker {
         self.recent.remember(events);
         self.stored.add(result.stored);
         let metrics = self.state.metrics();
-        metrics.processed.add((result.inserted + result.sampled) as u64, now);
+        let processed = result.inserted + result.sampled + result.discarded;
+        metrics.processed.add(processed as u64, now);
         metrics.drop_events(Dropped::Duplicate, result.duplicates as u64, now);
     }
 

@@ -7,7 +7,10 @@
 use laravel::time::{Timestamp, civil, tz};
 use laravel::validation::{InvalidInput, Sometimes};
 
-use crate::models::{IssueStatus, UserId};
+use crate::models::{IssueStatus, MuteCondition, UserId};
+
+/// The highest count that ends a mute.
+pub const MAX_MUTE_COUNT: i64 = 1_000_000;
 
 pub const NO_FIELDS: &str = "Send status, assignee_id, or both.";
 
@@ -23,7 +26,16 @@ pub struct StateChangeInput {
     pub in_release: Option<String>,
     pub in_next_release: Sometimes<bool>,
     pub muted_until: Option<String>,
+    pub mute_condition: Option<MuteCondition>,
+    pub mute_count: Option<i64>,
     pub assignee_id: Sometimes<Option<i64>>,
+}
+
+/// "Until 100 more events", "until 100 events in one hour" or "until 100 more users".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MuteCount {
+    pub condition: MuteCondition,
+    pub count: i64,
 }
 
 /// The checked change.
@@ -33,13 +45,15 @@ pub struct IssueStateChange {
     pub in_release: Option<String>,
     pub in_next_release: bool,
     pub muted_until: Option<Timestamp>,
+    /// The count that ends the mute. A mute has a time, a count, or no end.
+    pub mute_count: Option<MuteCount>,
     pub changes_assignee: bool,
     pub assignee_id: Option<UserId>,
 }
 
 impl IssueStateChange {
-    /// Builds the change from validated input. The release fields count only for `resolved`, and
-    /// `muted_until` counts only for `muted`.
+    /// Builds the change from validated input. The release fields count only for `resolved`, and the
+    /// mute fields count only for `muted`.
     pub fn from_input(input: &StateChangeInput) -> laravel::Result<Self> {
         let mut errors = InvalidInput::new();
         let in_release = input
@@ -80,6 +94,8 @@ impl IssueStateChange {
             },
         };
 
+        let mute_count = mute_count(input, muted_until.is_some(), &mut errors);
+
         if input.status.is_missing() && input.assignee_id.is_missing() {
             errors.add("status", NO_FIELDS);
         }
@@ -96,9 +112,46 @@ impl IssueStateChange {
             in_release: in_release.filter(|_| resolves).map(str::to_owned),
             in_next_release: resolves && in_next_release == Some(true),
             muted_until: muted_until.filter(|_| status == Some(IssueStatus::Muted)),
+            mute_count: mute_count.filter(|_| status == Some(IssueStatus::Muted)),
             changes_assignee: !input.assignee_id.is_missing(),
             assignee_id: input.assignee_id.present().copied().flatten().map(UserId::new),
         })
+    }
+}
+
+/// The count that ends a mute: the condition and the count, or none of them.
+fn mute_count(input: &StateChangeInput, has_time: bool, errors: &mut InvalidInput) -> Option<MuteCount> {
+    if has_time && input.mute_condition.is_some() {
+        errors.add(
+            "mute_condition",
+            "The mute_condition field prohibits muted_until from being present.",
+        );
+    }
+
+    match (input.mute_condition, input.mute_count) {
+        (None, None) => None,
+        (Some(condition), Some(count)) if (1..=MAX_MUTE_COUNT).contains(&count) => Some(MuteCount { condition, count }),
+        (Some(_), None) => {
+            errors.add(
+                "mute_count",
+                "The mute_count field is required when mute_condition is present.",
+            );
+            None
+        }
+        (Some(_), Some(_)) => {
+            errors.add(
+                "mute_count",
+                format!("The mute_count field must be between 1 and {MAX_MUTE_COUNT}."),
+            );
+            None
+        }
+        (None, Some(_)) => {
+            errors.add(
+                "mute_condition",
+                "The mute_condition field is required when mute_count is present.",
+            );
+            None
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::http::access::ProjectIssue;
-use crate::models::{IssueId, IssueStatus, User};
+use crate::models::{IssueId, IssueStatus, MuteCondition, User};
 use crate::services::project_access::ProjectMember;
 
 /// `POST /projects/{project}/issues/{issue}/status`.
@@ -41,6 +41,8 @@ pub struct BulkStateChangeInput {
     pub in_release: Option<String>,
     pub in_next_release: Sometimes<bool>,
     pub muted_until: Option<String>,
+    pub mute_condition: Option<MuteCondition>,
+    pub mute_count: Option<i64>,
     pub assignee_id: Sometimes<Option<i64>>,
 }
 
@@ -55,6 +57,8 @@ pub async fn bulk(
         in_release: input.in_release,
         in_next_release: input.in_next_release,
         muted_until: input.muted_until,
+        mute_condition: input.mute_condition,
+        mute_count: input.mute_count,
         assignee_id: input.assignee_id,
     })?;
 

@@ -1,0 +1,60 @@
+//! The discarded groups of a project, for the page, the REST API and the MCP tool.
+
+use std::collections::HashMap;
+
+use laravel::db::{self, col};
+use laravel::pagination::Paginator;
+use serde_json::{Value, json};
+
+use super::issue_detail;
+use crate::models::{DiscardedGroup, ProjectId, User, UserId};
+use crate::services::page::{self, BadCursor, CursorPage, CursorValue, Keyset, Order};
+use crate::support::utc;
+
+/// One page of the groups of the project, the newest discard first.
+pub async fn page(project_id: ProjectId) -> laravel::Result<Paginator<DiscardedGroup>> {
+    DiscardedGroup::query()
+        .filter(DiscardedGroup::project_id.eq(project_id))
+        .order_by(DiscardedGroup::id.desc())
+        .paginate(page::PER_PAGE)
+        .await
+}
+
+/// The same list with a signed cursor.
+pub async fn keyset(
+    project_id: ProjectId,
+    per_page: u64,
+    cursor: Option<&str>,
+) -> laravel::Result<Result<CursorPage<DiscardedGroup>, BadCursor>> {
+    let builder = db::table("discarded_groups")
+        .select(["discarded_groups.*"])
+        .filter(col("discarded_groups.project_id").eq(project_id));
+
+    Keyset::new([Order::integer("discarded_groups.id", "id", true)])
+        .paginate::<DiscardedGroup>(builder, per_page, cursor, |group| vec![CursorValue::Integer(group.id)])
+        .await
+}
+
+/// The fields of each group, in the order of `groups`. One query reads the names of the users.
+pub async fn fields(groups: &[DiscardedGroup]) -> laravel::Result<Vec<Value>> {
+    let ids: Vec<UserId> = groups.iter().filter_map(|group| group.discarded_by_user_id).collect();
+    let users: HashMap<UserId, User> = issue_detail::users_by_id(ids).await?;
+
+    Ok(groups
+        .iter()
+        .map(|group| {
+            let user = group.discarded_by_user_id.and_then(|id| users.get(&id));
+
+            json!({
+                "id": group.id,
+                "title": group.title,
+                "culprit": group.culprit,
+                "level": group.level,
+                "events": group.events,
+                "last_event_at": utc::iso_opt(group.last_event_at),
+                "discarded_by": user.map(|user| json!({ "id": user.id, "name": user.name })),
+                "discarded_at": utc::iso(group.created_at),
+            })
+        })
+        .collect())
+}

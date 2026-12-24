@@ -253,6 +253,121 @@ async fn mute_until_a_time(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn mute_until_a_count(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    db::table("issues")
+        .filter(col("id").eq(s.issue))
+        .update(values! { times_seen: 40, users_seen: 7 })
+        .await?;
+    let mute = async |condition: &str, count: i64| {
+        app.post(s.status_url())
+            .acting_as(&s.user)
+            .from(&s.page())
+            .json(json!({ "status": "muted", "mute_condition": condition, "mute_count": count }))
+            .follow_redirects()
+            .await
+            .assert_inertia()
+            .flash("toast.message", "Issue muted.")
+            .equals("detail.issue.mute_condition", condition)
+            .equals("detail.issue.mute_count", count);
+    };
+
+    // The count starts at the counters of the issue.
+    for (condition, baseline) in [("events", 40), ("events_per_hour", 40), ("users", 7)] {
+        mute(condition, 100).await;
+        assert_eq!(
+            column::<i64>(s.issue, "mute_baseline").await,
+            Some(baseline),
+            "{condition}"
+        );
+        assert_eq!(column::<i64>(s.issue, "mute_target").await, Some(100));
+        assert!(column::<Timestamp>(s.issue, "muted_at").await.is_some());
+    }
+
+    // The same mute again does not start the count again.
+    db::table("issues")
+        .filter(col("id").eq(s.issue))
+        .update(values! { users_seen: 9 })
+        .await?;
+    mute("users", 100).await;
+    assert_eq!(column::<i64>(s.issue, "mute_baseline").await, Some(7));
+    let issue = app::models::Issue::find(s.issue).await?.expect("the issue");
+    assert_eq!(issue.mute_progress(), Some(2));
+
+    let data: Vec<Option<serde_json::Value>> = db::table("issue_activity")
+        .filter(col("issue_id").eq(s.issue))
+        .order_by("id")
+        .pluck("data")
+        .await?;
+    assert_eq!(data.len(), 3, "the repeated mute writes no row");
+    assert_eq!(data[0], Some(json!({ "condition": "events", "count": 100 })));
+
+    // A mute with a time, a mute with no end, a resolve and an unresolve each remove the count.
+    for body in [
+        json!({ "status": "muted", "muted_until": "2026-12-12T10:00:00Z" }),
+        json!({ "status": "muted" }),
+        json!({ "status": "resolved" }),
+        json!({ "status": "unresolved" }),
+    ] {
+        mute("events", 5).await;
+        app.post(s.status_url())
+            .acting_as(&s.user)
+            .json(body.clone())
+            .await
+            .assert_redirect();
+        for name in ["mute_target", "mute_baseline"] {
+            assert_eq!(column::<i64>(s.issue, name).await, None, "{name} after {body}");
+        }
+        assert_eq!(column::<String>(s.issue, "mute_condition").await, None, "{body}");
+        assert!(column::<Timestamp>(s.issue, "muted_at").await.is_none(), "{body}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_mute_count_that_is_not_complete_is_refused(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let refused = [
+        (json!({ "mute_condition": "events" }), "mute_count"),
+        (json!({ "mute_count": 5 }), "mute_condition"),
+        (json!({ "mute_condition": "events", "mute_count": 0 }), "mute_count"),
+        (
+            json!({ "mute_condition": "events", "mute_count": 1_000_001 }),
+            "mute_count",
+        ),
+        (json!({ "mute_condition": "days", "mute_count": 5 }), "mute_condition"),
+        (
+            json!({ "mute_condition": "users", "mute_count": 5, "muted_until": "2026-12-12T10:00:00Z" }),
+            "mute_condition",
+        ),
+    ];
+
+    for (mut body, field) in refused {
+        body["status"] = json!("muted");
+        for url in [s.status_url(), s.bulk_url()] {
+            body["ids"] = json!([s.issue]);
+            app.post(url)
+                .acting_as(&s.user)
+                .json(body.clone())
+                .await
+                .assert_invalid(&[field]);
+        }
+    }
+    assert_eq!(status_of(s.issue).await?, "unresolved");
+
+    // The bulk change takes the count too.
+    app.post(s.bulk_url())
+        .acting_as(&s.user)
+        .json(json!({ "ids": [s.issue], "status": "muted", "mute_condition": "users", "mute_count": 3 }))
+        .await
+        .assert_redirect();
+    assert_eq!(column::<i64>(s.issue, "mute_target").await, Some(3));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn unresolve_keeps_the_regression_and_mute_keeps_the_resolve_time(app: Application) -> laravel::Result<()> {
     let s = setup(&app).await?;
 
@@ -787,6 +902,7 @@ async fn the_assignee_check_locks_the_membership_inside_the_transaction(app: App
         in_release: None,
         in_next_release: false,
         muted_until: None,
+        mute_count: None,
         changes_assignee: true,
         assignee_id: Some(colleague.id),
     };

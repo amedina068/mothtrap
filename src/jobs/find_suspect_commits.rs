@@ -43,7 +43,7 @@ const PREVIOUS_RELEASES: u64 = 50;
 )]
 impl FindSuspectCommits {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
-        let Some(issue) = Issue::find(IssueId::new(self.issue_id)).await? else {
+        let Some(issue) = Issue::find_live(IssueId::new(self.issue_id)).await? else {
             return Ok(());
         };
         let Some(linked) = linked::for_project(issue.project_id).await? else {
