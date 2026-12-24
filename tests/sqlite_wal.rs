@@ -12,17 +12,28 @@ use laravel::testing::prelude::*;
 
 const MIB: u64 = 1024 * 1024;
 
-/// The folder of the SQLite file, one for each test process.
-fn database_dir() -> PathBuf {
+/// The folder of one SQLite file, one for each test and each test process.
+fn folder(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("target/testing")
-        .join(format!("sqlite-wal-{}", std::process::id()))
+        .join(format!("{name}-{}", std::process::id()))
+}
+
+fn database_dir() -> PathBuf {
+    folder("sqlite-wal")
 }
 
 fn file_sqlite_app() -> Application {
-    let dir = database_dir();
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("make the database folder");
+    app_in(&database_dir())
+}
+
+fn synchronous_app() -> Application {
+    app_in(&folder("sqlite-synchronous"))
+}
+
+fn app_in(dir: &Path) -> Application {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).expect("make the database folder");
     let url = format!("sqlite://{}?mode=rwc", dir.join("database.sqlite").display());
 
     app::testing::configure_without_refresh()
@@ -62,6 +73,22 @@ async fn the_prune_empties_the_wal_file(app: Application) -> laravel::Result<()>
 
     assert_eq!(size(&wal), 0, "the prune empties the WAL file");
     let _ = std::fs::remove_dir_all(database_dir());
+
+    Ok(())
+}
+
+/// The ingest removes a batch from the spool after its commit, so the commit must be on the disk
+/// then. `synchronous` is 2 (`FULL`) on each connection of the pool, also inside a transaction, as
+/// the ingest writes a batch.
+#[laravel::test(app = synchronous_app)]
+async fn each_commit_goes_to_the_disk(app: Application) -> laravel::Result<()> {
+    app.command("migrate --force").await.assert_successful();
+
+    let outside: Option<i64> = db::query!("PRAGMA synchronous").scalar().await?;
+    assert_eq!(outside, Some(2));
+
+    let inside: Option<i64> = db::transaction(async |_| db::query!("PRAGMA synchronous").scalar().await).await?;
+    assert_eq!(inside, Some(2));
 
     Ok(())
 }

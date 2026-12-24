@@ -10,7 +10,8 @@ This document lists each table that the ingest (`src/ingest/`) reads or writes. 
 - SQLite: the scheduler runs `PRAGMA optimize=0x10012` each day at 04:00 (`mothtrap:database-optimize`). It updates the statistics of the query planner. Each query must also have a good plan with no statistics, because a new install has none. `tests/query_plans.rs` checks both.
 - SQLite has one writer. A job that changes many rows commits small batches and waits between them. `events:prune` and the purge of a deleted project remove at most 1,000 events in one transaction, then wait 100 ms.
 - The ingest uses the default database connection of the app (`src/config/database.rs`): `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
-- SQLite: the connection uses WAL mode and foreign keys on.
+- SQLite: the connection uses WAL mode and foreign keys on. `mothtrap migrate` is the one command that runs with the foreign keys off (`app::for_command`), so an upgrade does not check the whole database.
+- SQLite: the connection uses `synchronous = FULL`. The ingest removes a batch from the spool after the commit, so the commit must be on the disk then.
 - SQLite: the framework starts each transaction with `BEGIN` (deferred). The first statement of each batch of the ingest is a write, so the batch takes the write lock at once and waits with the busy timeout. In WAL mode, a deferred transaction that reads and then writes gets `database is locked` at once when another connection wrote after the read. The busy timeout does not apply to this case. Other writers that read before they write have the same risk.
 - Postgres 17 is the second database. MySQL is not supported.
 

@@ -108,7 +108,9 @@ Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
 
 Back up the `/data` volume first.
 
-- **A longer first start.** On a large database, the first start after the upgrade takes longer. One migration builds two indexes of `events` and removes four indexes. On SQLite, each of the four other migrations checks all the foreign keys. With 500,000 events, the upgrade used about 1 minute of processor time on SQLite on a fast computer. Do not stop the container while it runs. If it stops, the next start runs the migration again.
+- **A longer first start.** On a large database, the first start after the upgrade takes longer. One migration builds two indexes of `events` and removes four indexes. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. Do not stop the container while it runs. If it stops, the next start runs the migration again.
+- **Foreign keys on SQLite.** `mothtrap migrate` does not check all the foreign keys of the database after each migration. A row with no parent from before does not stop the upgrade. The server and the workers keep the foreign keys on.
+- **Disk writes on SQLite.** Each commit goes to the disk before it returns (`PRAGMA synchronous = FULL`), so a power loss does not lose accepted events. On a slow disk, a write takes longer.
 - **Postgres.** The migration builds and removes the indexes with `CONCURRENTLY`. It does not stop the writes of a server that still runs.
 - **Disk space.** The migration needs free space for the new indexes while the old indexes exist. With 500,000 events, this was less than 100 MB.
 - **Event cursors.** A cursor of `GET /api/v1/issues/{issue}/events` from before the upgrade is not valid after it. Start again from the first page.

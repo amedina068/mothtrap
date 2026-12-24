@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds five migrations. Four create empty tables and add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default. The fifth changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. On SQLite, each of the first four migrations checks all the foreign keys. With 500,000 events, the upgrade used about 1 minute of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
+The upgrade adds the migrations below. They create empty tables, and add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default. One of them changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
 
 After the upgrade, each project has a limit for each issue of 100 events each minute. Over the limit, Mothtrap counts the events of the issue but does not store their details. To store each event as before, clear the field **Limit for each issue** on the settings page of the project.
 
@@ -48,7 +48,7 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. A delete o
 The times are from a SQLite database with 500,000 events and one issue with 150,000 events.
 
 - The ingest became very slow when one user had many events, for example a service account. With 75,000 events of one user, each event of that user on a new issue took about 100 ms to write. Now it takes less than 1 ms.
-- The issue page of a large issue is fast. The tag summary takes about 20 ms, not 750 ms. The links to the other events take less than 1 ms, not 100 to 250 ms.
+- The issue page of a large issue is fast. The tag summary takes about 20 ms, not 750 ms. The links to the other events take less than 1 ms, not 85 to 250 ms.
 - The tag filter of the issue list is fast on SQLite. A filter with one tag takes about 25 ms, not 300 to 700 ms. A filter with three tags takes less than 10 ms, not 3.5 seconds.
 - The event list of the REST API and of the MCP tool `list-events` starts at the cursor. Before, each page read the events before it.
 - The MCP tool `get-issue` with an `event_id` reads one event. Before, it read each event of the issue.
@@ -58,6 +58,8 @@ The times are from a SQLite database with 500,000 events and one issue with 150,
 - A threshold rule with an environment sends its alert when the last event of a batch is from another environment. Before, the dispatcher refused that alert, and the rule was silent until the next window.
 - Two alert dispatchers that read the same signal send one alert. Before, a dispatcher that stopped for more than 2 minutes and lost its lock could send the same alert again.
 - One project that sends large batches cannot use all the decode slots of the server. It gets at most half of them. Before, the events of the other projects got `429 busy`, first on a server with 1 or 2 CPUs.
+- A power loss on SQLite does not lose accepted events. Each commit now goes to the disk (`PRAGMA synchronous = FULL`). Before, the server could remove a batch from the spool before the database had it on the disk. A commit can take longer on a slow disk.
+- `mothtrap migrate` on SQLite does not check all the foreign keys of the database after each migration. Before, one old row with no parent stopped the upgrade, and a large database made the check slow.
 
 ## [0.9.2] - 2026-12-23
 
