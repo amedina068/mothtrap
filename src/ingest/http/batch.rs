@@ -59,7 +59,7 @@
 //! the Keys page shows it.
 
 use std::collections::HashMap;
-use std::fmt::Display;
+use std::fmt::{self, Display};
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -76,6 +76,7 @@ use ingest_core::model::{Endpoint, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, Received};
 use ingest_core::{signature, surrogates};
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
@@ -294,7 +295,7 @@ impl Code {
             Code::InternalError => "The server cannot read the batch because of a fault.",
             Code::CannotStore => "The server cannot store the batch now. Send again later.",
             Code::InvalidItem => {
-                "The item is not valid: the type is not a string, the id is not a UUID, the data is not an object, or a field of a deploy breaks a rule of the protocol."
+                "The item is not valid: the type is not a string, the id is not a UUID, the data is not an object, the data has more than 128 levels or a number that is too large, or a field of a deploy breaks a rule of the protocol."
             }
             Code::UnsupportedItemType => "This server accepts only the item types event and deploy.",
             Code::ItemTypeNotAllowed => "A browser key cannot send this item type. Send a deploy with the server key.",
@@ -826,6 +827,9 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
     if data.get().len() > MAX_EVENT_BYTES {
         return Ok(reject(Code::ItemTooLarge, "data"));
     }
+    if serde_json::from_str::<Readable>(data.get()).is_err() {
+        return Ok(reject(Code::InvalidItem, "data"));
+    }
     if kind == RecordItem::Deploy {
         let fields: Value = serde_json::from_str(data.get()).map_err(|_| error(Code::InvalidBatch))?;
         if let Err(deploy::Invalid(field)) = deploy::parse(&fields) {
@@ -839,6 +843,59 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
         signature: None,
         repeat: false,
     })
+}
+
+/// JSON that the worker can read. A `RawValue` checks only the syntax. So it accepts more than 128
+/// levels and the number `1e999`, and `serde_json::Value` refuses them. This type reads the text as
+/// `Value` does, and keeps nothing.
+struct Readable;
+
+impl<'de> Deserialize<'de> for Readable {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(Self)
+    }
+}
+
+impl<'de> Visitor<'de> for Readable {
+    type Value = Self;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("JSON")
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Self, A::Error> {
+        while items.next_element::<Self>()?.is_some() {}
+        Ok(self)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self, A::Error> {
+        while fields.next_entry::<Self, Self>()?.is_some() {}
+        Ok(self)
+    }
 }
 
 /// The body of a `202` or `422` answer: one entry for each item, in the order of the request.

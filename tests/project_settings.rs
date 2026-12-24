@@ -30,7 +30,7 @@ fn valid_settings() -> serde_json::Value {
         "issue_limit_per_minute": 50,
         "scrub_defaults": true,
         "scrub_rules": ["IBAN", "phone", "iban"],
-        "scrub_allow": ["Token_Type", "session-kind", "token_type"],
+        "scrub_allow": ["Token_Type", "session-kind", "token_type", "user[token_type]"],
     })
 }
 
@@ -83,7 +83,10 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
     assert_eq!(project.rate_limit_per_minute, Some(600));
     assert_eq!(project.issue_limit_per_minute, Some(50));
     assert_eq!(project.scrub_rules, Some(json!(["iban", "phone"])));
-    assert_eq!(project.scrub_allow, Some(json!(["token_type", "session-kind"])));
+    assert_eq!(
+        project.scrub_allow,
+        Some(json!(["token_type", "session-kind", "user[token_type]"]))
+    );
     assert_eq!(project.grouping_version, 1);
 
     app.get(&settings)
@@ -91,7 +94,10 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .await
         .assert_inertia()
         .equals("project.scrub_rules", json!(["iban", "phone"]))
-        .equals("project.scrub_allow", json!(["token_type", "session-kind"]));
+        .equals(
+            "project.scrub_allow",
+            json!(["token_type", "session-kind", "user[token_type]"]),
+        );
 
     Ok(())
 }
@@ -127,7 +133,7 @@ async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: 
     assert_eq!(project.scrub_rules, None);
     assert_eq!(
         project.scrub_allow,
-        Some(json!(["token_type", "session-kind"])),
+        Some(json!(["token_type", "session-kind", "user[token_type]"])),
         "a form with no field keeps the names"
     );
     assert_eq!(project.platform.as_deref(), Some("vue"));
@@ -187,7 +193,7 @@ async fn the_settings_refuse_bad_values(app: Application) -> laravel::Result<()>
             ),
             (
                 "scrub_allow.0",
-                "An allowed key can have letters, numbers, \"_\", \"-\" and \".\" only.",
+                "An allowed key can have letters, numbers, \"_\", \"-\", \".\", \"[\" and \"]\" only.",
             ),
         ]);
 

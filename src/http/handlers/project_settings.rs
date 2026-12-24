@@ -55,8 +55,8 @@ pub struct UpdateSettings {
         each(
             required,
             max_length(64),
-            regex(r"\A[A-Za-z0-9_.\-]+\z")
-                .message("An allowed key can have letters, numbers, \"_\", \"-\" and \".\" only."),
+            regex(r"\A[A-Za-z0-9_.\-\[\]]+\z")
+                .message("An allowed key can have letters, numbers, \"_\", \"-\", \".\", \"[\" and \"]\" only."),
         ),
     )]
     pub scrub_allow: Sometimes<Vec<String>>,

@@ -857,6 +857,44 @@ async fn item_errors_reject_only_their_item(laravel: Application) {
     assert_eq!(app.process().await, 1);
 }
 
+/// The worker cannot read these events. Before, the answer was `accepted`, and then the worker
+/// dropped them.
+#[laravel::test]
+async fn an_event_that_the_worker_cannot_read_is_rejected(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let deep = |levels: usize| format!(r#"{{"extra":{}1{}}}"#, "[".repeat(levels), "]".repeat(levels));
+    for (data, status) in [
+        (deep(200), "rejected"),
+        (r#"{"extra":{"n":1e999}}"#.to_owned(), "rejected"),
+        (deep(100), "accepted"),
+        (
+            r#"{"message":"a \u00e9","extra":{"n":-1.5e10,"b":[true,null]}}"#.to_owned(),
+            "accepted",
+        ),
+    ] {
+        let body =
+            format!(r#"{{"items":[{{"type":"event","data":{data}}},{{"type":"event","data":{{"message":"x"}}}}]}}"#);
+        let authorization = format!("Bearer {SERVER_KEY}");
+        let answer = app
+            .send(post_with(
+                BATCH_URI,
+                &[("content-type", "application/json"), ("authorization", &authorization)],
+                body.into_bytes(),
+            ))
+            .await;
+        let item = &answer.json["items"][0];
+        assert_eq!(item["status"], status, "{item}");
+        if status == "rejected" {
+            assert_eq!(item["error"]["code"], "invalid_item");
+            assert_eq!(item["error"]["path"], "/items/0/data");
+        }
+    }
+    // The answer is true: the worker writes each accepted event.
+    let mut app = app;
+    app.process().await;
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 6);
+}
+
 #[laravel::test]
 async fn a_batch_with_no_accepted_item_is_422(laravel: Application) {
     let app = with_keys(&laravel).await;

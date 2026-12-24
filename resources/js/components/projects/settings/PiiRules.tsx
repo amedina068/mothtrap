@@ -98,7 +98,9 @@ export function PiiRules({
                     <>
                         The default rules do not filter a key with exactly this
                         name, for example{' '}
-                        <code className={code}>token_type</code>. The name
+                        <code className={code}>token_type</code>. For a form or
+                        a URL, write the full name, for example{' '}
+                        <code className={code}>user[token_type]</code>. The name
                         applies everywhere: the data, the URLs and the text of
                         an event. Do not add a key that can have a secret. Card
                         numbers, email addresses and known tokens in the value
