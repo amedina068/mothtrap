@@ -21,7 +21,7 @@ export function GroupingVersion({
             name="grouping_version"
             id="grouping-version"
             label="Grouping version"
-            hint="Version 2 separates errors that version 1 puts in one issue, for example the errors of functions with no name. If you change the version, the next event of an old error can make a new issue. The old issues stay as they are."
+            hint="The version selects the rules that put events with one cause into one issue. Version 2 separates errors that version 1 puts in one issue, for example the errors of functions with no name. If you change the version, the next event of an old error can make a new issue. The old issues stay as they are."
             value={value}
             onChange={(event) => onChange(event.target.value)}
             error={error}
