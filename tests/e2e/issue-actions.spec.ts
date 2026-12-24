@@ -150,13 +150,13 @@ test.describe('issue actions', () => {
     }) => {
         changedIssue = await openUnresolvedIssue(page);
 
-        await button(page, 'Mute').focus();
+        await button(page, 'More mute options').focus();
         await page.keyboard.press('Enter');
         const menu = page.getByRole('menu');
         await expect(menu).toContainText('A muted issue sends no alert.');
         await expectMenuAxeClean(page);
         // The arrow keys move through the items.
-        for (let step = 0; step < 3; step++) {
+        for (let step = 0; step < 4; step++) {
             await page.keyboard.press('ArrowDown');
         }
         await expect(
@@ -183,14 +183,55 @@ test.describe('issue actions', () => {
         await button(page, 'Unmute').click();
         await expect(button(page, 'Resolve')).toBeFocused();
 
-        // The dialog opens empty each time. Cancel gives the focus to Mute.
-        await button(page, 'Mute').click();
+        // The dialog opens empty each time. Cancel gives the focus back.
+        await button(page, 'More mute options').click();
         await page.getByRole('menuitem', { name: 'Until a date…' }).click();
         await expect(input).toHaveValue('');
         await expect(input).not.toHaveAttribute('aria-invalid');
         await dialog.getByRole('button', { name: 'Cancel' }).click();
         await expect(dialog).toHaveCount(0);
-        await expect(button(page, 'Mute')).toBeFocused();
+        await expect(button(page, 'More mute options')).toBeFocused();
+    });
+
+    test('mutes with one click until it gets worse, and until more events', async ({
+        page,
+    }) => {
+        changedIssue = await openUnresolvedIssue(page);
+        const main = page.getByRole('main');
+
+        await button(page, 'Mute').click();
+        await expect(
+            main.getByText(/^until it gets worse: [\d,]+ events in one hour$/),
+        ).toBeVisible();
+        await expect(button(page, 'Unmute')).toBeFocused();
+        await clickUndo(page, 'Issue muted. It comes back if it gets worse.');
+        await expect(button(page, 'Mute')).toBeVisible();
+
+        await button(page, 'More mute options').click();
+        await page
+            .getByRole('menuitem', { name: 'Until more events…' })
+            .click();
+        const dialog = page.getByRole('dialog', {
+            name: 'Mute until more events',
+        });
+        const input = dialog.getByLabel('Number of events');
+        await expect(input).toHaveValue('100');
+        await input.fill('0');
+        await input.press('Enter');
+        await expect(input).toHaveAccessibleDescription(
+            'Enter a number from 1 to 1,000,000.',
+        );
+        await expectNoAxeViolations(page);
+        await input.fill('250');
+        await input.press('Enter');
+        await expect(
+            main.getByText('until 250 more events (0 until now)'),
+        ).toBeVisible();
+        await expect(button(page, 'Unmute')).toBeFocused();
+        await checkEveryViewport(page, 'issue-muted');
+        await expect(
+            main.getByText('muted the issue until 250 more events'),
+        ).toBeVisible();
     });
 
     test('assigns the issue with a visible label, then Undo removes the assignee', async ({
@@ -234,7 +275,7 @@ test.describe('issue actions', () => {
         ];
 
         for (const [item, hours] of presets) {
-            await button(page, 'Mute').click();
+            await button(page, 'More mute options').click();
             const sent = page.waitForRequest(
                 (request) =>
                     request.method() === 'POST' &&
@@ -288,7 +329,9 @@ test.describe('issue actions on a phone', () => {
             'Resolve',
             'More resolve options',
             'Mute',
+            'More mute options',
             'Assign',
+            'Delete',
         ]) {
             const box = await button(page, name).boundingBox();
             expect(box?.height, name).toBeGreaterThanOrEqual(44);

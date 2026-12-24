@@ -427,6 +427,7 @@ export default function Index({
                                   )
                         }
                         members={members}
+                        canDelete={can.manage}
                         onClear={() => {
                             selection.toggleAll(false);
                             document.getElementById(SELECT_ALL_ID)?.focus();

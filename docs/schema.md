@@ -29,7 +29,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`, and an `unmuted` row when an event ends a mute. Rust also updates the two counters of `discarded_groups`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -109,7 +109,18 @@ The rule has three cases:
 
 In the last two cases, an event with no release is not a regression.
 
-On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'` and one `issue_activity` row with `type = 'regressed'`. This is the only change of `status` that Rust makes. The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters, but no state change from Rust.
+On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_regression = true`, and `regressed_at`, in the same transaction as the event. Then it writes one `issue_signals` row with `kind = 'regression'` and one `issue_activity` row with `type = 'regressed'`. Rust changes `status` only here and at the end of a mute (see "The end of a mute"). The UPDATE has the condition `status = 'resolved'`. If a user changes the status after Rust reads the issue, Rust keeps that status, counts the event, and writes no regression signal. A muted issue (`status = 'muted'`) gets its events and counters.
+
+The end of a mute: a mute ends in one of four ways.
+
+- `mute_condition = 'worse'` is the mute of the "Mute" button. At the mute, Laravel reads the busiest hour of the issue in the last 30 days (`issue_hourly_counts`) and 6 times the events of its last 10 minutes. The larger number is `mute_usual`. `mute_target` is 10 times that number, and at least 50. Rust ends the mute when the events of the last 60 minutes and after the mute reach `mute_target`.
+- `mute_condition = 'events'`: Rust ends the mute when `times_seen - mute_baseline` reaches `mute_target`.
+- `muted_until`: the command `issues:unmute` ends the mute at that time.
+- With none of these columns, only a user ends the mute.
+
+The counts include the events with no details. When Rust ends a mute, it sets `status = 'unresolved'` and the five mute columns to null, in the transaction of the event. The event always keeps its details. Rust writes one `issue_signals` row with `kind = 'regression'` and one `issue_activity` row with `type = 'unmuted'`. `is_regression` does not change, because no user resolved the issue.
+
+A deleted issue: Laravel sets `status = 'deleted'` and `deleted_at`, sets `fingerprint` to `deleted:<id>` and sets `secondary_hash` to null, in one transaction. No page and no route shows the issue after that, and no event matches it. The `PurgeIssue` job then deletes its rows in steps of 500 events, and the issue row last.
 
 The level of an issue: the insert sets the level of the first event. When a later event is more severe, Rust sets `level` to the level of that event, in the same transaction. A less severe event does not change it. Each rise writes one signal (see `issue_signals`) and one `issue_activity` row with `type = 'level_raised'`.
 
@@ -126,13 +137,19 @@ On a regression, Rust sets `level` to the level of the event that opened the iss
 | `culprit` | `varchar` | `character varying(1024)` | yes | Rust | Set at insert. The function or the route of the top in-app frame. |
 | `level` | `varchar` | `character varying(16)` | no | Rust | The level of the most severe event since the insert or since the last regression (see "The level of an issue"). `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |
 | `platform` | `varchar` | `character varying(32)` | yes | Rust | Set at insert. The platform of the event, for example `php` or `javascript`. |
-| `status` | `varchar` | `character varying(20)` | no | Laravel, Rust | `unresolved`, `resolved`, or `muted`. Default `unresolved`. Rust writes only the regression change. |
+| `status` | `varchar` | `character varying(20)` | no | Laravel, Rust | `unresolved`, `resolved`, `muted`, or `deleted`. Default `unresolved`. Rust writes only a regression and the end of a mute. |
 | `is_regression` | `tinyint(1)` | `boolean` | no | Laravel, Rust | Rust sets true on a regression. Laravel sets false when a user resolves the issue. |
 | `regressed_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time of the last regression. |
 | `resolved_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | Laravel sets it on resolve. Rust sets null on a regression. |
 | `resolved_in_release` | `varchar` | `character varying(200)` | yes | Laravel | Rust reads it for the regression rule. "Resolve in release X" sets it to X. "Resolve in the next release" sets it to the latest release of the issue. |
 | `resolved_in_next_release` | `tinyint(1)` | `boolean` | no | Laravel | Default `false`. True when the user chose "Resolve in the next release". Rust reads it for the regression rule. The migration `2026_12_15_000100` set it to true on the issues that were resolved in a release before it ran, because the old rule was the "next release" rule. |
-| `muted_until` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
+| `muted_until` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The end of a mute with a time. |
+| `mute_condition` | `varchar` | `character varying(20)` | yes | Laravel, Rust | `worse` or `events` (see "The end of a mute"). Rust sets the five mute columns to null when an event ends the mute. |
+| `mute_target` | `integer` | `bigint` | yes | Laravel, Rust | The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`. |
+| `mute_usual` | `integer` | `bigint` | yes | Laravel, Rust | The events of the busiest hour before the mute, for `worse`. |
+| `mute_baseline` | `integer` | `bigint` | yes | Laravel, Rust | `times_seen` at the mute. |
+| `muted_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | The time of the mute, for `worse` and `events`. |
+| `deleted_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The time of the delete. The partial index `issues_deleted_index` on (`project_id`, `deleted_at`) has only the deleted issues. |
 | `assigned_user_id` | `integer` | `bigint` | yes | Laravel | The foreign key to `users` sets null on a delete of the user. The index `issues_assigned_user_id_index` serves that delete. |
 | `first_seen` | `datetime` | `timestamp(0) without time zone` | no | Rust | Set at insert. |
 | `last_seen` | `datetime` | `timestamp(0) without time zone` | no | Rust | |
@@ -223,6 +240,26 @@ If Rust refuses a request before it reads the body, the request counts as 1 even
 | `count` | `integer` | `bigint` | no | Rust | |
 | `last_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | The time of the newest event of the row. |
 
+### `discarded_groups`
+
+The errors that a user deleted with "Delete and discard". Laravel inserts the row in the transaction of the delete. When an event matches no issue, Rust looks for its group here, by the fingerprint and then by the secondary hash. When a group matches, Rust adds the event to `events` and stores nothing else. A delete of the row stops the discard. An event of an existing issue never reads this table.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `id` | `integer` | `bigint` | no | Laravel | |
+| `project_id` | `integer` | `bigint` | no | Laravel | Foreign key to `projects`, cascade on delete. Unique with `fingerprint`. |
+| `fingerprint` | `varchar` | `character varying(64)` | no | Laravel, Rust | The fingerprint of the deleted issue. |
+| `secondary_hash` | `varchar` | `character varying(64)` | yes | Laravel, Rust | The secondary hash of the deleted issue. Index with `project_id`. |
+| `grouping_version` | `integer` | `smallint` | no | Laravel, Rust | The version of the rules that made the two hashes. The next event of a group with an older version gives it the new hashes, as for an issue. |
+| `title` | `varchar` | `character varying(1024)` | no | Laravel | A copy of the column of the deleted issue. |
+| `culprit` | `varchar` | `character varying(1024)` | yes | Laravel | A copy of the column of the deleted issue. |
+| `level` | `varchar` | `character varying(16)` | no | Laravel | A copy of the column of the deleted issue. |
+| `platform` | `varchar` | `character varying(32)` | yes | Laravel | A copy of the column of the deleted issue. An event of a browser key gives the new hashes only to a group with `javascript`. |
+| `discarded_by_user_id` | `integer` | `bigint` | yes | Laravel | The foreign key to `users` sets null on a delete of the user. |
+| `events` | `integer` | `bigint` | no | Rust | The events that Rust counted and did not store. Default `0`. |
+| `last_event_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time of the newest one. |
+| `created_at` | `datetime` | `timestamp(0) without time zone` | no | Laravel | The time of the delete. |
+
 ### `issue_environments`
 
 One row for each distinct (issue, environment) pair. The issue filter reads this table, not `events`, so the filter cost grows with the issue count and not with the event count. Rust writes a pair for a new issue and for an existing issue, in the transaction of the event, with this SQL on SQLite and on Postgres:
@@ -267,15 +304,15 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 
 ### `issue_activity`
 
-The Activity feed of an issue. Laravel inserts a row when a user changes the issue, and when a mute ends. Rust inserts one row on each regression, in the same transaction as the regression.
+The Activity feed of an issue. Laravel inserts a row when a user changes the issue, and when the time of a mute ends. Rust inserts one row on each regression, each rise of the level and each mute that an event ends, in the same transaction as the event.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
 | `id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `issue_id` | `integer` | `bigint` | no | Laravel, Rust | |
 | `user_id` | `integer` | `bigint` | yes | Laravel | The user who acted. Null for a row of Rust and for the end of a mute. The foreign key to `users` sets null on a delete of the user. The index `issue_activity_user_id_index` serves that delete. |
-| `type` | `varchar` | `character varying(32)` | no | Laravel, Rust | Rust writes only `regressed`. Laravel writes `resolved`, `resolved_in_release`, `unresolved`, `muted`, `unmuted`, `assigned`, `unassigned`, `commented`, `ticket_created`, `ticket_linked`, `ticket_unlinked`, `resolved_by_commit` and `commit_referenced`. A `resolved_by_commit` row has no user and holds the commit in `data`. |
-| `data` | `text` | `json` | yes | Laravel, Rust | For `regressed`: `{"event_id": "…", "release": "cc-1.0.2"}`. The release is null when the event has no release. For `resolved_in_release`: `{"release": "cc-1.0.0"}`, with `"next_release": true` for "Resolve in the next release". For the three ticket types: `{"provider": "github", "external_key": "acme/shop#57", "url": "https://github.com/acme/shop/issues/57"}`. |
+| `type` | `varchar` | `character varying(32)` | no | Laravel, Rust | Rust writes `regressed`, `level_raised` and `unmuted`. Laravel writes `resolved`, `resolved_in_release`, `unresolved`, `muted`, `unmuted`, `assigned`, `unassigned`, `commented`, `ticket_created`, `ticket_linked`, `ticket_unlinked`, `resolved_by_commit` and `commit_referenced`. A `resolved_by_commit` row has no user and holds the commit in `data`. |
+| `data` | `text` | `json` | yes | Laravel, Rust | For `regressed`: `{"event_id": "…", "release": "cc-1.0.2"}`. The release is null when the event has no release. For `muted`: `{"until": "2026-12-31T00:00:00Z"}` or `{"condition": "worse", "count": 400}`, and null for a mute with no end. For an `unmuted` row of Rust: `{"condition": "worse", "count": 480, "usual": 40, "muted_at": "2026-12-24T10:00:00Z", "event_id": "…"}`. `usual` is only for `worse`. For `resolved_in_release`: `{"release": "cc-1.0.0"}`, with `"next_release": true` for "Resolve in the next release". For the three ticket types: `{"provider": "github", "external_key": "acme/shop#57", "url": "https://github.com/acme/shop/issues/57"}`. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | no | Laravel, Rust | Default: the current time. |
 
 ### `issue_signals`
@@ -285,7 +322,7 @@ The outbox from Rust to the Laravel alert dispatcher. Rust inserts a row. Larave
 Rust writes a signal in these cases:
 
 - `new_issue`: Rust inserted a new issue.
-- `regression`: see the regression rule of `issues`.
+- `regression`: see the regression rule of `issues`. An event that ends a mute also writes this signal, with `mute` in `data`: the same keys as in the `unmuted` activity row, with no `event_id`.
 - `threshold`: an active `alert_rules` row with `trigger = 'threshold'` matches. Rust writes at most one threshold signal for each rule and each issue in each window. A rule with an `environment` or a `min_level` counts only the events that match both. Rust does not use the level of the issue here, because one event can raise it for a long time. Laravel applies `cooldown_minutes`.
 - `escalation`: an event raised the level of an issue. If the same event is a regression, Rust writes only the `regression` signal, with `previous_level` in `data`.
 

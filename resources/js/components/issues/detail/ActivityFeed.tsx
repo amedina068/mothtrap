@@ -3,9 +3,10 @@ import { Link } from '@inertiajs/react';
 import { Time } from '@/components/common/Time';
 import { CommentForm } from '@/components/issues/detail/CommentForm';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
-import { asText, formatTime } from '@/lib/format';
+import { asText, formatNumber, formatTime } from '@/lib/format';
+import { cameBackText } from '@/lib/issue-state';
 import { show as issueShow } from '@/routes/projects/issues';
-import type { ActivityItem } from '@/types/issues';
+import type { ActivityItem, MuteEnded } from '@/types/issues';
 
 /** The name of a ticket of each provider in the activity. */
 const TICKET_NAMES: Record<string, string> = {
@@ -41,11 +42,21 @@ export function describeActivity(item: ActivityItem): string {
         case 'unresolved':
             return 'unresolved the issue';
         case 'muted':
+            if (data.condition === 'worse') {
+                return 'muted the issue until it gets worse';
+            }
+
+            if (data.condition === 'events') {
+                return `muted the issue until ${formatNumber(Number(data.count))} more events`;
+            }
+
             return data.until
                 ? `muted the issue until ${formatTime(String(data.until), 'local')}`
                 : 'muted the issue';
         case 'unmuted':
-            return 'the mute ended';
+            return data.condition
+                ? `opened the muted issue again. ${cameBackText(data as MuteEnded)}`
+                : 'the mute ended';
         case 'assigned':
             return `assigned the issue to ${asText(data.assignee_name) ?? 'a member'}`;
         case 'unassigned':

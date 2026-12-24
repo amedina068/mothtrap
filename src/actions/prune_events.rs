@@ -1,7 +1,8 @@
 //! Deletes the events that are older than the retention of their project, in batches of 5,000.
 //! The issues and the hourly counts stay, so the charts and the counters do not change. It also
 //! deletes the processed issue signals that are older than 30 days, the counts of the events with no
-//! details after the longest window of a threshold rule, and the lost events after 30 days.
+//! details after the longest window of a threshold rule, and the lost events after 30 days. It starts
+//! the purge of a deleted issue again when the purge did not end in one day.
 //!
 //! On SQLite, the prune ends with a checkpoint that empties the WAL file. The deletes of a large
 //! prune fill the WAL file, and without the checkpoint the file kept that size.
@@ -10,6 +11,8 @@ use laravel::db::{self, Driver};
 use laravel::time::{Timestamp, civil};
 use serde::Serialize;
 
+use crate::actions::purge_issue;
+use crate::jobs::PurgeIssue;
 use crate::models::{Project, ProjectId};
 use crate::support::{transaction, utc};
 
@@ -76,6 +79,12 @@ pub async fn prune_events() -> laravel::Result<PruneResult> {
         .delete()
         .await?;
 
+    // A deleted issue normally goes away in some minutes. Its job is gone when an operator clears the
+    // queue, or after 3 failures.
+    for issue_id in purge_issue::left_behind(days_ago(1)?).await? {
+        PurgeIssue { issue_id }.dispatch().await?;
+    }
+
     checkpoint_sqlite_wal().await;
 
     Ok(result)
@@ -91,7 +100,7 @@ fn days_ago(days: i64) -> laravel::Result<civil::DateTime> {
 /// (`wal_checkpoint(TRUNCATE)`). A reader that holds an old snapshot can stop it. The prune still
 /// succeeds, and the size limit of the WAL (`config::database::SQLITE_JOURNAL_SIZE_LIMIT`) applies
 /// at the next checkpoint.
-async fn checkpoint_sqlite_wal() {
+pub async fn checkpoint_sqlite_wal() {
     let is_sqlite = db::default_connection().is_ok_and(|connection| connection.driver() == Driver::Sqlite);
     if !is_sqlite {
         return;

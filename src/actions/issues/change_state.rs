@@ -7,18 +7,19 @@
 
 use laravel::db::{self, Values, col};
 use laravel::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil};
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::models::{
-    ActivityKind, CommitRef, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, User, UserId,
+    ActivityKind, CommitRef, IssueId, IssueStatus, MuteCondition, OrganizationId, OrganizationUser, Project, ProjectId,
+    User, UserId,
 };
 use crate::queries::issue_list;
 use crate::services::project_access;
 use crate::support::{transaction, utc};
 
-use super::IssueStateChange;
+use super::{IssueStateChange, MuteEnd, worse};
 
 pub const NOT_A_MEMBER: &str = "The assignee must be a member of the organization of the project.";
 pub const NO_RELEASE: &str = "The issue has no release. Resolve it with no release.";
@@ -62,11 +63,25 @@ pub struct IssueState {
     pub resolved_in_release: Option<String>,
     pub resolved_in_next_release: bool,
     pub muted_until: Option<Timestamp>,
+    pub mute_condition: Option<MuteCondition>,
+    pub mute_target: Option<i64>,
     pub assigned_user_id: Option<UserId>,
     pub last_release: Option<String>,
 }
 
-const STATE_COLUMNS: [&str; 10] = [
+impl IssueState {
+    /// True when the issue has this mute. The same mute again does not start the count again.
+    fn has_mute(&self, end: MuteEnd) -> bool {
+        self.status == IssueStatus::Muted
+            && self.mute_condition == Some(end.condition())
+            && match end {
+                MuteEnd::Worse => true,
+                MuteEnd::Events(count) => self.mute_target == Some(count),
+            }
+    }
+}
+
+const STATE_COLUMNS: [&str; 12] = [
     "id",
     "project_id",
     "status",
@@ -75,6 +90,8 @@ const STATE_COLUMNS: [&str; 10] = [
     "resolved_in_release",
     "resolved_in_next_release",
     "muted_until",
+    "mute_condition",
+    "mute_target",
     "assigned_user_id",
     "last_release",
 ];
@@ -243,11 +260,11 @@ pub async fn member_by_email(organization_id: OrganizationId, email: &str) -> la
         .await
 }
 
-/// The state of the issues of the project, locked until the end of the transaction.
+/// The state of the issues of the project that no person deleted, locked until the end of the transaction.
 pub(crate) async fn locked(project_id: ProjectId, ids: &[IssueId]) -> laravel::Result<Vec<IssueState>> {
     db::table("issues")
         .select(STATE_COLUMNS)
-        .filter(col("project_id").eq(project_id))
+        .filter(col("project_id").eq(project_id) & col("deleted_at").is_null())
         .filter(col("id").is_in(ids))
         .order_by(col("id").asc())
         .lock_for_update()
@@ -257,7 +274,7 @@ pub(crate) async fn locked(project_id: ProjectId, ids: &[IssueId]) -> laravel::R
 
 /// Resets the cached issue totals of the project after the commit. A change of many issues
 /// registers it one time.
-async fn forget_totals_after_commit(project_id: ProjectId) -> laravel::Result<()> {
+pub(crate) async fn forget_totals_after_commit(project_id: ProjectId) -> laravel::Result<()> {
     db::after_commit(async move || issue_list::forget_totals(project_id).await).await
 }
 
@@ -308,6 +325,7 @@ async fn apply(
             );
 
             columns.set("muted_until", current.muted_until.is_some(), None::<String>);
+            columns.remove_mute_end(&current);
         }
         Some(IssueStatus::Unresolved) => {
             columns.set(
@@ -323,6 +341,7 @@ async fn apply(
             );
             columns.set("resolved_in_next_release", current.resolved_in_next_release, false);
             columns.set("muted_until", current.muted_until.is_some(), None::<String>);
+            columns.remove_mute_end(&current);
         }
         Some(IssueStatus::Muted) => {
             let until = change.muted_until.map(utc::civil);
@@ -332,6 +351,18 @@ async fn apply(
                 IssueStatus::Muted.as_str(),
             );
             columns.set("muted_until", current.muted_until.map(utc::civil) != until, until);
+
+            match change.mute_end {
+                Some(end) if current.has_mute(end) => {}
+                Some(end) => {
+                    let usual = match end {
+                        MuteEnd::Worse => Some(worse::usual_events(current.id).await?),
+                        MuteEnd::Events(_) => None,
+                    };
+                    columns.set_mute_end(end, usual, now);
+                }
+                None => columns.remove_mute_end(&current),
+            }
         }
         None => {}
     }
@@ -429,7 +460,11 @@ fn status_activity(state: &IssueState, status: IssueStatus, actor: Actor<'_>) ->
         IssueStatus::Unresolved => (ActivityKind::Unresolved, None),
         IssueStatus::Muted => (
             ActivityKind::Muted,
-            state.muted_until.map(|until| json!({ "until": utc::iso(until) })),
+            match (state.muted_until, state.mute_condition) {
+                (Some(until), _) => Some(json!({ "until": utc::iso(until) })),
+                (None, Some(condition)) => Some(json!({ "condition": condition, "count": state.mute_target })),
+                (None, None) => None,
+            },
         ),
     };
 
@@ -477,6 +512,30 @@ impl Columns {
             self.names.retain(|existing| *existing != name);
             self.names.push(name);
             self.values = std::mem::take(&mut self.values).set(name, value);
+        }
+    }
+
+    /// Starts a mute that the ingest ends. The database gives `times_seen`, so an event that the ingest
+    /// writes at this time is not lost.
+    fn set_mute_end(&mut self, end: MuteEnd, usual: Option<i64>, now: civil::DateTime) {
+        let target = match end {
+            MuteEnd::Worse => worse::target(usual.unwrap_or_default()),
+            MuteEnd::Events(count) => count,
+        };
+        self.set("mute_condition", true, end.condition().as_str());
+        self.set("mute_target", true, target);
+        self.set("mute_usual", true, usual);
+        self.set("mute_baseline", true, col("times_seen"));
+        self.set("muted_at", true, now);
+    }
+
+    fn remove_mute_end(&mut self, current: &IssueState) {
+        if current.mute_condition.is_some() {
+            self.set("mute_condition", true, None::<String>);
+            self.set("mute_target", true, None::<i64>);
+            self.set("mute_usual", true, None::<i64>);
+            self.set("mute_baseline", true, None::<i64>);
+            self.set("muted_at", true, None::<String>);
         }
     }
 }

@@ -6,6 +6,7 @@ import keys from './keys'
 import settings from './settings'
 import environments from './environments'
 import repository from './repository'
+import discardedGroups from './discarded-groups'
 /**
 * @route '/projects'
 */
@@ -461,6 +462,7 @@ const projects = {
     settings: Object.assign(settings, settings),
     environments: Object.assign(environments, environments),
     repository: Object.assign(repository, repository),
+    discardedGroups: Object.assign(discardedGroups, discardedGroups),
     destroy: Object.assign(destroy, destroy),
 }
 

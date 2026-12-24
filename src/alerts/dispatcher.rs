@@ -8,6 +8,9 @@
 //! - its `min_level` is empty or the issue level is as severe or more severe,
 //! - for a threshold rule, the cooldown since the last alert of the rule for this issue has passed.
 //!
+//! An event can end a mute with a count. The signal is then a `regression` with the field `mute`,
+//! because the issue comes back.
+//!
 //! An event can raise the level of an issue. The signal then has `previous_level`, and each
 //! `new_issue` rule whose `min_level` is between the two levels matches one time. A `regression`
 //! rule matches too when the issue is a regression.
@@ -347,7 +350,10 @@ pub async fn write_mark(id: i64, attempts: i16, done: bool) -> laravel::Result<(
 
 async fn issues(signals: &[SignalRow]) -> laravel::Result<HashMap<IssueId, Issue>> {
     let ids: HashSet<IssueId> = signals.iter().map(|signal| signal.issue_id).collect();
-    let issues = Issue::query().filter(Issue::id.is_in(ids)).get().await?;
+    let issues = Issue::query()
+        .filter(Issue::id.is_in(ids) & Issue::is_live())
+        .get()
+        .await?;
 
     Ok(issues.into_iter().map(|issue| (issue.id, issue)).collect())
 }
@@ -435,9 +441,10 @@ async fn dispatch(
         .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &levels, event.as_ref()))
         .collect();
     let raised = levels.previous.is_some();
+    let ended_mute = signal.data.as_ref().is_some_and(|data| data.get("mute").is_some());
     let mut data = match kind {
         SignalKind::Threshold | SignalKind::Escalation => signal.data.clone().map_or(Value::Null, php_decoded),
-        SignalKind::Regression if raised => signal.data.clone().map_or(Value::Null, php_decoded),
+        SignalKind::Regression if raised || ended_mute => signal.data.clone().map_or(Value::Null, php_decoded),
         // The level is for the dispatcher. The webhook body of these signals has no data.
         SignalKind::NewIssue | SignalKind::Regression => Value::Null,
     };
@@ -478,7 +485,7 @@ async fn dispatch(
     let rule_ids: Vec<i64> = sending.iter().map(|rule| rule.rule.id).collect();
     // The issue page opens on the newest event, and that event can be a `warning` of an issue that
     // is `fatal` now. Link to the event of the signal while the database still has it.
-    let links_event = event.is_some() && (raised || kind == SignalKind::Threshold);
+    let links_event = event.is_some() && (raised || ended_mute || kind == SignalKind::Threshold);
     let event = event.unwrap_or(EventRow {
         environment: None,
         release: None,
@@ -730,7 +737,7 @@ async fn held_message(window: &HeldWindow) -> laravel::Result<Option<(AlertMessa
         .unwrap_or_default();
     let ids: Vec<IssueId> = held.iter().map(|issue| issue.id).collect();
     let mut issues = Issue::query()
-        .filter(Issue::id.is_in(ids.clone()) & Issue::status.ne(IssueStatus::Muted))
+        .filter(Issue::id.is_in(ids.clone()) & Issue::status.ne(IssueStatus::Muted) & Issue::is_live())
         .get()
         .await?;
     // The level of an issue can change after its alert.

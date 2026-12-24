@@ -96,7 +96,8 @@ pub async fn snippets(project_id: ProjectId) -> laravel::Result<Rendered> {
 /// table serves the query.
 pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstEvent>> {
     let Some(event) = db::query!(
-        "SELECT issue_id, received_at FROM events WHERE project_id = {project_id} \
+        "SELECT issue_id, received_at FROM events WHERE project_id = {project_id} AND issue_id NOT IN \
+         (SELECT id FROM issues WHERE project_id = {project_id} AND deleted_at IS NOT NULL) \
          ORDER BY received_at, id LIMIT 1"
     )
     .select_as::<OldestEvent>()
@@ -106,7 +107,7 @@ pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstE
         return Ok(None);
     };
 
-    let title = Issue::find(event.issue_id).await?.map(|issue| issue.title);
+    let title = Issue::find_live(event.issue_id).await?.map(|issue| issue.title);
 
     Ok(Some(FirstEvent {
         issue_id: event.issue_id,

@@ -106,6 +106,21 @@ impl NewIssue {
     }
 }
 
+pub async fn create_discarded_group(project_id: ProjectId, title: &str) -> laravel::Result<i64> {
+    db::table("discarded_groups")
+        .insert_get_id(
+            values! {
+                project_id: project_id,
+                fingerprint: format!("{:x}", random_suffix()),
+                title: title,
+                level: "error",
+                created_at: app_utc::now(),
+            },
+            "id",
+        )
+        .await
+}
+
 pub async fn create_issue(project_id: ProjectId, issue: NewIssue) -> laravel::Result<IssueId> {
     let now = app_utc::now();
     let last_seen = issue.last_seen.unwrap_or(now);

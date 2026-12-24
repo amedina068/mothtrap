@@ -50,7 +50,7 @@ type ShowProps = {
     chart?: IssueChart;
     /** Deferred: null when the viewer sees no suspect commits card. */
     suspectCommits?: SuspectCommits | null;
-    can: { update: boolean };
+    can: { update: boolean; manage: boolean };
     /** The assignee choices. */
     members: Member[];
     /** The comments and the state changes, newest first. */
@@ -111,6 +111,7 @@ export default function Show({
                                 issue={issue}
                                 members={members}
                                 canUpdate={can.update}
+                                canDelete={can.manage}
                             />
                         }
                     />

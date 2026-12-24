@@ -1,7 +1,8 @@
 import type { Errors, UrlMethodPair } from '@inertiajs/core';
 
+import { formatNumber } from '@/lib/format';
 import { assign, bulk, status } from '@/routes/projects/issues';
-import type { IssueStatus } from '@/types/issues';
+import type { IssueStatus, MuteCondition, MuteEnded } from '@/types/issues';
 
 /**
  * The input of the server class IssueStateChange. Send only the fields that
@@ -13,7 +14,16 @@ export type IssueStateChange = {
     in_release?: string;
     in_next_release?: true;
     muted_until?: string | null;
+    mute_condition?: MuteCondition;
+    /** The server refuses it with another condition than `events`. */
+    mute_count?: number;
     assignee_id?: number | null;
+};
+
+/** What the Mute button does. The other mutes are in the menu beside it. */
+export const MUTE_UNTIL_WORSE: IssueStateChange = {
+    status: 'muted',
+    mute_condition: 'worse',
 };
 
 /**
@@ -26,6 +36,8 @@ export type IssueStateSnapshot = {
     resolved_in_release?: string | null;
     resolved_in_next_release?: boolean;
     muted_until?: string | null;
+    mute_condition?: MuteCondition | null;
+    mute_count?: number | null;
     assignee?: { id: number } | null;
 };
 
@@ -75,7 +87,16 @@ function inverse(
                 return null;
             }
 
-            result.muted_until = snapshot.muted_until;
+            // The mute starts again, so its count of events does too.
+            if (snapshot.mute_condition) {
+                result.mute_condition = snapshot.mute_condition;
+
+                if (snapshot.mute_condition === 'events') {
+                    result.mute_count = snapshot.mute_count ?? undefined;
+                }
+            } else {
+                result.muted_until = snapshot.muted_until;
+            }
         }
     }
 
@@ -122,6 +143,26 @@ export function undoGroups(
     }
 
     return groups.size > 0 ? [...groups.values()] : null;
+}
+
+/** `1 event`, `1,240 events`. */
+function events(count: number): string {
+    return `${formatNumber(count)} ${count === 1 ? 'event' : 'events'}`;
+}
+
+/** Why a muted issue came back, in full sentences. */
+export function cameBackText({ condition, count, usual }: MuteEnded): string {
+    if (condition === 'events') {
+        return `It came back after ${formatNumber(count)} more ${count === 1 ? 'event' : 'events'}.`;
+    }
+
+    if (!usual) {
+        return `It came back because it had ${events(count)} in one hour.`;
+    }
+
+    const times = formatNumber(Math.floor(count / usual));
+
+    return `It came back because it is ${times} times more frequent: ${events(count)} in one hour. Its busiest hour before the mute had ${formatNumber(usual)}.`;
 }
 
 /** The toast text when the server refuses an Undo with a 422. */

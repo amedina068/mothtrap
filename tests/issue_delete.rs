@@ -1,0 +1,485 @@
+//! The delete of an issue, the discard of its group and the purge of its rows.
+
+mod support;
+
+use std::time::Duration;
+
+use app::actions::issues::{self, IssueStateChange, StateChangeInput};
+use app::actions::{discarded_groups, prune_events, purge_issue};
+use app::jobs::PurgeIssue;
+use app::models::{DiscardedGroup, Issue, IssueId, IssueStatus, Organization, Project, Role, User};
+use app::services::api_tokens;
+use laravel::db::{self, col, values};
+use laravel::queue;
+use laravel::testing::prelude::*;
+use laravel::validation::Sometimes;
+use serde_json::Value;
+use support::*;
+
+struct Setup {
+    user: User,
+    organization: Organization,
+    project: Project,
+    issue: IssueId,
+    kept: IssueId,
+}
+
+/// Two issues with one event each. The first one has a row in each table that names an issue.
+async fn setup(role: Role) -> laravel::Result<Setup> {
+    let (user, organization, project) = workspace(role).await?;
+    let issue = create_issue(project.id, NewIssue::titled("PaymentError: account 4111")).await?;
+    let kept = create_issue(project.id, NewIssue::titled("KeptError: other")).await?;
+    let now = app::support::utc::now();
+
+    for id in [issue, kept] {
+        create_event(id, fixture("laravel-queue-job")).await?;
+        add_hourly_count(id, now, 3).await?;
+    }
+    issues::comment(&project, issue, &user, "The cause is the bank.").await?;
+    let event: i64 = db::table("events")
+        .filter(col("issue_id").eq(issue))
+        .value("id")
+        .await?
+        .expect("the event");
+    let rows = [
+        (
+            "issue_signals",
+            values! { project_id: project.id, issue_id: issue, kind: "new_issue", created_at: now, attempts: 0 },
+        ),
+        (
+            "event_tags",
+            values! { event_id: event, project_id: project.id, issue_id: issue, key: "plan", value: "pro" },
+        ),
+        (
+            "issue_sampled_counts",
+            values! { issue_id: issue, bucket: now, level: "error", environment: "", count: 7 },
+        ),
+    ];
+    for (table, row) in rows {
+        db::table(table).insert(row).await?;
+    }
+
+    Ok(Setup {
+        user,
+        organization,
+        project,
+        issue,
+        kept,
+    })
+}
+
+impl Setup {
+    fn list(&self) -> String {
+        format!("/projects/{}/issues", self.project.id)
+    }
+
+    fn page(&self) -> String {
+        format!("{}/{}", self.list(), self.issue)
+    }
+
+    fn groups(&self) -> String {
+        format!("/projects/{}/discarded-groups", self.project.id)
+    }
+}
+
+async fn token(user: &User) -> String {
+    let abilities = ["issues:read", "issues:write", "projects:read", "releases:read"].map(str::to_owned);
+
+    api_tokens::create_token(user, "agent", &abilities, None)
+        .await
+        .expect("the database answers")
+        .expect("the token request is valid")
+        .plain_text
+}
+
+/// The rows of a table that name the issue.
+async fn rows_of(table: &str, issue: IssueId) -> laravel::Result<u64> {
+    db::table(table.to_owned())
+        .filter(col("issue_id").eq(issue))
+        .count()
+        .await
+}
+
+const TABLES: [&str; 9] = [
+    "events",
+    "event_tags",
+    "issue_hourly_counts",
+    "issue_sampled_counts",
+    "issue_environments",
+    "issue_releases",
+    "issue_signals",
+    "issue_activity",
+    "issue_comments",
+];
+
+#[laravel::test]
+async fn a_delete_removes_the_issue_and_each_row_of_it(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Admin).await?;
+    for table in TABLES {
+        assert!(
+            rows_of(table, s.issue).await? > 0,
+            "{table} has a row before the delete"
+        );
+    }
+
+    // The test queue runs the job at once.
+    app.delete(s.page())
+        .acting_as(&s.user)
+        .json(json!({}))
+        .await
+        .assert_redirect_to(s.list());
+
+    for table in TABLES {
+        assert_eq!(rows_of(table, s.issue).await?, 0, "{table}");
+    }
+    assert!(Issue::find(s.issue).await?.is_none());
+    assert!(Issue::find(s.kept).await?.is_some());
+    assert_eq!(rows_of("events", s.kept).await?, 1);
+    assert_eq!(count("discarded_groups").await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_deleted_issue_is_hidden_at_once_on_each_surface(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup(Role::Owner).await?;
+    let token = token(&s.user).await;
+    let event_id: laravel::str::Uuid = db::table("events")
+        .filter(col("issue_id").eq(s.issue))
+        .value("event_id")
+        .await?
+        .expect("the event");
+    let api = format!("/api/v1/projects/{}", s.project.id);
+    // The totals are in the cache before the delete.
+    app.get(s.list()).acting_as(&s.user).await.assert_ok();
+
+    app.delete(s.page())
+        .acting_as(&s.user)
+        .json(json!({}))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("issues/Index")
+        .flash("toast.message", "Issue deleted.");
+
+    // The rows are still in the database: the job did not run.
+    queue.assert_pushed_where::<PurgeIssue>(|job| job.issue_id == s.issue);
+    assert_eq!(rows_of("events", s.issue).await?, 1);
+
+    app.get(s.page()).acting_as(&s.user).await.assert_not_found();
+    for (action, body) in [
+        ("status", json!({ "status": "resolved" })),
+        ("comments", json!({ "body": "Late" })),
+    ] {
+        app.post(format!("{}/{action}", s.page()))
+            .acting_as(&s.user)
+            .json(body)
+            .await
+            .assert_not_found();
+    }
+    app.delete(s.page())
+        .acting_as(&s.user)
+        .json(json!({}))
+        .await
+        .assert_not_found();
+
+    for status in ["unresolved", "all", "resolved", "muted"] {
+        let body = app
+            .get(format!("{api}/issues?status={status}"))
+            .token(&token)
+            .await
+            .assert_ok()
+            .json();
+        let listed: Vec<&Value> = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|issue| &issue["id"])
+            .collect();
+        let expected = if matches!(status, "unresolved" | "all") {
+            vec![json!(s.kept)]
+        } else {
+            vec![]
+        };
+        assert_eq!(listed, expected.iter().collect::<Vec<_>>(), "{status}");
+    }
+
+    let short_id = app::services::short_ids::format(s.issue);
+    for path in [
+        format!("/api/v1/issues/{}", s.issue),
+        format!("/api/v1/issues/{short_id}"),
+        format!("/api/v1/issues/{}/events", s.issue),
+        format!("/api/v1/issues/{}/comments", s.issue),
+        format!("{api}/events/{event_id}"),
+    ] {
+        app.get(&path).token(&token).await.assert_status(404);
+    }
+    let found = app
+        .get(format!("{api}/issues?status=all&query={short_id}"))
+        .token(&token)
+        .await
+        .json();
+    assert_eq!(found["data"], json!([]));
+
+    // The counts.
+    let counts = app::queries::issue_list::status_counts(s.project.id).await?;
+    assert_eq!(counts, json!({ "unresolved": 1, "resolved": 0, "muted": 0 }));
+    let stats = app::queries::project_stats::for_projects(vec![s.project.id]).await?;
+    assert_eq!(stats[0].unresolved_count, 1);
+
+    // The dispatcher sends nothing for it.
+    let run = app.command("alerts:dispatch --json").await;
+    let output: Value = serde_json::from_str(run.output()).expect("JSON");
+    assert_eq!(output["data"]["notifications"], 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_an_admin_or_an_owner_deletes(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Member).await?;
+    let token = token(&s.user).await;
+    let group = {
+        let admin = member_of(&s.organization, Role::Admin).await?;
+        issues::delete(&s.project, &[s.kept], &admin, true).await?;
+        DiscardedGroup::query().first().await?.expect("the group").id
+    };
+
+    app.delete(s.page())
+        .acting_as(&s.user)
+        .json(json!({}))
+        .await
+        .assert_forbidden();
+    app.delete(format!("{}/bulk", s.list()))
+        .acting_as(&s.user)
+        .json(json!({ "ids": [s.issue] }))
+        .await
+        .assert_forbidden();
+    app.delete(format!("{}/{group}", s.groups()))
+        .acting_as(&s.user)
+        .json(json!({}))
+        .await
+        .assert_forbidden();
+    for path in [
+        format!("/api/v1/issues/{}", s.issue),
+        format!("/api/v1/projects/{}/discarded-groups/{group}", s.project.id),
+    ] {
+        app.delete(&path).token(&token).await.assert_status(403);
+    }
+
+    // A member reads the list and has no right to change it.
+    app.get(s.groups())
+        .acting_as(&s.user)
+        .await
+        .assert_inertia()
+        .component("projects/DiscardedGroups")
+        .equals("can.manage", false)
+        .equals("groups.data.0.title", "KeptError: other");
+
+    assert!(Issue::find_live(s.issue).await?.is_some());
+    assert_eq!(count("discarded_groups").await?, 1);
+
+    // A user of another organization gets 404 on each route.
+    let (stranger, _, _) = workspace(Role::Owner).await?;
+    for path in [s.page(), format!("{}/{group}", s.groups())] {
+        app.delete(&path)
+            .acting_as(&stranger)
+            .json(json!({}))
+            .await
+            .assert_not_found();
+    }
+    app.get(s.groups()).acting_as(&stranger).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn delete_and_discard_keeps_the_group_and_who_did_it(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Owner).await?;
+    let before = Issue::find(s.issue).await?.expect("the issue");
+
+    app.delete(s.page())
+        .acting_as(&s.user)
+        .json(json!({ "discard": true }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.message", "Issue deleted. Mothtrap discards its next events.");
+
+    let group = DiscardedGroup::query().first().await?.expect("the group");
+    assert_eq!(group.fingerprint, before.fingerprint);
+    assert_eq!(group.secondary_hash, before.secondary_hash);
+    assert_eq!(group.title, before.title);
+    assert_eq!(group.events, 0);
+
+    app.get(s.groups())
+        .acting_as(&s.user)
+        .await
+        .assert_inertia()
+        .equals("can.manage", true)
+        .equals("groups.data.0.id", group.id)
+        .equals("groups.data.0.events", 0)
+        .equals("groups.data.0.last_event_at", Value::Null)
+        .equals("groups.data.0.discarded_by.name", s.user.name.as_str());
+
+    // The user has no role in the other project. The stop removes the group.
+    let other = other_project().await?;
+    let error = discarded_groups::stop(&other, group.id, &s.user).await.unwrap_err();
+    assert_eq!(error.status(), 403);
+    app.delete(format!("{}/{}", s.groups(), group.id))
+        .acting_as(&s.user)
+        .from(&s.groups())
+        .json(json!({}))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.message", "Discard stopped. The next event makes a new issue.");
+    assert_eq!(count("discarded_groups").await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_bulk_delete_takes_1_to_100_issues_of_the_project(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Admin).await?;
+    let other = other_project().await?;
+    let foreign = create_issue(other.id, NewIssue::default()).await?;
+    let url = format!("{}/bulk", s.list());
+
+    for ids in [json!([]), json!((1..=101).collect::<Vec<i64>>()), json!("all")] {
+        app.delete(&url)
+            .acting_as(&s.user)
+            .json(json!({ "ids": ids }))
+            .await
+            .assert_invalid(&["ids"]);
+    }
+
+    app.delete(&url)
+        .acting_as(&s.user)
+        .from(&s.list())
+        .json(json!({ "ids": [s.issue, s.kept, foreign, s.issue], "discard": true }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash(
+            "toast.message",
+            "2 issues deleted. Mothtrap discards their next events.",
+        );
+
+    assert_eq!(count("issues").await?, 1);
+    assert!(Issue::find_live(foreign).await?.is_some());
+    assert_eq!(count("discarded_groups").await?, 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_rest_api_deletes_discards_lists_and_stops(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Admin).await?;
+    let token = token(&s.user).await;
+    let groups = format!("/api/v1/projects/{}/discarded-groups", s.project.id);
+
+    // A value that is not a boolean deletes nothing.
+    app.delete(format!("/api/v1/issues/{}?discard=yes", s.issue))
+        .token(&token)
+        .await
+        .assert_status(422);
+    assert!(Issue::find_live(s.issue).await?.is_some());
+
+    app.delete(format!("/api/v1/issues/{}", s.kept))
+        .token(&token)
+        .await
+        .assert_status(204);
+    let list = app.get(&groups).token(&token).await.assert_ok().json();
+    assert_eq!(list["data"], json!([]));
+
+    app.delete(format!("/api/v1/issues/{}?discard=true", s.issue))
+        .token(&token)
+        .await
+        .assert_status(204);
+    let list = app.get(&groups).token(&token).await.assert_ok().json();
+    assert_eq!(list["data"][0]["title"], "PaymentError: account 4111");
+    assert_eq!(list["data"][0]["discarded_by"]["id"], json!(s.user.id));
+    assert_eq!(list["meta"]["per_page"], 25);
+
+    let group = &list["data"][0]["id"];
+    for status in [204, 404] {
+        app.delete(format!("{groups}/{group}"))
+            .token(&token)
+            .await
+            .assert_status(status);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_purge_works_in_steps_and_can_start_again(_app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake();
+    let s = setup(Role::Owner).await?;
+    for _ in 0..4 {
+        create_event(s.issue, fixture("laravel-queue-job")).await?;
+    }
+
+    // An issue that no person deleted keeps its rows.
+    purge_issue::purge(s.issue, 2, Duration::MAX).await?;
+    assert_eq!(rows_of("events", s.issue).await?, 5);
+
+    issues::delete(&s.project, &[s.issue], &s.user, false).await?;
+
+    // Each run has no time, so it does one step of 2 events.
+    let mut left = Vec::new();
+    while purge_issue::purge(s.issue, 2, Duration::ZERO).await? == purge_issue::Progress::More {
+        left.push(rows_of("events", s.issue).await?);
+        assert!(left.len() < 10, "the purge ends");
+    }
+    assert_eq!(left, [3, 1, 0, 0]);
+    assert!(Issue::find(s.issue).await?.is_none());
+    assert_eq!(rows_of("events", s.kept).await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_daily_prune_starts_a_lost_purge_again(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup(Role::Owner).await?;
+    issues::delete(&s.project, &[s.issue], &s.user, false).await?;
+    queue.assert_pushed_times::<PurgeIssue>(1);
+
+    prune_events::prune_events().await?;
+    queue.assert_pushed_times::<PurgeIssue>(1);
+
+    app.travel_to("2030-01-01T00:00:00Z".parse::<laravel::time::Timestamp>()?);
+    prune_events::prune_events().await?;
+    queue.assert_pushed_times::<PurgeIssue>(2);
+
+    Ok(())
+}
+
+/// A person can change an issue at the same time as another person deletes it.
+#[laravel::test]
+async fn a_change_of_a_deleted_issue_is_404(_app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake();
+    let s = setup(Role::Owner).await?;
+    issues::delete(&s.project, &[s.issue], &s.user, false).await?;
+    let change = IssueStateChange::from_input(&StateChangeInput {
+        status: Sometimes::Present(IssueStatus::Muted),
+        in_release: None,
+        in_next_release: Sometimes::Missing,
+        muted_until: None,
+        mute_condition: None,
+        mute_count: None,
+        assignee_id: Sometimes::Missing,
+    })?;
+
+    let error = issues::change_one(&s.project, s.issue, &s.user, &change)
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), 404);
+    assert_eq!(issues::change_many(&s.project, &[s.issue], &s.user, &change).await?, 0);
+    assert_eq!(status_of(s.issue).await?, Issue::DELETED_STATUS);
+
+    Ok(())
+}

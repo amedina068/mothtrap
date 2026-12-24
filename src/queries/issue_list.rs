@@ -12,7 +12,7 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::models::{IssueId, OrganizationId, ProjectId, UserId};
+use crate::models::{IssueId, MuteCondition, OrganizationId, ProjectId, UserId};
 use crate::queries::issue_charts;
 use crate::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
 use crate::services::short_ids;
@@ -44,6 +44,8 @@ struct IssueRow {
     resolved_in_release: Option<String>,
     resolved_in_next_release: bool,
     muted_until: Option<Timestamp>,
+    mute_condition: Option<MuteCondition>,
+    mute_target: Option<i64>,
     times_seen: i64,
     times_sampled: i64,
     users_seen: i32,
@@ -82,6 +84,8 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
             "issues.resolved_in_release",
             "issues.resolved_in_next_release",
             "issues.muted_until",
+            "issues.mute_condition",
+            "issues.mute_target",
             "issues.times_seen",
             "issues.times_sampled",
             "issues.users_seen",
@@ -120,6 +124,8 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
                 "resolved_in_release": row.resolved_in_release,
                 "resolved_in_next_release": row.resolved_in_next_release,
                 "muted_until": utc::iso_opt(row.muted_until),
+                "mute_condition": row.mute_condition,
+                "mute_count": row.mute_target,
                 "times_seen": row.times_seen,
                 "times_sampled": row.times_sampled,
                 "users_seen": row.users_seen,

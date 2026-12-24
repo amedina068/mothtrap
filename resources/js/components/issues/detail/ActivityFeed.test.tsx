@@ -261,3 +261,36 @@ describe('ActivityFeed', () => {
         ).toBe('some new type');
     });
 });
+
+describe('describeActivity of a mute', () => {
+    const row = (type: string, data: ActivityItem['data']): ActivityItem => ({
+        key: 'activity-9',
+        type,
+        user: null,
+        body: null,
+        data,
+        created_at: '2026-12-13T10:00:00Z',
+    });
+
+    it.each([
+        [
+            'muted',
+            { condition: 'worse', count: 300 },
+            'muted the issue until it gets worse',
+        ],
+        [
+            'muted',
+            { condition: 'events', count: 1000 },
+            'muted the issue until 1,000 more events',
+        ],
+        ['muted', null, 'muted the issue'],
+        ['unmuted', null, 'the mute ended'],
+        [
+            'unmuted',
+            { condition: 'events', count: 100 },
+            'opened the muted issue again. It came back after 100 more events.',
+        ],
+    ])('%s with %o', (type, data, words) => {
+        expect(describeActivity(row(type, data))).toBe(words);
+    });
+});

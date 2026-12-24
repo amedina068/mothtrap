@@ -34,7 +34,7 @@ tags:
     description: 'A project receives the errors of one app. Each project has a Mothtrap server key and a Mothtrap browser key.'
   -
     name: Issues
-    description: 'An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues.'
+    description: 'An issue is a group of events with the same fingerprint. Resolve, mute, assign, comment on and delete issues.'
   -
     name: Events
     description: 'An event is one error or message that an SDK sent. The retention job deletes old events. The issues stay.'
@@ -926,6 +926,25 @@ paths:
                           type:
                             - string
                             - 'null'
+                        mute_condition:
+                          type:
+                            - string
+                            - 'null'
+                          enum:
+                            - worse
+                            - events
+                            - null
+                          description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                        mute_count:
+                          type:
+                            - integer
+                            - 'null'
+                          description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                        mute_progress:
+                          type:
+                            - integer
+                            - 'null'
+                          description: 'The events after the mute, for `events`.'
                         first_seen:
                           type:
                             - string
@@ -973,6 +992,9 @@ paths:
                         - resolved_in_release
                         - resolved_in_next_release
                         - muted_until
+                        - mute_condition
+                        - mute_count
+                        - mute_progress
                         - first_seen
                         - last_seen
                         - times_seen
@@ -1026,6 +1048,176 @@ paths:
               description: 'The number of seconds to wait before you send the request again.'
               schema:
                 type: integer
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/discarded-groups':
+    get:
+      operationId: v1.projects.discarded-groups.index
+      description: |-
+        Returns the errors that a user deleted and discarded, the newest discard
+        first. Mothtrap counts their events and does not store them. The list
+        uses cursor pagination.
+      summary: 'List discarded errors'
+      tags:
+        - Issues
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: per_page
+          in: query
+          description: 'From 1 to 100.'
+          schema:
+            type: integer
+            default: 25
+        -
+          name: cursor
+          in: query
+          description: 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        title:
+                          type: string
+                        culprit:
+                          type:
+                            - string
+                            - 'null'
+                        level:
+                          type: string
+                          enum:
+                            - fatal
+                            - critical
+                            - error
+                            - warning
+                            - info
+                            - debug
+                        events:
+                          type: integer
+                          description: 'The events that Mothtrap counted and did not store.'
+                        last_event_at:
+                          type:
+                            - string
+                            - 'null'
+                        discarded_by:
+                          type:
+                            - object
+                            - 'null'
+                          description: 'The user who discarded the error. Null when the user is deleted.'
+                          properties:
+                            id:
+                              type: integer
+                            name:
+                              type: string
+                          required:
+                            - id
+                            - name
+                        discarded_at:
+                          type: string
+                      required:
+                        - id
+                        - title
+                        - culprit
+                        - level
+                        - events
+                        - last_event_at
+                        - discarded_by
+                        - discarded_at
+                  meta:
+                    type: object
+                    properties:
+                      per_page:
+                        type: integer
+                      total:
+                        type: 'null'
+                      next_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      prev_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      from:
+                        type: 'null'
+                      to:
+                        type: 'null'
+                    required:
+                      - per_page
+                      - total
+                      - next_cursor
+                      - prev_cursor
+                      - from
+                      - to
+                required:
+                  - data
+                  - meta
+        422:
+          $ref: '#/components/responses/ValidationException'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/discarded-groups/{group}':
+    delete:
+      operationId: v1.projects.discarded-groups.destroy
+      description: |-
+        Stops the discard of an error. The next event of the error makes a new
+        issue. The events that Mothtrap discarded do not come back. The user of
+        the token must be an admin or an owner of the organization. Else the
+        answer is 403.
+      summary: 'Stop a discard'
+      tags:
+        - Issues
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: group
+          in: path
+          required: true
+          description: 'The `id` from the list of the discarded errors.'
+          schema:
+            type: integer
+      responses:
+        204:
+          description: 'The discard stopped.'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
@@ -1127,6 +1319,50 @@ paths:
                             type:
                               - string
                               - 'null'
+                          mute_condition:
+                            type:
+                              - string
+                              - 'null'
+                            enum:
+                              - worse
+                              - events
+                              - null
+                            description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                          mute_count:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                          mute_progress:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The events after the mute, for `events`.'
+                          mute_ended:
+                            type:
+                              - object
+                              - 'null'
+                            description: 'Why a muted issue came back by itself. Null when a person changed the status after it.'
+                            properties:
+                              condition:
+                                type: string
+                                enum:
+                                  - worse
+                                  - events
+                              count:
+                                type: integer
+                                description: 'The events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                              usual:
+                                type: integer
+                                description: 'The events of the busiest hour before the mute. Only for `worse`.'
+                              muted_at:
+                                type: string
+                              event_id:
+                                type: string
+                                description: 'The event that ended the mute.'
+                            required:
+                              - condition
+                              - count
                           first_seen:
                             type:
                               - string
@@ -1174,6 +1410,10 @@ paths:
                           - resolved_in_release
                           - resolved_in_next_release
                           - muted_until
+                          - mute_condition
+                          - mute_count
+                          - mute_progress
+                          - mute_ended
                           - first_seen
                           - last_seen
                           - times_seen
@@ -1788,8 +2028,13 @@ paths:
         in a release after the latest release of the issue. Send only one of
         the two. `in_release` with
         `in_next_release: false` gets a 422, so send `in_next_release` only
-        when it is true. With `muted`, `muted_until` is optional and must be in
-        the future. Send `assignee_id` (the id of a member of the organization,
+        when it is true. With `muted`, select one end of the mute.
+        `mute_condition: worse` is the mute of the dashboard button: the issue
+        comes back when 60 minutes have 10 times the events of its busiest hour
+        before the mute, and at least 50 events. `mute_condition: events` with
+        `mute_count` ends the mute after this many more events. `muted_until`
+        is a time in the future. With none of them, the mute has no end. Send
+        `assignee_id` (the id of a member of the organization,
         or null) to change the assignee. Or send `assignee_email` (the email of
         a member of the organization, in any case). Send only one of the two.
         A null or empty `assignee_email` removes the assignee, as
@@ -1879,6 +2124,25 @@ paths:
                         type:
                           - string
                           - 'null'
+                      mute_condition:
+                        type:
+                          - string
+                          - 'null'
+                        enum:
+                          - worse
+                          - events
+                          - null
+                        description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                      mute_count:
+                        type:
+                          - integer
+                          - 'null'
+                        description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                      mute_progress:
+                        type:
+                          - integer
+                          - 'null'
+                        description: 'The events after the mute, for `events`.'
                       first_seen:
                         type:
                           - string
@@ -1926,6 +2190,9 @@ paths:
                       - resolved_in_release
                       - resolved_in_next_release
                       - muted_until
+                      - mute_condition
+                      - mute_count
+                      - mute_progress
                       - first_seen
                       - last_seen
                       - times_seen
@@ -1958,6 +2225,45 @@ paths:
           $ref: '#/components/responses/AuthenticationException'
         422:
           $ref: '#/components/responses/ValidationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+    delete:
+      operationId: v1.issues.destroy
+      description: |-
+        Deletes the issue with its events, comments and activity. You cannot
+        undo a delete. The answer comes at once, and a job then deletes the
+        events in small steps. Without `discard`, the next event of the error
+        makes a new issue. With `discard=true`, Mothtrap counts the next events
+        of the error and does not store them. The user of the token must be an
+        admin or an owner of the organization. Else the answer is 403.
+      summary: 'Delete an issue'
+      tags:
+        - Issues
+      parameters:
+        -
+          name: issue
+          in: path
+          required: true
+          description: 'The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.'
+          example: 'MOTH-1'
+          schema:
+            type: string
+        -
+          name: discard
+          in: query
+          description: 'True to also discard the next events of the error. A value that is not a boolean gets a 422, and the issue stays.'
+          schema:
+            type: boolean
+            default: false
+      responses:
+        204:
+          description: 'The issue is deleted.'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        422:
+          $ref: '#/components/responses/ValidationException'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
         403:
           $ref: '#/components/responses/AuthorizationException'
   '/issues/{issue}/events':
@@ -2375,6 +2681,25 @@ paths:
                             type:
                               - string
                               - 'null'
+                          mute_condition:
+                            type:
+                              - string
+                              - 'null'
+                            enum:
+                              - worse
+                              - events
+                              - null
+                            description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                          mute_count:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                          mute_progress:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The events after the mute, for `events`.'
                           first_seen:
                             type:
                               - string
@@ -2422,6 +2747,9 @@ paths:
                           - resolved_in_release
                           - resolved_in_next_release
                           - muted_until
+                          - mute_condition
+                          - mute_count
+                          - mute_progress
                           - first_seen
                           - last_seen
                           - times_seen
@@ -3688,6 +4016,22 @@ components:
             - string
             - 'null'
           format: date-time
+        mute_condition:
+          type:
+            - string
+            - 'null'
+          enum:
+            - worse
+            - events
+            - null
+          description: 'The event that ends the mute. Do not send it with `muted_until`.'
+        mute_count:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 1000000
+          description: 'The number of events for `mute_condition: events`. The condition `worse` has no count.'
         assignee_id:
           type:
             - integer

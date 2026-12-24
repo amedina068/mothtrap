@@ -106,6 +106,34 @@ impl IssueStatus {
     }
 }
 
+/// What ends a mute, in `issues.mute_condition`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum MuteCondition {
+    /// The issue gets clearly worse: many more events in 60 minutes than in its busiest hour before the
+    /// mute (`actions::issues::worse`).
+    Worse,
+    /// This many events after the mute.
+    Events,
+}
+
+impl MuteCondition {
+    pub const ALL: [Self; 2] = [Self::Worse, Self::Events];
+
+    /// The text in `issues.mute_condition`, for example `worse`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Worse => "worse",
+            Self::Events => "events",
+        }
+    }
+
+    /// Reads the text of `as_str`. Any other text is `None`.
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|condition| condition.as_str() == value)
+    }
+}
+
 /// The `type` of an `issue_activity` row that the app writes. The ingest writes `regressed` and
 /// `level_raised`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +193,7 @@ impl SignalKind {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActivityKind, IssueStatus, Level, Role};
+    use super::{ActivityKind, IssueStatus, Level, MuteCondition, Role};
 
     /// The text of a level is its serde name, the value that the database stores.
     #[test]
@@ -191,6 +219,15 @@ mod tests {
         for status in [IssueStatus::Unresolved, IssueStatus::Resolved, IssueStatus::Muted] {
             assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
         }
+    }
+
+    #[test]
+    fn a_mute_condition_text_is_its_stored_name() {
+        for condition in MuteCondition::ALL {
+            assert_eq!(serde_json::to_value(condition).unwrap(), condition.as_str());
+            assert_eq!(MuteCondition::parse(condition.as_str()), Some(condition));
+        }
+        assert_eq!(MuteCondition::parse("days"), None);
     }
 
     #[test]

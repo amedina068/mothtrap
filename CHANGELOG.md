@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds four migrations. They create four empty tables and add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default. They read no old row, so they do not depend on the size of the database. Each migration runs in one transaction. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
+The upgrade adds seven migrations. They create five empty tables, add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default, and add six empty columns to `issues`. They change no old row, so they do not depend on the size of the database. Each migration runs in one transaction. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
 
 After the upgrade, each project has a limit for each issue of 100 events each minute. Over the limit, Mothtrap counts the events of the issue but does not store their details. To store each event as before, clear the field **Limit for each issue** on the settings page of the project.
 
@@ -33,6 +33,11 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 - An alert for a rise of the level and an alert of a threshold rule open the event of the alert, not the newest event of the issue. The webhook body has the new key `event.url` for these alerts. `issue.url` does not change.
 - The activity of an issue shows each rise of the level, with a link to the event.
 - The rule form explains the environment and the level for each trigger.
+- "Mute" with one click: the issue is quiet until it gets clearly worse. It comes back by itself when one hour has 10 times the events of its busiest hour before the mute, and at least 50 events. The rules "A resolved issue comes back" send an alert, and the issue page and the alert say why. The menu beside the button has the mutes of before (for a time, until a date, and with no end) and a new one: until a number of events. The `issue.regression` webhook then has `mute` in `data`.
+- Delete an issue. An admin or an owner can delete one issue or the selected issues, with a confirm step. The issue goes away at once, and a job deletes its events in small steps, so a delete of a big issue does not stop the ingest.
+- Delete and discard. Mothtrap counts the next events of the error, stores nothing and sends no alert. The project settings list the discarded errors with the count, the time of the last event and the user, and one button to stop the discard.
+- REST API: `mute_condition` and `mute_count` in `PATCH /api/v1/issues/{issue}`, `DELETE /api/v1/issues/{issue}`, and `GET` and `DELETE` on `/api/v1/projects/{project}/discarded-groups`. An issue has the new keys `mute_condition`, `mute_count` and `mute_progress`, and one issue also has `mute_ended`. `{"status": "muted"}` alone still mutes with no end.
+- MCP: the tools `delete-issue` (it changes nothing without `confirm: true`), `list-discarded-groups` and `stop-discard`, and `mute_condition` in `mute-issue`.
 
 ### Changed
 

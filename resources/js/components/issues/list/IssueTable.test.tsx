@@ -36,6 +36,8 @@ function row(overrides: Partial<IssueRow> = {}): IssueRow {
         resolved_in_release: null,
         resolved_in_next_release: false,
         muted_until: null,
+        mute_condition: null,
+        mute_count: null,
         times_seen: 1240,
         times_sampled: 0,
         users_seen: 86,

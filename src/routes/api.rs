@@ -4,7 +4,8 @@ use laravel::http::middleware::LimitUploads;
 
 use crate::actions::device_authorizations::{POLL_LIMIT, START_LIMIT};
 use crate::http::handlers::api::{
-    deploys, device_authorizations, device_tokens, events, issues, me, projects, releases, source_maps,
+    deploys, device_authorizations, device_tokens, discarded_groups, events, issues, me, projects, releases,
+    source_maps,
 };
 use crate::http::middleware::{
     add_version_header, authenticate_token, ensure_product_ability, ensure_token_ability, throttle_token,
@@ -61,6 +62,15 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                 .get("/projects/{project}/issues", issues::index)
                 .middleware(ensure_token_ability(ISSUES_READ));
             route
+                .get("/projects/{project}/discarded-groups", discarded_groups::index)
+                .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .delete(
+                    "/projects/{project}/discarded-groups/{group}",
+                    discarded_groups::destroy,
+                )
+                .middleware(ensure_token_ability(ISSUES_WRITE));
+            route
                 .get("/projects/{project}/events/{event}", events::show)
                 .middleware(ensure_token_ability(ISSUES_READ));
             route
@@ -91,6 +101,9 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                 .middleware(ensure_token_ability(ISSUES_READ));
             route
                 .patch("/issues/{issue}", issues::update)
+                .middleware(ensure_token_ability(ISSUES_WRITE));
+            route
+                .delete("/issues/{issue}", issues::destroy)
                 .middleware(ensure_token_ability(ISSUES_WRITE));
             route
                 .get("/issues/{issue}/events", issues::events)

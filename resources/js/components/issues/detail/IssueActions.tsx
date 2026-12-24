@@ -1,18 +1,9 @@
-import {
-    BellOff,
-    Check,
-    ChevronDown,
-    RotateCcw,
-    UserRound,
-} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, RotateCcw, UserRound } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 
 import { AssigneeMenuItems } from '@/components/issues/AssigneeMenuItems';
-import { MuteMenuItems } from '@/components/issues/MuteMenuItems';
-import {
-    MuteUntilDialog,
-    muteUntilError,
-} from '@/components/issues/MuteUntilDialog';
+import { DeleteIssuesMenu } from '@/components/issues/DeleteIssuesMenu';
+import { MuteButton } from '@/components/issues/MuteButton';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -20,10 +11,11 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useMutation } from '@/hooks/use-mutation';
+import { useMutation, type MutationOptions } from '@/hooks/use-mutation';
 import { focusAfterToast } from '@/lib/focus';
 import type { IssueStateChange } from '@/lib/issue-state';
 import { TOUCH } from '@/lib/touch';
+import { destroy } from '@/routes/projects/issues';
 import type { IssueSummary } from '@/types/issues';
 import type { Member } from '@/types/members';
 
@@ -32,24 +24,28 @@ type IssueActionsProps = {
     members: Member[];
     /** False for a member who can only read the issue. */
     canUpdate: boolean;
+    /** True for an admin and an owner. */
+    canDelete: boolean;
 };
 
 /**
- * Resolve, mute and assign one issue. Each change shows a toast with Undo.
+ * Resolve, mute, assign and delete one issue. Each change shows a toast with Undo.
  * All controls wait for the running request, because a second visit
  * cancels the first one and its Undo toast. After a status change, the
  * focus moves to the button of the new state (QA-a11y-4).
  */
-export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
+export function IssueActions({
+    issue,
+    members,
+    canUpdate,
+    canDelete,
+}: IssueActionsProps) {
     const { processing, changeIssueState } = useMutation();
     const group = useRef<HTMLDivElement>(null);
     const stateButton = useRef<HTMLButtonElement>(null);
-    const muteButton = useRef<HTMLButtonElement>(null);
     const shownStatus = useRef(issue.status);
     // The user clicked Undo in the toast of a change of this toolbar.
     const undoClicked = useRef(false);
-    const [dateOpen, setDateOpen] = useState(false);
-    const [dateError, setDateError] = useState<string>();
     const busy = processing();
 
     useEffect(() => {
@@ -89,13 +85,15 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
     };
 
     // Only an Undo of a status change moves the focus.
-    const change = (key: string, next: IssueStateChange) =>
+    const change = (
+        key: string,
+        next: IssueStateChange,
+        options: MutationOptions = {},
+    ) =>
         changeIssueState(key, issue.project_id, [issue], next, {
+            ...options,
             onUndo: key === 'status' ? onUndo : undefined,
         });
-
-    const mute = (mutedUntil: string | null) =>
-        change('status', { status: 'muted', muted_until: mutedUntil });
 
     return (
         <div
@@ -160,28 +158,16 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                         </DropdownMenu>
                     </div>
 
-                    <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger asChild>
-                            <Button
-                                ref={muteButton}
-                                size="sm"
-                                variant="outline"
-                                className={TOUCH}
-                                disabled={busy}
-                            >
-                                <BellOff /> Mute <ChevronDown />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                            <MuteMenuItems
-                                onMute={mute}
-                                onPickDate={() => {
-                                    setDateError(undefined);
-                                    setDateOpen(true);
-                                }}
-                            />
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                    <MuteButton
+                        label="Mute"
+                        loading={false}
+                        disabled={busy}
+                        onMute={(next, options) =>
+                            change('status', next, options)
+                        }
+                        // After a mute, Unmute replaces the button.
+                        fallbackFocus={stateButton}
+                    />
                 </>
             ) : (
                 <Button
@@ -230,32 +216,16 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                 </DropdownMenuContent>
             </DropdownMenu>
 
-            <MuteUntilDialog
-                open={dateOpen}
-                onOpenChange={setDateOpen}
-                processing={busy}
-                error={dateError}
-                onSubmit={(mutedUntil) =>
-                    changeIssueState(
-                        'status',
-                        issue.project_id,
-                        [issue],
-                        { status: 'muted', muted_until: mutedUntil },
-                        {
-                            onUndo,
-                            onSuccess: () => setDateOpen(false),
-                            onError: (errors) =>
-                                setDateError(muteUntilError(errors)),
-                        },
-                    )
-                }
-                onCloseAutoFocus={(event) => {
-                    // After a cancel, focus Mute. After a mute, Mute is
-                    // gone, so focus Unmute.
-                    event.preventDefault();
-                    (muteButton.current ?? stateButton.current)?.focus();
-                }}
-            />
+            {canDelete && (
+                <DeleteIssuesMenu
+                    issues={[issue]}
+                    route={destroy({
+                        project: issue.project_id,
+                        issue: issue.id,
+                    })}
+                    disabled={busy}
+                />
+            )}
         </div>
     );
 }
