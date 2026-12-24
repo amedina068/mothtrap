@@ -589,7 +589,7 @@
                             "item_too_large",
                             "rate_limited"
                         ],
-                        "description": "`item_type_not_allowed`: the key scope does not allow the type, for example a `deploy` with a browser key. `invalid_item` also covers a `deploy` that breaks a rule of section 12 of the protocol."
+                        "description": "`item_type_not_allowed`: the key scope does not allow the type, for example a `deploy` with a browser key. `invalid_item` also covers `data` that the server cannot read (more than 128 levels, a number that is too large, or the key `$serde_json::private::RawValue`) and a `deploy` that breaks a rule of section 12 of the protocol."
                     },
                     "message": {
                         "type": "string"

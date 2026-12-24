@@ -1,7 +1,8 @@
 //! The dead-letter folder: `dead-letter/` in the spool folder.
 //!
 //! The worker moves a record to this folder when the database returns an
-//! unknown error for it many times. The file holds the spool record with
+//! unknown error for it many times, or when the process stops each time that
+//! the worker reads it. The file holds the spool record with
 //! no change: the meta line, a newline, and the event. An operator can
 //! read the file and send the event again.
 //!
@@ -40,6 +41,13 @@ impl DeadLetter {
         &self.dir
     }
 
+    /// The number of records in the folder.
+    pub fn count(&self) -> usize {
+        fs::read_dir(&self.dir).map_or(0, |entries| {
+            entries.flatten().filter(|entry| is_record(&entry.path())).count()
+        })
+    }
+
     /// Writes one record to a new file and removes the oldest files over
     /// the limit. The name starts with the time, so the order of the names
     /// is the order of the writes.
@@ -70,7 +78,7 @@ impl DeadLetter {
         for entry in fs::read_dir(&self.dir)? {
             let entry = entry?;
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some(EXTENSION) {
+            if !is_record(&path) {
                 continue;
             }
             files.push((path, entry.metadata()?.len()));
@@ -78,18 +86,36 @@ impl DeadLetter {
         files.sort();
         let mut total: u64 = files.iter().map(|(_, size)| size).sum();
         let keep_newest = files.len().saturating_sub(1);
+        let mut removed = 0_usize;
+        let mut result = Ok(());
         for (path, size) in files.into_iter().take(keep_newest) {
             if total <= self.max_bytes {
                 break;
             }
             match fs::remove_file(&path) {
-                Ok(()) => total -= size,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => total -= size,
-                Err(error) => return Err(error),
+                Ok(()) => removed += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
             }
+            total -= size;
         }
-        Ok(())
+        if removed > 0 {
+            tracing::warn!(
+                removed,
+                dir = %self.dir.display(),
+                max_bytes = self.max_bytes,
+                "The dead-letter folder was over its limit. The worker deleted the oldest files, and these events are lost."
+            );
+        }
+        result
     }
+}
+
+fn is_record(path: &Path) -> bool {
+    path.extension().and_then(|extension| extension.to_str()) == Some(EXTENSION)
 }
 
 #[cfg(test)]
@@ -123,6 +149,7 @@ mod tests {
         // 3 files of 10 bytes and a limit of 25: the first file goes.
         let names = names(dead.dir());
         assert_eq!(names.len(), 2, "{names:?}");
+        assert_eq!(dead.count(), 2);
         assert!(names[0].ends_with("0002.record"), "{names:?}");
         assert!(names[1].ends_with("0003.record"), "{names:?}");
     }

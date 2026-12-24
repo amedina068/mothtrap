@@ -295,7 +295,7 @@ impl Code {
             Code::InternalError => "The server cannot read the batch because of a fault.",
             Code::CannotStore => "The server cannot store the batch now. Send again later.",
             Code::InvalidItem => {
-                "The item is not valid: the type is not a string, the id is not a UUID, the data is not an object, the data has more than 128 levels or a number that is too large, or a field of a deploy breaks a rule of the protocol."
+                "The item is not valid: the type is not a string, the id is not a UUID, the data is not an object, the server cannot read the data (more than 128 levels, a number that is too large, or a reserved key), or a field of a deploy breaks a rule of the protocol."
             }
             Code::UnsupportedItemType => "This server accepts only the item types event and deploy.",
             Code::ItemTypeNotAllowed => "A browser key cannot send this item type. Send a deploy with the server key.",
@@ -850,6 +850,34 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
 /// `Value` does, and keeps nothing.
 struct Readable;
 
+/// The key of an object. `serde_json` uses `RAW_VALUE` for its own data, so it cannot read an object
+/// that starts with this key. The parse of the full batch then fails, and the answer is
+/// `invalid_json`. A database can sort the keys, so this type refuses the key in each place.
+struct ReadableKey;
+
+const RAW_VALUE: &str = "$serde_json::private::RawValue";
+
+impl<'de> Deserialize<'de> for ReadableKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_str(Self)
+    }
+}
+
+impl Visitor<'_> for ReadableKey {
+    type Value = Self;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a key")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, key: &str) -> Result<Self, E> {
+        if key == RAW_VALUE {
+            return Err(E::custom("a key that the server uses"));
+        }
+        Ok(self)
+    }
+}
+
 impl<'de> Deserialize<'de> for Readable {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(Self)
@@ -893,7 +921,7 @@ impl<'de> Visitor<'de> for Readable {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self, A::Error> {
-        while fields.next_entry::<Self, Self>()?.is_some() {}
+        while fields.next_entry::<ReadableKey, Self>()?.is_some() {}
         Ok(self)
     }
 }

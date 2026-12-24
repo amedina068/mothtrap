@@ -866,6 +866,10 @@ async fn an_event_that_the_worker_cannot_read_is_rejected(laravel: Application) 
     for (data, status) in [
         (deep(200), "rejected"),
         (r#"{"extra":{"n":1e999}}"#.to_owned(), "rejected"),
+        (
+            r#"{"extra":{"a":{"b":1,"$serde_json::private::RawValue":"x"}}}"#.to_owned(),
+            "rejected",
+        ),
         (deep(100), "accepted"),
         (
             r#"{"message":"a \u00e9","extra":{"n":-1.5e10,"b":[true,null]}}"#.to_owned(),
@@ -883,7 +887,7 @@ async fn an_event_that_the_worker_cannot_read_is_rejected(laravel: Application) 
             ))
             .await;
         let item = &answer.json["items"][0];
-        assert_eq!(item["status"], status, "{item}");
+        assert_eq!(item["status"], status, "{}", answer.text);
         if status == "rejected" {
             assert_eq!(item["error"]["code"], "invalid_item");
             assert_eq!(item["error"]["path"], "/items/0/data");
@@ -892,7 +896,7 @@ async fn an_event_that_the_worker_cannot_read_is_rejected(laravel: Application) 
     // The answer is true: the worker writes each accepted event.
     let mut app = app;
     app.process().await;
-    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 6);
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 7);
 }
 
 #[laravel::test]

@@ -270,6 +270,60 @@ async fn an_event_that_stops_the_process_two_times_goes_away(laravel: Applicatio
     assert_eq!(dropped(&app, "crashed"), 1);
     assert_eq!(app.state.spool().pending(), 0);
     assert!(!mark.exists());
-    let files = std::fs::read_dir(app.spool_dir().join("dead-letter")).unwrap().count();
-    assert_eq!(files, 1);
+    let files: Vec<_> = std::fs::read_dir(app.spool_dir().join("dead-letter"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1);
+
+    // The commands of the docs make a request that stores the event with its id.
+    let (_, commands) = include_str!("../../docs/ingest-health.md")
+        .split_once("id=$(")
+        .expect("the commands of the docs");
+    let (commands, _) = commands
+        .split_once(" |\n  curl ")
+        .expect("the curl command of the docs");
+    let output = std::process::Command::new("sh")
+        .args(["-c", &format!("file=$1; id=$({commands}"), "sh"])
+        .arg(&files[0])
+        .output()
+        .unwrap();
+    let body: Value = serde_json::from_slice(&output.stdout).expect("a JSON body");
+    for processed in [1, 1] {
+        let answer = app
+            .send(post_with(
+                "/api/ingest/v1/batch",
+                &[
+                    ("content-type", "application/json"),
+                    ("authorization", &format!("Bearer {INGEST_KEY}")),
+                ],
+                serde_json::to_vec(&body).unwrap(),
+            ))
+            .await;
+        assert_eq!(answer.status, StatusCode::ACCEPTED);
+        assert_eq!(app.process().await, processed);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
+    }
+    assert_eq!(dropped(&app, "duplicate"), 1);
+}
+
+/// The disk refuses the file, so the event is lost. It must not stay at the start of the spool.
+#[laravel::test]
+async fn an_event_that_stops_the_process_goes_away_with_no_dead_letter_folder(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    for environment in ["bad", "good"] {
+        send_event(&app, &event_in(environment)).await;
+    }
+    let end = record_ends(&app)[0];
+    let mark = app.spool_dir().join("attempt");
+    std::fs::write(&mark, format!("1 {end} 1 {end} 2\n")).unwrap();
+    // A file with the name of the folder.
+    std::fs::write(app.spool_dir().join("dead-letter"), "").unwrap();
+
+    let mut app = app.restart().await;
+    assert_eq!(app.process().await, 2);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+    assert_eq!(dropped(&app, "crashed"), 1);
+    assert!(!mark.exists());
 }

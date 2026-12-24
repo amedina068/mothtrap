@@ -41,9 +41,31 @@ impl Attempt {
         })
     }
 
+    /// Runs a step that uses only the processor and the files of the server, with the mark on the
+    /// disk. If the process stops in `step`, or if `step` panics, the mark stays.
+    ///
+    /// A step must not wait for the database. A wait can be long, and then a restart of the server
+    /// stops the process there. Such a stop tells nothing about the events.
+    pub fn during<T>(&self, dir: &Path, step: impl FnOnce() -> T) -> T {
+        if let Err(error) = self.write(dir) {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "The worker cannot write its mark to the spool folder."
+            );
+        }
+        let result = step();
+        if let Err(error) = Self::clear(dir) {
+            tracing::warn!(
+                error = &error as &dyn std::error::Error,
+                "The worker cannot delete its mark in the spool folder."
+            );
+        }
+        result
+    }
+
     /// Writes the mark before the work. It needs no `fsync`: the system
     /// keeps the file when only the process stops.
-    pub fn write(&self, dir: &Path) -> io::Result<()> {
+    fn write(&self, dir: &Path) -> io::Result<()> {
         let Self { first, last, tries } = self;
         let text = format!(
             "{} {} {} {} {tries}\n",
@@ -68,5 +90,31 @@ impl Attempt {
         } else {
             0
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use super::*;
+
+    #[test]
+    fn the_mark_is_on_the_disk_only_during_the_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let end = Position { segment: 1, offset: 9 };
+        let attempt = Attempt {
+            first: end,
+            last: end,
+            tries: 1,
+        };
+
+        let tries = attempt.during(dir.path(), || Attempt::read(dir.path()).map(|mark| mark.tries_of(end)));
+        assert_eq!(tries, Some(1));
+        assert!(Attempt::read(dir.path()).is_none());
+
+        let step = AssertUnwindSafe(|| attempt.during(dir.path(), || panic!("a bad event")));
+        assert!(catch_unwind(step).is_err());
+        assert!(Attempt::read(dir.path()).is_some());
     }
 }

@@ -127,15 +127,46 @@ If a write fails in the middle of a batch, the worker acknowledges the records b
 
 ### An event that stops the process
 
-An event can stop the process, for example when the memory is full. The event stays in the spool, so the worker reads it again after the restart. Thus the worker writes a mark in the spool folder (the file `attempt`) before it reads the events of a batch, and deletes the mark after that.
+An event can stop the process, for example when the memory is full. The event stays in the spool, so the worker reads it again after the restart. Thus the worker writes a mark in the spool folder (the file `attempt`) while it reads and prepares the events of a batch.
+
+No mark is on the disk while the worker waits for the database. A stop of the server during such a wait does not count against an event.
 
 If the worker finds a mark, it reads the events of that batch one by one. If the process stops two times on the same event, the worker moves that event to the dead-letter folder. It counts the event under `crashed`, and the other events continue. The same rule applies to an event that makes the worker panic.
+
+If the worker cannot write the file to the dead-letter folder, the event is lost. The log line then has the error of the disk and says `The worker cannot write the event to the dead-letter folder, so it dropped the event.`
 
 ### The dead-letter folder
 
 The dead-letter folder is `dead-letter/` in the spool folder (`/data/spool/dead-letter` in the image). Each file is one spool record: one line of JSON with the project, the key, the `event_id` and the time, a newline, and the event as the SDK sent it. The name of a file starts with the time of the move, in microseconds.
 
-The folder has a limit of 64 MiB. After each write, the worker removes the oldest files until the folder is at or below the limit. The spool limit (`spool.max_bytes`) does not include this folder.
+The folder has a limit of 64 MiB. After each write, the worker removes the oldest files until the folder is at or below the limit. The spool limit (`spool.max_bytes`) does not include this folder. When the worker removes files, it writes one log line with the number of files. The removed events are lost.
+
+`mothtrap doctor` shows a warning while the folder has files. The warning gives the number of events and the path.
+
+The PII rules did not change the events in these files, so a file can contain a secret. Do not attach a file to a public report.
+
+#### Send an event again
+
+1. Read the log line of the event. If the database refused the event, correct the cause first.
+2. If the event stopped the process, first install a Mothtrap version that corrects the fault. Without the correction, the event stops the server two more times.
+3. Open a shell in the container: `docker exec -it mothtrap sh`.
+4. Read the first line of the file: `head -n 1 /data/spool/dead-letter/<file>`. The value of `project_id` is the project of the event.
+5. Set `file` and the server key of that project, and send the event:
+
+```sh
+file='/data/spool/dead-letter/<file>'
+key='<the server key of the project>'
+id=$(head -n 1 "$file" | grep -o '"event_id":"[^"]*"' | head -n 1 | cut -d '"' -f 4)
+type=event
+if head -n 1 "$file" | grep -q '"item":"deploy"'; then type=deploy; fi
+{ printf '{"items":[{"type":"%s","id":"%s","data":' "$type" "$id"; tail -n +2 "$file"; printf '}]}'; } |
+  curl -sS "http://127.0.0.1:${SERVER_PORT:-8080}/api/ingest/v1/batch" \
+    -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary @-
+```
+
+6. If the answer has `"accepted":1`, delete the file.
+
+The event keeps its `event_id`, so a second send does not make a second event. The event does not keep the name and the version of the SDK. If the event has no `timestamp`, it gets the time of the new request.
 
 ## How to read the values
 
@@ -143,7 +174,7 @@ The folder has a limit of 64 MiB. After each write, the worker removes the oldes
 - If `last_error` is set, the worker cannot write. The events stay in the spool, and the worker tries again.
 - If `spool.full` is true, the SDKs get `429` and send again later.
 - If `events_dropped_total.db_refused` increases, the database refuses some events. Read the log lines of the worker for the project id, the reason and the SQLSTATE.
-- If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder.
+- If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder. The section "The dead-letter folder" tells how to send an event again.
 - If `events_dropped_total.crashed` increases, report a bug of Mothtrap. The file in the dead-letter folder has the event.
 
 ## During an upgrade

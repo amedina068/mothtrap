@@ -52,8 +52,8 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 
 ### Fixed
 
-- An event cannot stop the server again and again. If the process stops two times while the worker reads one event, the worker moves that event to the dead-letter folder and continues. `/healthz` counts it under `crashed`. Before, the worker read the same event after each restart.
-- The server rejects an event that the worker cannot read: an event with more than 128 levels, or with a number that is too large, for example `1e999`. The answer for the item is `invalid_item`. Before, the answer was `accepted`, and then the worker dropped the event.
+- An event cannot stop the server again and again. If the process stops two times while the worker reads or prepares one event, the worker moves that event to the dead-letter folder and continues. `/healthz` counts it under `crashed`. A stop during a call to the database does not count. `mothtrap doctor` warns when the folder has events, and `docs/ingest-health.md` tells how to send them again. Before, the worker read the same event after each restart.
+- The server rejects an event that the worker cannot read: an event with more than 128 levels, with a number that is too large, for example `1e999`, or with the key `$serde_json::private::RawValue`. The answer for the item is `invalid_item`. Before, the answer was `accepted`, and then the worker dropped the event.
 - An event with half of an emoji is stored. Some SDKs cut a long text in the middle of an emoji. Before, the server answered `202 accepted`, and then the worker dropped the event. The server now reads such a half as `\ufffd`, the replacement character.
 - The cooldown of a threshold rule applies to each issue. Before, one noisy issue stopped the alerts of the rule for all the other issues until the cooldown ended.
 - A rule with a minimum level sends an alert for an issue that starts below the level and then gets worse. Before, the rule never sent an alert for that issue.

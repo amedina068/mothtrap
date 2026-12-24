@@ -662,16 +662,12 @@ impl Worker {
             let snapshot = Arc::clone(&snapshot);
             let dir = self.state.spool().dir().to_owned();
             tokio::task::spawn_blocking(move || {
-                if let Err(error) = attempt.write(&dir) {
-                    tracing::warn!(
-                        error = &error as &dyn std::error::Error,
-                        "The worker cannot write its mark to the spool folder."
-                    );
-                }
-                let parsed = records
-                    .iter()
-                    .map(|record| parse(&record.bytes, &snapshot))
-                    .collect::<Vec<_>>();
+                let parsed = attempt.during(&dir, || {
+                    records
+                        .iter()
+                        .map(|record| parse(&record.bytes, &snapshot))
+                        .collect::<Vec<_>>()
+                });
                 (records, parsed)
             })
             .await
@@ -681,6 +677,9 @@ impl Worker {
             Err(error) => return Progress::stopped(0, error),
         };
 
+        // --- No mark is on the disk from here to the next CPU step. Put each call to the database
+        // here: a stop of the server during a wait must not count against an event.
+        //
         // The rows of the source maps come from the database before the CPU step, so the CPU step
         // reads only the files of the maps.
         let needs: Vec<Need> = parsed
@@ -693,29 +692,26 @@ impl Worker {
         if !needs.is_empty() {
             self.maps.prefetch(&needs).await;
         }
+        // --- The mark is on the disk again in this CPU step.
         let finished = {
             let maps = Arc::clone(&self.maps);
             let dir = self.state.spool().dir().to_owned();
             tokio::task::spawn_blocking(move || {
-                let mut batch = maps.batch();
-                let prepared = parsed
-                    .into_iter()
-                    .map(|result| match result? {
-                        Parsed::Event(normalized) => {
-                            let release = normalized.event.release.clone();
-                            let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
-                            finish(normalized, &snapshot, &mut resolver).map(Prepared::Event)
-                        }
-                        Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
-                    })
-                    .collect::<Vec<_>>();
-                if let Err(error) = Attempt::clear(&dir) {
-                    tracing::warn!(
-                        error = &error as &dyn std::error::Error,
-                        "The worker cannot delete its mark in the spool folder."
-                    );
-                }
-                (prepared, batch.into_used())
+                attempt.during(&dir, || {
+                    let mut batch = maps.batch();
+                    let prepared = parsed
+                        .into_iter()
+                        .map(|result| match result? {
+                            Parsed::Event(normalized) => {
+                                let release = normalized.event.release.clone();
+                                let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
+                                finish(normalized, &snapshot, &mut resolver).map(Prepared::Event)
+                            }
+                            Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
+                        })
+                        .collect::<Vec<_>>();
+                    (prepared, batch.into_used())
+                })
             })
             .await
         };
@@ -800,17 +796,32 @@ impl Worker {
         let written = tokio::task::spawn_blocking(move || {
             let written = dead_letter.write(&now, &id, &bytes);
             let spool = dead_letter.dir().parent().unwrap_or_else(|| dead_letter.dir());
-            Attempt::clear(spool).and(written)
+            if let Err(error) = Attempt::clear(spool) {
+                tracing::warn!(
+                    error = &error as &dyn std::error::Error,
+                    "The worker cannot delete its mark in the spool folder."
+                );
+            }
+            written
         })
         .await
         .unwrap_or_else(|error| Err(io::Error::other(error)));
-        tracing::error!(
-            project_id,
-            event_id,
-            tries = MAX_CRASHES,
-            moved = written.is_ok(),
-            "The process stopped each time that the worker read this event. The worker moved the event to the dead-letter folder. Report it as a bug of Mothtrap."
-        );
+        match written {
+            Ok(path) => tracing::error!(
+                project_id,
+                event_id,
+                tries = MAX_CRASHES,
+                file = %path.display(),
+                "The process stopped each time that the worker read this event. The worker moved the event to the dead-letter folder. Report it as a bug of Mothtrap."
+            ),
+            Err(error) => tracing::error!(
+                project_id,
+                event_id,
+                tries = MAX_CRASHES,
+                error = &error as &dyn std::error::Error,
+                "The process stopped each time that the worker read this event. The worker cannot write the event to the dead-letter folder, so it dropped the event. Report it as a bug of Mothtrap."
+            ),
+        }
         self.crashed = None;
         self.state.metrics().drop_events(Dropped::Crashed, 1, &now);
         if let Some(meta) = meta.filter(|meta| meta.item == RecordItem::Event) {
