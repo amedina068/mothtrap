@@ -17,19 +17,15 @@ After the upgrade, expect more alerts from these rules:
 
 Each rule sends at most 10 alerts one by one in 5 minutes for the events of the server keys, and 10 for the events of the browser keys. Then one message for each kind of key has the count of the others, so a storm sends fewer messages than v0.9.2. A regression always sends its own alert.
 
-The existing projects keep their grouping rules (version 1), so their issues do not change. A new project gets version 2. To use version 2 in an existing project, change **Grouping version** on its settings page. Then the next event of an old error can make a new issue, so expect alerts for new issues. The old issues stay as they are.
+The rules that put events into issues are new, and there is nothing to configure. After the upgrade, the old errors continue in their issues, with the same status, mute, comments, assignee and count. If an old issue mixed two causes, the first cause that comes keeps the issue, and the other cause makes a new issue with its alert.
 
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
 
-A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade. v0.9.2 knows only version 1 of the grouping, so the next event of an issue of version 2 makes a new issue there.
+A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade. After a downgrade, an old error can make a new issue, because v0.9.2 does not know the new rules.
 
 ### Added
 
 - A limit for each issue. After 100 events of one issue and one key in one minute, Mothtrap counts the next events of that issue but does not store their details. These events do not use the rate limit of the project and of the key, so the rare errors still come in during a loop. The event count, the last seen time, the charts and the threshold rules include them. The count of the users and the tags do not, so the pages show "at least" before that count. An event that opens an issue, raises its level or fires a threshold rule is always stored. The issue page says that the issue is sampled, and how many events have no details. Each project can change the limit or turn it off on its settings page.
-- Version 2 of the grouping: one cause is one issue. Each project selects its version on the settings page, and a new project gets version 2. Version 2 changes these cases:
-  - These errors no longer share an issue: the errors of functions with no name in one file (Express routes, PHP closures, timers, lambdas), of two files with the same name, of two jobs or scheduled commands that fail in the framework, and a PHP memory limit and time limit in one file.
-  - These errors no longer make more issues: a recursion of another depth, a function that a source map cannot name, a PHP closure after an upgrade to PHP 8.4, and a message with another quoted text, URL, email, host name or duration.
-  - The issue of an exception group shows a cause of the group, not only `ExceptionGroup`.
 - A notice for lost events. When the server refused or dropped events of a project in the last 24 hours, the issue list shows how many, the time of the last one, the reason and the next action. The server stores one count for each project, hour and reason for 30 days.
 - One message for an alert storm. Each rule sends the first 10 alerts of 5 minutes one by one. It counts the later alerts, and then sends one message with the count, at most 5 of the issues with the highest level, and a link to the issue list. The events of the browser keys have their own count, so a visitor of a page cannot hold the alert of a server error. The webhook body has the new type `alert.held`. Its `issue` and `event` are `null`, and `data` has `count`, `window_minutes`, `url` and `issues`. If a webhook receiver refuses an unknown type, change the receiver before the upgrade.
 - An alert for an issue that gets worse. When the level of an issue increases to the minimum level of a rule "A new issue", the rule sends one alert. A rule "A resolved issue comes back" does the same for an issue that came back. The webhook body has the new type `issue.escalation`, and `data` has `level` and `previous_level`. If a webhook receiver refuses an unknown type, change the receiver before the upgrade.
@@ -40,9 +36,14 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 
 ### Changed
 
+- One cause is one issue. The new grouping rules apply to all the projects after the upgrade, and the old issues continue. These cases change:
+  - These errors no longer share an issue: the errors of functions with no name in one file (Express routes, PHP closures, timers, lambdas), of two files with the same name, of two jobs or scheduled commands that fail in the framework with different messages, and a PHP memory limit and time limit in one file.
+  - These errors no longer make more issues: a recursion of another depth, a function that a source map cannot name, a PHP closure after an upgrade to PHP 8.4, and a message with another id, URL path, email, duration or quoted sentence.
+  - The issue of an exception group shows a cause of the group, not only `ExceptionGroup`.
+- `grouping_version` of a project in the REST API and in the MCP tools is now the version of the rules of the server: `2` for each project. The settings page does not show it.
 - The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.
 - A threshold rule with a minimum level counts only the events of that level or more severe. Before, the rule compared its level with the issue and counted all the events.
-- The entry scripts of Laravel and Django (`artisan`, `public/index.php`, `frankenphp-worker.php`, `manage.py`, `wsgi.py`, `asgi.py`) and the native frames with no file (`JSON.parse`) are not app frames in the new events. The culprit of a new issue is thus the function of the app, or the transaction, for example the name of the job. The issues of version 1 do not split. An `in_app` value from the SDK wins.
+- The entry scripts of Laravel and Django (`artisan`, `public/index.php`, `frankenphp-worker.php`, `manage.py`, `wsgi.py`, `asgi.py`) and the native frames with no file (`JSON.parse`) are not app frames in the new events. The culprit of a new issue is thus the function of the app, or the transaction, for example the name of the job. An `in_app` value from the SDK wins.
 - A link to an event that the retention deleted opens the newest event of the issue with a notice. Before, the page was 404. The REST API still answers 404.
 
 ### Fixed

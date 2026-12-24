@@ -28,9 +28,14 @@ use ingest_core::time;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// The version of the existing projects.
+/// The hashes of version 1, with the title and the culprit.
 fn group(event: &Event) -> Grouping {
-    grouping::group(event, Version::One)
+    let (fingerprint, secondary_hash) = grouping::hashes(event, Version::One);
+    Grouping {
+        fingerprint,
+        secondary_hash,
+        ..grouping::group(event)
+    }
 }
 
 /// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.

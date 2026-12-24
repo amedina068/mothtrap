@@ -13,9 +13,14 @@ use std::path::{Path, PathBuf};
 use ingest_core::grouping::{self, Grouping, Version};
 use ingest_core::model::Event;
 
-/// The version of the existing projects.
+/// The hashes of version 1, with the title and the culprit.
 fn group(event: &Event) -> Grouping {
-    grouping::group(event, Version::One)
+    let (fingerprint, secondary_hash) = grouping::hashes(event, Version::One);
+    Grouping {
+        fingerprint,
+        secondary_hash,
+        ..grouping::group(event)
+    }
 }
 
 /// One row: the file, the fingerprint and the secondary hash.

@@ -68,8 +68,7 @@ test.describe('project settings page', () => {
                 name: 'Personal data (PII)',
             }),
         ).toBeVisible();
-        // QA-non-technical-6: grouping and PII have a short explanation.
-        await expect(main.getByText(/events with one cause/)).toBeVisible();
+        // QA-non-technical-6: PII has a short explanation.
         await expect(main.getByText(/can identify a person/)).toBeVisible();
         await expect(
             main.getByRole('heading', { level: 2, name: 'Environments' }),
@@ -101,26 +100,6 @@ test.describe('project settings page', () => {
             'Settings Example renamed',
         );
         await expect(main.getByRole('radio', { name: 'Python' })).toBeChecked();
-    });
-
-    test('changes the grouping version', async ({ page }) => {
-        const project = await ownerProject(page, 'Grouping Example');
-
-        await openSettings(page, project.id);
-        const main = page.getByRole('main');
-        const version = main.getByLabel('Grouping version');
-        // A new project has the latest version.
-        await expect(version).toHaveValue('2');
-        await expect(version).toHaveAccessibleDescription(
-            /the next event of an old error can make a new issue/,
-        );
-
-        await version.selectOption('1');
-        await main.getByRole('button', { name: 'Save the settings' }).click();
-        await expect(page.getByText('Project settings saved.')).toBeVisible();
-
-        await page.reload();
-        await expect(version).toHaveValue('1');
     });
 
     test('adds and removes PII key words', async ({ page }) => {

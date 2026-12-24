@@ -277,8 +277,9 @@ A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.m
 - The map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
 - The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
-- `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays. Version 2 of the grouping does not read such a name, because it changes with each build.
+- `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
 - `pre_context`, `context_line` and `post_context` come from `sourcesContent`: 5 lines on each side.
+- When the map has the original source, the worker also reads the names of the functions and the classes around the line. The grouping and the culprit use them. The stored event does not have them.
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
 - With no map, the frames do not change, and the event has no `raw_stacktrace`.
@@ -307,40 +308,48 @@ A frame is also not in-app in these two cases:
 - **An entry script.** The file only starts the framework, so it is in each stack and tells nothing about the fault. For `php`, the files are `artisan`, `public/index.php` and `frankenphp-worker.php`. For `python`, the files are `manage.py`, `wsgi.py` and `asgi.py`. The rule applies to the code outside each function, and to `main` in `manage.py`. A function in the same file stays in-app, for example a route in `wsgi.py` or a closure in `public/index.php`.
 - **A native frame.** The frame has no `file`, no `abs_path` and no `module`, for example `JSON.parse`.
 
-A native frame is never the culprit of an issue. Version 1 of the grouping still reads the frames of these two cases as in-app frames, so its hashes do not change.
+A native frame is never the culprit of an issue.
 
 All other frames are in-app.
 
-## Grouping version 2
+## Grouping
 
-`ARCHITECTURE.md`, "Grouping", tells how the ingest finds an issue. This section gives the default hash of version 2.
+`ARCHITECTURE.md`, "Grouping", tells how the ingest finds an issue. This section gives the default hash.
 
 If the event has an in-app frame, the hash has these parts for each exception, newest frame first:
 
 - The type. An anonymous PHP class has no path: `RuntimeException@anonymous`.
 - For each in-app frame, the place and the function. A repeated frame counts one time, so the depth of a recursion does not change the hash. Line numbers do not count.
-- The place is the module, or the path of the file relative to the project. A path has no number or commit of a release folder (`releases/20261224/`), and no content hash of a JavaScript bundle. The Python module `__main__` is not a place, so the path counts.
+- The place is the module, or the path of the file relative to the project. A path has no number or commit of a release folder (`releases/20261224/`). A JavaScript bundle at a URL has no content hash in its name. A file of a server keeps its full name. The Python modules `__main__` and `__mp_main__` are not a place, so the path counts.
+- The function is the name in the frame. If a source map gives the original source, the function is the names of the function and the classes around the line, for example `CartStore.load`.
 - A function with no name in the code gives its source line, and the line that opens the function when the event has it. Examples are `<anonymous>`, a PHP closure, `<lambda>`, `Timeout._onTimeout`, a method of an anonymous class, the code outside each function, and a minified name that a source map did not resolve. A source line of more than 300 bytes is the output of a build, so it does not count.
 - If the newest in-app frame has no function name and no source line, the normalized message. The same applies to each PHP fatal error with no function name, because a memory limit and a time limit can stop the same line.
 
 `secondary_hash` has the same parts with all the frames.
 
-If the event has exceptions but no in-app frame, the hash has the type, the normalized message and the newest frame of each exception. There is no `secondary_hash`. Thus two failed jobs with the same library frames are two issues.
+If the event has exceptions but no in-app frame, the hash has the type, the normalized message, and the place and the function of each frame. There is no `secondary_hash`.
 
 If the event has no exception, the hash has the normalized message.
 
 If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
 
-The normalized message has a placeholder for each number, UUID, hex id, IP address and time, as in version 1. It also has a placeholder for each quoted text, URL, email, host name and duration. These texts stay, because they can be code:
+The normalized message has a placeholder for each number, UUID, id, IP address, time, duration and email, and for the path of a URL. It has at most about 2,048 characters, so a difference after them does not count. An id is a random text, for example a ULID, a nanoid or the end of `cus_NffrFeUfNV2Hib`. These texts stay, because they can be the cause:
 
-- The property of a V8 message: `Cannot read properties of undefined (reading 'price')`.
-- A name with dots that is not clearly a host name: `this.socket.io`, `config.app`. A name of two parts is a host name only with `.com`.
+- A quoted text with no space: `column "price"`, `'config/mail.yml'`, `{"error":"card_declined"}`. A quoted text with a space is data, so it gets a placeholder.
+- The property of a JavaScript message: `(reading 'price')`, `(evaluating 'order.total')`, `can't access property "total"`.
+- A host name, also the host of a URL: `https://pay.example.com/<path>`.
+- An HTTP status of an error: `returned 404`, `status code 500`.
+- A name with a digit: `base64_decode`, `Http2Session`, `sha256`.
 
 Known limits:
 
-- With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue.
+- With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. Two functions can also have the same short name in one bundle. Then two errors are one issue.
 - When you edit the source line of a function with no name, the next event makes a new issue.
-- When two functions with no name have the same type of error, the same source line, the same line that opens the function and the same file, their errors are one issue.
+- When two functions with no name have the same type of error, the same source line, the same line that opens the function and the same file, their errors are one issue. The event has 5 lines above the source line, so a route that opens more than 5 lines above does not count when there is no source map.
+- A browser key is public, so a visitor can send an event with the type and the message of a server error. When the server error has no in-app frame, or no frame at all, the two events go into one issue.
+- The code outside each function of one script has no function name. Two errors with the same type and the same source line in one script are one issue.
+- Two errors with no in-app frame, with the same library frames and the same message, are one issue. For example, two jobs that fail with the same message in the framework.
+- A message with a variable name of one word makes one issue for each name, for example `User 'ana' has no role`. Send a `fingerprint` to join them.
 
 ## PII rules
 

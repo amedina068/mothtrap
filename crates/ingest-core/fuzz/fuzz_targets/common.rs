@@ -1,6 +1,6 @@
 //! The helpers of the fuzz targets.
 
-use ingest_core::grouping::{self, Version};
+use ingest_core::grouping;
 use ingest_core::model::{Endpoint, Event};
 use ingest_core::normalize::Received;
 use ingest_core::scrub::Scrubber;
@@ -26,7 +26,7 @@ pub fn worker(event: Event) {
     if trim::fit(&mut event) {
         assert!(trim::size(&event) <= ingest_core::limits::MAX_EVENT_BYTES);
     }
-    let grouping = grouping::group(&event, Version::Two);
+    let grouping = grouping::group(&event);
     assert_eq!(grouping.fingerprint.len(), 64);
     // The worker writes the timestamp as `occurred_at`.
     assert!(time::parse_text(&event.timestamp).is_some(), "{}", event.timestamp);

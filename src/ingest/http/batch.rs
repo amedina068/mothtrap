@@ -1033,7 +1033,7 @@ impl Signer {
                     client_ip: self.client_ip.clone(),
                     endpoint: Endpoint::Batch,
                 };
-                signature::sign(data, batch, &received, &self.project.scrubber, self.project.grouping)
+                signature::sign(data, batch, &received, &self.project.scrubber)
             };
             let Some(signed) = self.state.sign_budget().run(self.key.0, self.state.now(), sign) else {
                 break;

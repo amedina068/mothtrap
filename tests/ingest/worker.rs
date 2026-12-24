@@ -102,7 +102,7 @@ async fn the_worker_writes_the_event_columns_and_the_issue(laravel: Application)
         );
         assert_eq!(app.count("SELECT times_seen FROM issues").await, 1);
         assert_eq!(app.count("SELECT users_seen FROM issues").await, 1);
-        assert_eq!(app.count("SELECT grouping_version FROM issues").await, 1);
+        assert_eq!(app.count("SELECT grouping_version FROM issues").await, 2);
         assert_eq!(
             app.text("SELECT CAST(first_seen AS TEXT) FROM issues").await.as_deref(),
             Some("2026-12-11 10:00:00")
@@ -270,55 +270,6 @@ async fn grouping_ignores_line_numbers_and_splits_functions(laravel: Application
 }
 
 #[laravel::test]
-async fn a_change_of_the_grouping_version_does_not_touch_the_old_issues(laravel: Application) {
-    for mut app in TestApp::all(&laravel).await {
-        let error = || error_event(&new_id(), "KeyError", "refund", 10);
-        let named = || {
-            let mut event = error_event(&new_id(), "KeyError", "checkout", 10);
-            event["fingerprint"] = json!(["checkout"]);
-            event
-        };
-        send_event(&app, &error()).await;
-        send_event(&app, &named()).await;
-        app.process().await;
-        app.exec("UPDATE issues SET status = 'resolved', resolved_at = '2026-12-11 10:00:00' WHERE culprit = 'refund'")
-            .await;
-        let old = "SELECT COUNT(*) FROM issues WHERE culprit = 'refund' AND status = 'resolved' AND times_seen = 1 \
-                   AND grouping_version = 1";
-        assert_eq!(app.count(old).await, 1);
-
-        app.exec("UPDATE projects SET grouping_version = 2, updated_at = '2026-12-11 10:00:01'")
-            .await;
-        app.reload().await;
-        for _ in 0..2 {
-            send_event(&app, &error()).await;
-            send_event(&app, &named()).await;
-        }
-        app.process().await;
-
-        // The next event of the old error makes one new issue. The old issue keeps its state.
-        assert_eq!(app.count(old).await, 1);
-        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 3);
-        assert_eq!(
-            app.count("SELECT times_seen FROM issues WHERE grouping_version = 2")
-                .await,
-            2
-        );
-        // The app selects the issue of its own fingerprint, so this issue continues.
-        assert_eq!(
-            app.count("SELECT times_seen FROM issues WHERE culprit = 'checkout'")
-                .await,
-            3
-        );
-        assert_eq!(
-            app.count("SELECT COUNT(*) FROM events JOIN issues ON issues.id = issue_id WHERE status = 'resolved'")
-                .await,
-            1
-        );
-    }
-}
-
-#[laravel::test]
 async fn the_secondary_hash_joins_an_event_with_other_in_app_flags(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
         send_event(&app, &error_event(&new_id(), "KeyError", "refund", 10)).await;
@@ -332,8 +283,8 @@ async fn the_secondary_hash_joins_an_event_with_other_in_app_flags(laravel: Appl
     }
 }
 
-/// Protocol 1.3: the worker stores the link fields of each mechanism, and the grouping does not
-/// read them. The same exceptions with no ids join the same issue.
+/// Protocol 1.3: the worker stores the link fields of each mechanism. The ids do not change the
+/// issue. The same exceptions with other ids join the same issue.
 #[laravel::test]
 async fn the_link_fields_of_an_exception_group_are_stored_and_do_not_change_the_issue(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
@@ -347,11 +298,10 @@ async fn the_link_fields_of_an_exception_group_are_stored_and_do_not_change_the_
         event["exceptions"][1]["mechanism"] =
             json!({"type": "chained", "source": "exceptions[0]", "exception_id": 1, "parent_id": 0});
         send_event(&app, &event).await;
-        let mut chain = event.clone();
-        chain["event_id"] = json!(new_id());
-        chain["exceptions"][0]["mechanism"] = json!({"type": "excepthook", "handled": false});
-        chain["exceptions"][1]["mechanism"] = json!({"type": "chained"});
-        send_event(&app, &chain).await;
+        let mut other = with_new_id(event);
+        other["exceptions"][0]["mechanism"]["exception_id"] = json!(4);
+        other["exceptions"][1]["mechanism"] = json!({"type": "chained", "exception_id": 7, "parent_id": 4});
+        send_event(&app, &other).await;
         assert_eq!(app.process().await, 2);
 
         let stored = app.payload(&group).await;
@@ -1063,7 +1013,7 @@ fn plain_event() -> app::ingest::store::NewEvent {
         tags: Vec::new(),
         fingerprint: String::new(),
         secondary_hash: None,
-        grouping_version: 1,
+        old: None,
         title: String::new(),
         culprit: None,
         key_id: 1,

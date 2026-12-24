@@ -49,7 +49,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .equals("project.id", project.id)
         .equals("project.name", "Checkout")
         .equals("project.slug", "checkout")
-        .equals("project.grouping_version", 1)
+        .missing("project.grouping_version")
         .equals("project.event_retention_days", 90)
         .equals("project.issue_limit_per_minute", 100)
         .equals("project.scrub_defaults", true)
@@ -81,7 +81,6 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
     assert_eq!(project.rate_limit_per_minute, Some(600));
     assert_eq!(project.issue_limit_per_minute, Some(50));
     assert_eq!(project.scrub_rules, Some(json!(["iban", "phone"])));
-    assert_eq!(project.grouping_version, 1);
 
     app.get(&settings)
         .acting_as(&user)
@@ -298,7 +297,6 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
             issue_limit_per_minute: Some(100),
             scrub_defaults: true,
             scrub_rules: vec!["iban".to_owned()],
-            grouping_version: 2,
         },
     )
     .await?;
@@ -351,44 +349,6 @@ async fn a_form_with_no_issue_limit_keeps_the_stored_limit(app: Application) -> 
         .assert_redirect();
 
     assert_eq!(fresh(&project).await?.issue_limit_per_minute, Some(100));
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn an_admin_changes_the_grouping_version(app: Application) -> laravel::Result<()> {
-    let (user, _, project) = project_workspace(Role::Admin).await?;
-    let settings = format!("/projects/{}/settings", project.id);
-    let send = async |version: serde_json::Value| {
-        let mut form = valid_settings();
-        form["grouping_version"] = version;
-        app.patch(&settings)
-            .acting_as(&user)
-            .from(&settings)
-            .json(form)
-            .header("x-inertia", "true")
-            .await
-    };
-
-    send(json!(2)).await.assert_redirect();
-    assert_eq!(fresh(&project).await?.grouping_version, 2);
-
-    // The form of an older page does not send the field.
-    app.patch(&settings)
-        .acting_as(&user)
-        .json(valid_settings())
-        .header("x-inertia", "true")
-        .await
-        .assert_redirect();
-    assert_eq!(fresh(&project).await?.grouping_version, 2);
-
-    for wrong in [json!(0), json!(3), json!("new"), json!(null)] {
-        send(wrong).await.assert_invalid(&["grouping_version"]);
-    }
-    assert_eq!(fresh(&project).await?.grouping_version, 2);
-
-    send(json!(1)).await.assert_redirect();
-    assert_eq!(fresh(&project).await?.grouping_version, 1);
 
     Ok(())
 }

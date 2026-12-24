@@ -16,16 +16,14 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::finish::finish;
-use crate::grouping::Version;
-use crate::model::{DebugMeta, Event, ExceptionList, FrameNotes, Level, Message, Stacktrace};
+use crate::model::{DebugMeta, Event, ExceptionList, Level, Message, Stacktrace};
 use crate::normalize::Received;
 use crate::normalize::mothtrap::{self, Batch};
 use crate::scrub::Scrubber;
 use crate::symbolicate;
 
 /// An event with more bytes has no signature, so the door does little work for a large event. A normal
-/// event of a loop has 2 to 40 KiB. An event of 64 KiB needs 1 to 8 ms, and one of 256 KiB up to
-/// 26 ms.
+/// event of a loop has 2 to 40 KiB. The worst event of 64 KiB that the tests know needs 4 ms.
 pub const MAX_SIGNED_BYTES: usize = 64 * 1024;
 
 /// The facts of an event that the worker reads to select the issue, the level, the release and the
@@ -56,20 +54,12 @@ struct BeforeMaps<'a> {
     /// The type, the message and all the fields of the frames of each exception.
     exception: &'a Option<ExceptionList>,
     stacktrace: &'a Option<Stacktrace>,
-    /// The JSON of a frame does not have its notes.
-    notes: Vec<FrameNotes>,
 }
 
 /// The signature of the `data` of an event item. `None` when there is a doubt: the event is large,
 /// or it does not pass a step of the worker. Such an event goes the usual way.
 #[must_use]
-pub fn sign(
-    data: &[u8],
-    batch: &Batch,
-    received: &Received,
-    scrubber: &Scrubber,
-    version: Version,
-) -> Option<Signature> {
+pub fn sign(data: &[u8], batch: &Batch, received: &Received, scrubber: &Scrubber) -> Option<Signature> {
     if data.len() > MAX_SIGNED_BYTES {
         return None;
     }
@@ -80,7 +70,7 @@ pub fn sign(
     } else {
         None
     };
-    let (event, grouping) = finish(event, scrubber, version).ok()?;
+    let (event, grouping) = finish(event, scrubber).ok()?;
 
     Some(Signature {
         fingerprint: grouping.fingerprint,
@@ -102,7 +92,6 @@ fn before_maps(event: &Event) -> Option<String> {
         message: &event.message,
         exception: &event.exception,
         stacktrace: &event.stacktrace,
-        notes: event.frames().map(|frame| frame.notes).collect(),
     })
     .ok()
 }

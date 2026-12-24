@@ -1,19 +1,20 @@
-//! The grouping of events into issues. `projects.grouping_version` selects the rules. `version_2`
-//! has the rules of a new project. This file has version 1, the rules of the projects from before
-//! version 2. Their issues have its hashes, so version 1 never changes.
+//! The grouping of events into issues. `version_2` has the rules. The `fingerprint` of the SDK wins,
+//! and `{{ default }}` in it expands to the default hash.
 //!
-//! In the two versions, the `fingerprint` of the SDK wins. Version 1 has this order:
+//! The issues of the projects have the hashes, so a change of a hash needs a new version. This file
+//! also has version 1, the rules of the issues from before version 2. The ingest runs it only to find
+//! such an issue (`Old`). The issue then takes the new hash, so the owner sees one list of issues with
+//! no choice and no step. Version 1 never changes. It has this order:
 //!
-//! 1. The SDK `fingerprint`. `{{ default }}` expands to the default hash.
+//! 1. The SDK `fingerprint`.
 //! 2. The exception type plus the in-app frames. Each frame gives its module
 //!    or file basename and its function. Line numbers do not count. A second
 //!    hash of all the frames lets an event join an issue when only the
 //!    in-app flags changed.
 //! 3. The exception type plus the normalized message.
 //!
-//! The hashes are SHA-256 as 64 lowercase hex characters. The input of each
-//! hash starts with the grouping version, so version 2 makes new hashes and
-//! does not change the issues of version 1.
+//! The hashes are SHA-256 as 64 lowercase hex characters. The input of each default hash starts with
+//! the version, so a hash of version 2 is never a hash of version 1.
 //!
 //! PHP 8.4 and later put the place of a closure into its name, for example
 //! `{closure:App\Svc::call():9}` or `{closure:/srv/app/routes/web.php:13}`.
@@ -31,27 +32,23 @@ use sha2::{Digest, Sha256};
 
 use crate::model::{Event, Exception, Frame, Level};
 use crate::normalize::cut_owned;
+use crate::scope::Scope;
 
-/// The rules that make the hashes. `projects.grouping_version` selects them.
+/// The rules that make the hashes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Version {
-    /// The rules of the projects from before version 2. Their hashes never change.
+    /// The rules of the issues from before version 2.
     One,
-    /// The rules of a new project: one cause is one issue.
+    /// One cause is one issue.
     Two,
 }
 
 impl Version {
-    /// The version of a new project.
-    pub const LATEST: Self = Self::Two;
+    /// The version of each new event.
+    pub const CURRENT: Self = Self::Two;
 
-    /// The version with this number. A number that this server does not know is the latest version.
-    pub fn from_number(number: i64) -> Self {
-        if number <= 1 { Self::One } else { Self::LATEST }
-    }
-
-    /// The value of `projects.grouping_version`.
-    pub const fn number(self) -> i64 {
+    /// The value of `issues.grouping_version`.
+    pub const fn number(self) -> i16 {
         match self {
             Self::One => 1,
             Self::Two => 2,
@@ -87,23 +84,53 @@ const CLOSURE_PREFIX: &str = "{closure:";
 /// The name of a PHP closure before PHP 8.4.
 const CLOSURE: &str = "{closure}";
 
-/// Computes the hashes, the title and the culprit of an event. The rules
-/// are at the top of this module.
-pub fn group(event: &Event, version: Version) -> Grouping {
-    let (fingerprint, secondary_hash) = hashes(event, version);
+/// Computes the hashes, the title and the culprit of an event.
+pub fn group(event: &Event) -> Grouping {
+    let (fingerprint, secondary_hash) = hashes(event, Version::CURRENT);
     Grouping {
         fingerprint,
         secondary_hash,
-        title: title(event, version),
-        culprit: culprit(event, version),
+        title: title(event),
+        culprit: culprit(event),
         level: event.level,
     }
 }
 
+/// The parts of an event that version 1 reads. The worker keeps them until it knows if the event has
+/// an issue, so an event of a known issue does not pay for the old hashes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Old(Box<Event>);
+
+impl Old {
+    /// Keeps the exceptions, the message and the fingerprint, and frees the large fields.
+    pub fn new(mut event: Event) -> Self {
+        for frame in event.frames_mut() {
+            frame.vars = None;
+            frame.pre_context = None;
+            frame.context_line = None;
+            frame.post_context = None;
+        }
+        event.breadcrumbs = None;
+        event.request = None;
+        event.contexts = None;
+        event.extra = None;
+        event.modules = None;
+        event.raw_stacktrace = None;
+        for exception in event.exception.iter_mut().flat_map(|list| &mut list.values) {
+            exception.raw_stacktrace = None;
+        }
+        Self(Box::new(event))
+    }
+
+    /// The fingerprint and the secondary hash of version 1.
+    pub fn hashes(&self) -> (String, Option<String>) {
+        hashes(&self.0, Version::One)
+    }
+}
+
 /// The fingerprint and the secondary hash. A fingerprint of the app has the same hash in the two
-/// versions, because the version changes only the default hash. So its issue continues after a
-/// change of the version.
-fn hashes(event: &Event, version: Version) -> (String, Option<String>) {
+/// versions, because the version changes only the default hash.
+pub fn hashes(event: &Event, version: Version) -> (String, Option<String>) {
     let (default_hash, frames_hash) = match version {
         Version::One => default_hashes(event),
         Version::Two => version_2::hashes(event),
@@ -293,7 +320,8 @@ static PLACEHOLDERS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
 });
 
 /// Replaces the variable parts of a message: times, UUIDs, IP addresses, hex
-/// ids and numbers.
+/// ids and numbers. Version 1 uses this function and its patterns, so they must
+/// not change. Version 2 has its own rules in `message.rs`.
 pub fn normalize_message(message: &str) -> String {
     let mut text = message.to_owned();
     for (pattern, placeholder) in PLACEHOLDERS.iter() {
@@ -304,18 +332,9 @@ pub fn normalize_message(message: &str) -> String {
     text
 }
 
-/// The exception that names the issue. In version 2, the issue of an exception group has the name of
-/// a cause, because each group has the same type and message.
-fn main_exception(event: &Event, version: Version) -> Option<&Exception> {
-    match version {
-        Version::One => event.exception.as_ref()?.values.last(),
-        Version::Two => version_2::main_exception(event),
-    }
-}
-
 /// `Type: value` for an exception, or the message.
-fn title(event: &Event, version: Version) -> String {
-    let title = match main_exception(event, version) {
+fn title(event: &Event) -> String {
+    let title = match version_2::main_exception(event) {
         Some(value) => match (&value.ty, &value.value) {
             (Some(ty), Some(value)) => format!("{ty}: {value}"),
             (Some(ty), None) => ty.clone(),
@@ -333,9 +352,10 @@ fn title(event: &Event, version: Version) -> String {
 }
 
 /// The function, else the module, else the file of the newest in-app frame. Else the transaction.
-/// Version 2 does not show a function name of a build, for example `d5`.
-pub fn culprit(event: &Event, version: Version) -> Option<String> {
-    let frames: &[Frame] = match main_exception(event, version) {
+/// A function name of a build, for example `d5`, does not show. The name from the original source
+/// does, for example `CartStore.load`.
+pub fn culprit(event: &Event) -> Option<String> {
+    let frames: &[Frame] = match version_2::main_exception(event) {
         Some(value) => frames_of(value),
         None => event
             .stacktrace
@@ -348,10 +368,13 @@ pub fn culprit(event: &Event, version: Version) -> Option<String> {
         .rev()
         .find(|frame| frame.in_app)
         .and_then(|frame| {
+            if let Some(name) = frame.notes.scope.as_ref().and_then(Scope::name) {
+                return Some(name);
+            }
             frame
                 .function
                 .as_deref()
-                .filter(|_| version == Version::One || !frame.notes.build_name)
+                .filter(|_| !frame.notes.build_name)
                 .map(|function| short_closure_paths(function, project_root(frames)))
                 .or_else(|| frame.module.clone())
                 .or_else(|| frame.filename.clone())
@@ -400,11 +423,16 @@ fn short_closure_paths(name: &str, root: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::FrameNotes;
-    use crate::model::{Endpoint, ExceptionList, Message, Protocol, Source, Stacktrace};
+    use crate::model::{Endpoint, ExceptionList, FrameNotes, Message, Protocol, Source, Stacktrace};
 
+    /// The hashes of version 1, and the title and the culprit.
     fn group(event: &Event) -> Grouping {
-        super::group(event, Version::One)
+        let (fingerprint, secondary_hash) = hashes(event, Version::One);
+        Grouping {
+            fingerprint,
+            secondary_hash,
+            ..super::group(event)
+        }
     }
 
     fn frame(module: &str, function: &str, line: u64, in_app: bool) -> Frame {

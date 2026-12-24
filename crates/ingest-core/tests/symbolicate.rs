@@ -208,9 +208,42 @@ fn the_grouping_of_symbolicated_events_is_the_same_across_bundle_names() {
     );
 
     assert_eq!(
-        grouping::group(&first, Version::One).fingerprint,
-        grouping::group(&second, Version::One).fingerprint
+        grouping::hashes(&first, Version::One),
+        grouping::hashes(&second, Version::One)
     );
+}
+
+/// A map can have no original source, and a source with all its code on one line opens no scope. Then
+/// the name in the bundle tells the function, but only when a person wrote it.
+#[test]
+fn a_name_that_a_person_wrote_counts_when_the_source_gives_no_scope() {
+    let one_line = "class UsersService { findProfile() { query(); } findInvoices() { query(); } }";
+    let hash = |source: Option<&str>, function: &str| {
+        let mut builder = sourcemap::SourceMapBuilder::new(None);
+        builder.add(0, 0, 0, 0, Some("src/users.js"), None, false);
+        builder.set_source_contents(0, source);
+        let mut bytes = Vec::new();
+        builder.into_sourcemap().to_writer(&mut bytes).unwrap();
+        let map = Arc::new(symbolicate::parse(&bytes).unwrap());
+
+        let mut event = js_event(json!({ "exception": { "values": [{
+            "type": "Error",
+            "value": "No row",
+            "stacktrace": { "frames": [
+                { "abs_path": URL, "filename": URL, "lineno": 1, "colno": 1, "in_app": true, "function": function },
+            ] },
+        }] } }));
+        let mut maps = ByName(HashMap::from([("~/build/assets/app-3f9c2a1b.js".to_owned(), map)]));
+        assert_eq!(symbolicate::symbolicate(&mut event, &mut maps), 1);
+        grouping::group(&event).fingerprint
+    };
+    for source in [None, Some(one_line)] {
+        let [profile, invoices] =
+            ["UsersService.findProfile", "UsersService.findInvoices"].map(|name| hash(source, name));
+        assert_ne!(profile, invoices, "{source:?}");
+        assert_eq!(hash(source, "t"), hash(source, "nt"), "{source:?}");
+    }
+    assert_eq!(hash(Some(one_line), "e.abc"), hash(Some(one_line), "xyz"));
 }
 
 #[test]

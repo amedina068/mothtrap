@@ -3,9 +3,10 @@
 These events are what the published SDKs sent to a local server on 2026-12-24: PHP 0.8.0, Laravel 0.7.0, JavaScript 0.6.0 and Python 0.3.0. The tests of the grouping read them.
 
 - `node.jsonl`, `browser.jsonl`, `laravel.jsonl`, `php.jsonl` and `python.jsonl` have one event on each line.
-- `case` is the name of the test case. `cause` is the name of the cause. In one case, the events with one cause must be one issue in version 2, and the events with two causes must be two issues.
+- `builds.jsonl` has the errors of apps that a compiler or a bundler built, sent by the JavaScript SDK.
+- `case` is the name of the test case. `cause` is the name of the cause. In one case, the events with one cause must be one issue, and the events with two causes must be two issues.
 - `sdk` and `data` are the values of the batch. The files have no breadcrumbs, no contexts and no source lines of libraries, because the grouping does not read them.
-- `maps/` has the source maps of the three builds of `browser.jsonl`. The file name is the release, `~`, and the name of the map.
-- `version-1.json` has the version 1 hashes that `main` gave at 620b7c35, before the server had version 2. Do not write this file again: the issues of the existing projects have these hashes.
+- `maps/` has the source maps of `browser.jsonl` and `builds.jsonl`. The file name is the release, `~`, and the name of the map.
+- `pinned.jsonl` has its own events, each with its hashes of version 1 and version 2. `maps` is true when the event runs with the source maps. `main` gave the hashes of version 1 at 620b7c35, before the server had version 2. The last lines are the events of `builds.jsonl`, which are newer than 620b7c35. The same code of version 1 gave their hashes. Do not change a line: the issues of the projects have these hashes. A new version of the rules adds a new field.
 
 The apps ran at the neutral paths `/srv/shop`, `/srv/shop/releases/1` and `/srv/shop/releases/2`. The folder of the Python libraries is `/srv/venv` in the file.

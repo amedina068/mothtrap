@@ -1,8 +1,7 @@
 //! The writes of the settings of a project: the name, the platform, the retention, the rate
-//! limit, the limit for each issue, the PII rules, the grouping version and the hidden
-//! environments. The settings page writes all the general settings with `update_settings`. The REST
-//! API and the admin MCP tool `set-setting` change only the fields of the request with
-//! `patch_settings`. They cannot change the grouping version.
+//! limit, the limit for each issue, the PII rules and the hidden environments. The settings page writes all the general
+//! settings with `update_settings`. The REST API and the admin MCP tool `set-setting` change only
+//! the fields of the request with `patch_settings`.
 //!
 //! `projects.scrub_rules` is a JSON array of key words. The ingest adds each word to the
 //! sensitive key words of the default PII rules (docs/event-model.md, "PII rules").
@@ -24,8 +23,6 @@ pub struct Settings {
     pub issue_limit_per_minute: Option<i32>,
     pub scrub_defaults: bool,
     pub scrub_rules: Vec<String>,
-    /// The next events use this version. The old issues do not change.
-    pub grouping_version: i16,
 }
 
 pub async fn update_settings(project: &mut Project, settings: Settings) -> laravel::Result<()> {
@@ -41,7 +38,6 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
         issue_limit_per_minute: settings.issue_limit_per_minute,
         scrub_defaults: settings.scrub_defaults,
         scrub_rules,
-        grouping_version: settings.grouping_version,
     })
     .await
 }

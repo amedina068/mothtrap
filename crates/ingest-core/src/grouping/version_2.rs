@@ -5,12 +5,17 @@
 //! The hash reads these facts:
 //!
 //! - The type of each exception, and each frame of the app: its place and its function.
+//! - A source map with the original source gives the function and the classes around it
+//!   (`crate::scope`), so the names of the build do not count.
 //! - A function with no name gives its source line, and the line that opens the function. If the
 //!   newest frame has no name and no source line, the message goes into the hash.
-//! - An event with no frame of the app gives the message of each exception and its newest frame. It
+//! - An event with no frame of the app gives the message and all the frames of each exception. It
 //!   has no second hash, so its library frames never join it to an issue.
 //!
 //! A repeated frame counts one time, so the depth of a recursion does not change the hash.
+//!
+//! The issues of the projects have these hashes. If a change of this file or of `message.rs` changes
+//! a hash, it needs a new version of the grouping. `tests/grouping_pinned.rs` tests it.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -21,8 +26,9 @@ use super::{frames_of, lower_hex, message, message_text};
 use crate::model::{Event, Exception, Frame};
 use crate::normalize::mothtrap::javascript_module;
 
-/// The module that Python gives to the script that it runs. It names no file.
-const PYTHON_MAIN: &str = "__main__";
+/// The modules that Python gives to the script that it runs, also in a child process of
+/// `multiprocessing`. They name no file.
+const PYTHON_MAIN: [&str; 2] = ["__main__", "__mp_main__"];
 
 /// The mark of an anonymous class in the PHP names `RuntimeException@anonymous` and
 /// `Rule@anonymous/srv/app/a.php:3$0::check`.
@@ -123,12 +129,13 @@ fn needs_message(value: &Exception, code: &Code<'_>) -> bool {
     matches!(code, Code::Line { line, .. } if fatal || line.is_none())
 }
 
-/// The parts of one exception of an event with no frame of the app. The message is in the hash, so
-/// the source line of a library adds only noise.
+/// The parts of one exception of an event with no frame of the app. The errors of a library often
+/// have one newest frame, for example the function that runs each query, so all the frames count. The
+/// message is in the hash, so the source line of a library adds only noise.
 fn library_error(value: &Exception) -> Vec<String> {
     let mut parts = vec![type_part(value), message_part(value)];
-    let newest = frames_of(value).iter().rev().find(|frame| place(frame).is_some());
-    parts.extend(newest.map(|frame| {
+    let mut seen = HashSet::new();
+    for frame in frames_of(value).iter().rev().filter(|frame| place(frame).is_some()) {
         let code = match Code::of(frame) {
             Code::Line { name, .. } => Code::Line {
                 name,
@@ -137,8 +144,11 @@ fn library_error(value: &Exception) -> Vec<String> {
             },
             named @ Code::Name(_) => named,
         };
-        frame_part(frame, &code)
-    }));
+        let part = frame_part(frame, &code);
+        if seen.insert(part.clone()) {
+            parts.push(part);
+        }
+    }
     parts
 }
 
@@ -163,12 +173,12 @@ fn frame_part(frame: &Frame, code: &Code<'_>) -> String {
 
 /// What the hash knows about the code of a frame.
 enum Code<'a> {
-    /// The name of the function.
-    Name(&'a str),
+    /// The name of the function, with the names around it when a source map gives them.
+    Name(Cow<'a, str>),
     /// The function has no name that stays the same in each build. So the source line of the frame
     /// tells which function it is.
     Line {
-        /// The method of an anonymous class, or an empty text.
+        /// The method of an anonymous class, the names around the function, or an empty text.
         name: Cow<'a, str>,
         line: Option<&'a str>,
         /// The line that opens the function.
@@ -178,13 +188,25 @@ enum Code<'a> {
 
 impl<'a> Code<'a> {
     fn of(frame: &'a Frame) -> Self {
+        if let Some(scope) = &frame.notes.scope {
+            let name = Cow::Owned(scope.parts.join("\n"));
+            return if scope.named {
+                Self::Name(name)
+            } else {
+                Self::Line {
+                    name,
+                    line: source_line(frame.context_line.as_deref()),
+                    start: None,
+                }
+            };
+        }
         let name = frame.function.as_deref().unwrap_or("");
         let name = if has_no_name(name) || frame.notes.build_name {
             Cow::Borrowed("")
         } else if name.contains(ANONYMOUS_CLASS) {
             plain_class(name)
         } else {
-            return Self::Name(name);
+            return Self::Name(Cow::Borrowed(name));
         };
         let line = source_line(frame.context_line.as_deref());
         Self::Line {
@@ -249,15 +271,30 @@ fn function_start(frame: &Frame) -> Option<&str> {
 
 /// The module, or the path of the file with no name of a build or of a release folder. `None` for a
 /// frame of native code.
+///
+/// A bundle at a URL has the hash of its content in its name, for example `app-BSAFX8RB.js`. A server
+/// file does not: `user-SignedUp.js` and `user-LoggedIn.js` are two files.
 fn place(frame: &Frame) -> Option<Cow<'_, str>> {
-    if let Some(module) = frame.module.as_deref().filter(|module| *module != PYTHON_MAIN) {
+    let path = frame.filename.as_deref().or(frame.abs_path.as_deref());
+    let path = path.map(|path| path.split(['?', '#']).next().unwrap_or(path));
+    let script = path.filter(|path| SCRIPT_EXTENSIONS.iter().any(|extension| path.ends_with(extension)));
+    let module = frame.module.as_deref().filter(|module| !PYTHON_MAIN.contains(module));
+    // The ingest gives a module with no hash to each script of a browser. Only a URL can have it.
+    let of_the_ingest = |module: &str| {
+        let url = frame.abs_path.as_deref().or(frame.filename.as_deref());
+        url.is_some_and(|url| !is_web_url(url) && javascript_module(url).as_deref() == Some(module))
+    };
+    if let Some(module) = module.filter(|module| script.is_none() || !of_the_ingest(module)) {
         return Some(Cow::Borrowed(module));
     }
-    let path = frame.filename.as_deref().or(frame.abs_path.as_deref())?;
-    let path = path.split(['?', '#']).next().unwrap_or(path);
-    let script = SCRIPT_EXTENSIONS.iter().any(|extension| path.ends_with(extension));
-    let module = script.then(|| javascript_module(path)).flatten();
-    Some(plain_release(module.map_or(Cow::Borrowed(path), Cow::Owned)))
+    let module = script.filter(|path| is_web_url(path)).and_then(javascript_module);
+    module
+        .map_or_else(|| path.map(Cow::Borrowed), |module| Some(Cow::Owned(module)))
+        .map(plain_release)
+}
+
+fn is_web_url(path: &str) -> bool {
+    path.contains("://") && !path.contains("file://")
 }
 
 /// The path with no number of a release: `/srv/app/releases/20261224/a.php` becomes

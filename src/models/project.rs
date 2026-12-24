@@ -13,8 +13,6 @@ pub struct Project {
     pub slug: String,
     pub platform: Option<String>,
     #[default]
-    pub grouping_version: i16,
-    #[default]
     pub scrub_defaults: bool,
     pub scrub_rules: Option<serde_json::Value>,
     pub rate_limit_per_minute: Option<i32>,

@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 /// The files of `tests/fixtures/grouping` with events, one JSON object on each line.
-pub const FILES: [&str; 5] = ["browser", "laravel", "node", "php", "python"];
+pub const FILES: [&str; 6] = ["browser", "builds", "laravel", "node", "php", "python"];
 
 /// One event of an SDK. Two events with the same `case` and the same `cause` must be one issue.
 #[derive(Debug, Clone, Deserialize)]

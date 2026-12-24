@@ -9,7 +9,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ingest_core::finish::finish;
-use ingest_core::grouping::Version;
 use ingest_core::model::{Endpoint, Level};
 use ingest_core::normalize::Received;
 use ingest_core::normalize::mothtrap::{self, Batch};
@@ -57,15 +56,15 @@ fn scrubber() -> Scrubber {
     Scrubber::new(true, Some(&json!([{ "type": "pattern", "value": "ana|luis" }])))
 }
 
-fn signature(data: &Value, version: Version) -> Option<Signature> {
-    sign(data.to_string().as_bytes(), &batch(), &received(), &scrubber(), version)
+fn signature(data: &Value) -> Option<Signature> {
+    sign(data.to_string().as_bytes(), &batch(), &received(), &scrubber())
 }
 
 /// The hashes that select the issue, and the level, the release and the environment that count.
 type Issue = (String, Option<String>, Level, Option<String>, Option<String>);
 
 /// The result of the worker with the maps. `None` when the worker drops the event.
-fn issue(data: &Value, maps: Option<&Arc<SourceMap>>, version: Version) -> Option<Issue> {
+fn issue(data: &Value, maps: Option<&Arc<SourceMap>>) -> Option<Issue> {
     let raw: Value = serde_json::from_str(&data.to_string()).unwrap();
     let mut event = mothtrap::normalize(&raw, &batch(), &received()).ok()?;
     match maps {
@@ -75,7 +74,7 @@ fn issue(data: &Value, maps: Option<&Arc<SourceMap>>, version: Version) -> Optio
         }
         None => symbolicate::symbolicate(&mut event, &mut NoMaps),
     };
-    let (event, grouping) = finish(event, &scrubber(), version).ok()?;
+    let (event, grouping) = finish(event, &scrubber()).ok()?;
     Some((
         grouping.fingerprint,
         grouping.secondary_hash,
@@ -240,15 +239,6 @@ fn events() -> Vec<Value> {
 
 #[test]
 fn one_signature_is_always_one_issue() {
-    one_signature_is_one_issue(Version::One);
-}
-
-#[test]
-fn one_signature_is_always_one_issue_in_version_2() {
-    one_signature_is_one_issue(Version::Two);
-}
-
-fn one_signature_is_one_issue(version: Version) {
     let map = map();
     let mut issues: HashMap<Signature, (Value, [Option<Issue>; 2])> = HashMap::new();
     let (mut shared, mut unsigned) = (0, 0);
@@ -262,8 +252,8 @@ fn one_signature_is_one_issue(version: Version) {
                 std::iter::once(event.clone())
                     .chain(variants(&event))
                     .map(|data| {
-                        let result = [issue(&data, None, version), issue(&data, Some(map), version)];
-                        (signature(&data, version), result, data)
+                        let result = [issue(&data, None), issue(&data, Some(map))];
+                        (signature(&data), result, data)
                     })
                     .collect::<Vec<_>>()
             })
@@ -302,12 +292,7 @@ fn the_events_of_a_loop_have_one_signature() {
         next["timestamp"] = json!("2026-12-23T10:00:01Z");
         next["user"] = json!({ "id": 8 });
         next["extra"] = json!({ "nested": [1, 2, 3] });
-        for version in [Version::One, Version::Two] {
-            assert_eq!(
-                signature(&event, version).expect("a signature"),
-                signature(&next, version).unwrap()
-            );
-        }
+        assert_eq!(signature(&event).expect("a signature"), signature(&next).unwrap());
     }
 
     // The message does not select the issue of an error with app frames.
@@ -316,32 +301,15 @@ fn the_events_of_a_loop_have_one_signature() {
             { "file": "app/Pay.php", "function": "pay", "in_app": true }
         ]}]})
     };
-    for version in [Version::One, Version::Two] {
-        assert_eq!(
-            signature(&pay("Order 17 of eva failed"), version),
-            signature(&pay("Card of max declined"), version)
-        );
-    }
-}
-
-/// The JSON of a frame does not tell why the frame is not a frame of the app, and version 1 reads
-/// the reason after the source maps.
-#[test]
-fn the_reason_of_a_frame_outside_the_app_is_in_the_signature() {
-    let native = json!({ "function": "JSON.parse" });
-    let library = json!({ "function": "JSON.parse", "in_app": false });
-    let bundle =
-        json!({ "file": "app.js", "abs_path": BUNDLE, "function": "n", "line": 1, "column": 9, "in_app": false });
-    let of = |first: &Value, last: &Value| error("javascript", &json!([first, bundle, last]));
-    assert_ne!(
-        signature(&of(&native, &library), Version::One).unwrap(),
-        signature(&of(&library, &native), Version::One).unwrap()
+    assert_eq!(
+        signature(&pay("Order 17 of eva failed")),
+        signature(&pay("Card of max declined"))
     );
 }
 
 #[test]
 fn a_doubt_gives_no_signature() {
-    let of = |text: &str| sign(text.as_bytes(), &batch(), &received(), &scrubber(), Version::Two);
+    let of = |text: &str| sign(text.as_bytes(), &batch(), &received(), &scrubber());
 
     assert!(of("{}").is_some());
     assert!(of("[]").is_none());

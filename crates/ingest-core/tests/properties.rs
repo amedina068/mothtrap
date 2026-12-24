@@ -15,9 +15,14 @@ use proptest::collection::{btree_map, vec};
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 
-/// The version of the existing projects.
+/// The hashes of version 1, with the title and the culprit.
 fn group(event: &Event) -> Grouping {
-    grouping::group(event, Version::One)
+    let (fingerprint, secondary_hash) = grouping::hashes(event, Version::One);
+    Grouping {
+        fingerprint,
+        secondary_hash,
+        ..grouping::group(event)
+    }
 }
 
 /// The words of the default rule 3, as in `scrub.rs`.

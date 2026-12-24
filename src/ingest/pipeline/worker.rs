@@ -2,6 +2,7 @@
 //! computes the grouping, and writes the events to the database in batches.
 //! One batch is one transaction.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{self, BatchResult, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
 use ingest_core::finish::{self, FinishError};
-use ingest_core::grouping::Grouping;
+use ingest_core::grouping::{Grouping, Old};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
@@ -274,7 +275,7 @@ pub struct Normalized {
 /// This is the CPU work of the worker. It does no I/O.
 pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<Prepared, DropReason> {
     match parse(bytes, snapshot)? {
-        Parsed::Event(normalized) => finish(normalized, snapshot, &mut NoMaps).map(Prepared::Event),
+        Parsed::Event(normalized) => finish(normalized, snapshot, &mut NoMaps, false).map(Prepared::Event),
         Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
     }
 }
@@ -316,8 +317,14 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
 }
 
 /// Applies the source maps to one normalized event, then scrubs and groups it
-/// (`ingest_core::finish`).
-pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps) -> Result<NewEvent, DropReason> {
+/// (`ingest_core::finish`). `old_issues` is true when the project can have an issue with a hash of the
+/// old rules.
+pub fn finish(
+    normalized: Normalized,
+    snapshot: &Snapshot,
+    maps: &mut impl Maps,
+    old_issues: bool,
+) -> Result<NewEvent, DropReason> {
     let Normalized {
         project_id,
         key_id,
@@ -329,17 +336,17 @@ pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps)
     let project = snapshot.project(project_id).ok_or(DropReason::NoProject)?;
     symbolicate::symbolicate(&mut event, maps);
 
-    let (event, grouping) =
-        finish::finish(event, &project.scrubber, project.grouping).map_err(|error| match error {
-            FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
-            FinishError::TooLarge => DropReason::TooLarge,
-        })?;
-    let new = new_event(&event, grouping, project_id, project.grouping.number(), &received_at)?;
+    let (event, grouping) = finish::finish(event, &project.scrubber).map_err(|error| match error {
+        FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
+        FinishError::TooLarge => DropReason::TooLarge,
+    })?;
+    let new = new_event(&event, grouping, project_id, &received_at)?;
     Ok(NewEvent {
         key_id,
         browser,
         others,
         issue_limit: project.issue_limit_per_minute,
+        old: old_issues.then(|| Old::new(event)),
         ..new
     })
 }
@@ -361,7 +368,6 @@ fn new_event(
     event: &Event,
     grouping: Grouping,
     project_id: i64,
-    grouping_version: i64,
     received_at: &DateTime<Utc>,
 ) -> Result<NewEvent, DropReason> {
     // The shared codec of `events.payload`, the same one that the pages read with.
@@ -389,7 +395,7 @@ fn new_event(
             .collect(),
         fingerprint: grouping.fingerprint,
         secondary_hash: grouping.secondary_hash,
-        grouping_version,
+        old: None,
         title: grouping.title,
         culprit: grouping.culprit,
         key_id: 0,
@@ -529,6 +535,9 @@ pub struct Worker {
     stored: StoredCounts,
     /// The ids of the last two minutes, for the retries of the SDKs.
     recent: RecentIds,
+    /// If each project has issues with a hash of the old rules. The worker asks the database one time
+    /// for each project. A new issue never has such a hash, so `false` stays correct.
+    old_issues: BTreeMap<i64, bool>,
 }
 
 impl Worker {
@@ -544,6 +553,7 @@ impl Worker {
             unfinished: false,
             stored: StoredCounts::default(),
             recent: RecentIds::default(),
+            old_issues: BTreeMap::new(),
         }
     }
 
@@ -668,6 +678,7 @@ impl Worker {
         if !needs.is_empty() {
             self.maps.prefetch(&needs).await;
         }
+        let old_issues = self.projects_with_old_issues(&parsed).await;
         let finished = {
             let maps = Arc::clone(&self.maps);
             tokio::task::spawn_blocking(move || {
@@ -678,7 +689,8 @@ impl Worker {
                         Parsed::Event(normalized) => {
                             let release = normalized.event.release.clone();
                             let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
-                            finish(normalized, &snapshot, &mut resolver).map(Prepared::Event)
+                            let old = old_issues.contains(&normalized.project_id);
+                            finish(normalized, &snapshot, &mut resolver, old).map(Prepared::Event)
                         }
                         Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
                     })
@@ -747,6 +759,34 @@ impl Worker {
             }
         }
         done
+    }
+
+    /// The projects of the events that have issues with a hash of the old rules. When the database
+    /// does not answer, a project counts as one of them, and the next batch asks again.
+    async fn projects_with_old_issues(&mut self, parsed: &[Result<Parsed, DropReason>]) -> BTreeSet<i64> {
+        let mut found = BTreeSet::new();
+        for result in parsed {
+            let Ok(Parsed::Event(Normalized { project_id, .. })) = result else {
+                continue;
+            };
+            if found.contains(project_id) {
+                continue;
+            }
+            let old = match self.old_issues.get(project_id) {
+                Some(old) => *old,
+                None => match within(WRITE_TIMEOUT, store::has_old_issues(*project_id)).await {
+                    Ok(old) => {
+                        self.old_issues.insert(*project_id, old);
+                        old
+                    }
+                    Err(_) => true,
+                },
+            };
+            if old {
+                found.insert(*project_id);
+            }
+        }
+        found
     }
 
     /// Writes the events of a batch. `indexes[i]` is the record of

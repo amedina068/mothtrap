@@ -24,7 +24,6 @@ export type ProjectSettings = {
     issue_limit_per_minute: number | null;
     scrub_defaults: boolean;
     scrub_rules: string[];
-    grouping_version: number;
 };
 
 /** Why the server did not store an event. */

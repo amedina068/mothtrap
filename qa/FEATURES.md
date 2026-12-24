@@ -585,7 +585,7 @@ QA steps:
 
 - Role: every user can see them. Owner and admin change them.
 - Location: `<url>/projects/<id>/settings`.
-- Must do: change the name, the platform, the event retention, the rate limit, the grouping version and the PII rules. Delete the project after a typed confirmation.
+- Must do: change the name, the platform, the event retention, the rate limit and the PII rules. Delete the project after a typed confirmation.
 
 QA steps:
 
@@ -594,10 +594,9 @@ QA steps:
 3. Set "Event retention (days)" to 0, then to 3651. Expected: an error for each value.
 4. Set the retention to 30 and the rate limit to 500. Click "Save the settings". Expected: "Project settings saved." The values stay after a reload.
 5. Clear the rate limit. Save. Expected: no limit.
-6. Look at "Grouping version" of a new project. Expected: "Version 2 (new projects)", and a text that says what a change does to the issues. Select version 1 and save. Expected: the value stays after a reload, and the issue list does not change.
-7. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete" is disabled until the name matches.
-8. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The keys of the project get `403 invalid_key` from the ingest.
-9. As the member, open "Settings". Expected: disabled fields and "Only an admin or an owner can change these settings." No delete section.
+6. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete" is disabled until the name matches.
+7. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The keys of the project get `403 invalid_key` from the ingest.
+8. As the member, open "Settings". Expected: disabled fields and "Only an admin or an owner can change these settings." No delete section.
 
 ---
 

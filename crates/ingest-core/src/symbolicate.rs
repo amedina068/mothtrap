@@ -14,6 +14,7 @@ use crate::limits::{MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_PATH_CHARS, M
 use crate::model::{Event, Frame, FrameNotes, Stacktrace};
 use crate::normalize::cut;
 use crate::normalize::mothtrap::javascript_module;
+use crate::scope::{Scope, Scopes};
 
 /// The most debug images that the model keeps.
 pub const MAX_DEBUG_IMAGES: usize = 100;
@@ -141,12 +142,14 @@ pub fn symbolicate(event: &mut Event, maps: &mut impl Maps) -> usize {
         return 0;
     }
     let debug_ids = debug_ids(event);
+    let mut scopes = Scopes::default();
     let mut changed = 0;
 
+    // The last exception is the most important one, so it has the first part of the work...
     if let Some(list) = event.exception.as_mut() {
-        for exception in &mut list.values {
+        for exception in list.values.iter_mut().rev() {
             if let Some(stack) = exception.stacktrace.as_mut()
-                && let Some((raw, count)) = symbolicate_stack(stack, &debug_ids, maps)
+                && let Some((raw, count)) = symbolicate_stack(stack, &debug_ids, maps, &mut scopes)
             {
                 exception.raw_stacktrace = Some(raw);
                 changed += count;
@@ -154,7 +157,7 @@ pub fn symbolicate(event: &mut Event, maps: &mut impl Maps) -> usize {
         }
     }
     if let Some(stack) = event.stacktrace.as_mut()
-        && let Some((raw, count)) = symbolicate_stack(stack, &debug_ids, maps)
+        && let Some((raw, count)) = symbolicate_stack(stack, &debug_ids, maps, &mut scopes)
     {
         event.raw_stacktrace = Some(raw);
         changed += count;
@@ -199,6 +202,9 @@ struct Original {
     /// The name at the minified position: the name of the function that this frame calls.
     name: Option<String>,
     context: Option<Context>,
+    scope: Option<Scope>,
+    /// True when the name of the frame in the minified file is a name of the original source.
+    real_name: bool,
 }
 
 struct Context {
@@ -211,12 +217,14 @@ fn symbolicate_stack(
     stack: &mut Stacktrace,
     debug_ids: &HashMap<String, String>,
     maps: &mut impl Maps,
+    scopes: &mut Scopes,
 ) -> Option<(Stacktrace, usize)> {
-    let originals: Vec<Option<Original>> = stack
-        .frames
-        .iter()
-        .map(|frame| original(frame, debug_ids, maps))
+    // The newest frame first, because the work for the scopes has a limit...
+    let newest_first = stack.frames.iter().rev();
+    let mut originals: Vec<Option<Original>> = newest_first
+        .map(|frame| original(frame, debug_ids, maps, scopes))
         .collect();
+    originals.reverse();
     let changed = originals.iter().filter(|original| original.is_some()).count();
     if changed == 0 {
         return None;
@@ -245,7 +253,12 @@ fn symbolicate_stack(
     Some((raw, changed))
 }
 
-fn original(frame: &Frame, debug_ids: &HashMap<String, String>, maps: &mut impl Maps) -> Option<Original> {
+fn original(
+    frame: &Frame,
+    debug_ids: &HashMap<String, String>,
+    maps: &mut impl Maps,
+    scopes: &mut Scopes,
+) -> Option<Original> {
     let url = frame_url(frame)?;
     let line = u32::try_from(frame.lineno?.checked_sub(1)?).ok()?;
     let column = u32::try_from(frame.colno.unwrap_or(1).saturating_sub(1)).ok()?;
@@ -254,17 +267,32 @@ fn original(frame: &Frame, debug_ids: &HashMap<String, String>, maps: &mut impl 
     if token.get_dst_line() != line || !token.has_source() {
         return None;
     }
-    let context = token
-        .get_source_view()
-        .and_then(|view| context(view, token.get_src_line()));
+    let view = token.get_source_view();
+    let scope = view.and_then(|view| scopes.around((url, token.get_src_id()), view, token.get_src_line()));
+    let real_name = scope.is_none()
+        && long_name(frame.function.as_deref())
+            .is_some_and(|name| view.is_none_or(|view| scopes.has_name(view, token.get_src_line(), name)));
 
     Some(Original {
         path: token.get_source().map(source_path),
         line: token.get_src_line().saturating_add(1),
         column: token.get_src_col().saturating_add(1),
         name: token.get_name().map(|name| cut(name, MAX_SYMBOL_CHARS)),
-        context,
+        context: view.and_then(|view| context(view, token.get_src_line())),
+        scope,
+        real_name,
     })
+}
+
+/// The last part of the name of a function, when a person possibly wrote it. A compiler keeps the
+/// names, and a minifier gives short names. `UsersService.findProfile` is real when the source has the
+/// word `findProfile`. With no source, the length decides.
+fn long_name(function: Option<&str>) -> Option<&str> {
+    /// A minifier uses the names of one and two characters first.
+    const MIN_CHARS: usize = 3;
+
+    let name = function?.rsplit('.').next()?;
+    (name.chars().count() >= MIN_CHARS).then_some(name)
 }
 
 fn context(view: &sourcemap::SourceView, line: u32) -> Option<Context> {
@@ -296,8 +324,9 @@ fn apply(frame: &mut Frame, original: Original, caller_name: Option<String>) {
     if let Some(name) = caller_name.filter(|name| !name.is_empty()) {
         frame.function = Some(name);
     } else {
-        frame.notes.build_name = true;
+        frame.notes.build_name = !original.real_name;
     }
+    frame.notes.scope = original.scope;
     let (pre, line, post) = match original.context {
         Some(context) => (Some(context.pre), Some(context.line), Some(context.post)),
         None => (None, None, None),

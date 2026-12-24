@@ -1,5 +1,6 @@
 //! `/api/v1/projects`: list, show, create and update projects.
 
+use ingest_core::grouping::Version;
 use laravel::prelude::*;
 use laravel::validation::Sometimes;
 use serde_json::{Value, json};
@@ -116,7 +117,8 @@ pub fn fields(project: &Project) -> Value {
         "platform": project.platform,
         "event_retention_days": project.event_retention_days,
         "rate_limit_per_minute": project.rate_limit_per_minute,
-        "grouping_version": project.grouping_version,
+        // The rules of this server. A project cannot select them.
+        "grouping_version": Version::CURRENT.number(),
         "created_at": utc::iso_opt(project.created_at),
     })
 }

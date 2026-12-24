@@ -4,7 +4,6 @@ import { Field } from '@/components/common/Field';
 import { DeleteProjectDialog } from '@/components/projects/settings/DeleteProjectDialog';
 import { EnvironmentList } from '@/components/projects/settings/EnvironmentList';
 import { GeneralForm } from '@/components/projects/settings/GeneralForm';
-import { GroupingVersion } from '@/components/projects/settings/GroupingVersion';
 import { PiiRules } from '@/components/projects/settings/PiiRules';
 import { RepositoryLinkForm } from '@/components/projects/settings/RepositoryLinkForm';
 import { Section } from '@/components/projects/settings/Section';
@@ -49,7 +48,6 @@ function SettingsForm({
         issue_limit_per_minute: String(project.issue_limit_per_minute ?? ''),
         scrub_defaults: project.scrub_defaults,
         scrub_rules: project.scrub_rules,
-        grouping_version: String(project.grouping_version),
     });
     const errors: Partial<Record<string, string>> = form.errors;
     const ruleError =
@@ -138,14 +136,6 @@ function SettingsForm({
                         disabled={disabled}
                     />
                 </div>
-                <GroupingVersion
-                    value={form.data.grouping_version}
-                    onChange={(version) =>
-                        form.setData('grouping_version', version)
-                    }
-                    error={form.errors.grouping_version}
-                    disabled={disabled}
-                />
             </Section>
 
             <Section

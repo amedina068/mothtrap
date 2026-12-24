@@ -32,7 +32,6 @@ pub struct KeyRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectRow {
     pub id: i64,
-    pub grouping_version: i64,
     pub scrub_defaults: bool,
     /// The JSON text of `projects.scrub_rules`.
     pub scrub_rules: Option<String>,
@@ -110,7 +109,7 @@ pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
     let (connection, pg) = connection()?;
     let rows = connection
         .query(sql::query(
-            "SELECT id, CAST(grouping_version AS BIGINT), CAST(scrub_defaults AS INTEGER), \
+            "SELECT id, CAST(scrub_defaults AS INTEGER), \
              CAST(scrub_rules AS TEXT), CAST(rate_limit_per_minute AS BIGINT), \
              CAST(issue_limit_per_minute AS BIGINT) FROM projects",
             pg,
@@ -121,11 +120,10 @@ pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
         .map(|row| {
             Ok(ProjectRow {
                 id: row.try_get(0)?,
-                grouping_version: row.try_get(1)?,
-                scrub_defaults: row.try_get::<i64>(2)? != 0,
-                scrub_rules: row.try_get(3)?,
-                rate_limit_per_minute: row.try_get(4)?,
-                issue_limit_per_minute: row.try_get(5)?,
+                scrub_defaults: row.try_get::<i64>(1)? != 0,
+                scrub_rules: row.try_get(2)?,
+                rate_limit_per_minute: row.try_get(3)?,
+                issue_limit_per_minute: row.try_get(4)?,
             })
         })
         .collect()

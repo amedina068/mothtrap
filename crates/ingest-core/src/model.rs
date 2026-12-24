@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::scope::Scope;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -293,14 +294,16 @@ pub struct Frame {
 }
 
 /// What the ingest knows about a frame until the event has its issue.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FrameNotes {
     /// The server, and not the SDK, says that the frame is not code of the app: it is the entry
     /// script of a framework, or native code with no file. Version 1 of the grouping still reads
     /// such a frame as code of the app.
     pub outside_app: bool,
-    /// A source map gave the place of the frame but no name, so `function` is a name of the build.
+    /// A source map gave the place of the frame but no name, and `function` is a name of the build.
     pub build_name: bool,
+    /// The functions and the classes around the line in the original source of the map.
+    pub scope: Option<Scope>,
 }
 
 /// One breadcrumb: a thing that occurred before the event.

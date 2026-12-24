@@ -1,0 +1,118 @@
+//! The issues with a hash of the old grouping rules.
+//!
+//! A change of the rules changes the hashes, but the owner must not see it: the next event of an old
+//! error must go to its old issue. So the ingest finds the old issue by the old hash, and the issue
+//! takes the hash of today. It keeps its id, and thus its status, mute, notes, assignee and counts.
+//!
+//! The first event takes the issue. An old issue can have two causes. Then the event of the second
+//! cause finds no old issue, and it makes a new one.
+
+use ingest_core::grouping::{Old, Version};
+use laravel::db::{DatabaseError, Transaction};
+
+use super::{IssueState, NewEvent, WriteError, backend, connection, issue_by_hashes, issue_state, q, sql};
+
+/// The query for an old issue by its fingerprint.
+pub const OLD_ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
+     FROM issues WHERE project_id = ? AND fingerprint = ? AND grouping_version < ?";
+
+/// The query for an old issue by its secondary hash, as the old server found it.
+pub const OLD_ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
+     FROM issues WHERE project_id = ? AND secondary_hash = ? AND grouping_version < ? ORDER BY id LIMIT 1";
+
+/// True when the project has an issue with a hash of the old rules.
+///
+/// # Errors
+///
+/// Returns the database error with its class.
+pub async fn has_old_issues(project_id: i64) -> Result<bool, WriteError> {
+    let result = async {
+        let (connection, pg) = connection()?;
+        let row = connection
+            .query(sql::query(
+                "SELECT 1 FROM issues WHERE project_id = ? AND grouping_version < ? LIMIT 1",
+                pg,
+            ))
+            .bind(project_id)
+            .bind(Version::CURRENT.number())
+            .select_one()
+            .await?;
+        Ok(row.is_some())
+    }
+    .await;
+    result.map_err(|error| WriteError::classify(backend(), error))
+}
+
+/// Finds the old issue of the event and gives it the hashes of the event. Returns `None` when no old
+/// issue matches.
+pub(super) async fn adopt(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    old: &Old,
+) -> laravel::Result<Option<IssueState>> {
+    let Some(issue) = find(tx, pg, event, old).await? else {
+        return Ok(None);
+    };
+    // The savepoint keeps the batch when Postgres refuses the hash.
+    let mut savepoint = tx.begin().await?;
+    let taken = q(
+        &mut savepoint,
+        pg,
+        "UPDATE issues SET fingerprint = ?, secondary_hash = ?, grouping_version = ? \
+         WHERE id = ? AND grouping_version < ?",
+    )
+    .bind(event.fingerprint.as_str())
+    .bind(event.secondary_hash.as_deref())
+    .bind(Version::CURRENT.number())
+    .bind(issue.id)
+    .bind(Version::CURRENT.number())
+    .update()
+    .await;
+    match taken {
+        Ok(1..) => {
+            savepoint.commit().await?;
+            Ok(Some(issue))
+        }
+        // On Postgres, another writer was first: it gave the hash to this issue or to another one.
+        Ok(0) => {
+            savepoint.commit().await?;
+            issue_by_hashes(tx, pg, event).await
+        }
+        Err(error) if is_conflict(&error) => {
+            savepoint.rollback().await?;
+            issue_by_hashes(tx, pg, event).await
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn find(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, old: &Old) -> laravel::Result<Option<IssueState>> {
+    let (fingerprint, secondary_hash) = old.hashes();
+    let hashes = [
+        (OLD_ISSUE_BY_FINGERPRINT, Some(fingerprint)),
+        (OLD_ISSUE_BY_SECONDARY_HASH, secondary_hash),
+    ];
+    for (query, hash) in hashes {
+        let Some(hash) = hash else { continue };
+        let row = q(tx, pg, query)
+            .bind(event.project_id)
+            .bind(hash.as_str())
+            .bind(Version::CURRENT.number())
+            .select_one()
+            .await?;
+        if let Some(row) = row {
+            return issue_state(&row).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+/// True when another issue of the project has the hash (the unique index of Postgres).
+fn is_conflict(error: &laravel::Error) -> bool {
+    const UNIQUE_VIOLATION: &str = "23505";
+    matches!(
+        error.downcast_ref::<DatabaseError>(),
+        Some(DatabaseError::Database(server)) if server.code.as_deref() == Some(UNIQUE_VIOLATION)
+    )
+}

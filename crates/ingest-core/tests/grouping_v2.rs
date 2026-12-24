@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use ingest_core::finish::finish;
-use ingest_core::grouping::{Grouping, Version};
+use ingest_core::grouping::{Grouping, Old, Version};
 use ingest_core::scrub::Scrubber;
 use ingest_core::signature::{Signature, sign};
 use serde_json::{Value, json};
@@ -24,7 +24,16 @@ static SCRUBBER: LazyLock<Scrubber> = LazyLock::new(|| Scrubber::new(true, None)
 
 fn grouping(data: &Value, builds: Option<&Builds>, version: Version) -> Grouping {
     let event = event(data, &json!({ "name": "test" }), builds).expect("the event has a valid form");
-    finish(event, &SCRUBBER, version).expect("the event has a row").1
+    let (event, grouping) = finish(event, &SCRUBBER).expect("the event has a row");
+    if version == Version::CURRENT {
+        return grouping;
+    }
+    let (fingerprint, secondary_hash) = Old::new(event).hashes();
+    Grouping {
+        fingerprint,
+        secondary_hash,
+        ..grouping
+    }
 }
 
 /// The issues of a project, as the worker finds them: the fingerprint, then the second hash.
@@ -121,6 +130,43 @@ fn a_bundle_with_no_source_map_separates_the_messages() {
     assert_eq!(issues.0.len(), 5);
 }
 
+/// The names of a compiler are real names, and a bundler keeps the names of the methods.
+#[test]
+fn two_methods_with_one_line_are_two_issues_also_with_no_source_map() {
+    let events = sent("builds");
+    for (case, count) in [("built by a compiler", 2), ("built by a bundler", 2)] {
+        let mut issues = Issues::default();
+        for sent in events.iter().filter(|sent| sent.case.ends_with(case)) {
+            issues.add(version_2(&sent.data));
+        }
+        assert_eq!(issues.0.len(), count, "{case}");
+    }
+}
+
+/// A server file keeps its name in each deploy, so its name has no hash of a build.
+#[test]
+fn a_file_name_of_a_server_counts_in_full() {
+    let run = |file: &str, message: &str| {
+        error(
+            "node",
+            message,
+            &json!([{ "file": file, "function": "run", "line": 3, "column": 5, "context": {
+                "pre": ["export async function run() {"], "line": "  const rows = await load();" } }]),
+        )
+    };
+    for (a, b) in [
+        ("jobs/sync-users-v2.js", "jobs/sync-items-v2.js"),
+        ("jobs/backfill-20241201.mjs", "jobs/backfill-20241215.mjs"),
+        ("src/handlers/user-SignedUp.js", "src/handlers/user-LoggedIn.js"),
+        ("src/routes/api.v1Orders.js", "src/routes/api.v1Events.js"),
+        ("file:///srv/jobs/user-SignedUp.js", "file:///srv/jobs/user-LoggedIn.js"),
+    ] {
+        assert!(!same_issue(&run(a, "x"), &run(b, "x")), "{a}");
+    }
+    let bundle = |hash: &str| run(&format!("https://shop.example.com/assets/app-{hash}.js"), "x");
+    assert!(same_issue(&bundle("BSAFX8RB"), &bundle("BmrlHBbd")));
+}
+
 #[test]
 fn the_same_line_in_two_functions_is_two_issues() {
     let route = |path: &str| {
@@ -200,6 +246,115 @@ fn library_frames_do_not_join_two_faults() {
     ));
 }
 
+/// Each Laravel query error has the same newest frame, so the other frames tell the cause.
+#[test]
+fn library_frames_of_two_paths_are_two_issues() {
+    let frame = |file: &str, function: &str, line: u64| {
+        json!({ "file": format!("vendor/laravel/framework/src/{file}"), "abs_path": format!("/srv/shop/vendor/laravel/framework/src/{file}"),
+            "function": function, "line": line, "context": { "line": format!("line {line}") } })
+    };
+    let query = |caller: &Value, line: u64| {
+        error(
+            "php",
+            "SQLSTATE[HY000]: database is locked",
+            &json!([
+                frame("Database/Connection.php", "Connection::run", line),
+                caller,
+                caller
+            ]),
+        )
+    };
+    let batch = frame("Bus/DatabaseBatchRepository.php", "DatabaseBatchRepository::find", 4);
+    let session = frame("Session/DatabaseSessionHandler.php", "DatabaseSessionHandler::read", 4);
+    assert!(!same_issue(&query(&batch, 9), &query(&session, 9)));
+    // An update of the library moves the lines.
+    assert!(same_issue(&query(&batch, 9), &query(&batch, 12)));
+}
+
+#[test]
+fn a_script_of_a_child_process_has_its_file() {
+    let run = |module: &str, file: &str| {
+        error(
+            "python",
+            "x",
+            &json!([{ "module": module, "file": file, "function": "main", "line": 3 }]),
+        )
+    };
+    assert!(!same_issue(
+        &run("__mp_main__", "imports.py"),
+        &run("__mp_main__", "exports.py")
+    ));
+    assert!(same_issue(
+        &run("__main__", "imports.py"),
+        &run("__mp_main__", "imports.py")
+    ));
+}
+
+/// The message is the only fact of these events.
+#[test]
+fn a_word_of_a_message_can_be_the_cause() {
+    let message = |text: &str| json!({ "platform": "php", "message": { "formatted": text } });
+    for (a, b) in [
+        (
+            r#"Unhandled webhook "invoice.payment_failed""#,
+            r#"Unhandled webhook "charge.dispute.created""#,
+        ),
+        (
+            r#"Sync failed: column "price" does not exist"#,
+            r#"Sync failed: column "stock" does not exist"#,
+        ),
+        (
+            "Health check failed for db.prod.internal",
+            "Health check failed for redis.prod.internal",
+        ),
+        (
+            r#"Payment refused: {"error":"card_declined"}"#,
+            r#"Payment refused: {"error":"api_key_expired"}"#,
+        ),
+        ("Cannot open 'config/payments.yml'", "Cannot open 'config/mail.yml'"),
+        (
+            "undefined is not an object (evaluating 'order.total')",
+            "undefined is not an object (evaluating 'user.name')",
+        ),
+        (
+            r#"can't access property "total", t is undefined"#,
+            r#"can't access property "name", t is undefined"#,
+        ),
+        (
+            "Cannot read properties of undefined (reading 'total')",
+            "Cannot read properties of undefined (reading 'name')",
+        ),
+        (
+            "Cannot load settings shop.settings.test",
+            "Cannot load settings billing.settings.local",
+        ),
+        ("base64_decode() failed", "base32_decode() failed"),
+        ("SQLSTATE[42S02]", "SQLSTATE[42S22]"),
+        (r"App\Jobs\SyncS3Files failed", r"App\Jobs\SyncFtpFiles failed"),
+    ] {
+        assert!(!same_issue(&message(a), &message(b)), "{a}");
+    }
+    for (a, b) in [
+        ("Order ord_9fKxQm not found", "Order ord_Zt4LpaB not found"),
+        (
+            "No such customer: 'cus_NffrFeUfNV2Hib'",
+            "No such customer: 'cus_OabTrWqZLc9Xyz'",
+        ),
+        (
+            "No order 01JGK4A9QZ7M2XW3R8TNVB5CDE",
+            "No order 01JGK4BHF2P9SDK6Y1MQZ3AXWT",
+        ),
+        ("No file V1StGXR8_Z5jdHi6B-myT", "No file 3k-QQbLJ8d_wfRw7aXv2P"),
+        (
+            "The mail to 'ana@example.com' bounced",
+            "The mail to 'luis@example.org' bounced",
+        ),
+        ("No product 'Blue Shirt'", "No product 'Red Hat'"),
+    ] {
+        assert!(same_issue(&message(a), &message(b)), "{a}");
+    }
+}
+
 #[test]
 fn an_event_joins_its_issue_when_only_the_in_app_rules_change() {
     let with = |in_app: bool| {
@@ -244,7 +399,7 @@ fn an_anonymous_class_of_an_old_sdk_has_no_path() {
 }
 
 #[test]
-fn the_fingerprint_of_the_app_wins_in_the_two_versions() {
+fn the_fingerprint_of_the_app_wins() {
     let with = |fingerprint: Value, function: &str| {
         let mut data = error(
             "php",
@@ -259,7 +414,7 @@ fn the_fingerprint_of_the_app_wins_in_the_two_versions() {
         own("pay", Version::Two).fingerprint,
         own("refund", Version::Two).fingerprint
     );
-    // The issue of an app fingerprint continues after a change of the version.
+    // An issue of version 1 with a fingerprint of the app needs no new hash.
     assert_eq!(
         own("pay", Version::One).fingerprint,
         own("pay", Version::Two).fingerprint
@@ -288,18 +443,16 @@ fn no_hash_of_version_2_is_a_hash_of_version_1() {
     assert!(one.is_disjoint(&two));
 }
 
-/// `in_app` of each frame, newest first, and the culprit in the two versions.
-fn app_frames(data: &Value) -> (Vec<bool>, [Option<String>; 2]) {
+/// `in_app` of each frame, newest first, and the culprit.
+fn app_frames(data: &Value) -> (Vec<bool>, Option<String>) {
     let event = event(data, &json!({ "name": "test" }), None).expect("a valid event");
     let mut in_app: Vec<bool> = event.frames().map(|frame| frame.in_app).collect();
     in_app.reverse();
-    let culprit = |version| grouping(data, None, version).culprit;
-    (in_app, [culprit(Version::One), culprit(Version::Two)])
+    (in_app, version_2(data).culprit)
 }
 
 #[test]
 fn an_entry_script_is_not_a_frame_of_the_app() {
-    let culprits = |name: &str| [Some(name.to_owned()), Some(name.to_owned())];
     for (platform, file, function) in [
         ("php", "artisan", None),
         ("php", "/srv/app/artisan", None),
@@ -321,12 +474,16 @@ fn an_entry_script_is_not_a_frame_of_the_app() {
         };
         assert_eq!(
             app_frames(&frames(Value::Null)),
-            (vec![false], culprits("the transaction")),
+            (vec![false], Some("the transaction".to_owned())),
             "{file}"
         );
         // The rule of the app wins.
         let name = function.unwrap_or(file);
-        assert_eq!(app_frames(&frames(json!(true))), (vec![true], culprits(name)), "{file}");
+        assert_eq!(
+            app_frames(&frames(json!(true))),
+            (vec![true], Some(name.to_owned())),
+            "{file}"
+        );
     }
     // The routes of a small app can be in the entry script, and another file can end with its name.
     for (platform, file, function) in [
@@ -340,7 +497,7 @@ fn an_entry_script_is_not_a_frame_of_the_app() {
             "x",
             &json!([{ "file": file, "function": function, "line": 1 }]),
         );
-        assert_eq!(app_frames(&data), (vec![true], culprits(function)), "{file}");
+        assert_eq!(app_frames(&data), (vec![true], Some(function.to_owned())), "{file}");
     }
 }
 
@@ -354,8 +511,7 @@ fn a_native_frame_is_never_the_culprit() {
             { "file": "cart.mjs", "function": "readCart", "line": 4 },
         ]),
     );
-    let read_cart = Some("readCart".to_owned());
-    assert_eq!(app_frames(&data), (vec![false, true], [read_cart.clone(), read_cart]));
+    assert_eq!(app_frames(&data), (vec![false, true], Some("readCart".to_owned())));
     // A frame with a module has a place, so it is not native code.
     let module = error("other", "x", &json!([{ "module": "shop.cart", "function": "read" }]));
     assert_eq!(app_frames(&module).0, [true]);
@@ -380,9 +536,8 @@ fn the_title_of_an_exception_group_is_a_cause() {
 fn a_short_name_of_a_build_is_not_the_culprit() {
     let builds = Builds::load();
     let pay = &sent("browser")[0].data;
-    let culprit = |version| grouping(pay, Some(&builds), version).culprit;
-    assert_eq!(culprit(Version::One).as_deref(), Some("r"));
-    assert_eq!(culprit(Version::Two).as_deref(), Some("src/cart.js"));
+    let culprit = grouping(pay, Some(&builds), Version::Two).culprit;
+    assert_eq!(culprit.as_deref(), Some("pay"));
 }
 
 /// A random event with one exception and at most two frames, so many events share a signature.
@@ -415,29 +570,24 @@ fn random_events() -> usize {
 fn random_events_with_one_signature_have_one_hash() {
     let builds = Builds::load();
     let sdk = json!({ "name": "test" });
-    for version in [Version::One, Version::Two] {
-        let mut random = Random::new(4);
-        let mut seen: HashMap<Signature, ([Grouping; 2], Value)> = HashMap::new();
-        let mut shared = 0;
-        for _ in 0..random_events() {
-            let data = small_event(&mut random);
-            let bytes = data.to_string();
-            let signature = sign(bytes.as_bytes(), &batch(&sdk), &received(), &SCRUBBER, version).expect("a signature");
-            let issues = [grouping(&data, None, version), grouping(&data, Some(&builds), version)];
-            let Some((first, other)) = seen.get(&signature) else {
-                seen.insert(signature, (issues, data));
-                continue;
-            };
-            shared += 1;
-            for (a, b) in first.iter().zip(&issues) {
-                let same = a.fingerprint == b.fingerprint && a.secondary_hash == b.secondary_hash;
-                assert!(same, "one signature and two issues:\n{other}\n{data}");
-            }
+    let mut random = Random::new(4);
+    let mut seen: HashMap<Signature, ([Grouping; 2], Value)> = HashMap::new();
+    let mut shared = 0;
+    for _ in 0..random_events() {
+        let data = small_event(&mut random);
+        let bytes = data.to_string();
+        let signature = sign(bytes.as_bytes(), &batch(&sdk), &received(), &SCRUBBER).expect("a signature");
+        let issues = [version_2(&data), grouping(&data, Some(&builds), Version::Two)];
+        let Some((first, other)) = seen.get(&signature) else {
+            seen.insert(signature, (issues, data));
+            continue;
+        };
+        shared += 1;
+        for (a, b) in first.iter().zip(&issues) {
+            let same = a.fingerprint == b.fingerprint && a.secondary_hash == b.secondary_hash;
+            assert!(same, "one signature and two issues:\n{other}\n{data}");
         }
-        println!(
-            "{version:?}: {} signatures, {shared} events share a signature",
-            seen.len()
-        );
-        assert!(shared > 500, "{shared} events share a signature");
     }
+    println!("{} signatures, {shared} events share a signature", seen.len());
+    assert!(shared > 500, "{shared} events share a signature");
 }

@@ -159,12 +159,15 @@ impl Scrubber {
     ///
     /// Returns `ScrubError` when the scrubbed event does not match the
     /// model. The caller must drop the event. It must not store the input.
-    pub fn scrub(&self, event: Event) -> Result<Event, ScrubError> {
-        let mut event = if !self.defaults && self.words.is_empty() && self.patterns.is_empty() {
+    pub fn scrub(&self, mut event: Event) -> Result<Event, ScrubError> {
+        event = if !self.defaults && self.words.is_empty() && self.patterns.is_empty() {
             event
         } else {
             let mut value = serde_json::to_value(&event).map_err(ScrubError::Read)?;
-            let notes: Vec<FrameNotes> = event.frames().map(|frame| frame.notes).collect();
+            let notes: Vec<FrameNotes> = event
+                .frames_mut()
+                .map(|frame| std::mem::take(&mut frame.notes))
+                .collect();
             drop(event);
             self.scrub_value(&mut value);
             let mut event = read_back(value)?;

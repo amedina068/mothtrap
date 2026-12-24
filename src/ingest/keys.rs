@@ -17,7 +17,6 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use crate::ingest::store::{self, KeyRow, Stamp, ThresholdRule};
 use chrono::{DateTime, Duration, Utc};
-use ingest_core::grouping::Version;
 use ingest_core::scrub::Scrubber;
 
 /// The minimum time between two writes of `last_used_at` for one key.
@@ -27,7 +26,6 @@ const LAST_USED_INTERVAL: Duration = Duration::seconds(60);
 #[derive(Debug, Clone)]
 pub struct Project {
     pub id: i64,
-    pub grouping: Version,
     pub scrubber: Scrubber,
     pub rate_limit_per_minute: Option<i64>,
     /// The events of one issue each minute that keep their details. `None` means no limit.
@@ -123,7 +121,6 @@ impl KeyCache {
                     .and_then(|text| serde_json::from_str(text).ok());
                 let project = Project {
                     id: row.id,
-                    grouping: Version::from_number(row.grouping_version),
                     scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref()),
                     rate_limit_per_minute: row.rate_limit_per_minute,
                     issue_limit_per_minute: row.issue_limit_per_minute,
