@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds four migrations. They create four empty tables and add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default. They read no old row, so they do not depend on the size of the database. Each migration runs in one transaction. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
+The upgrade adds five migrations. Four create empty tables and add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default. The fifth changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. On SQLite, each of the first four migrations checks all the foreign keys. With 500,000 events, the upgrade used about 1 minute of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.
 
 After the upgrade, each project has a limit for each issue of 100 events each minute. Over the limit, Mothtrap counts the events of the issue but does not store their details. To store each event as before, clear the field **Limit for each issue** on the settings page of the project.
 
@@ -19,7 +19,9 @@ Each rule sends at most 10 alerts one by one in 5 minutes for the events of the 
 
 Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
 
-A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade.
+A cursor of `GET /api/v1/issues/{issue}/events` from before the upgrade is not valid after it. Start again from the first page.
+
+A downgrade to v0.9.2 works on SQLite with no change of the database. A delete of a project is slow after the downgrade, because the upgrade removes an index of the tags. v0.9.2 ignores the new tables and columns, keeps the levels, and drops a waiting `escalation` signal after 5 attempts. It counts a waiting record of repeated events in the spool as 1 event. To keep these counts, wait until the spool is empty before the downgrade.
 
 ### Added
 
@@ -34,12 +36,23 @@ A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ign
 
 ### Changed
 
+- The events of an issue are in the order of the receive time, then the id. This applies to the links **older**, **newer** and **oldest** of the issue page, to the tag summary and to `GET /api/v1/issues/{issue}/events`. Before, they used the order of the ids, so a late event from the spool showed as the newest.
+- `events:prune` and the delete of a project remove at most 1,000 events in one transaction. On SQLite, they wait 100 ms between two transactions, so the ingest can write.
+- On SQLite, the scheduler updates the statistics of the query planner each day at 04:00.
 - The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.
 - A threshold rule with a minimum level counts only the events of that level or more severe. Before, the rule compared its level with the issue and counted all the events.
 - A link to an event that the retention deleted opens the newest event of the issue with a notice. Before, the page was 404. The REST API still answers 404.
 
 ### Fixed
 
+The times are from a SQLite database with 500,000 events and one issue with 150,000 events.
+
+- The ingest became very slow when one user had many events, for example a service account. With 75,000 events of one user, each event of that user on a new issue took about 100 ms to write. Now it takes less than 1 ms.
+- The issue page of a large issue is fast. The tag summary takes about 20 ms, not 750 ms. The links to the other events take less than 1 ms, not 100 to 250 ms.
+- The tag filter of the issue list is fast on SQLite. A filter with one tag takes about 25 ms, not 300 to 700 ms. A filter with three tags takes less than 10 ms, not 3.5 seconds.
+- The event list of the REST API and of the MCP tool `list-events` starts at the cursor. Before, each page read the events before it.
+- The MCP tool `get-issue` with an `event_id` reads one event. Before, it read each event of the issue.
+- The releases page reads the numbers of the releases from an index only.
 - The cooldown of a threshold rule applies to each issue. Before, one noisy issue stopped the alerts of the rule for all the other issues until the cooldown ended.
 - A rule with a minimum level sends an alert for an issue that starts below the level and then gets worse. Before, the rule never sent an alert for that issue.
 - A threshold rule with an environment sends its alert when the last event of a batch is from another environment. Before, the dispatcher refused that alert, and the rule was silent until the next window.

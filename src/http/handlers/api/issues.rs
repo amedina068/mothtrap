@@ -139,6 +139,8 @@ async fn assignee(
 pub async fn events(ApiIssue { issue, .. }: ApiIssue, Query(query): Query<PageQuery>) -> laravel::Result<Response> {
     let page = keyset_pages::issue_events(
         issue.id,
+        None,
+        None,
         page::per_page(query.per_page.as_deref()),
         query.cursor.as_deref(),
     )

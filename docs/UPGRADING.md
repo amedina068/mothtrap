@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, and from v0.8 to v0.9. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, and from v0.9.2 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -103,3 +103,13 @@ What changes:
 - **Protocol 1.3.** The ingest speaks protocol 1.3. It adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups. The SDKs of protocol 1.2 keep working with no change. The grouping does not change.
 
 Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.9.2 to the next version
+
+Back up the `/data` volume first.
+
+- **A longer first start.** On a large database, the first start after the upgrade takes longer. One migration builds two indexes of `events` and removes four indexes. On SQLite, each of the four other migrations checks all the foreign keys. With 500,000 events, the upgrade used about 1 minute of processor time on SQLite on a fast computer. Do not stop the container while it runs. If it stops, the next start runs the migration again.
+- **Postgres.** The migration builds and removes the indexes with `CONCURRENTLY`. It does not stop the writes of a server that still runs.
+- **Disk space.** The migration needs free space for the new indexes while the old indexes exist. With 500,000 events, this was less than 100 MB.
+- **Event cursors.** A cursor of `GET /api/v1/issues/{issue}/events` from before the upgrade is not valid after it. Start again from the first page.
+

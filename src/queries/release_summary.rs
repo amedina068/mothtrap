@@ -111,7 +111,8 @@ pub async fn for_releases(project_id: ProjectId, releases: Vec<Release>) -> lara
 async fn summarize(project_id: ProjectId, releases: Vec<Release>) -> laravel::Result<Vec<ReleaseRow>> {
     let versions: Vec<String> = releases.iter().map(|release| release.version.clone()).collect();
 
-    // The (project_id, release) index of events serves this query.
+    // The (project_id, release, received_at) index of events has each column of this query, so the
+    // database does not read the event rows.
     let events: HashMap<String, EventTotals> = db::query!(
         "SELECT release, MIN(received_at) AS first_event, MAX(received_at) AS last_event, COUNT(*) AS total \
          FROM events WHERE project_id = {project_id} AND release IN ({...versions}) GROUP BY release"
