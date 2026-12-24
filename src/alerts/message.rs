@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alerts::text;
-use crate::models::{Issue, IssueId, NotificationChannel, Project, ProjectId};
+use crate::models::{AlertRule, Issue, IssueId, NotificationChannel, Project, ProjectId, SignalKind};
+use crate::queries::issue_search::Sort;
 use crate::support::utc;
 
 /// The `type` of the test button.
@@ -31,8 +32,9 @@ pub struct AlertMessage {
     pub rule: Option<RulePart>,
     /// The data of the signal: `{"count": 120, "window_minutes": 60}` for a threshold, and
     /// `{"level": "fatal", "previous_level": "warning"}` for an escalation and for a regression that
-    /// raised the level. The message of the held alerts has
-    /// `{"count": 290, "window_minutes": 5, "url": "https://..."}` and no issue.
+    /// raised the level. The message of the held alerts has no issue, and its data is
+    /// `{"count": 290, "window_minutes": 5, "url": "https://...", "issues": [...]}`. `issues` has at
+    /// most 5 `HeldIssue`.
     pub data: Value,
 }
 
@@ -53,6 +55,30 @@ pub struct IssuePart {
     pub first_seen: Option<String>,
     pub last_seen: Option<String>,
     pub url: String,
+}
+
+/// An issue that the message of the held alerts names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldIssue {
+    pub id: IssueId,
+    pub title: String,
+    pub level: String,
+    pub url: String,
+}
+
+impl HeldIssue {
+    /// The title in one line of a list.
+    pub fn short_title(&self) -> String {
+        text::limit(&text::one_line(&self.title), 120)
+    }
+}
+
+/// The alerts that a rule held in one window.
+pub struct HeldAlerts<'a> {
+    pub count: i32,
+    pub window_minutes: i64,
+    /// The issues to name, the highest level first.
+    pub issues: &'a [Issue],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -121,9 +147,35 @@ impl AlertMessage {
         }
     }
 
-    /// The one message for the alerts that a rule held in a window: their count and a link to the
-    /// issue list of the project.
-    pub fn held(project: &Project, rule_name: String, count: i32, window_minutes: i64) -> Self {
+    /// The one message for the alerts that a rule held in a window: their count, some of their issues,
+    /// and a link to the issue list of the project. The list has the environment of the rule, and it
+    /// starts with the newest issue for a rule for new issues.
+    pub fn held(project: &Project, rule: &AlertRule, held: &HeldAlerts<'_>) -> Self {
+        let mut query = form_urlencoded::Serializer::new(String::new());
+        if rule.trigger == SignalKind::NewIssue {
+            query.append_pair("sort", Sort::FirstSeen.as_str());
+        }
+        if let Some(environment) = &rule.environment {
+            query.append_pair("environment", environment);
+        }
+        let query = query.finish();
+        let list = format!("/projects/{}/issues", project.id);
+        let list = if query.is_empty() {
+            list
+        } else {
+            format!("{list}?{query}")
+        };
+        let issues: Vec<HeldIssue> = held
+            .issues
+            .iter()
+            .map(|issue| HeldIssue {
+                id: issue.id,
+                title: issue.title.clone(),
+                level: enum_name(&issue.level),
+                url: issue_url(project.id, issue.id),
+            })
+            .collect();
+
         Self {
             kind: KIND_HELD.to_owned(),
             delivery_id: laravel::str::uuid().to_string(),
@@ -134,11 +186,14 @@ impl AlertMessage {
             }),
             issue: None,
             event: None,
-            rule: Some(RulePart { name: rule_name }),
+            rule: Some(RulePart {
+                name: rule.name.clone(),
+            }),
             data: serde_json::json!({
-                "count": count,
-                "window_minutes": window_minutes,
-                "url": crate::services::app_url::to(&format!("/projects/{}/issues", project.id)),
+                "count": held.count,
+                "window_minutes": held.window_minutes,
+                "url": crate::services::app_url::to(&list),
+                "issues": issues,
             }),
         }
     }
@@ -214,10 +269,10 @@ impl AlertMessage {
         }
 
         if self.kind == KIND_HELD {
-            return format!(
-                "The rule sent many alerts in {} minutes. This message replaces the other alerts.",
-                data_text(&self.data, "window_minutes")
-            );
+            let (count, minutes) = (data_text(&self.data, "count"), data_text(&self.data, "window_minutes"));
+            let alerts = if count == "1" { "alert" } else { "alerts" };
+
+            return format!("The rule sent many alerts in {minutes} minutes. This message replaces {count} {alerts}.");
         }
 
         text::limit(self.issue.as_ref().map_or("", |issue| issue.title.as_str()), 250)
@@ -246,6 +301,15 @@ impl AlertMessage {
         .into_iter()
         .filter_map(|(label, value)| value.filter(|value| !value.is_empty()).map(|value| (label, value)))
         .collect()
+    }
+
+    /// The issues that the message of the held alerts names.
+    pub fn held_issues(&self) -> Vec<HeldIssue> {
+        self.data
+            .get("issues")
+            .filter(|_| self.kind == KIND_HELD)
+            .and_then(|issues| Vec::deserialize(issues).ok())
+            .unwrap_or_default()
     }
 
     /// The page that the alert opens: the event, else the issue. The message of the held alerts opens

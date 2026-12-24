@@ -124,7 +124,7 @@ pub struct DebugImage {
 }
 
 /// The values of `issues.level` and `events.level`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     /// A fatal error.

@@ -66,8 +66,9 @@ function SampledNote({
                 {formatNumber(counts.times_sampled)} of{' '}
                 {formatNumber(counts.times_seen)}
             </span>{' '}
-            events came over the limit for each issue. They count here and in
-            the chart, but their details are not stored.{' '}
+            events came over the limit for each issue. They count in Events and
+            in the chart, but their details are not stored. Users and Tags do
+            not include them.{' '}
             <Link
                 href={settingsEdit(projectId)}
                 className="font-medium text-foreground underline underline-offset-4"
@@ -90,6 +91,7 @@ export function IssueFacts({ issue, counts, live }: IssueFactsProps) {
                     {formatNumber(counts.times_seen)}
                 </Fact>
                 <Fact label="Users" live>
+                    {counts.times_sampled > 0 && 'at least '}
                     {formatNumber(counts.users_seen)}
                 </Fact>
                 <Fact label="First seen">

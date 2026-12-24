@@ -1,8 +1,8 @@
 //! The payload of a Discord webhook: one embed.
 //!
 //! The event text comes from the monitored app. `allowed_mentions` stops each ping. The title
-//! escapes the markdown characters, and each field is one code span with no backtick. Then the
-//! text cannot make a masked link.
+//! and the description escape the markdown characters, and each field is one code span with no
+//! backtick. Then the text cannot make a masked link.
 
 use serde_json::{Map, Value, json};
 
@@ -38,6 +38,23 @@ pub fn payload(message: &AlertMessage) -> Value {
 
     if let Some(url) = message.url() {
         embed.insert("url".to_owned(), json!(url));
+    }
+
+    let issues: Vec<String> = message
+        .held_issues()
+        .iter()
+        .map(|issue| {
+            format!(
+                "{}: [{}]({})",
+                escape(&issue.level),
+                escape(&issue.short_title()),
+                issue.url
+            )
+        })
+        .collect();
+
+    if !issues.is_empty() {
+        embed.insert("description".to_owned(), json!(issues.join("\n")));
     }
 
     embed.insert("color".to_owned(), json!(color(message.level().unwrap_or("info"))));

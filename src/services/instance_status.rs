@@ -176,7 +176,7 @@ pub async fn events_since(minutes: i64) -> laravel::Result<u64> {
     let since = utc::civil(since);
     let stored = events_since_query(&project_ids, since).count().await?;
     let sampled: i64 =
-        db::query!("SELECT CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM issue_sampled_counts WHERE minute >= {since}")
+        db::query!("SELECT CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM issue_sampled_counts WHERE bucket >= {since}")
             .select_as::<i64>()
             .await?
             .first()

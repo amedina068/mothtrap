@@ -30,7 +30,7 @@ use crate::normalize::cut_owned;
 pub const GROUPING_VERSION: i64 = 1;
 
 /// The values of a fingerprint that mean "the default hash".
-pub(crate) const DEFAULT_MARKERS: [&str; 2] = ["{{ default }}", "{{default}}"];
+const DEFAULT_MARKERS: [&str; 2] = ["{{ default }}", "{{default}}"];
 
 /// The maximum length of `issues.title` and `issues.culprit`.
 const MAX_TITLE_CHARS: usize = 1024;

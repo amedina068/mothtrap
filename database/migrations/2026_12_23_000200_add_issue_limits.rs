@@ -6,7 +6,7 @@ use laravel::db::{Driver, Transaction};
 // - `projects.issue_limit_per_minute`: null means no limit. The default gives the limit to each
 //   project that exists.
 // - `issues.times_sampled`: the events that the ingest counted with no details.
-// - `issue_sampled_counts`: the same events for each minute, level and environment. The threshold
+// - `issue_sampled_counts`: the same events for each 10 seconds (`bucket`), level and environment. The threshold
 //   rules add them to the rows of `events`. An empty `environment` means no environment, because a
 //   column of a primary key cannot be null.
 //
@@ -33,13 +33,13 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("issue_sampled_counts", |table| {
             table.foreign_id("issue_id").constrained().cascade_on_delete();
-            table.timestamp("minute");
+            table.timestamp("bucket");
             table.string("level").length(16);
             table.string("environment").length(64);
             table.big_integer("count");
 
-            table.primary(["issue_id", "minute", "level", "environment"]);
-            table.index("minute");
+            table.primary(["issue_id", "bucket", "level", "environment"]);
+            table.index("bucket");
         })
         .await
 }

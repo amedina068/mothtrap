@@ -24,6 +24,8 @@ export type IssueRow = {
     resolved_in_next_release: boolean;
     muted_until: string | null;
     times_seen: number;
+    /** The events of `times_seen` that only count. `users_seen` does not have their users. */
+    times_sampled: number;
     users_seen: number;
     first_seen: string;
     last_seen: string;

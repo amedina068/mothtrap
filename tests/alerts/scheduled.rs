@@ -139,14 +139,14 @@ async fn it_deletes_the_old_counts_of_a_storm(app: Application) -> laravel::Resu
     for days in [7, 9] {
         db::table("issue_sampled_counts")
             .insert(db::values! {
-                issue_id: issue.id, minute: days_ago(days), level: "error", environment: "", count: 5,
+                issue_id: issue.id, bucket: days_ago(days), level: "error", environment: "", count: 5,
             })
             .await?;
     }
     for days in [29, 31] {
         db::table("project_event_losses")
             .insert(db::values! {
-                project_id: project.id, hour: days_ago(days), reason: "invalid", count: 5,
+                project_id: project.id, hour: days_ago(days), reason: "invalid", count: 5, last_at: days_ago(days),
             })
             .await?;
     }

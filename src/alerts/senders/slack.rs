@@ -18,6 +18,15 @@ pub fn payload(message: &AlertMessage) -> Value {
         lines.push(format!("{label}: `{}`", escape(&value.replace('`', ""))));
     }
 
+    for issue in message.held_issues() {
+        lines.push(format!(
+            "{}: <{}|{}>",
+            escape(&issue.level),
+            escape(&issue.url),
+            escape(&issue.short_title())
+        ));
+    }
+
     if let Some(url) = message.url() {
         lines.push(format!("<{}|{}>", escape(url), message.url_label()));
     }

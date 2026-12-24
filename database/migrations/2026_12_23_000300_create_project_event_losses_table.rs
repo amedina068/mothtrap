@@ -10,6 +10,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.timestamp("hour");
             table.string("reason").length(32);
             table.big_integer("count");
+            // The time of the newest event of the row.
+            table.timestamp("last_at");
 
             table.primary(["project_id", "hour", "reason"]);
             table.index("hour");

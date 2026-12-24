@@ -82,7 +82,10 @@ teams                         team_user
 projects
 ├── id, organization_id (FK), team_id (FK, nullable), name, slug, platform
 ├── grouping_version, scrub_defaults (bool), scrub_rules (json)
-└── rate_limit_per_minute, event_retention_days (default 90)
+└── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90)
+
+project_event_losses          (primary key: project_id, hour, reason; written by Rust)
+└── project_id (FK), hour, reason, count, last_at
 
 project_keys
 ├── id, project_id (FK), name, kind (rustybar|sentry|rollbar), public_key (unique, 32 hex)
@@ -154,7 +157,7 @@ issues
 ├── title, culprit, level, platform
 ├── status (unresolved|resolved|muted), is_regression, regressed_at, resolved_at
 ├── resolved_in_release, muted_until, assigned_user_id (FK)
-└── first_seen, last_seen, times_seen, users_seen, first_release, last_release
+└── first_seen, last_seen, times_seen, times_sampled, users_seen, first_release, last_release
 
 events
 ├── id, project_id, issue_id, event_id (uuid, unique in a project)
@@ -164,6 +167,9 @@ events
 event_tags                    issue_hourly_counts
 └── event_id, project_id,     └── issue_id, project_id, hour, count
     issue_id, key, value          (primary key: issue_id, hour)
+
+issue_sampled_counts          (primary key: issue_id, bucket, level, environment)
+└── issue_id (FK), bucket (10 seconds), level, environment, count
 
 issue_environments            issue_releases
 └── project_id, issue_id,     └── project_id, issue_id, release
@@ -185,6 +191,9 @@ notification_channels         alert_rule_channel
 
 alert_rule_issues             (primary key: alert_rule_id, issue_id)
 └── alert_rule_id (FK), issue_id (FK), last_fired_at
+
+alert_rule_windows            (primary key: alert_rule_id, browser)
+└── alert_rule_id (FK), browser (bool), started_at, sent, held, issues (JSON list)
 
 issue_signals
 └── project_id, issue_id, kind, event_id, alert_rule_id, data, created_at, processed_at, attempts
@@ -331,10 +340,13 @@ The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rule
 
 A loop sends the same error many times. It must not use the limit that the other issues need, and it must not fill the database.
 
-1. **At the door.** The handler reads the few fields that the grouping uses, on the blocking thread of the decode, and hashes them (`ingest_core::signature`, `http::issue_limit`). Two events with one signature have one fingerprint, so a signature never joins two issues. An event with no signature takes the usual path.
-2. After `projects.issue_limit_per_minute` events of one signature in one clock minute, each next event is a repeat. It takes no token of the project and of the key. It still takes a token of the client address of a browser key. The answer is `accepted`.
-3. The server keeps the first repeat of a signature in memory and counts the others. The `ingest-counts` tick runs every 2 seconds and at shutdown. It writes one spool record for each signature, with the count in `repeat`. The memory holds at most 20,000 signatures and 16 MiB of events. Over these limits, an event takes the usual path. A process that is killed loses at most 2 seconds of these counts.
-4. **In the worker.** Two signatures can have one fingerprint, for example when only the line numbers differ. So the worker applies the same limit to the issue. An event over the limit only counts (docs/schema.md, "The limit of an issue"). An event that opens the issue, raises its level or fires a threshold rule is always stored.
+1. **At the door.** The handler counts the events of each project in the clock minute. Up to `projects.issue_limit_per_minute` events, no signature can be over the limit, so the handler does no more work. Above this count, it makes the signature of each event on the blocking thread of the decode (`ingest_core::signature`, `http::issue_limit`).
+2. **The signature.** The door calls the functions of the worker: the normalizer, then the scrub, the trim and the grouping (`ingest_core::finish`). The signature has the project, the key, the fingerprint, the secondary hash, the level, the release, the dist and the environment. A source map can change the event in the worker. So the signature of a script event also has each fact that the grouping can read after the map. Two events with one signature always go into one issue. An event that the door cannot read, or that has more than 256 KiB, has no signature and takes the usual path.
+3. After `projects.issue_limit_per_minute` events of one signature in one clock minute, each next event is a repeat. It takes no token of the project and of the key. A repeat of a browser key takes a token of the client address, or of the key and the project when the request has no address bucket. The answer is `accepted`.
+4. The server keeps the first repeat of a signature in memory, and 8 bytes for the id of each other repeat. The `ingest-counts` tick runs every 2 seconds. It writes one spool record for each signature, with the ids in `others`. The memory holds at most 20,000 signatures and 16 MiB. One project gets at most one tenth of each, and only an event with a token adds a signature. Over these limits, an event takes the usual path.
+5. **The stop.** When the process gets the stop signal, the `ingest-stop` task writes the counts at once, and each later event goes into the spool. Thus a slow request that is open at the end does not lose the counts. A process that is killed loses at most 2 seconds of them.
+6. **In the worker.** Two signatures can have one fingerprint, for example when only the line numbers differ. So the worker applies the same limit to each issue and key. An event over the limit only counts (docs/schema.md, "The limit of an issue"). An event that opens the issue, raises its level or fires a threshold rule is always stored.
+7. **Retries.** An SDK sends a batch again when it got no answer. The worker keeps the hash of each counted id for the current minute and the minute before it (`pipeline::recent_ids`), and does not count an id two times. The memory has a limit of 50,000 ids for each project and 250,000 ids in each minute. Over the limit, or after a restart, a retry of an event with no row counts two times.
 
 **Lost events.** Each refusal after the key check, and each event that the worker drops, adds to a counter in memory (`ingest::losses`). The `ingest-counts` tick adds the counters to `project_event_losses`: one row for each project, hour and reason. The issue list shows them (`queries::event_losses`).
 
@@ -347,7 +359,7 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`mothtrap:alert-dispatcher`, 120 s) lets one dispatcher run at a time. A pass refreshes the lock each 30 s. If a refresh fails, the pass stops before the next signal.
 2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. A muted issue sends nothing.
    - **Cooldown.** A threshold rule sends at most one alert for each issue in `cooldown_minutes`. `alert_rule_issues` keeps the time of the last alert of each rule for each issue. The other triggers have no cooldown: an issue is new one time, and it comes back one time for each resolve.
-   - **Window.** The first alert of a rule starts a window of 5 minutes (`WINDOW_MINUTES`). The first 10 alerts of the window go out one by one (`WINDOW_ALERTS`). The rule holds each later alert: it adds 1 to `alert_rule_windows.held` in the transaction of the signal. The first pass after the end of the window sends one message (`alert.held`) with the count and a link to the issue list, and removes the window in the same transaction. The next alert starts a new window. If the rule is off or has no active channel at that time, the pass logs the count and sends nothing.
+   - **Window.** The first alert of a rule starts a window of 5 minutes (`WINDOW_MINUTES`). The first 10 alerts of the window go out one by one (`WINDOW_ALERTS`). The rule holds each later alert: it adds 1 to `alert_rule_windows.held` in the transaction of the signal. The first pass after the end of the window sends one message (`alert.held`) with the count, at most 5 of the held issues, and a link to the issue list. The highest level is first. The pass queues the message and then removes the window, so a failure sends the message two times, not zero times. The next alert starts a new window. A rule has one window for the events of the server keys and one for the events of the browser keys, because each person can copy a browser key. A rule never holds the alert of a regression. If the rule is off or has no active channel at that time, the pass logs the count and sends nothing.
    - **An issue that gets worse.** When an event raises the level of an issue, its signal has `level` and `previous_level`. Each `new_issue` rule with a `min_level` above `previous_level` and not above `level` matches, so each rule alerts one time for each rise. A `regression` rule also matches when the issue is a regression. A rule with no `min_level` does not match, because it alerted for the new issue.
    - **Environment.** A `new_issue` or a `regression` rule compares its environment with the environment of the event of the signal. If an event of `staging` starts or raises an issue, a rule for `production` does not alert for it. A threshold rule counts only the events of its environment, so it does not have this limit.
    - **Link.** An alert for a rise or a threshold links to the event of the signal (`event.url` in the webhook body), because the issue page opens on the newest event. If the database does not have the event, the alert links to the issue. If the retention deletes the event after the alert, the link opens the newest event with a notice. `issue.url` is always the page of the issue.

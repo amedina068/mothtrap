@@ -68,7 +68,7 @@ pub async fn prune_events() -> laravel::Result<PruneResult> {
             .delete()
             .await?;
     let sampled_cutoff = days_ago(SAMPLED_DAYS)?;
-    db::query!("DELETE FROM issue_sampled_counts WHERE minute < {sampled_cutoff}")
+    db::query!("DELETE FROM issue_sampled_counts WHERE bucket < {sampled_cutoff}")
         .delete()
         .await?;
     let loss_cutoff = days_ago(LOSS_DAYS)?;

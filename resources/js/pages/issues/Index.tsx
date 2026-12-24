@@ -61,8 +61,8 @@ type IssuesIndexProps = {
 };
 
 // Module constants, so the poll gets the same arrays on each render.
-const FRESH_PROPS = ['fresh'];
-const SHOW_FRESH_PROPS = ['issues', 'as_of', 'fresh', 'statusCounts'];
+const FRESH_PROPS = ['fresh', 'losses'];
+const SHOW_FRESH_PROPS = ['issues', 'as_of', 'fresh', 'statusCounts', 'losses'];
 
 const SHORTCUT_HELP: Record<string, ShortcutHelp> = {
     j: {

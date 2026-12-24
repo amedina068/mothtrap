@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{self, BatchResult, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError};
 use chrono::{DateTime, Utc};
+use ingest_core::finish::{self, FinishError};
+use ingest_core::grouping::Grouping;
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
 use ingest_core::symbolicate::{self, Maps, NoMaps};
-use ingest_core::{deploy, grouping, time, trim};
+use ingest_core::{deploy, time};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinError;
 
@@ -22,6 +24,7 @@ use crate::ingest::dead_letter::{self, DeadLetter};
 use crate::ingest::keys::Snapshot;
 use crate::ingest::losses::Reason;
 use crate::ingest::metrics::Dropped;
+use crate::ingest::pipeline::recent_ids::RecentIds;
 use crate::ingest::pipeline::spool::{Position, Reader, Record};
 use crate::ingest::source_maps::{Need, SourceMaps};
 use crate::support::event_payload;
@@ -83,19 +86,45 @@ pub struct Meta {
     /// Version 3: the item type of a v1 batch item. An event record has no `item` field.
     #[serde(default, skip_serializing_if = "RecordItem::is_event")]
     pub item: RecordItem,
-    /// The events that this record counts. A held record of a loop has more than 1
-    /// (`http::issue_limit`). An older binary does not know the field and counts one event.
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    pub repeat: u32,
+    /// The id hashes of the other events that this record counts (`http::issue_limit`). An older
+    /// binary does not know the field and counts one event.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "id_hashes")]
+    pub others: Vec<u64>,
+    /// True for an event of a browser key. The alert rules use it (`alerts::dispatcher`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
 }
 
-fn one() -> u32 {
-    1
+/// The hash of an event id. A UUID has 122 random bits or a time and 74 random bits, so 64 mixed
+/// bits are sufficient to find the retries of two minutes.
+pub fn id_hash(id: &str) -> u64 {
+    uuid::Uuid::parse_str(id).map_or(0, |id| {
+        let (high, low) = id.as_u64_pair();
+        high ^ low
+    })
 }
 
-#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes the field by reference")]
-fn is_one(count: &u32) -> bool {
-    *count == 1
+/// A list of id hashes as one base64 text: 11 characters for each hash.
+mod id_hashes {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD_NO_PAD;
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    pub fn serialize<S: Serializer>(hashes: &[u64], serializer: S) -> Result<S::Ok, S::Error> {
+        let bytes: Vec<u8> = hashes.iter().flat_map(|hash| hash.to_le_bytes()).collect();
+        serializer.serialize_str(&STANDARD_NO_PAD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u64>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let bytes = STANDARD_NO_PAD.decode(text).map_err(de::Error::custom)?;
+        let (hashes, rest) = bytes.as_chunks();
+        if rest.is_empty() {
+            Ok(hashes.iter().map(|bytes| u64::from_le_bytes(*bytes)).collect())
+        } else {
+            Err(de::Error::custom("the id hashes have a wrong length"))
+        }
+    }
 }
 
 /// The item type of a spool record.
@@ -122,6 +151,8 @@ pub struct Source {
     pub endpoint: Endpoint,
     pub project_id: i64,
     pub key_id: i64,
+    /// True for a browser key.
+    pub browser: bool,
 }
 
 impl Meta {
@@ -138,8 +169,14 @@ impl Meta {
             sdk: None,
             sent_at: None,
             item: RecordItem::Event,
-            repeat: 1,
+            others: Vec::new(),
+            browser: source.browser,
         }
+    }
+
+    /// The events that the record counts.
+    pub fn events(&self) -> usize {
+        1 + self.others.len()
     }
 
     /// The meta of a deploy item of a v1 batch: version 3 with `item = deploy`.
@@ -225,10 +262,12 @@ pub enum Parsed {
 #[derive(Debug)]
 pub struct Normalized {
     pub project_id: i64,
+    pub key_id: i64,
+    pub browser: bool,
     pub received_at: DateTime<Utc>,
     pub event: Event,
-    /// The events that the record counts.
-    pub repeat: u32,
+    /// The id hashes of the other events that the record counts.
+    pub others: Vec<u64>,
 }
 
 /// Normalizes, scrubs and groups one event record with no source map, or reads one deploy record.
@@ -268,37 +307,40 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
 
     Ok(Parsed::Event(Normalized {
         project_id: meta.project_id,
+        key_id: meta.key_id,
+        browser: meta.browser,
         received_at,
         event,
-        repeat: meta.repeat,
+        others: meta.others,
     }))
 }
 
-/// Applies the source maps, scrubs and groups one normalized event. The maps come before the
-/// scrubber, so the source lines of a map pass the scrubber, and before the grouping, so the
-/// grouping reads the original frames.
+/// Applies the source maps to one normalized event, then scrubs and groups it
+/// (`ingest_core::finish`).
 pub fn finish(normalized: Normalized, snapshot: &Snapshot, maps: &mut impl Maps) -> Result<NewEvent, DropReason> {
     let Normalized {
         project_id,
+        key_id,
+        browser,
         received_at,
         mut event,
-        repeat,
+        others,
     } = normalized;
     let project = snapshot.project(project_id).ok_or(DropReason::NoProject)?;
     symbolicate::symbolicate(&mut event, maps);
 
-    // The scrubber fails closed: an event that it cannot finish is dropped, never stored raw.
-    let mut event = project
-        .scrubber
-        .scrub(event)
-        .map_err(|error| DropReason::Invalid(error.to_string()))?;
-    if !trim::fit(&mut event) {
-        return Err(DropReason::TooLarge);
-    }
-    let mut new = new_event(&mut event, project_id, project.grouping_version, &received_at)?;
-    new.repeat = i64::from(repeat);
-    new.issue_limit = project.issue_limit_per_minute;
-    Ok(new)
+    let (event, grouping) = finish::finish(event, &project.scrubber).map_err(|error| match error {
+        FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
+        FinishError::TooLarge => DropReason::TooLarge,
+    })?;
+    let new = new_event(&event, grouping, project_id, project.grouping_version, &received_at)?;
+    Ok(NewEvent {
+        key_id,
+        browser,
+        others,
+        issue_limit: project.issue_limit_per_minute,
+        ..new
+    })
 }
 
 /// The row of a deploy record. The HTTP handler checked the deploy, so a deploy that breaks a rule
@@ -315,14 +357,14 @@ fn new_deploy(meta: &Meta, json: &serde_json::Value, received_at: &DateTime<Utc>
 }
 
 fn new_event(
-    event: &mut Event,
+    event: &Event,
+    grouping: Grouping,
     project_id: i64,
     grouping_version: i64,
     received_at: &DateTime<Utc>,
 ) -> Result<NewEvent, DropReason> {
-    let grouping = grouping::group(event);
     // The shared codec of `events.payload`, the same one that the pages read with.
-    let value = serde_json::to_value(&*event).map_err(|error| DropReason::Invalid(error.to_string()))?;
+    let value = serde_json::to_value(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
     let json_size = event_payload::json(&value).len();
     let payload = event_payload::encode(&value);
     Ok(NewEvent {
@@ -349,7 +391,11 @@ fn new_event(
         grouping_version,
         title: grouping.title,
         culprit: grouping.culprit,
-        repeat: 1,
+        key_id: 0,
+        browser: false,
+        others: Vec::new(),
+        known: false,
+        known_others: 0,
         issue_limit: None,
     })
 }
@@ -478,8 +524,10 @@ pub struct Worker {
     unfinished: bool,
     /// The uploaded source maps and their cache.
     maps: Arc<SourceMaps>,
-    /// The stored events of each issue in its last minute, for the limit of the issue.
+    /// The stored events of each issue and key in the last two minutes, for the limit of the issue.
     stored: StoredCounts,
+    /// The ids of the last two minutes, for the retries of the SDKs.
+    recent: RecentIds,
 }
 
 impl Worker {
@@ -494,6 +542,7 @@ impl Worker {
             unknown: None,
             unfinished: false,
             stored: StoredCounts::default(),
+            recent: RecentIds::default(),
         }
     }
 
@@ -668,7 +717,7 @@ impl Worker {
         let limit = stopped.as_ref().map_or(records.len(), |progress| progress.done);
         let keep = indexes.iter().take_while(|index| **index < limit).count();
         let written = self
-            .write_events(&records[..limit], &indexes[..keep], &events[..keep], &now)
+            .write_events(&records[..limit], &indexes[..keep], &mut events[..keep], &now)
             .await;
         let done = match (written.error, stopped) {
             (None, Some(stopped)) => stopped,
@@ -693,9 +742,7 @@ impl Worker {
             if let (Some(meta), Some(loss)) = (&meta, reason.loss())
                 && meta.item == RecordItem::Event
             {
-                self.state
-                    .losses()
-                    .add(meta.project_id, loss, meta.repeat as usize, now);
+                self.state.losses().add(meta.project_id, loss, meta.events(), now);
             }
         }
         done
@@ -708,7 +755,7 @@ impl Worker {
         &mut self,
         records: &[Record],
         indexes: &[usize],
-        events: &[NewEvent],
+        events: &mut [NewEvent],
         now: &DateTime<Utc>,
     ) -> Progress {
         let all = Progress::finished(records.len());
@@ -717,9 +764,10 @@ impl Worker {
         }
         let snapshot = self.state.keys().snapshot();
         let rules = &snapshot.rules;
+        self.recent.mark(events);
         let batch_error = match write_in_time(events, rules, &self.stored, now).await {
             Ok(result) => {
-                self.count_written(result, now);
+                self.count_written(events, result, now);
                 return all;
             }
             Err(error @ WriteError::Unavailable(_)) => {
@@ -729,7 +777,7 @@ impl Worker {
         };
 
         // The error of a batch of one event is the error of that event.
-        if let ([event], [index]) = (events, indexes) {
+        if let ([event], [index]) = (&*events, indexes) {
             let target = Target::of_event(event);
             return match self
                 .handle_write_error(batch_error, &records[*index], &target, now)
@@ -742,11 +790,13 @@ impl Worker {
 
         // Write the batch again, one event in each transaction.
         tracing::warn!(error = %batch_error, "A batch failed. The worker writes its events one by one.");
-        for (event, &index) in events.iter().zip(indexes) {
-            match write_in_time(std::slice::from_ref(event), rules, &self.stored, now).await {
-                Ok(result) => self.count_written(result, now),
+        for (event, &index) in events.chunks_mut(1).zip(indexes) {
+            // The events before this one can have its id, or the database refused them.
+            self.recent.mark(event);
+            match write_in_time(event, rules, &self.stored, now).await {
+                Ok(result) => self.count_written(event, result, now),
                 Err(error) => {
-                    let target = Target::of_event(event);
+                    let target = Target::of_event(&event[0]);
                     if let Some(error) = self.handle_write_error(error, &records[index], &target, now).await {
                         return Progress::stopped(index, error);
                     }
@@ -783,7 +833,8 @@ impl Worker {
     }
 
     /// Counts the result of a transaction that committed.
-    fn count_written(&mut self, result: BatchResult, now: &DateTime<Utc>) {
+    fn count_written(&mut self, events: &[NewEvent], result: BatchResult, now: &DateTime<Utc>) {
+        self.recent.remember(events);
         self.stored.add(result.stored);
         let metrics = self.state.metrics();
         metrics.processed.add((result.inserted + result.sampled) as u64, now);
@@ -888,7 +939,7 @@ impl Worker {
         {
             self.state
                 .losses()
-                .add(event.project_id, Reason::NotStored, meta.repeat as usize, *now);
+                .add(event.project_id, Reason::NotStored, meta.events(), *now);
         }
     }
 

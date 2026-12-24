@@ -29,6 +29,7 @@ pub mod store;
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -53,6 +54,8 @@ pub const WORKER_TICK: &str = "ingest-worker";
 pub const KEYS_TICK: &str = "ingest-keys";
 /// The name of the tick that writes the repeats of the loops and the lost events.
 pub const COUNTS_TICK: &str = "ingest-counts";
+/// The name of the tick that starts to wait for the stop signal of the process.
+pub const STOP_TICK: &str = "ingest-stop";
 /// The time between two runs of the worker tick. A run writes until the spool is empty.
 pub const WORKER_INTERVAL: Duration = Duration::from_millis(50);
 /// The time between two checks of the key cache.
@@ -60,6 +63,8 @@ pub const RELOAD_INTERVAL: Duration = Duration::from_secs(5);
 /// The time between two writes of the counts in memory. A process that is killed loses at most the
 /// counts of this time.
 pub const COUNTS_INTERVAL: Duration = Duration::from_secs(2);
+/// The time between two writes of the counts after the stop signal.
+const STOP_INTERVAL: Duration = Duration::from_millis(500);
 
 /// The source of the time. Tests use a fixed time.
 pub trait Clock: Send + Sync {
@@ -226,6 +231,7 @@ impl AppState {
 pub struct Ingest {
     state: AppState,
     runner: tokio::sync::Mutex<Runner>,
+    watches_stop: AtomicBool,
     /// The temporary spool folder of a test app. It is removed with the service.
     _temp_dir: Option<tempfile::TempDir>,
 }
@@ -287,6 +293,7 @@ impl Ingest {
         Ok(Self {
             state,
             runner: tokio::sync::Mutex::new(Runner::new(worker, settings.schema_poll)),
+            watches_stop: AtomicBool::new(false),
             _temp_dir: None,
         })
     }
@@ -346,6 +353,34 @@ impl Ingest {
         self.write_losses().await;
     }
 
+    /// Waits for the stop signal of the process in its own task. The first call starts the task.
+    ///
+    /// The framework waits for the open requests before it runs the ticks of the shutdown. When a
+    /// request is open for longer than `SERVER_SHUTDOWN_TIMEOUT`, these ticks do not run, and the
+    /// counts in memory are lost. So the task writes the counts at once, and each later event goes
+    /// into the spool. The task writes again until the process ends, for the requests that were open.
+    pub fn watch_stop(ingest: &Arc<Self>) {
+        if ingest.watches_stop.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let stop = match stop_signal() {
+            Ok(stop) => stop,
+            Err(error) => {
+                tracing::warn!(%error, "The ingest cannot wait for the stop signal. It writes the counts only at the end of a clean stop.");
+                return;
+            }
+        };
+        let ingest = Arc::clone(ingest);
+        laravel::task::spawn(async move {
+            stop.await;
+            ingest.state.issue_limiter().close();
+            loop {
+                ingest.flush_counts().await;
+                tokio::time::sleep(STOP_INTERVAL).await;
+            }
+        });
+    }
+
     /// Puts each held record into the spool. The records of a project that the spool does not take
     /// stay in memory for the next run.
     async fn spool_held(&self) {
@@ -398,6 +433,35 @@ impl Ingest {
             tracing::warn!(%error, "The ingest cannot write the server keys that a browser page used.");
         }
     }
+}
+
+/// Registers the handlers of the signals that stop the server, and returns the wait for the first
+/// signal.
+#[cfg(unix)]
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let (mut terminate, mut interrupt, mut quit) = (
+        signal(SignalKind::terminate())?,
+        signal(SignalKind::interrupt())?,
+        signal(SignalKind::quit())?,
+    );
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+            _ = quit.recv() => {}
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn stop_signal() -> std::io::Result<impl Future<Output = ()>> {
+    Ok(async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    })
 }
 
 /// The IP address of the client as text, or `None` when the server does not know it. The kernel

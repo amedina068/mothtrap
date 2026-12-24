@@ -1,301 +1,96 @@
-//! The signature of an event before the normalizer: a cheap key that groups the events of a loop
-//! at the door of the ingest.
+//! The signature of an event: the facts that select its issue and its counters. The door of the
+//! ingest uses it to know the repeats of a loop before they take a token of the rate limit.
 //!
-//! The grouping needs the normalized event, the source maps and the PII rules, so only the worker
-//! can compute it. The door must know the events of a loop before they take a token of the rate
-//! limit. It reads the same facts from the JSON, with no copy of the other fields.
+//! The rule: two events of one project with the same signature always go into the same issue. If the
+//! rule breaks, the door counts a new error on the issue of a loop, and nobody sees the new error.
+//! So the door does not read the event in its own way. It runs the steps of the worker (`normalize`
+//! and `finish`), and the signature has their result.
 //!
-//! Two events of one project with the same signature always go into the same issue. Two events of
-//! one issue can have different signatures, for example two callers of one function. Then each
-//! signature counts alone, and the worker applies the limit of the issue.
+//! The door cannot run one step: the source maps are files. When a map can change the event, the
+//! signature also has each fact that the grouping can read after the change, as the SDK sent it.
+//!
+//! Two events of one issue can have different signatures. Then each signature counts alone, and the
+//! worker applies the limit of the issue.
 
-use std::borrow::Cow;
-use std::hash::Hash;
+use serde::Serialize;
+use serde_json::Value;
 
-use serde::Deserialize;
+use crate::finish::finish;
+use crate::model::{DebugMeta, Event, ExceptionList, Level, Message, Stacktrace};
+use crate::normalize::Received;
+use crate::normalize::mothtrap::{self, Batch};
+use crate::scrub::Scrubber;
+use crate::symbolicate;
 
-use crate::grouping::{DEFAULT_MARKERS, normalize_message};
-use crate::limits::{MAX_EXCEPTIONS, MAX_FRAMES};
-use crate::normalize::default_in_app_for;
-
-/// An event with more bytes has no signature. The worker can cut such an event before the
-/// grouping, and then the signature is not exact.
+/// An event with more bytes has no signature, so the door does little work for a large event.
 pub const MAX_SIGNED_BYTES: usize = 256 * 1024;
 
-/// The facts that select the issue of an event and its counters. The worker counts each event of a
-/// signature on one issue, one level, one environment and one release.
-#[derive(Debug, PartialEq, Eq, Hash, Deserialize)]
-pub struct Facts<'a> {
-    #[serde(default, borrow)]
-    platform: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    level: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    release: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    dist: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    environment: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    fingerprint: Option<Vec<Cow<'a, str>>>,
-    #[serde(default, borrow)]
-    message: Option<Message<'a>>,
-    #[serde(default, borrow)]
-    exceptions: Option<Vec<Exception<'a>>>,
+/// The facts of an event that the worker reads to select the issue, the level, the release and the
+/// environment that the event counts on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Signature {
+    fingerprint: String,
+    /// The second hash can select an issue too.
+    secondary_hash: Option<String>,
+    level: Level,
+    release: Option<String>,
+    dist: Option<String>,
+    environment: Option<String>,
+    /// The JSON of `BeforeMaps`, when a source map can change the event.
+    before_maps: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Eq, Hash, Deserialize)]
-#[serde(untagged)]
-enum Message<'a> {
-    Text(#[serde(borrow)] Cow<'a, str>),
-    Parts {
-        #[serde(default, borrow)]
-        template: Option<Cow<'a, str>>,
-        #[serde(default, borrow)]
-        formatted: Option<Cow<'a, str>>,
-    },
+/// The facts that the grouping can read after a source map changed the frames. They come from the
+/// event before the PII rules, because the maps come first in the worker.
+#[derive(Serialize)]
+struct BeforeMaps<'a> {
+    platform: &'a str,
+    /// The release and the debug ids select the maps.
+    release: &'a Option<String>,
+    debug_meta: &'a Option<DebugMeta>,
+    fingerprint: &'a Option<Vec<String>>,
+    message: &'a Option<Message>,
+    /// The type, the message and all the fields of the frames of each exception.
+    exception: &'a Option<ExceptionList>,
+    stacktrace: &'a Option<Stacktrace>,
 }
 
-#[derive(Debug, PartialEq, Eq, Hash, Deserialize)]
-struct Exception<'a> {
-    #[serde(default, borrow, rename = "type")]
-    ty: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    message: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    frames: Option<Vec<Frame<'a>>>,
-}
-
-#[derive(Debug, PartialEq, Eq, Hash, Deserialize)]
-struct Frame<'a> {
-    #[serde(default, borrow)]
-    file: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    abs_path: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    module: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    function: Option<Cow<'a, str>>,
-    #[serde(default)]
-    line: Option<u64>,
-    #[serde(default)]
-    column: Option<u64>,
-    #[serde(default)]
-    in_app: Option<bool>,
-}
-
-/// Reads the facts of the `data` object of an event item. `None` when a field has a type that the
-/// protocol does not define, or when the event is large. The normalizer can still read such an
-/// event.
+/// The signature of the `data` of an event item. `None` when there is a doubt: the event is large,
+/// or it does not pass a step of the worker. Such an event goes the usual way.
 #[must_use]
-pub fn facts(data: &str) -> Option<Facts<'_>> {
+pub fn sign(data: &[u8], batch: &Batch, received: &Received, scrubber: &Scrubber) -> Option<Signature> {
     if data.len() > MAX_SIGNED_BYTES {
         return None;
     }
-    let mut facts: Facts<'_> = serde_json::from_str(data).ok()?;
-    let custom = facts
-        .fingerprint
-        .as_ref()
-        .is_some_and(|parts| !parts.is_empty() && !parts.iter().any(|part| DEFAULT_MARKERS.contains(&part.trim())));
-    if custom {
-        // The grouping reads only the fingerprint.
-        facts.message = None;
-        facts.exceptions = None;
-        return Some(facts);
-    }
-    let by_frames = facts.groups_by_frames();
-    let plain = |text: &mut Option<Cow<'_, str>>| {
-        if by_frames {
-            *text = None;
-        } else if let Some(text) = text {
-            *text = Cow::Owned(normalize_message(text));
-        }
+    let raw: Value = serde_json::from_slice(data).ok()?;
+    let event = mothtrap::normalize(&raw, batch, received).ok()?;
+    let before_maps = if symbolicate::can_change(&event) {
+        Some(before_maps(&event)?)
+    } else {
+        None
     };
-    for exception in facts.exceptions.iter_mut().flatten() {
-        plain(&mut exception.message);
-    }
-    match &mut facts.message {
-        Some(Message::Text(text)) => *text = Cow::Owned(normalize_message(text)),
-        Some(Message::Parts { template, formatted }) => {
-            for text in [template, formatted].into_iter().flatten() {
-                *text = Cow::Owned(normalize_message(text));
-            }
-        }
-        None => {}
-    }
-    Some(facts)
+    let (event, grouping) = finish(event, scrubber).ok()?;
+
+    Some(Signature {
+        fingerprint: grouping.fingerprint,
+        secondary_hash: grouping.secondary_hash,
+        level: grouping.level,
+        release: event.release,
+        dist: event.dist,
+        environment: event.environment,
+        before_maps,
+    })
 }
 
-impl Facts<'_> {
-    /// True when the grouping reads the frames and not the message of the exception: a frame is an
-    /// app frame. A source map can change the app frames of a script, and the normalizer can cut a
-    /// long list. In these cases the message stays in the signature.
-    fn groups_by_frames(&self) -> bool {
-        let platform = self.platform.as_deref().unwrap_or_default().to_ascii_lowercase();
-        let exceptions = self.exceptions.as_deref().unwrap_or_default();
-        platform != "javascript"
-            && exceptions.len() <= MAX_EXCEPTIONS
-            && exceptions.iter().all(|exception| {
-                exception
-                    .frames
-                    .as_ref()
-                    .is_none_or(|frames| frames.len() <= MAX_FRAMES)
-            })
-            && exceptions
-                .iter()
-                .filter(|exception| exception.ty.as_deref().is_some_and(|ty| !ty.is_empty()))
-                .flat_map(|exception| exception.frames.iter().flatten())
-                .any(|frame| {
-                    frame.in_app.unwrap_or_else(|| {
-                        default_in_app_for(&platform, frame.abs_path.as_deref(), frame.file.as_deref())
-                    })
-                })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    use super::facts;
-    use crate::grouping::group;
-    use crate::model::Endpoint;
-    use crate::normalize::{Received, mothtrap};
-
-    fn issue(data: &Value) -> String {
-        let received = Received {
-            event_id: "0198c6b2-3f7a-7e2b-9b57-0c8e4a1d2f35".into(),
-            received_at: crate::time::parse_text("2026-12-23T10:00:00Z").unwrap(),
-            client_ip: None,
-            endpoint: Endpoint::Batch,
-        };
-        group(&mothtrap::normalize(data, &mothtrap::Batch::default(), &received).unwrap()).fingerprint
-    }
-
-    fn event(ty: &str, message: &str, function: &str) -> Value {
-        json!({
-            "platform": "php",
-            "level": "error",
-            "release": "1.0",
-            "environment": "production",
-            "exceptions": [{
-                "type": ty,
-                "message": message,
-                "frames": [{ "file": "app/Svc.php", "function": function, "line": 9, "in_app": true }],
-            }],
-        })
-    }
-
-    fn same(a: &Value, b: &Value) -> bool {
-        let (a_text, b_text) = (a.to_string(), b.to_string());
-        let same = facts(&a_text).unwrap() == facts(&b_text).unwrap();
-        // The rule of the module: one signature is one issue.
-        assert!(
-            !same || issue(a) == issue(b),
-            "{a} and {b} have one signature and two issues"
-        );
-        same
-    }
-
-    #[test]
-    fn the_events_of_a_loop_have_one_signature() {
-        let first = event("RuntimeException", "Order 17 of ana failed", "pay");
-        let mut second = event("RuntimeException", "Order 18 of luis failed", "pay");
-        second["timestamp"] = json!("2026-12-23T10:00:01Z");
-        second["user"] = json!({ "id": 8 });
-        second["extra"] = json!({ "nested": [1, 2, 3] });
-
-        assert!(same(&first, &second));
-    }
-
-    #[test]
-    fn each_fact_of_the_grouping_and_of_the_counters_makes_another_signature() {
-        let base = event("RuntimeException", "Boom", "pay");
-
-        assert!(!same(&base, &event("LogicException", "Boom", "pay")));
-        assert!(!same(&base, &event("RuntimeException", "Boom", "refund")));
-        for (key, value) in [
-            ("level", json!("fatal")),
-            ("release", json!("1.1")),
-            ("environment", json!("staging")),
-            ("platform", json!("python")),
-            ("fingerprint", json!(["mine"])),
-        ] {
-            let mut other = base.clone();
-            other[key] = value;
-            assert!(!same(&base, &other), "{key}");
-        }
-    }
-
-    #[test]
-    fn the_message_counts_when_no_frame_is_an_app_frame() {
-        let library = |message: &str| {
-            let mut event = event("RuntimeException", message, "pay");
-            event["exceptions"][0]["frames"][0]["in_app"] = json!(false);
-            event
-        };
-        assert!(same(&library("Order 17 failed"), &library("Order 18 failed")));
-        assert!(!same(&library("The disk is full"), &library("The host is gone")));
-
-        // A source map can turn each app frame of a script into a library frame.
-        let script = |message: &str| {
-            let mut event = event("TypeError", message, "pay");
-            event["platform"] = json!("javascript");
-            event
-        };
-        assert!(!same(&script("a is null"), &script("b is null")));
-
-        // The normalizer drops an exception with no type and no message, with its frames.
-        let mut one = event("RuntimeException", "The disk is full", "pay");
-        one["exceptions"][0]["frames"] = json!([]);
-        one["exceptions"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({ "frames": [{ "file": "app/Svc.php", "in_app": true }] }));
-        let mut two = one.clone();
-        two["exceptions"][0]["message"] = json!("The host is gone");
-        assert!(!same(&one, &two));
-    }
-
-    #[test]
-    fn a_message_event_groups_by_its_template() {
-        let message =
-            |template: &str, formatted: &str| json!({ "message": { "template": template, "formatted": formatted } });
-
-        assert!(same(
-            &json!({ "message": "Slow query 12 ms" }),
-            &json!({ "message": "Slow query 90 ms" })
-        ));
-        assert!(!same(
-            &json!({ "message": "Slow query" }),
-            &json!({ "message": "No disk" })
-        ));
-        assert!(!same(
-            &message("User {} left", "User ana left"),
-            &message("User {} came", "User ana came")
-        ));
-    }
-
-    #[test]
-    fn a_fingerprint_of_the_sdk_replaces_the_default_facts() {
-        let with = |fingerprint: Value, function: &str| {
-            let mut event = event("RuntimeException", "Boom", function);
-            event["fingerprint"] = fingerprint;
-            event
-        };
-        assert!(same(&with(json!(["pay"]), "a"), &with(json!(["pay"]), "b")));
-        assert!(!same(
-            &with(json!(["{{ default }}", "pay"]), "a"),
-            &with(json!(["{{ default }}", "pay"]), "b")
-        ));
-        assert!(!same(&with(json!([]), "a"), &with(json!([]), "b")));
-    }
-
-    #[test]
-    fn an_event_with_an_unusual_type_or_a_large_event_has_no_signature() {
-        assert!(facts(r#"{"exceptions": [{"type": 7}]}"#).is_none());
-        assert!(facts(r#"{"exceptions": {"type": "E"}}"#).is_none());
-        assert!(facts(&json!({ "extra": { "a": "x".repeat(super::MAX_SIGNED_BYTES) } }).to_string()).is_none());
-        assert!(facts("{}").is_some());
-    }
+fn before_maps(event: &Event) -> Option<String> {
+    serde_json::to_string(&BeforeMaps {
+        platform: &event.platform,
+        release: &event.release,
+        debug_meta: &event.debug_meta,
+        fingerprint: &event.fingerprint,
+        message: &event.message,
+        exception: &event.exception,
+        stacktrace: &event.stacktrace,
+    })
+    .ok()
 }

@@ -51,7 +51,15 @@ pub fn configure() -> ApplicationBuilder {
                 .every(5.seconds(), async |ingest: Inject<Ingest>| ingest.refresh_keys().await)
                 .name(crate::ingest::KEYS_TICK)
                 .when(laravel::foundation::Host::is_server);
-            // The counts that a storm keeps in memory. A clean shutdown writes them.
+            // The counts that a storm keeps in memory. The stop signal of the process writes them at
+            // once, because the ticks of a shutdown do not run when a request is open for too long.
+            ticks
+                .every(24.hours(), async |ingest: Inject<Ingest>| {
+                    Ingest::watch_stop(&ingest.into());
+                })
+                .name(crate::ingest::STOP_TICK)
+                .when(laravel::foundation::Host::is_server)
+                .immediately();
             ticks
                 .every(2.seconds(), async |ingest: Inject<Ingest>| ingest.flush_counts().await)
                 .name(crate::ingest::COUNTS_TICK)

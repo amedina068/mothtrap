@@ -17,8 +17,16 @@ describe('LossNotice', () => {
             <LossNotice
                 projectId={7}
                 losses={[
-                    { reason: 'project_limit', count: 1240 },
-                    { reason: 'invalid', count: 1 },
+                    {
+                        reason: 'project_limit',
+                        count: 1240,
+                        last_at: '2026-12-12T08:30:00Z',
+                    },
+                    {
+                        reason: 'invalid',
+                        count: 1,
+                        last_at: '2026-12-12T09:30:00Z',
+                    },
                 ]}
                 canManage
             />,
@@ -39,11 +47,62 @@ describe('LossNotice', () => {
         ).toHaveAttribute('href', '/projects/7/settings');
     });
 
+    it('shows the time of the last loss, and says that the number can be higher', () => {
+        const { container } = render(
+            <LossNotice
+                projectId={7}
+                losses={[
+                    {
+                        reason: 'project_limit',
+                        count: 9,
+                        last_at: '2026-12-12T09:30:00Z',
+                    },
+                    {
+                        reason: 'invalid',
+                        count: 1,
+                        last_at: '2026-12-12T07:00:00Z',
+                    },
+                ]}
+                canManage
+            />,
+        );
+
+        expect(container.querySelector('time')).toHaveAttribute(
+            'datetime',
+            '2026-12-12T09:30:00.000Z',
+        );
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'The real number can be higher, because an SDK drops events while it waits after a refusal.',
+        );
+    });
+
+    it.each([
+        ['address_limit', 'set TRUSTED_PROXIES'],
+        ['server_busy', 'Run mothtrap status on the server'],
+        ['not_stored', 'make sure that the disk has free space'],
+    ] as const)('names the next action of %s', (reason, next) => {
+        render(
+            <LossNotice
+                projectId={7}
+                losses={[{ reason, count: 5, last_at: '2026-12-12T09:30:00Z' }]}
+                canManage
+            />,
+        );
+
+        expect(screen.getByRole('status')).toHaveTextContent(next);
+    });
+
     it('tells a member to ask an admin', () => {
         render(
             <LossNotice
                 projectId={7}
-                losses={[{ reason: 'key_limit', count: 5 }]}
+                losses={[
+                    {
+                        reason: 'key_limit',
+                        count: 5,
+                        last_at: '2026-12-12T09:30:00Z',
+                    },
+                ]}
                 canManage={false}
             />,
         );

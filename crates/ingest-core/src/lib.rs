@@ -23,6 +23,7 @@
 )]
 
 pub mod deploy;
+pub mod finish;
 pub mod grouping;
 pub mod limits;
 pub mod model;

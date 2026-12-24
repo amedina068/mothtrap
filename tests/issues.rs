@@ -842,6 +842,7 @@ async fn lose(project_id: ProjectId, hour: &str, reason: &str, count: i64) -> la
             hour: hour.parse::<laravel::time::civil::DateTime>().unwrap(),
             reason: reason,
             count: count,
+            last_at: hour.parse::<laravel::time::civil::DateTime>().unwrap() + 90.seconds(),
         })
         .await?;
 
@@ -875,7 +876,10 @@ async fn the_list_shows_the_events_that_the_server_lost_lately(app: Application)
         .assert_inertia()
         .equals(
             "losses",
-            json!([{ "reason": "project_limit", "count": 42 }, { "reason": "invalid", "count": 3 }]),
+            json!([
+                { "reason": "project_limit", "count": 42, "last_at": "2026-12-13T09:01:30Z" },
+                { "reason": "invalid", "count": 3, "last_at": "2026-12-13T09:01:30Z" },
+            ]),
         );
 
     Ok(())

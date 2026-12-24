@@ -25,6 +25,10 @@ describe('IssueFacts', () => {
         expect(screen.getByText(/This issue is sampled/)).toHaveTextContent(
             '2,900 of 3,000 events came over the limit for each issue.',
         );
+        expect(screen.getByText(/This issue is sampled/)).toHaveTextContent(
+            'Users and Tags do not include them.',
+        );
+        expect(screen.getByText('at least 3')).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Open the project settings' }),
         ).toHaveAttribute('href', '/projects/7/settings');
@@ -37,5 +41,6 @@ describe('IssueFacts', () => {
         expect(
             screen.queryByText(/This issue is sampled/),
         ).not.toBeInTheDocument();
+        expect(screen.queryByText(/at least/)).not.toBeInTheDocument();
     });
 });

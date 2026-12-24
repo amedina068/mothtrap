@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 
 import { Banner } from '@/components/common/Banner';
+import { Time } from '@/components/common/Time';
 import { formatNumber } from '@/lib/format';
 import { index as keysIndex } from '@/routes/projects/keys';
 import { edit as settingsEdit } from '@/routes/projects/settings';
@@ -22,12 +23,12 @@ const REASONS: Record<
         link: 'keys',
     },
     address_limit: {
-        cause: 'over the limit of one browser',
-        next: 'One client sends too many errors. Find the issue with the most events.',
+        cause: 'over the limit of one client address',
+        next: 'Find the issue with the most events. If a proxy is in front of the server, set TRUSTED_PROXIES. Without it, all the clients share the address of the proxy.',
     },
     server_busy: {
         cause: 'refused because the server had too much work',
-        next: 'Read the log of the server, and make sure that the disk has free space.',
+        next: 'Run mothtrap status on the server to see the state of the database and the ingest.',
     },
     too_large: {
         cause: 'too large',
@@ -39,7 +40,7 @@ const REASONS: Record<
     },
     not_stored: {
         cause: 'refused by the database or the disk',
-        next: 'Read the log of the server.',
+        next: 'Read the log of the server, and make sure that the disk has free space.',
     },
 };
 
@@ -71,6 +72,9 @@ export function LossNotice({ projectId, losses, canManage }: LossNoticeProps) {
     }
 
     const total = losses.reduce((sum, loss) => sum + loss.count, 0);
+    const lastAt = losses
+        .map((loss) => loss.last_at)
+        .reduce((last, at) => (at > last ? at : last));
     const needsAdmin =
         !canManage && losses.some((loss) => REASONS[loss.reason].link);
 
@@ -108,8 +112,12 @@ export function LossNotice({ projectId, losses, canManage }: LossNoticeProps) {
                     })}
                 </ul>
                 <p className="text-muted-foreground">
-                    An SDK can send a refused event again, so some of these
-                    events can be in the list.
+                    {/* A local time does not change, so the status is quiet. */}
+                    The last one came at <Time value={lastAt} format="local" />.
+                    The real number can be higher, because an SDK drops events
+                    while it waits after a refusal. An SDK can also send a
+                    refused event again, so some of these events can be in the
+                    list.
                     {needsAdmin && ' Ask an admin to change a limit.'}
                 </p>
             </div>

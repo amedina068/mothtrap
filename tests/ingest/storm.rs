@@ -1,6 +1,6 @@
 //! The storms: one issue that loops, and the events that the ingest loses.
 
-use app::ingest::store::schema::EXPECTED_MIGRATION;
+use app::ingest::Ingest;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -311,14 +311,6 @@ async fn the_loss_of_a_deleted_project_does_not_stop_the_other_projects(laravel:
     assert_eq!(losses(&app, "2026-12-11 10:00:00").await, [("project_limit", 1)]);
 }
 
-#[test]
-fn the_worker_waits_for_the_last_migration_of_its_tables() {
-    assert_eq!(
-        EXPECTED_MIGRATION,
-        "2026_12_23_000300_create_project_event_losses_table"
-    );
-}
-
 /// An SDK sends a stored event again, and the event is the first repeat that the server holds.
 #[laravel::test]
 async fn a_duplicate_at_the_start_of_the_repeats_does_not_lose_their_count(laravel: Application) {
@@ -335,7 +327,282 @@ async fn a_duplicate_at_the_start_of_the_repeats_does_not_lose_their_count(larav
 
         let (seen, sampled, stored) = loop_counts(&app).await;
         assert_eq!(stored, 5);
-        // The duplicate counts one more time: the record holds only a count.
-        assert_eq!((seen, sampled), (15, 9));
+        assert_eq!((seen, sampled), (14, 9));
     }
+}
+
+/// `count` copies of `data`, each one with its own id.
+fn copies(data: &Value, count: usize) -> Vec<Value> {
+    (0..count)
+        .map(|_| {
+            let mut event = data.clone();
+            event["event_id"] = json!(new_id());
+            event
+        })
+        .collect()
+}
+
+/// A loop of the first event fills the limit of its issue. The second event is another error, so it
+/// must make its own issue. An attacker with the public key of a page can send each first event.
+#[laravel::test]
+async fn a_loop_never_hides_another_error(laravel: Application) {
+    let real = |function: &str| {
+        json!({ "platform": "php", "exceptions": [{ "type": "PayError", "message": "a is null", "frames": [
+            { "file": "app/Pay.php", "function": function, "line": 1, "in_app": true }
+        ]}]})
+    };
+    let with = |function: &str, key: &str, value: Value| {
+        let mut event = real(function);
+        event[key] = value;
+        event
+    };
+    let marker = |message: &str| json!({ "fingerprint": ["{{ default }}\u{0}"], "message": message });
+    let long = |number: &str| json!({ "message": format!("{number}{}bc", " a".repeat(4095)) });
+
+    let cases = [
+        (
+            "an exception as an array",
+            with(
+                "pay",
+                "exceptions",
+                json!([[
+                    "PayError",
+                    "a is null",
+                    [["app/Pay.php", null, null, "pay", 1, null, true]]
+                ]]),
+            ),
+            real("pay"),
+        ),
+        (
+            "a key with NUL",
+            with("refund", "fingerprint\u{0}", json!(["junk"])),
+            real("refund"),
+        ),
+        (
+            "a marker with NUL",
+            marker("The disk is full"),
+            marker("The host is gone"),
+        ),
+        ("a message that the normalizer cuts", long("7"), long("7777777")),
+    ];
+
+    let mut app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(3)).await;
+    let mut issues = 0;
+    for (minute, (name, looped, other)) in (1..).zip(cases) {
+        // One case in each minute, so the cases do not share a count.
+        app.set_time(&format!("2026-12-11T10:{minute:02}:00Z"));
+        assert_eq!(accepted(&app, &copies(&looped, 12)).await, 12, "{name}");
+        assert_eq!(accepted(&app, &copies(&other, 1)).await, 1, "{name}");
+        app.process().await;
+
+        let now = app.count("SELECT COUNT(*) FROM issues").await;
+        assert_eq!(now - issues, 2, "{name}: the other error has no issue");
+        issues = now;
+    }
+}
+
+/// The SDK did not get the answer, so it sends the same batch again.
+#[laravel::test]
+async fn a_batch_that_comes_two_times_counts_one_time(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(5)).await;
+    threshold_rule(&app, 60, 5).await;
+    let events = a_loop(50);
+
+    // Before the worker reads the first batch.
+    accepted(&app, &events).await;
+    accepted(&app, &events).await;
+    app.process().await;
+    assert_eq!(loop_counts(&app).await, (50, 45, 5));
+
+    // After it, and in the next minute.
+    accepted(&app, &events).await;
+    app.process().await;
+    app.set_time("2026-12-11T10:01:10Z");
+    accepted(&app, &events).await;
+    app.process().await;
+    assert_eq!(loop_counts(&app).await, (50, 45, 5));
+    assert_eq!(app.count("SELECT SUM(count) FROM issue_hourly_counts").await, 50);
+    assert_eq!(app.count(THRESHOLD_SIGNALS).await, 0);
+
+    // Another project can use the same ids.
+    app.send(batch_request(OTHER_PROJECT_KEY, &events)).await;
+    app.process().await;
+    assert_eq!(app.count("SELECT SUM(times_seen) FROM issues").await, 100);
+}
+
+const THRESHOLD_SIGNALS: &str = "SELECT COUNT(*) FROM issue_signals WHERE kind = 'threshold'";
+
+/// A threshold rule of project 1 for `count` events in `minutes`.
+async fn threshold_rule(app: &TestApp, count: i64, minutes: i64) {
+    app.exec(&format!(
+        "INSERT INTO alert_rules (project_id, name, \"trigger\", threshold_count, threshold_window_minutes, \
+         cooldown_minutes, is_active, created_at, updated_at) VALUES \
+         (1, 'Spike', 'threshold', {count}, {minutes}, 60, true, '2026-12-11 09:00:00', '2026-12-11 09:00:00')"
+    ))
+    .await;
+    app.reload().await;
+}
+
+#[laravel::test]
+async fn a_burst_across_a_minute_change_fires_a_threshold_rule(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(10)).await;
+    threshold_rule(&app, 250, 1).await;
+
+    // 200 events that are older than the window do not count.
+    accepted(&app, &a_loop(100)).await;
+    accepted(&app, &a_loop(100)).await;
+    app.process().await;
+    app.set_time("2026-12-11T10:01:40Z");
+    accepted(&app, &a_loop(100)).await;
+    accepted(&app, &a_loop(100)).await;
+    app.process().await;
+    assert_eq!(app.count(THRESHOLD_SIGNALS).await, 0);
+
+    app.set_time("2026-12-11T10:02:19Z");
+    accepted(&app, &a_loop(100)).await;
+    app.process().await;
+    assert_eq!(app.count(THRESHOLD_SIGNALS).await, 1, "300 events in 39 seconds");
+}
+
+/// The held record of a minute comes after the first events of the next minute.
+#[laravel::test]
+async fn a_late_record_does_not_give_the_issue_a_new_limit(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(5)).await;
+
+    app.set_time("2026-12-11T10:00:59Z");
+    accepted(&app, &a_loop(20)).await;
+    app.set_time("2026-12-11T10:01:00Z");
+    accepted(&app, &a_loop(5)).await;
+    app.process().await;
+    accepted(&app, &a_loop(5)).await;
+    app.process().await;
+
+    assert_eq!(loop_counts(&app).await, (30, 20, 10));
+}
+
+const BROWSER_KEY: &str = "mtp_9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b";
+
+async fn add_browser_key(app: &TestApp) {
+    app.exec(&format!(
+        "INSERT INTO project_keys (id, project_id, name, kind, public_key, scope, is_active, created_at, updated_at) \
+         VALUES (90, 1, 'Browser key', 'rustybar', '{BROWSER_KEY}', 'browser', true, '2026-12-11 09:00:00', '2026-12-11 09:00:00')"
+    ))
+    .await;
+    app.reload().await;
+}
+
+/// Sends the events with the browser key from the address.
+async fn accepted_from_page(app: &TestApp, address: &str, events: &[Value]) -> i64 {
+    let request = post_with(
+        &format!("{BATCH_URI}?key={BROWSER_KEY}"),
+        &[("content-type", "text/plain"), ("x-forwarded-for", address)],
+        batch(events),
+    );
+    app.send(request).await.json["accepted"].as_i64().unwrap_or(0)
+}
+
+async fn set_project_limit(app: &TestApp, project: i64, limit: i64) {
+    app.exec(&format!(
+        "UPDATE projects SET rate_limit_per_minute = {limit}, updated_at = '2026-12-11 09:45:00' WHERE id = {project}"
+    ))
+    .await;
+    app.reload().await;
+}
+
+/// The table of the signatures is shared. A flood of one project must not turn the limit off for
+/// the others.
+#[laravel::test]
+async fn a_flood_of_one_project_does_not_stop_the_limit_of_another(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(5)).await;
+    set_project_limit(&app, 2, 1_000_000).await;
+    set_project_limit(&app, 1, 50).await;
+
+    let words: Vec<String> = (0..20_100_u32)
+        .map(|number| {
+            (0..4)
+                .map(|place| char::from(b'g' + u8::try_from((number >> (place * 4)) % 16).unwrap_or(0)))
+                .collect()
+        })
+        .collect();
+    for chunk in words.chunks(100) {
+        let events: Vec<Value> = chunk
+            .iter()
+            .map(|word| json!({ "event_id": new_id(), "message": word }))
+            .collect();
+        app.send(batch_request(OTHER_PROJECT_KEY, &events)).await;
+    }
+
+    assert_eq!(accepted(&app, &a_loop(100)).await, 100);
+}
+
+/// A browser key is public. Its events must not use the examples that the server key can store.
+#[laravel::test]
+async fn each_key_has_its_own_examples_of_an_issue(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(5)).await;
+    add_browser_key(&app).await;
+
+    assert_eq!(accepted_from_page(&app, "203.0.113.9", &a_loop(40)).await, 40);
+    app.process().await;
+    assert_eq!(loop_counts(&app).await, (40, 35, 5));
+
+    accepted(&app, &a_loop(40)).await;
+    app.process().await;
+    assert_eq!(loop_counts(&app).await, (80, 70, 10));
+}
+
+/// With no bucket for the client address, the repeats of a public key take the tokens of the key and
+/// of the project. The repeats of a server key stay free.
+#[laravel::test]
+async fn the_repeats_of_a_page_always_have_a_limit(laravel: Application) {
+    let app = TestApp::new(&laravel)
+        .await
+        .with_settings(|settings| settings.browser_rate_limit = None)
+        .await;
+    set_issue_limit(&app, Some(5)).await;
+    add_browser_key(&app).await;
+    set_project_limit(&app, 1, 40).await;
+
+    assert_eq!(accepted_from_page(&app, "203.0.113.9", &a_loop(100)).await, 40);
+
+    app.set_time("2026-12-11T10:05:00Z");
+    assert_eq!(accepted(&app, &a_loop(100)).await, 100);
+}
+
+/// The stop signal comes while a slow request is open, so the ticks of the shutdown can never run.
+#[cfg(unix)]
+#[laravel::test]
+async fn the_stop_signal_writes_the_held_counts_at_once(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    set_issue_limit(&app, Some(5)).await;
+    accepted(&app, &a_loop(5)).await;
+    accepted(&app, &a_loop(5)).await;
+    app.process().await;
+    accepted(&app, &a_loop(20)).await;
+    assert_eq!(app.ingest.state().spool().pending(), 0, "the server holds the repeats");
+
+    Ingest::watch_stop(&app.ingest);
+    let sent = std::process::Command::new("kill")
+        .args(["-TERM", &std::process::id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    for _ in 0..500 {
+        if app.ingest.state().spool().pending() > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(app.ingest.state().spool().pending(), 1);
+
+    // The server holds no new repeat.
+    accepted(&app, &a_loop(3)).await;
+    assert_eq!(app.ingest.state().spool().pending(), 4);
+    app.process().await;
+    assert_eq!(loop_counts(&app).await, (33, 28, 5));
 }

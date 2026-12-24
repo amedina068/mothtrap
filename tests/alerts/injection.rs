@@ -213,7 +213,10 @@ fn each_channel_shows_the_count_of_the_held_alerts_with_a_link() {
     alert.kind = "alert.held".to_owned();
     alert.issue = None;
     alert.event = None;
-    alert.data = json!({ "count": 290, "window_minutes": 5, "url": url });
+    let issue_url = "http://localhost:8080/projects/1/issues/7";
+    alert.data = json!({ "count": 290, "window_minutes": 5, "url": url, "issues": [
+        { "id": 7, "title": "Bad](https://evil.example.com) <b>\nOpen the issue", "level": "fatal", "url": issue_url },
+    ]});
     let project = alert.project.as_ref().unwrap().name.clone();
     let headline = format!("290 more alerts in {project}");
     assert_eq!(alert.headline(), headline);
@@ -222,6 +225,8 @@ fn each_channel_shows_the_count_of_the_held_alerts_with_a_link() {
 
     let slack = slack::payload(&alert);
     let slack = slack["blocks"][0]["text"]["text"].as_str().unwrap();
+    let line = format!("\nfatal: <{issue_url}|Bad](https://evil.example.com) &lt;b&gt; Open the issue>\n");
+    assert!(slack.contains(&line), "{slack}");
     assert!(slack.starts_with(&format!("*{headline}*\n")), "{slack}");
     assert!(slack.ends_with(&format!("\n<{url}|Open the issue list>")), "{slack}");
 
@@ -229,14 +234,30 @@ fn each_channel_shows_the_count_of_the_held_alerts_with_a_link() {
     assert_eq!(discord["content"], escaped);
     assert_eq!(discord["embeds"][0]["url"], url);
     assert_eq!(discord["embeds"][0]["fields"][0]["name"], "Rule");
+    assert_eq!(
+        discord["embeds"][0]["description"],
+        format!(r"fatal: [Bad\]\(https://evil.example.com\) \<b\> Open the issue]({issue_url})")
+    );
 
     let telegram = telegram::text(&alert);
     assert!(telegram.starts_with(&format!("<b>{headline}</b>\n")), "{telegram}");
+    let line = format!("\n\nfatal: Bad](https://evil.example.com) &lt;b&gt; Open the issue\n{issue_url}\n\n");
+    assert!(telegram.contains(&line), "{telegram}");
     assert!(
         telegram.ends_with(&format!("\n\nOpen the issue list: {url}")),
         "{telegram}"
     );
 
-    let mail = AlertMail::new(alert).text();
+    let mail = AlertMail::new(alert.clone()).text();
     assert!(mail.contains(&format!("\n\nOpen the issue list: {url}\n\n")), "{mail}");
+    let line = format!("\n\nfatal: Bad](https://evil.example.com) <b> Open the issue\n{issue_url}\n");
+    assert!(mail.contains(&line), "{mail}");
+
+    alert.data["count"] = json!(1);
+    assert_eq!(alert.headline(), format!("1 more alert in {project}"));
+    assert!(
+        alert.summary().ends_with("This message replaces 1 alert."),
+        "{}",
+        alert.summary()
+    );
 }

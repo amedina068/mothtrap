@@ -114,6 +114,12 @@ pub fn has_script_frames(event: &Event) -> bool {
     stacks(event).any(|stack| stack.frames.iter().any(|frame| frame_url(frame).is_some()))
 }
 
+/// True when a source map can change the event: the event has a script frame, and a release or a
+/// debug id that can select a map.
+pub fn can_change(event: &Event) -> bool {
+    has_script_frames(event) && (event.release.is_some() || !debug_ids(event).is_empty())
+}
+
 /// The debug ids of `debug_meta`, by the URL of their file.
 pub fn debug_ids(event: &Event) -> HashMap<String, String> {
     event

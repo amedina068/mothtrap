@@ -15,7 +15,12 @@
 //! A storm of alerts gives few messages. The first alert of a rule starts a window of
 //! `WINDOW_MINUTES`. The first `WINDOW_ALERTS` alerts of the window go out one by one. The rule holds
 //! each later alert: it only counts it in `alert_rule_windows`. The first pass after the end of the
-//! window sends one message with that count and a link to the issue list, and removes the window.
+//! window sends one message with that count, at most `HELD_ISSUES` of the issues, and a link to the
+//! issue list. Then it removes the window.
+//!
+//! A rule has one window for the events of the server keys and one for the events of the browser
+//! keys. Each person can copy a browser key, and its events must not hold the alert of a server
+//! error. A rule never holds a regression: an issue gives one for each time that a person resolves it.
 //!
 //! A muted issue sends no alert, and a resolved issue sends no alert for a rise. Each signal gets
 //! `processed_at`, also when no rule matches. A signal that fails 5 times also gets `processed_at`.
@@ -36,11 +41,12 @@ use laravel::db::{self, Values, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, civil};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alerts::json::php_decoded;
-use crate::alerts::message::{AlertMessage, RulePart, SignalParts};
+use crate::alerts::message::{AlertMessage, HeldAlerts, RulePart, SignalParts};
+use crate::ingest::store::BROWSER_KEY;
 use crate::jobs::send_alert_notification::SendAlertNotification;
 use crate::models::{
     AlertRule, AlertRuleChannel, Issue, IssueId, IssueStatus, Level, NotificationChannel, Project, ProjectId,
@@ -62,6 +68,9 @@ pub const WINDOW_ALERTS: i32 = 10;
 /// The minutes of a window. The message with the count of the held alerts comes at its end, so this
 /// is also the longest wait of a held alert.
 pub const WINDOW_MINUTES: i64 = 5;
+
+/// The most issues that the message of the held alerts names.
+const HELD_ISSUES: usize = 5;
 
 /// The cache lock that lets one dispatcher run at a time. It ends by itself if the process dies.
 pub const LOCK: &str = "mothtrap:alert-dispatcher";
@@ -155,7 +164,32 @@ impl SignalLevels {
 #[derive(Debug, Clone, db::FromRow)]
 struct HeldWindow {
     alert_rule_id: i64,
+    browser: bool,
     held: i32,
+    issues: Option<String>,
+}
+
+/// One object of `alert_rule_windows.issues`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct HeldIssueRef {
+    id: IssueId,
+    level: Level,
+}
+
+/// The issues of a window with one more. The list has no issue two times, starts with the highest
+/// level, and has at most `HELD_ISSUES` issues. Of two issues with one level, the older one stays.
+fn with_held_issue(issues: Option<&str>, issue: HeldIssueRef) -> laravel::Result<String> {
+    let mut issues: Vec<HeldIssueRef> = issues.map(serde_json::from_str).transpose()?.unwrap_or_default();
+
+    match issues.iter_mut().find(|held| held.id == issue.id) {
+        Some(held) if held.level.severity() < issue.level.severity() => held.level = issue.level,
+        Some(_) => {}
+        None => issues.push(issue),
+    }
+    issues.sort_by_key(|held| std::cmp::Reverse(held.level.severity()));
+    issues.truncate(HELD_ISSUES);
+
+    Ok(serde_json::to_string(&issues)?)
 }
 
 /// The result of one signal.
@@ -193,17 +227,8 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
     let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
 
     // Before the signals, so an alert of this pass starts a new window. A failure here does not stop
-    // the signals, and the next pass tries again.
-    match send_held().await {
-        Ok(sent) => result.notifications += sent,
-        Err(error) => {
-            result.failed += 1;
-            tracing::error!(
-                error = %format_args!("{error:#}"),
-                "The alert dispatcher could not send the count of the held alerts. It tries again."
-            );
-        }
-    }
+    // the signals.
+    result.add(send_held().await?);
 
     let signals: Vec<SignalRow> = db::query!(
         "SELECT id, project_id, issue_id, kind, event_id, alert_rule_id, data, attempts FROM issue_signals \
@@ -417,11 +442,14 @@ async fn dispatch(
         SignalKind::NewIssue | SignalKind::Regression => Value::Null,
     };
 
-    if kind == SignalKind::Threshold
-        && let Value::Object(data) = &mut data
-    {
-        // The level of the counted event is for the dispatcher only.
-        data.remove("level");
+    // The kind of the key, and the level of the event that a threshold counted, are for the dispatcher
+    // only.
+    let browser = signal.data.as_ref().and_then(|data| data.get(BROWSER_KEY)) == Some(&Value::Bool(true));
+    if let Value::Object(data) = &mut data {
+        data.remove(BROWSER_KEY);
+        if kind == SignalKind::Threshold {
+            data.remove("level");
+        }
     }
 
     let mut sending: Vec<&ActiveRule> = Vec::new();
@@ -492,7 +520,7 @@ async fn dispatch(
         let mut channels: Vec<i64> = Vec::new();
 
         for active in &sending {
-            if holds(active.rule.id, now).await? {
+            if kind != SignalKind::Regression && holds(active.rule.id, browser, issue, now).await? {
                 continue;
             }
 
@@ -564,14 +592,15 @@ async fn in_cooldown(rule: &AlertRule, issue_id: IssueId) -> laravel::Result<boo
     .is_some())
 }
 
-/// Counts one alert in the window of the rule. Returns true when the rule holds the alert, because
-/// the window already sent `WINDOW_ALERTS` alerts. The first alert after a window starts the next
-/// one. A window with held alerts stays until `send_held` sent their count.
-async fn holds(rule_id: i64, now: civil::DateTime) -> laravel::Result<bool> {
+/// Counts one alert in the window of the rule and the kind of the key. Returns true when the rule
+/// holds the alert, because the window already sent `WINDOW_ALERTS` alerts. The first alert after a
+/// window starts the next one. A window with held alerts stays until `send_held` sent their count.
+async fn holds(rule_id: i64, browser: bool, issue: &Issue, now: civil::DateTime) -> laravel::Result<bool> {
     let end = minutes_ago(WINDOW_MINUTES)?;
-    let held = db::query!(
-        "INSERT INTO alert_rule_windows (alert_rule_id, started_at, sent, held) VALUES ({rule_id}, {now}, 1, 0) \
-         ON CONFLICT (alert_rule_id) DO UPDATE SET \
+    let window = db::query!(
+        "INSERT INTO alert_rule_windows (alert_rule_id, browser, started_at, sent, held) \
+         VALUES ({rule_id}, {browser}, {now}, 1, 0) \
+         ON CONFLICT (alert_rule_id, browser) DO UPDATE SET \
          started_at = CASE WHEN alert_rule_windows.held = 0 AND alert_rule_windows.started_at <= {end} \
          THEN excluded.started_at ELSE alert_rule_windows.started_at END, \
          sent = CASE WHEN alert_rule_windows.held = 0 AND alert_rule_windows.started_at <= {end} THEN 1 \
@@ -580,79 +609,73 @@ async fn holds(rule_id: i64, now: civil::DateTime) -> laravel::Result<bool> {
          held = CASE WHEN alert_rule_windows.held = 0 AND alert_rule_windows.started_at <= {end} THEN 0 \
          WHEN alert_rule_windows.sent < {WINDOW_ALERTS} THEN 0 \
          ELSE alert_rule_windows.held + 1 END \
-         RETURNING held"
+         RETURNING held, issues"
     )
     .insert_returning()
     .await?
-    .ok_or_else(|| laravel::Error::msg("The window of the alert rule has no row."))?
-    .try_get::<i32>(0)?;
+    .ok_or_else(|| laravel::Error::msg("The window of the alert rule has no row."))?;
 
-    Ok(held > 0)
+    if window.try_get::<i32>(0)? == 0 {
+        return Ok(false);
+    }
+
+    let issues = with_held_issue(
+        window.try_get::<Option<String>>(1)?.as_deref(),
+        HeldIssueRef {
+            id: issue.id,
+            level: issue.level,
+        },
+    )?;
+    db::query!(
+        "UPDATE alert_rule_windows SET issues = {issues} WHERE alert_rule_id = {rule_id} AND browser = {browser}"
+    )
+    .update()
+    .await?;
+
+    Ok(true)
 }
 
-/// Sends one message for each window that ended with held alerts. Returns the queued notifications.
-async fn send_held() -> laravel::Result<u64> {
+/// Sends one message for each window that ended with held alerts. A window that fails stays, and the
+/// next pass tries it again.
+async fn send_held() -> laravel::Result<DispatchResult> {
     let end = minutes_ago(WINDOW_MINUTES)?;
     let windows: Vec<HeldWindow> = db::query!(
-        "SELECT alert_rule_id, held FROM alert_rule_windows WHERE held > 0 AND started_at <= {end} \
-         ORDER BY alert_rule_id"
+        "SELECT alert_rule_id, browser, held, issues FROM alert_rule_windows WHERE held > 0 AND started_at <= {end} \
+         ORDER BY alert_rule_id, browser"
     )
     .select_as::<HeldWindow>()
     .await?;
-    let mut sent = 0;
+    let mut result = DispatchResult::default();
 
     for window in windows {
-        sent += send_window(&window, end).await?;
+        match send_window(&window).await {
+            Ok(sent) => result.notifications += sent,
+            Err(error) => {
+                result.failed += 1;
+                tracing::error!(
+                    rule = window.alert_rule_id,
+                    held = window.held,
+                    error = %format_args!("{error:#}"),
+                    "The alert dispatcher could not send the count of the held alerts. It tries again."
+                );
+            }
+        }
     }
 
-    Ok(sent)
+    Ok(result)
 }
 
-/// Queues the message of one window and removes the window, in one transaction. A rule that is off,
-/// or that has no active channel, sends nothing: a person turned it off after the alerts came.
-async fn send_window(window: &HeldWindow, end: civil::DateTime) -> laravel::Result<u64> {
-    let (rule_id, held, active) = (window.alert_rule_id, window.held, true);
-    let rule = AlertRule::find(rule_id).await?.filter(|rule| rule.is_active);
-    let project = match &rule {
-        Some(rule) => {
-            Project::query()
-                .filter(Project::id.eq(rule.project_id) & Project::is_live())
-                .first()
-                .await?
-        }
-        None => None,
-    };
-    let channels: Vec<i64> = db::query!(
-        "SELECT c.id FROM alert_rule_channel l JOIN notification_channels c ON c.id = l.notification_channel_id \
-         WHERE l.alert_rule_id = {rule_id} AND c.is_active = {active} ORDER BY c.id"
-    )
-    .select_as::<i64>()
-    .await?;
-    let message = rule
-        .zip(project)
-        .filter(|_| !channels.is_empty())
-        .map(|(rule, project)| AlertMessage::held(&project, rule.name, held, WINDOW_MINUTES));
+/// Queues the message of one window, then removes the window. A rule that is off, or that has no
+/// active channel, sends nothing: a person turned it off after the alerts came.
+///
+/// The queue gets the message first. If the process stops or the queue refuses a job before the row
+/// goes away, the next pass sends the message again. Two messages are better than no message.
+async fn send_window(window: &HeldWindow) -> laravel::Result<u64> {
+    let (rule_id, browser, held) = (window.alert_rule_id, window.browser, window.held);
+    let message = held_message(window).await?;
 
-    if message.is_none() {
-        tracing::warn!(
-            rule = rule_id,
-            held,
-            "The alert rule is off or has no active channel. Mothtrap does not send the count of its held alerts."
-        );
-    }
-
-    transaction::write(async |_| {
-        // Only one dispatcher can remove the row, and only that one sends.
-        let removed = db::query!(
-            "DELETE FROM alert_rule_windows WHERE alert_rule_id = {rule_id} AND held = {held} AND started_at <= {end}"
-        )
-        .delete()
-        .await?;
-        let Some(message) = message.as_ref().filter(|_| removed > 0) else {
-            return Ok(0);
-        };
-
-        for channel_id in &channels {
+    if let Some((message, channels)) = &message {
+        for channel_id in channels {
             SendAlertNotification {
                 channel_id: *channel_id,
                 message: message.clone(),
@@ -660,10 +683,74 @@ async fn send_window(window: &HeldWindow, end: civil::DateTime) -> laravel::Resu
             .dispatch()
             .await?;
         }
+    } else {
+        tracing::warn!(
+            rule = rule_id,
+            held,
+            "The alert rule is off or has no active channel. Mothtrap does not send the count of its held alerts."
+        );
+    }
 
-        Ok(channels.len() as u64)
-    })
-    .await
+    db::table("alert_rule_windows")
+        .filter(col("alert_rule_id").eq(rule_id) & col("browser").eq(browser) & col("held").eq(held))
+        .delete()
+        .await?;
+
+    Ok(message.map_or(0, |(_, channels)| channels.len() as u64))
+}
+
+/// The message of a window and its channels, or `None` when nobody gets it.
+async fn held_message(window: &HeldWindow) -> laravel::Result<Option<(AlertMessage, Vec<i64>)>> {
+    let (rule_id, active) = (window.alert_rule_id, true);
+    let Some(rule) = AlertRule::find(rule_id).await?.filter(|rule| rule.is_active) else {
+        return Ok(None);
+    };
+    let Some(project) = Project::query()
+        .filter(Project::id.eq(rule.project_id) & Project::is_live())
+        .first()
+        .await?
+    else {
+        return Ok(None);
+    };
+    let channels: Vec<i64> = db::query!(
+        "SELECT c.id FROM alert_rule_channel l JOIN notification_channels c ON c.id = l.notification_channel_id \
+         WHERE l.alert_rule_id = {rule_id} AND c.is_active = {active} ORDER BY c.id"
+    )
+    .select_as::<i64>()
+    .await?;
+    if channels.is_empty() {
+        return Ok(None);
+    }
+
+    let held: Vec<HeldIssueRef> = window
+        .issues
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_default();
+    let ids: Vec<IssueId> = held.iter().map(|issue| issue.id).collect();
+    let mut issues = Issue::query()
+        .filter(Issue::id.is_in(ids.clone()) & Issue::status.ne(IssueStatus::Muted))
+        .get()
+        .await?;
+    // The level of an issue can change after its alert.
+    issues.sort_by_key(|issue| {
+        (
+            std::cmp::Reverse(issue.level.severity()),
+            ids.iter().position(|id| *id == issue.id),
+        )
+    });
+    let message = AlertMessage::held(
+        &project,
+        &rule,
+        &HeldAlerts {
+            count: window.held,
+            window_minutes: WINDOW_MINUTES,
+            issues: &issues,
+        },
+    );
+
+    Ok(Some((message, channels)))
 }
 
 fn minutes_ago(minutes: i64) -> laravel::Result<civil::DateTime> {

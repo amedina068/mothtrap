@@ -3,7 +3,7 @@
 
 use laravel::db::{self, col};
 use laravel::time::Timestamp;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use crate::models::ProjectId;
 use crate::support::utc;
@@ -16,6 +16,13 @@ pub const HOURS: i64 = 24;
 pub struct Loss {
     pub reason: String,
     pub count: i64,
+    /// The time of the newest lost event.
+    #[serde(serialize_with = "as_iso")]
+    pub last_at: Timestamp,
+}
+
+fn as_iso<S: Serializer>(time: &Timestamp, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&utc::iso(*time))
 }
 
 /// The lost events of the project in the last 24 hours, the largest count first. An empty list means
@@ -25,7 +32,7 @@ pub async fn lately(project_id: ProjectId) -> laravel::Result<Vec<Loss>> {
         laravel::now().timestamp().as_second() - HOURS * 3600,
     )?);
     let mut losses: Vec<Loss> = db::table("project_event_losses")
-        .select(["reason", "count"])
+        .select(["reason", "count", "last_at"])
         .filter(col("project_id").eq(project_id) & col("hour").ge(since))
         .get()
         .await?;
@@ -36,6 +43,7 @@ pub async fn lately(project_id: ProjectId) -> laravel::Result<Vec<Loss>> {
         let same = next.reason == total.reason;
         if same {
             total.count += next.count;
+            total.last_at = total.last_at.max(next.last_at);
         }
         same
     });

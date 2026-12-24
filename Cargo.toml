@@ -135,7 +135,7 @@ sha2.workspace = true
 # The constant-time compare of the secrets (tokens, codes and signatures).
 subtle = "2"
 thiserror.workspace = true
-tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
 url = "2"
 

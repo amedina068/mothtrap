@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use laravel::mail::{Mailable, Message};
 
-use crate::alerts::message::AlertMessage;
+use crate::alerts::message::{AlertMessage, KIND_HELD};
 use crate::alerts::text;
 
 pub struct AlertMail {
@@ -20,10 +20,15 @@ impl AlertMail {
         Self { alert }
     }
 
-    /// `<headline>: <summary>`, at most 180 columns. A line break becomes a space, because a mail
-    /// header cannot hold one.
+    /// `<headline>: <summary>`, at most 180 columns. The mail of the held alerts has the name of the
+    /// rule in place of the summary. A line break becomes a space, because a mail header cannot hold
+    /// one.
     pub fn subject(&self) -> String {
-        let subject = text::limit(&format!("{}: {}", self.alert.headline(), self.alert.summary()), 180);
+        let detail = match &self.alert.rule {
+            Some(rule) if self.alert.kind == KIND_HELD => rule.name.clone(),
+            _ => self.alert.summary(),
+        };
+        let subject = text::limit(&format!("{}: {detail}", self.alert.headline()), 180);
 
         if subject.contains(['\r', '\n']) {
             text::one_line(&subject)
@@ -42,6 +47,10 @@ impl AlertMail {
 
         for (label, value) in self.alert.facts() {
             let _ = writeln!(body, "{label}: {}", text::one_line(&value));
+        }
+
+        for issue in self.alert.held_issues() {
+            let _ = write!(body, "\n{}: {}\n{}\n", issue.level, issue.short_title(), issue.url);
         }
 
         if let Some(url) = self.alert.url().filter(|url| !url.is_empty()) {

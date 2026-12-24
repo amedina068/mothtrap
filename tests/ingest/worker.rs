@@ -247,9 +247,8 @@ async fn the_same_error_1000_times_is_one_issue(laravel: Application) {
         assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
         assert_eq!(app.count("SELECT times_seen FROM issues").await, 1000);
         // The limit of the issue: 100 events with their details in each minute.
-        let stored = app.count("SELECT COUNT(*) FROM events").await;
-        assert!((100..1000).contains(&stored), "{stored} events are stored");
-        assert_eq!(app.count("SELECT times_sampled FROM issues").await, 1000 - stored);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 100);
+        assert_eq!(app.count("SELECT times_sampled FROM issues").await, 900);
         assert_eq!(app.count("SELECT SUM(count) FROM issue_hourly_counts").await, 1000);
     }
 }
@@ -1018,7 +1017,11 @@ fn plain_event() -> app::ingest::store::NewEvent {
         grouping_version: 1,
         title: String::new(),
         culprit: None,
-        repeat: 1,
+        key_id: 1,
+        browser: false,
+        others: Vec::new(),
+        known: false,
+        known_others: 0,
         issue_limit: None,
     }
 }

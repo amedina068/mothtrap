@@ -541,7 +541,7 @@ async fn a_storm_of_300_new_issues_sends_11_messages(app: Application) -> larave
         held[0]
             .url()
             .unwrap()
-            .ends_with(&format!("/projects/{}/issues", s.project.id))
+            .ends_with(&format!("/projects/{}/issues?sort=first_seen", s.project.id))
     );
     queue.assert_pushed_times::<SendAlertNotification>(11);
 
@@ -550,6 +550,201 @@ async fn a_storm_of_300_new_issues_sends_11_messages(app: Application) -> larave
     new_issues(&s, 1).await?;
     assert_eq!(dispatch_json(&app).await["notifications"], 1);
     assert_eq!(held_messages(&queue).len(), 1);
+
+    Ok(())
+}
+
+/// The levels and the titles of the issues that a message of the held alerts names.
+fn named(message: &AlertMessage) -> Vec<(String, String)> {
+    message
+        .held_issues()
+        .into_iter()
+        .map(|issue| (issue.level, issue.title))
+        .collect()
+}
+
+/// A real error comes after many small ones. The message names it first, with a link.
+#[laravel::test]
+async fn the_message_of_the_held_alerts_names_the_issues_with_the_highest_level(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    let mut rule = rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    update!(rule {
+        environment: Some("production & eu".to_owned())
+    })
+    .await?;
+    let new = async |title: &str, level: Level| {
+        let issue = issue(&s.project, title, level, IssueStatus::Unresolved).await?;
+        let event = event(&issue, Some("production & eu"), None).await?;
+        signal(&issue, SignalKind::NewIssue, Some(event.event_id), None, None).await?;
+        Ok::<_, laravel::Error>(issue)
+    };
+    for number in 1..=17 {
+        new(&format!("Junk {number}"), Level::Info).await?;
+    }
+    let pay = new("The payment failed", Level::Fatal).await?;
+    new("The page failed", Level::Error).await?;
+    let mut muted = new("Muted later", Level::Fatal).await?;
+
+    assert_eq!(dispatch_json(&app).await["notifications"], 10);
+    update!(muted {
+        status: IssueStatus::Muted
+    })
+    .await?;
+    app.travel(6.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    let held = held_messages(&queue);
+    let held = &held[0];
+    assert_eq!(
+        named(held),
+        [
+            ("fatal", "The payment failed"),
+            ("error", "The page failed"),
+            ("info", "Junk 11"),
+            ("info", "Junk 12"),
+        ]
+        .map(|(level, title)| (level.to_owned(), title.to_owned()))
+    );
+    assert_eq!(
+        held.held_issues()[0].url,
+        app::alerts::message::issue_url(s.project.id, pay.id)
+    );
+    assert!(
+        held.url()
+            .unwrap()
+            .ends_with("/issues?sort=first_seen&environment=production+%26+eu")
+    );
+    assert_eq!(
+        AlertMail::new(held.clone()).subject(),
+        "10 more alerts in Checkout: New issues"
+    );
+
+    Ok(())
+}
+
+/// Each person can copy the key of a page and make new issues. The error of the server still sends
+/// its own alert.
+#[laravel::test]
+async fn the_events_of_a_browser_key_do_not_hold_the_alert_of_a_server_error(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    for number in 1..=30 {
+        let issue = issue(
+            &s.project,
+            &format!("Junk {number}"),
+            Level::Fatal,
+            IssueStatus::Unresolved,
+        )
+        .await?;
+        let data = Some(json!({ "level": "fatal", "browser_key": true }));
+        signal(&issue, SignalKind::NewIssue, None, None, data).await?;
+    }
+    let real = issue(&s.project, "The payment failed", Level::Error, IssueStatus::Unresolved).await?;
+    signal(
+        &real,
+        SignalKind::NewIssue,
+        None,
+        None,
+        Some(json!({ "level": "error" })),
+    )
+    .await?;
+
+    assert_eq!(dispatch_json(&app).await["notifications"], 11);
+    queue.assert_pushed_where::<SendAlertNotification>(|job| {
+        job.message.issue.as_ref().is_some_and(|issue| issue.id == real.id)
+    });
+    app.travel(6.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    assert_eq!(held_messages(&queue)[0].data["count"], 20);
+
+    Ok(())
+}
+
+/// The field for the dispatcher does not go to a channel.
+#[laravel::test]
+async fn the_alert_of_a_browser_key_does_not_show_its_marker(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "Regressions", SignalKind::Regression, &[&s.email]).await?;
+    let spike = spike_rule(&s).await?;
+    let issue = issue(&s.project, "Boom", Level::Fatal, IssueStatus::Unresolved).await?;
+    let raise = json!({ "level": "fatal", "previous_level": "error", "browser_key": true });
+    let count = json!({ "count": 20, "window_minutes": 60, "level": "fatal", "browser_key": true });
+    signal(&issue, SignalKind::Regression, None, None, Some(raise)).await?;
+    signal(&issue, SignalKind::Threshold, None, Some(spike.id), Some(count)).await?;
+
+    assert_eq!(dispatch_json(&app).await["notifications"], 2);
+    let data: Vec<Value> = queue
+        .pushed::<SendAlertNotification>()
+        .iter()
+        .map(|job| job.message.data.clone())
+        .collect();
+    assert_eq!(
+        data,
+        [
+            json!({ "level": "fatal", "previous_level": "error" }),
+            json!({ "count": 20, "window_minutes": 60 }),
+        ]
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rule_never_holds_a_regression(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "Regressions", SignalKind::Regression, &[&s.email]).await?;
+    for number in 1..=15 {
+        let issue = issue(
+            &s.project,
+            &format!("Back {number}"),
+            Level::Error,
+            IssueStatus::Unresolved,
+        )
+        .await?;
+        signal(&issue, SignalKind::Regression, None, None, None).await?;
+    }
+
+    assert_eq!(dispatch_json(&app).await["notifications"], 15);
+    app.travel(6.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    assert_eq!(held_messages(&queue).len(), 0);
+
+    Ok(())
+}
+
+fn database_queue_app() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .create()
+}
+
+/// The queue refuses the message. The count stays, and the next pass sends it.
+#[laravel::test(app = database_queue_app)]
+async fn a_failed_push_does_not_lose_the_count_of_the_held_alerts(app: Application) -> laravel::Result<()> {
+    let s = setup().await?;
+    rule(&s.project, "New issues", SignalKind::NewIssue, &[&s.email]).await?;
+    new_issues(&s, 12).await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 10);
+    app.travel(6.minutes());
+
+    db::query!("ALTER TABLE jobs RENAME TO jobs_away").statement().await?;
+    let result = dispatch_json(&app).await;
+    assert_eq!((&result["notifications"], &result["failed"]), (&json!(0), &json!(1)));
+
+    db::query!("ALTER TABLE jobs_away RENAME TO jobs").statement().await?;
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+    let last: String = db::query!("SELECT payload FROM jobs ORDER BY id DESC LIMIT 1")
+        .scalar::<String>()
+        .await?
+        .unwrap();
+    assert!(last.contains("alert.held"), "{last}");
+    assert_eq!(dispatch_json(&app).await["notifications"], 0);
 
     Ok(())
 }

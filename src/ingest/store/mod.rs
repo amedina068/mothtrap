@@ -17,7 +17,8 @@ pub mod source_maps;
 pub mod sql;
 mod thresholds;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
@@ -60,10 +61,18 @@ pub struct NewEvent {
     pub grouping_version: i64,
     pub title: String,
     pub culprit: Option<String>,
-    /// The events that this one counts: more than 1 for the repeats of a loop, which the ingest
-    /// held as one record.
-    pub repeat: i64,
-    /// The events of the issue in one minute that keep their details. `None` means no limit.
+    pub key_id: i64,
+    /// True for an event of a browser key, which each person can copy.
+    pub browser: bool,
+    /// The id hashes of the other events that this one counts: the repeats of a loop, which the
+    /// ingest held as one record.
+    pub others: Vec<u64>,
+    /// True when the worker counted the event before (`pipeline::recent_ids`): the SDK sent it again.
+    pub known: bool,
+    /// The events of `others` that the worker counted before.
+    pub known_others: usize,
+    /// The events of one issue and one key in one minute that keep their details. `None` means no
+    /// limit.
     pub issue_limit: Option<i64>,
 }
 
@@ -72,39 +81,98 @@ impl NewEvent {
     fn received_minute(&self) -> String {
         format!("{}:00", self.received_at.get(..16).unwrap_or(&self.received_at))
     }
+
+    /// The start of the 10 seconds of `received_at`, in the database format.
+    fn received_bucket(&self) -> String {
+        format!("{}0", self.received_at.get(..18).unwrap_or(&self.received_at))
+    }
+
+    /// The events that count now. `in_database` is true when the event has a row.
+    fn new_events(&self, in_database: bool) -> usize {
+        self.others.len() - self.known_others + usize::from(!(self.known || in_database))
+    }
 }
 
-/// The stored events of each issue in the last minute of the issue. The worker keeps them in
-/// memory between two batches, so the limit of an issue needs no query. After a restart, an issue
-/// can store its limit one more time in the minute.
+/// The stored events of each issue and key in the last two minutes of the pair. The worker keeps
+/// them in memory between two batches, so the limit of an issue needs no query. After a restart, an
+/// issue can store its limit one more time in the minute.
+///
+/// Each key has its own count: a browser key is public, and its events must not use the examples of
+/// a server key.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StoredCounts {
-    /// The start of the minute and the stored events, by issue id.
-    issues: HashMap<i64, (String, i64)>,
+    /// The counts by issue id and key id.
+    issues: BTreeMap<(i64, i64), Minutes>,
+}
+
+/// The start of a minute and the stored events in it.
+type MinuteCount = (String, i64);
+
+/// The counts of the two newest minutes. The record of the repeats of a minute can come after the
+/// first events of the next minute, so one minute is not sufficient.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Minutes {
+    newest: MinuteCount,
+    before: Option<MinuteCount>,
+}
+
+impl Minutes {
+    fn get(&self, minute: &str) -> i64 {
+        if self.newest.0 == minute {
+            return self.newest.1;
+        }
+        match &self.before {
+            Some((at, count)) if at == minute => *count,
+            // Older than the two minutes: the count is gone, so the issue stores no more events.
+            Some((at, _)) if minute < at.as_str() => i64::MAX,
+            _ => 0,
+        }
+    }
+
+    fn set(&mut self, minute: String, count: i64) {
+        if self.newest.0 == minute {
+            self.newest.1 = count;
+        } else if minute > self.newest.0 {
+            self.before = Some(std::mem::replace(&mut self.newest, (minute, count)));
+        } else if self.before.as_ref().is_none_or(|(at, _)| *at <= minute) {
+            self.before = Some((minute, count));
+        }
+    }
 }
 
 impl StoredCounts {
-    /// The most issues in memory. Over it, only the issues of the newest minute stay.
+    /// The most pairs in memory. Over it, only the pairs of the newest minute stay.
     const MAX_ISSUES: usize = 10_000;
 
-    fn get(&self, issue_id: i64, minute: &str) -> i64 {
+    fn get(&self, issue_id: i64, key_id: i64, minute: &str) -> i64 {
         self.issues
-            .get(&issue_id)
-            .filter(|(at, _)| at == minute)
-            .map_or(0, |(_, count)| *count)
+            .get(&(issue_id, key_id))
+            .map_or(0, |minutes| minutes.get(minute))
     }
 
-    fn set(&mut self, issue_id: i64, minute: String, count: i64) {
-        self.issues.insert(issue_id, (minute, count));
+    fn set(&mut self, issue_id: i64, key_id: i64, minute: String, count: i64) {
+        match self.issues.entry((issue_id, key_id)) {
+            Entry::Occupied(mut minutes) => minutes.get_mut().set(minute, count),
+            Entry::Vacant(place) => {
+                place.insert(Minutes {
+                    newest: (minute, count),
+                    before: None,
+                });
+            }
+        }
     }
 
     /// Takes the counts of a batch that committed.
     pub fn add(&mut self, batch: StoredCounts) {
-        self.issues.extend(batch.issues);
+        for ((issue_id, key_id), minutes) in batch.issues {
+            for (minute, count) in minutes.before.into_iter().chain([minutes.newest]) {
+                self.set(issue_id, key_id, minute, count);
+            }
+        }
         if self.issues.len() > Self::MAX_ISSUES
-            && let Some(newest) = self.issues.values().map(|(minute, _)| minute).max().cloned()
+            && let Some(newest) = self.issues.values().map(|minutes| &minutes.newest.0).max().cloned()
         {
-            self.issues.retain(|_, (minute, _)| *minute == newest);
+            self.issues.retain(|_, minutes| minutes.newest.0 == newest);
         }
     }
 }
@@ -168,8 +236,8 @@ pub struct BatchResult {
     pub sampled: usize,
     /// The new counts of the issues with a limit. The worker keeps them after the commit.
     pub stored: StoredCounts,
-    /// The events that the database already had (the same project and event id). The worker
-    /// drops them.
+    /// The events that the worker or the database already had (the same project and event id). The
+    /// worker drops them.
     pub duplicates: usize,
     pub new_issues: usize,
     pub regressions: usize,
@@ -188,12 +256,24 @@ struct IssueState {
 /// The `data` of a signal: `{"level": "fatal", "previous_level": "warning"}`. The dispatcher reads
 /// the signal later, when the issue can have another level. `previous` is the level before the
 /// event, when the event raised it.
-fn level_data(level: &str, previous: Option<&str>) -> String {
-    match previous {
-        Some(previous) => serde_json::json!({ "level": level, "previous_level": previous }),
-        None => serde_json::json!({ "level": level }),
+///
+/// A signal of a browser key also has `BROWSER_KEY`. The dispatcher removes it from the messages.
+fn level_data(event: &NewEvent, previous: Option<&str>) -> String {
+    let mut data = serde_json::json!({ "level": event.level });
+    if let Some(previous) = previous {
+        data["previous_level"] = previous.into();
     }
-    .to_string()
+    mark_browser(&mut data, event);
+    data.to_string()
+}
+
+/// The field of the signal data that says that the event came from a browser key.
+pub const BROWSER_KEY: &str = "browser_key";
+
+fn mark_browser(data: &mut serde_json::Value, event: &NewEvent) {
+    if event.browser {
+        data[BROWSER_KEY] = true.into();
+    }
 }
 
 /// The severity of a level text. An unknown text is `None`, below each level.
@@ -213,8 +293,8 @@ struct Counted<'a> {
 /// batch. The threshold rules read them.
 type Touched<'a> = BTreeMap<(i64, i64), Vec<Counted<'a>>>;
 
-/// The key of a row of `issue_sampled_counts`: the issue, the minute, the level and the
-/// environment.
+/// The key of a row of `issue_sampled_counts`: the issue, the start of the 10 seconds, the level and
+/// the environment.
 type SampledKey<'a> = (i64, String, &'a str, &'a str);
 
 /// The distinct (issue, value) pairs of a batch for `issue_environments` and `issue_releases`.
@@ -467,12 +547,13 @@ struct BatchState<'a> {
 }
 
 impl BatchState<'_> {
-    /// The stored events of the issue in the minute, with the events of this batch.
-    fn stored(&self, issue_id: i64, minute: &str) -> i64 {
+    /// The stored events of the issue and the key of the event in the minute, with the events of
+    /// this batch.
+    fn stored(&self, issue_id: i64, event: &NewEvent, minute: &str) -> i64 {
         self.result
             .stored
-            .get(issue_id, minute)
-            .max(self.before.get(issue_id, minute))
+            .get(issue_id, event.key_id, minute)
+            .max(self.before.get(issue_id, event.key_id, minute))
     }
 }
 
@@ -612,25 +693,26 @@ async fn write_event<'a>(
     now_text: &str,
     state: &mut BatchState<'a>,
 ) -> laravel::Result<()> {
-    let duplicate = q(tx, pg, "SELECT 1 FROM events WHERE project_id = ? AND event_id = ?uuid")
+    let in_database = q(tx, pg, "SELECT 1 FROM events WHERE project_id = ? AND event_id = ?uuid")
         .bind(event.project_id)
         .bind(event.event_id.as_str())
         .select_one()
         .await?
         .is_some();
-    if duplicate {
-        state.result.duplicates += 1;
-        // The first event of a held record can be a duplicate, and its repeats still count.
-        if event.repeat == 1 {
-            return Ok(());
-        }
+    // The SDK can send an event again. A held record can have old and new events, and only the new
+    // ones count.
+    let new_events = event.new_events(in_database);
+    state.result.duplicates += event.others.len() + 1 - new_events;
+    if new_events == 0 {
+        return Ok(());
     }
+    let count = i64::try_from(new_events).unwrap_or(i64::MAX);
 
     // On Postgres, another writer can add the issue after the read of this batch and commit
     // first. The insert then adds no row, and the event counts on that issue.
     let issue = match find_issue(tx, pg, event).await? {
         Some(issue) => IssueOf::Existing(issue),
-        None => match insert_issue(tx, pg, event, now_text).await? {
+        None => match insert_issue(tx, pg, event, count, now_text).await? {
             Some(id) => IssueOf::New(id),
             None => IssueOf::Existing(
                 find_issue(tx, pg, event)
@@ -643,7 +725,7 @@ async fn write_event<'a>(
     let (issue_id, stored) = match issue {
         IssueOf::New(id) => {
             let signal = Signal {
-                data: Some(level_data(&event.level, None)),
+                data: Some(level_data(event, None)),
                 ..Signal::new(event.project_id, id, "new_issue", &event.event_id)
             };
             insert_signal(tx, pg, signal, now_text).await?;
@@ -653,7 +735,7 @@ async fn write_event<'a>(
         IssueOf::Existing(issue) => {
             let over_limit = event
                 .issue_limit
-                .is_some_and(|limit| state.stored(issue.id, &minute) >= limit);
+                .is_some_and(|limit| state.stored(issue.id, event, &minute) >= limit);
             // The count of the users reads the stored events, so an event with no row cannot count
             // its user: the next event of the same user would count again.
             let new_user = match &event.user_id {
@@ -677,7 +759,12 @@ async fn write_event<'a>(
                     event.release.as_deref(),
                     release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
                 );
-            let regressed = update_issue(tx, pg, event, issue.id, new_user, regression, now_text).await?;
+            let change = IssueChange {
+                count,
+                new_user,
+                regression,
+            };
+            let regressed = update_issue(tx, pg, event, issue.id, change, now_text).await?;
             let previous = if regressed {
                 // The UPDATE gave the issue the level of this event.
                 (severity(&event.level) > severity(&issue.level)).then_some(issue.level)
@@ -688,7 +775,7 @@ async fn write_event<'a>(
             if regressed || previous.is_some() {
                 let kind = if regressed { "regression" } else { "escalation" };
                 let signal = Signal {
-                    data: Some(level_data(&event.level, previous.as_deref())),
+                    data: Some(level_data(event, previous.as_deref())),
                     ..Signal::new(event.project_id, issue.id, kind, &event.event_id)
                 };
                 insert_signal(tx, pg, signal, now_text).await?;
@@ -707,20 +794,20 @@ async fn write_event<'a>(
         }
     };
 
-    if stored && !duplicate {
+    if stored && !in_database {
         insert_event(tx, pg, event, issue_id).await?;
         state.result.inserted += 1;
         if event.issue_limit.is_some() {
-            let count = state.stored(issue_id, &minute) + 1;
-            state.result.stored.set(issue_id, minute.clone(), count);
+            let stored = state.stored(issue_id, event, &minute).saturating_add(1);
+            state.result.stored.set(issue_id, event.key_id, minute, stored);
         }
     }
-    let sampled = event.repeat - i64::from(stored || duplicate);
+    let sampled = count - i64::from(stored && !in_database);
     if sampled > 0 {
         let environment = event.environment.as_deref().unwrap_or_default();
         *state
             .sampled
-            .entry((issue_id, minute, event.level.as_str(), environment))
+            .entry((issue_id, event.received_bucket(), event.level.as_str(), environment))
             .or_default() += sampled;
         state.result.sampled += usize::try_from(sampled).unwrap_or(usize::MAX);
     }
@@ -728,14 +815,14 @@ async fn write_event<'a>(
     *state
         .hourly
         .entry((issue_id, event.project_id, event.received_hour.clone()))
-        .or_default() += event.repeat;
+        .or_default() += count;
     state
         .touched
         .entry((event.project_id, issue_id))
         .or_default()
         .push(Counted {
             event,
-            stored: stored || duplicate,
+            stored: stored || in_database,
         });
     state.pairs.add(event.project_id, issue_id, event);
     Ok(())
@@ -827,16 +914,16 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
         .await?;
     }
 
-    for ((issue_id, minute, level, environment), count) in &state.sampled {
+    for ((issue_id, bucket, level, environment), count) in &state.sampled {
         q(
             tx,
             pg,
-            "INSERT INTO issue_sampled_counts (issue_id, minute, level, environment, count) \
-             VALUES (?, ?ts, ?, ?, ?) ON CONFLICT (issue_id, minute, level, environment) \
+            "INSERT INTO issue_sampled_counts (issue_id, bucket, level, environment, count) \
+             VALUES (?, ?ts, ?, ?, ?) ON CONFLICT (issue_id, bucket, level, environment) \
              DO UPDATE SET count = issue_sampled_counts.count + excluded.count",
         )
         .bind(*issue_id)
-        .bind(minute.as_str())
+        .bind(bucket.as_str())
         .bind(*level)
         .bind(*environment)
         .bind(*count)
@@ -950,7 +1037,13 @@ async fn issue_by_secondary_hash(
 
 /// Adds the issue of the event. Returns None when the project already has an issue with the
 /// fingerprint: on Postgres, another writer can add it after the read of this batch.
-async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now: &str) -> laravel::Result<Option<i64>> {
+async fn insert_issue(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    count: i64,
+    now: &str,
+) -> laravel::Result<Option<i64>> {
     let row = q(
         tx,
         pg,
@@ -971,7 +1064,7 @@ async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now:
     .bind(false)
     .bind(event.received_at.as_str())
     .bind(event.received_at.as_str())
-    .bind(event.repeat)
+    .bind(count)
     .bind(i64::from(event.user_id.is_some()))
     .bind(event.release.as_deref())
     .bind(event.release.as_deref())
@@ -980,6 +1073,17 @@ async fn insert_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, now:
     .insert_returning()
     .await?;
     row.map(|row| row.try_get(0)).transpose()
+}
+
+/// What an event changes on its issue.
+#[derive(Debug, Clone, Copy)]
+struct IssueChange {
+    /// The events to add to `times_seen`.
+    count: i64,
+    /// The event has a user that the issue did not have.
+    new_user: bool,
+    /// The event comes after the fix of a resolved issue.
+    regression: bool,
 }
 
 /// Counts the event on the issue. When `regression` is true and the issue is still `resolved`,
@@ -991,10 +1095,14 @@ async fn update_issue(
     pg: bool,
     event: &NewEvent,
     issue_id: i64,
-    new_user: bool,
-    regression: bool,
+    change: IssueChange,
     now: &str,
 ) -> laravel::Result<bool> {
+    let IssueChange {
+        count,
+        new_user,
+        regression,
+    } = change;
     if regression {
         let regressed = q(
             tx,
@@ -1008,7 +1116,7 @@ async fn update_issue(
         )
         .bind(event.received_at.as_str())
         .bind(event.received_at.as_str())
-        .bind(event.repeat)
+        .bind(count)
         .bind(i64::from(new_user))
         .bind(event.release.as_deref())
         .bind(now)
@@ -1033,7 +1141,7 @@ async fn update_issue(
     )
     .bind(event.received_at.as_str())
     .bind(event.received_at.as_str())
-    .bind(event.repeat)
+    .bind(count)
     .bind(i64::from(new_user))
     .bind(event.release.as_deref())
     .bind(now)
@@ -1103,9 +1211,14 @@ pub async fn raise_on_issue(event: &NewEvent, issue_id: i64, read_level: &str) -
 /// decided. Returns true when the issue regressed. The tests use it to show the status guard of
 /// the regression UPDATE: a status that a user set after the read stays.
 pub async fn count_on_issue(event: &NewEvent, issue_id: i64, regression: bool, now: &str) -> laravel::Result<bool> {
+    let change = IssueChange {
+        count: 1,
+        new_user: false,
+        regression,
+    };
     let (connection, pg) = connection()?;
     connection
-        .transaction(async |tx| update_issue(tx, pg, event, issue_id, false, regression, now).await)
+        .transaction(async |tx| update_issue(tx, pg, event, issue_id, change, now).await)
         .await
 }
 
@@ -1176,10 +1289,10 @@ async fn insert_signal(tx: &mut Transaction<'_>, pg: bool, signal: Signal<'_>, n
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn event(environment: Option<&str>, release: Option<&str>) -> NewEvent {
+    pub(crate) fn event(environment: Option<&str>, release: Option<&str>) -> NewEvent {
         NewEvent {
             project_id: 1,
             event_id: String::new(),
@@ -1199,9 +1312,42 @@ mod tests {
             grouping_version: 1,
             title: String::new(),
             culprit: None,
-            repeat: 1,
+            key_id: 1,
+            browser: false,
+            others: Vec::new(),
+            known: false,
+            known_others: 0,
             issue_limit: None,
         }
+    }
+
+    #[test]
+    fn the_stored_counts_keep_two_minutes_of_each_key() {
+        let mut counts = StoredCounts::default();
+        let batch = |minute: &str, count| {
+            let mut batch = StoredCounts::default();
+            batch.set(1, 1, minute.to_owned(), count);
+            batch
+        };
+        counts.add(batch("10:01", 5));
+        assert_eq!(counts.get(1, 1, "10:00"), 0);
+        // The late record of the minute before does not replace the newest minute.
+        counts.add(batch("10:00", 3));
+        assert_eq!(counts.get(1, 1, "10:01"), 5);
+        assert_eq!(counts.get(1, 1, "10:00"), 3);
+        assert_eq!(counts.get(1, 2, "10:01"), 0, "another key");
+        assert_eq!(counts.get(2, 1, "10:01"), 0, "another issue");
+
+        counts.add(batch("10:02", 1));
+        assert_eq!(counts.get(1, 1, "10:01"), 5);
+        assert_eq!(
+            counts.get(1, 1, "10:00"),
+            i64::MAX,
+            "the count is gone, so no more events"
+        );
+        counts.add(batch("10:00", 9));
+        assert_eq!(counts.get(1, 1, "10:01"), 5);
+        assert_eq!(counts.get(1, 1, "10:03"), 0);
     }
 
     #[test]

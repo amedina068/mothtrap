@@ -38,7 +38,12 @@ export type LossReason =
     | 'not_stored';
 
 /** The events of one reason that the server lost in the last 24 hours. */
-export type EventLoss = { reason: LossReason; count: number };
+export type EventLoss = {
+    reason: LossReason;
+    count: number;
+    /** The time of the newest one. */
+    last_at: string;
+};
 
 /** An environment of a project, from the `environments` prop. */
 export type ProjectEnvironment = {

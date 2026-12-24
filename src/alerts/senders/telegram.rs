@@ -34,11 +34,14 @@ pub const MAX_CHAT_ID_LENGTH: usize = 33;
 /// The most UTF-16 units of each part. The sum, with the labels and the line breaks, is less
 /// than [`MAX_TEXT_LENGTH`]. The culprit, the environment, the release and the rule can be long.
 /// The level and the count of the events have less than 40 units with their labels:
-/// 256 + 512 + 4 × (13 + 400) + 2 × 40 + 21 + 512 + 12 = 3045.
+/// 256 + 512 + 4 × (13 + 400) + 2 × 40 + 21 + 512 + 12 = 3045. The message of the held alerts has
+/// the rule and 5 issues in place of the facts, with at most 10 + 123 + 300 + 2 units for each issue:
+/// 256 + 512 + 413 + 5 × 435 + 21 + 512 + 12 = 3901.
 const HEADLINE_LENGTH: usize = 256;
 const SUMMARY_LENGTH: usize = 512;
 const FACT_LENGTH: usize = 400;
 const URL_LENGTH: usize = 512;
+const ISSUE_URL_LENGTH: usize = 300;
 
 /// The longest wait of a rate limit that a job obeys, in seconds.
 const MAX_RETRY_AFTER: u64 = 3600;
@@ -164,6 +167,23 @@ pub fn text(message: &AlertMessage) -> String {
 
     if !facts.is_empty() {
         blocks.push(facts.join("\n"));
+    }
+
+    let issues: Vec<String> = message
+        .held_issues()
+        .iter()
+        .map(|issue| {
+            format!(
+                "{}: {}\n{}",
+                escape(&issue.level),
+                escape(&cut(&issue.short_title(), 123)),
+                escape(&cut(&issue.url, ISSUE_URL_LENGTH))
+            )
+        })
+        .collect();
+
+    if !issues.is_empty() {
+        blocks.push(issues.join("\n"));
     }
 
     // A plain URL: Telegram makes it a link. An `<a href>` to a local APP_URL can fail the parse.

@@ -45,19 +45,15 @@ impl Need {
     /// The need of an event with a script frame and a release or a debug id. Other events need no
     /// map.
     pub fn of(project_id: i64, event: &Event) -> Option<Self> {
-        if !symbolicate::has_script_frames(event) {
+        if !symbolicate::can_change(event) {
             return None;
         }
         let mut debug_ids: Vec<String> = symbolicate::debug_ids(event).into_values().collect();
         debug_ids.sort();
         debug_ids.dedup();
-        let release = event.release.clone();
-        if release.is_none() && debug_ids.is_empty() {
-            return None;
-        }
         Some(Self {
             project_id,
-            release,
+            release: event.release.clone(),
             debug_ids,
         })
     }

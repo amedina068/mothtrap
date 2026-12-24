@@ -606,7 +606,7 @@ QA steps:
 
 - Role: every user can see them. Owner and admin manage them.
 - Location: `<url>/projects/<id>/alerts`.
-- Must do: send a notification to the selected channels when a new issue starts, when a resolved issue comes back, or when an issue gets many events in a time window. A rule with a level also sends an alert when an issue gets worse and reaches that level. A threshold rule sends one alert for each issue in its cooldown, for at most 10 issues. A muted issue sends no alert.
+- Must do: send a notification to the selected channels when a new issue starts, when a resolved issue comes back, or when an issue gets many events in a time window. A rule with a level also sends an alert when an issue gets worse and reaches that level. A threshold rule sends one alert for each issue in its cooldown. A muted issue sends no alert.
 
 QA steps:
 
@@ -775,6 +775,46 @@ QA steps:
 1. Call `<url>/up`. Expected: 200.
 2. Call `<url>/healthz`. Expected: 200 `{"status":"ok"}`.
 3. Compare the answers with the public doc `docs/ingest-health.md`. Expected: the documented fields for a remote caller.
+
+### F-42 The limit for each issue
+
+- Role: every user sees the counts. Owner and admin change the limit.
+- Location: the ingest route, the issue page, the issue list, and the field "Limit for each issue" of the project settings.
+- Must do: keep the details of the first events of an issue in each minute and only count the others, so a loop does not use the rate limit of the project. The default limit is 100 events for each issue in one minute.
+
+QA steps:
+
+1. Send 500 events of one error and 10 different errors to one project in one minute. Expected: each answer is 202 with all the items `accepted`.
+2. Open the issue list after 5 seconds. Expected: 11 issues. The issue of the loop has 500 events, and its users show "at least".
+3. Open the issue of the loop. Expected: "This issue is sampled." with the count of the events that have no details, and "at least" before the users.
+4. Send one batch two times with the same event ids. Expected: the event count changes one time.
+5. Clear "Limit for each issue" on the settings page and save. Send the loop again. Expected: each event has its details.
+
+### F-43 The notice for lost events
+
+- Role: every user. Only an owner or an admin sees the link to change a limit.
+- Location: the top of the issue list.
+- Must do: say how many events the server refused or dropped in the last 24 hours, when the last one came, why, and what to do.
+
+QA steps:
+
+1. Set the rate limit of a project to 10. Send 50 different errors in one minute. Expected: the issue list shows "Mothtrap refused at least 40 events in the last 24 hours.", the time of the last one, the reason, and "Open the project settings".
+2. Keep the list open and send 50 more errors. Expected: the count of the notice changes with no reload of the page.
+3. Open the list as a member. Expected: the notice has no link, and it says "Ask an admin to change a limit."
+4. Open a project with no lost event. Expected: no notice.
+
+### F-44 One message for an alert storm
+
+- Role: the persons who get the alerts.
+- Location: the channels of an alert rule.
+- Must do: send the first 10 alerts of a rule in 5 minutes one by one, then one message for the others. The events of the browser keys and of the server keys have separate counts. The alert of a regression always goes out on its own.
+
+QA steps:
+
+1. Make a rule "A new issue" with a channel. Send 50 different errors with a server key in one minute. Expected: 10 alerts.
+2. Wait for 6 minutes. Expected: one message "40 more alerts in <project>" with the name of the rule, at most 5 issues with their level and link, and "Open the issue list".
+3. Open the link to the issue list. Expected: the newest issues are first, with the environment of the rule.
+4. Send 50 different errors with a browser key, then one new error with a server key. Expected: the error of the server key sends its own alert.
 
 ---
 

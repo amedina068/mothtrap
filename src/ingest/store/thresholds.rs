@@ -4,7 +4,7 @@
 use chrono::{DateTime, Duration, Utc};
 use laravel::db::{self, Transaction};
 
-use super::{Counted, Signal, ThresholdRule, Touched, db_time, insert_signal, q, severity};
+use super::{Counted, Signal, ThresholdRule, Touched, db_time, insert_signal, mark_browser, q, severity};
 use crate::models::Level;
 
 /// The query that counts the events of an issue in a window, with one more filter.
@@ -23,7 +23,7 @@ macro_rules! recent_sampled {
     ($filter:literal) => {
         concat!(
             "SELECT CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM issue_sampled_counts \
-             WHERE issue_id = ? AND minute >= ?ts",
+             WHERE issue_id = ? AND bucket >= ?ts",
             $filter
         )
     };
@@ -99,23 +99,23 @@ pub(super) async fn thresholds<'a>(
                 .scalar::<i64>()
                 .await?
                 .unwrap_or(0);
-            // The rows are for full minutes, so a minute that starts before the window does not
-            // count. The count can then be low by a part of one minute, never high.
+            // The rows are for 10 seconds, so the 10 seconds that start before the window do not
+            // count. The count can then be low by a part of 10 seconds, never high.
             let sampled = bind_filters(q(tx, pg, sampled_sql), rule, *issue_id, &since)
                 .scalar::<i64>()
                 .await?
                 .unwrap_or(0);
             let count = (stored + sampled).min(rule.count);
             if count >= rule.count {
-                let data = serde_json::json!({
+                let mut data = serde_json::json!({
                     "count": count,
                     "window_minutes": rule.window_minutes,
                     "level": event.level,
-                })
-                .to_string();
+                });
+                mark_browser(&mut data, event);
                 let signal = Signal {
                     alert_rule_id: Some(rule.id),
-                    data: Some(data),
+                    data: Some(data.to_string()),
                     ..Signal::new(*project_id, *issue_id, "threshold", &event.event_id)
                 };
                 insert_signal(tx, pg, signal, now_text).await?;

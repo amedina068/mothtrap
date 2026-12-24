@@ -48,9 +48,24 @@ impl Reason {
 /// The project, the start of the hour in the database format, and the reason.
 pub type Key = (i64, String, Reason);
 
+/// The lost events of one key.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Loss {
+    pub count: i64,
+    /// The time of the newest one, in the database format.
+    pub last_at: String,
+}
+
+impl Loss {
+    fn add(&mut self, other: Loss) {
+        self.count = self.count.saturating_add(other.count);
+        self.last_at = std::mem::take(&mut self.last_at).max(other.last_at);
+    }
+}
+
 #[derive(Default)]
 pub struct Losses {
-    counts: Mutex<BTreeMap<Key, i64>>,
+    counts: Mutex<BTreeMap<Key, Loss>>,
 }
 
 impl Losses {
@@ -60,10 +75,12 @@ impl Losses {
             return;
         }
         let key = (project_id, ingest_core::time::hour_to_db(&now), reason);
-        let count = i64::try_from(count).unwrap_or(i64::MAX);
+        let loss = Loss {
+            count: i64::try_from(count).unwrap_or(i64::MAX),
+            last_at: ingest_core::time::to_db(&now),
+        };
         let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        let total = counts.entry(key).or_default();
-        *total = total.saturating_add(count);
+        counts.entry(key).or_default().add(loss);
     }
 
     /// Adds the counters to the database.
@@ -75,9 +92,8 @@ impl Losses {
         let written = store::write_losses(&counts).await;
         if written.is_err() {
             let mut newer = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-            for (key, count) in counts {
-                let total = newer.entry(key).or_default();
-                *total = total.saturating_add(count);
+            for (key, loss) in counts {
+                newer.entry(key).or_default().add(loss);
             }
         }
         written
