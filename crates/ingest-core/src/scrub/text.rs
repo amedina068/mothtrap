@@ -157,7 +157,7 @@ pub(super) fn values<'a>(text: &'a str, parent: &str, scrubber: &Scrubber) -> Co
         text = replace(text, private_keys);
     }
     if marks.has(Marks::FIELD) {
-        text = replace(text, |text| fields::fields(text, parent, scrubber));
+        text = replace(text, |text| fields::fields(text, parent, 0, scrubber));
     }
     if marks.has(Marks::TAG) && text.contains("</") {
         text = replace(text, |text| fields::tags(text, scrubber));

@@ -311,14 +311,16 @@ The scrubber runs after the normalization and before the worker writes the event
 
 1. **Headers.** The values of `Authorization`, `Proxy-Authorization`, `Cookie`, and `Set-Cookie` become `[Filtered]`. The comparison ignores case.
 2. **Cookies.** Every value of `request.cookies` becomes `[Filtered]`.
-3. **Sensitive keys.** The full value of a matching key becomes `[Filtered]`, also when it is an object, an array, or a number. Before the match, the scrubber changes the key to lowercase and puts `_` in place of each `-` and each space. It also splits the words of a camel case key. So `X-Api-Key`, `Client Secret`, and `userOTPCode` match. A key matches in one of four ways:
-   - The form contains one of these words: `password`, `passwd`, `pwd`, `passphrase`, `passcode`, `contrase`, `secret`, `token`, `auth`, `credential`, `cookie`, `session`, `sessid`, `csrf`, `xsrf`, `jwt`, `bearer`, `signature`, `dsn`, `cvv`, `ssn`, `api_key`, `access_key`, `private_key`, `encryption_key`, `license_key`, `access_code`, `security_code`, `verification_code`, `recovery_code`, `otpcode`, `credit_card`, `card_number`. A word also matches with no `_`, for example `apikey`.
+3. **Sensitive keys.** The full value of a matching key becomes `[Filtered]`, also when it is an object, an array, or a number. Before the match, the scrubber changes the key to lowercase and puts `_` in place of each `-` and each space. It also splits the words of a camel case key. So `X-Api-Key`, `Client Secret`, and `userOTPCode` match. A key matches in one of five ways:
+   - The form contains one of these words: `password`, `passwd`, `pwd`, `passphrase`, `passcode`, `contrase`, `secret`, `token`, `auth`, `credential`, `cookie`, `session`, `sessid`, `csrf`, `xsrf`, `jwt`, `bearer`, `signature`, `cvv`, `api_key`, `access_key`, `private_key`, `encryption_key`, `license_key`, `access_code`, `security_code`, `verification_code`, `recovery_code`, `otpcode`, `credit_card`, `card_number`. A word also matches with no `_`, for example `apikey`.
+   - One part of the form starts with `ssn` or `dsn`, or the form has one of these words at its end or before `url`, `enc`, `id`, or a character that is not a vowel. So `user_ssn`, `customerssnnumber`, and `mysqldsn` match, and `className` and `goodsName` do not.
    - One part of the form is `sig`, `otp`, `pin`, `sid`, `cvc`, `cvcs`, or `ccnumber`. The parts are split at `_`, `.`, `[`, and `]`. So `otp_code` and `user[pin]` match, and `footprint` and `design` do not.
    - The last part of the form is `pass` or `dbpass`. So `db_pass` matches, and `pass_rate` does not.
    - The full form, or its last part after `.`, `[`, or `]`, is `code`, `key`, or `clave`. So `user[code]` matches, and `status_code` does not.
 
    These usual keys stay:
    - `author`, `authors`, `authored`, `authoring`, `authority`, and `authorship`. `authorization` and `author_token` do not stay.
+   - `authentic`, `authenticity`, `possession`, `assessId`, `secretary`, `secretaria`, `secretario`, and `secretariat`. `authenticated`, `posSession`, and `secretary_token` do not stay. `tests/fixtures/scrub/short-words.json` has the full table.
    - `token`, `tokens`, `session`, or `sessions` before a last word `count`, `limit`, `lifetime`, `minutes`, or `seconds`, for example `token_count`.
    - `boarding_pass`.
    - `code` in an object with the name `country`, `currency`, `postal`, `zip`, `error`, `errors`, `status`, or `exception`, for example `errors[0].code`. `key` in an object with the name `sort` or `cache`.
@@ -339,9 +341,12 @@ The scrubber runs after the normalization and before the worker writes the event
    - `key: value` with no quotes is often prose. The scrubber filters the value only when the key ends with a word such as `password`, `secret`, `token`, or `api_key`, and the value has 6 or more characters with a letter and a digit. After `token`, the value must have 16 or more characters. So `Invalid token: expired` stays.
    - `Authorization: value`, `Cookie: value`, `Set-Cookie: value`, and `X-Api-Key: value`, when the value has a digit or 16 or more characters.
    - The value of a key that is not sensitive. So `url='https://a.test/?token=x'` becomes `url='https://a.test/?token=[Filtered]'`.
-   - JSON in a text, and JSON in a string of that JSON. The scrubber gives it the same result as an object.
+   - JSON in a text, and JSON in a string of that JSON. The scrubber gives it the same result as an object. It reads 4 levels of JSON in a string of JSON. A deeper string with quotes becomes `[Filtered]`.
+   - A symbol before the key, for example `$pin = '4821'`.
 
-   These values stay when they have no quotes: `?`, `$1`, `:name`, `%s`, `{name}`, `none`, `null`, `nil`, `undefined`, `true`, `false`, and only digits after `tokens`. `code`, `key`, and `clave` are usual words, so `code: 'E1'`, `code: 5`, and `{"code":404}` in a text also stay. `code=x` and `"code": "x"` do not stay.
+   When a value has no clear end, the scrubber filters more and not less. For example, the first quote in `password=\"secret="x"` has no end, so the scrubber also filters `x`.
+
+   These values stay when they have no quotes: `?`, `$1`, `:name`, `%s`, `{name}`, `none`, `null`, `nil`, `undefined`, `true`, `false`, and only digits after `tokens`. A `$` has 1 or 2 digits after it, and the name after `:` has only lowercase letters and `_`. So `password=$123456` and `password=:s3cret` do not stay. `code`, `key`, and `clave` are usual words, so `code: 'E1'`, `code: 5`, and `{"code":404}` in a text also stay. `code=x` and `"code": "x"` do not stay.
 6. **URLs.** In `request.url`, `breadcrumbs[].data.url`, and the `Referer` and `Origin` headers, the password of the user info becomes `[Filtered]`. A path part becomes `[Filtered]` when it looks like a token: 32 or more characters of `A-Z`, `a-z`, `0-9`, `_`, and `-`, at least one digit, three or fewer `_` and `-`, and not a UUID. Rules 4 and 5 apply to the other path parts. For example, `https://shop.example.com/reset/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8` becomes `https://shop.example.com/reset/[Filtered]`.
 
 Rules 3 to 6 are the same as the rules of the scrubber of the Mothtrap SDKs (`Scrubber.php` of `mothtrap-php`). `tests/fixtures/scrub/keys.json` is the table of keys that the server and the SDKs test. The SDKs also have rules for the fields of the user, because the app decides to send these fields. The server keeps these fields. The server applies its rules to each event, because an app can use an old SDK or its own client.

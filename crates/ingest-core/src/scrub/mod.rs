@@ -350,7 +350,7 @@ impl Scrubber {
                     Some(json)
                 };
             }
-            return match text::replace(json::keys(body, "", true, self), |body| self.text(body, "")) {
+            return match text::replace(json::keys(body, "", true, 0, self), |body| self.text(body, "")) {
                 Cow::Owned(scrubbed) => Some(scrubbed),
                 Cow::Borrowed(_) => None,
             };
@@ -1207,7 +1207,7 @@ mod tests {
     #[test]
     fn json_text_with_no_sensitive_key_is_not_copied() {
         let scrubber = Scrubber::defaults();
-        let keys = |text| json::keys(text, "", true, &scrubber);
+        let keys = |text| json::keys(text, "", true, 0, &scrubber);
         assert!(matches!(keys(r#"{"a": "b", "c": [1, 2"#), Cow::Borrowed(_)));
         assert_eq!(keys(r#"{"password": 1}"#), r#"{"password": "[Filtered]"}"#);
         assert_eq!(keys(r#"{"token":"#), r#"{"token":"[Filtered]""#);

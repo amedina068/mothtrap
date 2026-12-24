@@ -20,13 +20,14 @@ use crate::model::FILTERED;
 const MAX_SHORT: usize = 256;
 
 /// Applies the key rules to free text. JSON text also gets the rules of
-/// `json::keys`, which know the parent of a key.
-pub(super) fn fields<'a>(text: &'a str, parent: &str, scrubber: &Scrubber) -> Cow<'a, str> {
+/// `json::keys`, which know the parent of a key. `depth` is the number of JSON
+/// strings around the text.
+pub(super) fn fields<'a>(text: &'a str, parent: &str, depth: usize, scrubber: &Scrubber) -> Cow<'a, str> {
     if !json::is_json(text) {
-        return Scan::new(text, false, scrubber).run();
+        return Scan::new(text, 0, scrubber).run();
     }
-    replace(json::keys(text, parent, false, scrubber), |text| {
-        Scan::new(text, true, scrubber).run()
+    replace(json::keys(text, parent, false, depth, scrubber), |text| {
+        Scan::new(text, json::end(text), scrubber).run()
     })
 }
 
@@ -77,7 +78,8 @@ struct Key<'a> {
 struct Scan<'a, 's> {
     text: &'a str,
     bytes: &'a [u8],
-    json: bool,
+    /// The end of the JSON at the start of the text.
+    json_end: usize,
     scrubber: &'s Scrubber,
     edits: Edits<'a>,
     /// The end of the last value that the scan filtered. No key starts
@@ -90,11 +92,11 @@ struct Scan<'a, 's> {
 }
 
 impl<'a, 's> Scan<'a, 's> {
-    fn new(text: &'a str, json: bool, scrubber: &'s Scrubber) -> Self {
+    fn new(text: &'a str, json_end: usize, scrubber: &'s Scrubber) -> Self {
         Self {
             text,
             bytes: text.as_bytes(),
-            json,
+            json_end,
             scrubber,
             edits: Edits::new(text),
             floor: 0,
@@ -176,7 +178,7 @@ impl<'a, 's> Scan<'a, 's> {
             end -= 1;
         }
         if end > self.floor && self.byte(end - 1).is_some_and(is_quote) {
-            return self.quoted_key(end, space > 0);
+            return self.quoted_key(end, space > 0, sign);
         }
         if self.part(end, sign_at).contains(['\n', '\r']) {
             return None;
@@ -216,7 +218,7 @@ impl<'a, 's> Scan<'a, 's> {
     }
 
     /// Reads a key in quotes. `end` is the index after its last quote.
-    fn quoted_key(&self, end: usize, spaced: bool) -> Option<Key<'a>> {
+    fn quoted_key(&self, end: usize, spaced: bool, sign: Sign) -> Option<Key<'a>> {
         let byte = self.byte(end - 1)?;
         let slashes = self.back(end - 1, |byte| byte == b'\\');
         let name_end = end - 1 - slashes;
@@ -237,8 +239,10 @@ impl<'a, 's> Scan<'a, 's> {
         }
         let name = self.part(start, name_end);
         let secret = self.scrubber.rule(name, "");
-        // `json::keys` knows the parent of a key such as `code`.
-        if secret == Secret::No || (self.json && secret == Secret::Common) {
+        // `json::keys` knows the parent of a key such as `code`. It reads only
+        // the keys in `"` before a colon.
+        let is_json = end <= self.json_end && byte == b'"' && sign == Sign::Colon;
+        if secret == Secret::No || (is_json && secret == Secret::Common) {
             return None;
         }
         Some(Key {
@@ -281,6 +285,9 @@ impl<'a, 's> Scan<'a, 's> {
     /// Filters the value that starts at or after `at`. It returns the end of
     /// the value, or `None` when the value stays.
     fn value(&mut self, key: &Key<'_>, sign: Sign, at: usize) -> Option<usize> {
+        // `token=="x"`
+        let twice = self.byte(at) == Some(b'=') && Quote::at(self.bytes, at + 1).is_some();
+        let at = at + usize::from(sign == Sign::Equal && twice);
         let line = run(self.bytes, at, |byte| byte == b' ' || byte == b'\t');
         let prose = key.quote.is_none() && matches!(sign, Sign::Colon | Sign::Arrow);
         let space = if prose {
@@ -295,7 +302,10 @@ impl<'a, 's> Scan<'a, 's> {
                 return None;
             }
             let start = at + space + quote.len();
-            return Some(self.filter(start, string_end(self.bytes, start, quote), None));
+            if key.quote.is_none() && self.closes(at + space, quote) {
+                return None;
+            }
+            return Some(self.filter(start, value_end(self.bytes, start, quote), None));
         }
         match sign {
             Sign::Colon | Sign::Arrow => {
@@ -318,6 +328,78 @@ impl<'a, 's> Scan<'a, 's> {
                 self.assigned(key, at + line)
             }
         }
+    }
+
+    /// True when the quote after a sign ends the text around the key, so the
+    /// value is empty: `url="https://a.test/?token=" password="x"`. If the scan
+    /// reads it as the start of a value, the value goes to the start of the
+    /// next one, and the next secret stays.
+    fn closes(&self, at: usize, quote: Quote) -> bool {
+        let start = at + quote.len();
+        let ends = |byte: Option<u8>| {
+            byte.is_none_or(|byte| byte.is_ascii_whitespace() || b",;:.&()[]{}<>/?|+\"'`".contains(&byte))
+        };
+        if !ends(self.byte(start)) {
+            return false;
+        }
+        let end = self.next_quote(start, quote);
+        if end == start && end < self.bytes.len() {
+            // `password=""` has an empty value.
+            return false;
+        }
+        let is_inside = self.is_inside(at, quote);
+        if end >= self.bytes.len() {
+            return is_inside;
+        }
+        if run(self.bytes, end, |byte| byte == b'\\') != quote.slashes {
+            // This quote ends the text around both quotes.
+            return is_inside && !self.part(start, end).contains(char::is_alphanumeric);
+        }
+        // The next quote starts a text when a sign or a space is before it.
+        let opens = self
+            .byte(end - 1)
+            .is_some_and(|byte| byte.is_ascii_whitespace() || b"=:({[,".contains(&byte));
+        let after = self.byte(end + quote.len());
+        if is_inside {
+            opens || after.is_some_and(|byte| byte.is_ascii_alphanumeric())
+        } else {
+            opens && after.is_some_and(|byte| !byte.is_ascii_whitespace() && !b",;)]}".contains(&byte))
+        }
+    }
+
+    /// The index of the quote that ends the string. `''` ends it too: it is
+    /// often the end of one string and the start of the next one.
+    fn next_quote(&self, start: usize, quote: Quote) -> usize {
+        let end = string_end(self.bytes, start, quote);
+        if quote.byte != b'\'' || quote.slashes > 0 {
+            return end;
+        }
+        self.part(start, end).find("''").map_or(end, |two| start + two)
+    }
+
+    /// True when the last quote of the same form before `at` starts a text.
+    fn is_inside(&self, at: usize, quote: Quote) -> bool {
+        let mut end = at;
+        while let Some(found) = self
+            .bytes
+            .get(self.floor..end)
+            .and_then(|before| before.iter().rposition(|&byte| byte == quote.byte))
+        {
+            let index = self.floor + found;
+            let slashes = self.back(index, |byte| byte == b'\\');
+            let start = index - slashes;
+            if slashes == quote.slashes {
+                // The quote at `floor` ends the value that the scan filtered.
+                let is_end = self.floor > 0 && start == self.floor;
+                return !is_end
+                    && start
+                        .checked_sub(1)
+                        .and_then(|before| self.byte(before))
+                        .is_none_or(|byte| byte.is_ascii_whitespace() || b"=:({[,<>".contains(&byte));
+            }
+            end = start;
+        }
+        false
     }
 
     /// `Unexpected token: '}'` tells about the text that a parser reads.
@@ -505,15 +587,22 @@ impl<'a, 's> Scan<'a, 's> {
                 index += FILTERED.len();
                 continue;
             }
-            let more = self
-                .byte(index + 1)
-                .is_some_and(|byte| byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"$#@%^*_+-/~".contains(&byte));
+            let more = self.byte(index + 1).is_some_and(|byte| {
+                byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"!$#@%^*_+-/~".contains(&byte)
+            });
             match byte {
                 b'<' | b'>' => break,
                 b'&' if parameter => break,
                 b'&' | b',' | b';' if !more || self.is_next_key(index + 1) => break,
                 b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'"' | b'\'' | b'`' if !more => break,
-                b'\\' if !more || Quote::at(self.bytes, index).is_some() => break,
+                b'\\' => {
+                    let next = index + run(self.bytes, index, |byte| byte == b'\\');
+                    let ends = |byte: u8| byte.is_ascii_whitespace() || is_quote(byte);
+                    if self.byte(next).is_none_or(ends) {
+                        break;
+                    }
+                    index = next;
+                }
                 _ if byte.is_ascii_whitespace() => break,
                 _ => index += 1,
             }
@@ -538,9 +627,63 @@ impl<'a, 's> Scan<'a, 's> {
         rest.starts_with(FILTERED.as_bytes())
     }
 
+    /// The end of the value, or of a secret that starts in it and ends after
+    /// it. In `password=\"secret="x"`, the first value has no end, and the
+    /// quote that ends it starts the next secret.
+    fn last_end(&self, start: usize, mut end: usize) -> usize {
+        let mut index = start;
+        while index <= end {
+            let rest = self.bytes.get(index..self.bytes.len().min(end + 2)).unwrap_or_default();
+            let Some(found) = rest.iter().position(|&byte| byte == b':' || byte == b'=') else {
+                break;
+            };
+            let at = index + found;
+            // A sign after the value is a part of it only in `user[token]=x`
+            // and in `"token": "x"`.
+            let mark = self.byte(end);
+            if at > end + 1 || (at == end + 1 && !mark.is_some_and(|byte| byte == b']' || is_quote(byte))) {
+                break;
+            }
+            let (sign, length) = match (self.byte(at), self.byte(at + 1)) {
+                (Some(b'='), Some(b'>')) => (Sign::Arrow, 2),
+                (Some(b'='), _) => (Sign::Equal, 1),
+                _ => (Sign::Colon, 1),
+            };
+            index = at + length;
+            let value = index + run(self.bytes, index, |byte| byte == b' ');
+            if value > end + 3 {
+                break;
+            }
+            let quote = Quote::at(self.bytes, value);
+            if (quote.is_none() && at < end) || self.key(at, sign).is_none_or(|key| key.secret != Secret::Yes) {
+                continue;
+            }
+            let Some(quote) = quote else {
+                if sign == Sign::Equal {
+                    end = end.max(self.bare_end(index, false));
+                }
+                continue;
+            };
+            if self.closes(value, quote) {
+                continue;
+            }
+            let mut last = string_end(self.bytes, value + quote.len(), quote);
+            if last == self.bytes.len() && value < end {
+                last = self.next_quote(value + quote.len(), quote);
+                if last == self.bytes.len() {
+                    // Not the start of a string, for example `'` in `don't`.
+                    continue;
+                }
+            }
+            end = end.max(last);
+        }
+        end
+    }
+
     /// Puts `[Filtered]` in place of the value. `quote` goes around it, so
     /// that JSON text stays JSON text.
     fn filter(&mut self, start: usize, end: usize, quote: Option<Quote>) -> usize {
+        let end = self.last_end(start, end);
         match quote {
             Some(quote) => {
                 let mark = "\\".repeat(quote.slashes) + &char::from(quote.byte).to_string();
@@ -584,19 +727,25 @@ pub(super) fn stays(key: &str, value: &str) -> bool {
         text.bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.')
     };
+    // The name of a parameter in SQL, and not a password such as `:s3cretPass`.
+    let is_name = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_');
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     let empty = ["none", "null", "nil", "undefined", "true", "false", "?"];
     if value == FILTERED || empty.iter().any(|empty| word.eq_ignore_ascii_case(empty)) {
         return true;
     }
-    if let Some(name) = value.strip_prefix(':').or_else(|| value.strip_prefix('%')) {
-        return !name.is_empty() && is_word(name) && (value.starts_with(':') || name.len() == 1);
+    if let Some(name) = value.strip_prefix(':') {
+        return is_name(name);
+    }
+    if let Some(name) = value.strip_prefix('%') {
+        return name.len() == 1 && is_word(name);
     }
     if let Some(name) = value.strip_prefix('{').and_then(|name| name.strip_suffix('}')) {
-        return !name.is_empty() && is_word(name);
+        return digits(name) && name.len() < 3
+            || !name.is_empty() && is_word(name) && !name.contains(|c: char| c.is_ascii_digit());
     }
     if let Some(number) = value.strip_prefix('$') {
-        return digits(number);
+        return digits(number) && number.len() < 3;
     }
     let key = key.to_ascii_lowercase();
     (key.ends_with("tokens") || key.ends_with("counts")) && digits(value)
@@ -625,6 +774,37 @@ fn string_end(bytes: &[u8], start: usize, quote: Quote) -> usize {
         index = at + 1;
     }
     bytes.len()
+}
+
+/// The end of a secret in quotes. In `'it's x'`, a letter comes after the
+/// second quote, so that quote does not end the secret.
+fn value_end(bytes: &[u8], start: usize, quote: Quote) -> usize {
+    let mut end = string_end(bytes, start, quote);
+    while bytes.get(end + quote.len()).is_some_and(u8::is_ascii_alphanumeric)
+        && run(bytes, end, |byte| byte == b'\\') == quote.slashes
+    {
+        let next = string_end(bytes, end + quote.len(), quote);
+        if next == bytes.len() {
+            break;
+        }
+        end = next;
+    }
+    end
+}
+
+/// The index after the string that starts at `start` with a quote, or with a
+/// quote and the backslashes before it.
+pub(super) fn quote_end(bytes: &[u8], start: usize) -> usize {
+    let Some(quote) = Quote::at(bytes, start) else {
+        return start + 1;
+    };
+    let first = start + quote.len();
+    let mut end = value_end(bytes, first, quote);
+    if matches!(bytes.get(first), Some(b'{' | b'[')) {
+        // `\"{"a":"x"}\"`: the quotes in the value have no backslash.
+        end = end.max(block_end(bytes, first));
+    }
+    bytes.len().min(end + quote.len())
 }
 
 /// The index after the object or the list that starts at `start`. A block
@@ -757,6 +937,7 @@ fn is_prose(word: &str) -> bool {
             "does",
             "flag",
             "for",
+            "found",
             "has",
             "if",
             "in",

@@ -87,6 +87,15 @@ fn the_key_table_of_the_sdks() {
     }
 }
 
+/// `ssn` is a word in `userssn` and not in `className`, and `secretary` is not a `secret`.
+#[test]
+fn a_short_word_in_a_usual_word_is_not_a_secret() {
+    let table = fixture("short-words.json");
+    assert_eq!(kept(&names(&table, "filtered")), Vec::<String>::new(), "a secret stays");
+    let stays = names(&table, "stays");
+    assert_eq!(kept(&stays), stays);
+}
+
 /// The app decides to send these fields, and the SDK has the options for them. So the server has no
 /// rule for them.
 #[test]
@@ -334,6 +343,63 @@ fn a_secret_in_the_value_of_a_usual_key_is_filtered() {
     ] {
         assert_eq!(message(text), expected, "{text}");
     }
+}
+
+/// The quote after an empty value can be the end of the value around it.
+#[test]
+fn an_empty_value_does_not_hide_the_next_secret() {
+    check(&[
+        (
+            r#"GET failed url="https://h.test/reset?token=" password="hunter2""#,
+            r#"GET failed url="https://h.test/reset?token=" password="[Filtered]""#,
+        ),
+        (
+            r#"{"url":"https://h.test/?token=","password":"hunter2"}"#,
+            r#"{"url":"https://h.test/?token=","password":"[Filtered]"}"#,
+        ),
+        (
+            "call(url='https://h.test/?token=', secret='SECRET99')",
+            "call(url='https://h.test/?token=', secret='[Filtered]')",
+        ),
+        (
+            r#"got "{\"url\":\"https://h.test/?token=\",\"password\":\"hunter2\"}" now"#,
+            r#"got "{\"url\":\"https://h.test/?token=\",\"password\":\"[Filtered]\"}" now"#,
+        ),
+        (
+            r#"a "password=" and secret="x""#,
+            r#"a "password=" and secret="[Filtered]""#,
+        ),
+        (
+            "don't use password='a b' or secret='c'",
+            "don't use password='[Filtered]' or secret='[Filtered]'",
+        ),
+        (
+            r#"error "login password="hunter2" failed""#,
+            r#"error "login password="[Filtered]" failed""#,
+        ),
+    ]);
+}
+
+#[test]
+fn a_value_with_an_escaped_quote_and_a_different_end_is_filtered() {
+    check(&[
+        (
+            r#"Login failed: password=\"hunter2""#,
+            r#"Login failed: password=\"[Filtered]""#,
+        ),
+        (
+            r#"Order 512 failed, the API got "{\"user\":\"ana\",\"password\":\"hunt""#,
+            r#"Order 512 failed, the API got "{\"user\":\"ana\",\"password\":\"[Filtered]""#,
+        ),
+    ]);
+    let text = r#"log=login password=\"hunter2"#;
+    let scrubbed = scrub(json!({"request": {
+        "url": format!("https://h.test/?{text}"),
+        "query_string": text,
+        "data": text,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+    }}));
+    assert!(!scrubbed.to_string().contains("hunter2"), "{scrubbed}");
 }
 
 #[test]
@@ -647,7 +713,7 @@ const STARTS: [&str; 6] = [
 
 /// Each of these texts took a time that grew with the square of its size in a first version of a
 /// rule, or it nests a value in a value.
-const FOUND: [&str; 13] = [
+const FOUND: [&str; 20] = [
     "token:1a[Filtered]",
     "x-api-key:[Filtered]",
     "x-api-key:$argon2id$",
@@ -662,20 +728,185 @@ const FOUND: [&str; 13] = [
     "url=https://a/?",
     "url='https://a/?token=",
     "{\"url\":\"https:\\/\\/a\\/?",
+    // A quote that can be the end of the text around the key.
+    "token=\" ",
+    "token=\\\" token=\" ",
+    "\"token=' ",
+    // The usual words in a key.
+    "secretary",
+    "authentic",
+    "possession_",
+    "dssn=",
 ];
+
+/// JSON text in a string of other JSON text, as the escapes that `\\u` makes. Each level adds five
+/// characters for one quote.
+fn json_in_json(levels: usize, text: &str) -> String {
+    (0..levels).fold(text.to_owned(), |text, _| {
+        let text = text.replace('\\', "\\u005c").replace('"', "\\u0022");
+        format!("[\"{text}\"]")
+    })
+}
+
+/// The usual form of a JSON string doubles the backslashes at each level. So 22 levels in 4,480
+/// characters became a text of more than 1 GB, and the process stopped.
+#[test]
+fn json_in_json_does_not_grow() {
+    for inner in [
+        "password=hunter2",
+        r#"{"password":"hunter2"}"#,
+        r#"["a","password=hunter2"]"#,
+        "https://a.test/?token=hunter2",
+        r#"{"a":"b"}"#,
+        "no secret",
+    ] {
+        for levels in [3, 5, 8, 12, 16, 22] {
+            let text = json_in_json(levels, inner);
+            for input in [
+                json!({"request": {"data": text}}),
+                json!({"request": {"data": {"a": text}, "headers": {"X-A": text}, "env": {"A": text}}}),
+                json!({"request": {"url": format!("https://a.test/?q={text}"), "query_string": text}}),
+                json!({"extra": {"v": text}, "contexts": {"app": {"v": text}}, "user": {"data": {"v": text}}}),
+                json!({"message": {"formatted": text, "params": [text]}}),
+                json!({"breadcrumbs": [{"timestamp": "2026-12-24T10:40:00.000000Z", "type": "default", "level": "info", "message": text, "data": {"url": text, "v": text}}]}),
+                json!({"exception": {"values": [{
+                    "type": "E",
+                    "value": text,
+                    "stacktrace": {"frames": [{"in_app": true, "vars": {"v": text}}]},
+                    "mechanism": {"type": "x", "description": text, "data": {"v": text}},
+                }]}}),
+            ] {
+                let place = input.to_string().chars().take(24).collect::<String>();
+                let size = input.to_string().len();
+                let scrubbed = scrub(input).to_string();
+                // In a URL, the JSON is not the start of the text, and `\u0022` is not a quote.
+                if !scrubbed.contains("https://a.test/?q=") {
+                    assert!(!scrubbed.contains("hunter2"), "{place} {levels} {inner}");
+                }
+                assert!(
+                    scrubbed.len() < 8 * size + 1024,
+                    "{place} {levels} {inner}: {}",
+                    scrubbed.len()
+                );
+            }
+        }
+    }
+    // An app that encodes JSON text two times keeps its text.
+    let twice = serde_json::to_string(&json!({"user": "ana", "token": "abc123"}).to_string()).unwrap();
+    assert_eq!(message(&twice), twice.replace("abc123", "[Filtered]"));
+}
+
+#[test]
+fn a_json_text_with_a_value_that_is_not_json_is_filtered() {
+    check(&[
+        (r#"{"password": 'correct horse X'}"#, r#"{"password": "[Filtered]"}"#),
+        (
+            r#"{"password": 'a, b} c', "n": 1}"#,
+            r#"{"password": "[Filtered]", "n": 1}"#,
+        ),
+        (
+            r#"{"password": correct horse X, "n": 1}"#,
+            r#"{"password": "[Filtered]", "n": 1}"#,
+        ),
+        (
+            r#"{"Authorization": Basic dXNlcjpwYXNz}"#,
+            r#"{"Authorization": "[Filtered]"}"#,
+        ),
+        (r#"{"token": null, "n": 1}"#, r#"{"token": null, "n": 1}"#),
+        (
+            "{'grant_type': 'authorization_code', 'code': 'X'}",
+            "{'grant_type': 'authorization_code', 'code': '[Filtered]'}",
+        ),
+        ("password='it's x' now", "password='[Filtered]' now"),
+        ("['key': 'X']", "['key': '[Filtered]']"),
+        (
+            r#"["a"] don\"t use password="x y""#,
+            r#"["a"] don\"t use password="[Filtered]""#,
+        ),
+        (r#""token": user[password]=X"#, r#""token": "[Filtered]""#),
+        (r#""token": a {"pin":"X"}"#, r#""token": "[Filtered]"}"#),
+        (r#""token": \"\ "user[pin]":"X""#, r#""token": "[Filtered]""#),
+        (r#""token": pin=" X"(a"#, r#""token": "[Filtered]""#),
+        (r#"{"n":1} "code": "X""#, r#"{"n":1} "code": "[Filtered]""#),
+        (r#"{"token": \"{"a":"X"}\"}"#, r#"{"token": "[Filtered]"}"#),
+        (
+            "{\"country\":{\"code\":\"MX\"}}\n{\"country\":{\"code\":\"US\"}}",
+            "{\"country\":{\"code\":\"MX\"}}\n{\"country\":{\"code\":\"US\"}}",
+        ),
+    ]);
+}
+
+#[test]
+fn a_symbol_before_a_key_does_not_hide_it() {
+    check(&[
+        ("$pin = '4821'", "$pin = '[Filtered]'"),
+        ("$otp='X'", "$otp='[Filtered]'"),
+        ("$code = 'X'", "$code = '[Filtered]'"),
+        ("\u{201c}pin=X\u{201d}", "\u{201c}pin=[Filtered]"),
+        ("%code=X", "%code=[Filtered]"),
+        ("-pin=4821", "-pin=[Filtered]"),
+    ]);
+}
+
+#[test]
+fn a_password_with_marks_is_not_a_placeholder() {
+    check(&[
+        (r"password=Pa55\!rest", "password=[Filtered]"),
+        ("password=:s3cretPass", "password=[Filtered]"),
+        ("password=$123456789012", "password=[Filtered]"),
+        ("pin=$4821", "pin=[Filtered]"),
+        ("password={Hunter22}", "password=[Filtered]"),
+        ("password=:password", "password=:password"),
+        ("password=:new_password", "password=:new_password"),
+        ("password=$1 and token=$12", "password=$1 and token=$12"),
+        ("password={password}", "password={password}"),
+        ("password=%s", "password=%s"),
+    ]);
+}
+
+/// The parts of a long key.
+const KEYS: [&str; 16] = [
+    "authors",
+    "authoring",
+    "author",
+    "authentic",
+    "tokens_count",
+    "session",
+    "secretar",
+    "possession",
+    "assessid",
+    "password",
+    "pass_code",
+    "sIDx",
+    "aB",
+    "dssn",
+    "key.",
+    "[code]",
+];
+
+/// The processor time of this thread. Other work on the computer does not change it. A system with
+/// no `/proc` gives the time of the clock.
+fn processor_time(started: Instant) -> Duration {
+    fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()
+        .and_then(|text| text.split(' ').next()?.parse().ok())
+        .map_or_else(|| started.elapsed(), Duration::from_nanos)
+}
 
 /// A server reads the events of unknown people, so no text can take a time that grows with the
 /// square of its size. The limit is large, because the test build is slow.
 #[test]
 fn no_hostile_text_takes_a_long_time() {
     let scrubber = Scrubber::defaults();
+    let clock = Instant::now();
     let mut slow = Vec::new();
     let mut check = |text: String, name: &str| {
         let input = event(json!({"request": {"data": text}}));
-        let started = Instant::now();
+        let started = processor_time(clock);
         assert!(scrubber.scrub(input).is_ok());
-        if started.elapsed() > Duration::from_secs(2) {
-            slow.push(format!("{name:?} {:?}", started.elapsed()));
+        let time = processor_time(clock).saturating_sub(started);
+        if time > Duration::from_secs(2) {
+            slow.push(format!("{name:?} {time:?}"));
         }
     };
     for unit in FOUND {
@@ -688,6 +919,21 @@ fn no_hostile_text_takes_a_long_time() {
                 check(format!("{start}{}", unit.repeat(32 * 1024 / unit.len())), &unit);
             }
         }
+    }
+    for unit in KEYS {
+        let key = unit.repeat(32 * 1024 / unit.len());
+        check(format!("{key}=x"), unit);
+        check(format!("--{key} x"), unit);
+        check(format!("{{\"{key}\": 1}}"), unit);
+        check(format!("<{key}>x</{key}>"), unit);
+        // A key can have the full size of an item. With a time that grows with the square of the
+        // size, this key took more than a minute.
+        let key = unit.repeat(256 * 1024 / unit.len());
+        let input = event(json!({"extra": {key: "x"}}));
+        let started = processor_time(clock);
+        assert!(scrubber.scrub(input).is_ok());
+        let time = processor_time(clock).saturating_sub(started);
+        assert!(time < Duration::from_secs(8), "{unit} {time:?}");
     }
     assert!(slow.is_empty(), "{}", slow.join("\n"));
 }

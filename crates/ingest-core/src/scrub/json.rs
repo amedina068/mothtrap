@@ -9,6 +9,10 @@ use super::keys::{MAX_PARENT, Secret};
 use super::text::Edits;
 use crate::model::FILTERED;
 
+/// The maximum number of JSON strings in JSON strings. A deeper one becomes
+/// `[Filtered]`: each level can double the backslashes of the levels in it.
+const MAX_STRING_DEPTH: usize = 4;
+
 /// The maximum number of parents that `keys` remembers.
 const MAX_DEPTH: usize = 512;
 
@@ -20,7 +24,54 @@ const MAX_STATUS_DIGITS: usize = 3;
 /// string. An app that encodes JSON text two times makes a JSON string.
 pub(super) fn is_json(text: &str) -> bool {
     let text = text.trim_start();
-    text.starts_with(['{', '[', '"']) && !text.starts_with(FILTERED)
+    if text.starts_with('"') {
+        let bytes = text.as_bytes();
+        let next = skip_space(bytes, string_end(bytes, 0));
+        return bytes.get(next).is_none_or(|byte| b":,".contains(byte));
+    }
+    text.starts_with(['{', '[']) && !text.starts_with(FILTERED)
+}
+
+/// The index after the JSON at the start of the text. Other text can come
+/// after it, for example `{"id":5} password="x"`. There, a quote is not a
+/// quote of JSON. The JSON can be many objects, for example one on each line.
+pub(super) fn end(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut depth = 0_usize;
+    let mut index = 0;
+    // The last byte that is not white space.
+    let mut before = b' ';
+    while let Some(&byte) = bytes.get(index) {
+        match byte {
+            b'"' => {
+                index = string_end(bytes, index);
+                before = byte;
+                continue;
+            }
+            b'\'' if b":,[{".contains(&before) => {
+                index = fields::quote_end(bytes, index);
+                before = byte;
+                continue;
+            }
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' if depth == 1 => {
+                let next = bytes.get(skip_space(bytes, index + 1));
+                // `user[token]=x` and `"user[token]"` are keys.
+                let is_key = matches!(bytes.get(index + 1), Some(b'"' | b'='));
+                if !is_key && next.is_some_and(|byte| !b"{[,".contains(byte)) {
+                    return index + 1;
+                }
+                depth = 0;
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if !byte.is_ascii_whitespace() {
+            before = byte;
+        }
+        index += 1;
+    }
+    bytes.len()
 }
 
 /// Applies rule 3 to JSON text. Each `"key": value` with a sensitive key gets
@@ -33,8 +84,12 @@ pub(super) fn is_json(text: &str) -> bool {
 ///
 /// With `body`, the text is a request body, and each value of a sensitive key
 /// changes. Else `null` and the other values of `fields::stays` stay.
-pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, scrubber: &Scrubber) -> Cow<'a, str> {
-    let bytes = text.as_bytes();
+///
+/// `depth` is the number of JSON strings around the text.
+pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, scrubber: &Scrubber) -> Cow<'a, str> {
+    // A body is JSON up to its end, also when it is not correct JSON.
+    let end = if body { text.len() } else { end(text) };
+    let bytes = text.as_bytes().get(..end).unwrap_or_default();
     let mut edits = Edits::new(text);
     // The key of each object and array around the index.
     let mut parents: Vec<Cow<'_, str>> = Vec::new();
@@ -74,17 +129,40 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, scrubber: &Scrub
         let colon = skip_space(bytes, end);
         let quoted = text.get(index..end).unwrap_or_default();
         if bytes.get(colon) != Some(&b':') {
-            if let Some(filtered) = string(quoted, &last, scrubber) {
+            if let Some(filtered) = string(quoted, &last, depth, scrubber) {
                 edits.replace(index, end, &filtered);
             }
             index = end;
             continue;
         }
         let key = key_text(quoted);
-        let start = skip_space(bytes, colon + 1);
+        // `"a":="x"` is not JSON, and its value is `"x"`.
+        let sign = usize::from(bytes.get(colon + 1) == Some(&b'='));
+        let start = skip_space(bytes, colon + 1 + sign);
         let secret = scrubber.rule(&key, &parent);
         if secret != Secret::No {
-            let end = value_end(bytes, start);
+            let mut end = if sign > 0 && bytes.get(start) == Some(&b'"') {
+                fields::quote_end(bytes, start)
+            } else {
+                value_end(bytes, start)
+            };
+            // `"a": "token": "x"` is not JSON. There, the value is a key. In `"a": b {"token":"x"`,
+            // the value ends at the second quote of the key.
+            let is_string = bytes.get(start) == Some(&b'"');
+            loop {
+                let colon = if is_string {
+                    skip_space(bytes, end)
+                } else if bytes.get(end) == Some(&b'"') {
+                    skip_space(bytes, end + 1)
+                } else {
+                    break;
+                };
+                let next = skip_space(bytes, colon + 1);
+                if bytes.get(colon) != Some(&b':') || bytes.get(next) != Some(&b'"') {
+                    break;
+                }
+                end = value_end(bytes, next);
+            }
             let value = text.get(start..end).unwrap_or_default();
             let status = secret == Secret::Common
                 && value.trim_start_matches('-').len() <= MAX_STATUS_DIGITS
@@ -113,9 +191,10 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, scrubber: &Scrub
 /// Scrubs the text in a JSON string that has its own quotes. It returns the
 /// new JSON string, or `None` when the text does not change.
 ///
-/// Each level of JSON in JSON has two times the backslashes of the level
-/// around it, so the number of levels is small in each text.
-fn string(quoted: &str, parent: &str, scrubber: &Scrubber) -> Option<String> {
+/// A text can write a backslash and a quote as `\u005c` and `\u0022`. The new
+/// JSON string has the short form, so many levels of JSON in JSON make it
+/// much longer than the text. Thus the depth and the length have a limit.
+fn string(quoted: &str, parent: &str, depth: usize, scrubber: &Scrubber) -> Option<String> {
     if !quoted.contains('\\') {
         return None;
     }
@@ -125,10 +204,16 @@ fn string(quoted: &str, parent: &str, scrubber: &Scrubber) -> Option<String> {
     if !decoded.contains('"') {
         return None;
     }
-    let Cow::Owned(scrubbed) = fields::fields(&decoded, parent, scrubber) else {
+    if depth >= MAX_STRING_DEPTH {
+        return Some(format!("\"{FILTERED}\""));
+    }
+    let Cow::Owned(scrubbed) = fields::fields(&decoded, parent, depth + 1, scrubber) else {
         return None;
     };
     let mut json = serde_json::to_string(&scrubbed).ok()?;
+    if json.len() > 4 * quoted.len() + 64 {
+        return Some(format!("\"{FILTERED}\""));
+    }
     if !closed && !is_closed(quoted) {
         json.pop();
     }
@@ -196,7 +281,9 @@ fn string_end(bytes: &[u8], start: usize) -> usize {
 
 /// The index after the JSON value that starts at `start`. An object or an
 /// array ends at its closing bracket, or at the end of the text. A scalar
-/// ends before `,`, `}`, `]` or white space.
+/// ends before `,`, `}`, `]` or white space. A value that is not JSON ends at
+/// the end of the line at the latest. The `]` of `user[token]` is a part of
+/// it.
 fn value_end(bytes: &[u8], start: usize) -> usize {
     match bytes.get(start) {
         None => start,
@@ -224,16 +311,54 @@ fn value_end(bytes: &[u8], start: usize) -> usize {
             bytes.len()
         }
         Some(_) => {
-            let mut index = start;
-            while let Some(&byte) = bytes.get(index) {
-                if matches!(byte, b',' | b'}' | b']') || byte.is_ascii_whitespace() {
-                    break;
-                }
-                index += 1;
+            let word = scalar_end(bytes, start, true);
+            let next = skip_space(bytes, word);
+            let rest = bytes.get(word..next).unwrap_or_default();
+            let ends = rest.contains(&b'\n') || bytes.get(next).is_none_or(|byte| b",}]\"".contains(byte));
+            let word_text = bytes.get(start..word).and_then(|word| std::str::from_utf8(word).ok());
+            if ends || word_text.is_some_and(|word| fields::stays("", word)) {
+                word
+            } else {
+                // `"password": two words` is not JSON.
+                scalar_end(bytes, start, false)
             }
-            index
         }
     }
+}
+
+/// The index after a value with no `"` at its start. With `word`, the value
+/// ends at white space, and not only at the end of the line. A `'` or a `` ` ``
+/// or a `\"` starts a string that is a part of the value, and a `"` ends the value.
+fn scalar_end(bytes: &[u8], start: usize, word: bool) -> usize {
+    let mut index = start;
+    let mut open = 0_usize;
+    while let Some(&byte) = bytes.get(index) {
+        match byte {
+            b'[' => open += 1,
+            b']' if open > 0 => open -= 1,
+            // `a="b c"` is one value.
+            b'"' if index > start
+                && bytes.get(index - 1) == Some(&b'=')
+                && bytes.get(index + 1).is_some_and(|byte| !b",}]".contains(byte)) =>
+            {
+                index = fields::quote_end(bytes, index);
+                continue;
+            }
+            // `a"b` is one value, and `a "b"` is a value and a key.
+            b'"' if index > start
+                && !bytes.get(index - 1).is_some_and(u8::is_ascii_whitespace)
+                && bytes.get(index + 1).is_some_and(u8::is_ascii_alphanumeric) => {}
+            b',' | b'}' | b']' | b'\n' | b'\r' | b'"' => break,
+            b'\'' | b'`' | b'\\' if index == start || bytes.get(index - 1) == Some(&b'=') => {
+                index = fields::quote_end(bytes, index);
+                continue;
+            }
+            _ if word && byte.is_ascii_whitespace() => break,
+            _ => {}
+        }
+        index += 1;
+    }
+    index.min(bytes.len())
 }
 
 /// The index of the first byte at or after `start` that is not white space.

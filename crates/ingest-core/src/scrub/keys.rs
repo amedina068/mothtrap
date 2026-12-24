@@ -11,11 +11,17 @@ use super::text::compile;
 
 /// The words of the rules. A key that contains one of them is sensitive.
 /// The words are in the form of `normal_key`.
+///
+/// `ssn` and `dsn` are also in usual names such as `className` and
+/// `goods_name`. There, a vowel comes after them, because the next word starts
+/// with `n`. So they match at the start of a part, before `url`, `enc` and `id`, and
+/// before all that is not a vowel.
 static WORDS: LazyLock<Regex> = LazyLock::new(|| {
     compile(concat!(
         "password|passwd|pwd|passphrase|passcode|contrase|secret|token|auth|credential|cookie|session|sessid",
-        "|csrf|xsrf|jwt|bearer|signature|dsn|cvv|ssn|(?:api|access|private|encryption|license)_?key",
+        "|csrf|xsrf|jwt|bearer|signature|cvv|(?:api|access|private|encryption|license)_?key",
         "|(?:access|security|verification)_?code|recovery_?code|otpcode|credit_?card|card_?number",
+        r"|(?:^|[^a-z0-9])[sd]sn|[sd]sn(?:url|enc|id|[^aeiou]|$)",
     ))
 });
 
@@ -35,6 +41,9 @@ const PART_WORDS: [&str; 7] = ["sig", "otp", "pin", "sid", "cvc", "cvcs", "ccnum
 /// Short words that match only the last part of the key. So `db_pass`
 /// matches, and `pass_rate` and `boarding_pass` do not.
 const LAST_PART_WORDS: [&str; 2] = ["pass", "dbpass"];
+
+/// The length of the longest word of `PART_WORDS` and `LAST_PART_WORDS`.
+const LONGEST_WORD: usize = "ccnumber".len();
 
 /// Very common words. They match only the whole key or its last part after
 /// `.`, `[` or `]`. So `user[code]` matches and `status_code` does not.
@@ -173,14 +182,18 @@ pub(super) fn has_strong(key: &str, words: &[String]) -> bool {
 
 /// The rule for the two forms of a key.
 fn words_rule(normal: &str, split: &str) -> Secret {
-    let normal = without_usual_words(normal);
-    let split = without_usual_words(split);
+    let normal = without_usual_words(normal, false);
+    let split = without_usual_words(split, true);
     if WORDS.is_match(&normal) || WORDS.is_match(&split) {
         return Secret::Yes;
     }
     let mut before = "";
     let mut last = "";
-    for part in split.split(['_', '.', '[', ']']).filter(|part| !part.is_empty()) {
+    for part in split
+        .split(['_', '.', '[', ']'])
+        .map(only_word)
+        .filter(|part| !part.is_empty())
+    {
         let word = part.trim_end_matches(|c: char| c.is_ascii_digit());
         let pair = matches!(
             (last, word.strip_suffix('s').unwrap_or(word)),
@@ -197,12 +210,20 @@ fn words_rule(normal: &str, split: &str) -> Secret {
     if LAST_PART_WORDS.contains(&last) && !(last == "pass" && before == "boarding") {
         return Secret::Yes;
     }
-    let mut names = split.rsplit(['.', '[', ']']).filter(|name| !name.is_empty());
+    let mut names = split
+        .rsplit(['.', '[', ']'])
+        .map(only_word)
+        .filter(|name| !name.is_empty());
     let name = names.next().unwrap_or_default();
     if COMMON_WORDS.contains(&name) && !usual_in(names.next().unwrap_or_default(), name) {
         return Secret::Common;
     }
     Secret::No
+}
+
+/// The part of a key with no symbol around it: `$pin` in PHP is `pin`.
+fn only_word(part: &str) -> &str {
+    part.trim_matches(|c: char| !c.is_alphanumeric())
 }
 
 /// True when a word of `COMMON_WORDS` is usual in this parent, for example
@@ -255,17 +276,31 @@ fn join_short(key: &str) -> String {
 }
 
 /// Puts `_` in place of the usual words that contain a word of the rules:
-/// `author` but not `authorize`, and a number of tokens or of session
-/// minutes. The other parts of the key still obey the rules, for example
-/// `author_token`, `authorssn` and `authorspin`.
-fn without_usual_words(key: &str) -> Cow<'_, str> {
+/// `author` but not `authorize`, `secretary`, `possession`, and a number of
+/// tokens or of session minutes. The other parts of the key still obey the
+/// rules, for example `author_token`, `authorssn` and `authorspin`.
+///
+/// `split` is true for the form with a border at each capital. Only that form
+/// shows where a word ends: `secretaryName` stays, and `secretaryname` does
+/// not.
+fn without_usual_words(key: &str, split: bool) -> Cow<'_, str> {
     let mut output: Option<String> = None;
     let mut copied = 0;
     let mut start = 0;
-    while let Some(found) = key.get(start..).and_then(|rest| rest.find(['a', 't', 's'])) {
+    while let Some(found) = key.get(start..).and_then(|rest| rest.find(['a', 'p', 's', 't'])) {
         let at = start + found;
         let rest = key.get(at..).unwrap_or_default();
-        let Some(length) = author(rest).or_else(|| count_of(rest)) else {
+        let in_word = split
+            && key
+                .as_bytes()
+                .get(..at)
+                .and_then(<[u8]>::last)
+                .is_some_and(u8::is_ascii_lowercase);
+        let length = author(rest)
+            .or_else(|| count_of(rest))
+            .or_else(|| other_word(rest, in_word))
+            .or_else(|| secretary(rest, split));
+        let Some(length) = length else {
             start = at + 1;
             continue;
         };
@@ -300,8 +335,15 @@ fn author(text: &str) -> Option<usize> {
 
 /// True when a word ends here: no letter comes next, or a short word of the
 /// rules comes next, as in `authorspin`.
+///
+/// It reads no more than the longest of these words, because a key can have
+/// `author` many times.
 fn ends_word(rest: &str) -> bool {
-    let word = rest.bytes().take_while(u8::is_ascii_lowercase).count();
+    let word = rest
+        .bytes()
+        .take(LONGEST_WORD + 1)
+        .take_while(u8::is_ascii_lowercase)
+        .count();
     let word = rest.get(..word).unwrap_or_default();
     word.is_empty()
         || PART_WORDS.contains(&word)
@@ -319,6 +361,33 @@ fn count_of(text: &str) -> Option<usize> {
         .into_iter()
         .find_map(|word| rest.strip_prefix(word))?;
     (rest.is_empty() || rest.starts_with(']')).then(|| text.len() - rest.len())
+}
+
+/// The length of `authentic`, `possession`, or `assess` before `id`, at the
+/// start of the text. `authenticated` is about a login. `in_word` tells that a
+/// letter comes before the text, as in `canvassessid`.
+fn other_word(text: &str, in_word: bool) -> Option<usize> {
+    if let Some(rest) = text.strip_prefix("authentic") {
+        return (!rest.starts_with('a')).then_some("authentic".len());
+    }
+    if text.starts_with("possession") {
+        return Some("possession".len());
+    }
+    (!in_word && text.starts_with("assessid")).then_some("assess".len())
+}
+
+/// The length of `secretary`, `secretaria`, `secretario`, `secretariat` or a
+/// plural of them at the start of the text. With `border`, no letter can come
+/// after the word.
+fn secretary(text: &str, border: bool) -> Option<usize> {
+    let rest = text.strip_prefix("secretar")?;
+    let end = ["y", "ies", "iats", "iat", "ias", "ia", "ios", "io"]
+        .into_iter()
+        .find(|end| {
+            rest.strip_prefix(end)
+                .is_some_and(|rest| !border || !rest.starts_with(|c: char| c.is_ascii_lowercase()))
+        })?;
+    Some("secretar".len() + end.len())
 }
 
 #[cfg(test)]
@@ -349,8 +418,23 @@ mod tests {
             ("token_count", "_"),
             ("token_count_x", "token_count_x"),
             ("user[tokens_limit]", "user[_]"),
+            ("authenticity", "_ity"),
+            ("authenticated", "authenticated"),
+            ("possession_token", "__token"),
+            ("assessid", "_id"),
+            ("canvassessid", "canvassessid"),
+            ("secretarias", "_"),
+            ("secretary_name", "__name"),
+            ("secretaryname", "secretaryname"),
         ] {
-            assert_eq!(without_usual_words(key), expected, "{key}");
+            assert_eq!(without_usual_words(key, true), expected, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_form_with_no_split_does_not_show_the_end_of_a_word() {
+        for (key, expected) in [("secretaryname", "_name"), ("riskassessid", "risk_id")] {
+            assert_eq!(without_usual_words(key, false), expected, "{key}");
         }
     }
 
