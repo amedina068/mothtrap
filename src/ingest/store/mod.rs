@@ -28,7 +28,7 @@ use chrono::{DateTime, Utc};
 use ingest_core::grouping::{Old, Version};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
-use self::mutes::{Ended, HourCounts, Mute};
+use self::mutes::{Ended, Mute, Windows};
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
@@ -586,7 +586,7 @@ struct BatchState<'a> {
     /// The events of each group of `discarded_groups`, and the time of the newest one.
     discarded: BTreeMap<i64, (i64, String)>,
     /// The events of the last hour of each muted issue that needs them.
-    hours: HourCounts,
+    windows: Windows,
 }
 
 impl BatchState<'_> {
@@ -596,6 +596,15 @@ impl BatchState<'_> {
         self.sampled
             .range((issue_id, start.to_owned(), "", "")..)
             .take_while(|((id, ..), _)| *id == issue_id)
+            .map(|(_, count)| count)
+            .sum()
+    }
+
+    /// The events of the issue that the batch did not write to the hourly counts yet.
+    fn not_in_hourly_counts(&self, issue_id: i64) -> i64 {
+        self.hourly
+            .iter()
+            .filter(|((id, ..), _)| *id == issue_id)
             .map(|(_, count)| count)
             .sum()
     }
@@ -633,7 +642,7 @@ async fn write_in_transaction(
         sampled: BTreeMap::new(),
         now: *now,
         discarded: BTreeMap::new(),
-        hours: HourCounts::new(),
+        windows: Windows::new(),
     };
 
     // The releases and the environments first, so the regression rule can compare the release
@@ -818,7 +827,7 @@ async fn write_event<'a>(
                     release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
                 );
             let ended = match &issue.mute {
-                Some(mute) if issue.status == "muted" => mute.ended_by(tx, pg, event, count, new_user, state).await?,
+                Some(mute) if issue.status == "muted" => mute.ended_by(tx, pg, event, count, state).await?,
                 _ => None,
             };
             let change = IssueChange {
@@ -1066,13 +1075,13 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
 /// The query that finds an issue by its fingerprint. It reads the unique index of
 /// `(project_id, fingerprint)`.
 pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
-     mute_condition, mute_target, mute_baseline, muted_at, times_seen, users_seen \
+     mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen \
      FROM issues WHERE project_id = ? AND fingerprint = ?";
 
 /// The query that finds an issue by its secondary hash. It reads the index of
 /// `(project_id, secondary_hash)`.
 pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
-     mute_condition, mute_target, mute_baseline, muted_at, times_seen, users_seen \
+     mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen \
      FROM issues WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1";
 
 /// The issue of the event: the issue with the fingerprint, else the issue with the secondary hash,
@@ -1204,7 +1213,7 @@ async fn update_issue(
              last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
              times_seen = times_seen + ?, users_seen = users_seen + ?, \
              last_release = COALESCE(?, last_release), updated_at = ?ts, status = 'unresolved', \
-             mute_condition = NULL, mute_target = NULL, mute_baseline = NULL, muted_at = NULL \
+             mute_condition = NULL, mute_target = NULL, mute_baseline = NULL, mute_usual = NULL, muted_at = NULL \
              WHERE id = ? AND status = 'muted' AND mute_condition = ? AND mute_target = ? AND mute_baseline = ?",
         )
         .bind(event.received_at.as_str())

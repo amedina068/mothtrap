@@ -150,7 +150,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
             suspectCommits => inertia::defer(async move || suspect_commits::for_issue(&suspects_issue, viewer).await)
                 .group("suspects")
                 .rescue(),
-            can => json!({ "update": member.can_update_issues() }),
+            can => json!({ "update": member.can_update_issues(), "manage": member.role >= project_access::MANAGE }),
             members => inertia::lazy(async move || issue_list::members(organization_id).await),
             tickets => inertia::lazy(async move || issue_tickets::fields(issue_id).await),
             // The commits whose message names the issue in a fix reference. Text only.

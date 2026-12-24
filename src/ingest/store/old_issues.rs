@@ -28,13 +28,15 @@ const BROWSER: &str = "javascript";
 
 /// The query for an old issue by its fingerprint.
 pub const OLD_ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
-     platform FROM issues WHERE project_id = ? AND fingerprint = ? AND grouping_version < ?";
+     mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen, platform \
+     FROM issues WHERE project_id = ? AND fingerprint = ? AND grouping_version < ?";
 
 /// The query for an old issue by its secondary hash, as the old server found it.
 pub const OLD_ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
-     platform FROM issues WHERE project_id = ? AND secondary_hash = ? AND grouping_version < ? ORDER BY id LIMIT 1";
+     mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen, platform \
+     FROM issues WHERE project_id = ? AND secondary_hash = ? AND grouping_version < ? ORDER BY id LIMIT 1";
 
-/// True when the project has an issue with a hash of the old rules.
+/// True when the project has an issue or a discarded group with a hash of the old rules.
 ///
 /// # Errors
 ///
@@ -44,9 +46,12 @@ pub async fn has_old_issues(project_id: i64) -> Result<bool, WriteError> {
         let (connection, pg) = connection()?;
         let row = connection
             .query(sql::query(
-                "SELECT 1 FROM issues WHERE project_id = ? AND grouping_version < ? LIMIT 1",
+                "SELECT 1 WHERE EXISTS (SELECT 1 FROM issues WHERE project_id = ? AND grouping_version < ?) \
+                 OR EXISTS (SELECT 1 FROM discarded_groups WHERE project_id = ? AND grouping_version < ?)",
                 pg,
             ))
+            .bind(project_id)
+            .bind(Version::CURRENT.number())
             .bind(project_id)
             .bind(Version::CURRENT.number())
             .select_one()
@@ -127,7 +132,7 @@ async fn find(
             .select_one()
             .await?;
         if let Some(row) = row {
-            return Ok(Some((issue_state(&row)?, row.try_get(5)?)));
+            return Ok(Some((issue_state(&row)?, row.try_get(11)?)));
         }
     }
     Ok(None)

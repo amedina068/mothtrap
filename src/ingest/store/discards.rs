@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use ingest_core::grouping::{Old, Version};
 use laravel::db::Transaction;
 
 use super::{BatchState, NewEvent, q};
@@ -20,27 +21,11 @@ pub(super) async fn discard(
     count: i64,
     state: &mut BatchState<'_>,
 ) -> laravel::Result<bool> {
-    let mut group = q(
-        tx,
-        pg,
-        "SELECT id FROM discarded_groups WHERE project_id = ? AND fingerprint = ?",
-    )
-    .bind(event.project_id)
-    .bind(event.fingerprint.as_str())
-    .scalar::<i64>()
-    .await?;
+    let mut group = group_by_hashes(tx, pg, event).await?;
     if group.is_none()
-        && let Some(secondary) = event.secondary_hash.as_deref()
+        && let Some(old) = &event.old
     {
-        group = q(
-            tx,
-            pg,
-            "SELECT id FROM discarded_groups WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1",
-        )
-        .bind(event.project_id)
-        .bind(secondary)
-        .scalar::<i64>()
-        .await?;
+        group = take_old_group(tx, pg, event, old).await?;
     }
     let Some(group) = group else {
         return Ok(false);
@@ -54,6 +39,85 @@ pub(super) async fn discard(
     state.result.discarded += usize::try_from(count).unwrap_or(usize::MAX);
 
     Ok(true)
+}
+
+async fn group_by_hashes(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<i64>> {
+    let hashes = [
+        (
+            "SELECT id FROM discarded_groups WHERE project_id = ? AND fingerprint = ?",
+            Some(event.fingerprint.as_str()),
+        ),
+        (
+            "SELECT id FROM discarded_groups WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1",
+            event.secondary_hash.as_deref(),
+        ),
+    ];
+    for (query, hash) in hashes {
+        let Some(hash) = hash else { continue };
+        let group = q(tx, pg, query)
+            .bind(event.project_id)
+            .bind(hash)
+            .scalar::<i64>()
+            .await?;
+        if group.is_some() {
+            return Ok(group);
+        }
+    }
+
+    Ok(None)
+}
+
+/// Finds a group that the owner discarded before a change of the grouping rules, and gives it the
+/// hashes of the event, as `old_issues::adopt` does for an issue.
+async fn take_old_group(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    old: &Old,
+) -> laravel::Result<Option<i64>> {
+    let (fingerprint, secondary_hash) = old.hashes();
+    let hashes = [
+        (
+            "SELECT id FROM discarded_groups WHERE project_id = ? AND fingerprint = ? AND grouping_version < ?",
+            Some(fingerprint),
+        ),
+        (
+            "SELECT id FROM discarded_groups WHERE project_id = ? AND secondary_hash = ? AND grouping_version < ? \
+             ORDER BY id LIMIT 1",
+            secondary_hash,
+        ),
+    ];
+    for (query, hash) in hashes {
+        let Some(hash) = hash else { continue };
+        let group = q(tx, pg, query)
+            .bind(event.project_id)
+            .bind(hash.as_str())
+            .bind(Version::CURRENT.number())
+            .scalar::<i64>()
+            .await?;
+        let Some(group) = group else { continue };
+        // On Postgres, another writer can give the hash to a group first. The event then counts on the
+        // group that this batch found, and the next event finds the other one.
+        q(
+            tx,
+            pg,
+            "UPDATE discarded_groups SET fingerprint = ?, secondary_hash = ?, grouping_version = ? \
+             WHERE id = ? AND grouping_version < ? AND NOT EXISTS \
+             (SELECT 1 FROM discarded_groups AS other WHERE other.project_id = ? AND other.fingerprint = ?)",
+        )
+        .bind(event.fingerprint.as_str())
+        .bind(event.secondary_hash.as_deref())
+        .bind(Version::CURRENT.number())
+        .bind(group)
+        .bind(Version::CURRENT.number())
+        .bind(event.project_id)
+        .bind(event.fingerprint.as_str())
+        .update()
+        .await?;
+        return Ok(Some(group));
+    }
+
+    Ok(None)
 }
 
 /// Adds the counts of the batch: one UPDATE for each group.

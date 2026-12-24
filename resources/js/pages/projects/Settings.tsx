@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 
 import { Field } from '@/components/common/Field';
 import { DeleteProjectDialog } from '@/components/projects/settings/DeleteProjectDialog';
@@ -9,6 +9,7 @@ import { RepositoryLinkForm } from '@/components/projects/settings/RepositoryLin
 import { Section } from '@/components/projects/settings/Section';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
+import { index as discardedIndex } from '@/routes/projects/discarded-groups';
 import { update } from '@/routes/projects/settings';
 import type {
     GithubRepositories,
@@ -230,6 +231,20 @@ export default function Settings({
                         environments={environments}
                         canUpdate={can.update}
                     />
+                </Section>
+
+                <Section
+                    id="discarded-heading"
+                    title="Discarded errors"
+                    description="The errors that you deleted and discarded. Mothtrap counts their events and does not store them."
+                >
+                    <div>
+                        <Button asChild variant="outline">
+                            <Link href={discardedIndex(project.id)}>
+                                View the discarded errors
+                            </Link>
+                        </Button>
+                    </div>
                 </Section>
 
                 {can.delete && (

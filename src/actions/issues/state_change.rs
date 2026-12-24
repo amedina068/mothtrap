@@ -31,11 +31,22 @@ pub struct StateChangeInput {
     pub assignee_id: Sometimes<Option<i64>>,
 }
 
-/// "Until 100 more events", "until 100 events in one hour" or "until 100 more users".
+/// The event that ends a mute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MuteCount {
-    pub condition: MuteCondition,
-    pub count: i64,
+pub enum MuteEnd {
+    /// The issue gets clearly worse. The product selects the count (`super::worse`).
+    Worse,
+    /// This many events after the mute.
+    Events(i64),
+}
+
+impl MuteEnd {
+    pub fn condition(self) -> MuteCondition {
+        match self {
+            Self::Worse => MuteCondition::Worse,
+            Self::Events(_) => MuteCondition::Events,
+        }
+    }
 }
 
 /// The checked change.
@@ -45,8 +56,8 @@ pub struct IssueStateChange {
     pub in_release: Option<String>,
     pub in_next_release: bool,
     pub muted_until: Option<Timestamp>,
-    /// The count that ends the mute. A mute has a time, a count, or no end.
-    pub mute_count: Option<MuteCount>,
+    /// The event that ends the mute. A mute has a time, an event that ends it, or no end.
+    pub mute_end: Option<MuteEnd>,
     pub changes_assignee: bool,
     pub assignee_id: Option<UserId>,
 }
@@ -94,7 +105,7 @@ impl IssueStateChange {
             },
         };
 
-        let mute_count = mute_count(input, muted_until.is_some(), &mut errors);
+        let mute_end = mute_end(input, muted_until.is_some(), &mut errors);
 
         if input.status.is_missing() && input.assignee_id.is_missing() {
             errors.add("status", NO_FIELDS);
@@ -112,15 +123,15 @@ impl IssueStateChange {
             in_release: in_release.filter(|_| resolves).map(str::to_owned),
             in_next_release: resolves && in_next_release == Some(true),
             muted_until: muted_until.filter(|_| status == Some(IssueStatus::Muted)),
-            mute_count: mute_count.filter(|_| status == Some(IssueStatus::Muted)),
+            mute_end: mute_end.filter(|_| status == Some(IssueStatus::Muted)),
             changes_assignee: !input.assignee_id.is_missing(),
             assignee_id: input.assignee_id.present().copied().flatten().map(UserId::new),
         })
     }
 }
 
-/// The count that ends a mute: the condition and the count, or none of them.
-fn mute_count(input: &StateChangeInput, has_time: bool, errors: &mut InvalidInput) -> Option<MuteCount> {
+/// The event that ends a mute. Only `events` has a count.
+fn mute_end(input: &StateChangeInput, has_time: bool, errors: &mut InvalidInput) -> Option<MuteEnd> {
     if has_time && input.mute_condition.is_some() {
         errors.add(
             "mute_condition",
@@ -130,25 +141,28 @@ fn mute_count(input: &StateChangeInput, has_time: bool, errors: &mut InvalidInpu
 
     match (input.mute_condition, input.mute_count) {
         (None, None) => None,
-        (Some(condition), Some(count)) if (1..=MAX_MUTE_COUNT).contains(&count) => Some(MuteCount { condition, count }),
-        (Some(_), None) => {
+        (Some(MuteCondition::Worse), None) => Some(MuteEnd::Worse),
+        (Some(MuteCondition::Events), Some(count)) if (1..=MAX_MUTE_COUNT).contains(&count) => {
+            Some(MuteEnd::Events(count))
+        }
+        (Some(MuteCondition::Events), None) => {
             errors.add(
                 "mute_count",
-                "The mute_count field is required when mute_condition is present.",
+                "The mute_count field is required when mute_condition is events.",
             );
             None
         }
-        (Some(_), Some(_)) => {
+        (Some(MuteCondition::Events), Some(_)) => {
             errors.add(
                 "mute_count",
                 format!("The mute_count field must be between 1 and {MAX_MUTE_COUNT}."),
             );
             None
         }
-        (None, Some(_)) => {
+        (None | Some(MuteCondition::Worse), Some(_)) => {
             errors.add(
-                "mute_condition",
-                "The mute_condition field is required when mute_count is present.",
+                "mute_count",
+                "The mute_count field is only for the mute_condition events.",
             );
             None
         }

@@ -385,12 +385,171 @@ assignForm.post = (args: { project: number | { id: number }, issue: number | { i
 
 assign.form = assignForm
 
+/**
+* @route '/projects/{project}/issues/{issue}'
+*/
+export const destroy = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
+    url: destroy.url(args, options),
+    method: 'delete',
+})
+
+destroy.definition = {
+    methods: ["delete"],
+    url: '/projects/{project}/issues/{issue}',
+} satisfies RouteDefinition<["delete"]>
+
+/**
+* @route '/projects/{project}/issues/{issue}'
+*/
+destroy.url = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions) => {
+    if (Array.isArray(args)) {
+        args = {
+            project: args[0],
+            issue: args[1],
+        }
+    }
+
+    args = applyUrlDefaults(args)
+
+    const parsedArgs = {
+        project: typeof args.project === 'object'
+        ? args.project.id
+        : args.project,
+        issue: typeof args.issue === 'object'
+        ? args.issue.id
+        : args.issue,
+    }
+
+    return destroy.definition.url
+            .replace('{project}', parsedArgs.project.toString())
+            .replace('{issue}', parsedArgs.issue.toString())
+            .replace(/\/+$/, '') + queryParams(options)
+}
+
+/**
+* @route '/projects/{project}/issues/{issue}'
+*/
+destroy.delete = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
+    url: destroy.url(args, options),
+    method: 'delete',
+})
+
+/**
+* @route '/projects/{project}/issues/{issue}'
+*/
+const destroyForm = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
+    action: destroy.url(args, {
+        [options?.mergeQuery ? 'mergeQuery' : 'query']: {
+            _method: 'DELETE',
+            ...(options?.query ?? options?.mergeQuery ?? {}),
+        }
+    }),
+    method: 'post',
+})
+
+/**
+* @route '/projects/{project}/issues/{issue}'
+*/
+destroyForm.delete = (args: { project: number | { id: number }, issue: number | { id: number } } | [project: number | { id: number }, issue: number | { id: number } ], options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
+    action: destroy.url(args, {
+        [options?.mergeQuery ? 'mergeQuery' : 'query']: {
+            _method: 'DELETE',
+            ...(options?.query ?? options?.mergeQuery ?? {}),
+        }
+    }),
+    method: 'post',
+})
+
+destroy.form = destroyForm
+
+/**
+* @route '/projects/{project}/issues/bulk'
+*/
+export const destroyMany = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
+    url: destroyMany.url(args, options),
+    method: 'delete',
+})
+
+destroyMany.definition = {
+    methods: ["delete"],
+    url: '/projects/{project}/issues/bulk',
+} satisfies RouteDefinition<["delete"]>
+
+/**
+* @route '/projects/{project}/issues/bulk'
+*/
+destroyMany.url = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
+    if (typeof args === 'string' || typeof args === 'number') {
+        args = { project: args }
+    }
+
+    if (typeof args === 'object' && !Array.isArray(args) && 'id' in args) {
+        args = { project: args.id }
+    }
+
+    if (Array.isArray(args)) {
+        args = {
+            project: args[0],
+        }
+    }
+
+    args = applyUrlDefaults(args)
+
+    const parsedArgs = {
+        project: typeof args.project === 'object'
+        ? args.project.id
+        : args.project,
+    }
+
+    return destroyMany.definition.url
+            .replace('{project}', parsedArgs.project.toString())
+            .replace(/\/+$/, '') + queryParams(options)
+}
+
+/**
+* @route '/projects/{project}/issues/bulk'
+*/
+destroyMany.delete = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'delete'> => ({
+    url: destroyMany.url(args, options),
+    method: 'delete',
+})
+
+/**
+* @route '/projects/{project}/issues/bulk'
+*/
+const destroyManyForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
+    action: destroyMany.url(args, {
+        [options?.mergeQuery ? 'mergeQuery' : 'query']: {
+            _method: 'DELETE',
+            ...(options?.query ?? options?.mergeQuery ?? {}),
+        }
+    }),
+    method: 'post',
+})
+
+/**
+* @route '/projects/{project}/issues/bulk'
+*/
+destroyManyForm.delete = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
+    action: destroyMany.url(args, {
+        [options?.mergeQuery ? 'mergeQuery' : 'query']: {
+            _method: 'DELETE',
+            ...(options?.query ?? options?.mergeQuery ?? {}),
+        }
+    }),
+    method: 'post',
+})
+
+destroyMany.form = destroyManyForm
+
 const issues = {
     index: Object.assign(index, index),
     bulk: Object.assign(bulk, bulk),
     show: Object.assign(show, show),
     status: Object.assign(status, status),
     assign: Object.assign(assign, assign),
+    destroy: Object.assign(destroy, destroy),
+    destroyMany: Object.assign(destroyMany, destroyMany),
     comments: Object.assign(comments, comments),
     suspects: Object.assign(suspects, suspects),
     tickets: Object.assign(tickets, tickets),

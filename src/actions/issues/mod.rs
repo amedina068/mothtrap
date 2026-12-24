@@ -10,8 +10,9 @@ pub mod commits;
 pub mod delete;
 pub mod state_change;
 pub mod tickets;
+pub mod worse;
 
 pub use change_state::{Actor, change_many, change_one};
 pub use comment::comment;
 pub use delete::delete;
-pub use state_change::{IssueStateChange, MuteCount, StateChangeInput};
+pub use state_change::{IssueStateChange, MuteEnd, StateChangeInput};

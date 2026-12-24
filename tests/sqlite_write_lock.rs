@@ -47,7 +47,7 @@ fn status_change(status: IssueStatus) -> IssueStateChange {
         in_release: None,
         in_next_release: false,
         muted_until: None,
-        mute_count: None,
+        mute_end: None,
         changes_assignee: false,
         assignee_id: None,
     }

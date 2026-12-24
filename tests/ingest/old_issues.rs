@@ -81,6 +81,33 @@ async fn a_resolved_old_issue_comes_back_as_a_regression(laravel: Application) {
     assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 1);
 }
 
+/// The owner discarded the group before the upgrade. The discard must continue.
+#[laravel::test]
+async fn an_old_discarded_group_continues(laravel: Application) {
+    let event = error_in("shop/views.py");
+    let (mut app, _) = old_issue(TestApp::new(&laravel).await, &event).await;
+    app.exec(
+        "INSERT INTO discarded_groups (project_id, fingerprint, secondary_hash, grouping_version, title, level, \
+         created_at) SELECT project_id, fingerprint, secondary_hash, 1, title, level, first_seen FROM issues",
+    )
+    .await;
+    app.exec("UPDATE issues SET fingerprint = 'deleted:1', secondary_hash = NULL, grouping_version = 2")
+        .await;
+    assert!(store::has_old_issues(1).await.unwrap());
+
+    send_and_process(&mut app, &[again(&event), again(&event)]).await;
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    let group = "SELECT COUNT(*) FROM discarded_groups WHERE events = 2 AND grouping_version = 2";
+    assert_eq!(app.count(group).await, 1);
+    assert!(!store::has_old_issues(1).await.unwrap());
+
+    // The new hash now finds the group with no old rules.
+    let mut app = app.restart().await;
+    send_and_process(&mut app, &[again(&event)]).await;
+    assert_eq!(app.count("SELECT events FROM discarded_groups").await, 3);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+}
+
 #[laravel::test]
 async fn the_first_cause_of_a_mixed_issue_keeps_it(laravel: Application) {
     let (orders, mut carts) = (error_in("orders/views.py"), error_in("carts/views.py"));

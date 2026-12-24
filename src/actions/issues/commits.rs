@@ -69,7 +69,7 @@ pub async fn resolve_in_release(
             in_release: Some(release.to_owned()),
             in_next_release: false,
             muted_until: None,
-            mute_count: None,
+            mute_end: None,
             changes_assignee: false,
             assignee_id: None,
         };
@@ -115,7 +115,7 @@ pub async fn resolve_in_next_release(
             in_release: None,
             in_next_release: true,
             muted_until: None,
-            mute_count: None,
+            mute_end: None,
             changes_assignee: false,
             assignee_id: None,
         };

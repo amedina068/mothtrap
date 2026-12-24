@@ -106,27 +106,25 @@ impl IssueStatus {
     }
 }
 
-/// The count that ends a mute, in `issues.mute_condition`.
+/// What ends a mute, in `issues.mute_condition`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum MuteCondition {
+    /// The issue gets clearly worse: many more events in 60 minutes than in its busiest hour before the
+    /// mute (`actions::issues::worse`).
+    Worse,
     /// This many events after the mute.
     Events,
-    /// This many events in 60 minutes, all after the mute.
-    EventsPerHour,
-    /// This many users that the issue did not have at the mute.
-    Users,
 }
 
 impl MuteCondition {
-    pub const ALL: [Self; 3] = [Self::Events, Self::EventsPerHour, Self::Users];
+    pub const ALL: [Self; 2] = [Self::Worse, Self::Events];
 
-    /// The text in `issues.mute_condition`, for example `events_per_hour`.
+    /// The text in `issues.mute_condition`, for example `worse`.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Worse => "worse",
             Self::Events => "events",
-            Self::EventsPerHour => "events_per_hour",
-            Self::Users => "users",
         }
     }
 

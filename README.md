@@ -51,7 +51,8 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see [GitHub](docs/integrations/github.md#suspect-commits)).
 - **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see [GitHub](docs/integrations/github.md#resolve-by-commit)).
 - **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see [Linear](docs/integrations/linear.md)).
-- **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
+- **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression. A muted issue is quiet, and it comes back by itself when it becomes much more frequent.
+- **Delete and discard.** Delete an issue with its events. "Delete and discard" also stops the storage of its next events: Mothtrap only counts them. The project settings list the discarded errors, with one button to stop each discard.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
@@ -861,7 +862,7 @@ claude mcp add --transport http mothtrap https://errors.example.com/mcp \
 
 To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
 
-With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
+With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign, comment on or delete an issue.
 
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 

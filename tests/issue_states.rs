@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use app::actions::issues::{self, IssueStateChange};
 use app::models::{IssueId, Organization, Project, Role, User, UserId};
+use app::support::utc;
 use laravel::db::{self, col, values};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -241,7 +242,7 @@ async fn mute_until_a_time(app: Application) -> laravel::Result<()> {
         .flash("toast.message", "Issue muted.");
 
     let until = column::<Timestamp>(s.issue, "muted_until").await.unwrap();
-    assert_eq!(app::support::utc::iso(until), "2026-12-12T10:00:00Z");
+    assert_eq!(utc::iso(until), "2026-12-12T10:00:00Z");
 
     let data: Option<serde_json::Value> = db::table("issue_activity")
         .filter(col("issue_id").eq(s.issue))
@@ -253,53 +254,44 @@ async fn mute_until_a_time(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn mute_until_a_count(app: Application) -> laravel::Result<()> {
+async fn mute_until_more_events(app: Application) -> laravel::Result<()> {
     let s = setup(&app).await?;
-    db::table("issues")
-        .filter(col("id").eq(s.issue))
-        .update(values! { times_seen: 40, users_seen: 7 })
-        .await?;
-    let mute = async |condition: &str, count: i64| {
+    set_times_seen(s.issue, 40).await?;
+    let mute = async |count: i64| {
         app.post(s.status_url())
             .acting_as(&s.user)
             .from(&s.page())
-            .json(json!({ "status": "muted", "mute_condition": condition, "mute_count": count }))
+            .json(json!({ "status": "muted", "mute_condition": "events", "mute_count": count }))
             .follow_redirects()
             .await
             .assert_inertia()
             .flash("toast.message", "Issue muted.")
-            .equals("detail.issue.mute_condition", condition)
+            .equals("detail.issue.mute_condition", "events")
             .equals("detail.issue.mute_count", count);
     };
 
-    // The count starts at the counters of the issue.
-    for (condition, baseline) in [("events", 40), ("events_per_hour", 40), ("users", 7)] {
-        mute(condition, 100).await;
-        assert_eq!(
-            column::<i64>(s.issue, "mute_baseline").await,
-            Some(baseline),
-            "{condition}"
-        );
-        assert_eq!(column::<i64>(s.issue, "mute_target").await, Some(100));
-        assert!(column::<Timestamp>(s.issue, "muted_at").await.is_some());
-    }
+    // The count starts at the counter of the issue.
+    mute(100).await;
+    assert_eq!(column::<i64>(s.issue, "mute_baseline").await, Some(40));
+    assert_eq!(column::<i64>(s.issue, "mute_target").await, Some(100));
+    assert_eq!(column::<i64>(s.issue, "mute_usual").await, None);
+    assert!(column::<Timestamp>(s.issue, "muted_at").await.is_some());
 
-    // The same mute again does not start the count again.
-    db::table("issues")
-        .filter(col("id").eq(s.issue))
-        .update(values! { users_seen: 9 })
-        .await?;
-    mute("users", 100).await;
-    assert_eq!(column::<i64>(s.issue, "mute_baseline").await, Some(7));
+    // The same mute again does not start the count again. Another count does.
+    set_times_seen(s.issue, 42).await?;
+    mute(100).await;
+    assert_eq!(column::<i64>(s.issue, "mute_baseline").await, Some(40));
     let issue = app::models::Issue::find(s.issue).await?.expect("the issue");
     assert_eq!(issue.mute_progress(), Some(2));
+    mute(200).await;
+    assert_eq!(column::<i64>(s.issue, "mute_baseline").await, Some(42));
 
     let data: Vec<Option<serde_json::Value>> = db::table("issue_activity")
         .filter(col("issue_id").eq(s.issue))
         .order_by("id")
         .pluck("data")
         .await?;
-    assert_eq!(data.len(), 3, "the repeated mute writes no row");
+    assert_eq!(data.len(), 2, "the repeated mute writes no row");
     assert_eq!(data[0], Some(json!({ "condition": "events", "count": 100 })));
 
     // A mute with a time, a mute with no end, a resolve and an unresolve each remove the count.
@@ -309,20 +301,163 @@ async fn mute_until_a_count(app: Application) -> laravel::Result<()> {
         json!({ "status": "resolved" }),
         json!({ "status": "unresolved" }),
     ] {
-        mute("events", 5).await;
+        mute(5).await;
         app.post(s.status_url())
             .acting_as(&s.user)
             .json(body.clone())
             .await
             .assert_redirect();
-        for name in ["mute_target", "mute_baseline"] {
-            assert_eq!(column::<i64>(s.issue, name).await, None, "{name} after {body}");
-        }
-        assert_eq!(column::<String>(s.issue, "mute_condition").await, None, "{body}");
-        assert!(column::<Timestamp>(s.issue, "muted_at").await.is_none(), "{body}");
+        assert_no_mute_end(s.issue, &body.to_string()).await;
     }
 
     Ok(())
+}
+
+/// "Mute" with no other choice: the issue comes back at 10 times its busiest hour, and at least 50
+/// events.
+#[laravel::test]
+async fn mute_until_it_gets_worse(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    set_times_seen(s.issue, 40).await?;
+    // The busiest hour is 14 days old. One of 31 days ago does not count.
+    for (hour, count) in [
+        ("2026-11-10 10:00:00", 900),
+        ("2026-11-27 03:00:00", 30),
+        ("2026-12-11 08:00:00", 7),
+    ] {
+        db::table("issue_hourly_counts")
+            .insert(values! {
+                issue_id: s.issue,
+                project_id: s.project.id,
+                hour: hour,
+                count: count,
+            })
+            .await?;
+    }
+    let mute = async || {
+        app.post(s.status_url())
+            .acting_as(&s.user)
+            .from(&s.page())
+            .json(json!({ "status": "muted", "mute_condition": "worse" }))
+            .follow_redirects()
+            .await
+            .assert_inertia()
+            .flash("toast.message", "Issue muted. It comes back if it gets worse.")
+            .equals("detail.issue.mute_condition", "worse")
+            .equals("detail.issue.mute_progress", serde_json::Value::Null);
+    };
+
+    mute().await;
+    assert_eq!(column::<i64>(s.issue, "mute_usual").await, Some(30));
+    assert_eq!(column::<i64>(s.issue, "mute_target").await, Some(300));
+    assert_eq!(column::<i64>(s.issue, "mute_baseline").await, Some(40));
+
+    // The same mute again writes nothing.
+    set_times_seen(s.issue, 90).await?;
+    mute().await;
+    assert_eq!(column::<i64>(s.issue, "mute_baseline").await, Some(40));
+    let rows = db::table("issue_activity")
+        .filter(col("issue_id").eq(s.issue))
+        .count()
+        .await?;
+    assert_eq!(rows, 1);
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "unresolved" }))
+        .await
+        .assert_redirect();
+    assert_no_mute_end(s.issue, "unresolved").await;
+
+    Ok(())
+}
+
+/// An error that started some minutes ago has no full hour. Its last 10 minutes give the usual hour,
+/// with the events that have no details, so the same loop does not end the mute at once.
+#[laravel::test]
+async fn a_mute_of_a_new_loop_uses_the_last_minutes(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let now = utc::now();
+    let bucket = now.checked_sub(5.minutes())?;
+    let old = now.checked_sub(11.minutes())?;
+    for (bucket, count) in [(bucket, 200), (old, 5000)] {
+        db::table("issue_sampled_counts")
+            .insert(values! {
+                issue_id: s.issue,
+                bucket: bucket,
+                level: "error",
+                environment: "production",
+                count: count,
+            })
+            .await?;
+    }
+    let stored = db::table("events")
+        .filter(col("issue_id").eq(s.issue) & col("received_at").ge(now.checked_sub(10.minutes())?))
+        .count()
+        .await?;
+
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "muted", "mute_condition": "worse" }))
+        .await
+        .assert_redirect();
+    let usual = (200 + i64::try_from(stored).expect("a small count")) * 6;
+    assert_eq!(column::<i64>(s.issue, "mute_usual").await, Some(usual));
+    assert_eq!(column::<i64>(s.issue, "mute_target").await, Some(usual * 10));
+
+    Ok(())
+}
+
+/// The issue page says why a muted issue came back, until a person changes the state.
+#[laravel::test]
+async fn the_page_says_why_a_muted_issue_came_back(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let ended = json!({ "condition": "worse", "count": 480, "usual": 40, "muted_at": "2026-12-01T10:00:00Z" });
+    db::table("issue_activity")
+        .insert(values! {
+            issue_id: s.issue,
+            r#type: "unmuted",
+            data: ended.to_string(),
+            created_at: utc::now(),
+        })
+        .await?;
+    app.get(s.page())
+        .acting_as(&s.user)
+        .await
+        .assert_inertia()
+        .equals("detail.issue.mute_ended", ended);
+
+    for status in ["resolved", "unresolved"] {
+        app.post(s.status_url())
+            .acting_as(&s.user)
+            .json(json!({ "status": status }))
+            .await
+            .assert_redirect();
+        app.get(s.page())
+            .acting_as(&s.user)
+            .await
+            .assert_inertia()
+            .equals("detail.issue.mute_ended", serde_json::Value::Null);
+    }
+
+    Ok(())
+}
+
+async fn set_times_seen(issue: IssueId, times_seen: i64) -> laravel::Result<()> {
+    db::table("issues")
+        .filter(col("id").eq(issue))
+        .update(values! { times_seen: times_seen })
+        .await?;
+
+    Ok(())
+}
+
+async fn assert_no_mute_end(issue: IssueId, after: &str) {
+    for name in ["mute_target", "mute_usual", "mute_baseline"] {
+        assert_eq!(column::<i64>(issue, name).await, None, "{name} after {after}");
+    }
+    assert_eq!(column::<String>(issue, "mute_condition").await, None, "{after}");
+    assert!(column::<Timestamp>(issue, "muted_at").await.is_none(), "{after}");
 }
 
 #[laravel::test]
@@ -330,15 +465,16 @@ async fn a_mute_count_that_is_not_complete_is_refused(app: Application) -> larav
     let s = setup(&app).await?;
     let refused = [
         (json!({ "mute_condition": "events" }), "mute_count"),
-        (json!({ "mute_count": 5 }), "mute_condition"),
+        (json!({ "mute_count": 5 }), "mute_count"),
+        (json!({ "mute_condition": "worse", "mute_count": 5 }), "mute_count"),
         (json!({ "mute_condition": "events", "mute_count": 0 }), "mute_count"),
         (
             json!({ "mute_condition": "events", "mute_count": 1_000_001 }),
             "mute_count",
         ),
-        (json!({ "mute_condition": "days", "mute_count": 5 }), "mute_condition"),
+        (json!({ "mute_condition": "users", "mute_count": 5 }), "mute_condition"),
         (
-            json!({ "mute_condition": "users", "mute_count": 5, "muted_until": "2026-12-12T10:00:00Z" }),
+            json!({ "mute_condition": "worse", "muted_until": "2026-12-12T10:00:00Z" }),
             "mute_condition",
         ),
     ];
@@ -359,7 +495,7 @@ async fn a_mute_count_that_is_not_complete_is_refused(app: Application) -> larav
     // The bulk change takes the count too.
     app.post(s.bulk_url())
         .acting_as(&s.user)
-        .json(json!({ "ids": [s.issue], "status": "muted", "mute_condition": "users", "mute_count": 3 }))
+        .json(json!({ "ids": [s.issue], "status": "muted", "mute_condition": "events", "mute_count": 3 }))
         .await
         .assert_redirect();
     assert_eq!(column::<i64>(s.issue, "mute_target").await, Some(3));
@@ -902,7 +1038,7 @@ async fn the_assignee_check_locks_the_membership_inside_the_transaction(app: App
         in_release: None,
         in_next_release: false,
         muted_until: None,
-        mute_count: None,
+        mute_end: None,
         changes_assignee: true,
         assignee_id: Some(colleague.id),
     };

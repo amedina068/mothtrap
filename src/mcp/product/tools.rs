@@ -538,11 +538,7 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
         ("muted_until", &[Rule::Date, Rule::AfterNow]),
         (
             "mute_condition",
-            &[
-                Rule::Str,
-                Rule::In(&["events", "events_per_hour", "users"]),
-                Rule::Prohibits("for_hours"),
-            ],
+            &[Rule::Str, Rule::In(&["worse", "events"]), Rule::Prohibits("for_hours")],
         ),
         ("mute_count", &[Rule::Integer]),
     ];

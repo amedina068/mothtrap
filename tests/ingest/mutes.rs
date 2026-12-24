@@ -1,4 +1,4 @@
-//! The mutes that end with a count.
+//! The mutes that the ingest ends: "until it gets worse" and "until N more events".
 
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -24,16 +24,22 @@ async fn send(app: &mut TestApp, events: &[Value]) {
     app.process().await;
 }
 
-/// Mutes the issue as `actions::issues::change_one` does.
-async fn mute(app: &TestApp, condition: &str, target: i64, at: &str) {
-    let baseline = if condition == "users" {
-        "users_seen"
-    } else {
-        "times_seen"
-    };
+/// Mutes the issue until `target` more events, as `actions::issues::change_one` does.
+async fn mute(app: &TestApp, target: i64, at: &str) {
+    set_mute(app, "events", target, None, at).await;
+}
+
+/// Mutes the issue until it gets worse. `usual` is the busiest hour before the mute.
+/// `tests/issue_states.rs` tests how the mute finds it.
+async fn mute_until_worse(app: &TestApp, usual: i64, at: &str) {
+    set_mute(app, "worse", (usual * 10).max(50), Some(usual), at).await;
+}
+
+async fn set_mute(app: &TestApp, condition: &str, target: i64, usual: Option<i64>, at: &str) {
+    let usual = usual.map_or("NULL".to_owned(), |usual| usual.to_string());
     app.exec(&format!(
         "UPDATE issues SET status = 'muted', mute_condition = '{condition}', mute_target = {target}, \
-         mute_baseline = {baseline}, muted_at = '{at}' WHERE title LIKE 'NoiseError%'"
+         mute_usual = {usual}, mute_baseline = times_seen, muted_at = '{at}' WHERE title LIKE 'NoiseError%'"
     ))
     .await;
 }
@@ -59,7 +65,7 @@ async fn no_issue_limit(app: &TestApp) {
 async fn a_mute_until_more_events_counts_the_events_with_no_details(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
     send(&mut app, &noise(40, 1)).await;
-    mute(&app, "events", 500, "2026-12-11 10:00:00").await;
+    mute(&app, 500, "2026-12-11 10:00:00").await;
 
     // The limit of the issue stores 100 events of the minute. The other events only count.
     send(&mut app, &noise(499, 1)).await;
@@ -85,21 +91,23 @@ async fn a_mute_until_more_events_counts_the_events_with_no_details(laravel: App
         .await
         .unwrap();
     let data: Value = serde_json::from_str(&data).unwrap();
-    assert_eq!(data["mute"], json!({ "condition": "events", "count": 500 }));
+    let ended = json!({ "condition": "events", "count": 500, "muted_at": "2026-12-11T10:00:00Z" });
+    assert_eq!(data["mute"], ended);
 
     let activity = app
         .text("SELECT CAST(data AS VARCHAR(500)) FROM issue_activity WHERE type = 'unmuted' AND user_id IS NULL")
         .await
         .unwrap();
     let activity: Value = serde_json::from_str(&activity).unwrap();
-    assert_eq!(activity["condition"], "events");
-    assert_eq!(activity["count"], 500);
+    for key in ["condition", "count", "muted_at"] {
+        assert_eq!(activity[key], ended[key], "{key}");
+    }
 
     // The mute is over: no column stays, and the next events make no other signal.
     assert_eq!(
         app.count(
             "SELECT COUNT(*) FROM issues WHERE mute_condition IS NULL AND mute_target IS NULL \
-             AND mute_baseline IS NULL AND muted_at IS NULL"
+             AND mute_usual IS NULL AND mute_baseline IS NULL AND muted_at IS NULL"
         )
         .await,
         1
@@ -118,7 +126,7 @@ async fn a_mute_until_more_events_counts_the_events_with_no_details(laravel: App
 async fn one_record_with_many_events_ends_a_mute(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
     send(&mut app, &noise(150, 1)).await;
-    mute(&app, "events", 1000, "2026-12-11 10:00:00").await;
+    mute(&app, 1000, "2026-12-11 10:00:00").await;
 
     send(&mut app, &noise(900, 1)).await;
     assert_eq!(status(&app).await, "muted");
@@ -128,31 +136,16 @@ async fn one_record_with_many_events_ends_a_mute(laravel: Application) {
 }
 
 #[laravel::test]
-async fn a_mute_until_more_users_counts_each_new_user_one_time(laravel: Application) {
-    let mut app = TestApp::new(&laravel).await;
-    send(&mut app, &noise(3, 3)).await;
-    mute(&app, "users", 2, "2026-12-11 10:00:00").await;
-
-    // The same three users, and one more.
-    send(&mut app, &noise(40, 4)).await;
-    assert_eq!(status(&app).await, "muted");
-
-    send(&mut app, &noise(5, 5)).await;
-    assert_eq!(status(&app).await, "unresolved");
-    assert_eq!(app.count("SELECT users_seen FROM issues").await, 5);
-}
-
-#[laravel::test]
-async fn a_mute_until_events_in_one_hour_counts_the_last_60_minutes(laravel: Application) {
+async fn an_issue_comes_back_when_the_last_60_minutes_are_worse(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
     no_issue_limit(&app).await;
     // The events before the mute do not count.
     app.set_time("2026-12-11T10:00:00Z");
     send(&mut app, &noise(90, 1)).await;
     app.set_time("2026-12-11T10:00:01Z");
-    mute(&app, "events_per_hour", 100, "2026-12-11 10:00:01").await;
+    mute_until_worse(&app, 10, "2026-12-11 10:00:01").await;
 
-    // 60 events each 61 minutes: more than 100 events, but never in one hour.
+    // 60 events each 61 minutes: more than 100 events, but never in 60 minutes.
     for hour in 0..3 {
         app.set_time(&format!("2026-12-11T1{hour}:0{hour}:30Z"));
         send(&mut app, &noise(60, 1)).await;
@@ -165,13 +158,23 @@ async fn a_mute_until_events_in_one_hour_counts_the_last_60_minutes(laravel: App
     assert_eq!(status(&app).await, "muted");
     send(&mut app, &noise(1, 1)).await;
     assert_eq!(status(&app).await, "unresolved");
+
+    let data = app
+        .text("SELECT CAST(data AS VARCHAR(500)) FROM issue_signals WHERE kind = 'regression'")
+        .await
+        .unwrap();
+    let data: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(
+        data["mute"],
+        json!({ "condition": "worse", "count": 100, "usual": 10, "muted_at": "2026-12-11T10:00:01Z" })
+    );
 }
 
 #[laravel::test]
-async fn a_mute_until_events_in_one_hour_counts_the_events_with_no_details(laravel: Application) {
+async fn the_worse_rule_counts_the_events_with_no_details(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
     send(&mut app, &noise(1, 1)).await;
-    mute(&app, "events_per_hour", 1000, "2026-12-11 10:00:00").await;
+    mute_until_worse(&app, 100, "2026-12-11 10:00:00").await;
 
     send(&mut app, &noise(600, 1)).await;
     app.set_time("2026-12-11T10:30:00Z");
@@ -179,6 +182,77 @@ async fn a_mute_until_events_in_one_hour_counts_the_events_with_no_details(larav
     assert_eq!(status(&app).await, "muted");
     send(&mut app, &noise(1, 1)).await;
     assert_eq!(status(&app).await, "unresolved");
+}
+
+/// A steady error, also with nine times its busiest hour, stays quiet for days.
+#[laravel::test]
+async fn a_steady_error_stays_muted(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    app.set_time("2026-12-11T10:00:00Z");
+    send(&mut app, &noise(20, 1)).await;
+    mute_until_worse(&app, 20, "2026-12-11 10:00:00").await;
+
+    for day in 12..15 {
+        for hour in 0..4 {
+            app.set_time(&format!("2026-12-{day}T0{hour}:00:00Z"));
+            send(&mut app, &noise(if hour == 2 { 180 } else { 19 }, 1)).await;
+            assert_eq!(status(&app).await, "muted", "day {day}, hour {hour}");
+        }
+    }
+    assert_eq!(signals(&app, "regression").await, 0);
+}
+
+/// Two times more events each day. The issue comes back when it has 10 times its usual hour.
+#[laravel::test]
+async fn an_error_that_grows_comes_back(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    app.set_time("2026-12-11T10:00:00Z");
+    send(&mut app, &noise(10, 1)).await;
+    mute_until_worse(&app, 10, "2026-12-11 10:00:00").await;
+
+    for (day, events, expected) in [
+        (12, 20, "muted"),
+        (13, 40, "muted"),
+        (14, 80, "muted"),
+        (15, 160, "unresolved"),
+    ] {
+        app.set_time(&format!("2026-12-{day}T10:00:00Z"));
+        send(&mut app, &noise(events, 1)).await;
+        assert_eq!(status(&app).await, expected, "{events} events");
+    }
+    assert_eq!(signals(&app, "regression").await, 1);
+}
+
+/// Some retries of a rare error are not a problem. 50 events in one hour are.
+#[laravel::test]
+async fn a_rare_error_comes_back_only_with_50_events_in_one_hour(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    app.set_time("2026-12-11T10:00:00Z");
+    send(&mut app, &noise(1, 1)).await;
+    mute_until_worse(&app, 1, "2026-12-11 10:00:00").await;
+
+    app.set_time("2026-12-13T10:00:00Z");
+    send(&mut app, &noise(49, 1)).await;
+    assert_eq!(status(&app).await, "muted");
+    app.set_time("2026-12-14T10:00:00Z");
+    send(&mut app, &noise(50, 1)).await;
+    assert_eq!(status(&app).await, "unresolved");
+}
+
+/// A loop of a muted issue near its target: the count of the clock hours is over the target, so the
+/// ingest reads the exact window.
+#[laravel::test]
+async fn two_clock_hours_over_the_target_are_not_worse(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    app.set_time("2026-12-11T09:00:00Z");
+    send(&mut app, &noise(1, 1)).await;
+    mute_until_worse(&app, 10, "2026-12-11 09:00:00").await;
+
+    app.set_time("2026-12-11T10:01:00Z");
+    send(&mut app, &noise(90, 1)).await;
+    app.set_time("2026-12-11T11:59:00Z");
+    send(&mut app, &noise(90, 1)).await;
+    assert_eq!(status(&app).await, "muted");
 }
 
 #[laravel::test]
@@ -197,7 +271,7 @@ async fn a_mute_with_no_count_stays(laravel: Application) {
 async fn an_event_that_ends_the_mute_and_raises_the_level_writes_one_signal(laravel: Application) {
     let mut app = TestApp::new(&laravel).await;
     send(&mut app, &noise(1, 1)).await;
-    mute(&app, "events", 1, "2026-12-11 10:00:00").await;
+    mute(&app, 1, "2026-12-11 10:00:00").await;
 
     let mut events = noise(1, 1);
     events[0]["level"] = json!("fatal");

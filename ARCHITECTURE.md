@@ -155,8 +155,8 @@ deploy_commit_scans           (one for each deploy with a commit)
 issues
 ├── id, project_id, fingerprint (unique in a project), secondary_hash, grouping_version
 ├── title, culprit, level, platform
-├── status (unresolved|resolved|muted), is_regression, regressed_at, resolved_at
-├── resolved_in_release, muted_until, assigned_user_id (FK)
+├── status (unresolved|resolved|muted|deleted), is_regression, regressed_at, resolved_at
+├── resolved_in_release, muted_until, mute_condition, mute_target, assigned_user_id (FK), deleted_at
 └── first_seen, last_seen, times_seen, times_sampled, users_seen, first_release, last_release
 
 events
@@ -170,6 +170,10 @@ event_tags                    issue_hourly_counts
 
 issue_sampled_counts          (primary key: issue_id, bucket, level, environment)
 └── issue_id (FK), bucket (10 seconds), level, environment, count
+
+discarded_groups              (unique: project_id, fingerprint)
+├── id, project_id (FK), fingerprint, secondary_hash, grouping_version, title, culprit, level
+└── events, last_event_at, discarded_by_user_id (FK, null on delete), created_at
 
 issue_environments            issue_releases
 └── project_id, issue_id,     └── project_id, issue_id, release
@@ -254,7 +258,8 @@ The write operations.
 - `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
 - `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
-- `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions. `issues::tickets` creates, links and unlinks the tickets of an issue.
+- `issues`: resolve, unresolve, mute, assign, comment on and delete an issue. The dashboard, the REST API and the MCP server use the same actions. `issues::tickets` creates, links and unlinks the tickets of an issue.
+- `purge_issue`: deletes the rows of a deleted issue in small steps. `discarded_groups` stops a discard. "Mute, delete and discard" below gives the rules.
 - `project_repositories`: saves or removes the repository link of a project.
 - `linear_integration`: connects Linear, saves the default team, removes the key, and records a key that Linear refused.
 - `device_authorizations`: the device login of the client CLI (RFC 8628). `start` makes a device code and a user code, `find_pending`, `approve` and `deny` serve the approval page, `poll` answers the CLI, and `prune` deletes the expired rows. "Device login" below gives the rules.
@@ -351,7 +356,17 @@ A loop sends the same error many times. It must not use the limit that the other
 
 **Lost events.** Each refusal after the key check, and each event that the worker drops, adds to a counter in memory (`ingest::losses`). The `ingest-losses` tick adds the counters to `project_event_losses` every 2 seconds: one row for each project, hour and reason. It is not a part of `ingest-counts`, because the repeats must not wait for the database. The issue list shows them (`queries::event_losses`).
 
-A regression: an event for a resolved issue sets `status = unresolved` and `is_regression = true` in the same transaction. If `resolved_in_release` is set, only an event from another release is a regression. A muted issue gets its events but no state change.
+A regression: an event for a resolved issue sets `status = unresolved` and `is_regression = true` in the same transaction. If `resolved_in_release` is set, only an event from another release is a regression. A muted issue gets its events, and an event can end its mute (see "Mute, delete and discard").
+
+### Mute, delete and discard
+
+**Mute.** The "Mute" button has one behavior: the issue is quiet until it gets clearly worse (`actions::issues::worse`). The issue comes back when 60 minutes have 10 times the events of its busiest hour before the mute, and at least 50 events. The events with no details count too. The busiest hour comes from the hourly counts of 30 days. When the error started a short time before the mute, its last 10 minutes give the hour. The menu beside the button has the other ends: a time, a number of events, and no end.
+
+`ingest::store::mutes` ends the mute in the transaction of the event. First it compares the events after the mute with the target. Then it reads the counts of two clock hours, and only an issue near its target reads its events. So a muted loop costs one small read for each batch. For the alert rules, an issue that comes back is a regression. The issue page and the alert say why it came back.
+
+**Delete.** An admin or an owner can delete an issue. The request changes only the issue row: it sets `deleted_at` and the status `deleted`, and it removes the two hashes. Each page and route hides the issue at once, and the next event of the error makes a new issue. The job `PurgeIssue` then deletes the rows: 500 events in each transaction, a wait as long as the transaction, and at most 5 seconds in each run. So the ingest gets at least one half of the write time. The daily prune starts the job again when it is lost. The server log keeps the issue id and the user id of each delete.
+
+**Discard.** "Delete and discard" also adds the hashes to `discarded_groups`, in the same transaction. The ingest looks there only for an event that matches no issue, so a known error costs nothing more. It counts the event on the group and stores nothing. The event still uses the limits, because only the worker knows its group. The page "Discarded errors" in the project settings has the list and one button to stop a discard.
 
 ### Alert delivery
 
@@ -418,7 +433,7 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/integrations` | The GitHub App of the instance and the GitHub installations of the organization. "GitHub App" below gives the flows. |
-| `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
+| `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings, the discarded errors and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
 | `/settings/*` | Profile, security (password and two-factor), API tokens and appearance. The token page shows a new token one time. |
 | `GET, PUT, DELETE /device` | The approval page of the device login (`handlers::settings::device_authorizations`). Verified email and password confirmation, as the token page. `PUT` approves, `DELETE` denies. |

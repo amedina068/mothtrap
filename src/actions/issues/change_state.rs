@@ -19,7 +19,7 @@ use crate::queries::issue_list;
 use crate::services::project_access;
 use crate::support::{transaction, utc};
 
-use super::{IssueStateChange, MuteCount};
+use super::{IssueStateChange, MuteEnd, worse};
 
 pub const NOT_A_MEMBER: &str = "The assignee must be a member of the organization of the project.";
 pub const NO_RELEASE: &str = "The issue has no release. Resolve it with no release.";
@@ -67,6 +67,18 @@ pub struct IssueState {
     pub mute_target: Option<i64>,
     pub assigned_user_id: Option<UserId>,
     pub last_release: Option<String>,
+}
+
+impl IssueState {
+    /// True when the issue has this mute. The same mute again does not start the count again.
+    fn has_mute(&self, end: MuteEnd) -> bool {
+        self.status == IssueStatus::Muted
+            && self.mute_condition == Some(end.condition())
+            && match end {
+                MuteEnd::Worse => true,
+                MuteEnd::Events(count) => self.mute_target == Some(count),
+            }
+    }
 }
 
 const STATE_COLUMNS: [&str; 12] = [
@@ -313,7 +325,7 @@ async fn apply(
             );
 
             columns.set("muted_until", current.muted_until.is_some(), None::<String>);
-            columns.remove_mute_count(&current);
+            columns.remove_mute_end(&current);
         }
         Some(IssueStatus::Unresolved) => {
             columns.set(
@@ -329,7 +341,7 @@ async fn apply(
             );
             columns.set("resolved_in_next_release", current.resolved_in_next_release, false);
             columns.set("muted_until", current.muted_until.is_some(), None::<String>);
-            columns.remove_mute_count(&current);
+            columns.remove_mute_end(&current);
         }
         Some(IssueStatus::Muted) => {
             let until = change.muted_until.map(utc::civil);
@@ -340,9 +352,16 @@ async fn apply(
             );
             columns.set("muted_until", current.muted_until.map(utc::civil) != until, until);
 
-            match change.mute_count {
-                Some(mute) => columns.set_mute_count(&current, mute, now),
-                None => columns.remove_mute_count(&current),
+            match change.mute_end {
+                Some(end) if current.has_mute(end) => {}
+                Some(end) => {
+                    let usual = match end {
+                        MuteEnd::Worse => Some(worse::usual_events(current.id).await?),
+                        MuteEnd::Events(_) => None,
+                    };
+                    columns.set_mute_end(end, usual, now);
+                }
+                None => columns.remove_mute_end(&current),
             }
         }
         None => {}
@@ -496,31 +515,25 @@ impl Columns {
         }
     }
 
-    /// Starts a mute that ends with a count. The database gives the start of the count, so an event
-    /// that the ingest writes at this time is not lost. The same mute again does not start the count
-    /// again.
-    fn set_mute_count(&mut self, current: &IssueState, mute: MuteCount, now: civil::DateTime) {
-        if current.status == IssueStatus::Muted
-            && current.mute_condition == Some(mute.condition)
-            && current.mute_target == Some(mute.count)
-        {
-            return;
-        }
-
-        let baseline = match mute.condition {
-            MuteCondition::Events | MuteCondition::EventsPerHour => "times_seen",
-            MuteCondition::Users => "users_seen",
+    /// Starts a mute that the ingest ends. The database gives `times_seen`, so an event that the ingest
+    /// writes at this time is not lost.
+    fn set_mute_end(&mut self, end: MuteEnd, usual: Option<i64>, now: civil::DateTime) {
+        let target = match end {
+            MuteEnd::Worse => worse::target(usual.unwrap_or_default()),
+            MuteEnd::Events(count) => count,
         };
-        self.set("mute_condition", true, mute.condition.as_str());
-        self.set("mute_target", true, mute.count);
-        self.set("mute_baseline", true, col(baseline));
+        self.set("mute_condition", true, end.condition().as_str());
+        self.set("mute_target", true, target);
+        self.set("mute_usual", true, usual);
+        self.set("mute_baseline", true, col("times_seen"));
         self.set("muted_at", true, now);
     }
 
-    fn remove_mute_count(&mut self, current: &IssueState) {
+    fn remove_mute_end(&mut self, current: &IssueState) {
         if current.mute_condition.is_some() {
             self.set("mute_condition", true, None::<String>);
             self.set("mute_target", true, None::<i64>);
+            self.set("mute_usual", true, None::<i64>);
             self.set("mute_baseline", true, None::<i64>);
             self.set("muted_at", true, None::<String>);
         }

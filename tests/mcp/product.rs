@@ -159,6 +159,9 @@ async fn the_tool_list_abilities_and_annotations_are_the_contract(app: Applicati
         ("mute-issue", false),
         ("assign-issue", false),
         ("comment-issue", false),
+        ("delete-issue", false),
+        ("list-discarded-groups", true),
+        ("stop-discard", false),
         ("list-releases", true),
         ("list-deploys", true),
     ];
@@ -167,7 +170,11 @@ async fn the_tool_list_abilities_and_annotations_are_the_contract(app: Applicati
 
     for (tool, (name, read_only)) in tools["tools"].as_array().expect("tools").iter().zip(expected) {
         assert_eq!(tool["annotations"]["readOnlyHint"], json!(read_only), "{name}");
-        assert_eq!(tool["annotations"]["destructiveHint"], json!(false), "{name}");
+        assert_eq!(
+            tool["annotations"]["destructiveHint"],
+            json!(name == "delete-issue"),
+            "{name}"
+        );
     }
 
     let initialized = rpc(&app, &full, "initialize", json!({ "protocolVersion": "2025-06-18" })).await;
@@ -183,7 +190,14 @@ async fn a_read_token_sees_only_the_read_tools_and_cannot_change_the_state(app: 
     let read = token(&shop.owner, &["issues:read"]).await?;
     let tools = listed(&rpc(&app, &read, "tools/list", json!({})).await["result"]);
 
-    assert_eq!(tools, ["list-issues", "get-issue", "list-events", "get-event"]);
+    let expected = [
+        "list-issues",
+        "get-issue",
+        "list-events",
+        "get-event",
+        "list-discarded-groups",
+    ];
+    assert_eq!(tools, expected);
 
     for (tool, mut arguments) in [
         ("resolve-issue", json!({ "in_next_release": true })),
@@ -796,6 +810,69 @@ async fn mute_issue_sets_the_end_time(app: Application) -> laravel::Result<()> {
     )
     .await;
     assert_eq!(both.data()["error"]["code"], "invalid_arguments");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn mute_issue_until_it_gets_worse_or_until_more_events(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let mute = async |mut arguments: Value| {
+        arguments["issue_id"] = json!(shop.issue);
+        call(&app, &full, "mute-issue", arguments).await
+    };
+
+    let worse = mute(json!({ "mute_condition": "worse" })).await.data();
+    assert_eq!(worse["issue"]["mute_condition"], "worse");
+    assert!(worse["issue"]["mute_count"].as_i64() >= Some(50));
+
+    let events = mute(json!({ "mute_condition": "events", "mute_count": 20 }))
+        .await
+        .data();
+    assert_eq!(events["issue"]["mute_count"], 20);
+    assert_eq!(events["issue"]["mute_progress"], 0);
+
+    for refused in [
+        json!({ "mute_condition": "users", "mute_count": 5 }),
+        json!({ "mute_condition": "worse", "mute_count": 5 }),
+        json!({ "mute_condition": "events" }),
+        json!({ "mute_condition": "worse", "for_hours": 6 }),
+    ] {
+        assert!(mute(refused.clone()).await.is_error, "{refused}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn delete_issue_shows_a_preview_first_and_a_discard_can_stop(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let member = member_of(&shop.organization, Role::Member).await?;
+    let member = token(&member, &["*"]).await?;
+    let arguments = json!({ "issue_id": shop.issue, "discard": true });
+    let confirmed = json!({ "issue_id": shop.issue, "discard": true, "confirm": true });
+
+    let preview = data(&app, &full, "delete-issue", arguments).await;
+    assert_eq!(preview["status"], "preview");
+    assert!(call(&app, &member, "delete-issue", confirmed.clone()).await.is_error);
+    assert_eq!(status_of(shop.issue).await?, "unresolved");
+
+    let deleted = data(&app, &full, "delete-issue", confirmed.clone()).await;
+    assert_eq!(deleted["status"], "deleted");
+    let gone = call(&app, &full, "delete-issue", confirmed).await;
+    assert_eq!(gone.data()["error"]["code"], "issue_not_found");
+
+    // Each member reads the list, and only an admin or an owner stops a discard.
+    let list = data(&app, &member, "list-discarded-groups", json!({ "project": "shop" })).await;
+    let group = &list["data"][0];
+    assert_eq!(group["discarded_by"]["name"], "Olive Owner");
+    let stop = json!({ "project": "shop", "group_id": group["id"] });
+    assert!(call(&app, &member, "stop-discard", stop.clone()).await.is_error);
+    data(&app, &full, "stop-discard", stop).await;
+    let list = data(&app, &full, "list-discarded-groups", json!({ "project": "shop" })).await;
+    assert_eq!(list["data"], json!([]));
 
     Ok(())
 }

@@ -31,10 +31,13 @@ pub struct Issue {
     #[default]
     pub resolved_in_next_release: bool,
     pub muted_until: Option<Timestamp>,
-    /// The count that ends the mute. Null for a mute with a time or with no end.
+    /// What ends the mute. Null for a mute with a time or with no end.
     pub mute_condition: Option<MuteCondition>,
+    /// The count that ends the mute: the events in 60 minutes, or the events after the mute.
     pub mute_target: Option<i64>,
-    /// `times_seen` at the mute, or `users_seen` for the condition `users`.
+    /// The events of the busiest hour before the mute, for `MuteCondition::Worse`.
+    pub mute_usual: Option<i64>,
+    /// `times_seen` at the mute.
     pub mute_baseline: Option<i64>,
     pub muted_at: Option<Timestamp>,
     pub assigned_user_id: Option<UserId>,
@@ -72,16 +75,12 @@ impl Issue {
         Issue::query().filter(Issue::id.eq(id) & Issue::is_live()).first().await
     }
 
-    /// The events or the users that count for the end of the mute until now. `None` for another mute,
-    /// and for "in one hour", whose count goes up and down.
+    /// The events after the mute, for `MuteCondition::Events`. `None` for another mute.
     pub fn mute_progress(&self) -> Option<i64> {
-        let seen = match self.mute_condition? {
-            MuteCondition::Events => self.times_seen,
-            MuteCondition::Users => i64::from(self.users_seen),
-            MuteCondition::EventsPerHour => return None,
-        };
+        self.mute_condition
+            .filter(|condition| *condition == MuteCondition::Events)?;
 
-        Some((seen - self.mute_baseline?).max(0))
+        Some((self.times_seen - self.mute_baseline?).max(0))
     }
 }
 

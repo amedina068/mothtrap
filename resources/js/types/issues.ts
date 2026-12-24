@@ -4,6 +4,23 @@ export type Level =
     'fatal' | 'critical' | 'error' | 'warning' | 'info' | 'debug';
 export type IssueStatus = 'unresolved' | 'resolved' | 'muted';
 
+/**
+ * The event that ends a mute. `worse`: 60 minutes have 10 times the events of
+ * the busiest hour before the mute, and at least 50 events. `events`: this
+ * many events came after the mute.
+ */
+export type MuteCondition = 'worse' | 'events';
+
+/** Why a muted issue came back by itself. */
+export type MuteEnded = {
+    condition: MuteCondition;
+    /** The events in 60 minutes, or the events after the mute. */
+    count: number;
+    /** The events of the busiest hour before the mute, for `worse`. */
+    usual?: number;
+    muted_at?: string;
+};
+
 /** The choices of the issue list filters: the `filters_options` prop. */
 export type FilterOptions = { environments: string[]; releases: string[] };
 
@@ -23,6 +40,9 @@ export type IssueRow = {
     resolved_in_release: string | null;
     resolved_in_next_release: boolean;
     muted_until: string | null;
+    mute_condition: MuteCondition | null;
+    /** The count of `mute_condition` that ends the mute. */
+    mute_count: number | null;
     times_seen: number;
     /** The events of `times_seen` that only count. `users_seen` does not have their users. */
     times_sampled: number;
@@ -97,6 +117,13 @@ export type IssueSummary = {
     // the fix ships in a later release.
     resolved_in_next_release: boolean;
     muted_until: string | null;
+    mute_condition: MuteCondition | null;
+    /** The count of `mute_condition` that ends the mute. */
+    mute_count: number | null;
+    /** The events after the mute, for `events`. */
+    mute_progress: number | null;
+    /** Null when a person changed the status after the issue came back. */
+    mute_ended: MuteEnded | null;
     first_seen: string;
     last_seen: string;
     times_seen: number;

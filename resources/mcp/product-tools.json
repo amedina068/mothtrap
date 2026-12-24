@@ -262,7 +262,7 @@
     {
         "name": "mute-issue",
         "title": "Mute an issue",
-        "description": "Mutes an issue: its events still count, but it sends no alert. Use it for a known error that nobody can fix now. Give for_hours or muted_until to mute it for a time. Give mute_condition with mute_count to mute it until the error gets worse: the issue then opens again and the regression alert rules send an alert. Without them, the issue stays muted until unresolve-issue.",
+        "description": "Mutes an issue: its events still count, but it sends no alert. Use it for a known error that nobody can fix now. In most cases, send mute_condition: worse. The issue then comes back by itself when it is clearly more frequent than before, and the regression alert rules send an alert. Give for_hours or muted_until to mute it for a time. Without these fields, the issue stays muted until unresolve-issue.",
         "inputSchema": {
             "properties": {
                 "issue_id": {
@@ -278,16 +278,15 @@
                     "type": "string"
                 },
                 "mute_condition": {
-                    "description": "What ends the mute: events (mute_count more events), events_per_hour (mute_count events in 60 minutes) or users (mute_count more users). Only an event with details counts a user. Do not send it with for_hours or muted_until.",
+                    "description": "What ends the mute: worse (60 minutes with 10 times the events of the busiest hour before the mute, and at least 50 events) or events (mute_count more events). Do not send it with for_hours or muted_until.",
                     "enum": [
-                        "events",
-                        "events_per_hour",
-                        "users"
+                        "worse",
+                        "events"
                     ],
                     "type": "string"
                 },
                 "mute_count": {
-                    "description": "The count for mute_condition, from 1 to 1000000.",
+                    "description": "The count for mute_condition: events, from 1 to 1000000. Do not send it with worse.",
                     "type": "integer"
                 }
             },

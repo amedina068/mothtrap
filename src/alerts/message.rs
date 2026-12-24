@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alerts::text;
-use crate::models::{AlertRule, Issue, IssueId, NotificationChannel, Project, ProjectId, SignalKind};
+use crate::models::{AlertRule, Issue, IssueId, MuteCondition, NotificationChannel, Project, ProjectId, SignalKind};
 use crate::queries::issue_search::Sort;
 use crate::support::utc;
 
@@ -32,7 +32,8 @@ pub struct AlertMessage {
     pub rule: Option<RulePart>,
     /// The data of the signal: `{"count": 120, "window_minutes": 60}` for a threshold, and
     /// `{"level": "fatal", "previous_level": "warning"}` for an escalation and for a regression that
-    /// raised the level. When a count ended a mute, `mute` is `{"condition": "events", "count": 100}`.
+    /// raised the level. When an event ended a mute, `mute` is
+    /// `{"condition": "worse", "count": 480, "usual": 40, "muted_at": "2026-12-24T10:00:00Z"}`.
     /// The message of the held alerts has no issue, and its data is
     /// `{"count": 290, "window_minutes": 5, "url": "https://...", "issues": [...]}`. `issues` has at
     /// most 5 `HeldIssue`.
@@ -239,7 +240,10 @@ impl AlertMessage {
         match self.kind.as_str() {
             "issue.new" => format!("New issue in {project}"),
             "issue.regression" if self.data.get("mute").is_some() => {
-                format!("Mute ended in {project}: {}", ended_mute_text(&self.data["mute"]))
+                format!(
+                    "Muted issue came back in {project}: {}",
+                    ended_mute_text(&self.data["mute"])
+                )
             }
             "issue.regression" if self.data.get("previous_level").is_some() => format!(
                 "Regression in {project}, level raised from {} to {}",
@@ -346,16 +350,21 @@ impl AlertMessage {
     }
 }
 
-/// The count that ended a mute, for example `100 more events`.
+/// Why a mute ended: `12 times more frequent, 480 events in one hour` or `100 more events`.
 fn ended_mute_text(mute: &Value) -> String {
-    let count = mute.get("count").and_then(Value::as_i64).unwrap_or_default();
-    let number = text::number_format(count);
-    let noun = |one: &'static str, many: &'static str| if count == 1 { one } else { many };
+    let number = |key: &str| mute.get(key).and_then(Value::as_i64).unwrap_or_default();
+    let count = number("count");
+    let events = text::number_format(count);
 
-    match mute.get("condition").and_then(Value::as_str) {
-        Some("events_per_hour") => format!("{number} {} in one hour", noun("event", "events")),
-        Some("users") => format!("{number} more {}", noun("user", "users")),
-        _ => format!("{number} more {}", noun("event", "events")),
+    if mute.get("condition").and_then(Value::as_str) != Some(MuteCondition::Worse.as_str()) {
+        return format!("{events} more {}", if count == 1 { "event" } else { "events" });
+    }
+    match count.checked_div(number("usual")) {
+        Some(times) => format!(
+            "{} times more frequent, {events} events in one hour",
+            text::number_format(times)
+        ),
+        None => format!("{events} events in one hour"),
     }
 }
 

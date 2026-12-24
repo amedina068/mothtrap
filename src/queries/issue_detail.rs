@@ -20,7 +20,9 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde_json::{Map, Value, json};
 
-use crate::models::{Event, Issue, IssueActivity, IssueComment, IssueId, ProjectId, User, UserId};
+use crate::models::{
+    ActivityKind, Event, Issue, IssueActivity, IssueComment, IssueId, IssueStatus, ProjectId, User, UserId,
+};
 use crate::services::code_links::{self, CodeLinks};
 use crate::services::short_ids;
 use crate::support::{event_payload, laravel_context, utc};
@@ -75,8 +77,11 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
         None => None,
     };
 
+    let mut fields = issue_fields(issue).await?;
+    fields["mute_ended"] = mute_ended(issue).await?;
+
     Ok(json!({
-        "issue": issue_fields(issue).await?,
+        "issue": fields,
         "event": event.as_ref().map(|event| event_fields(event, &payload)),
         "navigation": navigation,
         "exceptions": exceptions(&payload, links.as_ref()),
@@ -234,6 +239,36 @@ pub async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
     };
 
     Ok(fields_with_assignee(issue, assignee.as_ref()))
+}
+
+/// Why a muted issue came back: the data of the `unmuted` activity row that the ingest wrote. Null when
+/// a person changed the state after it, and for an issue that did not come back.
+async fn mute_ended(issue: &Issue) -> laravel::Result<Value> {
+    const STATES: [ActivityKind; 6] = [
+        ActivityKind::Resolved,
+        ActivityKind::ResolvedInRelease,
+        ActivityKind::ResolvedByCommit,
+        ActivityKind::Unresolved,
+        ActivityKind::Muted,
+        ActivityKind::Unmuted,
+    ];
+    if issue.status != IssueStatus::Unresolved {
+        return Ok(Value::Null);
+    }
+
+    let last = IssueActivity::query()
+        .filter(
+            IssueActivity::issue_id.eq(issue.id)
+                & IssueActivity::activity_type.is_in(STATES.map(|kind| kind.as_str().to_owned())),
+        )
+        .order_by(IssueActivity::id.desc())
+        .first()
+        .await?;
+
+    Ok(last
+        .filter(|row| row.activity_type == ActivityKind::Unmuted.as_str())
+        .and_then(|row| row.data)
+        .map_or(Value::Null, |data| json!(data)))
 }
 
 /// The fields of each issue, in the order of `issues`. One query reads the assignees of all the

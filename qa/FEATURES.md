@@ -59,6 +59,7 @@ An organization has three roles: owner, admin and member. An outsider is a user 
 | --- | --- | --- | --- | --- |
 | See the projects, issues, releases, keys page, settings page, alerts, channels and members of the organization | Yes | Yes | Yes | No, the app answers 404 |
 | Resolve, mute, unresolve, assign and comment on issues, also in bulk | Yes | Yes | Yes | No |
+| Delete an issue, delete and discard, stop a discard | Yes | Yes | No, 403 | No |
 | Create a project | Yes | Yes | No, 403 | No |
 | Change project settings, hide environments, delete a project | Yes | Yes | No, read-only | No |
 | Create, edit, rotate, disable and enable keys | Yes | Yes | No | No |
@@ -475,7 +476,7 @@ QA steps:
 
 - Role: every user of the organization.
 - Location: the issue list.
-- Must do: select issues and resolve, mute, unresolve or assign them in one action.
+- Must do: select issues and resolve, mute, unresolve, assign or delete them in one action.
 
 QA steps:
 
@@ -519,12 +520,30 @@ QA steps:
 2. Click "Unresolve". Expected: "Issue unresolved." and the state "Unresolved".
 3. Open the chevron "More resolve options" and click "Resolve in the next release". Expected: "Issue resolved in <release>." An event of the same release does not reopen it. An event of a newer release reopens it.
 4. Open an issue with no release. Expected: "Resolve in the next release" is disabled with "The issue has no release."
-5. Click "Mute", then "For 1 hour". Expected: "Issue muted." and "until <time>". The button becomes "Unmute".
-6. Click "Mute", then "Until a date…". Enter a date in the past and click "Mute". Expected: an error that the date must be in the future.
+5. Click "Mute". Expected: "Issue muted. It comes back if it gets worse." and "until it gets worse: <number> events in one hour". The number is 10 times the busiest hour, and at least 50. The button becomes "Unmute". Click it, open "More mute options" and click "For 1 hour". Expected: "until <time>".
+6. Open "More mute options" and click "Until a date…". Enter a date in the past and click "Mute". Expected: an error that the date must be in the future.
 7. Enter a date in the future. Expected: "Issue muted." with that time.
-8. Click "Mute", then "Until I unmute it". Expected: a mute with no end.
+8. Open "More mute options" and click "Until I unmute it". Expected: a mute with no end.
 9. Resolve an issue. Send a new event for the same error with no release. Expected: the issue is "Unresolved" again with the badge "Regression".
 10. Mute an issue. Send a new event for it. Expected: the count goes up, and the issue stays muted.
+11. Mute an issue with "Mute". Send its number of events in one hour. Expected: the issue is "Unresolved" again. The header says "It came back because it is <number> times more frequent". The rules "A resolved issue comes back" send one alert with the same reason.
+12. Open "More mute options" and click "Until more events…". Enter 20. Send 20 events. Expected: the issue comes back after the last one.
+
+### F-26a Delete an issue, and discard an error
+
+- Role: admin or owner. A member does not see the button.
+- Location: the "Delete" menu on the issue page and in the bulk bar. The list is in the project settings, "Discarded errors".
+- Must do: remove an issue with its data after a confirm step, and stop the storage of an error that nobody wants to see.
+
+QA steps:
+
+1. Click "Delete", then "Delete…". Expected: a dialog that names the issue and the number of its events. The focus is on "Cancel".
+2. Confirm. Expected: the issue list with "Issue deleted." The issue is not in the list, the search, the REST API or the MCP tools. Its URL answers 404.
+3. Send the same error. Expected: a new issue with one event.
+4. Click "Delete", then "Delete and discard…". Confirm. Send the same error 3 times. Expected: no new issue and no alert.
+5. Open the project settings, then "View the discarded errors". Expected: the error with 3 events, the time of the last one and your name.
+6. Click "Stop the discard". Expected: the row goes away. Send the error again. Expected: a new issue.
+7. Select 2 issues in the list and delete them. Expected: "2 issues deleted."
 
 ### F-27 Assign an issue
 
@@ -705,16 +724,16 @@ QA steps:
 
 - Role: an AI agent with a token.
 - Location: `<url>/mcp` (Streamable HTTP, bearer token). `<url>/llms.txt` and `<url>/skill.md` give the connect command.
-- Must do: let an agent list projects, issues, events and releases, read an issue with its stack trace, and resolve, unresolve, mute, assign or comment on an issue.
+- Must do: let an agent list projects, issues, events and releases, read an issue with its stack trace, and resolve, unresolve, mute, assign, comment on or delete an issue.
 
 QA steps:
 
 1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README. The token is not in the second line.
-2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue` and `list-releases`.
+2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue`, `delete-issue`, `list-discarded-groups`, `stop-discard` and `list-releases`.
 3. Call `tools/list` with the read-only token. Expected: no write tools.
 4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames.
 5. Call `resolve-issue`. Expected: the issue is resolved in the dashboard.
-6. Call `mute-issue` with `for_hours: 0`. Expected: an error with a code, a message and a fix.
+6. Call `mute-issue` with `for_hours: 0`. Expected: an error with a code, a message and a fix. Call `delete-issue` with no `confirm`. Expected: a preview, and the issue stays.
 7. Call `get-issue` for an issue of "Other Corp". Expected: `issue_not_found`.
 8. Call `/mcp` with no token. Expected: 401.
 
