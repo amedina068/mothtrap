@@ -418,7 +418,7 @@ async fn the_page_says_why_a_muted_issue_came_back(app: Application) -> laravel:
         issue_id: s.issue,
         user_id: None::<UserId>,
         activity_type: "unmuted",
-        data: Some(ended),
+        data: Some(ended.clone()),
     })
     .await?;
     app.get(s.page())
