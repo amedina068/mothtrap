@@ -3,8 +3,9 @@
 
 mod support;
 
-use app::models::{IssueId, ProjectId, Role};
+use app::models::{IssueActivity, IssueId, ProjectId, Role, UserId};
 use laravel::db::{self, col};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
@@ -58,12 +59,68 @@ async fn the_page_with_the_latest_and_a_selected_event(app: Application) -> lara
         .acting_as(&user)
         .await
         .assert_ok();
-    app.get(format!("{url}?event=00000000-0000-4000-8000-000000000000"))
+    app.get(format!("{url}?event=not-a-uuid"))
         .acting_as(&user)
         .await
         .assert_not_found();
-    app.get(format!("{url}?event=not-a-uuid"))
+
+    Ok(())
+}
+
+/// The retention deletes old events, and an old alert still links to its event.
+#[laravel::test]
+async fn a_link_to_a_deleted_event_opens_the_newest_event_with_a_notice(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let url = page_url(project.id, issue);
+    let deleted = format!("{url}?event=00000000-0000-4000-8000-000000000000");
+
+    app.get(&deleted)
         .acting_as(&user)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("issues/Show")
+        .flash("toast.message", "The event of this link is deleted.");
+
+    create_event(issue, fixture("message-only")).await?;
+    let notice = "The event of this link is deleted. This is the newest event.";
+    app.get(&deleted)
+        .acting_as(&user)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("issues/Show")
+        .flash("toast.message", notice);
+
+    app.get(&deleted).acting_as(&user).await.assert_redirect_to(&url);
+
+    // An event of a project that the user cannot read gets the same answer.
+    let (_, _, other_project) = workspace(Role::Member).await?;
+    let other_issue = create_issue(other_project.id, NewIssue::default()).await?;
+    let (_, hidden) = create_event(other_issue, fixture("message-only")).await?;
+    app.get(format!("{url}?event={hidden}"))
+        .acting_as(&user)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("issues/Show")
+        .flash("toast.message", notice);
+
+    // An event of another issue of the project exists, so its link is wrong.
+    let second = create_issue(project.id, NewIssue::default()).await?;
+    let (_, of_second) = create_event(second, fixture("message-only")).await?;
+    app.get(format!("{url}?event={of_second}"))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    // The poll of an open page does not change the event of the page.
+    app.get(&deleted)
+        .acting_as(&user)
+        .header("X-Inertia", "true")
+        .header("X-Inertia-Partial-Component", "issues/Show")
+        .header("X-Inertia-Partial-Data", "counts")
         .await
         .assert_not_found();
 
@@ -571,6 +628,35 @@ async fn the_activity_lists_the_comments_and_the_changes_newest_first(app: Appli
         .equals("activity.1.type", "resolved")
         .equals("activity.1.data", json!(null))
         .equals("activity.1.body", json!(null));
+
+    Ok(())
+}
+
+/// No page shows a deleted event, so the activity gives no event to link to.
+#[laravel::test]
+async fn a_rise_of_the_level_names_its_event_until_the_event_is_deleted(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (_, stored) = create_event(issue, fixture("message-only")).await?;
+    for event_id in [stored.as_str(), "00000000-0000-4000-8000-000000000000"] {
+        create!(IssueActivity {
+            issue_id: issue,
+            user_id: None::<UserId>,
+            activity_type: "level_raised",
+            data: Some(json!({ "from": "warning", "to": "fatal", "event_id": event_id })),
+        })
+        .await?;
+    }
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals(
+            "activity.0.data",
+            json!({ "from": "warning", "to": "fatal", "event_id": null }),
+        )
+        .equals("activity.1.data.event_id", stored);
 
     Ok(())
 }

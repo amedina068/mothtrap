@@ -249,3 +249,43 @@ describe('RuleForm', () => {
         expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 });
+
+describe('the hints of the rule form', () => {
+    it('says that the cooldown applies to each issue', () => {
+        renderForm({ rule: { ...rule, trigger: 'threshold' } });
+
+        expect(
+            screen.getByText('at most one alert for each issue', {
+                exact: false,
+            }),
+        ).toBeInTheDocument();
+    });
+
+    it.each([
+        ['new_issue', 'when an issue gets worse and reaches this level'],
+        ['regression', 'If the issue comes back below this level'],
+        ['threshold', 'counts only the events of this level'],
+    ] as const)('explains a minimum level for %s', (trigger, text) => {
+        renderForm({
+            rule: { ...rule, trigger, environment: null, min_level: 'error' },
+        });
+
+        expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
+        expect(
+            screen.queryByText('from another environment', { exact: false }),
+        ).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['new_issue', 'the event that starts the issue or raises its level'],
+        ['regression', 'the event that opens the issue again'],
+        ['threshold', 'counts only the events of this environment'],
+    ] as const)('explains an environment for %s', (trigger, text) => {
+        renderForm({
+            rule: { ...rule, trigger, environment: 'production' },
+            environments: ['production'],
+        });
+
+        expect(screen.getByText(text, { exact: false })).toBeInTheDocument();
+    });
+});

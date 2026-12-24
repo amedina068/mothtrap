@@ -6,6 +6,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The upgrade adds one migration, `2026_12_23_000100_create_alert_rule_issues_table`. It creates one empty table and reads no old row, so it does not depend on the size of the database. It runs in one transaction. If the container stops during the migration, the next start runs it again.
+
+After the upgrade, expect more alerts from these rules:
+
+- A threshold rule can send up to 10 alerts in one cooldown, one for each issue. v0.9.2 sent 1. The rule can also alert one more time for an issue that it alerted for before the upgrade, because v0.9.2 did not store the issue of the last alert.
+- A rule "A new issue" with a minimum level sends an alert for an old issue that gets worse. Each rule sends these alerts for at most 10 issues in 60 minutes. The alert of an issue over the limit is lost, not late, and the dispatcher logs it. A rule "A resolved issue comes back" has no such limit.
+
+Expect fewer alerts from a threshold rule with a minimum level, because it now counts only the events of that level or more severe.
+
+A downgrade to v0.9.2 works on SQLite with no change of the database. v0.9.2 ignores the new table, keeps the levels, and drops a waiting `escalation` signal after 5 attempts.
+
+### Added
+
+- An alert for an issue that gets worse. When the level of an issue increases to the minimum level of a rule "A new issue", the rule sends one alert. A rule "A resolved issue comes back" does the same for an issue that came back. The webhook body has the new type `issue.escalation`, and `data` has `level` and `previous_level`. If a webhook receiver refuses an unknown type, change the receiver before the upgrade.
+- An `issue.regression` alert says when the regression also raised the level. Then `data` has `level` and `previous_level`. For the other regressions, `data` stays `null`. A rule "A new issue" with a minimum level can also send this type.
+- An alert for a rise of the level and an alert of a threshold rule open the event of the alert, not the newest event of the issue. The webhook body has the new key `event.url` for these alerts. `issue.url` does not change.
+- The activity of an issue shows each rise of the level, with a link to the event.
+- The rule form explains the environment and the level for each trigger.
+
+### Changed
+
+- The level of an issue is the level of its most severe event. Until v0.9.2, it was the level of the first event. The issue list, the level filter, the REST API, the MCP tools and the alerts read the same value. A less severe event does not lower the level. When a resolved issue comes back, it gets the level of the event that opened it, so a resolve clears a wrong level. A resolved issue that does not come back keeps its level. The upgrade does not change the level of the existing issues: the next more severe event raises it.
+- A threshold rule with a minimum level counts only the events of that level or more severe. Before, the rule compared its level with the issue and counted all the events.
+- A threshold rule alerts for at most 10 issues in one cooldown. The tenth alert says that the rule is at its limit and links to the issue list (`data.rule_limit` in the webhook body). The dispatcher logs each issue over the limit. A cooldown of 0 minutes has no limit, as before. The card of the rule shows the limit.
+- A link to an event that the retention deleted opens the newest event of the issue with a notice. Before, the page was 404. The REST API still answers 404.
+
+### Fixed
+
+- The cooldown of a threshold rule applies to each issue. Before, one noisy issue stopped the alerts of the rule for all the other issues until the cooldown ended.
+- A rule with a minimum level sends an alert for an issue that starts below the level and then gets worse. Before, the rule never sent an alert for that issue.
+- A threshold rule with an environment sends its alert when the last event of a batch is from another environment. Before, the dispatcher refused that alert, and the rule was silent until the next window.
+- Two alert dispatchers that read the same signal send one alert. Before, a dispatcher that stopped for more than 2 minutes and lost its lock could send the same alert again.
+
 ## [0.9.2] - 2026-12-23
 
 Mothtrap v0.9.2 corrects the setup of the GitHub App. The ingest and the REST API do not change. v0.9.2 adds no migration and no app variable. To upgrade from v0.9.1, pull the image and start a new container with the same volume.

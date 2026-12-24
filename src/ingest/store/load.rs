@@ -5,6 +5,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use laravel::db;
 
+use crate::models::Level;
 use crate::support::allowed_origins::OriginList;
 
 use super::{connection, db_time, sql};
@@ -46,6 +47,7 @@ pub struct ThresholdRule {
     pub count: i64,
     pub window_minutes: i64,
     pub environment: Option<String>,
+    pub min_level: Option<Level>,
 }
 
 /// The row count and the last `updated_at` of the cached tables. When the stamp changes, the
@@ -131,7 +133,7 @@ pub async fn load_threshold_rules() -> laravel::Result<Vec<ThresholdRule>> {
     let rows = connection
         .query(sql::query(
             "SELECT id, project_id, CAST(threshold_count AS BIGINT), \
-             CAST(threshold_window_minutes AS BIGINT), environment FROM alert_rules \
+             CAST(threshold_window_minutes AS BIGINT), environment, min_level FROM alert_rules \
              WHERE \"trigger\" = 'threshold' AND CAST(is_active AS INTEGER) = 1 \
              AND threshold_count IS NOT NULL AND threshold_window_minutes IS NOT NULL",
             pg,
@@ -146,6 +148,7 @@ pub async fn load_threshold_rules() -> laravel::Result<Vec<ThresholdRule>> {
                 count: row.try_get(2)?,
                 window_minutes: row.try_get(3)?,
                 environment: row.try_get(4)?,
+                min_level: row.try_get::<Option<String>>(5)?.as_deref().and_then(Level::parse),
             })
         })
         .collect()

@@ -101,6 +101,12 @@ async fn the_alert_rules_page_and_crud(app: Application) -> laravel::Result<()> 
         .json(json!({ "name": "X", "trigger": "pager", "cooldown_minutes": 99999, "channel_ids": [] }))
         .await
         .assert_invalid(&["trigger", "cooldown_minutes"]);
+    // `escalation` is the kind of a signal, not a trigger of a rule.
+    app.post(format!("/projects/{}/alerts", project.id))
+        .acting_as(&user)
+        .json(json!({ "name": "X", "trigger": "escalation", "cooldown_minutes": 60, "channel_ids": [] }))
+        .await
+        .assert_invalid(&["trigger"]);
     // A number over the range of the column is a field error, not a server error.
     app.post(format!("/projects/{}/alerts", project.id))
         .acting_as(&user)

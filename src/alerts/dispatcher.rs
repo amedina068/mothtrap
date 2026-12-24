@@ -6,12 +6,23 @@
 //! - its trigger is the kind of the signal (a threshold signal names its rule),
 //! - its environment is empty or is the environment of the event,
 //! - its `min_level` is empty or the issue level is as severe or more severe,
-//! - for a threshold rule, the cooldown since the last alert has passed.
+//! - for a threshold rule, the cooldown since the last alert of the rule for this issue has passed,
+//!   and the rule is below `RULE_LIMIT`.
 //!
-//! A muted issue sends no alert. Each signal gets `processed_at`, also when no rule matches. A
-//! signal that fails 5 times also gets `processed_at`.
+//! An event can raise the level of an issue. The signal then has `previous_level`, and each
+//! `new_issue` rule whose `min_level` is between the two levels matches one time. A `regression`
+//! rule matches too when the issue is a regression. A `new_issue` rule sends the alerts for a rise
+//! for at most `RULE_LIMIT` issues in `RISE_MINUTES`.
 //!
-//! The jobs, `last_fired_at` and `processed_at` of a signal commit in one transaction. The queue
+//! The first alert of an issue and each alert of a `regression` rule have no limit. The ingest
+//! writes one `new_issue` signal for each issue. An issue comes back, and then rises to the level
+//! of a rule, one time for each resolve.
+//!
+//! A muted issue sends no alert, and a resolved issue sends no alert for a rise. Each signal gets
+//! `processed_at`, also when no rule matches. A signal that fails 5 times also gets `processed_at`.
+//!
+//! The jobs, the times of the last alert and `processed_at` of a signal commit in one transaction.
+//! The transaction starts with `processed_at`, so only one dispatcher can send a signal. The queue
 //! gets the jobs after the commit. When that push fails, the signal stays processed: a second
 //! pass would send again to the channels that got the alert.
 //!
@@ -25,8 +36,9 @@ use laravel::cache;
 use laravel::db::{self, Values, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::Timestamp;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::alerts::json::php_decoded;
 use crate::alerts::message::{AlertMessage, SignalParts};
@@ -43,6 +55,16 @@ pub const BATCH: usize = 500;
 
 /// After this many failed passes, a signal gets `processed_at`.
 pub const MAX_ATTEMPTS: i16 = 5;
+
+/// The most issues that one threshold rule alerts for in one cooldown. Each issue has its own
+/// cooldown, so without this limit a fault that touches 300 issues sends 300 alerts at once.
+///
+/// The alerts of a `new_issue` rule for a rise of the level have the same limit in `RISE_MINUTES`.
+pub const RULE_LIMIT: usize = 10;
+
+/// The minutes of the limit of the alerts for a rise. Only a threshold rule has a cooldown in the
+/// form, so the other rules use this time.
+pub const RISE_MINUTES: i32 = 60;
 
 /// The cache lock that lets one dispatcher run at a time. It ends by itself if the process dies.
 pub const LOCK: &str = "mothtrap:alert-dispatcher";
@@ -84,7 +106,7 @@ struct SignalRow {
     attempts: i16,
 }
 
-#[derive(Debug, Clone, Default, db::FromRow)]
+#[derive(Debug, Clone, db::FromRow)]
 struct EventRow {
     environment: Option<String>,
     release: Option<String>,
@@ -96,8 +118,54 @@ struct ActiveRule {
     channels: Vec<i64>,
 }
 
+/// The level of the issue when the ingest wrote the signal.
+struct SignalLevels {
+    level: Level,
+    /// The level before the event of the signal, when that event raised it.
+    previous: Option<Level>,
+}
+
+impl SignalLevels {
+    /// A signal of v0.9.2 has no level, so it uses the level of the issue.
+    fn of(signal: &SignalRow, issue: &Issue) -> Self {
+        let read = |key: &str| {
+            let text = signal.data.as_ref()?.get(key)?.as_str()?;
+            Level::parse(text)
+        };
+
+        Self {
+            level: read("level").unwrap_or(issue.level),
+            previous: read("previous_level"),
+        }
+    }
+
+    fn reach(&self, rule: &AlertRule) -> bool {
+        rule.min_level
+            .is_none_or(|min_level| self.level.severity() >= min_level.severity())
+    }
+
+    /// Whether the event of the signal raised the issue to the minimum level of the rule.
+    fn cross(&self, rule: &AlertRule) -> bool {
+        self.reach(rule)
+            && rule
+                .min_level
+                .zip(self.previous)
+                .is_some_and(|(min_level, previous)| previous.severity() < min_level.severity())
+    }
+}
+
+/// The alerts that a rule with a limit sent in the time of its limit.
+enum Sent {
+    /// The rule sent an alert for this issue.
+    ThisIssue,
+    /// The rule sent alerts for this count of other issues.
+    Others(usize),
+}
+
 /// The result of one signal.
 enum Outcome {
+    /// Another dispatcher processed the signal first.
+    Taken,
     /// No rule matched, or the issue or the project is gone. Nothing committed.
     Skipped,
     /// The jobs and the signal committed, and the queue has the jobs.
@@ -140,7 +208,7 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
 
     let issues = issues(&signals).await?;
     let projects = projects(&issues).await?;
-    let mut rules = active_rules(&signals).await?;
+    let rules = active_rules(&signals).await?;
     let mut finds_suspects: HashMap<ProjectId, bool> = HashMap::new();
     let mut refreshed_at: Option<Instant> = None;
 
@@ -161,15 +229,15 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
 
         let issue = issues.get(&signal.issue_id);
         let project = issue.and_then(|issue| projects.get(&issue.project_id));
-        let project_rules = rules.get_mut(&signal.project_id).map_or(&mut [][..], Vec::as_mut_slice);
+        let project_rules = rules.get(&signal.project_id).map_or(&[][..], Vec::as_slice);
 
         match dispatch(&signal, issue, project, project_rules, &mut finds_suspects).await {
             Ok(Outcome::Skipped) => {
                 result.skipped += 1;
                 mark(&signal, true).await;
             }
-            // Only the suspect commit job: no alert went out.
-            Ok(Outcome::Queued(0)) => {
+            // `Queued(0)` is only the suspect commit job: no alert went out.
+            Ok(Outcome::Taken | Outcome::Queued(0)) => {
                 result.skipped += 1;
             }
             Ok(Outcome::Queued(sent)) => {
@@ -214,9 +282,10 @@ pub async fn run_holding(lock: &cache::Lock, limit: usize) -> laravel::Result<Di
 }
 
 /// Adds one attempt, and sets `processed_at` when `done`. Only a signal that committed nothing comes
-/// here, so a failed write only logs: the next pass reads the signal again.
+/// here, so a failed write only logs: the next pass reads the signal again. The write does not touch
+/// a signal that another dispatcher processed, because that signal would then send again.
 async fn mark(signal: &SignalRow, done: bool) {
-    if let Err(error) = write_mark(signal, done).await {
+    if let Err(error) = write_mark(signal.id, signal.attempts, done).await {
         tracing::warn!(
             signal = signal.id,
             error = %format_args!("{error:#}"),
@@ -225,14 +294,18 @@ async fn mark(signal: &SignalRow, done: bool) {
     }
 }
 
-async fn write_mark(signal: &SignalRow, done: bool) -> laravel::Result<()> {
-    let attempts = signal.attempts.saturating_add(1);
+/// Marks the signal `id`, which had `attempts` when the pass read it. The tests use it to show that
+/// a signal that another dispatcher processed after that read stays processed.
+pub async fn write_mark(id: i64, attempts: i16, done: bool) -> laravel::Result<()> {
+    let attempts = attempts.saturating_add(1);
     let processed_at = done.then(utc::now);
-    let id = signal.id;
 
-    db::query!("UPDATE issue_signals SET processed_at = {processed_at}, attempts = {attempts} WHERE id = {id}")
-        .update()
-        .await?;
+    db::query!(
+        "UPDATE issue_signals SET processed_at = {processed_at}, attempts = {attempts} \
+         WHERE id = {id} AND processed_at IS NULL"
+    )
+    .update()
+    .await?;
 
     Ok(())
 }
@@ -298,14 +371,13 @@ async fn active_rules(signals: &[SignalRow]) -> laravel::Result<HashMap<ProjectI
     Ok(grouped)
 }
 
-/// Queues the notifications of one signal, and the suspect commit job of a new issue. On success,
-/// `rules` gets the new `last_fired_at`, so the cooldown of a threshold rule also applies to the
-/// next signals of the same pass. `finds_suspects` keeps the answer of each project for the pass.
+/// Queues the notifications of one signal, and the suspect commit job of a new issue.
+/// `finds_suspects` keeps the answer of each project for the pass.
 async fn dispatch(
     signal: &SignalRow,
     issue: Option<&Issue>,
     project: Option<&Project>,
-    rules: &mut [ActiveRule],
+    rules: &[ActiveRule],
     finds_suspects: &mut HashMap<ProjectId, bool>,
 ) -> laravel::Result<Outcome> {
     let kind = parse_kind(&signal.kind)?;
@@ -314,28 +386,82 @@ async fn dispatch(
         return Ok(Outcome::Skipped);
     };
 
-    if issue.status == IssueStatus::Muted {
+    if issue.status == IssueStatus::Muted || (issue.status == IssueStatus::Resolved && kind == SignalKind::Escalation) {
         return Ok(Outcome::Skipped);
     }
 
     let event = event(signal).await?;
+    let levels = SignalLevels::of(signal, issue);
     // A rule with no active channel sends nothing, so it does not count as fired. Else its
     // "Last alert" shows a time when no alert went out, for example on the default "New issues"
     // rule of a new project.
     let matched: Vec<&ActiveRule> = rules
         .iter()
-        .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &event))
+        .filter(|rule| !rule.channels.is_empty() && matches(&rule.rule, kind, signal, issue, &levels, event.as_ref()))
         .collect();
+    let raised = levels.previous.is_some();
+    let mut data = match kind {
+        SignalKind::Threshold | SignalKind::Escalation => signal.data.clone().map_or(Value::Null, php_decoded),
+        SignalKind::Regression if raised => signal.data.clone().map_or(Value::Null, php_decoded),
+        // The level is for the dispatcher. The webhook body of these signals has no data.
+        SignalKind::NewIssue | SignalKind::Regression => Value::Null,
+    };
+
+    if kind == SignalKind::Threshold
+        && let Value::Object(data) = &mut data
+    {
+        // The level of the counted event is for the dispatcher only.
+        data.remove("level");
+    }
+
+    let mut sending: Vec<&ActiveRule> = Vec::new();
+    let mut limited_ids: Vec<i64> = Vec::new();
+
+    for active in matched {
+        let rule = &active.rule;
+        let Some(minutes) = limit_minutes(rule, kind) else {
+            sending.push(active);
+            continue;
+        };
+
+        match sent(rule, issue.id, minutes).await? {
+            Sent::ThisIssue if kind == SignalKind::Threshold => continue,
+            Sent::ThisIssue => {}
+            Sent::Others(count) if count >= RULE_LIMIT => {
+                tracing::warn!(
+                    rule = rule.id,
+                    issue = issue.id.get(),
+                    limit = RULE_LIMIT,
+                    minutes,
+                    "An alert rule is at its limit. The issue sends no alert."
+                );
+                continue;
+            }
+            Sent::Others(count) => {
+                if count + 1 == RULE_LIMIT
+                    && let Value::Object(data) = &mut data
+                {
+                    data.insert(
+                        "rule_limit".to_owned(),
+                        json!({ "alerts": RULE_LIMIT, "cooldown_minutes": minutes }),
+                    );
+                }
+            }
+        }
+
+        limited_ids.push(rule.id);
+        sending.push(active);
+    }
 
     let find_suspects = kind == SignalKind::NewIssue && project_finds_suspects(project.id, finds_suspects).await?;
 
-    if matched.is_empty() && !find_suspects {
+    if sending.is_empty() && !find_suspects {
         return Ok(Outcome::Skipped);
     }
 
     let mut channels: Vec<i64> = Vec::new();
 
-    for rule in &matched {
+    for rule in &sending {
         for channel in &rule.channels {
             if !channels.contains(channel) {
                 channels.push(*channel);
@@ -343,19 +469,27 @@ async fn dispatch(
         }
     }
 
-    let rule_name = matched
+    let rule_name = sending
         .iter()
         .map(|rule| rule.rule.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let rule_ids: Vec<i64> = matched.iter().map(|rule| rule.rule.id).collect();
+    let rule_ids: Vec<i64> = sending.iter().map(|rule| rule.rule.id).collect();
+    // The issue page opens on the newest event, and that event can be a `warning` of an issue that
+    // is `fatal` now. Link to the event of the signal while the database still has it.
+    let links_event = event.is_some() && (raised || kind == SignalKind::Threshold);
+    let event = event.unwrap_or(EventRow {
+        environment: None,
+        release: None,
+    });
     let message = AlertMessage::from_signal(
         SignalParts {
             kind: &signal.kind,
             event_id: signal.event_id.map(|id| id.to_string()),
+            links_event,
             environment: event.environment,
             release: event.release,
-            data: signal.data.clone().map_or(Value::Null, php_decoded),
+            data,
         },
         issue,
         project,
@@ -363,12 +497,24 @@ async fn dispatch(
     );
     let count = channels.len() as u64;
     let (signal_id, attempts) = (signal.id, signal.attempts.saturating_add(1));
-    let fired_at = laravel::now().timestamp();
-    let now = utc::civil(fired_at);
+    let now = utc::now();
 
     let (issue_id, event_id) = (issue.id, signal.event_id);
 
     let committed = transaction::write(async |_| {
+        // The lock of a dispatcher that stopped for more than 2 minutes can go to another
+        // dispatcher. Only the first one changes this row, and only that one sends.
+        let claimed = db::query!(
+            "UPDATE issue_signals SET processed_at = {now}, attempts = {attempts} \
+             WHERE id = {signal_id} AND processed_at IS NULL"
+        )
+        .update()
+        .await?;
+
+        if claimed == 0 {
+            return Ok(false);
+        }
+
         for channel_id in &channels {
             SendAlertNotification {
                 channel_id: *channel_id,
@@ -385,29 +531,61 @@ async fn dispatch(
                 .await?;
         }
 
+        for rule_id in &limited_ids {
+            db::query!(
+                "INSERT INTO alert_rule_issues (alert_rule_id, issue_id, last_fired_at) \
+                 VALUES ({rule_id}, {issue_id}, {now}) ON CONFLICT (alert_rule_id, issue_id) \
+                 DO UPDATE SET last_fired_at = excluded.last_fired_at"
+            )
+            .statement()
+            .await?;
+        }
+
         if find_suspects {
             suspect_commits::queue(issue_id, event_id).await?;
         }
 
-        db::query!("UPDATE issue_signals SET processed_at = {now}, attempts = {attempts} WHERE id = {signal_id}")
-            .update()
-            .await?;
-
-        Ok(())
+        Ok(true)
     })
     .await;
 
-    let outcome = match committed {
-        Ok(()) => Outcome::Queued(count),
-        Err(error) if error.is::<db::AfterCommitError>() => Outcome::PushFailed(error),
-        Err(error) => return Err(error),
-    };
-
-    for rule in rules.iter_mut().filter(|rule| rule_ids.contains(&rule.rule.id)) {
-        rule.rule.last_fired_at = Some(fired_at);
+    match committed {
+        Ok(true) => Ok(Outcome::Queued(count)),
+        Ok(false) => Ok(Outcome::Taken),
+        Err(error) if error.is::<db::AfterCommitError>() => Ok(Outcome::PushFailed(error)),
+        Err(error) => Err(error),
     }
+}
 
-    Ok(outcome)
+/// The minutes of the limit of a rule for a signal that it matches, or `None` when the alert has no
+/// limit: the first alert of an issue, and each alert of a `regression` rule. An issue rises to the
+/// level of that rule one time for each resolve, so these alerts cannot flood a channel.
+fn limit_minutes(rule: &AlertRule, kind: SignalKind) -> Option<i32> {
+    match (rule.trigger, kind) {
+        (_, SignalKind::Threshold) => (rule.cooldown_minutes > 0).then_some(rule.cooldown_minutes),
+        (SignalKind::NewIssue, SignalKind::Escalation | SignalKind::Regression) => Some(RISE_MINUTES),
+        _ => None,
+    }
+}
+
+/// Reads the alerts that a rule sent in the last `minutes`. `alert_rule_issues` has one row for
+/// each issue, so the count of the rows is the count of the issues.
+async fn sent(rule: &AlertRule, issue_id: IssueId, minutes: i32) -> laravel::Result<Sent> {
+    let rule_id = rule.id;
+    let start = utc::civil(Timestamp::from_second(
+        laravel::now().timestamp().as_second() - i64::from(minutes) * 60,
+    )?);
+    let alerted: Vec<i64> = db::query!(
+        "SELECT issue_id FROM alert_rule_issues WHERE alert_rule_id = {rule_id} AND last_fired_at > {start}"
+    )
+    .select_as::<i64>()
+    .await?;
+
+    Ok(if alerted.contains(&issue_id.get()) {
+        Sent::ThisIssue
+    } else {
+        Sent::Others(alerted.len())
+    })
 }
 
 /// Whether the project has a linked repository, from the answers of this pass or from the database.
@@ -427,67 +605,48 @@ fn parse_kind(kind: &str) -> laravel::Result<SignalKind> {
         "new_issue" => Ok(SignalKind::NewIssue),
         "regression" => Ok(SignalKind::Regression),
         "threshold" => Ok(SignalKind::Threshold),
+        "escalation" => Ok(SignalKind::Escalation),
         other => Err(laravel::Error::msg(format!("The signal kind {other} does not exist."))),
     }
 }
 
-fn matches(rule: &AlertRule, kind: SignalKind, signal: &SignalRow, issue: &Issue, event: &EventRow) -> bool {
-    if rule.trigger != kind {
-        return false;
-    }
-
-    if kind == SignalKind::Threshold {
-        if signal.alert_rule_id != Some(rule.id) {
-            return false;
+fn matches(
+    rule: &AlertRule,
+    kind: SignalKind,
+    signal: &SignalRow,
+    issue: &Issue,
+    levels: &SignalLevels,
+    event: Option<&EventRow>,
+) -> bool {
+    let triggered = match (rule.trigger, kind) {
+        (SignalKind::NewIssue, SignalKind::NewIssue) | (SignalKind::Regression, SignalKind::Regression) => {
+            levels.reach(rule)
         }
+        (SignalKind::Threshold, SignalKind::Threshold) => signal.alert_rule_id == Some(rule.id) && levels.reach(rule),
+        (SignalKind::NewIssue, SignalKind::Escalation | SignalKind::Regression) => levels.cross(rule),
+        (SignalKind::Regression, SignalKind::Escalation) => issue.is_regression && levels.cross(rule),
+        _ => false,
+    };
 
-        if let Some(last_fired_at) = rule.last_fired_at {
-            let cooldown_ends = last_fired_at.as_second() + i64::from(rule.cooldown_minutes) * 60;
-
-            if cooldown_ends > laravel::now().timestamp().as_second() {
-                return false;
-            }
-        }
-    }
-
-    if let Some(environment) = &rule.environment
-        && event.environment.as_ref() != Some(environment)
-    {
-        return false;
-    }
-
-    rule.min_level
-        .is_none_or(|min_level| severity(issue.level) >= severity(min_level))
+    triggered
+        && rule
+            .environment
+            .as_ref()
+            .is_none_or(|environment| event.and_then(|event| event.environment.as_ref()) == Some(environment))
 }
 
-/// The severity of a level: debug 1 to fatal 6. The level `critical` is between `error` and
-/// `fatal`.
-pub fn severity(level: Level) -> u8 {
-    match level {
-        Level::Debug => 1,
-        Level::Info => 2,
-        Level::Warning => 3,
-        Level::Error => 4,
-        Level::Critical => 5,
-        Level::Fatal => 6,
-    }
-}
-
-/// The environment and the release of the event of the signal. The retention job can delete the
-/// event, then both are `None`.
-async fn event(signal: &SignalRow) -> laravel::Result<EventRow> {
+/// The event of the signal, or `None` when the retention job deleted it.
+async fn event(signal: &SignalRow) -> laravel::Result<Option<EventRow>> {
     let Some(event_id) = signal.event_id else {
-        return Ok(EventRow::default());
+        return Ok(None);
     };
     let project_id = signal.project_id;
 
-    let row = db::query!(
+    Ok(db::query!(
         "SELECT environment, \"release\" FROM events WHERE project_id = {project_id} AND event_id = {event_id} LIMIT 1"
     )
     .select_as::<EventRow>()
     .await?
     .into_iter()
-    .next();
-
-    Ok(row.unwrap_or_default())
+    .next())
 }

@@ -23,6 +23,24 @@ import { store, update } from '@/routes/projects/alerts';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
 import type { ProjectRef } from '@/types/projects';
 
+/** What a selected minimum level does for each trigger. */
+const LEVEL_HINTS: Record<AlertTrigger, string> = {
+    new_issue:
+        'The rule also sends one alert when an issue gets worse and reaches this level, for at most 10 issues in 60 minutes.',
+    regression:
+        'If the issue comes back below this level, the rule sends the alert when the issue reaches the level.',
+    threshold: 'The rule counts only the events of this level or more severe.',
+};
+
+/** What a selected environment does for each trigger. */
+const ENVIRONMENT_HINTS: Record<AlertTrigger, string> = {
+    new_issue:
+        'The rule looks only at the event that starts the issue or raises its level. If that event is from another environment, the rule sends no alert.',
+    regression:
+        'The rule looks only at the event that opens the issue again or raises its level. If that event is from another environment, the rule sends no alert.',
+    threshold: 'The rule counts only the events of this environment.',
+};
+
 type RuleFormProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -217,7 +235,7 @@ export function RuleForm({
                                     min={0}
                                     max={10080}
                                     required
-                                    hint="The rule sends at most one alert in this time."
+                                    hint="In this time, the rule sends at most one alert for each issue, and at most 10 alerts in total. With 0, the rule has no limit."
                                     value={form.data.cooldown_minutes}
                                     error={errors.cooldown_minutes}
                                     onChange={(event) =>
@@ -241,7 +259,9 @@ export function RuleForm({
                                 hiddenEnvironment !== null &&
                                 form.data.environment === hiddenEnvironment
                                     ? 'This environment is hidden. The rule still uses it.'
-                                    : undefined
+                                    : form.data.environment !== ''
+                                      ? ENVIRONMENT_HINTS[form.data.trigger]
+                                      : undefined
                             }
                             onChange={(event) =>
                                 form.setData('environment', event.target.value)
@@ -267,6 +287,11 @@ export function RuleForm({
                             label="Level"
                             value={form.data.min_level}
                             error={errors.min_level}
+                            hint={
+                                form.data.min_level !== ''
+                                    ? LEVEL_HINTS[form.data.trigger]
+                                    : undefined
+                            }
                             onChange={(event) =>
                                 form.setData('min_level', event.target.value)
                             }

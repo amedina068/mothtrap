@@ -16,8 +16,8 @@ pub const KIND_TEST: &str = "test";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertMessage {
-    /// `issue.new`, `issue.regression`, `issue.threshold` or `test`. The webhook also sends it in
-    /// the `X-Mothtrap-Event` header.
+    /// `issue.new`, `issue.regression`, `issue.threshold`, `issue.escalation` or `test`. The
+    /// webhook also sends it in the `X-Mothtrap-Event` header.
     #[serde(rename = "type")]
     pub kind: String,
     pub delivery_id: String,
@@ -26,7 +26,9 @@ pub struct AlertMessage {
     pub issue: Option<IssuePart>,
     pub event: Option<EventPart>,
     pub rule: Option<RulePart>,
-    /// The data of the signal, for example `{"count": 120, "window_minutes": 60}` for a threshold.
+    /// The data of the signal: `{"count": 120, "window_minutes": 60}` for a threshold, and
+    /// `{"level": "fatal", "previous_level": "warning"}` for an escalation and for a regression that
+    /// raised the level. The last alert before the limit of the rule also has `rule_limit`.
     pub data: Value,
 }
 
@@ -54,6 +56,10 @@ pub struct EventPart {
     pub event_id: Option<String>,
     pub environment: Option<String>,
     pub release: Option<String>,
+    /// The page of this event, when the alert is about this event and not only about the issue.
+    /// `issue.url` stays the page of the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,14 +71,33 @@ pub struct RulePart {
 pub struct SignalParts<'a> {
     pub kind: &'a str,
     pub event_id: Option<String>,
+    /// The alert opens the event, not the newest event of the issue.
+    pub links_event: bool,
     pub environment: Option<String>,
     pub release: Option<String>,
     pub data: Value,
 }
 
+/// A line of its own in a message, with a link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    /// The issue list of the project.
+    pub url: String,
+}
+
+/// The text of the link of a notice.
+pub const NOTICE_LINK: &str = "See all the issues of the project";
+
 impl AlertMessage {
     /// The message of a signal. `rule_name` holds the names of the matched rules.
     pub fn from_signal(signal: SignalParts<'_>, issue: &Issue, project: &Project, rule_name: Option<String>) -> Self {
+        let event_url = signal
+            .event_id
+            .as_ref()
+            .filter(|_| signal.links_event)
+            .map(|event_id| event_url(project.id, issue.id, event_id));
+
         Self {
             kind: Self::type_of(signal.kind).to_owned(),
             delivery_id: laravel::str::uuid().to_string(),
@@ -96,6 +121,7 @@ impl AlertMessage {
                 event_id: signal.event_id,
                 environment: signal.environment,
                 release: signal.release,
+                url: event_url,
             }),
             rule: rule_name.map(|name| RulePart { name }),
             data: signal.data,
@@ -122,6 +148,7 @@ impl AlertMessage {
             "new_issue" => "issue.new",
             "regression" => "issue.regression",
             "threshold" => "issue.threshold",
+            "escalation" => "issue.escalation",
             other => other,
         }
     }
@@ -140,11 +167,21 @@ impl AlertMessage {
 
         match self.kind.as_str() {
             "issue.new" => format!("New issue in {project}"),
+            "issue.regression" if self.data.get("previous_level").is_some() => format!(
+                "Regression in {project}, level raised from {} to {}",
+                data_text(&self.data, "previous_level"),
+                data_text(&self.data, "level"),
+            ),
             "issue.regression" => format!("Regression in {project}"),
             "issue.threshold" => format!(
                 "{} events in {} minutes in {project}",
                 data_text(&self.data, "count"),
                 data_text(&self.data, "window_minutes"),
+            ),
+            "issue.escalation" => format!(
+                "Level raised from {} to {} in {project}",
+                data_text(&self.data, "previous_level"),
+                data_text(&self.data, "level"),
             ),
             _ => format!("Alert in {project}"),
         }
@@ -180,8 +217,38 @@ impl AlertMessage {
         .collect()
     }
 
+    /// The page that the alert opens: the event, else the issue.
     pub fn url(&self) -> Option<&str> {
-        self.issue.as_ref().map(|issue| issue.url.as_str())
+        self.event
+            .as_ref()
+            .and_then(|event| event.url.as_deref())
+            .or_else(|| self.issue.as_ref().map(|issue| issue.url.as_str()))
+    }
+
+    /// The notice that this alert is the last one before the limit of its rule. The senders show it
+    /// as a line of its own, because it is not a fact of the issue.
+    pub fn notice(&self) -> Option<Notice> {
+        let limit = self.data.get("rule_limit")?;
+        // The issue list is the parent of the issue page, `/projects/{project}/issues/{issue}`.
+        let (url, _) = self.issue.as_ref()?.url.rsplit_once('/')?;
+        let alerts = data_text(limit, "alerts");
+        let minutes = data_text(limit, "cooldown_minutes");
+        let text = if self.kind == "issue.threshold" {
+            format!(
+                "This is alert {alerts} of {alerts} for this rule in {minutes} minutes. The rule sends no alert for \
+                 more issues until the cooldown of an earlier alert ends."
+            )
+        } else {
+            format!(
+                "This is alert {alerts} of {alerts} for issues that got worse in {minutes} minutes. The rule sends no \
+                 alert for more issues that get worse until an earlier alert is {minutes} minutes old."
+            )
+        };
+
+        Some(Notice {
+            text,
+            url: url.to_owned(),
+        })
     }
 
     /// The level of the issue, for the color of a Discord embed.
@@ -193,6 +260,11 @@ impl AlertMessage {
 /// The URL of the issue page.
 pub fn issue_url(project_id: ProjectId, issue_id: IssueId) -> String {
     crate::services::app_url::to(&format!("/projects/{project_id}/issues/{issue_id}"))
+}
+
+/// The URL of the issue page with one event of the issue.
+fn event_url(project_id: ProjectId, issue_id: IssueId, event_id: &str) -> String {
+    format!("{}?event={event_id}", issue_url(project_id, issue_id))
 }
 
 /// The `snake_case` name of an enum value, as the database stores it.

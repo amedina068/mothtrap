@@ -11,6 +11,10 @@
 use std::path::Path;
 
 use crate::ingest_support::*;
+use app::alerts::dispatcher;
+use app::models::{AlertRule, AlertRuleChannel, Level, NotificationChannel, Project, ProjectId, SignalKind};
+use laravel::model::create;
+use laravel::queue;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -516,7 +520,7 @@ async fn a_threshold_rule_writes_one_signal_in_each_window(laravel: Application)
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(data, json!({"count": 3, "window_minutes": 60}));
+        assert_eq!(data, json!({"count": 3, "window_minutes": 60, "level": "error"}));
         assert_eq!(
             app.count("SELECT COUNT(*) FROM issue_signals WHERE kind = 'threshold' AND alert_rule_id IS NOT NULL")
                 .await,
@@ -535,6 +539,306 @@ async fn a_threshold_rule_writes_one_signal_in_each_window(laravel: Application)
         }
         app.process().await;
         assert_eq!(thresholds(&app).await, 2);
+    }
+}
+
+/// An event of one issue with a level.
+fn leveled(level: &str) -> Value {
+    let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+    event["level"] = json!(level);
+    event
+}
+
+/// An active rule of project 1 with an email channel. Returns the id of the rule.
+async fn add_rule(app: &TestApp, trigger: &str, min_level: Option<Level>) -> i64 {
+    let project = Project::find(ProjectId::from(1)).await.unwrap().unwrap();
+    let email = create!(NotificationChannel {
+        organization_id: project.organization_id,
+        channel_type: "email",
+        name: "Email",
+        config: json!({ "address": "oncall@example.com" }),
+        is_active: true,
+    })
+    .await
+    .unwrap();
+    let rule = create!(AlertRule {
+        project_id: project.id,
+        name: format!("{trigger} {min_level:?}"),
+        trigger: match trigger {
+            "new_issue" => SignalKind::NewIssue,
+            "regression" => SignalKind::Regression,
+            _ => SignalKind::Threshold,
+        },
+        threshold_count: (trigger == "threshold").then_some(2),
+        threshold_window_minutes: (trigger == "threshold").then_some(60),
+        min_level,
+        cooldown_minutes: 60,
+        is_active: true,
+    })
+    .await
+    .unwrap();
+    create!(AlertRuleChannel {
+        alert_rule_id: rule.id,
+        notification_channel_id: email.id,
+    })
+    .await
+    .unwrap();
+    app.reload().await;
+    rule.id
+}
+
+/// Writes the events, then runs one pass of the alert dispatcher. Returns the count of the alerts.
+async fn alerts_of(app: &mut TestApp, events: &[Value]) -> u64 {
+    for event in events {
+        send_event(app, event).await;
+    }
+    app.process().await;
+    dispatcher::run(500).await.unwrap().notifications
+}
+
+#[laravel::test]
+async fn an_issue_that_gets_worse_alerts_a_rule_with_a_minimum_level_one_time(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        add_rule(&app, "new_issue", Some(Level::Error)).await;
+
+        assert_eq!(alerts_of(&mut app, &[leveled("warning")]).await, 0);
+        assert_eq!(alerts_of(&mut app, &[leveled("fatal")]).await, 1);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+        assert_eq!(app.text("SELECT level FROM issues").await.as_deref(), Some("fatal"));
+
+        // The issue has the level `fatal` now, so no other event alerts again.
+        for level in ["fatal", "error", "warning", "fatal"] {
+            assert_eq!(alerts_of(&mut app, &[leveled(level)]).await, 0, "{level}");
+        }
+        assert_eq!(app.text("SELECT level FROM issues").await.as_deref(), Some("fatal"));
+    }
+}
+
+/// An event of one issue with a level and an environment.
+fn leveled_in(level: &str, environment: &str) -> Value {
+    let mut event = leveled(level);
+    event["environment"] = json!(environment);
+    event
+}
+
+async fn level(app: &TestApp) -> Option<String> {
+    app.text("SELECT level FROM issues").await
+}
+
+/// The key of a browser project is public. One forged `fatal` event must not make a rule for
+/// `fatal` alert for the usual `warning` events.
+#[laravel::test]
+async fn a_threshold_rule_counts_only_the_events_of_its_minimum_level(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        add_rule(&app, "threshold", Some(Level::Error)).await;
+
+        assert_eq!(alerts_of(&mut app, &[leveled("warning"), leveled("fatal")]).await, 0);
+        assert_eq!(level(&app).await.as_deref(), Some("fatal"));
+        let warnings = [leveled("warning"), leveled("warning"), leveled("warning")];
+        assert_eq!(alerts_of(&mut app, &warnings).await, 0);
+        assert_eq!(signals(&app, "threshold").await, 0);
+
+        // `critical` counts for a rule with the level `error`. The last event of the batch does not.
+        let critical = leveled("critical");
+        let id = critical["event_id"].as_str().unwrap().to_owned();
+        assert_eq!(alerts_of(&mut app, &[critical, leveled("warning")]).await, 1);
+        assert_eq!(
+            app.text("SELECT CAST(event_id AS TEXT) FROM issue_signals WHERE kind = 'threshold'")
+                .await,
+            Some(id)
+        );
+        let data = app
+            .text("SELECT CAST(data AS TEXT) FROM issue_signals WHERE kind = 'threshold'")
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&data).unwrap(),
+            json!({ "count": 2, "window_minutes": 60, "level": "critical" })
+        );
+    }
+}
+
+#[laravel::test]
+async fn a_staging_event_does_not_change_a_threshold_rule_of_production(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        let rule = add_rule(&app, "threshold", Some(Level::Fatal)).await;
+        app.exec(&format!(
+            "UPDATE alert_rules SET environment = 'production' WHERE id = {rule}"
+        ))
+        .await;
+        app.reload().await;
+
+        let staging = [leveled_in("fatal", "staging"), leveled_in("fatal", "staging")];
+        assert_eq!(alerts_of(&mut app, &staging).await, 0);
+        let production = [leveled_in("warning", "production"), leveled_in("fatal", "production")];
+        assert_eq!(alerts_of(&mut app, &production).await, 0);
+        assert_eq!(alerts_of(&mut app, &[leveled_in("fatal", "production")]).await, 1);
+    }
+}
+
+#[laravel::test]
+async fn a_regression_gives_the_issue_the_level_of_the_event_that_opened_it(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        add_rule(&app, "new_issue", Some(Level::Error)).await;
+        add_rule(&app, "regression", Some(Level::Error)).await;
+        // One wrong event raises the level, and a resolve clears it.
+        assert_eq!(alerts_of(&mut app, &[leveled("warning"), leveled("fatal")]).await, 1);
+        resolve(&app, None, false).await;
+        assert_eq!(alerts_of(&mut app, &[leveled("warning")]).await, 0);
+        assert_eq!(level(&app).await.as_deref(), Some("warning"));
+        assert_eq!(regressions(&app).await, 1);
+
+        // The next `error` is a rise again, so both rules alert.
+        assert_eq!(alerts_of(&mut app, &[leveled("error")]).await, 2);
+    }
+}
+
+/// A late event of an old release does not open a resolved issue. It sends nothing, and it does
+/// not use the alert of the regression that comes later.
+#[laravel::test]
+async fn a_late_event_of_a_resolved_issue_does_not_raise_its_level(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        add_rule(&app, "new_issue", Some(Level::Error)).await;
+        let of = |release: &str, level: &str| {
+            let mut event = leveled(level);
+            event["release"] = json!(release);
+            event
+        };
+        assert_eq!(alerts_of(&mut app, &[of("1.0", "warning")]).await, 0);
+        resolve(&app, Some("1.0"), true).await;
+
+        assert_eq!(alerts_of(&mut app, &[of("1.0", "fatal")]).await, 0);
+        assert_eq!(level(&app).await.as_deref(), Some("warning"));
+        assert_eq!(signals(&app, "escalation").await, 0);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_activity").await, 0);
+
+        assert_eq!(alerts_of(&mut app, &[of("1.1", "fatal")]).await, 1);
+        assert_eq!(level(&app).await.as_deref(), Some("fatal"));
+        assert_eq!(regressions(&app).await, 1);
+    }
+}
+
+/// The `level_raised` rows of the activity, oldest first.
+async fn rises(app: &TestApp) -> Vec<Value> {
+    let count = app
+        .count("SELECT COUNT(*) FROM issue_activity WHERE type = 'level_raised' AND user_id IS NULL")
+        .await;
+    let mut rows = Vec::new();
+    for offset in 0..count {
+        let data = app
+            .text(&format!(
+                "SELECT CAST(data AS TEXT) FROM issue_activity WHERE type = 'level_raised' \
+                 ORDER BY id LIMIT 1 OFFSET {offset}"
+            ))
+            .await
+            .unwrap();
+        rows.push(serde_json::from_str(&data).unwrap());
+    }
+    rows
+}
+
+#[laravel::test]
+async fn each_rise_of_the_level_adds_an_activity_row_with_its_event(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        let events = [leveled("warning"), leveled("error"), leveled("info"), leveled("error")];
+        let raised = events[1]["event_id"].clone();
+        alerts_of(&mut app, &events).await;
+        assert_eq!(
+            rises(&app).await,
+            [json!({ "from": "warning", "to": "error", "event_id": raised })]
+        );
+
+        // A regression that also raises the level has both rows.
+        resolve(&app, None, false).await;
+        let fatal = leveled("fatal");
+        let raised = fatal["event_id"].clone();
+        alerts_of(&mut app, &[fatal]).await;
+        assert_eq!(
+            rises(&app).await[1..],
+            [json!({ "from": "error", "to": "fatal", "event_id": raised })]
+        );
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_activity WHERE type = 'regressed'")
+                .await,
+            1
+        );
+    }
+}
+
+/// `error_event` is an event of `production`.
+#[laravel::test]
+async fn a_threshold_rule_of_an_environment_names_an_event_of_that_environment(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        let rule = add_rule(&app, "threshold", None).await;
+        app.exec(&format!(
+            "UPDATE alert_rules SET environment = 'production' WHERE id = {rule}"
+        ))
+        .await;
+        app.reload().await;
+
+        // The last event of the batch is from another environment.
+        let events = [leveled("error"), leveled("error"), leveled_in("error", "staging")];
+        assert_eq!(alerts_of(&mut app, &events).await, 1);
+    }
+}
+
+async fn signals(app: &TestApp, kind: &str) -> i64 {
+    app.count(&format!("SELECT COUNT(*) FROM issue_signals WHERE kind = '{kind}'"))
+        .await
+}
+
+#[laravel::test]
+async fn a_new_issue_that_gets_worse_before_the_dispatcher_runs_alerts_one_time(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        add_rule(&app, "new_issue", Some(Level::Error)).await;
+
+        // One batch: the new issue and each rise of its level.
+        let events = ["info", "warning", "error", "critical", "fatal", "fatal"].map(leveled);
+        assert_eq!(alerts_of(&mut app, &events).await, 1);
+        assert_eq!(signals(&app, "new_issue").await, 1);
+        assert_eq!(signals(&app, "escalation").await, 4);
+        assert_eq!(app.text("SELECT level FROM issues").await.as_deref(), Some("fatal"));
+        // Each event keeps its own level.
+        assert_eq!(app.count("SELECT COUNT(*) FROM events WHERE level = 'info'").await, 1);
+    }
+}
+
+#[laravel::test]
+async fn a_regression_that_also_raises_the_level_writes_one_signal(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        add_rule(&app, "new_issue", Some(Level::Error)).await;
+        add_rule(&app, "regression", Some(Level::Error)).await;
+        assert_eq!(alerts_of(&mut app, &[leveled("warning")]).await, 0);
+        resolve(&app, None, false).await;
+
+        // One alert for each of the two channels. The next event sends nothing.
+        assert_eq!(alerts_of(&mut app, &[leveled("fatal")]).await, 2);
+        assert_eq!(regressions(&app).await, 1);
+        assert_eq!(signals(&app, "escalation").await, 0);
+        assert_eq!(alerts_of(&mut app, &[leveled("fatal")]).await, 0);
+    }
+}
+
+#[laravel::test]
+async fn a_regression_that_gets_worse_later_alerts_the_regression_rule(laravel: Application) {
+    let _queue = queue::fake();
+    for mut app in TestApp::all(&laravel).await {
+        add_rule(&app, "regression", Some(Level::Error)).await;
+        assert_eq!(alerts_of(&mut app, &[leveled("warning")]).await, 0);
+        resolve(&app, None, false).await;
+
+        assert_eq!(alerts_of(&mut app, &[leveled("warning")]).await, 0);
+        assert_eq!(alerts_of(&mut app, &[leveled("fatal")]).await, 1);
+        assert_eq!(alerts_of(&mut app, &[leveled("fatal")]).await, 0);
     }
 }
 
@@ -753,6 +1057,31 @@ async fn a_regression_reopens_a_resolved_issue(laravel: Application) {
     assert!(regressed);
     assert_eq!(status.as_deref(), Some("unresolved"));
     assert_eq!((times_seen, is_regression), (2, 1));
+}
+
+/// Another writer raised the issue to `fatal` after the worker read `warning`. The `error` event
+/// must not lower it or report a rise.
+#[laravel::test]
+async fn a_rise_does_not_overwrite_a_level_that_another_writer_stored(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    let at = "'2026-12-12 10:00:00'";
+    app.exec(&format!(
+        "INSERT INTO issues (id, project_id, fingerprint, title, level, status, first_seen, last_seen, times_seen, created_at, updated_at) \
+         VALUES (1, 1, 'f1', 'Error', 'fatal', 'unresolved', {at}, {at}, 1, {at}, {at})"
+    ))
+    .await;
+    let raise = async |read_level: &str| {
+        app::ingest::store::raise_on_issue(&plain_event(), 1, read_level)
+            .await
+            .expect("raise the level")
+    };
+
+    assert_eq!(raise("warning").await, None);
+    assert_eq!(level(&app).await.as_deref(), Some("fatal"));
+
+    app.exec("UPDATE issues SET level = 'info'").await;
+    assert_eq!(raise("debug").await.as_deref(), Some("info"));
+    assert_eq!(level(&app).await.as_deref(), Some("error"));
 }
 
 /// A worker step that stops between the read and the ack (a cancel, or a panic that the tick

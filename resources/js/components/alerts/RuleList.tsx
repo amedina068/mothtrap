@@ -91,6 +91,13 @@ type RuleListProps = {
     toggling: (rule: AlertRule) => boolean;
 };
 
+/** The limits of a threshold rule. With a cooldown of 0, it has none. */
+function cooldownText(minutes: number): string {
+    return minutes > 0
+        ? `at most one for each issue and 10 in total in ${minutes} minutes`
+        : 'no cooldown and no limit';
+}
+
 /** The alert rules of a project, one card for each rule. */
 export function RuleList({
     rules,
@@ -179,8 +186,7 @@ export function RuleList({
                             {rule.trigger === 'threshold' && (
                                 <span className="text-muted-foreground">
                                     {' '}
-                                    (at most one in {rule.cooldown_minutes}{' '}
-                                    minutes)
+                                    ({cooldownText(rule.cooldown_minutes)})
                                 </span>
                             )}
                         </Detail>

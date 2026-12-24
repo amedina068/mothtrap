@@ -7,7 +7,7 @@
 
 use serde_json::{Value, json};
 
-use crate::alerts::message::AlertMessage;
+use crate::alerts::message::{AlertMessage, NOTICE_LINK};
 
 pub fn payload(message: &AlertMessage) -> Value {
     let headline = message.headline();
@@ -20,6 +20,14 @@ pub fn payload(message: &AlertMessage) -> Value {
 
     if let Some(url) = message.url() {
         lines.push(format!("<{}|Open the issue>", escape(url)));
+    }
+
+    if let Some(notice) = message.notice() {
+        lines.push(format!(
+            "\n{} <{}|{NOTICE_LINK}>",
+            escape(&notice.text),
+            escape(&notice.url)
+        ));
     }
 
     json!({

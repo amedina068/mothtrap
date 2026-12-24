@@ -33,11 +33,11 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **Team** | A group of users in an organization. A project can belong to a team. |
 | **Project** | Receives the events of one app. It has the grouping version, the PII rules, a rate limit and the event retention. |
 | **ProjectKey** | A Mothtrap key (`kind = rustybar`, scope `server` with the prefix `mts_` or `browser` with the prefix `mtp_`. A key of v0.4.0 keeps its prefix `rbs_` or `rbp_`. The stored kind keeps the old name), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. Since v0.9.0, a Sentry key or a Rollbar token stays in the database, but it opens no route. The dashboard, the REST API, the MCP servers and the CLI do not show it. |
-| **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), counters and the first and last release. Its short id is the prefix of `MOTHTRAP_ISSUE_PREFIX`, a dash and the issue id, for example `MOTH-48213`. |
+| **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), the level of its most severe event, counters and the first and last release. Its short id is the prefix of `MOTHTRAP_ISSUE_PREFIX`, a dash and the issue id, for example `MOTH-48213`. |
 | **Event** | One accepted error. The normalized payload is a compressed JSON blob. The searchable fields are columns. |
 | **EventTag** | One tag of an event, with copies of `project_id` and `issue_id` for a search with no join. |
 | **IssueHourlyCount** | The count of events of an issue in one hour, for the charts. |
-| **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression` or `threshold`. |
+| **IssueSignal** | The outbox from the ingest to the alert dispatcher: `new_issue`, `regression`, `threshold` or `escalation` (an event raised the level of an issue). |
 | **Release**, **Environment** | The releases and the environments that the SDKs sent for a project. A release can have a commit. |
 | **SourceMap** | One source map of a release that a CI job uploaded through `/api/v1`. The content is a file on disk. |
 | **Deploy** | A release that went to an environment, from a `deploy` item of protocol 1.2 or from the REST deploy route. It can have a commit. The commit of a deploy becomes the commit of its release. |
@@ -183,6 +183,9 @@ notification_channels         alert_rule_channel
     name, config (encrypted),
     is_active, last_error
 
+alert_rule_issues             (primary key: alert_rule_id, issue_id)
+└── alert_rule_id (FK), issue_id (FK), last_fired_at
+
 issue_signals
 └── project_id, issue_id, kind, event_id, alert_rule_id, data, created_at, processed_at, attempts
 
@@ -319,7 +322,7 @@ SDK ──HTTP──> app :8000 ──/api/ingest/v1/batch──> ingest handler
 5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
 6. The worker computes the fingerprint (see "Grouping").
 7. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
-8. The worker writes an `issue_signals` row for a new issue, a regression or a threshold match.
+8. The worker writes an `issue_signals` row for a new issue, a regression, a rise of the issue level or a threshold match. The level of an issue is the level of its most severe event. A regression sets it to the level of the event that opened the issue. An event that does not open a resolved issue does not change it. A threshold rule with a `min_level` counts only the events of that level or more severe, because the browser key is public and one forged `fatal` event raises the level of an issue.
 9. The alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
 
 The `ingest-keys` tick reloads `projects`, `project_keys` and the threshold rules every 5 seconds when `MAX(updated_at)` or `COUNT(*)` changes. After such a reload, the next check reloads one more time: `updated_at` has whole seconds, so a change in the same second as the reload does not change the stamp. The ingest writes through the database layer of the app (`src/ingest/store/`), with the same connection and the same SQLite busy timeout.
@@ -331,8 +334,12 @@ A regression: an event for a resolved issue sets `status = unresolved` and `is_r
 The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
 1. `alerts:dispatch --loop` runs `alerts::dispatcher::run`. A cache lock (`mothtrap:alert-dispatcher`, 120 s) lets one dispatcher run at a time. A pass refreshes the lock each 30 s. If a refresh fails, the pass stops before the next signal.
-2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. The cooldown also counts an alert of an earlier signal in the same pass. A muted issue sends nothing.
-3. In one transaction, the pass queues one `SendAlertNotification` job for each channel, sets `last_fired_at` on the matched rules and sets `processed_at` on the signal. A `new_issue` signal of a project with a linked repository also queues `FindSuspectCommits` in this transaction, also when no rule matches. "Suspect commits" below gives the job. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
+2. A pass reads at most 500 signals with `processed_at IS NULL`, in `id` order. It matches the active rules: the trigger, the threshold rule of the signal, the environment of the event, `min_level` and the cooldown of a threshold rule. A muted issue sends nothing.
+   - **Cooldown.** A threshold rule sends at most one alert for each issue in `cooldown_minutes`. `alert_rule_issues` keeps the time of the last alert of each rule for each issue. A rule also alerts for at most 10 issues in one cooldown (`RULE_LIMIT`), so a fault that touches many issues does not send hundreds of messages. The tenth alert says that the rule is at its limit, and the dispatcher logs each issue over the limit. The first alert of an issue and each alert of a `regression` rule have no cooldown and no limit: an issue is new one time, and it comes back one time for each resolve.
+   - **An issue that gets worse.** When an event raises the level of an issue, its signal has `level` and `previous_level`. Each `new_issue` rule with a `min_level` above `previous_level` and not above `level` matches, so each rule alerts one time for each rise. A `regression` rule also matches when the issue is a regression. A rule with no `min_level` does not match, because it alerted for the new issue. A `new_issue` rule sends these alerts for at most 10 issues in 60 minutes (`RISE_MINUTES`), in the same table. The alert of an issue over the limit is lost: the issue does not alert later for the same rise. A `regression` rule has no such limit.
+   - **Environment.** A `new_issue` or a `regression` rule compares its environment with the environment of the event of the signal. If an event of `staging` starts or raises an issue, a rule for `production` does not alert for it. A threshold rule counts only the events of its environment, so it does not have this limit.
+   - **Link.** An alert for a rise or a threshold links to the event of the signal (`event.url` in the webhook body), because the issue page opens on the newest event. If the database does not have the event, the alert links to the issue. If the retention deletes the event after the alert, the link opens the newest event with a notice. `issue.url` is always the page of the issue.
+3. In one transaction, the pass sets `processed_at` on the signal, queues one `SendAlertNotification` job for each channel, and sets `last_fired_at` on the matched rules. The transaction changes the signal only when `processed_at` is null, so two dispatchers never send the same signal. A `new_issue` signal of a project with a linked repository also queues `FindSuspectCommits` in this transaction, also when no rule matches. "Suspect commits" below gives the job. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. If the process stops between the commit and the queue, that alert is lost. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
 5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal fails the job with no other try. A permanent refusal is a 5xx reply of the mail server, or a 400, 401, 403 or 404 answer of Telegram. A Telegram 429 with `parameters.retry_after` releases the job for that wait (at most 3600 s). The release counts as a try.
 

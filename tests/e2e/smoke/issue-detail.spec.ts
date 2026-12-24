@@ -221,7 +221,7 @@ test.describe('issue page', () => {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    test('answers 404 for an issue of another project or a missing event', async ({
+    test('answers 404 for an issue of another project and opens the newest event for a deleted event', async ({
         page,
     }) => {
         await openIssue(page);
@@ -234,13 +234,24 @@ test.describe('issue page', () => {
                 .textContent()) ?? '';
         const missingId = `${latestId.slice(0, -1)}${latestId.endsWith('0') ? '1' : '0'}`;
 
-        for (const url of [otherProjectPath, `${path}?event=${missingId}`]) {
-            const response = await page.goto(url);
-            expect(response?.status()).toBe(404);
-            await expect(
-                page.getByRole('heading', { name: 'We cannot find this page' }),
-            ).toBeVisible();
-        }
+        const response = await page.goto(otherProjectPath);
+        expect(response?.status()).toBe(404);
+        await expect(
+            page.getByRole('heading', { name: 'We cannot find this page' }),
+        ).toBeVisible();
+
+        await page.goto(`${path}?event=${missingId}`);
+        await expect(page).toHaveURL(new RegExp(`${path}$`));
+        await expect(
+            page.getByText(
+                'The event of this link is deleted. This is the newest event.',
+            ),
+        ).toBeVisible();
+        await expect(
+            page
+                .getByRole('navigation', { name: 'Events of the issue' })
+                .locator('code'),
+        ).toHaveText(latestId);
     });
 });
 

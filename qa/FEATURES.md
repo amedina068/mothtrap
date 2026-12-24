@@ -505,7 +505,7 @@ QA steps:
 8. Read "Request", "User", the contexts and "Event". Expected: the values of the event. Scrubbed values show "[Filtered]".
 9. Read the sidebar "Events" chart. Expected: "24h" and "14d" toggles with a total.
 10. Read "Tags". Expected: the top values of each tag with a percentage, also for the environment and the release.
-11. Open `?event=00000000000000000000000000000000`. Expected: 404.
+11. Open `?event=00000000000000000000000000000000`. Expected: the issue page with its newest event and the notice "The event of this link is deleted. This is the newest event." Open `?event=abc`. Expected: 404.
 
 ### F-26 Issue states: resolve, resolve in the next release, mute, unresolve
 
@@ -606,13 +606,13 @@ QA steps:
 
 - Role: every user can see them. Owner and admin manage them.
 - Location: `<url>/projects/<id>/alerts`.
-- Must do: send a notification to the selected channels when a new issue starts, when a resolved issue comes back, or when an issue gets many events in a time window. A muted issue sends no alert.
+- Must do: send a notification to the selected channels when a new issue starts, when a resolved issue comes back, or when an issue gets many events in a time window. A rule with a level also sends an alert when an issue gets worse and reaches that level. A threshold rule sends one alert for each issue in its cooldown, for at most 10 issues. A muted issue sends no alert.
 
 QA steps:
 
 1. Open "Alerts" of "Storefront". Expected: "Alert rules" with 3 rules. Each card shows the name, "Active" or "Paused", a description, the channels, and the last alert.
 2. Click "New rule". Expected: a dialog with "Name", "Send when" ("A new issue", "A resolved issue comes back", "An issue gets many events"), "Environment", "Level" and "Channels". All active channels are checked.
-3. Select "An issue gets many events". Expected: the fields "Events", "In minutes" and "Cooldown (minutes)" show.
+3. Select "An issue gets many events". Expected: the fields "Events", "In minutes" and "Cooldown (minutes)" show. The text below the cooldown says that it applies to each issue.
 4. Set "Events" to 0. Expected: an error.
 5. Create a rule "QA threshold" with 3 events in 10 minutes for "On-call email". Expected: "Alert rule created."
 6. Click "Pause". Expected: the badge "Paused". Click "Resume". Expected: "Active".
@@ -645,7 +645,7 @@ QA steps:
 
 - Role: the people who get the alerts.
 - Location: the channels of the rule. On a council instance, the email goes to the container log.
-- Must do: send one alert for each new issue, for each regression, and for each threshold match, with a link to the issue.
+- Must do: send one alert for each new issue, for each regression, for each issue that gets worse and reaches the level of a rule, and for each threshold match. Each alert has a link to the issue. An alert for an issue that gets worse opens the event that raised the level. The tenth alert of a rule at its limit says so, with a link to the issue list.
 
 QA steps:
 

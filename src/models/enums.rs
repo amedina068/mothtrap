@@ -73,6 +73,18 @@ impl Level {
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|level| level.as_str() == value)
     }
+
+    /// The severity: debug 1 to fatal 6. The level `critical` is between `error` and `fatal`.
+    pub fn severity(self) -> u8 {
+        match self {
+            Self::Debug => 1,
+            Self::Info => 2,
+            Self::Warning => 3,
+            Self::Error => 4,
+            Self::Critical => 5,
+            Self::Fatal => 6,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -94,7 +106,8 @@ impl IssueStatus {
     }
 }
 
-/// The `type` of an `issue_activity` row that the app writes. The ingest writes `regressed`.
+/// The `type` of an `issue_activity` row that the app writes. The ingest writes `regressed` and
+/// `level_raised`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityKind {
     Resolved,
@@ -133,13 +146,16 @@ impl ActivityKind {
     }
 }
 
-/// What an issue signal reports, and what an alert rule listens for.
+/// What an issue signal reports, and what an alert rule listens for. No rule has the trigger
+/// `escalation`: the rules with a minimum level listen for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum SignalKind {
     NewIssue,
     Regression,
     Threshold,
+    /// An event raised the level of an issue.
+    Escalation,
 }
 
 impl SignalKind {
