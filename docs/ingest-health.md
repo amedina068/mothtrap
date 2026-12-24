@@ -58,6 +58,7 @@ A worker that waits for the schema does not change the status code either. `inge
       "too_large": 0,
       "db_refused": 3,
       "db_unknown": 0,
+      "crashed": 0,
       "duplicate": 30
     },
     "worker": {
@@ -107,6 +108,7 @@ Each dropped event counts one time, under one reason. The set of reasons is fixe
 | `too_large` | The event stays larger than 1 MiB after the trim steps. |
 | `db_refused` | The database refused the event. The cause is a value that a column cannot hold (Postgres SQLSTATE class 22, SQLite `TOOBIG` or `MISMATCH`, or a value that the driver cannot encode), or a constraint (Postgres SQLSTATE class 23, SQLite `CONSTRAINT`). The log line gives the cause in the `reason` field: `Data` or `Constraint`. |
 | `db_unknown` | The database returned an unknown error for the event 5 times. The worker moved the event to the dead-letter folder. |
+| `crashed` | The process stopped two times while the worker read this event. The worker moved the event to the dead-letter folder. |
 | `duplicate` | The project already has an event with this `event_id`. |
 
 ## How the worker handles a write error
@@ -123,6 +125,12 @@ The worker writes one log line for each dropped event. The line has the project 
 
 If a write fails in the middle of a batch, the worker acknowledges the records before the failed event. The next read starts with the failed event, so the worker does not write the earlier events again.
 
+### An event that stops the process
+
+An event can stop the process, for example when the memory is full. The event stays in the spool, so the worker reads it again after the restart. Thus the worker writes a mark in the spool folder (the file `attempt`) before it reads the events of a batch, and deletes the mark after that.
+
+If the worker finds a mark, it reads the events of that batch one by one. If the process stops two times on the same event, the worker moves that event to the dead-letter folder. It counts the event under `crashed`, and the other events continue. The same rule applies to an event that makes the worker panic.
+
 ### The dead-letter folder
 
 The dead-letter folder is `dead-letter/` in the spool folder (`/data/spool/dead-letter` in the image). Each file is one spool record: one line of JSON with the project, the key, the `event_id` and the time, a newline, and the event as the SDK sent it. The name of a file starts with the time of the move, in microseconds.
@@ -136,6 +144,7 @@ The folder has a limit of 64 MiB. After each write, the worker removes the oldes
 - If `spool.full` is true, the SDKs get `429` and send again later.
 - If `events_dropped_total.db_refused` increases, the database refuses some events. Read the log lines of the worker for the project id, the reason and the SQLSTATE.
 - If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder.
+- If `events_dropped_total.crashed` increases, report a bug of Mothtrap. The file in the dead-letter folder has the event.
 
 ## During an upgrade
 

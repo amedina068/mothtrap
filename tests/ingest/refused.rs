@@ -214,3 +214,62 @@ async fn an_unknown_error_moves_the_event_to_the_dead_letter_folder(laravel: App
     let stored: Value = serde_json::from_slice(raw).unwrap();
     assert_eq!(stored["environment"], REFUSED_ENV);
 }
+
+/// The end of each record in the first segment file: `[length][CRC][bytes]`.
+fn record_ends(app: &TestApp) -> Vec<u64> {
+    let bytes = std::fs::read(app.spool_dir().join("segment-00000000000000000001.log")).unwrap();
+    let mut ends = Vec::new();
+    let mut at = 0;
+    while let Some(length) = bytes.get(at..at + 4) {
+        at += 8 + u32::from_le_bytes(length.try_into().unwrap()) as usize;
+        ends.push(at as u64);
+    }
+    ends
+}
+
+/// The process stopped while the worker read a batch. The mark tells it, and each event is written.
+#[laravel::test]
+async fn the_events_of_a_batch_that_stopped_the_process_are_written(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    for environment in ["one", "two", "three"] {
+        send_event(&app, &event_in(environment)).await;
+    }
+    let ends = record_ends(&app);
+    let mark = app.spool_dir().join("attempt");
+    std::fs::write(&mark, format!("1 {} 1 {} 2\n", ends[0], ends[2])).unwrap();
+
+    let mut app = app.restart().await;
+    assert_eq!(app.process().await, 3);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 3);
+    assert_eq!(dropped(&app, "crashed"), 0);
+    assert!(!mark.exists());
+}
+
+/// An event that stops the process stayed at the start of the spool, so the process stopped again
+/// after each restart. After two stops, the worker takes the event away.
+#[laravel::test]
+async fn an_event_that_stops_the_process_two_times_goes_away(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    for environment in ["bad", "good"] {
+        send_event(&app, &event_in(environment)).await;
+    }
+    let end = record_ends(&app)[0];
+    let mark = app.spool_dir().join("attempt");
+
+    // Two stops on the first event.
+    std::fs::write(&mark, format!("1 {end} 1 {end} 2\n")).unwrap();
+    let mut app = app.restart().await;
+    assert_eq!(app.process().await, 2);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+    assert_eq!(
+        app.text("SELECT environment FROM events").await.as_deref(),
+        Some("good")
+    );
+    assert_eq!(dropped(&app, "crashed"), 1);
+    assert_eq!(app.state.spool().pending(), 0);
+    assert!(!mark.exists());
+    let files = std::fs::read_dir(app.spool_dir().join("dead-letter")).unwrap().count();
+    assert_eq!(files, 1);
+}
