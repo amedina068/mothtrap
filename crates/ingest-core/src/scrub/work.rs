@@ -9,8 +9,7 @@
 use std::cell::Cell;
 use std::ops::Deref;
 
-/// How many times the searches can read a text. A usual text needs 5 or fewer,
-/// and the most hostile text that the tests know needs 9.
+/// How many times the searches can read a text. A usual text needs 5 or fewer.
 const MAX_READS: usize = 16;
 
 /// The bytes that the searches can read in each text, also in a short one.
@@ -173,6 +172,9 @@ impl<'a> Source<'a> {
     pub(super) fn find_back(self, start: usize, end: usize, matches: impl Fn(u8) -> bool) -> Option<usize> {
         let length = end.saturating_sub(start);
         let back = self.back(start, end, |byte| !matches(byte));
+        // A walk over adjacent quotes finds each one at a distance of 0. It
+        // counts the byte that it finds, or a long walk has no cost.
+        self.count(1);
         (back < length && !self.is_over()).then(|| end - back - 1)
     }
 }
@@ -418,6 +420,8 @@ mod tests {
     /// must not stay.
     #[test]
     fn a_text_over_the_limit_keeps_no_secret() {
+        // The scan of the signs jumps over `::` and `==`.
+        let jumps = ["", "a::b ", "a == b ", "a::b === c "];
         let scrubber = Scrubber::defaults();
         for text in [
             "a=1 b: 2 password=\"hunter2\" x",
@@ -431,7 +435,10 @@ mod tests {
             "Key (a, token)=(1, hunter2)",
             "a%40a.test hunter2%40a.test",
             "-----BEGIN PRIVATE KEY-----hunter2hunter2hunter2-----END PRIVATE KEY-----",
-        ] {
+        ]
+        .iter()
+        .flat_map(|text| jumps.map(|jump| format!("{jump}{text}")))
+        {
             for limit in 0..text.len() * 8 {
                 for (fields, place) in [
                     (json!({"message": {"formatted": text}}), "message"),
@@ -446,6 +453,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Each form of a quote walks back over all the quotes at the start. The
+    /// time grows faster than the text, so the limit must stop it.
+    #[test]
+    fn a_walk_over_adjacent_quotes_is_counted() {
+        let mut text = format!("x {}", "'".repeat(8 * 1024));
+        for slashes in 1..60 {
+            let quote = "\\".repeat(slashes) + "'";
+            text.extend(["password=", &quote, " ", &quote, "y "]);
+        }
+        let reads = peak::with_limit(usize::MAX, || {
+            Scrubber::defaults()
+                .scrub(event(json!({"extra": {"a": text}})))
+                .unwrap();
+        });
+        assert!(reads > super::MAX_READS * 100, "{reads}");
     }
 
     /// A usual text is far from the limit, also one with many keys.

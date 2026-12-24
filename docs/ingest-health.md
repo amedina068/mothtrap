@@ -158,7 +158,7 @@ file='/data/spool/dead-letter/<file>'
 key='<the server key of the project>'
 id=$(head -n 1 "$file" | grep -o '"event_id":"[^"]*"' | head -n 1 | cut -d '"' -f 4)
 type=event
-if head -n 1 "$file" | grep -q '"item":"deploy"'; then type=deploy; fi
+if head -n 1 "$file" | grep -q '"item":"deploy"}$'; then type=deploy; fi
 { printf '{"items":[{"type":"%s","id":"%s","data":' "$type" "$id"; tail -n +2 "$file"; printf '}]}'; } |
   curl -sS "http://127.0.0.1:${SERVER_PORT:-8080}/api/ingest/v1/batch" \
     -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary @-

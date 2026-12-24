@@ -126,6 +126,11 @@ impl<'a, 's> Scan<'a, 's> {
             .bytes
             .find(index, self.bytes.len(), |byte| byte == b':' || byte == b'=')
         {
+            // After the limit, `run` returns the rest of the text, and `::` and
+            // `==` jump over it. So the check comes before each jump.
+            if self.bytes.is_over() {
+                break;
+            }
             let after = self.byte(at + 1);
             let (sign, length) = match (self.byte(at), after) {
                 (Some(b':'), Some(b':')) => {

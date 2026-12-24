@@ -251,9 +251,25 @@ async fn the_events_of_a_batch_that_stopped_the_process_are_written(laravel: App
 #[laravel::test]
 async fn an_event_that_stops_the_process_two_times_goes_away(laravel: Application) {
     let app = TestApp::new(&laravel).await;
-    for environment in ["bad", "good"] {
-        send_event(&app, &event_in(environment)).await;
-    }
+    // An `sdk` object with the marks of a deploy: the commands of the docs must send an event.
+    let mut event = event_in("bad");
+    event["release"] = json!("shop@1.0");
+    let batch = json!({
+        "sdk": {"name": "x", "version": "1", "item": "deploy"},
+        "items": [{"type": "event", "id": event["event_id"], "data": event}],
+    });
+    let answer = app
+        .send(post_with(
+            BATCH_URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &format!("Bearer {INGEST_KEY}")),
+            ],
+            serde_json::to_vec(&batch).unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
+    send_event(&app, &event_in("good")).await;
     let end = record_ends(&app)[0];
     let mark = app.spool_dir().join("attempt");
 
