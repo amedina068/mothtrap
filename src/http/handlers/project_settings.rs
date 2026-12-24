@@ -49,6 +49,17 @@ pub struct UpdateSettings {
         ),
     )]
     pub scrub_rules: Vec<String>,
+    /// A form of an older page does not send the field. Then the stored names stay.
+    #[validate(
+        max_items(50),
+        each(
+            required,
+            max_length(64),
+            regex(r"\A[A-Za-z0-9_.\-]+\z")
+                .message("An allowed key can have letters, numbers, \"_\", \"-\" and \".\" only."),
+        ),
+    )]
+    pub scrub_allow: Sometimes<Vec<String>>,
 }
 
 #[laravel::input]
@@ -82,11 +93,8 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             |environment| json!({ "id": environment.id, "name": environment.name, "is_hidden": environment.is_hidden }),
         )
         .collect();
-    let scrub_rules = project
-        .scrub_rules
-        .clone()
-        .filter(Value::is_array)
-        .unwrap_or_else(|| json!([]));
+    let scrub_rules = json_array(project.scrub_rules.as_ref());
+    let scrub_allow = json_array(project.scrub_allow.as_ref());
     let manage = role >= project_access::MANAGE;
     let project_id = project.id;
     let organization_id = project.organization_id;
@@ -104,6 +112,7 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
                 "issue_limit_per_minute": project.issue_limit_per_minute,
                 "scrub_defaults": project.scrub_defaults,
                 "scrub_rules": scrub_rules,
+                "scrub_allow": scrub_allow,
                 "grouping_version": project.grouping_version,
             }),
             platforms => platforms::options(),
@@ -113,6 +122,14 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             can => json!({ "update": manage, "delete": manage }),
         },
     ))
+}
+
+/// The stored list, or an empty list.
+fn json_array(column: Option<&Value>) -> Value {
+    column
+        .filter(|value| value.is_array())
+        .cloned()
+        .unwrap_or_else(|| json!([]))
 }
 
 /// The repository link of the project and the preview of its code links. Both are null when the
@@ -250,6 +267,10 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>)
         Sometimes::Present(limit) => limit,
         Sometimes::Missing => project.issue_limit_per_minute,
     };
+    let scrub_allow = match form.scrub_allow {
+        Sometimes::Present(names) => Some(names),
+        Sometimes::Missing => None,
+    };
     update_project::update_settings(
         &mut project,
         Settings {
@@ -260,6 +281,7 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>)
             issue_limit_per_minute,
             scrub_defaults: form.scrub_defaults,
             scrub_rules: form.scrub_rules,
+            scrub_allow,
         },
     )
     .await?;

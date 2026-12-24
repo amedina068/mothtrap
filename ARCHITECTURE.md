@@ -81,7 +81,7 @@ teams                         team_user
 ```
 projects
 ├── id, organization_id (FK), team_id (FK, nullable), name, slug, platform
-├── grouping_version, scrub_defaults (bool), scrub_rules (json)
+├── grouping_version, scrub_defaults (bool), scrub_rules (json), scrub_allow (json)
 └── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90)
 
 project_event_losses          (primary key: project_id, hour, reason; written by Rust)
@@ -328,7 +328,7 @@ SDK ──HTTP──> app :8000 ──/api/ingest/v1/batch──> ingest handler
    A `deploy` item of protocol 1.2 (server key only) takes another path. The handler checks it with `ingest_core::deploy::parse` and writes a spool record of version 3 with `item = deploy`. The worker writes each deploy in a short transaction of its own (`store::write_deploy`): the release and the environment when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of a deploy with a commit (`commit_source = 'deploy'`). A duplicate client id changes nothing. When the deploy names another repository than the repository link, the worker logs a warning and keeps the deploy.
    The REST route `POST /api/v1/projects/{project}/releases/{version}/deploys` (`releases:write`) takes the same path with no spool. `actions::deploys::record` checks the body with `ingest_core::deploy::parse_strict`, which also refuses an optional field that breaks its rule. Then it makes the row with `NewDeploy::new`, writes it with `store::write_deploy` and calls the same warning. The `id` of the body is the client id, so a replay writes nothing and answers 200. The router has one name for each path segment, so the route reads the version from the `{release}` segment of the `GET` deploy list.
 4. The worker applies the uploaded source maps to the JavaScript frames (see "Source maps").
-5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project.
+5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project. The default rules do not filter the keys in `scrub_allow`.
 6. The worker computes the fingerprint (see "Grouping").
 7. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
 8. The worker writes an `issue_signals` row for a new issue, a regression, a rise of the issue level or a threshold match. The level of an issue is the level of its most severe event. A regression sets it to the level of the event that opened the issue. An event that does not open a resolved issue does not change it. A threshold rule with a `min_level` counts only the events of that level or more severe, because the browser key is public and one forged `fatal` event raises the level of an issue.

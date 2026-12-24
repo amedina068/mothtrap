@@ -1,0 +1,784 @@
+//! The rules for a key with a value in a text (rule 5 of
+//! `docs/event-model.md`): `"password": "x"`, `password=x`, `password: x`,
+//! `<password>x</password>` and `--password x`. The key rules decide which
+//! value becomes `[Filtered]`.
+//!
+//! The scan looks for the sign between a key and its value, and then reads
+//! the key before the sign and the value after it. A key ends at the sign
+//! before it, and the scan goes on after a value that it filters. So each
+//! rule reads a character a fixed number of times, also in a hostile text.
+
+use std::borrow::Cow;
+
+use super::Scrubber;
+use super::json;
+use super::keys::Secret;
+use super::text::{Edits, replace};
+use crate::model::FILTERED;
+
+/// The maximum length of a key in quotes and of a value in parentheses.
+const MAX_SHORT: usize = 256;
+
+/// Applies the key rules to free text. JSON text also gets the rules of
+/// `json::keys`, which know the parent of a key.
+pub(super) fn fields<'a>(text: &'a str, parent: &str, scrubber: &Scrubber) -> Cow<'a, str> {
+    if !json::is_json(text) {
+        return Scan::new(text, false, scrubber).run();
+    }
+    replace(json::keys(text, parent, false, scrubber), |text| {
+        Scan::new(text, true, scrubber).run()
+    })
+}
+
+/// The sign between a key and its value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sign {
+    /// `:`
+    Colon,
+    /// `=`
+    Equal,
+    /// `:=`
+    Assign,
+    /// `=>`
+    Arrow,
+}
+
+/// A quote with the backslashes before it. A quote in JSON text that is a
+/// string of other JSON text has one or more of them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Quote {
+    byte: u8,
+    slashes: usize,
+}
+
+impl Quote {
+    fn at(bytes: &[u8], index: usize) -> Option<Self> {
+        let slashes = run(bytes, index, |byte| byte == b'\\');
+        let byte = *bytes.get(index + slashes)?;
+        is_quote(byte).then_some(Self { byte, slashes })
+    }
+
+    fn len(self) -> usize {
+        self.slashes + 1
+    }
+}
+
+/// The key before a sign.
+struct Key<'a> {
+    name: Cow<'a, str>,
+    quote: Option<Quote>,
+    /// White space comes between the key and the sign.
+    spaced: bool,
+    /// The byte before a key with no quotes.
+    before: Option<u8>,
+    secret: Secret,
+}
+
+struct Scan<'a, 's> {
+    text: &'a str,
+    bytes: &'a [u8],
+    json: bool,
+    scrubber: &'s Scrubber,
+    edits: Edits<'a>,
+    /// The end of the last value that the scan filtered. No key starts
+    /// before it.
+    floor: usize,
+    /// No `key: value` before this index has a secret value.
+    clear: usize,
+    /// Each header value that starts before this index has `[Filtered]`.
+    header_clear: usize,
+}
+
+impl<'a, 's> Scan<'a, 's> {
+    fn new(text: &'a str, json: bool, scrubber: &'s Scrubber) -> Self {
+        Self {
+            text,
+            bytes: text.as_bytes(),
+            json,
+            scrubber,
+            edits: Edits::new(text),
+            floor: 0,
+            clear: 0,
+            header_clear: 0,
+        }
+    }
+
+    fn run(mut self) -> Cow<'a, str> {
+        let mut index = 0;
+        while let Some(found) = self
+            .bytes
+            .get(index..)
+            .and_then(|rest| rest.iter().position(|&byte| byte == b':' || byte == b'='))
+        {
+            let at = index + found;
+            let after = self.byte(at + 1);
+            let (sign, length) = match (self.byte(at), after) {
+                (Some(b':'), Some(b':')) => {
+                    index = at + run(self.bytes, at, |byte| byte == b':');
+                    continue;
+                }
+                (Some(b':'), Some(b'=')) => (Sign::Assign, 2),
+                (Some(b':'), _) => (Sign::Colon, 1),
+                (_, Some(b'>')) => (Sign::Arrow, 2),
+                (_, Some(b'=')) => {
+                    // `a == b` and `a === b` compare two values. But the value
+                    // of `token==x` is `=x`.
+                    let end = at + run(self.bytes, at, |byte| byte == b'=');
+                    let compares = at == 0
+                        || self.byte(at - 1).is_none_or(|byte| byte.is_ascii_whitespace())
+                        || self.byte(end).is_none_or(|byte| byte.is_ascii_whitespace());
+                    if compares {
+                        index = end;
+                        continue;
+                    }
+                    (Sign::Equal, 1)
+                }
+                _ => (Sign::Equal, 1),
+            };
+            index = at + length;
+            if let Some(key) = self.key(at, sign)
+                && let Some(end) = self.value(&key, sign, index)
+            {
+                self.floor = end;
+                index = end;
+            } else if after == Some(b'=') {
+                index = at + 1 + run(self.bytes, at + 1, |byte| byte == b'=');
+            }
+        }
+        self.edits.finish()
+    }
+
+    fn byte(&self, index: usize) -> Option<u8> {
+        self.bytes.get(index).copied()
+    }
+
+    fn part(&self, start: usize, end: usize) -> &'a str {
+        self.text.get(start..end).unwrap_or_default()
+    }
+
+    /// The number of bytes before `end`, and not before `floor`, that match.
+    fn back(&self, end: usize, matches: impl Fn(u8) -> bool) -> usize {
+        let before = self.bytes.get(self.floor..end).unwrap_or_default();
+        before.iter().rev().take_while(|&&byte| matches(byte)).count()
+    }
+
+    /// Reads the sensitive key that ends before the sign.
+    fn key(&self, sign_at: usize, sign: Sign) -> Option<Key<'a>> {
+        let space = self.back(sign_at, |byte| byte.is_ascii_whitespace());
+        let mut end = sign_at - space;
+        if end <= self.floor {
+            return None;
+        }
+        if self.byte(end - 1) == Some(b')') {
+            if sign == Sign::Equal && self.byte(sign_at + 1) == Some(b'(') {
+                return self.column(end - 1);
+            }
+            end -= 1;
+        }
+        if end > self.floor && self.byte(end - 1).is_some_and(is_quote) {
+            return self.quoted_key(end, space > 0);
+        }
+        if self.part(end, sign_at).contains(['\n', '\r']) {
+            return None;
+        }
+        let start = end - self.back(end, is_name);
+        let mut name = self.part(start, end);
+        if name.is_empty() {
+            return None;
+        }
+        let mut secret = self.scrubber.rule(name, "");
+        // `access key: x` and `security code = x`.
+        if secret != Secret::Yes
+            && start > self.floor + 1
+            && self.byte(start - 1) == Some(b' ')
+            && ["key", "code", "number", "id"]
+                .iter()
+                .any(|word| name.eq_ignore_ascii_case(word))
+        {
+            let two = self.part(start - 1 - self.back(start - 1, is_name), end);
+            if two.len() <= MAX_SHORT && self.scrubber.rule(two, "") == Secret::Yes {
+                (name, secret) = (two, Secret::Yes);
+            }
+        }
+        let mut name = Cow::Borrowed(name);
+        if secret != Secret::Yes && name.contains("%5") {
+            let decoded = name.replace("%5B", "[").replace("%5D", "]");
+            secret = self.scrubber.rule(&decoded.replace("%5b", "[").replace("%5d", "]"), "");
+            name = Cow::Owned(decoded);
+        }
+        (secret != Secret::No).then(|| Key {
+            name,
+            quote: None,
+            spaced: space > 0,
+            before: start.checked_sub(1).and_then(|index| self.byte(index)),
+            secret,
+        })
+    }
+
+    /// Reads a key in quotes. `end` is the index after its last quote.
+    fn quoted_key(&self, end: usize, spaced: bool) -> Option<Key<'a>> {
+        let byte = self.byte(end - 1)?;
+        let slashes = self.back(end - 1, |byte| byte == b'\\');
+        let name_end = end - 1 - slashes;
+        let length = self
+            .bytes
+            .get(self.floor.max(name_end.saturating_sub(MAX_SHORT))..name_end)?
+            .iter()
+            .rev()
+            .take_while(|&&byte| !is_quote(byte) && !matches!(byte, b'\\' | b'\n' | b'\r'))
+            .count();
+        let start = name_end - length;
+        let opens = length > 0
+            && start > self.floor
+            && self.byte(start - 1) == Some(byte)
+            && self.back(start - 1, |byte| byte == b'\\') == slashes;
+        if !opens {
+            return None;
+        }
+        let name = self.part(start, name_end);
+        let secret = self.scrubber.rule(name, "");
+        // `json::keys` knows the parent of a key such as `code`.
+        if secret == Secret::No || (self.json && secret == Secret::Common) {
+            return None;
+        }
+        Some(Key {
+            name: Cow::Borrowed(name),
+            quote: Some(Quote { byte, slashes }),
+            spaced,
+            before: None,
+            secret,
+        })
+    }
+
+    /// Reads the columns of a database error: `Key (user_id, token)=(5, x)`.
+    /// The key is sensitive when one of the columns is sensitive.
+    fn column(&self, end: usize) -> Option<Key<'a>> {
+        let from = self.floor.max(end.saturating_sub(MAX_SHORT));
+        let length = self
+            .bytes
+            .get(from..end)?
+            .iter()
+            .rev()
+            .take_while(|&&byte| byte != b'(' && byte != b')')
+            .count();
+        if self.byte((end - length).checked_sub(1)?) != Some(b'(') {
+            return None;
+        }
+        let name = self
+            .part(end - length, end)
+            .split(',')
+            .map(|name| name.trim().trim_matches('"'))
+            .find(|name| self.scrubber.rule(name, "") == Secret::Yes)?;
+        Some(Key {
+            name: Cow::Borrowed(name),
+            quote: None,
+            spaced: false,
+            before: None,
+            secret: Secret::Yes,
+        })
+    }
+
+    /// Filters the value that starts at or after `at`. It returns the end of
+    /// the value, or `None` when the value stays.
+    fn value(&mut self, key: &Key<'_>, sign: Sign, at: usize) -> Option<usize> {
+        let line = run(self.bytes, at, |byte| byte == b' ' || byte == b'\t');
+        let prose = key.quote.is_none() && matches!(sign, Sign::Colon | Sign::Arrow);
+        let space = if prose {
+            line
+        } else {
+            run(self.bytes, at, |byte| byte.is_ascii_whitespace())
+        };
+        if let Some(quote) = Quote::at(self.bytes, at + space) {
+            // `code: 'E1'` is prose, and `code = 'x'` is not.
+            let common = sign == Sign::Equal || (sign == Sign::Colon && key.quote.is_some());
+            if (key.secret == Secret::Common && !common) || (prose && self.is_parser_error(key, at)) {
+                return None;
+            }
+            let start = at + space + quote.len();
+            return Some(self.filter(start, string_end(self.bytes, start, quote), None));
+        }
+        match sign {
+            Sign::Colon | Sign::Arrow => {
+                if key.secret == Secret::Common {
+                    return None;
+                }
+                match key.quote {
+                    Some(quote) => self.json_value(key, quote, at + space),
+                    None if sign == Sign::Colon => self.prose(key, at + space),
+                    None => None,
+                }
+            }
+            Sign::Equal | Sign::Assign => {
+                // In `password= user=ana`, the password is empty.
+                let empty = sign == Sign::Equal && !key.spaced && line > 0;
+                let common = sign == Sign::Equal && !key.spaced;
+                if empty || line < space || (key.secret == Secret::Common && !common) {
+                    return None;
+                }
+                self.assigned(key, at + line)
+            }
+        }
+    }
+
+    /// `Unexpected token: '}'` tells about the text that a parser reads.
+    fn is_parser_error(&self, key: &Key<'_>, at: usize) -> bool {
+        let start = at.saturating_sub("unexpected token:".len());
+        key.name.eq_ignore_ascii_case("token")
+            && self
+                .bytes
+                .get(start..at)
+                .is_some_and(|before| before.to_ascii_lowercase().ends_with(b"expected token:"))
+    }
+
+    /// The value after a key in quotes and `:`. A word with no quotes, such as
+    /// `null` or `active`, tells nothing about a secret.
+    fn json_value(&mut self, key: &Key<'_>, quote: Quote, at: usize) -> Option<usize> {
+        if self.is_block(at) {
+            let end = block_end(self.bytes, at);
+            return Some(self.filter(at, end, Some(quote)));
+        }
+        let end = at
+            + run(self.bytes, at, |byte| {
+                !byte.is_ascii_whitespace() && !is_quote(byte) && !b",}]\\".contains(&byte)
+            });
+        let value = self.part(at, end);
+        let secret = value.contains(|c: char| c.is_ascii_digit()) && !stays(&key.name, value);
+        secret.then(|| self.filter(at, end, Some(quote)))
+    }
+
+    /// The value after `=`.
+    fn assigned(&mut self, key: &Key<'_>, at: usize) -> Option<usize> {
+        if self.byte(at) == Some(b'(') {
+            let inside = self.bytes.get(at + 1..).unwrap_or_default();
+            let length = inside.iter().take(MAX_SHORT * 4).position(|&byte| byte == b')');
+            if let Some(length) = length.filter(|&length| length > 0) {
+                let end = at + 1 + length;
+                return (self.part(at + 1, end) != FILTERED).then(|| self.filter(at + 1, end, None));
+            }
+        }
+        let end = if self.is_block(at) && key.secret == Secret::Yes {
+            block_end(self.bytes, at)
+        } else {
+            let parameter = key.before.is_some_and(|byte| b"?&;".contains(&byte));
+            let end = self.bare_end(at, parameter);
+            // `authorization=Basic x`
+            let next = end + run(self.bytes, end, |byte| byte == b' ');
+            if next > end && is_scheme(self.part(at, end)) {
+                let last = self.bare_end(next, parameter);
+                if self.is_token(next, last) { last } else { end }
+            } else {
+                end
+            }
+        };
+        if self.part(at, end) == FILTERED {
+            return Some(end);
+        }
+        if end == at || stays(&key.name, self.part(at, end)) {
+            return None;
+        }
+        Some(self.filter(at, end, None))
+    }
+
+    /// The value after a key with no quotes and `:`. The text is often prose,
+    /// for example `password: Required`. So the key must end with a strong
+    /// word, and the value must have 6 or more characters with a letter and a
+    /// digit. A token must have 16, because a parser writes
+    /// `unexpected token: name1`.
+    fn prose(&mut self, key: &Key<'_>, at: usize) -> Option<usize> {
+        if self.is_block(at) {
+            // `session: { id: 5 }` tells about a session, and
+            // `token: { value: "x" }` has a value.
+            let open = at + 1 + run(self.bytes, at + 1, |byte| byte.is_ascii_whitespace()).min(64);
+            let name = run(self.bytes, open, |byte| {
+                byte.is_ascii_alphanumeric() || b"_$-".contains(&byte)
+            });
+            let colon = open + name;
+            let has_name = (1..=64).contains(&name) && self.byte(colon) == Some(b':');
+            let value = colon + 1 + usize::from(self.byte(colon + 1) == Some(b' '));
+            let is_text = Quote::at(self.bytes, open).is_some() || (has_name && Quote::at(self.bytes, value).is_some());
+            return is_text.then(|| self.filter(at, block_end(self.bytes, at), None));
+        }
+        if let Some((start, end)) = self.header(&key.name, at) {
+            return Some(self.filter(start, end, None));
+        }
+        // The port of a host: `http://my-secret:8200/v1`.
+        let host = matches!(key.before, Some(b'/' | b'@'));
+        if host || at < self.clear || !self.scrubber.is_strong(&key.name) {
+            return None;
+        }
+        let end = self.bare_end(at, false);
+        let value = self.part(at, end);
+        let shortest = if key.name.to_ascii_lowercase().ends_with("token") {
+            16
+        } else {
+            6
+        };
+        let secret = value.len() >= shortest
+            && value.contains(|c: char| c.is_ascii_digit())
+            && value.contains(|c: char| c.is_ascii_alphabetic());
+        if !secret && value.len() >= 16 {
+            // No end of this value has a digit and a letter.
+            self.clear = end;
+        }
+        // A value with `[Filtered]` has no other secret, for example
+        // `token: password=[Filtered]`.
+        if let Some(filtered) = value.rfind(FILTERED) {
+            self.clear = self.clear.max(at + filtered + 1);
+            return None;
+        }
+        (secret && !stays(&key.name, value)).then(|| self.filter(at, end, None))
+    }
+
+    /// The secret of a header with a login, a cookie or a key. A value with no
+    /// digit and fewer than 16 characters is prose, for example
+    /// `Authorization: missing`.
+    fn header(&mut self, name: &str, at: usize) -> Option<(usize, usize)> {
+        let name = name.to_ascii_lowercase();
+        let is_cookie = name.ends_with("cookie") || name.ends_with("cookies");
+        let is_key = name.ends_with("x-api-key") || name.ends_with("x_api_key");
+        // The names come first, so that the scan does not read a value in vain.
+        if !is_cookie && !is_key && !name.ends_with("authorization") {
+            return None;
+        }
+        if at < self.header_clear {
+            return None;
+        }
+        let bytes = self.bytes;
+        let word_end = |at: usize| {
+            at + run(bytes, at, |byte| {
+                !byte.is_ascii_whitespace() && !is_quote(byte) && !b",;".contains(&byte)
+            })
+        };
+        let end = word_end(at);
+        if let Some(filtered) = self.part(at, end).rfind(FILTERED) {
+            self.header_clear = at + filtered + 1;
+            return None;
+        }
+        if is_cookie {
+            let mut last = end;
+            while self.byte(last) == Some(b';') {
+                let pair = last + 1 + run(self.bytes, last + 1, |byte| byte == b' ');
+                let end = word_end(pair);
+                if !self.part(pair, end).contains('=') {
+                    break;
+                }
+                last = end;
+            }
+            let has_pair = last > end || self.part(at, end).contains('=');
+            return (has_pair || self.is_token(at, last)).then_some((at, last));
+        }
+        if is_key {
+            return self.is_token(at, end).then_some((at, end));
+        }
+        let scheme = self.part(at, end);
+        let next = end + run(self.bytes, end, |byte| byte == b' ' || byte == b'\t');
+        if is_scheme(scheme) {
+            let end = word_end(next);
+            return self.is_token(next, end).then_some((next, end));
+        }
+        match scheme.to_ascii_lowercase().as_str() {
+            "digest" | "hawk" | "oauth" | "signature" | "aws4-hmac-sha256" => {
+                // The first parameter comes soon, so the scan reads the full
+                // line only when it filters the line.
+                let near = self.bytes.get(next..).unwrap_or_default().iter().take(MAX_SHORT * 4);
+                let mut near = near.take_while(|&&byte| byte != b'\n' && byte != b'\r');
+                let end = |at| at + run(bytes, at, |byte| byte != b'\n' && byte != b'\r');
+                near.any(|&byte| byte == b'=').then(|| (next, end(next)))
+            }
+            _ => self.is_token(at, end).then_some((at, end)),
+        }
+    }
+
+    /// True for a value of a header that is not a word.
+    fn is_token(&self, start: usize, end: usize) -> bool {
+        let value = self.part(start, end);
+        !value.contains(FILTERED) && (value.len() >= 16 || value.contains(|c: char| c.is_ascii_digit()))
+    }
+
+    /// The end of a value with no quotes. A mark such as `,` or `)` is a part
+    /// of the value only before more text, and `&`, `,` or `;` is not a part
+    /// of it before the next `key=`.
+    fn bare_end(&self, start: usize, parameter: bool) -> usize {
+        let mut index = start;
+        while let Some(byte) = self.byte(index) {
+            if byte == b'[' && self.is_filtered(index) {
+                index += FILTERED.len();
+                continue;
+            }
+            let more = self
+                .byte(index + 1)
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"$#@%^*_+-/~".contains(&byte));
+            match byte {
+                b'<' | b'>' => break,
+                b'&' if parameter => break,
+                b'&' | b',' | b';' if !more || self.is_next_key(index + 1) => break,
+                b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'"' | b'\'' | b'`' if !more => break,
+                b'\\' if !more || Quote::at(self.bytes, index).is_some() => break,
+                _ if byte.is_ascii_whitespace() => break,
+                _ => index += 1,
+            }
+        }
+        index
+    }
+
+    /// True when a key and `=` start at this index.
+    fn is_next_key(&self, index: usize) -> bool {
+        let rest = self.bytes.get(index..).unwrap_or_default();
+        let name = rest.iter().take(65).take_while(|&&byte| is_name(byte)).count();
+        (1..=64).contains(&name) && rest.get(name) == Some(&b'=')
+    }
+
+    /// True for the start of an object or of a list, and not of `[Filtered]`.
+    fn is_block(&self, at: usize) -> bool {
+        matches!(self.byte(at), Some(b'{' | b'[')) && !self.is_filtered(at)
+    }
+
+    fn is_filtered(&self, at: usize) -> bool {
+        let rest = self.bytes.get(at..).unwrap_or_default();
+        rest.starts_with(FILTERED.as_bytes())
+    }
+
+    /// Puts `[Filtered]` in place of the value. `quote` goes around it, so
+    /// that JSON text stays JSON text.
+    fn filter(&mut self, start: usize, end: usize, quote: Option<Quote>) -> usize {
+        match quote {
+            Some(quote) => {
+                let mark = "\\".repeat(quote.slashes) + &char::from(quote.byte).to_string();
+                self.edits.replace(start, end, &format!("{mark}{FILTERED}{mark}"));
+            }
+            None if self.part(start, end) != FILTERED => self.edits.replace(start, end, FILTERED),
+            None => {}
+        }
+        end
+    }
+}
+
+fn is_quote(byte: u8) -> bool {
+    matches!(byte, b'"' | b'\'' | b'`')
+}
+
+/// True for the word before the one token of an `Authorization` header.
+fn is_scheme(word: &str) -> bool {
+    ["basic", "bearer", "token", "apikey", "negotiate", "ntlm"]
+        .iter()
+        .any(|scheme| word.eq_ignore_ascii_case(scheme))
+}
+
+/// A byte of a key with no quotes. A letter that is not ASCII is also a part
+/// of a key.
+fn is_name(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"_.-$%~[]".contains(&byte)
+}
+
+/// The number of bytes from `start` that match.
+fn run(bytes: &[u8], start: usize, matches: impl Fn(u8) -> bool) -> usize {
+    let rest = bytes.get(start..).unwrap_or_default();
+    rest.iter().take_while(|&&byte| matches(byte)).count()
+}
+
+/// True for a value with no quotes that tells nothing: an empty value, a
+/// placeholder of a query or of a template, and a number of tokens.
+pub(super) fn stays(key: &str, value: &str) -> bool {
+    let word = value.strip_suffix('.').unwrap_or(value);
+    let is_word = |text: &str| {
+        text.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.')
+    };
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let empty = ["none", "null", "nil", "undefined", "true", "false", "?"];
+    if value == FILTERED || empty.iter().any(|empty| word.eq_ignore_ascii_case(empty)) {
+        return true;
+    }
+    if let Some(name) = value.strip_prefix(':').or_else(|| value.strip_prefix('%')) {
+        return !name.is_empty() && is_word(name) && (value.starts_with(':') || name.len() == 1);
+    }
+    if let Some(name) = value.strip_prefix('{').and_then(|name| name.strip_suffix('}')) {
+        return !name.is_empty() && is_word(name);
+    }
+    if let Some(number) = value.strip_prefix('$') {
+        return digits(number);
+    }
+    let key = key.to_ascii_lowercase();
+    (key.ends_with("tokens") || key.ends_with("counts")) && digits(value)
+}
+
+/// The index of the quote that ends the string. The quote has the same
+/// number of backslashes as the quote at the start, and a quote in the
+/// string has more. A quote with fewer ends the string around this one. A
+/// string with no end goes to the end of the text.
+fn string_end(bytes: &[u8], start: usize, quote: Quote) -> usize {
+    let mut index = start;
+    while index < bytes.len() {
+        let slashes = run(bytes, index, |byte| byte == b'\\');
+        let at = index + slashes;
+        if bytes.get(at) == Some(&quote.byte) {
+            // SQL writes a quote in a string two times.
+            let two = quote.byte == b'\'' && quote.slashes == 0 && bytes.get(at + 1) == Some(&b'\'');
+            if two && slashes == 0 {
+                index = at + 2;
+                continue;
+            }
+            if slashes % (2 * quote.len()) < quote.len() {
+                return at - quote.slashes.min(slashes);
+            }
+        }
+        index = at + 1;
+    }
+    bytes.len()
+}
+
+/// The index after the object or the list that starts at `start`. A block
+/// with no end goes to the end of the text.
+fn block_end(bytes: &[u8], start: usize) -> usize {
+    let mut depth = 0_usize;
+    let mut index = start;
+    while let Some(&byte) = bytes.get(index) {
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return index + 1;
+                }
+            }
+            b'\\' | b'"' | b'\'' | b'`' => {
+                let Some(quote) = Quote::at(bytes, index) else {
+                    index += run(bytes, index, |byte| byte == b'\\');
+                    continue;
+                };
+                let end = string_end(bytes, index + quote.len(), quote);
+                index = end + quote.len();
+                continue;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    bytes.len()
+}
+
+/// Filters the text of an XML element with a strong name:
+/// `<password>x</password>`.
+pub(super) fn tags<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
+    let bytes = text.as_bytes();
+    let mut edits = Edits::new(text);
+    let mut index = 0;
+    while let Some(found) = text.get(index..).and_then(|rest| rest.find('<')) {
+        let start = index + found + 1;
+        let name_end = start + run(bytes, start, |byte| is_name(byte) || byte == b':');
+        let tag = run(bytes, name_end, |byte| byte != b'<' && byte != b'>');
+        let value = name_end + tag + 1;
+        if name_end == start || bytes.get(name_end + tag) != Some(&b'>') {
+            index = name_end + tag;
+            continue;
+        }
+        let end = value + run(bytes, value, |byte| byte != b'<');
+        index = end;
+        let name = text.get(start..name_end).unwrap_or_default();
+        let closes = text
+            .get(end..)
+            .and_then(|rest| rest.strip_prefix("</")?.strip_prefix(name))
+            .is_some_and(|rest| rest.starts_with('>') || rest.starts_with(char::is_whitespace));
+        let is_new = end > value && text.get(value..end) != Some(FILTERED);
+        if closes && is_new && scrubber.has_strong(name) {
+            edits.replace(value, end, FILTERED);
+        }
+    }
+    edits.finish()
+}
+
+/// Filters the value of a command option with a sensitive name:
+/// `--password x`. The rule for `key=value` reads `--password=x`.
+///
+/// A text about an option stays, for example `The --token option is
+/// required`.
+pub(super) fn options<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
+    let bytes = text.as_bytes();
+    let mut edits = Edits::new(text);
+    let mut index = 0;
+    while let Some(found) = text.get(index..).and_then(|rest| rest.find("--")) {
+        let start = index + found + 2;
+        index = start + run(bytes, start, |byte| is_name(byte) || byte == b':');
+        let name = text.get(start..index).unwrap_or_default();
+        // The byte before the option, or before its quote.
+        let before = start.checked_sub(3).and_then(|at| bytes.get(at)).copied();
+        let quote = before.filter(|&byte| byte == b'"' || byte == b'\'');
+        let joined = quote.is_none() && before.is_some_and(is_name);
+        if joined || name.is_empty() || name.ends_with(['.', ':']) || scrubber.rule(name, "") != Secret::Yes {
+            continue;
+        }
+        if let Some(byte) = quote
+            && bytes.get(index) == Some(&b'=')
+        {
+            // '--password=a b'
+            let end = string_end(bytes, index + 1, Quote { byte, slashes: 0 });
+            if end > index + 1 && text.get(index + 1..end) != Some(FILTERED) {
+                edits.replace(index + 1, end, FILTERED);
+            }
+            index = end;
+            continue;
+        }
+        let closed = quote.is_some() && bytes.get(index) == quote.as_ref();
+        let from = index + usize::from(closed);
+        let space = run(bytes, from, |byte| byte.is_ascii_whitespace());
+        let at = from + space;
+        if space == 0 || bytes.get(at) == Some(&b'-') {
+            continue;
+        }
+        let (value, end) = match Quote::at(bytes, at) {
+            Some(quote) => (at + quote.len(), string_end(bytes, at + quote.len(), quote)),
+            None => (at, at + run(bytes, at, |byte| !byte.is_ascii_whitespace())),
+        };
+        let word = text.get(value..end).unwrap_or_default();
+        let is_value = !word.is_empty() && word != FILTERED;
+        if is_value && (value > at || !is_prose(word)) {
+            edits.replace(value, end, FILTERED);
+            index = end;
+        }
+    }
+    edits.finish()
+}
+
+/// True for a word of a sentence about an option.
+fn is_prose(word: &str) -> bool {
+    let word = word.trim_end_matches(|c: char| c.is_ascii_punctuation());
+    word.is_empty()
+        || [
+            "a",
+            "an",
+            "and",
+            "are",
+            "argument",
+            "as",
+            "at",
+            "by",
+            "can",
+            "cannot",
+            "does",
+            "flag",
+            "for",
+            "has",
+            "if",
+            "in",
+            "is",
+            "must",
+            "needs",
+            "not",
+            "of",
+            "on",
+            "option",
+            "options",
+            "or",
+            "parameter",
+            "requires",
+            "the",
+            "to",
+            "value",
+            "was",
+            "when",
+            "will",
+            "with",
+            "without",
+        ]
+        .contains(&word)
+}

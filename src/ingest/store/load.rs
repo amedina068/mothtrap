@@ -36,6 +36,8 @@ pub struct ProjectRow {
     pub scrub_defaults: bool,
     /// The JSON text of `projects.scrub_rules`.
     pub scrub_rules: Option<String>,
+    /// The JSON text of `projects.scrub_allow`.
+    pub scrub_allow: Option<String>,
     pub rate_limit_per_minute: Option<i64>,
     pub issue_limit_per_minute: Option<i64>,
 }
@@ -112,7 +114,7 @@ pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
         .query(sql::query(
             "SELECT id, CAST(grouping_version AS BIGINT), CAST(scrub_defaults AS INTEGER), \
              CAST(scrub_rules AS TEXT), CAST(rate_limit_per_minute AS BIGINT), \
-             CAST(issue_limit_per_minute AS BIGINT) FROM projects",
+             CAST(issue_limit_per_minute AS BIGINT), CAST(scrub_allow AS TEXT) FROM projects",
             pg,
         ))
         .select()
@@ -126,6 +128,7 @@ pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
                 scrub_rules: row.try_get(3)?,
                 rate_limit_per_minute: row.try_get(4)?,
                 issue_limit_per_minute: row.try_get(5)?,
+                scrub_allow: row.try_get(6)?,
             })
         })
         .collect()

@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, and from v0.8 to v0.9. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, and from v0.9 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -103,3 +103,21 @@ What changes:
 - **Protocol 1.3.** The ingest speaks protocol 1.3. It adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups. The SDKs of protocol 1.2 keep working with no change. The grouping does not change.
 
 Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.9 to the next version
+
+Back up the `/data` volume first. The upgrade adds migrations. Read the "Unreleased" section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+- **New PII rules.** The server now filters events with the rules of the newest SDKs. The new rules apply to new events only. The stored events and the titles of the existing issues do not change.
+- **An old error can make a new issue one time.** The scrubber runs before the grouping, and some errors group by their message. If a new rule changes the message, the next event of that error opens a new issue. We compared 146 usual error messages: 4 get a different message, and 142 do not change. These forms change:
+
+  | Message | Before | After |
+  |---|---|---|
+  | `{"password":["The password field is required."]}` | no change | `{"password":"[Filtered]"}` |
+  | `dup key: { token: "abc" }` | no change | `dup key: { token: "[Filtered]" }` |
+  | `Key (session_id)=(5) is not present` | no change | `Key (session_id)=([Filtered]) is not present` |
+  | `prompt_tokens=5 completion_tokens=7` | `prompt_tokens=[Filtered] completion_tokens=[Filtered]` | no change |
+
+  A message with a secret in one of the new forms also changes, for example `password: 'x'` or `password: abc123`. A message with `password=?`, `session=true` or `key=null` keeps its value now.
+- **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors.
+- **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. The change applies to new events.
