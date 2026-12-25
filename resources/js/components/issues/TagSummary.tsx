@@ -17,16 +17,20 @@ import type { TagSummary as TagSummaryData } from '@/types/issues';
 
 /** The page shows this many tags. A button shows the others. */
 const FIRST_TAGS = 8;
-/** The server counts the tags of this many events, the newest ones. */
+/** The server starts at the newest event, and stops after this many events. */
 const COUNTED_EVENTS = 5000;
+/** It also stops after this many tags. */
+const COUNTED_TAGS = 50_000;
 
 type TagSummaryProps = {
     tags: TagSummaryData[];
+    /** The number of tags that the server does not send. */
+    omitted?: number;
     /** The path of the issue list of the project. */
     issuesPath: string;
     /** The filters that a value link adds its tag to. */
     filters?: IssueFilters;
-    /** The events of the issue. With more than 5,000, the text names the limit. */
+    /** The events of the issue. If the counts can leave out some, a text says so. */
     events?: number;
 };
 
@@ -112,6 +116,7 @@ function TagValueRow({ tag, value, href, describedBy }: TagValueRowProps) {
 /** The top values of each tag. A value link filters the issue list by it. */
 export function TagSummary({
     tags,
+    omitted = 0,
     issuesPath,
     filters = DEFAULT_ISSUE_FILTERS,
     events = 0,
@@ -120,6 +125,9 @@ export function TagSummary({
     const limitId = `${id}-limit`;
     const atLimit = filters.tags.length >= MAX_TAG_FILTERS;
     const [all, setAll] = useState(false);
+    // An event has each key one time at most.
+    const most = events * (tags.length + omitted);
+    const isLimited = events > COUNTED_EVENTS || most > COUNTED_TAGS;
 
     return (
         <section
@@ -134,9 +142,10 @@ export function TagSummary({
                     >
                         Tags
                     </h2>
-                    {events > COUNTED_EVENTS && (
+                    {isLimited && (
                         <p className="text-xs text-muted-foreground">
-                            Newest {formatNumber(COUNTED_EVENTS)} events
+                            Newest events, at most{' '}
+                            {formatNumber(COUNTED_EVENTS)}
                         </p>
                     )}
                 </div>
@@ -219,6 +228,13 @@ export function TagSummary({
                         ? `Show ${FIRST_TAGS} tags`
                         : `Show all ${tags.length} tags`}
                 </Button>
+            )}
+            {omitted > 0 && (
+                <p className="text-sm text-muted-foreground">
+                    {omitted === 1
+                        ? 'The events have 1 more tag. The page does not show it.'
+                        : `The events have ${formatNumber(omitted)} more tags. The page does not show them.`}
+                </p>
             )}
         </section>
     );

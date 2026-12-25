@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -180,6 +180,24 @@ describe('RuleForm', () => {
                 channel_ids: [2],
             },
         });
+    });
+
+    it('says that the list does not have all the environments', () => {
+        renderForm({ omittedEnvironments: 1200 });
+        expect(
+            screen.getByLabelText('Environment'),
+        ).toHaveAccessibleDescription(
+            'The project has 1,200 more environments. The list does not show them.',
+        );
+        cleanup();
+
+        // The environment of the rule can be one of the others.
+        renderForm({ rule, omittedEnvironments: 1 });
+        expect(
+            screen.getByLabelText('Environment'),
+        ).toHaveAccessibleDescription(
+            'This environment is hidden or is not in the list. The rule still uses it.',
+        );
     });
 
     it('links each server error to its input', () => {

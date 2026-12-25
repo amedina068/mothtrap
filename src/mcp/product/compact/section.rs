@@ -162,6 +162,7 @@ impl<'a> Page<'a> {
             Section::Tags => {
                 self.part(&["event", "tags"], &detail["event"]["tags"]);
                 self.rows("tags");
+                self.part(&["omitted_tags"], &detail["omitted_tags"]);
             }
             // The caller reads these rows from the database and calls `activity`.
             Section::Activity => {}
