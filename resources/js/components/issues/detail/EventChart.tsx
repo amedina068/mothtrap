@@ -23,8 +23,10 @@ export function bucketLabel(point: ChartPoint, range: Range): string {
 
 /**
  * The events of the issue in the last 24 hours or the last 14 days. The
- * text summary above the bars is the text version of the chart. The axis
- * and the bar titles use local time.
+ * total of the range is next to the buttons. A screen reader gets a summary
+ * of both ranges, because it cannot read the bars. The axis
+ * and the bar titles use local time. The bars have the color of the
+ * sparklines of the issue list, in both themes.
  */
 export function EventChart({ chart }: { chart: IssueChart }) {
     const [range, setRange] = useState<Range>('hours');
@@ -33,12 +35,12 @@ export function EventChart({ chart }: { chart: IssueChart }) {
     const ticks = [0, Math.floor((points.length - 1) / 2), points.length - 1];
 
     return (
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="relative flex min-w-0 flex-col gap-3">
+            <p className="sr-only">
+                {events(total(chart.hours))} in the last 24 hours.{' '}
+                {events(total(chart.days))} in the last 14 days.
+            </p>
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-body sm:text-sm">
-                    {events(total(chart.hours))} in the last 24 hours.{' '}
-                    {events(total(chart.days))} in the last 14 days.
-                </p>
                 <ToggleGroup
                     type="single"
                     size="sm"
@@ -54,8 +56,11 @@ export function EventChart({ chart }: { chart: IssueChart }) {
                     <ToggleGroupItem value="hours">24 hours</ToggleGroupItem>
                     <ToggleGroupItem value="days">14 days</ToggleGroupItem>
                 </ToggleGroup>
+                <span aria-hidden className="text-sm text-body tabular-nums">
+                    {events(total(points))}
+                </span>
             </div>
-            <div aria-hidden className="flex h-24 items-end gap-px">
+            <div aria-hidden className="flex h-16 items-end gap-px">
                 {points.map((point) => (
                     <div
                         key={point.time}
@@ -65,7 +70,7 @@ export function EventChart({ chart }: { chart: IssueChart }) {
                         <div
                             className={
                                 point.count > 0
-                                    ? 'w-full rounded-t-sm bg-chart-1'
+                                    ? 'w-full rounded-t-sm bg-muted-foreground'
                                     : 'w-full rounded-t-sm bg-muted'
                             }
                             style={{

@@ -38,7 +38,25 @@ describe('EventChart', () => {
             screen.getByText(
                 '3 events in the last 24 hours. 18 events in the last 14 days.',
             ),
-        ).toBeInTheDocument();
+        ).toHaveClass('sr-only');
+    });
+
+    it('shows the total of the range next to the buttons', () => {
+        render(<EventChart chart={{ hours, days }} />);
+
+        expect(screen.getByText('3 events')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('radio', { name: '14 days' }));
+        expect(screen.getByText('18 events')).toBeInTheDocument();
+        expect(screen.queryByText('3 events')).not.toBeInTheDocument();
+    });
+
+    it('has the color of the sparklines in both themes', () => {
+        const { container } = render(<EventChart chart={{ hours, days }} />);
+
+        expect(container.querySelectorAll('.bg-muted-foreground')).toHaveLength(
+            1,
+        );
+        expect(container.querySelector('.bg-chart-1')).toBeNull();
     });
 
     it('switches to the days and labels them as calendar days', () => {

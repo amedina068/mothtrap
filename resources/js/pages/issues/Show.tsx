@@ -7,23 +7,32 @@ import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import type { IssueChart } from '@/components/issues/detail/EventChart';
 import { EventChart } from '@/components/issues/detail/EventChart';
 import { EventContext } from '@/components/issues/detail/EventContext';
+import { EventFacts } from '@/components/issues/detail/EventFacts';
 import { EventNav } from '@/components/issues/detail/EventNav';
-import {
-    EventMessage,
-    EventPanel,
-} from '@/components/issues/detail/EventPanel';
 import { FixedBy } from '@/components/issues/detail/FixedBy';
 import { IssueActions } from '@/components/issues/detail/IssueActions';
-import { IssueFacts } from '@/components/issues/detail/IssueFacts';
+import {
+    IssueFacts,
+    IssueNumbers,
+} from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
-import { IssueTickets } from '@/components/issues/detail/IssueTickets';
-import { LaravelPanel } from '@/components/issues/detail/LaravelPanel';
-import { RequestPanel } from '@/components/issues/detail/RequestPanel';
+import {
+    DeferredTicketMenu,
+    TicketLinks,
+} from '@/components/issues/detail/IssueTickets';
+import { EventMessage, RawEvent } from '@/components/issues/detail/RawEvent';
+import {
+    RequestPanel,
+    TaskPanel,
+} from '@/components/issues/detail/RequestPanel';
 import { StackTrace } from '@/components/issues/detail/StackTrace';
 import { SuspectCommitsSection } from '@/components/issues/detail/SuspectCommits';
 import { TagSummary } from '@/components/issues/TagSummary';
+import { useDeferredProp } from '@/hooks/use-deferred-prop';
 import { useLivePoll } from '@/hooks/use-live-poll';
 import AppLayout from '@/layouts/AppLayout';
+import { eventContext } from '@/lib/event-context';
+import { issueMessage } from '@/lib/issue-title';
 import { show as projectShow } from '@/routes/projects';
 import {
     show as issueShow,
@@ -81,6 +90,11 @@ export default function Show({
     fixedBy = [],
 }: ShowProps) {
     const { issue, event } = detail;
+    const context = eventContext(detail);
+    // With no stored event, only the title can tell.
+    const exception = event === null || detail.exceptions.length > 0;
+    const title = issueMessage(issue.title, exception);
+    const lastChart = useDeferredProp('chart', chart);
     const live = useLivePoll({ only: POLL_PROPS });
 
     const link = new URL(
@@ -96,98 +110,144 @@ export default function Show({
             breadcrumbs={[
                 { title: project.name, href: projectShow(project.id) },
                 { title: 'Issues', href: issuesIndex(project.id) },
-                { title: issue.title, href: issueShow([project.id, issue.id]) },
+                {
+                    title: issue.short_id,
+                    href: issueShow([project.id, issue.id]),
+                },
             ]}
         >
-            <Head title={issue.title} />
+            <Head title={title} />
 
-            <div className="flex flex-col gap-10">
-                <div className="flex flex-col gap-6">
-                    <IssueHeader
-                        issue={issue}
-                        link={link}
-                        actions={
-                            <IssueActions
-                                issue={issue}
-                                members={members}
-                                canUpdate={can.update}
-                            />
-                        }
-                    />
-                    <IssueTickets
-                        projectId={project.id}
-                        issueId={issue.id}
-                        tickets={tickets}
-                        providers={ticketProviders}
-                        canUpdate={can.update}
-                    />
-                    <IssueFacts
-                        issue={issue}
-                        counts={counts ?? issue}
-                        live={live}
-                    />
-                </div>
-
-                <DeferredSection
-                    title="Events over time"
-                    errorTitle="The event chart did not load."
-                    data={CHART_PROPS}
-                >
-                    {() => chart && <EventChart chart={chart} />}
-                </DeferredSection>
-
-                <SuspectCommitsSection
-                    suspects={suspectCommits}
-                    projectId={project.id}
-                    issueId={issue.id}
-                />
-
-                <FixedBy commits={fixedBy} />
-
-                {event ? (
-                    <>
-                        <EventNav
+            <div className="flex flex-col gap-4 sm:gap-5">
+                <IssueHeader
+                    issue={issue}
+                    exception={exception}
+                    link={link}
+                    tickets={
+                        <TicketLinks
                             projectId={project.id}
                             issueId={issue.id}
-                            event={event}
-                            navigation={detail.navigation}
+                            tickets={tickets}
+                            canUpdate={can.update}
                         />
-                        <EventMessage event={event} />
-                        {/* A message event with no trace shows no empty trace. */}
-                        {(detail.exceptions.length > 0 || !event.message) && (
-                            // A new event starts with its own frames open.
-                            <StackTrace
-                                key={event.event_id}
-                                exceptions={detail.exceptions}
+                    }
+                    actions={
+                        <IssueActions
+                            issue={issue}
+                            members={members}
+                            canUpdate={can.update}
+                            ticketMenu={
+                                <DeferredTicketMenu
+                                    projectId={project.id}
+                                    issueId={issue.id}
+                                    providers={ticketProviders}
+                                />
+                            }
+                        />
+                    }
+                />
+
+                <div className="relative flex flex-col gap-2 empty:hidden">
+                    {event && (
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <EventFacts detail={detail} context={context} />
+                            <EventNav
+                                projectId={project.id}
+                                issueId={issue.id}
+                                event={event}
+                                navigation={detail.navigation}
+                            />
+                        </div>
+                    )}
+                    <IssueNumbers issue={issue} counts={counts ?? issue} />
+                </div>
+
+                {/* The DOM order is the order on a phone and of the Tab key:
+                the event, then the numbers and the comments of the issue. */}
+                <div className="grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_18rem]">
+                    <div className="flex min-w-0 flex-col gap-10">
+                        {event ? (
+                            <div className="flex min-w-0 flex-col gap-8 empty:hidden">
+                                <EventMessage event={event} heading={title} />
+                                {/* A message event with no trace shows no empty trace. */}
+                                {(detail.exceptions.length > 0 ||
+                                    !event.message) && (
+                                    // A new event starts with its own frames open.
+                                    <StackTrace
+                                        key={event.event_id}
+                                        exceptions={detail.exceptions}
+                                        heading={title}
+                                        release={event.release}
+                                        projectId={project.id}
+                                    />
+                                )}
+                            </div>
+                        ) : (
+                            <EmptyState
+                                title="No stored event."
+                                description="The retention job deleted the old events of this issue. The counts and the chart stay."
                             />
                         )}
-                        <BreadcrumbTimeline
-                            key={`crumbs-${event.event_id}`}
-                            breadcrumbs={detail.breadcrumbs}
+                        <SuspectCommitsSection
+                            suspects={suspectCommits}
+                            projectId={project.id}
+                            issueId={issue.id}
                         />
-                        <RequestPanel request={detail.request} />
-                        <LaravelPanel laravel={detail.laravel} />
-                        <EventContext detail={detail} />
-                        <EventPanel event={event} />
-                    </>
-                ) : (
-                    <EmptyState
-                        title="No stored event."
-                        description="The retention job deleted the old events of this issue. The counts and the chart stay."
-                    />
-                )}
+                        <FixedBy commits={fixedBy} />
+                        {event && (
+                            <>
+                                <BreadcrumbTimeline
+                                    key={`crumbs-${event.event_id}`}
+                                    breadcrumbs={detail.breadcrumbs}
+                                />
+                                <RequestPanel
+                                    detail={detail}
+                                    context={context}
+                                />
+                                <TaskPanel context={context} />
+                                <EventContext
+                                    detail={detail}
+                                    context={context}
+                                />
+                                <RawEvent detail={detail} context={context} />
+                            </>
+                        )}
+                    </div>
 
-                <TagSummary
-                    tags={detail.tags}
-                    issuesPath={issuesIndex(project.id).url}
-                />
-
-                <ActivityFeed
-                    activity={activity}
-                    projectId={project.id}
-                    issueId={issue.id}
-                    canComment={can.update}
-                />
+                    <div className="flex min-w-0 flex-col gap-8">
+                        <IssueFacts
+                            issue={issue}
+                            counts={counts ?? issue}
+                            live={live}
+                        />
+                        <DeferredSection
+                            title="Events over time"
+                            errorTitle="The event chart did not load."
+                            data={
+                                lastChart.value && !lastChart.failed
+                                    ? undefined
+                                    : CHART_PROPS
+                            }
+                        >
+                            {() =>
+                                lastChart.value && (
+                                    <EventChart chart={lastChart.value} />
+                                )
+                            }
+                        </DeferredSection>
+                        <TagSummary
+                            tags={detail.tags}
+                            events={issue.times_seen}
+                            issuesPath={issuesIndex(project.id).url}
+                        />
+                        <ActivityFeed
+                            activity={activity}
+                            projectId={project.id}
+                            issueId={issue.id}
+                            canComment={can.update}
+                        />
+                    </div>
+                </div>
             </div>
         </AppLayout>
     );

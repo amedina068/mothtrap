@@ -114,6 +114,13 @@ export function setPageFlash(flash: Record<string, unknown> = {}): void {
     pageFlash = flash;
 }
 
+let rescuedProps: string[] = [];
+
+/** Sets the deferred props that the server could not load. */
+export function setRescuedProps(names: string[] = []): void {
+    rescuedProps = names;
+}
+
 /**
  * The page object. `url` is the path of the test window. User 1 is signed
  * in, so a page that reads `auth.user` renders. The props of
@@ -123,6 +130,7 @@ export function usePage() {
     return {
         url: window.location.pathname,
         flash: pageFlash,
+        rescuedProps,
         props: {
             auth: {
                 user: {
@@ -257,6 +265,7 @@ export function resetInertiaMock(): void {
     setFormState();
     setPageProps();
     setPageFlash();
+    setRescuedProps();
     setFlash({});
     forgetRemembered();
     submitted.length = 0;

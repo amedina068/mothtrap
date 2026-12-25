@@ -5,9 +5,12 @@
 use app::console::e2e;
 use app::models::{Issue, User};
 use app::services::login_link;
+use app::support::{event_payload, utc};
+use laravel::db;
 use laravel::hash;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel::time::civil;
 
 #[laravel::test]
 async fn the_demo_issue_pages_render(app: Application) -> laravel::Result<()> {
@@ -27,6 +30,90 @@ async fn the_demo_issue_pages_render(app: Application) -> laravel::Result<()> {
         .assert_ok();
 
     Ok(())
+}
+
+/// The demo events pass the filter of the ingest, so the demo shows what the default rules do today:
+/// an address stays, and a secret does not.
+#[laravel::test]
+async fn the_demo_events_obey_the_default_filter_rules(app: Application) -> laravel::Result<()> {
+    app.command_args(["demo", "--email=ana@example.com"])
+        .await
+        .assert_successful();
+    let issue = Issue::query()
+        .filter(Issue::culprit.eq("App\\Http\\Controllers\\CheckoutController::pay"))
+        .first()
+        .await?
+        .expect("the issue of the declined card");
+    let row = db::query!("SELECT payload FROM events WHERE issue_id = {issue.id} ORDER BY id LIMIT 1")
+        .select_as::<PayloadRow>()
+        .await?
+        .remove(0);
+    let event = event_payload::decode(&row.payload).expect("a payload of the ingest");
+
+    assert_eq!(event["request"]["data"]["email"], "ana@example.com");
+    assert_eq!(event["user"]["email"], "ana@example.com");
+    assert_eq!(event["request"]["data"]["note"], "Use card [Filtered] next time");
+    for (part, key) in [
+        (&event["request"]["data"], "password"),
+        (&event["request"]["data"], "card_number"),
+        (&event["request"]["headers"], "Authorization"),
+        (&event["request"]["headers"], "Cookie"),
+        (&event["contexts"]["billing"], "stripe_secret"),
+        (&event["extra"], "client_secret"),
+    ] {
+        assert_eq!(part[key], "[Filtered]", "{key}");
+    }
+    let text = event_payload::json(&event.into());
+    assert!(!text.contains("4111"), "{text}");
+    assert!(!text.contains("demo-secret"), "{text}");
+
+    Ok(())
+}
+
+/// The chart, "Last seen" and the counts of a demo issue tell the same story.
+#[laravel::test]
+async fn the_demo_counts_end_at_the_last_event(app: Application) -> laravel::Result<()> {
+    app.command_args(["demo", "--email=ana@example.com"])
+        .await
+        .assert_successful();
+    let rows = db::query!(
+        "SELECT i.id AS id, i.times_seen AS times_seen, i.last_seen AS last_seen, MAX(c.hour) AS last_hour, \
+         CAST(SUM(c.count) AS BIGINT) AS counted \
+         FROM issues i JOIN issue_hourly_counts c ON c.issue_id = i.id \
+         GROUP BY i.id, i.times_seen, i.last_seen ORDER BY i.last_seen DESC"
+    )
+    .select_as::<CountRow>()
+    .await?;
+
+    assert_eq!(rows.len(), 30);
+    for row in &rows {
+        assert_eq!(row.counted, row.times_seen, "issue {}", row.id);
+        // The first 13 characters are the day and the hour.
+        assert_eq!(
+            row.last_hour.to_string()[..13],
+            row.last_seen.to_string()[..13],
+            "issue {}",
+            row.id
+        );
+    }
+    let age = utc::now().duration_since(rows[0].last_seen).as_secs();
+    assert!((0..180).contains(&age), "the newest demo event is {age} seconds old");
+
+    Ok(())
+}
+
+#[derive(db::FromRow)]
+struct PayloadRow {
+    payload: Vec<u8>,
+}
+
+#[derive(db::FromRow)]
+struct CountRow {
+    id: i64,
+    times_seen: i64,
+    last_seen: civil::DateTime,
+    last_hour: civil::DateTime,
+    counted: i64,
 }
 
 #[laravel::test]

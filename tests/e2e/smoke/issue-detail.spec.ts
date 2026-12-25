@@ -58,6 +58,15 @@ function fact(page: Page, label: string) {
     return page.getByRole('main').locator(`dt:text-is("${label}") + dd`);
 }
 
+/** The id of the event on the page, in "Raw event". */
+function eventIdOf(page: Page) {
+    return page
+        .getByRole('main')
+        .getByRole('region', { name: 'Raw event' })
+        .locator('code')
+        .first();
+}
+
 test.describe('issue page', () => {
     // A route handler can still run when a test times out (B-037).
     test.afterEach(async ({ page }) => {
@@ -101,9 +110,9 @@ test.describe('issue page', () => {
         const nav = page.getByRole('navigation', {
             name: 'Events of the issue',
         });
-        const eventId = nav.locator('code');
+        const eventId = eventIdOf(page);
         const latestId = (await eventId.textContent()) ?? '';
-        await nav.getByRole('button', { name: 'Copy the event id' }).click();
+        await main.getByRole('button', { name: 'Copy the event ID' }).click();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
             latestId,
         );
@@ -227,11 +236,7 @@ test.describe('issue page', () => {
         await openIssue(page);
         const { path, otherProjectPath } = mutedIssue();
         // An event id that no event has: the real id with a new last digit.
-        const latestId =
-            (await page
-                .getByRole('navigation', { name: 'Events of the issue' })
-                .locator('code')
-                .textContent()) ?? '';
+        const latestId = (await eventIdOf(page).textContent()) ?? '';
         const missingId = `${latestId.slice(0, -1)}${latestId.endsWith('0') ? '1' : '0'}`;
 
         const response = await page.goto(otherProjectPath);
@@ -247,11 +252,7 @@ test.describe('issue page', () => {
                 'The event of this link is deleted. This is the newest event.',
             ),
         ).toBeVisible();
-        await expect(
-            page
-                .getByRole('navigation', { name: 'Events of the issue' })
-                .locator('code'),
-        ).toHaveText(latestId);
+        await expect(eventIdOf(page)).toHaveText(latestId);
     });
 });
 
@@ -262,22 +263,32 @@ test.describe('issue page on a phone', () => {
         hasTouch: true,
     });
 
-    test('stacks the facts in one column with 44 px event steps', async ({
+    test('shows the four numbers in 2 x 2 with 44 px event steps', async ({
         page,
     }) => {
         await openIssue(page);
 
-        // The first list holds the facts. "Event details" has its own list.
-        const facts = page
+        // One call reads the four places. A deferred part above can load
+        // between two calls and move the numbers.
+        const boxes = await page
             .getByRole('main')
-            .locator('dl')
-            .first()
-            .locator(':scope > div');
-        await expect(facts).toHaveCount(4);
-        const left = await facts.evaluateAll((items) =>
-            items.map((item) => item.getBoundingClientRect().x),
-        );
-        expect(new Set(left).size).toBe(1);
+            .locator('dt + dd')
+            .evaluateAll((values) =>
+                ['Events', 'Users', 'First seen', 'Last seen'].map((label) =>
+                    values
+                        .find(
+                            (value) =>
+                                value.previousElementSibling?.textContent ===
+                                label,
+                        )
+                        ?.getBoundingClientRect()
+                        .toJSON(),
+                ),
+            );
+        expect(boxes.every(Boolean)).toBe(true);
+        expect(new Set(boxes.map((box) => box.x)).size).toBe(2);
+        expect(boxes[0].y).toBe(boxes[1].y);
+        expect(boxes[2].y).toBe(boxes[3].y);
 
         // QA-mobile-2: the event steps are 44 px on a touch screen.
         const nav = page.getByRole('navigation', {

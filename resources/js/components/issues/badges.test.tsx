@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { LevelBadge } from '@/components/issues/LevelBadge';
@@ -229,6 +229,61 @@ describe('TagSummary', () => {
         );
     });
 
+    it('shows 8 tags, and the others on request', () => {
+        const many = Array.from({ length: 60 }, (_, index) => ({
+            key: `tag-${index}`,
+            total: 1,
+            values: [{ value: `value-${index}`, count: 1, share: 1 }],
+        }));
+        render(<TagSummary tags={many} issuesPath={issuesPath} />);
+
+        expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(8);
+        const button = screen.getByRole('button', {
+            name: 'Show all 60 tags',
+        });
+        fireEvent.click(button);
+        expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(60);
+        expect(button).toHaveAccessibleName('Show 8 tags');
+    });
+
+    it('shows 7 characters of a commit and keeps the full value in the link', () => {
+        const sha = '9f2c1ab47de05b3c8a61f0d2e7b94c5a13d8e6f0';
+        render(
+            <TagSummary
+                tags={[
+                    {
+                        key: 'release',
+                        total: 1,
+                        values: [{ value: sha, count: 1, share: 1 }],
+                    },
+                ]}
+                issuesPath={issuesPath}
+            />,
+        );
+
+        const link = screen.getByRole('link', { name: '9f2c1ab' });
+        expect(link).toHaveAttribute(
+            'title',
+            `Show the issues with release: ${sha}`,
+        );
+        expect(link).toHaveAttribute(
+            'href',
+            `/projects/7/issues?tag[]=release:${sha}`,
+        );
+    });
+
+    it('names the limit only when the counts can leave out events', () => {
+        const { rerender } = render(
+            <TagSummary tags={tags} issuesPath={issuesPath} events={5000} />,
+        );
+        expect(screen.queryByText(/5,000/)).not.toBeInTheDocument();
+
+        rerender(
+            <TagSummary tags={tags} issuesPath={issuesPath} events={5001} />,
+        );
+        expect(screen.getByText('Newest 5,000 events')).toBeInTheDocument();
+    });
+
     it('shows no copy button on a tag value', () => {
         render(<TagSummary tags={tags} issuesPath={issuesPath} />);
 
@@ -279,7 +334,10 @@ describe('TagSummary', () => {
         );
 
         const link = screen.getByRole('link', { name: value });
-        expect(link).toHaveAttribute('title', value);
+        expect(link).toHaveAttribute(
+            'title',
+            `Show the issues with url: ${value}`,
+        );
         expect(link).toHaveClass('truncate');
     });
 
