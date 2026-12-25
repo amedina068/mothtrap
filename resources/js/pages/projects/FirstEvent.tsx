@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Time } from '@/components/common/Time';
 import { AlertsStep } from '@/components/setup/AlertsStep';
 import { SdkSnippets } from '@/components/setup/SdkSnippetTabs';
+import type { ErrorState } from '@/components/setup/TestResult';
 import { Button } from '@/components/ui/button';
-import { useLivePoll } from '@/hooks/use-live-poll';
+import { useLivePoll, type LivePoll } from '@/hooks/use-live-poll';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { flashedServerKey } from '@/lib/server-key';
@@ -37,23 +38,22 @@ type FirstEventProps = {
 
 const POLL_ONLY = ['firstEvent'];
 const POLL_SECONDS = 3;
+/** After this time with no error, the page says what to check. */
+const LATE_MS = 60_000;
 
 /**
  * The live status of the page. The `role="status"` element stays in place
  * in every state, so a screen reader announces each change politely.
  */
-function LiveStatus({ firstEvent }: { firstEvent: FirstEventData | null }) {
-    const live = useLivePoll({
-        only: POLL_ONLY,
-        intervalMs: POLL_SECONDS * 1000,
-        enabled: firstEvent === null,
-    });
-    const state = firstEvent
-        ? 'received'
-        : live.status === 'error'
-          ? 'paused'
-          : 'waiting';
-
+function LiveStatus({
+    firstEvent,
+    state,
+    resume,
+}: {
+    firstEvent: FirstEventData | null;
+    state: ErrorState['status'];
+    resume: LivePoll['resume'];
+}) {
     let icon: ReactNode;
     let title: string;
     let body: ReactNode;
@@ -98,7 +98,7 @@ function LiveStatus({ firstEvent }: { firstEvent: FirstEventData | null }) {
             </p>
         );
         action = (
-            <Button variant="outline" onClick={live.resume}>
+            <Button variant="outline" onClick={resume}>
                 Resume updates
             </Button>
         );
@@ -179,8 +179,25 @@ export default function FirstEvent({
     const [serverKey, setServerKey] = useState(() =>
         flashedServerKey(flash, project.id),
     );
+    const live = useLivePoll({
+        only: POLL_ONLY,
+        intervalMs: POLL_SECONDS * 1000,
+        enabled: firstEvent === null,
+    });
+    const status = firstEvent
+        ? 'received'
+        : live.status === 'error'
+          ? 'paused'
+          : 'waiting';
+    const [late, setLate] = useState(false);
     const keyNote = useRef<HTMLParagraphElement>(null);
     const made = useRef(false);
+
+    useEffect(() => {
+        const timer = setTimeout(() => setLate(true), LATE_MS);
+
+        return () => clearTimeout(timer);
+    }, []);
 
     // The new key removes its button, so the text of the key gets the focus.
     useEffect(() => {
@@ -226,7 +243,11 @@ export default function FirstEvent({
                     </p>
                 </div>
 
-                <LiveStatus firstEvent={firstEvent} />
+                <LiveStatus
+                    firstEvent={firstEvent}
+                    state={status}
+                    resume={live.resume}
+                />
 
                 <Section title="What is your app?">
                     <SdkSnippets
@@ -240,6 +261,11 @@ export default function FirstEvent({
                         canManageKeys={can.manageKeys}
                         makingKey={processing('make-key')}
                         onMakeKey={makeKey}
+                        firstError={{
+                            status,
+                            issueUrl: firstEvent?.issue_url ?? null,
+                            late,
+                        }}
                     />
                 </Section>
 

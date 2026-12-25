@@ -6,6 +6,8 @@ export type SdkStep = {
     title: string;
     language: string;
     code: string;
+    // The code for another kind of file, in place of `code`.
+    other?: { title: string; code: string };
     // The optional steps are the last ones.
     optional: boolean;
 };

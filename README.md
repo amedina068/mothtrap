@@ -18,7 +18,7 @@ docker logs -f mothtrap
 #   → Open http://localhost:8080/setup?token=...
 ```
 
-You need no `.env` file, no keys and no database server. The setup page asks for a name, an email address and a password. Mothtrap makes the organization and the first project. Then the app shows the setup guide: choose your app and do three short steps. Install the SDK, add two lines to the `.env` file of your app, and send a test error. The steps have the URL and the key of the project.
+You need no `.env` file, no keys and no database server. The setup page asks for a name, an email address and a password. Mothtrap makes the organization and the first project. Then the app shows the setup guide: choose your app and do its steps. The last step sends a test error, and the guide shows it. For Laravel, three steps are sufficient: install the SDK, add two lines to `.env`, and send the test error. The steps have the URL and the key of the project.
 
 The app answers only at its own URL. The default URL is `http://localhost:8080`. If you publish another host port, or you open the app at the IP address of the server, set `APP_URL` to that address, for example `-e APP_URL=http://192.168.1.50:8080`. Without it, the app answers `400` for the IP address, and the page and the links use port 8080. For a domain name, see [Run in production](#run-in-production).
 
@@ -186,14 +186,7 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Send a test error. The first line gives the two values to the terminal. The second line stops with the error `Mothtrap test`. This is correct.
-
-   ```bash
-   export $(grep '^MOTHTRAP_' .env)
-   php -r "require 'vendor/autoload.php'; Mothtrap\Mothtrap::init(); throw new Exception('Mothtrap test');"
-   ```
-
-4. Start the SDK as early as possible, for example in `public/index.php`.
+3. Start the SDK as early as possible, for example in `public/index.php`.
 
    ```php
    require __DIR__.'/../vendor/autoload.php';
@@ -201,154 +194,22 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    Mothtrap\Mothtrap::init();
    ```
 
-5. If your app does not load `.env`, start it with this command.
+4. Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app. For PHP-FPM or Apache, set them in the configuration of the server.
 
    ```bash
    export $(grep '^MOTHTRAP_' .env)
-   php -S localhost:8000 -t public
+   ```
+
+5. Send a test error. The command prints `Sent.` A line that starts with `[mothtrap]` tells the cause of a problem.
+
+   ```bash
+   php -r "require 'vendor/autoload.php'; Mothtrap\Mothtrap::init()->captureException(new Exception('Mothtrap test')); echo (Mothtrap\Mothtrap::flush()[0] ?? null)?->ok() ? 'Sent.' : 'Not sent.', PHP_EOL;"
    ```
 
 </details>
 
 <details>
-<summary><b>Vue</b> (<code>@mothtrap/vue</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install @mothtrap/browser @mothtrap/vue
-   ```
-
-2. In `src/main.js` (or `main.ts`), add the plugin before `app.mount`. The browser key is public, so it can be in the code.
-
-   ```javascript
-   import { createApp } from 'vue'
-   import { createMothtrap } from '@mothtrap/vue'
-   import App from './App.vue'
-
-   const app = createApp(App)
-   app.use(createMothtrap({
-     url: 'https://mothtrap.example.com',
-     key: 'mtp_...',
-   }))
-   app.mount('#app')
-   ```
-
-3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.
-
-   ```javascript
-   setTimeout(() => { throw new Error('Mothtrap test') })
-   ```
-
-**Optional**
-
-4. To see which deploy has an error, give the release to the build. With Vite, add `release: import.meta.env.VITE_MOTHTRAP_RELEASE` to the options of step 2, then build with this command.
-
-   ```bash
-   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
-   ```
-
-</details>
-
-<details>
-<summary><b>Vue with Inertia</b> (<code>@mothtrap/vue</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install @mothtrap/browser @mothtrap/vue
-   ```
-
-2. In `resources/js/app.js` (or `app.ts`), start the SDK before `createInertiaApp`, and add the plugin in `setup`. The SSR entry needs no change. The browser key is public, so it can be in the code.
-
-   ```javascript
-   import { createInertiaApp, router } from '@inertiajs/vue3'
-   import { createMothtrap, init } from '@mothtrap/vue'
-   import { instrumentInertia } from '@mothtrap/vue/inertia'
-
-   init({
-     url: 'https://mothtrap.example.com',
-     key: 'mtp_...',
-     environment: import.meta.env.MODE,
-     release: import.meta.env.VITE_MOTHTRAP_RELEASE,
-   })
-   instrumentInertia(router, {
-     user: ({ props: { auth } }) => (auth?.user ? { id: auth.user.id } : null),
-   })
-
-   createInertiaApp({
-     // Keep your other options.
-     setup({ el, App, props, plugin }) {
-       createApp({ render: () => h(App, props) })
-         .use(plugin)
-         .use(createMothtrap())
-         .mount(el)
-     },
-   })
-   ```
-
-3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.
-
-   ```javascript
-   setTimeout(() => { throw new Error('Mothtrap test') })
-   ```
-
-**Optional**
-
-4. To see which deploy has an error, give the release to the build.
-
-   ```bash
-   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
-   ```
-
-</details>
-
-<details>
-<summary><b>React</b> (<code>@mothtrap/react</code>)</summary>
-
-1. Install the SDK.
-
-   ```bash
-   npm install @mothtrap/browser @mothtrap/react
-   ```
-
-2. In `src/main.jsx`, start the SDK before the first render, and put the app in an `ErrorBoundary`. On React 18, remove `reactErrorHandler()`. The browser key is public, so it can be in the code.
-
-   ```jsx
-   import { createRoot } from 'react-dom/client'
-   import { ErrorBoundary, init, reactErrorHandler } from '@mothtrap/react'
-   import App from './App'
-
-   init({
-     url: 'https://mothtrap.example.com',
-     key: 'mtp_...',
-   })
-
-   createRoot(document.getElementById('root'), reactErrorHandler()).render(
-     <ErrorBoundary fallback={<p>Something went wrong.</p>}>
-       <App />
-     </ErrorBoundary>,
-   )
-   ```
-
-3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.
-
-   ```javascript
-   setTimeout(() => { throw new Error('Mothtrap test') })
-   ```
-
-**Optional**
-
-4. To see which deploy has an error, give the release to the build. With Vite, add `release: import.meta.env.VITE_MOTHTRAP_RELEASE` to the options of step 2, then build with this command.
-
-   ```bash
-   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
-   ```
-
-</details>
-
-<details>
-<summary><b>Browser</b> (<code>@mothtrap/browser</code>)</summary>
+<summary><b>JavaScript (browser)</b> (<code>@mothtrap/browser</code>)</summary>
 
 1. Install the SDK.
 
@@ -356,7 +217,7 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    npm install @mothtrap/browser
    ```
 
-2. Start the SDK one time, before the other code of the page. The browser key is public, so it can be in the code.
+2. Add these lines at the top of the entry file, for example `src/main.js`. The browser key is public, so it can be in the code.
 
    ```javascript
    import * as Mothtrap from '@mothtrap/browser'
@@ -400,6 +261,123 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
 </details>
 
 <details>
+<summary><b>Vue</b> (<code>@mothtrap/vue</code>)</summary>
+
+1. Install the SDK.
+
+   ```bash
+   npm install @mothtrap/browser @mothtrap/vue
+   ```
+
+2. In `src/main.js` (or `main.ts`), add the marked lines. Do not replace the file. The browser key is public, so it can be in the code.
+
+   ```javascript
+   import { createApp } from 'vue'
+   import { createMothtrap } from '@mothtrap/vue' // Add this line.
+   import App from './App.vue'
+   // Keep your other imports.
+
+   createApp(App)
+     // Add the 4 lines of .use().
+     .use(createMothtrap({
+       url: 'https://mothtrap.example.com',
+       key: 'mtp_...',
+     }))
+     .mount('#app')
+   ```
+
+   With Inertia, do this in `resources/js/app.js` (or `app.ts`) in place of the code above. The SSR entry needs no change.
+
+   ```javascript
+   import { createInertiaApp, router } from '@inertiajs/vue3'
+   // Add the lines from here to instrumentInertia(). Keep your other imports.
+   import { createMothtrap, init } from '@mothtrap/vue'
+   import { instrumentInertia } from '@mothtrap/vue/inertia'
+
+   init({
+     url: 'https://mothtrap.example.com',
+     key: 'mtp_...',
+   })
+   instrumentInertia(router, {
+     user: ({ props: { auth } }) => (auth?.user ? { id: auth.user.id } : null),
+   })
+
+   createInertiaApp({
+     // Keep your other options.
+     setup({ el, App, props, plugin }) {
+       createApp({ render: () => h(App, props) })
+         .use(plugin)
+         .use(createMothtrap()) // Add this line.
+         .mount(el)
+     },
+   })
+   ```
+
+3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.
+
+   ```javascript
+   setTimeout(() => { throw new Error('Mothtrap test') })
+   ```
+
+**Optional**
+
+4. To see which deploy has an error, give the release to the build. With Vite, add `release: import.meta.env.VITE_MOTHTRAP_RELEASE` to the options of step 2, then build with this command.
+
+   ```bash
+   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
+   ```
+
+</details>
+
+<details>
+<summary><b>React</b> (<code>@mothtrap/react</code>)</summary>
+
+1. Install the SDK.
+
+   ```bash
+   npm install @mothtrap/browser @mothtrap/react
+   ```
+
+2. Add these lines at the top of `src/main.jsx` (or `main.tsx`). The browser key is public, so it can be in the code.
+
+   ```javascript
+   import { init } from '@mothtrap/react'
+
+   init({
+     url: 'https://mothtrap.example.com',
+     key: 'mtp_...',
+   })
+   ```
+
+3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.
+
+   ```javascript
+   setTimeout(() => { throw new Error('Mothtrap test') })
+   ```
+
+**Optional**
+
+4. To see the component of an error, and to show a text in place of an empty page, change `createRoot` in the same file. On React 18, remove `reactErrorHandler()`.
+
+   ```jsx
+   import { ErrorBoundary, reactErrorHandler } from '@mothtrap/react'
+
+   createRoot(document.getElementById('root'), reactErrorHandler()).render(
+     <ErrorBoundary fallback={<p>Something went wrong.</p>}>
+       <App />
+     </ErrorBoundary>,
+   )
+   ```
+
+5. To see which deploy has an error, give the release to the build. With Vite, add `release: import.meta.env.VITE_MOTHTRAP_RELEASE` to the options of step 2, then build with this command.
+
+   ```bash
+   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
+   ```
+
+</details>
+
+<details>
 <summary><b>Node.js</b> (<code>@mothtrap/node</code>)</summary>
 
 1. Install the SDK.
@@ -415,38 +393,42 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Send a test error. The command stops with the error `Mothtrap test`. This is correct.
-
-   ```bash
-   node --env-file=.env -e "require('@mothtrap/node').init(); throw new Error('Mothtrap test')"
-   ```
-
-4. Start the SDK before the other code of the app. With CommonJS, use `require("@mothtrap/node")`.
+3. Start the SDK at the top of the entry file, for example `app.js`. If the file uses `require`, add these lines.
 
    ```javascript
-   import * as Mothtrap from "@mothtrap/node";
+   const Mothtrap = require('@mothtrap/node')
 
-   Mothtrap.init();
+   Mothtrap.init()
    ```
 
-5. With Express, add `requestHandler()` before the routes and `errorHandler()` after the routes.
+   If the file uses `import`, add these lines in place of the lines above.
 
    ```javascript
-   import express from "express";
+   import * as Mothtrap from '@mothtrap/node'
 
-   const app = express();
-   app.use(Mothtrap.requestHandler());
+   Mothtrap.init()
+   ```
+
+4. With Express, add `requestHandler()` before the routes and `errorHandler()` after the routes.
+
+   ```javascript
+   app.use(Mothtrap.requestHandler())
 
    // The routes of the app.
 
-   app.use(Mothtrap.errorHandler());
-   app.listen(3000);
+   app.use(Mothtrap.errorHandler())
    ```
 
-6. If your app does not load `.env`, start it with this command.
+5. If your app does not load `.env`, start it with this command from now on.
 
    ```bash
    node --env-file=.env app.js
+   ```
+
+6. Send a test error through your app. The command starts `app.js`, then stops with the error `Mothtrap test`. This is correct. A line that starts with `[mothtrap]` tells the cause of a problem.
+
+   ```bash
+   node --env-file=.env --import ./app.js -e "throw new Error('Mothtrap test')"
    ```
 
 **Optional**
@@ -475,14 +457,7 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Send a test error. The first line gives the two values to the terminal. The second line stops with the error `Mothtrap test`. This is correct.
-
-   ```bash
-   export $(grep '^MOTHTRAP_' .env)
-   python -c "import mothtrap; mothtrap.init(); raise Exception('Mothtrap test')"
-   ```
-
-4. Start the SDK at the top of the entry point of the app.
+3. Start the SDK at the top of the entry file, for example `app.py`.
 
    ```python
    import mothtrap
@@ -490,11 +465,24 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    mothtrap.init()
    ```
 
-5. If your app does not load `.env`, start it with this command.
+4. With Flask, add the integration after you make the app.
+
+   ```python
+   from mothtrap.integrations.flask import init_app
+
+   init_app(app)
+   ```
+
+5. Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.
 
    ```bash
    export $(grep '^MOTHTRAP_' .env)
-   python app.py
+   ```
+
+6. Send a test error through your app. The command imports `app.py`. No output is correct. A line that starts with `[mothtrap]` tells the cause of a problem.
+
+   ```bash
+   python -c "import app, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))"
    ```
 
 </details>
@@ -515,14 +503,7 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Send a test error. The first line gives the two values to the terminal. The second line stops with the error `Mothtrap test`. This is correct.
-
-   ```bash
-   export $(grep '^MOTHTRAP_' .env)
-   python -c "import mothtrap; mothtrap.init(); raise Exception('Mothtrap test')"
-   ```
-
-4. Add the app and the middleware to `settings.py`. Put the middleware first.
+3. Add the app and the middleware to `settings.py`. Put the middleware first.
 
    ```python
    INSTALLED_APPS = [
@@ -538,11 +519,16 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    MOTHTRAP = {}
    ```
 
-5. If your app does not load `.env`, start it with this command.
+4. Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.
 
    ```bash
    export $(grep '^MOTHTRAP_' .env)
-   python manage.py runserver
+   ```
+
+5. Send a test error through your app. A line that starts with `[mothtrap]` tells the cause of a problem.
+
+   ```bash
+   python manage.py shell -c "import mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))"
    ```
 
 </details>
@@ -563,14 +549,7 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Send a test error. The first line gives the two values to the terminal. The second line stops with the error `Mothtrap test`. This is correct.
-
-   ```bash
-   export $(grep '^MOTHTRAP_' .env)
-   python -c "import mothtrap; mothtrap.init(); raise Exception('Mothtrap test')"
-   ```
-
-4. In `main.py`, start the SDK before the app. Add the Mothtrap middleware after your other middleware.
+3. In `main.py`, start the SDK before the app. Add the Mothtrap middleware after your other middleware.
 
    ```python
    from fastapi import FastAPI
@@ -583,11 +562,16 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    app.add_middleware(MothtrapASGIMiddleware)
    ```
 
-5. If your app does not load `.env`, start it with this command.
+4. Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.
 
    ```bash
    export $(grep '^MOTHTRAP_' .env)
-   uvicorn main:app --reload
+   ```
+
+5. Send a test error through your app. The command imports `main.py`. No output is correct. A line that starts with `[mothtrap]` tells the cause of a problem.
+
+   ```bash
+   python -c "import main, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))"
    ```
 
 </details>

@@ -16,12 +16,14 @@ pub enum Platform {
     React,
     Node,
     Python,
+    Django,
+    Fastapi,
     Other,
 }
 
 impl Platform {
     /// The platforms in the order of the select.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Laravel,
         Self::Php,
         Self::Javascript,
@@ -29,6 +31,8 @@ impl Platform {
         Self::React,
         Self::Node,
         Self::Python,
+        Self::Django,
+        Self::Fastapi,
         Self::Other,
     ];
 
@@ -42,6 +46,8 @@ impl Platform {
             Self::React => "react",
             Self::Node => "node",
             Self::Python => "python",
+            Self::Django => "django",
+            Self::Fastapi => "fastapi",
             Self::Other => "other",
         }
     }
@@ -56,6 +62,8 @@ impl Platform {
             Self::React => "React",
             Self::Node => "Node.js",
             Self::Python => "Python",
+            Self::Django => "Django",
+            Self::Fastapi => "FastAPI",
             Self::Other => "Other",
         }
     }

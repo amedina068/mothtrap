@@ -322,7 +322,7 @@ export async function jsonHeaders(page: Page): Promise<Record<string, string>> {
 export async function createProject(
     page: Page,
     name: string,
-    platform = 'node',
+    platform: string | null = 'node',
 ): Promise<E2eProject> {
     const response = await page.request.post('/projects', {
         headers: await jsonHeaders(page),

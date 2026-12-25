@@ -720,6 +720,8 @@
                                             "react",
                                             "node",
                                             "python",
+                                            "django",
+                                            "fastapi",
                                             "other",
                                             null
                                         ]
@@ -918,6 +920,8 @@
                                             "react",
                                             "node",
                                             "python",
+                                            "django",
+                                            "fastapi",
                                             "other",
                                             null
                                         ]

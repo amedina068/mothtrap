@@ -4,6 +4,7 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SdkSnippets } from '@/components/setup/SdkSnippetTabs';
+import type { ErrorState } from '@/components/setup/TestResult';
 import type { SdkSnippet } from '@/types/sdk-snippets';
 
 vi.mock('@inertiajs/react', () => ({
@@ -11,11 +12,16 @@ vi.mock('@inertiajs/react', () => ({
         href,
         children,
     }: {
-        href: { url: string };
+        href: string | { url: string };
         children: ReactNode;
-    }) => <a href={href.url}>{children}</a>,
+    }) => <a href={typeof href === 'string' ? href : href.url}>{children}</a>,
 }));
 
+const WAITING: ErrorState = {
+    status: 'waiting',
+    issueUrl: null,
+    late: false,
+};
 const KEY = 'mts_0123456789abcdef0123456789abcdef';
 
 function snippet(id: string, label: string, code: string): SdkSnippet {
@@ -67,6 +73,7 @@ function renderSnippets(
         canManageKeys: true,
         makingKey: false,
         onMakeKey: vi.fn(),
+        firstError: WAITING,
         ...props,
     };
 
@@ -156,11 +163,74 @@ describe('SdkSnippets', () => {
         expect(screen.queryByText(/`/)).not.toBeInTheDocument();
     });
 
+    it('says that the new key is ready while no app is chosen', () => {
+        renderSnippets({ platform: null, serverKey: KEY });
+
+        const note = /Your new server key is ready\. Choose your app/;
+        expect(screen.getByText(note)).toBeInTheDocument();
+
+        open('Laravel');
+        expect(screen.queryByText(note)).not.toBeInTheDocument();
+        expect(screen.getByText(`MOTHTRAP_KEY=${KEY}`)).toBeInTheDocument();
+    });
+
+    it('shows the state of the error after the necessary steps', () => {
+        const { unmount } = renderSnippets();
+        const waiting = screen.getByText('Mothtrap waits for the error.');
+        expect(
+            waiting.compareDocumentPosition(
+                screen.getByRole('heading', { name: 'Optional' }),
+            ) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        unmount();
+
+        const late = renderSnippets({ firstError: { ...WAITING, late: true } });
+        expect(screen.getByText('[mothtrap]')).toBeInTheDocument();
+        expect(screen.getByText('.env')).toBeInTheDocument();
+        late.unmount();
+
+        renderSnippets({
+            firstError: {
+                status: 'received',
+                issueUrl: '/projects/7/issues/1',
+                late: true,
+            },
+        });
+        expect(screen.getByRole('link', { name: 'Read it' })).toHaveAttribute(
+            'href',
+            '/projects/7/issues/1',
+        );
+        expect(screen.queryByText('[mothtrap]')).not.toBeInTheDocument();
+    });
+
+    it('shows the code for the other kind of file', () => {
+        const node = snippet('node', 'Node.js', "require('sdk') // mts_...");
+        node.steps[0].other = { title: 'With `import`:', code: 'import sdk' };
+        renderSnippets({
+            platform: 'node',
+            groups: [
+                {
+                    id: 'mothtrap',
+                    label: '',
+                    summary: '',
+                    snippets: [node],
+                    groups: [],
+                },
+            ],
+        });
+
+        expect(
+            screen.getByRole('group', { name: 'Other code of step 1' }),
+        ).toHaveTextContent('import sdk');
+    });
+
     it('sends a member to an admin for the server key', () => {
         renderSnippets({ canManageKeys: false });
 
         expect(
-            screen.getByText(/Ask an owner or an admin for the server key/),
+            screen.getByText(
+                /Ask an owner or an admin to open this page and click/,
+            ),
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: 'Make a new server key' }),

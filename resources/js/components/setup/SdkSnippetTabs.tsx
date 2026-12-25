@@ -1,10 +1,13 @@
 import { Link } from '@inertiajs/react';
-import { Fragment, type ReactNode, type Ref } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 
 import { CodeBlock } from '@/components/setup/CodeBlock';
 import { SecretField } from '@/components/setup/SecretField';
+import { StepText } from '@/components/setup/StepText';
+import { TestResult, type ErrorState } from '@/components/setup/TestResult';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 import { index as keysIndex } from '@/routes/projects/keys';
 import type {
     ProjectConnection,
@@ -38,6 +41,7 @@ type SdkSnippetsProps = {
     canManageKeys: boolean;
     makingKey: boolean;
     onMakeKey: () => void;
+    firstError: ErrorState;
 };
 
 /** Says where the server key is, or gives a way to get one. */
@@ -67,8 +71,12 @@ function ServerKeyNote({
     if (!canManageKeys) {
         return (
             <p className="text-body sm:text-sm">
-                Ask an owner or an admin for the server key, and put it in place
-                of <code className="font-mono">{SERVER_KEY}</code>.
+                Ask an owner or an admin to open this page and click{' '}
+                <strong className="font-medium text-foreground">
+                    Make a new server key
+                </strong>
+                . Then put that key in place of{' '}
+                <code className="font-mono">{SERVER_KEY}</code> in the steps.
             </p>
         );
     }
@@ -98,30 +106,6 @@ function BrowserKeyNote({ projectId }: { projectId: number }) {
     );
 }
 
-/**
- * A step title, with the text between backticks as code. A long name breaks
- * after a dot, a slash or an underscore, so a phone does not cut a word.
- */
-function StepTitle({ text }: { text: string }) {
-    return text.split('`').map((part, index) =>
-        index % 2 === 0 ? (
-            part
-        ) : (
-            <code
-                key={index}
-                className="font-mono text-[0.9em] text-foreground"
-            >
-                {part.split(/(?<=[./_])/).map((word, position) => (
-                    <Fragment key={position}>
-                        {position > 0 && <wbr />}
-                        {word}
-                    </Fragment>
-                ))}
-            </code>
-        ),
-    );
-}
-
 /** The steps from the number `first`. */
 function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
     return (
@@ -138,7 +122,7 @@ function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
                         {first + index}
                     </span>
                     <p className="self-center break-words text-body sm:text-sm">
-                        <StepTitle text={step.title} />
+                        <StepText text={step.title} />
                     </p>
                     <CodeBlock
                         className="col-span-2 sm:col-span-1 sm:col-start-2"
@@ -147,6 +131,20 @@ function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
                         label={`Code of step ${first + index}`}
                         copyLabel={`Copy the code of step ${first + index}`}
                     />
+                    {step.other && (
+                        <>
+                            <p className="col-span-2 break-words text-body sm:col-span-1 sm:col-start-2 sm:text-sm">
+                                <StepText text={step.other.title} />
+                            </p>
+                            <CodeBlock
+                                className="col-span-2 sm:col-span-1 sm:col-start-2"
+                                code={step.other.code}
+                                language={step.language}
+                                label={`Other code of step ${first + index}`}
+                                copyLabel={`Copy the other code of step ${first + index}`}
+                            />
+                        </>
+                    )}
                 </li>
             ))}
         </ol>
@@ -155,9 +153,12 @@ function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
 
 function SnippetSteps({
     snippet,
+    result,
     children,
 }: {
     snippet: SdkSnippet;
+    /** The state of the first error, after the step that sends it. */
+    result: ReactNode;
     children: ReactNode;
 }) {
     const necessary = snippet.steps.filter((step) => !step.optional);
@@ -167,6 +168,7 @@ function SnippetSteps({
         <div className="flex flex-col gap-6">
             {children}
             <StepList steps={necessary} first={1} />
+            {result}
             {optional.length > 0 && (
                 <>
                     <h3 className="text-sm font-medium text-foreground">
@@ -190,6 +192,7 @@ export function SdkSnippets({
     testEvent,
     connection,
     platform,
+    firstError,
     ...keyProps
 }: SdkSnippetsProps) {
     const { serverKey } = keyProps;
@@ -198,28 +201,50 @@ export function SdkSnippets({
     const uses = (snippet: SdkSnippet, key: string) =>
         snippet.steps.some((step) => step.code.includes(key));
     const snippets = groups.flatMap((group) => group.snippets);
-    const tab = platform ? (TABS[platform] ?? platform) : undefined;
+    const [tab, setTab] = useState(
+        platform ? (TABS[platform] ?? platform) : '',
+    );
     const { url, browser_key: browserKey } = connection.mothtrap;
 
+    // With no choice, the tabs look like the choices of a new project.
+    const chosen = tab !== '';
+    const reach = `\`${url}\` opens from the computer of the app.`;
+    const cause = (place: string) =>
+        `If the ${place} has a line that starts with \`[mothtrap]\`, the line tells the cause.`;
+
     return (
-        <Tabs defaultValue={tab} className="gap-6">
+        <Tabs value={tab} onValueChange={setTab} className="gap-6">
+            {!chosen && serverKey && (
+                <p className="text-body sm:text-sm">
+                    Your new server key is ready. Choose your app to see it in
+                    the steps. Mothtrap shows it only now.
+                </p>
+            )}
             {/* Each choice is visible at each width. */}
             <TabsList
                 aria-label="What is your app?"
-                className="h-auto w-full flex-wrap justify-start gap-1 group-data-[orientation=horizontal]/tabs:h-auto"
+                className={cn(
+                    'h-auto w-full group-data-[orientation=horizontal]/tabs:h-auto',
+                    chosen
+                        ? 'flex-wrap justify-start gap-1'
+                        : 'grid grid-cols-2 gap-2 bg-transparent p-0 sm:grid-cols-4',
+                )}
             >
-                {snippets.map((snippet) => (
-                    <TabsTrigger
-                        key={snippet.id}
-                        value={snippet.id}
-                        className="h-8 flex-none px-3"
-                    >
-                        {snippet.label}
-                    </TabsTrigger>
-                ))}
-                <TabsTrigger value="other" className="h-8 flex-none px-3">
-                    Other
-                </TabsTrigger>
+                {[...snippets, { id: 'other', label: 'Other' }].map(
+                    ({ id, label }) => (
+                        <TabsTrigger
+                            key={id}
+                            value={id}
+                            className={
+                                chosen
+                                    ? 'h-8 flex-none px-3'
+                                    : 'h-auto min-h-10 bg-card px-3 py-2 whitespace-normal text-body shadow-xs inset-ring inset-ring-input hover:bg-accent dark:bg-foreground/5'
+                            }
+                        >
+                            {label}
+                        </TabsTrigger>
+                    ),
+                )}
             </TabsList>
 
             {snippets.map((snippet) => (
@@ -236,6 +261,24 @@ export function SdkSnippets({
                                 code: withKey(step.code),
                             })),
                         }}
+                        result={
+                            <TestResult
+                                state={firstError}
+                                checks={
+                                    uses(snippet, SERVER_KEY)
+                                        ? [
+                                              'The file `.env` is in the folder where you run the commands.',
+                                              cause('output'),
+                                              reach,
+                                          ]
+                                        : [
+                                              'You opened the app again after you added the code.',
+                                              cause('console of the browser'),
+                                              reach,
+                                          ]
+                                }
+                            />
+                        }
                     >
                         {uses(snippet, SERVER_KEY) && (
                             <ServerKeyNote {...keyProps} />
@@ -282,6 +325,10 @@ export function SdkSnippets({
                         language={testEvent.language}
                         label="Test command"
                         copyLabel="Copy the test command"
+                    />
+                    <TestResult
+                        state={firstError}
+                        checks={['The answer has `"accepted":1`.', reach]}
                     />
                 </div>
             </TabsContent>

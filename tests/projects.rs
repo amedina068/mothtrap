@@ -138,7 +138,7 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
         .assert_ok()
         .assert_inertia()
         .component("projects/Create")
-        .has_count("platforms", 8)
+        .has_count("platforms", 10)
         .equals(
             "platforms.2",
             json!({ "value": "javascript", "label": "JavaScript (browser)" }),

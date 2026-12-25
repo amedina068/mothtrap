@@ -45,7 +45,7 @@ pub struct SetupForm {
     #[transform(lowercase)]
     #[validate(required, email, max_length(255), unique(User::email))]
     pub email: String,
-    #[validate(required, password)]
+    #[validate(required, password_rules::NamesAllMissing, password)]
     pub password: Password,
     /// The page does not ask for the two names. A script can send them.
     #[validate(max_length(255))]

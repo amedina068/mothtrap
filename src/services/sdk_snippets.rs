@@ -55,9 +55,18 @@ pub struct Step {
     pub title: String,
     pub language: String,
     pub code: String,
+    /// The code for another kind of file, in place of `code`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<OtherCode>,
     /// The first error arrives with no optional step. These steps are the last ones.
     #[serde(default)]
     pub optional: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OtherCode {
+    pub title: String,
+    pub code: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +126,10 @@ fn render_group(group: Group, replace: &impl Fn(&str) -> String) -> Group {
                     .into_iter()
                     .map(|step| Step {
                         code: replace(&step.code),
+                        other: step.other.map(|other| OtherCode {
+                            code: replace(&other.code),
+                            ..other
+                        }),
                         ..step
                     })
                     .collect(),
@@ -197,15 +210,12 @@ fn readme_group(group: &Group, level: usize, lines: &mut Vec<String>) {
             }
 
             lines.extend([format!("{}. {}", number + 1, step.title), String::new()]);
-            lines.push(format!("   ```{}", step.language));
-            lines.extend(step.code.split('\n').map(|line| {
-                if line.is_empty() {
-                    String::new()
-                } else {
-                    format!("   {line}")
-                }
-            }));
-            lines.extend(["   ```".to_owned(), String::new()]);
+            readme_code(&step.language, &step.code, lines);
+
+            if let Some(other) = &step.other {
+                lines.extend([format!("   {}", other.title), String::new()]);
+                readme_code(&step.language, &other.code, lines);
+            }
         }
 
         lines.extend(["</details>".to_owned(), String::new()]);
@@ -214,4 +224,17 @@ fn readme_group(group: &Group, level: usize, lines: &mut Vec<String>) {
     for child in &group.groups {
         readme_group(child, level + 1, lines);
     }
+}
+
+/// A code block inside a step of the list.
+fn readme_code(language: &str, code: &str, lines: &mut Vec<String>) {
+    lines.push(format!("   ```{language}"));
+    lines.extend(code.split('\n').map(|line| {
+        if line.is_empty() {
+            String::new()
+        } else {
+            format!("   {line}")
+        }
+    }));
+    lines.extend(["   ```".to_owned(), String::new()]);
 }

@@ -17,7 +17,10 @@ export type FieldShellProps = {
     hint?: ReactNode;
     /** The validation message of the server. */
     error?: string;
-    /** An item at the end of the label row, for example a link. */
+    /**
+     * An item at the end of the label row, for example a link. It comes after
+     * the control in the tab order, so Tab goes from field to field.
+     */
     labelAddon?: ReactNode;
     children: (control: FieldControlProps) => ReactNode;
 };
@@ -41,19 +44,19 @@ export function FieldShell({
 
     return (
         <div className="grid gap-2">
-            {labelAddon ? (
-                <div className="flex items-center justify-between gap-4">
-                    <Label htmlFor={id}>{label}</Label>
-                    {labelAddon}
-                </div>
-            ) : (
+            <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2">
                 <Label htmlFor={id}>{label}</Label>
-            )}
-            {children({
-                id,
-                'aria-invalid': error ? true : undefined,
-                'aria-describedby': describedBy || undefined,
-            })}
+                <div className="col-span-2 row-start-2 grid min-w-0">
+                    {children({
+                        id,
+                        'aria-invalid': error ? true : undefined,
+                        'aria-describedby': describedBy || undefined,
+                    })}
+                </div>
+                {labelAddon && (
+                    <div className="col-start-2 row-start-1">{labelAddon}</div>
+                )}
+            </div>
             {hint && (
                 <p id={hintId} className="text-sm text-muted-foreground">
                     {hint}

@@ -115,7 +115,6 @@ async fn the_page_shows_the_mothtrap_values_and_the_snippets(app: Application) -
         ),
         ("node", "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=mts_...".to_owned()),
         ("vue", format!("key: '{browser_key}'")),
-        ("vue-inertia", format!("key: '{browser_key}'")),
         ("react", format!("key: '{browser_key}'")),
         ("browser", format!("key: '{browser_key}'")),
     ] {

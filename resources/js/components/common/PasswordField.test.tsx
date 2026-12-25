@@ -10,6 +10,11 @@ describe('PasswordField', () => {
         expect(field).toHaveAttribute('type', 'password');
 
         const show = screen.getByRole('button', { name: 'Show the password' });
+        // Tab goes to the input first, then to the button.
+        expect(
+            field.compareDocumentPosition(show) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
         expect(show).toHaveAttribute('type', 'button');
         fireEvent.click(show);
         expect(field).toHaveAttribute('type', 'text');

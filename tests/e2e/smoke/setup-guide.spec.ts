@@ -178,6 +178,10 @@ test.describe('setup guide', () => {
             .filter({ hasText: /first event|live updates/i });
         await expect(status).toContainText('Waiting for the first event');
         await expect.poll(() => polls).toBeGreaterThan(1);
+        // The same state is below the last necessary step.
+        await expect(
+            main.getByText('Mothtrap waits for the error.'),
+        ).toBeVisible();
         await checkEveryViewport(page, 'setup-guide-waiting');
 
         mode = 'fail';
@@ -190,11 +194,59 @@ test.describe('setup guide', () => {
         await expect(status).toContainText(
             'RuntimeException: Mothtrap test event',
         );
+        await expect(main.getByRole('link', { name: 'Read it' })).toBeVisible();
 
         await main.getByRole('link', { name: 'Open the issue' }).click();
         await expect(page).toHaveURL(
             new RegExp(`/issues/${issues.systemFrames}$`),
         );
+    });
+
+    test('says what to check after one minute with no error', async ({
+        page,
+    }) => {
+        await page.clock.install();
+        await logInOnce(page, fixtures().users.owner);
+        created = await createProject(
+            page,
+            `Setup guide late e2e ${Date.now()}`,
+            'python',
+        );
+        await page.goto(`/projects/${created.id}/first-event`);
+
+        const main = page.getByRole('main');
+        await expect(
+            main.getByText('Mothtrap waits for the error.'),
+        ).toBeVisible();
+        await page.clock.runFor(61_000);
+        await expect(
+            main.getByText('No error arrived yet. Check these things:'),
+        ).toBeVisible();
+        await expect(main.getByText('[mothtrap]').last()).toBeVisible();
+    });
+
+    test('with no platform, the page says that the new key is ready', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        created = await createProject(
+            page,
+            `Setup guide choice e2e ${Date.now()}`,
+            null,
+        );
+        await page.goto(`/projects/${created.id}/first-event`);
+
+        const main = page.getByRole('main');
+        const note = main.getByText(/Your new server key is ready\./);
+        await expect(note).toBeVisible();
+        await expect(main.getByRole('tab', { selected: true })).toHaveCount(0);
+        await checkEveryViewport(page, 'setup-guide-choice');
+
+        await main.getByRole('tab', { name: 'Django' }).click();
+        await expect(note).toHaveCount(0);
+        await expect(
+            main.getByRole('group', { name: 'Code of step 2' }),
+        ).toContainText(/mts_[0-9a-f]{32}/);
     });
 
     test('a new server key goes into the steps and keeps the focus', async ({
