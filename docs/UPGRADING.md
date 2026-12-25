@@ -148,7 +148,21 @@ The rules that put events into issues are new. There is nothing to configure, an
 
 ## From v0.10 to the next version
 
-Back up the `/data` volume first, as for each upgrade.
+Back up the `/data` volume first, as for each upgrade. The upgrade adds two migrations, and they run in this order:
+
+1. `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to the projects. It adds rows only.
+2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row. The ingest waits for this migration and keeps the new events in the spool.
+
+A downgrade to v0.10 is not tested. The new alert rules stay and continue to work. v0.10 does not read the new column, and the column has a default.
+
+### The PII rules
+
+- **Email addresses now stay.** An address in a message, a context or a request body tells who has the error. The address can also show in the title of a new issue, and thus in an alert or a ticket. To remove the addresses as before, open the settings page of the project and turn on **Hide email addresses**. If a project must never store an address, turn on the switch directly after the upgrade. The switch does not change the stored events. The switch also removes the addresses in the names of keys and in `transaction`, `logger` and `server_name`. It also removes them in the type of an exception. v0.10 kept these addresses.
+- **The cause of an error stays.** `code`, `key`, `auth_provider`, `authenticated: true`, `max_tokens` and `session_driver` now show in the data of an event. The fields of a `session` object also show. The messages of a validation also show. Passwords, tokens, keys, cookies and card numbers are filtered as before. If an app logs request data, for example in `post` or `body`, a `code` of 4 to 8 digits is also filtered. It can be a one-time code.
+- **The issues stay the same.** The hash of an issue uses the message with the rules of v0.10.0. Thus each old error continues in its issue, and there is no step for you.
+- **The tags have the PII rules.** A tag with a secret name, for example `api_key` or `session`, now has the value `[Filtered]`. The extra key words of the project also apply to the tags. If a filter or a saved link uses such a tag, change the name of the tag in the app.
+- **Your own rules win.** The extra key words of a project filter as before. In the data of an event, they also filter the values `true` and `false`. To filter `code` or `key` again in all places, add the word. A key word matches each key that contains it, so `code` also matches `status_code`.
+- **An old SDK filters first.** An SDK removes values before it sends an event. If a value is still `[Filtered]` after the upgrade, upgrade the SDK of the app when a version with the new rules is available.
 
 ### Alerts
 
@@ -159,11 +173,9 @@ Back up the `/data` volume first, as for each upgrade.
 - **A new project.** A new project has the rules "New issues" and "Regressions", with the channels that these rules use in each other project. A paused rule, and a rule with an environment or a minimum level, do not count. If the other projects have no common channel, the new project has none, and its setup guide asks for one. If no other project has a channel that works, the new project uses all the channels of the organization that work.
 - **Forgot password.** If the server does not send email, the page shows the command that makes a reset link, and it sends nothing.
 
-The migration adds rows only. The ingest does not wait for it, so `EXPECTED_MIGRATION` does not change. After a downgrade to v0.10.0, the new rules stay and continue to work.
-
 ### MCP servers
 
-These changes are for the clients of the MCP servers. The REST API does not change.
+These changes are for the clients of the MCP servers.
 
 - **The first key.** An answer with text from an app has the key `notice` before the other keys. If a client reads the keys by name, it needs no change.
 - **`assign-issue`.** To remove the assignee, send `assignee_id` with the value `null`. A call with no assignee, or with only a null or empty `assignee_email`, is now an error.

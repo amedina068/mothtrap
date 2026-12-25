@@ -6,6 +6,7 @@
 //! `projects.scrub_rules` is a JSON array of key words. The ingest adds each word to the
 //! sensitive key words of the default PII rules (docs/event-model.md, "PII rules").
 //! `projects.scrub_allow` is a JSON array of the key names that the default rules do not filter.
+//! `projects.hide_emails` adds the rule for email addresses to the default rules.
 
 use laravel::model::update;
 use serde_json::{Value, json};
@@ -26,6 +27,8 @@ pub struct Settings {
     pub scrub_rules: Vec<String>,
     /// `None` keeps the stored names.
     pub scrub_allow: Option<Vec<String>>,
+    /// `None` keeps the stored value.
+    pub hide_emails: Option<bool>,
 }
 
 pub async fn update_settings(project: &mut Project, settings: Settings) -> laravel::Result<()> {
@@ -34,6 +37,7 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
         Some(names) => json_list(names),
         None => project.scrub_allow.clone(),
     };
+    let hide_emails = settings.hide_emails.unwrap_or(project.hide_emails);
     let platform = settings.platform.or_else(|| project.platform.clone());
 
     update!(project {
@@ -45,6 +49,7 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
         scrub_defaults: settings.scrub_defaults,
         scrub_rules,
         scrub_allow,
+        hide_emails,
     })
     .await
 }
@@ -60,6 +65,7 @@ pub struct SettingsPatch {
     /// `Some(None)` stores no project limit.
     pub rate_limit_per_minute: Option<Option<i32>>,
     pub scrub_defaults: Option<bool>,
+    pub hide_emails: Option<bool>,
 }
 
 /// Writes only the fields of `patch` that are set, and `updated_at`. The name is trimmed.
@@ -84,6 +90,10 @@ pub async fn patch_settings(project: &mut Project, patch: SettingsPatch) -> lara
 
     if let Some(scrub) = patch.scrub_defaults {
         builder = builder.scrub_defaults(scrub);
+    }
+
+    if let Some(hide) = patch.hide_emails {
+        builder = builder.hide_emails(hide);
     }
 
     builder.await

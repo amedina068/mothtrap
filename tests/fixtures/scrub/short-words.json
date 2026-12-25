@@ -29,7 +29,6 @@
     "auth",
     "authentication",
     "authenticated",
-    "authenticator",
     "authentification",
     "authenticity_token",
     "session",
@@ -62,6 +61,7 @@
     "DBSSNID"
   ],
   "stays": [
+    "authenticator",
     "className",
     "classname",
     "CLASSNAME",

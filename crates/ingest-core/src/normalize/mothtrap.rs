@@ -183,6 +183,7 @@ fn message(value: &Value) -> Option<Message> {
             formatted: cut(text, MAX_MESSAGE_CHARS),
             message: None,
             params: None,
+            for_hash: None,
         }),
         Value::Object(map) => {
             let template = text(map.get("template"), MAX_MESSAGE_CHARS);
@@ -197,6 +198,7 @@ fn message(value: &Value) -> Option<Message> {
                 formatted,
                 message: template,
                 params,
+                for_hash: None,
             })
         }
         _ => None,
@@ -225,6 +227,8 @@ fn exception(value: &Value, platform: &str) -> Option<Exception> {
     Some(Exception {
         ty,
         value,
+        type_for_hash: None,
+        for_hash: None,
         module: text(map.get("module"), MAX_EXCEPTION_TYPE_CHARS),
         mechanism: map.get("mechanism").and_then(mechanism),
         stacktrace: map.get("frames").and_then(|value| frames(value, platform)),

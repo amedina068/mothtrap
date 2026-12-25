@@ -283,7 +283,7 @@
     {
         "name": "set-setting",
         "title": "Set a project setting",
-        "description": "Changes one setting of a project from the allowlist that get-settings returns: event_retention_days (1 to 3650; a lower value lets the retention job delete older events), rate_limit_per_minute (a number, or none) and scrub_defaults (true or false; false sends personal data to the database). The Rust ingest reads the new value within 5 seconds. Without confirm: true, the tool returns a preview and changes nothing. Settings from the environment cannot change here.",
+        "description": "Changes one setting of a project from the allowlist that get-settings returns: event_retention_days (1 to 3650; a lower value lets the retention job delete older events), rate_limit_per_minute (a number, or none), scrub_defaults (true or false; false sends secrets and personal data to the database) and hide_emails (true or false; true filters the email addresses of new events). The Rust ingest reads the new value within 5 seconds. Without confirm: true, the tool returns a preview and changes nothing. Settings from the environment cannot change here.",
         "inputSchema": {
             "properties": {
                 "project": {
@@ -295,7 +295,8 @@
                     "enum": [
                         "event_retention_days",
                         "rate_limit_per_minute",
-                        "scrub_defaults"
+                        "scrub_defaults",
+                        "hide_emails"
                     ],
                     "type": "string"
                 },

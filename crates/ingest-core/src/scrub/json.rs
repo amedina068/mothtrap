@@ -2,12 +2,13 @@
 //! the server cut it.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
-use super::Scrubber;
 use super::fields;
-use super::keys::{MAX_PARENT, Secret};
+use super::keys::{self, Facts, MAX_PARENT, Place, Secret};
 use super::text::Edits;
 use super::work::{Source, Work};
+use super::{Rules, STATE};
 use crate::model::FILTERED;
 
 /// The maximum number of JSON strings in JSON strings. A deeper one becomes
@@ -89,25 +90,38 @@ pub(super) fn end(bytes: Source<'_>) -> usize {
 /// changes. Else `null` and the other values of `fields::stays` stay.
 ///
 /// `depth` is the number of JSON strings around the text.
-pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, scrubber: &Scrubber) -> Cow<'a, str> {
+pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, rules: Rules<'_>) -> Cow<'a, str> {
     // A body is JSON up to its end, also when it is not correct JSON.
     let work = Work::of(text);
     let source = Source::new(text, &work);
     let bytes = source.before(if body { text.len() } else { end(source) });
     let mut edits = Edits::new(text);
-    // The key of each object and array around the index.
-    let mut parents: Vec<Cow<'_, str>> = Vec::new();
+    // Each object and array around the index.
+    let mut outer: Vec<Block<'_>> = Vec::new();
     let mut too_deep = 0_usize;
-    let mut parent = Cow::Borrowed(parent);
+    let mut block = Block {
+        parent: Cow::Borrowed(parent),
+        in_answer: rules.in_answer,
+        in_session: rules.in_session,
+        start: 0,
+    };
     // The last key. It is the parent of the next object or array.
-    let mut last = parent.clone();
+    let mut last = block.parent.clone();
+    let mut states = None;
     let mut index = 0;
+    let mut is_oauth = None;
     while let Some(found) = bytes.find(index, bytes.len(), |byte| b"\"{}[]".contains(&byte)) {
         index = found;
         match bytes.get(index) {
             Some(b'{' | b'[') => {
-                if parents.len() < MAX_DEPTH {
-                    parents.push(std::mem::replace(&mut parent, last.clone()));
+                if outer.len() < MAX_DEPTH {
+                    let inner = Block {
+                        in_answer: keys::answers(&last).unwrap_or(block.in_answer),
+                        in_session: block.in_session || keys::is_holder(&last),
+                        parent: last.clone(),
+                        start: index,
+                    };
+                    outer.push(std::mem::replace(&mut block, inner));
                 } else {
                     too_deep += 1;
                 }
@@ -117,9 +131,9 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
             Some(b'}' | b']') => {
                 if too_deep > 0 {
                     too_deep -= 1;
-                } else if let Some(outer) = parents.pop() {
-                    last = outer.clone();
-                    parent = outer;
+                } else if let Some(outer) = outer.pop() {
+                    last = outer.parent.clone();
+                    block = outer;
                 }
                 index += 1;
                 continue;
@@ -132,8 +146,13 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
             break;
         }
         let quoted = text.get(index..end).unwrap_or_default();
+        let rules = Rules {
+            in_answer: block.in_answer,
+            in_session: block.in_session,
+            ..rules
+        };
         if bytes.get(colon) != Some(&b':') {
-            if let Some(filtered) = string(quoted, &last, depth, scrubber) {
+            if let Some(filtered) = string(quoted, &last, depth, rules.under(&last)) {
                 edits.replace(index, end, &filtered);
             }
             index = end;
@@ -143,8 +162,42 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
         // `"a":="x"` is not JSON, and its value is `"x"`.
         let sign = usize::from(bytes.get(colon + 1) == Some(&b'='));
         let start = skip_space(bytes, colon + 1 + sign);
-        let secret = scrubber.rule(&key, &parent);
-        if secret != Secret::No {
+        let mut secret = rules.rule(&key, &block.parent);
+        if secret == Secret::No
+            && rules.place == Place::Data
+            && keys::is_code(&key)
+            && *is_oauth.get_or_insert_with(|| fields::has_oauth(text))
+        {
+            secret = rules.of_input().rule(&key, &block.parent);
+        }
+        if secret == Secret::Unclear {
+            let first = bytes.get(start);
+            let has_state = keys::is_code(&key)
+                && states
+                    .get_or_insert_with(|| objects_with_state(text, bytes))
+                    .contains(&block.start);
+            let facts = Facts::of(&key, &block.parent, has_state);
+            let of_object = if first == Some(&b'{') {
+                facts.is_secret_object()
+            } else {
+                None
+            };
+            let is_secret = of_object.unwrap_or_else(|| {
+                let value = text.get(start..value_end(bytes, start)).unwrap_or_default();
+                match serde_json::from_str(value) {
+                    Ok(value) => facts.holds_secret(&value),
+                    // A list or an object with no end.
+                    Err(_) if matches!(first, Some(b'[' | b'{')) => true,
+                    Err(_) => facts.is_secret_text(value.trim_matches('"')),
+                }
+            });
+            if bytes.is_over() {
+                break;
+            }
+            secret = if is_secret { Secret::Yes } else { Secret::No };
+        }
+        let is_walked = secret == Secret::NotObject && bytes.get(start) == Some(&b'{');
+        if secret != Secret::No && !is_walked {
             let mut end = if sign > 0 && bytes.get(start) == Some(&b'"') {
                 fields::quote_end(bytes, start)
             } else {
@@ -175,7 +228,8 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
                 && value.trim_start_matches('-').len() <= MAX_STATUS_DIGITS
                 && value.contains(|c: char| c.is_ascii_digit());
             let is_scalar = !value.starts_with(['"', '{', '[']);
-            if body || !is_scalar || !(status || value.is_empty() || fields::stays(&key, value)) {
+            let is_filtered = body || !is_scalar || !(status || value.is_empty() || fields::stays(&key, value));
+            if is_filtered && !is_plain(bytes, value, end, &key, rules) {
                 edits.replace(start, end, &format!("\"{FILTERED}\""));
                 index = end.max(start + 1);
                 continue;
@@ -183,7 +237,7 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
         }
         // A list in PHP can be an object with the keys `0`, `1` and more.
         last = if key.bytes().all(|byte| byte.is_ascii_digit()) {
-            parent.clone()
+            block.parent.clone()
         } else if key.len() > MAX_PARENT {
             // A copy for each bracket costs too much, and no rule needs it.
             Cow::Borrowed("")
@@ -199,13 +253,68 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
     edits.finish()
 }
 
+/// An object or an array.
+struct Block<'a> {
+    /// The key that has it.
+    parent: Cow<'a, str>,
+    /// `Rules::in_answer` for its keys.
+    in_answer: bool,
+    /// `Rules::in_session` for its keys.
+    in_session: bool,
+    start: usize,
+}
+
+/// The start of each object that has the key `state`. `keys` calls it one time for a text, because
+/// `state` can come after `code`.
+fn objects_with_state(text: &str, bytes: Source<'_>) -> HashSet<usize> {
+    let mut objects = HashSet::new();
+    let mut outer: Vec<usize> = Vec::new();
+    let mut too_deep = 0_usize;
+    let mut block = 0;
+    let mut index = 0;
+    while let Some(found) = bytes.find(index, bytes.len(), |byte| b"\"{}[]".contains(&byte)) {
+        index = found + 1;
+        match bytes.get(found) {
+            Some(b'{' | b'[') if outer.len() < MAX_DEPTH => outer.push(std::mem::replace(&mut block, found)),
+            Some(b'{' | b'[') => too_deep += 1,
+            Some(b'}' | b']') if too_deep > 0 => too_deep -= 1,
+            Some(b'}' | b']') => block = outer.pop().unwrap_or(block),
+            _ => {
+                index = string_end(bytes, found);
+                let is_state = text.get(found..index).is_some_and(|key| key_text(key) == STATE);
+                if is_state && bytes.get(skip_space(bytes, index)) == Some(&b':') {
+                    objects.insert(block);
+                }
+            }
+        }
+    }
+    objects
+}
+
+/// True for `true`, `false`, `null` and an empty value, also as a text in
+/// quotes. More text after the value is not JSON, so the value is then not
+/// clear. A key word of the project filters each value.
+fn is_plain(bytes: Source<'_>, value: &str, end: usize, key: &str, rules: Rules<'_>) -> bool {
+    let text = value.strip_prefix('"').and_then(|text| text.strip_suffix('"'));
+    let is_plain = match text {
+        Some(text) => fields::is_plain_text(text),
+        None => !value.is_empty() && fields::is_plain(value),
+    };
+    is_plain
+        && rules.place != Place::Hash
+        && !rules.has_project_word(key)
+        && bytes
+            .get(skip_space(bytes, end))
+            .is_none_or(|byte| b",}]".contains(byte))
+}
+
 /// Scrubs the text in a JSON string that has its own quotes. It returns the
 /// new JSON string, or `None` when the text does not change.
 ///
 /// A text can write a backslash and a quote as `\u005c` and `\u0022`. The new
 /// JSON string has the short form, so many levels of JSON in JSON make it
 /// much longer than the text. Thus the depth and the length have a limit.
-fn string(quoted: &str, parent: &str, depth: usize, scrubber: &Scrubber) -> Option<String> {
+fn string(quoted: &str, parent: &str, depth: usize, rules: Rules<'_>) -> Option<String> {
     if !quoted.contains('\\') {
         return None;
     }
@@ -218,7 +327,7 @@ fn string(quoted: &str, parent: &str, depth: usize, scrubber: &Scrubber) -> Opti
     if depth >= MAX_STRING_DEPTH {
         return Some(format!("\"{FILTERED}\""));
     }
-    let Cow::Owned(scrubbed) = fields::fields(&decoded, parent, depth + 1, scrubber) else {
+    let Cow::Owned(scrubbed) = fields::fields(&decoded, parent, depth + 1, rules) else {
         return None;
     };
     let mut json = serde_json::to_string(&scrubbed).ok()?;
@@ -302,7 +411,7 @@ fn string_end(bytes: Source<'_>, start: usize) -> usize {
 /// ends before `,`, `}`, `]` or white space. A value that is not JSON ends at
 /// the end of the line at the latest. The `]` of `user[token]` is a part of
 /// it.
-fn value_end(bytes: Source<'_>, start: usize) -> usize {
+pub(super) fn value_end(bytes: Source<'_>, start: usize) -> usize {
     match bytes.get(start) {
         None => start,
         Some(b'"') => string_end(bytes, start),

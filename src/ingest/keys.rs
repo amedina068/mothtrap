@@ -119,7 +119,9 @@ impl KeyCache {
                 let allowed = json_column(row.scrub_allow.as_deref());
                 let project = Project {
                     id: row.id,
-                    scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref()).with_allowed(allowed.as_ref()),
+                    scrubber: Scrubber::new(row.scrub_defaults, rules.as_ref())
+                        .with_allowed(allowed.as_ref())
+                        .with_hidden_emails(row.hide_emails),
                     rate_limit_per_minute: row.rate_limit_per_minute,
                     issue_limit_per_minute: row.issue_limit_per_minute,
                 };

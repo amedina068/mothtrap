@@ -10,12 +10,13 @@
 //! text that finds an exception.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
-use super::Scrubber;
 use super::json;
-use super::keys::Secret;
+use super::keys::{self, Facts, Place, Secret};
 use super::text::{Edits, replace};
 use super::work::{Source, Work};
+use super::{Rules, is_message, logins};
 use crate::model::FILTERED;
 
 /// The maximum length of a key in quotes and of a value in parentheses.
@@ -24,14 +25,14 @@ const MAX_SHORT: usize = 256;
 /// Applies the key rules to free text. JSON text also gets the rules of
 /// `json::keys`, which know the parent of a key. `depth` is the number of JSON
 /// strings around the text.
-pub(super) fn fields<'a>(text: &'a str, parent: &str, depth: usize, scrubber: &Scrubber) -> Cow<'a, str> {
+pub(super) fn fields<'a>(text: &'a str, parent: &str, depth: usize, rules: Rules<'_>) -> Cow<'a, str> {
     if !json::is_json(text) {
-        return Scan::new(text, &Work::of(text), scrubber).run(0);
+        return Scan::new(text, &Work::of(text), rules).run(0);
     }
-    replace(json::keys(text, parent, false, depth, scrubber), |text| {
+    replace(json::keys(text, parent, false, depth, rules), |text| {
         let work = Work::of(text);
         let end = json::end(Source::new(text, &work));
-        Scan::new(text, &work, scrubber).run(end)
+        Scan::new(text, &work, rules).run(end)
     })
 }
 
@@ -84,7 +85,13 @@ struct Scan<'a, 's> {
     bytes: Source<'s>,
     /// The end of the JSON at the start of the text.
     json_end: usize,
-    scrubber: &'s Scrubber,
+    rules: Rules<'s>,
+    /// True when the text has a parameter of an OAuth request. The scan searches
+    /// it one time, when it finds `code`.
+    oauth: Cell<Option<bool>>,
+    /// The start and the end of the last value that `is_parameter` read, and
+    /// true when `&name=` comes after it.
+    next_pair: Cell<(usize, usize, bool)>,
     edits: Edits<'a>,
     /// The end of the last value that the scan filtered. No key starts
     /// before it.
@@ -97,10 +104,13 @@ struct Scan<'a, 's> {
     no_equal: usize,
     /// Each header value that starts before this index has `[Filtered]`.
     header_clear: usize,
+    /// The start and the end of the last text with no white space that `last_at` read, and the index
+    /// of its last `@`.
+    last_run: Cell<(usize, usize, Option<usize>)>,
 }
 
 impl<'a, 's> Scan<'a, 's> {
-    fn new(text: &'a str, work: &'s Work, scrubber: &'s Scrubber) -> Self
+    fn new(text: &'a str, work: &'s Work, rules: Rules<'s>) -> Self
     where
         'a: 's,
     {
@@ -108,13 +118,16 @@ impl<'a, 's> Scan<'a, 's> {
             text,
             bytes: Source::new(text, work),
             json_end: 0,
-            scrubber,
+            rules,
+            oauth: Cell::new(None),
+            next_pair: Cell::new((0, 0, false)),
             edits: Edits::new(text),
             floor: 0,
             clear: 0,
             no_close: 0,
             no_equal: 0,
             header_clear: 0,
+            last_run: Cell::new((0, 0, None)),
         }
     }
 
@@ -156,7 +169,15 @@ impl<'a, 's> Scan<'a, 's> {
                 _ => (Sign::Equal, 1),
             };
             index = at + length;
-            let end = self.key(at, sign).and_then(|key| self.value(&key, sign, index));
+            let end = self
+                .key(at, sign)
+                .filter(|key| self.is_secret(key, sign, index))
+                .and_then(|mut key| {
+                    if key.secret == Secret::Unclear {
+                        key.secret = Secret::Yes;
+                    }
+                    self.value(&key, sign, index)
+                });
             if self.bytes.is_over() {
                 break;
             }
@@ -211,7 +232,7 @@ impl<'a, 's> Scan<'a, 's> {
         if name.is_empty() {
             return None;
         }
-        let mut secret = self.scrubber.rule(name, "");
+        let mut secret = self.rules.text_rule(name);
         // `access key: x` and `security code = x`.
         if secret != Secret::Yes
             && start > self.floor + 1
@@ -221,15 +242,20 @@ impl<'a, 's> Scan<'a, 's> {
                 .any(|word| name.eq_ignore_ascii_case(word))
         {
             let two = self.part(start - 1 - self.back(start - 1, is_name), end);
-            if two.len() <= MAX_SHORT && self.scrubber.rule(two, "") == Secret::Yes {
+            if two.len() <= MAX_SHORT && self.rules.text_rule(two) == Secret::Yes {
                 (name, secret) = (two, Secret::Yes);
             }
         }
         let mut name = Cow::Borrowed(name);
         if secret != Secret::Yes && name.contains("%5") {
             let decoded = name.replace("%5B", "[").replace("%5D", "]");
-            secret = self.scrubber.rule(&decoded.replace("%5b", "[").replace("%5d", "]"), "");
+            let decoded = decoded.replace("%5b", "[").replace("%5d", "]");
+            // Only a query and a form have these escapes.
+            secret = self.rules.of_input().text_rule(&decoded);
             name = Cow::Owned(decoded);
+        }
+        if secret == Secret::No && self.is_parameter(&name, start, sign_at, sign) {
+            secret = self.rules.of_input().text_rule(&name);
         }
         (secret != Secret::No).then(|| Key {
             name,
@@ -237,6 +263,93 @@ impl<'a, 's> Scan<'a, 's> {
             spaced: space > 0,
             before: start.checked_sub(1).and_then(|index| self.byte(index)),
             secret,
+        })
+    }
+
+    /// Looks at the value of a key when the name does not tell enough. The value starts at or after
+    /// `at`.
+    fn is_secret(&self, key: &Key<'_>, sign: Sign, at: usize) -> bool {
+        if self.rules.place == Place::Hash {
+            return true;
+        }
+        let is_json = sign == Sign::Colon && key.quote.is_some_and(|quote| quote.byte == b'"' && quote.slashes == 0);
+        if is_json && at <= self.json_end {
+            // `json::keys` knows the parent `errors` of `"password": ["The password is too short."]`.
+            let start = at + self.bytes.run(at, |byte| byte.is_ascii_whitespace());
+            let value = self.part(start, json::value_end(self.bytes, start));
+            if let Ok(value) = serde_json::from_str(value) {
+                if is_message(&value) {
+                    return false;
+                }
+                if key.secret == Secret::Unclear {
+                    return Facts::of(&key.name, "", false).holds_secret(&value);
+                }
+            }
+        }
+        if key.secret == Secret::Unclear {
+            // The start of a value tells if it is random.
+            let start = at + self.bytes.run(at, |byte| byte.is_ascii_whitespace());
+            let quote = Quote::at(self.bytes, start);
+            let rest = self
+                .bytes
+                .get(start + quote.map_or(0, Quote::len)..)
+                .unwrap_or_default();
+            let ends = |byte: u8| match quote {
+                Some(quote) => byte == quote.byte,
+                None => byte.is_ascii_whitespace() || is_quote(byte),
+            };
+            let value: Vec<u8> = rest
+                .iter()
+                .take(MAX_SHORT)
+                .copied()
+                .take_while(|&byte| !ends(byte))
+                .collect();
+            let value = String::from_utf8_lossy(&value);
+            let value = if quote.is_some() { &value } else { first_value(&value) };
+            return Facts::of(&key.name, "", false).is_secret_text(value);
+        }
+        true
+    }
+
+    /// True when `code` or `key` before a sign is a parameter of a query or a
+    /// form, for example in `/login?code=x`, in `code=x&state=y` and in the text
+    /// of an OAuth request. In other texts, `code=card_declined` is the cause of
+    /// an error.
+    fn is_parameter(&self, name: &str, start: usize, sign_at: usize, sign: Sign) -> bool {
+        if self.rules.place != Place::Data || !keys::is_code_or_key(name) {
+            return false;
+        }
+        let before = self.bytes.get(..start).unwrap_or_default();
+        if before.ends_with(b"?") || before.ends_with(b"&") || before.ends_with(b"#") || before.ends_with(b"&amp;") {
+            return true;
+        }
+        if sign == Sign::Equal {
+            let (start, end, is_pair) = self.next_pair.get();
+            // Many keys can have the same text after them. The scan reads it one time.
+            let is_pair = if (start..=end).contains(&(sign_at + 1)) {
+                is_pair
+            } else {
+                let start = sign_at + 1;
+                let stop = |byte: u8| b"&,;<>".contains(&byte) || byte.is_ascii_whitespace() || is_quote(byte);
+                let end = start + self.bytes.run(start, |byte| !stop(byte));
+                let next = end + 1 + self.bytes.run(end + 1, is_name);
+                let is_pair = self.byte(end) == Some(b'&') && self.byte(next) == Some(b'=');
+                self.next_pair.set((start, end, is_pair));
+                is_pair
+            };
+            if is_pair {
+                return true;
+            }
+        }
+        keys::is_code(name) && self.is_oauth()
+    }
+
+    fn is_oauth(&self) -> bool {
+        let known = self.oauth.get();
+        known.unwrap_or_else(|| {
+            let is_oauth = has_oauth(self.text);
+            self.oauth.set(Some(is_oauth));
+            is_oauth
         })
     }
 
@@ -258,11 +371,18 @@ impl<'a, 's> Scan<'a, 's> {
             return None;
         }
         let name = self.part(start, name_end);
-        let secret = self.scrubber.rule(name, "");
-        // `json::keys` knows the parent of a key such as `code`. It reads only
-        // the keys in `"` before a colon.
+        // `json::keys` knows the parent of a key such as `code`, and the fields
+        // of `session`. It reads only the keys in `"` before a colon.
         let is_json = end <= self.json_end && byte == b'"' && sign == Sign::Colon;
-        if secret == Secret::No || (is_json && secret == Secret::Common) {
+        if is_json && matches!(self.rules.rule(name, ""), Secret::Common | Secret::NotObject) {
+            return None;
+        }
+        let mut secret = self.rules.text_rule(name);
+        if secret == Secret::No && !is_json && self.rules.place == Place::Data && keys::is_code(name) && self.is_oauth()
+        {
+            secret = self.rules.of_input().text_rule(name);
+        }
+        if secret == Secret::No {
             return None;
         }
         Some(Key {
@@ -286,7 +406,7 @@ impl<'a, 's> Scan<'a, 's> {
             .part(end - length, end)
             .split(',')
             .map(|name| name.trim().trim_matches('"'))
-            .find(|name| self.scrubber.rule(name, "") == Secret::Yes)?;
+            .find(|name| self.rules.text_rule(name) == Secret::Yes)?;
         Some(Key {
             name: Cow::Borrowed(name),
             quote: None,
@@ -319,7 +439,11 @@ impl<'a, 's> Scan<'a, 's> {
             if key.quote.is_none() && self.closes(at + space, quote) {
                 return None;
             }
-            return Some(self.filter(start, value_end(self.bytes, start, quote), None));
+            let end = value_end(self.bytes, start, quote);
+            if self.is_plain(start, end, quote) {
+                return None;
+            }
+            return Some(self.filter(start, end, None));
         }
         match sign {
             Sign::Colon | Sign::Arrow => {
@@ -329,6 +453,12 @@ impl<'a, 's> Scan<'a, 's> {
                 match key.quote {
                     Some(quote) => self.json_value(key, quote, at + space),
                     None if sign == Sign::Colon => self.prose(key, at + space),
+                    // `print_r` of PHP: `[password] => hunter@db.test`.
+                    None if self.is_new() && keys::is_password(&key.name) => {
+                        let at = at + space;
+                        let end = self.login_end(key, at, self.bare_end(at, false))?;
+                        Some(self.filter(at, end, None))
+                    }
                     None => None,
                 }
             }
@@ -341,6 +471,25 @@ impl<'a, 's> Scan<'a, 's> {
                 }
                 self.assigned(key, at + line)
             }
+        }
+    }
+
+    /// True for an empty text and for `true`, `false` or `null` in quotes. When
+    /// more text touches the last quote, the value is not clear: `''x''`.
+    fn is_plain(&self, start: usize, end: usize, quote: Quote) -> bool {
+        // In SQL, `''` starts a text or is an empty text. `value_end` reads it as
+        // a quote in a text.
+        let two = quote.byte == b'\'' && quote.slashes == 0 && self.byte(start) == Some(b'\'');
+        let end = if two { start } else { end };
+        if self.rules.place == Place::Hash || !is_plain_text(self.part(start, end)) || end >= self.bytes.len() {
+            return false;
+        }
+        let after = end + quote.len();
+        let space = self.bytes.run(after, |byte| byte.is_ascii_whitespace());
+        match self.byte(after + space) {
+            None => true,
+            Some(byte) if b",;)]}&<>".contains(&byte) => true,
+            Some(byte) => space > 0 && !is_quote(byte) && !b"\\+.|".contains(&byte),
         }
     }
 
@@ -416,6 +565,9 @@ impl<'a, 's> Scan<'a, 's> {
     fn json_value(&mut self, key: &Key<'_>, quote: Quote, at: usize) -> Option<usize> {
         if self.is_block(at) {
             let end = block_end(self.bytes, at);
+            if self.rules.place != Place::Hash && is_plain(self.part(at, end)) {
+                return None;
+            }
             return Some(self.filter(at, end, Some(quote)));
         }
         let end = at
@@ -437,6 +589,9 @@ impl<'a, 's> Scan<'a, 's> {
                 self.no_close = last;
             }
             if let Some(end) = end.filter(|&end| end > at + 1) {
+                if let Some(end) = self.cut_end(key, end) {
+                    return Some(self.filter(at, end, None));
+                }
                 return (self.part(at + 1, end) != FILTERED).then(|| self.filter(at + 1, end, None));
             }
         }
@@ -454,10 +609,28 @@ impl<'a, 's> Scan<'a, 's> {
                 end
             }
         };
-        if self.part(at, end) == FILTERED {
+        let value = self.part(at, end);
+        let is_done = value.strip_prefix(FILTERED).is_some_and(|rest| rest.starts_with('@'))
+            && self.rules.place != Place::Hash
+            && self.is_host(at + FILTERED.len() + 1);
+        if is_done {
+            // `password=[Filtered]@db.test`
+            return Some(at + FILTERED.len());
+        }
+        let is_word = value != FILTERED && value.bytes().all(|byte| byte.is_ascii_alphabetic());
+        let has_none = if value.is_empty() {
+            // `password=&user=ana@example.com`
+            matches!(self.byte(at), None | Some(b'&'))
+        } else {
+            is_word && stays(&key.name, value)
+        };
+        if !has_none && let Some(end) = self.cut_end(key, end) {
+            return Some(self.filter(at, end, None));
+        }
+        if value == FILTERED {
             return Some(end);
         }
-        if end == at || stays(&key.name, self.part(at, end)) {
+        if end == at || stays(&key.name, value) {
             return None;
         }
         Some(self.filter(at, end, None))
@@ -483,14 +656,26 @@ impl<'a, 's> Scan<'a, 's> {
             return is_text.then(|| self.filter(at, block_end(self.bytes, at), None));
         }
         if let Some((start, end)) = self.header(&key.name, at) {
+            let end = self.cut_end(key, end).unwrap_or(end);
             return Some(self.filter(start, end, None));
         }
         // The port of a host: `http://my-secret:8200/v1`.
         let host = matches!(key.before, Some(b'/' | b'@'));
-        if host || at < self.clear || !self.scrubber.is_strong(&key.name) {
+        if host || at < self.clear {
+            return None;
+        }
+        let is_strong = self.rules.is_strong(&key.name);
+        let has_login = || self.is_new() && keys::is_password(&key.name) && self.last_at(at).is_some();
+        if !(is_strong || has_login()) {
             return None;
         }
         let end = self.bare_end(at, false);
+        if let Some(end) = self.login_end(key, at, end) {
+            return Some(self.filter(at, end, None));
+        }
+        if !is_strong {
+            return None;
+        }
         let value = self.part(at, end);
         let shortest = if key.name.to_ascii_lowercase().ends_with("token") {
             16
@@ -511,6 +696,87 @@ impl<'a, 's> Scan<'a, 's> {
             return None;
         }
         (secret && !stays(&key.name, value)).then(|| self.filter(at, end, None))
+    }
+
+    fn is_new(&self) -> bool {
+        self.rules.place != Place::Hash
+    }
+
+    /// The end of the value of a login after `:` or `=>`: `passwd: hunter@db.test`. The value that
+    /// goes to `end` can be a part of it.
+    fn login_end(&self, key: &Key<'_>, at: usize, end: usize) -> Option<usize> {
+        let value = self.part(at, end);
+        let is_word = value.bytes().all(|byte| byte.is_ascii_alphabetic()) && stays(&key.name, value);
+        if !self.is_new() || is_word && value != FILTERED {
+            return None;
+        }
+        self.cut_end(key, end).or_else(|| {
+            let last = self
+                .last_at(at)
+                .filter(|&last| last < end && !value.contains(FILTERED))?;
+            let is_random = value.contains(|c: char| c.is_ascii_digit());
+            Some(if self.is_host(last + 1) && !is_random {
+                last
+            } else {
+                end
+            })
+        })
+    }
+
+    /// The end of a password that has more text after `end`: `passwd: a,b=c@db.test`. A password can
+    /// have a `,` or an `&`, so it goes to the last `@` before white space. The host stays. If no host
+    /// comes after the `@`, the `@` is a part of the password.
+    fn cut_end(&self, key: &Key<'_>, end: usize) -> Option<usize> {
+        // A token has no `&`, and the next parameter can have an `@`: `token=x&email=ana@b.test`.
+        let is_parameter = self.byte(end) == Some(b'&') && !keys::is_password(&key.name);
+        if !self.is_new() || key.secret != Secret::Yes || is_parameter {
+            return None;
+        }
+        let last = self.last_at(end)?;
+        Some(if self.is_host(last + 1) {
+            last
+        } else {
+            self.bare_end(last + 1, false)
+        })
+    }
+
+    /// The index of the last `@` in the text at the index that has no white space.
+    fn last_at(&self, at: usize) -> Option<usize> {
+        let (start, end, last) = self.last_run.get();
+        if (start..end).contains(&at) {
+            return last.filter(|&last| last >= at);
+        }
+        let mut last = None;
+        let mut index = at;
+        while let Some(byte) = self.byte(index) {
+            let next = self.byte(index + 1);
+            match byte {
+                _ if byte.is_ascii_whitespace() => break,
+                // The end of a tag: `<a>password=abc</a><b>ana@b.test</b>`.
+                b'<' if next == Some(b'/') => break,
+                // The end of a string: `"password=abc","ana@b.test"`.
+                b'"' | b'\'' | b'`' if !self.has_more(index) => break,
+                b'@' => last = Some(index),
+                _ => {}
+            }
+            index += 1;
+        }
+        self.bytes.count(index - at);
+        self.last_run.set((at, index, last));
+        last
+    }
+
+    /// True for the name or the number of a host. A capital is a part of a password: `@jUh.RMs`.
+    fn is_host(&self, at: usize) -> bool {
+        /// The longest name of a host.
+        const LONGEST: usize = 253;
+        let is_name = |byte: &&u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-".contains(byte);
+        let rest = self.bytes.get(at..).unwrap_or_default();
+        let length = rest.iter().take(LONGEST).take_while(is_name).count();
+        let after = self.byte(at + length);
+        // `@db.test|x` is a part of a password.
+        after.is_none_or(|byte| byte.is_ascii_whitespace() || is_quote(byte) || b":/?#&,;)]}>\\".contains(&byte))
+            && logins::is_host(self.part(at, at + length).trim_end_matches('.'))
     }
 
     /// The secret of a header with a login, a cookie or a key. A value with no
@@ -593,9 +859,7 @@ impl<'a, 's> Scan<'a, 's> {
                 index += FILTERED.len();
                 continue;
             }
-            let more = self.byte(index + 1).is_some_and(|byte| {
-                byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"!$#@%^*_+-/~".contains(&byte)
-            });
+            let more = self.has_more(index);
             match byte {
                 b'<' | b'>' => break,
                 b'&' if parameter => break,
@@ -615,6 +879,12 @@ impl<'a, 's> Scan<'a, 's> {
         }
         self.bytes.count(index - start);
         index
+    }
+
+    /// True when a value can go on after the mark at this index.
+    fn has_more(&self, index: usize) -> bool {
+        self.byte(index + 1)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"!$#@%^*_+-/~".contains(&byte))
     }
 
     /// True when a key and `=` start at this index.
@@ -705,6 +975,19 @@ impl<'a, 's> Scan<'a, 's> {
     }
 }
 
+/// The value before the next `key=` and before the marks of a sentence: `bcrypt` in
+/// `password_type=bcrypt,user=ana`.
+fn first_value(text: &str) -> &str {
+    let ends = |&(at, mark): &(usize, char)| {
+        let rest = text.get(at + 1..).unwrap_or_default();
+        let name = rest.bytes().take_while(|&byte| is_name(byte)).count();
+        mark == '&' || (matches!(mark, ',' | ';') && name > 0 && rest.as_bytes().get(name) == Some(&b'='))
+    };
+    let end = text.char_indices().find(ends).map_or(text.len(), |(at, _)| at);
+    let value = text.get(..end).unwrap_or_default();
+    value.trim_end_matches([',', ';', '.', ')', ']', '}'])
+}
+
 fn is_quote(byte: u8) -> bool {
     matches!(byte, b'"' | b'\'' | b'`')
 }
@@ -721,6 +1004,36 @@ fn is_scheme(word: &str) -> bool {
 fn is_name(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"_.-$%~[]".contains(&byte)
 }
+
+/// True for a value that is never a secret: an empty text, an empty list or
+/// object, and `true`, `false` or `null`.
+pub(super) fn is_plain(value: &str) -> bool {
+    is_plain_text(value)
+        || [('{', '}'), ('[', ']')].iter().any(|&(open, close)| {
+            value
+                .strip_prefix(open)
+                .and_then(|rest| rest.strip_suffix(close))
+                .is_some_and(|rest| rest.trim().is_empty())
+        })
+}
+
+/// True for an empty text and for the text `true`, `false` or `null`. A tag,
+/// a query and a form have only texts.
+pub(super) fn is_plain_text(text: &str) -> bool {
+    text.is_empty()
+        || ["true", "false", "null"]
+            .iter()
+            .any(|word| text.eq_ignore_ascii_case(word))
+}
+
+/// True for a text with a parameter of an OAuth request. There, `code` is a
+/// credential.
+pub(super) fn has_oauth(text: &str) -> bool {
+    OAUTH_NAMES.iter().any(|name| text.contains(name))
+}
+
+/// The parameters that come with the `code` of an OAuth request.
+pub(super) const OAUTH_NAMES: [&str; 3] = ["grant_type", "redirect_uri", "code_verifier"];
 
 /// True for a value with no quotes that tells nothing: an empty value, a
 /// placeholder of a query or of a template, and a number of tokens.
@@ -864,7 +1177,7 @@ fn block_end(bytes: Source<'_>, start: usize) -> usize {
 
 /// Filters the text of an XML element with a strong name:
 /// `<password>x</password>`.
-pub(super) fn tags<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
+pub(super) fn tags<'a>(text: &'a str, rules: Rules<'_>) -> Cow<'a, str> {
     let work = Work::of(text);
     let bytes = Source::new(text, &work);
     let mut edits = Edits::new(text);
@@ -891,8 +1204,9 @@ pub(super) fn tags<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
             .get(end..)
             .and_then(|rest| rest.strip_prefix("</")?.strip_prefix(name))
             .is_some_and(|rest| rest.starts_with('>') || rest.starts_with(char::is_whitespace));
-        let is_new = end > value && text.get(value..end) != Some(FILTERED);
-        if closes && is_new && scrubber.has_strong(name) {
+        let value_text = text.get(value..end).unwrap_or_default();
+        let is_new = !value_text.is_empty() && value_text != FILTERED;
+        if closes && is_new && rules.has_strong(name) && rules.is_secret_pair(name, value_text) {
             edits.replace(value, end, FILTERED);
         }
     }
@@ -908,7 +1222,7 @@ pub(super) fn tags<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
 ///
 /// A text about an option stays, for example `The --token option is
 /// required`.
-pub(super) fn options<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
+pub(super) fn options<'a>(text: &'a str, rules: Rules<'_>) -> Cow<'a, str> {
     let work = Work::of(text);
     let bytes = Source::new(text, &work);
     let mut edits = Edits::new(text);
@@ -926,7 +1240,11 @@ pub(super) fn options<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
         let before = start.checked_sub(3).and_then(|at| bytes.get(at)).copied();
         let quote = before.filter(|&byte| byte == b'"' || byte == b'\'');
         let joined = quote.is_none() && before.is_some_and(is_name);
-        if joined || name.is_empty() || name.ends_with(['.', ':']) || scrubber.rule(name, "") != Secret::Yes {
+        if joined
+            || name.is_empty()
+            || name.ends_with(['.', ':'])
+            || matches!(rules.text_rule(name), Secret::No | Secret::Common)
+        {
             continue;
         }
         if let Some(byte) = quote
@@ -937,7 +1255,8 @@ pub(super) fn options<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
             if bytes.is_over() {
                 break;
             }
-            if end > index + 1 && text.get(index + 1..end) != Some(FILTERED) {
+            let value = text.get(index + 1..end).unwrap_or_default();
+            if !value.is_empty() && value != FILTERED && rules.is_secret_pair(name, value) {
                 edits.replace(index + 1, end, FILTERED);
             }
             index = end;
@@ -959,7 +1278,7 @@ pub(super) fn options<'a>(text: &'a str, scrubber: &Scrubber) -> Cow<'a, str> {
         }
         let word = text.get(value..end).unwrap_or_default();
         let is_value = !word.is_empty() && word != FILTERED;
-        if is_value && (value > at || !is_prose(word)) {
+        if is_value && (value > at || !is_prose(word)) && rules.is_secret_pair(name, word) {
             edits.replace(value, end, FILTERED);
             index = end;
         }

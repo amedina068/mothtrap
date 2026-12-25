@@ -165,7 +165,7 @@ fn default_hashes(event: &Event) -> (String, Option<String>) {
         let mut has_in_app = false;
         let mut has_frames = false;
         for value in values {
-            parts.push((format!("type:{}", value.ty.as_deref().unwrap_or("")), true));
+            parts.push((format!("type:{}", exception_type(value)), true));
             let frames = frames_of(value);
             for frame in frames {
                 has_frames = true;
@@ -183,11 +183,8 @@ fn default_hashes(event: &Event) -> (String, Option<String>) {
         let primary = if has_in_app {
             hash("exception", in_app)
         } else {
-            let message = last.value.as_deref().unwrap_or("");
-            hash(
-                "message",
-                [last.ty.as_deref().unwrap_or(""), normalize_message(message).as_str()],
-            )
+            let message = exception_message(last);
+            hash("message", [exception_type(last), normalize_message(message).as_str()])
         };
         let secondary = has_frames.then(|| hash("frames", all));
         return (primary, secondary);
@@ -202,7 +199,20 @@ fn default_hashes(event: &Event) -> (String, Option<String>) {
 /// The message of an event with no exception: the template, else the text.
 fn message_text(event: &Event) -> &str {
     let message = event.message.as_ref();
-    message.map_or("", |message| message.message.as_deref().unwrap_or(&message.formatted))
+    message.map_or("", |message| {
+        let text = message.for_hash.as_deref().or(message.message.as_deref());
+        text.unwrap_or(&message.formatted)
+    })
+}
+
+/// The message of an exception, with the PII rules for the hash.
+fn exception_message(value: &Exception) -> &str {
+    value.for_hash.as_deref().or(value.value.as_deref()).unwrap_or("")
+}
+
+/// The type of an exception, with the email addresses that the event does not show.
+fn exception_type(value: &Exception) -> &str {
+    value.type_for_hash.as_deref().or(value.ty.as_deref()).unwrap_or("")
 }
 
 fn frames_of(value: &Exception) -> &[Frame] {
@@ -470,6 +480,8 @@ mod tests {
                 values: vec![Exception {
                     ty: Some(ty.into()),
                     value: Some(value.into()),
+                    type_for_hash: None,
+                    for_hash: None,
                     module: None,
                     mechanism: None,
                     stacktrace: (!frames.is_empty()).then(|| Stacktrace { frames }),
@@ -592,6 +604,7 @@ mod tests {
             formatted: "Disk full".into(),
             message: None,
             params: None,
+            for_hash: None,
         });
         let grouping = group(&message);
         assert_eq!(grouping.title, "Disk full");

@@ -73,11 +73,13 @@ pub(super) mod peak {
         static READS: Cell<usize> = const { Cell::new(0) };
         static KEY_READS: Cell<usize> = const { Cell::new(0) };
         static LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+        static STEPS: Cell<usize> = const { Cell::new(0) };
     }
 
     impl Drop for Work {
         fn drop(&mut self) {
             READS.set(READS.get().max(self.read.get() * 100 / self.length.max(SHORT)));
+            count_step(self.read.get());
         }
     }
 
@@ -102,6 +104,18 @@ pub(super) mod peak {
         KEY_READS.set(0);
         work();
         KEY_READS.get()
+    }
+
+    /// Counts the bytes of a key, of a value or of a text that the rules read.
+    pub(in crate::scrub) fn count_step(bytes: usize) {
+        STEPS.set(STEPS.get().saturating_add(bytes));
+    }
+
+    /// The bytes that `work` reads in all the keys, values and texts. No text has a limit.
+    pub(super) fn steps(work: impl FnOnce()) -> usize {
+        STEPS.set(0);
+        with_limit(usize::MAX, work);
+        STEPS.get()
     }
 
     pub(super) fn limit() -> Option<usize> {
@@ -254,7 +268,7 @@ mod tests {
 
     /// Each of these texts took a time that grew with the square of its size
     /// in a version of a rule, or it nests a value in a value.
-    const FOUND: [&str; 29] = [
+    const FOUND: [&str; 62] = [
         "token:1a[Filtered]",
         "x-api-key:[Filtered]",
         "x-api-key:$argon2id$",
@@ -284,6 +298,39 @@ mod tests {
         "pin=(",
         "-----BEGIN PRIVATE KEY-----a",
         "%40a-a",
+        "code=a&",
+        "'code'='a',",
+        "a:b@",
+        "a:b@a.",
+        "https://a",
+        "https://a:b/",
+        "/services/T",
+        "https://hook.make.com/",
+        "4111 ",
+        "null",
+        "token:null",
+        "\"session\":{",
+        "\"auth\":{\"value\":",
+        "\"post\":{\"code\":\"a\",",
+        "{\"post\":{\"code\":1,\"state\":",
+        "\"auth\":{\"access\":",
+        "\"token_name\":[",
+        "\"token_name\":\"",
+        "token_name='",
+        "\"errors\":{\"password\":[",
+        "\"password\":\"a b c\",",
+        "\"pin\":{\"value\":",
+        "passwd:",
+        "passwd:a,",
+        "passwd:a@",
+        "password=a,b=",
+        "password=@",
+        "password=a&b@c,",
+        "passcode:a,b@c.dd,",
+        "[password]=>a@",
+        "secret:[Filtered]@",
+        "\"token_usage\":{",
+        "\"token_usage\":{\"a\":1},",
     ];
 
     /// The start of a text, before one part many times.
@@ -404,6 +451,151 @@ mod tests {
         assert!(slow.is_empty(), "{} units\n{}", slow.len(), slow.join("\n"));
     }
 
+    /// The names of a hostile event. The text before `*` repeats, so the name can be long.
+    const NAMES: [&str; 18] = [
+        "token*_type",
+        "x*.password_check",
+        "x*.password_policy",
+        "token*_tokens",
+        "token*_usage",
+        "x*.token_id",
+        "tokens*_used",
+        "session*.timeout",
+        "x*.authenticators",
+        "x*.cvc_check",
+        "x*.code",
+        "x*.errors",
+        "x*.session",
+        "x*.response",
+        "password*",
+        "aB*",
+        "!*auth",
+        "\u{e9}*key",
+    ];
+
+    /// The names of a parent that changes a rule.
+    const PARENTS: [&str; 12] = [
+        "",
+        "errors",
+        "rules",
+        "session",
+        "auth",
+        "authStore",
+        "body",
+        "query",
+        "response",
+        "request",
+        "tokens",
+        "0",
+    ];
+
+    /// An item of a long list, or of an object with many keys.
+    fn items() -> [Value; 8] {
+        [
+            json!(1),
+            json!("card_declined"),
+            json!("The field is required."),
+            json!({}),
+            json!({"a": 1}),
+            json!([1]),
+            json!({"code": "a", "state": 1, "access": "b", "password_type": "c", "0": "d"}),
+            json!("{\"password\": \"a b\", \"token_usage\": {\"a\": 1}}"),
+        ]
+    }
+
+    /// The forms of a hostile value with about `size` bytes.
+    fn values(item: &Value, name: &str, size: usize) -> [Value; 4] {
+        let length = item.to_string().len();
+        let count = size / (length + 1);
+        let keys: serde_json::Map<String, Value> = (0..size / (length + 8))
+            .map(|index| (format!("k{index}"), item.clone()))
+            .collect();
+        // The normalization and the JSON parser have a limit for the depth.
+        let deep = (0..60).fold(json!(vec![item; count]), |value, _| json!([value]));
+        let nested = (0..20).fold(json!(vec![item; count]), |value, _| json!({name: value}));
+        [json!(vec![item; count]), Value::Object(keys), deep, nested]
+    }
+
+    /// The event with the value in each place that has its own way to the rules.
+    fn hostile(parent: &str, name: &str, value: &Value) -> [Event; 6] {
+        let object = json!({parent: {name: value}});
+        let text = object.to_string();
+        let pairs =
+            format!("{parent}[{name}]=a&").repeat(1 + value.to_string().len() / (parent.len() + name.len() + 6));
+        [
+            event(json!({"extra": object})),
+            event(json!({"contexts": object, "message": {"formatted": text}})),
+            event(json!({"request": {"data": object}})),
+            event(json!({"request": {"data": text}})),
+            event(json!({"extra": {"a": text}, "message": {"formatted": format!("failed {text}")}})),
+            event(
+                json!({"request": {"data": pairs, "url": format!("https://a.test/?{pairs}"), "query_string": pairs}}),
+            ),
+        ]
+    }
+
+    /// A list of numbers under a long name was read one time for each number. The test counts the
+    /// bytes, so it does not need a clock: a text with 4 times the size needs about 4 times the
+    /// steps, and a fault of this type needs 16 times the steps.
+    #[test]
+    #[expect(clippy::needless_collect, reason = "all the threads start before the first join")]
+    fn the_work_does_not_grow_faster_than_the_event() {
+        const SIZE: usize = 700;
+        let scrubber = Scrubber::defaults();
+        let steps = |parent: &str, name: &str, item: &Value, form: usize, place: usize, size: usize| {
+            let (start, end) = name.split_once('*').unwrap();
+            let long = [parent, start].map(|unit| unit.repeat(size / unit.len().max(1)));
+            // A long name, a long parent, and a short name with a longer value.
+            let names = [
+                (parent.to_owned(), format!("{}{end}", long[1])),
+                (format!("{}{parent}", long[0]), format!("{start}{end}")),
+                (parent.to_owned(), format!("{start}{end}")),
+            ];
+            names.map(|(parent, name)| {
+                let value = &values(item, &format!("{start}{end}"), size)[form];
+                let [event] = hostile(&parent, &name, value)
+                    .into_iter()
+                    .skip(place)
+                    .take(1)
+                    .collect::<Vec<_>>()
+                    .try_into()
+                    .unwrap();
+                peak::steps(|| {
+                    scrubber.scrub(event).unwrap();
+                })
+            })
+        };
+        // Each pair of a name and an item gets each form, with other parents and other places.
+        let check = |index: usize, name: &str| {
+            let mut wrong = Vec::new();
+            for (other, item) in items().iter().enumerate() {
+                for form in 0..4 {
+                    let place = (index + other + form) % 6;
+                    let parent = PARENTS[(index + 5 * other + 7 * form + place) % PARENTS.len()];
+                    let small = steps(parent, name, item, form, place, SIZE);
+                    let large = steps(parent, name, item, form, place, SIZE * 4);
+                    for (kind, (small, large)) in small.into_iter().zip(large).enumerate() {
+                        if large > small * 6 + SIZE * 8 {
+                            wrong.push(format!(
+                                "{name} {parent:?} {item} {form} {place} {kind}: {small} {large}"
+                            ));
+                        }
+                    }
+                }
+            }
+            wrong
+        };
+        let wrong: Vec<String> = thread::scope(|scope| {
+            let threads: Vec<_> = NAMES
+                .iter()
+                .enumerate()
+                .map(|(index, name)| scope.spawn(move || check(index, name)))
+                .collect();
+            threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+        });
+        assert!(wrong.is_empty(), "{} events\n{}", wrong.len(), wrong.join("\n"));
+    }
+
     /// The words of `author` start a search for the end of the word.
     #[test]
     fn no_long_key_is_read_many_times() {
@@ -422,7 +614,7 @@ mod tests {
     fn a_text_over_the_limit_keeps_no_secret() {
         // The scan of the signs jumps over `::` and `==`.
         let jumps = ["", "a::b ", "a == b ", "a::b === c "];
-        let scrubber = Scrubber::defaults();
+        let scrubber = Scrubber::defaults().with_hidden_emails(true);
         for text in [
             "a=1 b: 2 password=\"hunter2\" x",
             "password='a'b' secret=hunter2 token: 'hunter2'",
@@ -434,10 +626,15 @@ mod tests {
             "Authorization: Digest a=hunter2 b=hunter2",
             "Key (a, token)=(1, hunter2)",
             "a%40a.test hunter2%40a.test",
+            "code=1&code=hunter2&a=1",
+            "grant_type=1 code=hunter2",
+            "https://a.test/#key=hunter2",
             "-----BEGIN PRIVATE KEY-----hunter2hunter2hunter2-----END PRIVATE KEY-----",
         ]
         .iter()
         .flat_map(|text| jumps.map(|jump| format!("{jump}{text}")))
+        // Only JSON text tells the parent of `code`.
+        .chain([r#"{"post": {"code": "hunter2", "state": 1}, "auth": {"token": "hunter2"}}"#.to_owned()])
         {
             for limit in 0..text.len() * 8 {
                 for (fields, place) in [
